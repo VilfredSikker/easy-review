@@ -597,6 +597,42 @@ fn handle_command(
                 .map(|(id, patch)| Effected::patched(Reply::AnnotationWritten { id }, patch))
             });
         }
+        Command::PlaceDocumentThreads {
+            context,
+            file,
+            preview_key,
+            source,
+        } => {
+            if !context_matches(state, &context) {
+                return refuse_stale(reply);
+            }
+            let shown: Vec<_> = crate::sidecar_reload::readers(state, &context.er_dir)
+                .into_iter()
+                .filter(|content| {
+                    content.context.diff_hash == context.diff_hash
+                        && content.context.comments_dir == context.comments_dir
+                        && content.shows_document(&file, &preview_key)
+                })
+                .collect();
+            if shown.is_empty() {
+                let _ = reply.send(Err(WorkspaceError::Failed(
+                    "The document changed. Open its preview again".into(),
+                )));
+                return;
+            }
+            spawn_effect(tx, reply, move || {
+                let patches: Vec<_> = shown
+                    .iter()
+                    .map(|content| content.placing_document(&file, &source))
+                    .collect();
+                Ok(Effected::patched(
+                    Reply::DocumentThreadsPlaced {
+                        tabs: patches.len(),
+                    },
+                    ContentPatch::Several(patches),
+                ))
+            });
+        }
         Command::ReplyToThread {
             context,
             parent_id,
@@ -1252,7 +1288,7 @@ fn handle_command(
                 let (files, expanded) =
                     crate::effect::parse_files(&deps, &content.tab, &content.diff, &paths, expand);
                 let parsed = files.len();
-                let ai = content.parsed_ai(&files);
+                let ai = content.parsed_ai(&files, deps.ports());
                 Ok(Effected::patched(
                     Reply::FilesParsed { key, parsed },
                     ContentPatch::Parsed {

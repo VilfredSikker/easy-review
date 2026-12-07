@@ -10,12 +10,14 @@ use er_store::kinds::tab_refresh::{
     write_comment_anchors, write_note_anchors, write_question_anchors,
 };
 
+use crate::file_texts::{facts_texts, KeptTexts, TextSource};
 use crate::history::own_diff;
 
 #[derive(Debug, Clone, Default)]
 pub struct Reattachment {
     pub plan: AnchorPlan,
     pub file_hashes: Option<HashMap<String, String>>,
+    pub texts: KeptTexts,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -54,19 +56,25 @@ pub(crate) struct Attach<'a, F> {
     pub current_hash: &'a str,
     pub file_hashes: Option<HashMap<String, String>>,
     pub owner: AnchorOwner,
+    pub texts: TextSource<'a>,
 }
 
 impl<F: Borrow<DiffFile>> Attach<'_, F> {
     pub(crate) fn in_memory(self, state: &mut AiState) -> Reattachment {
-        let facts = FileFacts {
+        let mut facts = FileFacts {
             review_stale: state.is_stale,
             current_hashes: self.file_hashes.clone(),
             texts: HashMap::new(),
         };
+        let texts = self
+            .texts
+            .gather(state, self.files, self.lazy, &facts, self.current_hash);
+        facts.texts = facts_texts(&texts);
         let how = self.owner.how(self.lazy, self.current_hash);
         Reattachment {
             plan: reattach(state, self.files, &facts, how),
             file_hashes: self.file_hashes,
+            texts,
         }
     }
 

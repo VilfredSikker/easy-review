@@ -21,10 +21,12 @@ use er_store::kinds::session;
 use crate::actor::WorkspaceDeps;
 use crate::ai_extras::read_extras;
 use crate::annotations::failed;
+use crate::content::preview_inputs;
 use crate::content::{
     read_stamped, AiSection, DiffMeta, DiffSection, LoadedDiff, LoadedTab, PrSection, ReloadedAi,
     ScopeStats, SidecarStamp, TabContent,
 };
+use crate::file_texts::TextSource;
 use crate::freshness::RemoteTips;
 use crate::handle::WorkspaceError;
 use crate::history::{own_diff, HistoryInput};
@@ -519,14 +521,7 @@ pub(crate) fn load_tab(
     } else {
         branch_raw
     };
-    let reattachment = tab_refresh::Attach {
-        files: &parsed.files,
-        lazy: parsed.lazy,
-        current_hash: &diff_hash,
-        file_hashes: hashed_raw.map(er_core::hash::compute_per_file_hashes),
-        owner: AnchorOwner::of(&tab, &er_dir, &comments_dir),
-    }
-    .writing_back(&mut state, &er_dir, &comments_dir);
+    let current_hashes = hashed_raw.map(er_core::hash::compute_per_file_hashes);
     if state.is_stale {
         if let Some(branch_raw) = branch_raw {
             compute_stale_files(&mut state, branch_raw);
@@ -571,6 +566,41 @@ pub(crate) fn load_tab(
     });
     let freshness = crate::freshness::measure(git, &tab, input.tips, scope_stats.unstaged.0);
     let ui = crate::ui_annotations::read(deps, &er_dir);
+    let meta = DiffMeta {
+        headers: parsed.headers,
+        raw,
+        lazy: parsed.lazy,
+        diff_hash,
+        branch_diff_hash,
+        preview_head_oid,
+        stamps,
+        scope_stats,
+        rules_key,
+        risk_artifact,
+        commits,
+        committed_unpushed,
+        merge_active,
+        unresolved,
+    };
+    let kept = input
+        .prev_ai
+        .as_ref()
+        .map(|ai| ai.reattachment.texts.clone())
+        .unwrap_or_default();
+    let reattachment = tab_refresh::Attach {
+        files: &parsed.files,
+        lazy: meta.lazy,
+        current_hash: &meta.diff_hash,
+        file_hashes: current_hashes,
+        owner: AnchorOwner::of(&tab, &er_dir, &comments_dir),
+        texts: TextSource {
+            inputs: preview_inputs(&tab, &meta, history.as_deref()),
+            tab: &tab,
+            kept: &kept,
+            ports: Some(ports),
+        },
+    }
+    .writing_back(&mut state, &er_dir, &comments_dir);
     let context = TabContext {
         er_dir,
         comments_dir,
@@ -588,8 +618,8 @@ pub(crate) fn load_tab(
         pr_head_ref: tab.pr_head_ref.clone(),
         local_branch_view: tab.local_branch_view.clone(),
         checkout_root: tab.checkout_root.clone(),
-        branch_diff_hash: branch_diff_hash.clone(),
-        diff_hash: diff_hash.clone(),
+        branch_diff_hash: meta.branch_diff_hash.clone(),
+        diff_hash: meta.diff_hash.clone(),
     };
     Ok(LoadedTab {
         tab,
@@ -597,22 +627,7 @@ pub(crate) fn load_tab(
         pr_refs_fetched,
         diff: LoadedDiff {
             files: parsed.files,
-            meta: DiffMeta {
-                headers: parsed.headers,
-                raw,
-                lazy: parsed.lazy,
-                diff_hash,
-                branch_diff_hash,
-                preview_head_oid,
-                stamps,
-                scope_stats,
-                rules_key,
-                risk_artifact,
-                commits,
-                committed_unpushed,
-                merge_active,
-                unresolved,
-            },
+            meta,
             expanded,
             context: context_lines,
         },
@@ -662,7 +677,7 @@ pub(crate) fn reload_ai(
         let prev = &content.ai.state;
         assemble_tab_ai(&mut state, &load, prev.tour_stale, prev.stale_files.clone());
         let reattachment = content
-            .attach_over(&content.diff.files)
+            .attach_over(&content.diff.files, Some(deps.ports()))
             .in_memory(&mut state);
         let comments_dir = &content.context.comments_dir;
         let extras = read_extras(&content.tab, load.git, er_dir, comments_dir);

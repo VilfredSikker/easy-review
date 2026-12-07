@@ -60,6 +60,14 @@ pub fn capture_file_preview(
     capture(src, path, status).map(|(request, _)| request)
 }
 
+pub fn capture_file_text(
+    src: &PreviewSource<'_>,
+    path: &str,
+    status: Option<FileStatus>,
+) -> Result<FilePreviewRequest> {
+    capture(src, path, status).map(|(request, _)| request)
+}
+
 pub fn capture_image_preview(
     src: &PreviewSource<'_>,
     path: &str,
@@ -335,6 +343,16 @@ pub(crate) fn verify_blob(bytes: &[u8], expected: &str) -> Result<()> {
 }
 
 impl FilePreviewRequest {
+    #[must_use]
+    pub fn local_only(self, repo_root: &str) -> Option<Self> {
+        let source = match self.source {
+            Source::Remote(_, _, _, Some(blob)) => Source::Blob(repo_root.to_string(), blob),
+            Source::Remote(_, _, _, None) => return None,
+            source => source,
+        };
+        Some(Self { source, ..self })
+    }
+
     pub fn read(&self, git: &dyn er_git::Git) -> Result<String> {
         let bytes = self.read_bytes(git, MAX_PREVIEW_BYTES)?;
         if bytes.contains(&0) {
@@ -421,6 +439,31 @@ pub struct ImagePreviewRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn remote_request(blob: Option<&str>) -> FilePreviewRequest {
+        FilePreviewRequest {
+            path: "docs/a.md".to_string(),
+            preview_context_key: String::new(),
+            preview_key: String::new(),
+            source: Source::Remote(
+                "o/r".to_string(),
+                "c".repeat(40),
+                false,
+                blob.map(str::to_string),
+            ),
+            github: Arc::new(crate::fake::FakeGitHub::default()),
+        }
+    }
+
+    #[test]
+    fn a_local_only_request_reads_a_remote_file_from_its_local_blob_or_not_at_all() {
+        let local = remote_request(Some("e69de29")).local_only("/repo");
+        assert!(matches!(
+            local.map(|request| request.source),
+            Some(Source::Blob(root, oid)) if root == "/repo" && oid == "e69de29"
+        ));
+        assert!(remote_request(None).local_only("/repo").is_none());
+    }
 
     #[test]
     fn a_document_path_must_stay_inside_the_checkout() {

@@ -18,7 +18,7 @@ use crate::tab_key::TabKey;
 use er_core::ai_state::AiState;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
-use er_core::preview_key::{PreviewKeyInputs, PreviewStamps};
+use er_core::preview_key::{file_preview_key, file_text_key, PreviewKeyInputs, PreviewStamps};
 use er_core::status::FileStatus;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::history::ScrollerCommit;
@@ -27,11 +27,13 @@ use er_github::gh_stack::{StackInfo, StackSource};
 use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
+use crate::file_texts::{KeptText, KeptTexts, TextSource};
 use crate::freshness::Freshness;
 use crate::protocol::TabContext;
 use crate::tab_pr::still_reads;
 use crate::tab_refresh::{AnchorOwner, Attach, Reattachment};
 use crate::ui_annotations::{UiRows, UiSection};
+use er_github::ports::Ports;
 
 #[derive(Clone)]
 pub struct TabContent {
@@ -75,24 +77,7 @@ impl TabContent {
     /// The inputs this content's preview keys read. Only History names its
     /// commit, so the other views key the same before and after a visit to it.
     pub fn preview_key_inputs(&self) -> PreviewKeyInputs<'_> {
-        let history_commit = self
-            .history
-            .as_ref()
-            .filter(|_| self.tab.mode == DiffMode::History)
-            .and_then(|history| history.selected.as_deref());
-        PreviewKeyInputs {
-            repo_root: &self.tab.repo_root,
-            remote_repo: self.tab.remote_repo.as_deref(),
-            mode: self.tab.mode,
-            checkout_root: self.tab.checkout_root.as_deref(),
-            preview_head_oid: self.diff.meta.preview_head_oid.as_deref(),
-            history_commit,
-            raw: Some(&self.diff.meta.raw),
-            diff_hash: &self.diff.meta.diff_hash,
-            headers: &self.diff.meta.headers,
-            mtimes: &self.diff.meta.stamps.mtimes,
-            blob_ids: &self.diff.meta.stamps.blob_ids,
-        }
+        preview_inputs(&self.tab, &self.diff.meta, self.history.as_deref())
     }
 
     pub(crate) fn from_loaded(key: TabKey, loaded: LoadedTab, revision: u64) -> Self {
@@ -147,6 +132,16 @@ impl TabContent {
     pub(crate) fn attach_over<'a>(
         &'a self,
         files: &'a [Arc<DiffFile>],
+        ports: Option<&'a Ports>,
+    ) -> Attach<'a, Arc<DiffFile>> {
+        self.attach_with(files, &self.ai.reattachment.texts, ports)
+    }
+
+    pub(crate) fn attach_with<'a>(
+        &'a self,
+        files: &'a [Arc<DiffFile>],
+        kept: &'a KeptTexts,
+        ports: Option<&'a Ports>,
     ) -> Attach<'a, Arc<DiffFile>> {
         Attach {
             files,
@@ -154,10 +149,63 @@ impl TabContent {
             current_hash: &self.context.diff_hash,
             file_hashes: self.ai.reattachment.file_hashes.clone(),
             owner: AnchorOwner::of(&self.tab, &self.context.er_dir, &self.context.comments_dir),
+            texts: TextSource {
+                inputs: self.preview_key_inputs(),
+                tab: &self.tab,
+                kept,
+                ports,
+            },
         }
     }
 
-    fn reattached_at(&self, paths: &BTreeSet<String>) -> ReloadedAi {
+    pub fn needs_document_text(&self, file: &str) -> bool {
+        let state = &self.ai.state;
+        let documents = state
+            .questions
+            .iter()
+            .flat_map(|questions| &questions.questions)
+            .chain(state.notes.iter().flat_map(|notes| &notes.notes))
+            .any(|row| row.file == file && row.in_reply_to.is_none() && row.is_document_anchor());
+        documents
+            && self
+                .ai
+                .reattachment
+                .texts
+                .get(file)
+                .is_none_or(|kept| kept.text.is_none())
+    }
+
+    pub(crate) fn shows_document(&self, file: &str, preview_key: &str) -> bool {
+        let key = file_preview_key(&self.preview_key_inputs(), file);
+        !key.is_empty() && key == preview_key
+    }
+
+    pub(crate) fn placing_document(&self, file: &str, source: &str) -> ContentPatch {
+        let mut kept = self.ai.reattachment.texts.clone();
+        kept.insert(
+            file.to_string(),
+            KeptText {
+                key: file_text_key(&self.preview_key_inputs(), file),
+                text: Some(Arc::from(source)),
+            },
+        );
+        let mut state = self.ai.state.clone();
+        let reattachment = self
+            .attach_with(&self.diff.files, &kept, None)
+            .in_memory(&mut state);
+        ContentPatch::Ai {
+            key: self.key,
+            since: self.ai.revision,
+            ai: Box::new(ReloadedAi {
+                state,
+                reattachment,
+                stamp: self.ai.stamp.clone(),
+                extras: self.ai.extras.clone(),
+            }),
+        }
+    }
+
+    fn reattached_at(&self, paths: &BTreeSet<String>, ports: Option<&Ports>) -> ReloadedAi {
         let files: Vec<Arc<DiffFile>> = self
             .diff
             .files
@@ -174,7 +222,7 @@ impl TabContent {
                 }
             })
             .collect();
-        let mut attach = self.attach_over(&files);
+        let mut attach = self.attach_over(&files, ports);
         attach.lazy = true;
         let mut state = self.ai.state.clone();
         let mut reattachment = attach.in_memory(&mut state);
@@ -187,7 +235,11 @@ impl TabContent {
         }
     }
 
-    pub(crate) fn parsed_ai(&self, files: &[(usize, DiffFile)]) -> Option<Box<ParsedAi>> {
+    pub(crate) fn parsed_ai(
+        &self,
+        files: &[(usize, DiffFile)],
+        ports: &Ports,
+    ) -> Option<Box<ParsedAi>> {
         let paths: BTreeSet<String> = files
             .iter()
             .flat_map(|(_, file)| match &file.status {
@@ -201,7 +253,7 @@ impl TabContent {
         let parsed = self.with_parsed(files.to_vec(), &[], self.diff.revision);
         Some(Box::new(ParsedAi {
             since: self.ai.revision,
-            ai: parsed.reattached_at(&paths),
+            ai: parsed.reattached_at(&paths, Some(ports)),
         }))
     }
 
@@ -917,7 +969,7 @@ pub(crate) fn apply(
                 let parsed = content.with_parsed(files, &expanded, revision);
                 let parsed = match ai {
                     Some(ai) if ai.since == content.ai.revision => parsed.with_ai(ai.ai, revision),
-                    Some(_) => parsed.with_ai(parsed.reattached_at(&paths), revision),
+                    Some(_) => parsed.with_ai(parsed.reattached_at(&paths, None), revision),
                     None => parsed,
                 };
                 *content = Arc::new(parsed);
@@ -1068,4 +1120,27 @@ fn annotates(state: &AiState, paths: &BTreeSet<String>) -> bool {
         .all_hints_ordered()
         .iter()
         .any(|(file, ..)| paths.contains(file))
+}
+
+pub(crate) fn preview_inputs<'a>(
+    tab: &'a ResolvedTab,
+    meta: &'a DiffMeta,
+    history: Option<&'a HistorySection>,
+) -> PreviewKeyInputs<'a> {
+    let history_commit = history
+        .filter(|_| tab.mode == DiffMode::History)
+        .and_then(|history| history.selected.as_deref());
+    PreviewKeyInputs {
+        repo_root: &tab.repo_root,
+        remote_repo: tab.remote_repo.as_deref(),
+        mode: tab.mode,
+        checkout_root: tab.checkout_root.as_deref(),
+        preview_head_oid: meta.preview_head_oid.as_deref(),
+        history_commit,
+        raw: Some(&meta.raw),
+        diff_hash: &meta.diff_hash,
+        headers: &meta.headers,
+        mtimes: &meta.stamps.mtimes,
+        blob_ids: &meta.stamps.blob_ids,
+    }
 }

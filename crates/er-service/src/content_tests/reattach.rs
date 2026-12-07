@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 
 use super::*;
 
+mod documents;
+
 const AFTER: &str = "\
 diff --git a/src/a.rs b/src/a.rs
 --- a/src/a.rs

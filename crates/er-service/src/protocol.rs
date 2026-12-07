@@ -89,6 +89,12 @@ pub enum Command {
         body: String,
         source: String,
     },
+    PlaceDocumentThreads {
+        context: TabContext,
+        file: String,
+        preview_key: String,
+        source: String,
+    },
     ReplyToThread {
         context: TabContext,
         parent_id: String,
@@ -781,6 +787,9 @@ pub enum Reply {
     /// A finding, checklist or review write landed, and the tabs that read
     /// the bucket hold its AI state.
     AiWritten,
+    DocumentThreadsPlaced {
+        tabs: usize,
+    },
     JobStarted {
         job: JobId,
     },
