@@ -4,6 +4,7 @@ use crate::attach::{
     apply_anchor_plan, attach_findings, plan_anchor_updates, renamed_from, FileFacts, PlannedAnchor,
 };
 use crate::diff::DiffFile;
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +79,11 @@ fn keep_document_rows(plan: &mut HashMap<String, PlannedAnchor>, rows: &[Private
     }
 }
 
-pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: bool) {
+pub fn refresh_finding_staleness<F: Borrow<DiffFile>>(
+    state: &mut AiState,
+    files: &[F],
+    lazy: bool,
+) {
     state.renamed_from = renamed_from(files);
     let facts = FileFacts {
         review_stale: state.is_stale,
@@ -86,6 +91,12 @@ pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: 
     };
     if let Some(review) = state.review.as_mut() {
         attach_findings(review, files, lazy, &facts);
+    }
+}
+
+pub fn check_finding_fixes<F: Borrow<DiffFile>>(state: &mut AiState, files: &[F], lazy: bool) {
+    if let Some(review) = state.review.as_mut() {
+        crate::code_fix::check_fixes(review, files, lazy);
     }
 }
 

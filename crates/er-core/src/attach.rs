@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use crate::ai_state::AiState;
@@ -144,32 +145,36 @@ pub struct DetachedItem {
     pub title: String,
 }
 
-pub fn renamed_from(files: &[DiffFile]) -> HashMap<String, String> {
+pub fn renamed_from<F: Borrow<DiffFile>>(files: &[F]) -> HashMap<String, String> {
     files
         .iter()
-        .filter_map(|file| match &file.status {
+        .map(Borrow::borrow)
+        .filter_map(|file: &DiffFile| match &file.status {
             FileStatus::Renamed(old) => Some((file.path.clone(), old.clone())),
             _ => None,
         })
         .collect()
 }
 
-struct DiffIndex<'a> {
-    files: &'a [DiffFile],
+pub(crate) struct DiffIndex<'a> {
+    files: Vec<&'a DiffFile>,
     by_path: HashMap<&'a str, usize>,
     by_old_path: HashMap<&'a str, usize>,
     lazy: bool,
 }
 
 impl<'a> DiffIndex<'a> {
-    fn new(files: &'a [DiffFile], lazy: bool) -> Self {
+    pub(crate) fn new<F: Borrow<DiffFile>>(files: &'a [F], lazy: bool) -> Self {
+        let files: Vec<&'a DiffFile> = files.iter().map(Borrow::borrow).collect();
         let by_path = files
             .iter()
+            .copied()
             .enumerate()
             .map(|(idx, file)| (file.path.as_str(), idx))
             .collect();
         let by_old_path = files
             .iter()
+            .copied()
             .enumerate()
             .filter_map(|(idx, file)| match &file.status {
                 FileStatus::Renamed(old) => Some((old.as_str(), idx)),
@@ -185,7 +190,7 @@ impl<'a> DiffIndex<'a> {
     }
 
     fn found(&self, idx: usize) -> (DiffLookup<'a>, &'a str) {
-        let file = &self.files[idx];
+        let file = self.files[idx];
         let lookup = if self.lazy && file.hunks.is_empty() && !file.compacted {
             DiffLookup::NotParsed
         } else {
@@ -194,7 +199,7 @@ impl<'a> DiffIndex<'a> {
         (lookup, file.path.as_str())
     }
 
-    fn candidates(&self, path: &str) -> Vec<(DiffLookup<'a>, &'a str)> {
+    pub(crate) fn candidates(&self, path: &str) -> Vec<(DiffLookup<'a>, &'a str)> {
         let found: Vec<_> = [self.by_path.get(path), self.by_old_path.get(path)]
             .into_iter()
             .flatten()
@@ -317,7 +322,12 @@ fn place_finding_in(
     }
 }
 
-pub fn attach_findings(review: &mut ErReview, files: &[DiffFile], lazy: bool, facts: &FileFacts) {
+pub fn attach_findings<F: Borrow<DiffFile>>(
+    review: &mut ErReview,
+    files: &[F],
+    lazy: bool,
+    facts: &FileFacts,
+) {
     let diff = DiffIndex::new(files, lazy);
     let moved = facts.moved(&review.file_hashes);
     let recorded = &review.file_hashes;
