@@ -13,7 +13,8 @@ use crate::types::ThreadAddressingSummary;
 use crate::GitHub;
 use crate::{
     BranchPrProbe, CheckRun, CreatedComment, GhNotification, GitHubComment, IssueComment,
-    NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle, ReviewThreadState,
+    NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData, PrStatusBundle,
+    PrSummary, ReviewThreadState,
 };
 use std::collections::HashMap;
 
@@ -732,24 +733,27 @@ impl GitHub for CliGitHub {
         CliGitHub::open_pr_refs_json(self, repo_slug)
     }
 
-    fn pr_view_json(
-        &self,
-        repo_slug: Option<&str>,
-        dir: Option<&str>,
-        number: u64,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
-        CliGitHub::pr_view_json(self, repo_slug, dir, number, fields)
+    fn pr_summary(&self, owner: &str, repo: &str, number: u64) -> Result<PrSummary, GhError> {
+        CliGitHub::pr_summary(self, owner, repo, number)
     }
 
-    fn pr_list_json(
+    fn pr_list_summaries(
         &self,
-        repo_slug: &str,
-        state: &str,
+        owner: &str,
+        repo: &str,
+        state: PrListState,
         limit: usize,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
-        CliGitHub::pr_list_json(self, repo_slug, state, limit, fields)
+    ) -> Result<Vec<PrSummary>, GhError> {
+        CliGitHub::pr_list_summaries(self, owner, repo, state, limit)
+    }
+
+    fn pr_check_rollups(
+        &self,
+        owner: &str,
+        repo: &str,
+        numbers: &[u64],
+    ) -> Result<Vec<crate::CheckRollup>, GhError> {
+        CliGitHub::pr_check_rollups(self, owner, repo, numbers)
     }
 
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError> {

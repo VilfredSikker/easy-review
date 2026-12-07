@@ -477,46 +477,297 @@ impl CliGitHub {
     }
 }
 
-impl CliGitHub {
-    pub(crate) fn pr_view_json(
-        &self,
-        repo_slug: Option<&str>,
-        dir: Option<&str>,
-        number: u64,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
-        let mut args = vec!["pr".to_string(), "view".to_string(), number.to_string()];
-        if let Some(slug) = repo_slug {
-            args.push("--repo".to_string());
-            args.push(slug.to_string());
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrListState {
+    Open,
+    Closed,
+}
+
+impl PrListState {
+    fn graphql_states(self) -> &'static str {
+        match self {
+            PrListState::Open => "[OPEN]",
+            PrListState::Closed => "[CLOSED,MERGED]",
         }
-        args.push("--json".to_string());
-        args.push(fields.to_string());
-        Ok(self.run_gh(&args, dir, None)?.body)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrSummary {
+    pub number: u64,
+    pub title: String,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub head_oid: String,
+    pub updated_at: String,
+    pub state: String,
+    pub is_draft: bool,
+    pub author: String,
+    pub assignees: Vec<String>,
+    pub requested_reviewers: Vec<String>,
+    pub review_decision: Option<String>,
+    pub merged_at: Option<String>,
+    pub latest_reviews: Vec<(String, String)>,
+}
+
+pub(crate) const PR_SUMMARY_FIELDS: &str = "number title headRefName baseRefName headRefOid updatedAt state isDraft mergedAt reviewDecision author{login} assignees(first:10){nodes{login}} reviewRequests(first:25){nodes{requestedReviewer{...on User{login} ...on Bot{login}}}} latestReviews(first:50){nodes{author{login} state}}";
+
+pub(crate) const RATE_LIMIT_FIELDS: &str = "rateLimit{cost remaining resetAt}";
+
+pub(crate) const PR_PAGE_SIZE: usize = 100;
+
+pub(crate) fn pr_list_summary_query(state: PrListState, page_size: usize) -> String {
+    format!(
+        "query($owner:String!,$name:String!,$after:String){{repository(owner:$owner,name:$name){{pullRequests(states:{},first:{page_size},after:$after,orderBy:{{field:CREATED_AT,direction:DESC}}){{pageInfo{{hasNextPage endCursor}} nodes{{{PR_SUMMARY_FIELDS}}}}}}} {RATE_LIMIT_FIELDS}}}",
+        state.graphql_states()
+    )
+}
+
+pub(crate) fn pr_summary_query() -> String {
+    format!(
+        "query($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{{PR_SUMMARY_FIELDS}}}}} {RATE_LIMIT_FIELDS}}}"
+    )
+}
+
+#[derive(Deserialize)]
+struct RawSummary {
+    number: u64,
+    #[serde(default)]
+    title: String,
+    #[serde(default, rename = "headRefName")]
+    head_ref_name: String,
+    #[serde(default, rename = "baseRefName")]
+    base_ref_name: String,
+    #[serde(default, rename = "headRefOid")]
+    head_ref_oid: String,
+    #[serde(default, rename = "updatedAt")]
+    updated_at: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default, rename = "isDraft")]
+    is_draft: bool,
+    #[serde(default, rename = "mergedAt")]
+    merged_at: Option<String>,
+    #[serde(default, rename = "reviewDecision")]
+    review_decision: Option<String>,
+    #[serde(default)]
+    author: Option<RawLogin>,
+    #[serde(default)]
+    assignees: RawNodes<RawLogin>,
+    #[serde(default, rename = "reviewRequests")]
+    review_requests: RawNodes<RawReviewRequest>,
+    #[serde(default, rename = "latestReviews")]
+    latest_reviews: RawNodes<RawReview>,
+}
+
+#[derive(Deserialize)]
+struct RawNodes<T> {
+    #[serde(default = "Vec::new")]
+    nodes: Vec<Option<T>>,
+}
+
+impl<T> Default for RawNodes<T> {
+    fn default() -> Self {
+        Self { nodes: Vec::new() }
+    }
+}
+
+impl<T> RawNodes<T> {
+    fn into_iter(self) -> impl Iterator<Item = T> {
+        self.nodes.into_iter().flatten()
+    }
+}
+
+#[derive(Deserialize)]
+struct RawLogin {
+    #[serde(default)]
+    login: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawReviewRequest {
+    #[serde(default, rename = "requestedReviewer")]
+    requested_reviewer: Option<RawLogin>,
+}
+
+#[derive(Deserialize)]
+struct RawReview {
+    #[serde(default)]
+    author: Option<RawLogin>,
+    #[serde(default)]
+    state: String,
+}
+
+impl From<RawSummary> for PrSummary {
+    fn from(raw: RawSummary) -> Self {
+        let login = |l: Option<RawLogin>| l.and_then(|l| l.login).filter(|s| !s.is_empty());
+        PrSummary {
+            number: raw.number,
+            title: raw.title,
+            head_ref: raw.head_ref_name,
+            base_ref: raw.base_ref_name,
+            head_oid: raw.head_ref_oid,
+            updated_at: raw.updated_at,
+            state: raw.state,
+            is_draft: raw.is_draft,
+            author: login(raw.author).unwrap_or_default(),
+            assignees: raw
+                .assignees
+                .into_iter()
+                .filter_map(|a| login(Some(a)))
+                .collect(),
+            requested_reviewers: raw
+                .review_requests
+                .into_iter()
+                .filter_map(|r| login(r.requested_reviewer))
+                .collect(),
+            review_decision: raw.review_decision.filter(|s| !s.is_empty()),
+            merged_at: raw.merged_at.filter(|s| !s.is_empty()),
+            latest_reviews: raw
+                .latest_reviews
+                .into_iter()
+                .filter_map(|r| login(r.author).map(|l| (l, r.state)))
+                .collect(),
+        }
+    }
+}
+
+pub struct PrSummaryPage {
+    pub prs: Vec<PrSummary>,
+    pub next: Option<String>,
+}
+
+pub fn parse_pr_list_summary_page(json: &str) -> Result<PrSummaryPage> {
+    #[derive(Deserialize)]
+    struct PageInfo {
+        #[serde(default, rename = "hasNextPage")]
+        has_next_page: bool,
+        #[serde(default, rename = "endCursor")]
+        end_cursor: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Connection {
+        #[serde(rename = "pageInfo")]
+        page_info: PageInfo,
+        #[serde(default = "Vec::new")]
+        nodes: Vec<Option<RawSummary>>,
+    }
+    #[derive(Deserialize)]
+    struct Repository {
+        #[serde(rename = "pullRequests")]
+        pull_requests: Connection,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        repository: Repository,
+    }
+    #[derive(Deserialize)]
+    struct Root {
+        data: Data,
+    }
+    let root: Root = serde_json::from_str(json).context("invalid PR list JSON")?;
+    let connection = root.data.repository.pull_requests;
+    let next = connection
+        .page_info
+        .end_cursor
+        .filter(|_| connection.page_info.has_next_page);
+    Ok(PrSummaryPage {
+        prs: connection
+            .nodes
+            .into_iter()
+            .flatten()
+            .map(PrSummary::from)
+            .collect(),
+        next,
+    })
+}
+
+pub fn parse_pr_summary(json: &str) -> Result<PrSummary> {
+    #[derive(Deserialize)]
+    struct Repository {
+        #[serde(rename = "pullRequest")]
+        pull_request: Option<RawSummary>,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        repository: Repository,
+    }
+    #[derive(Deserialize)]
+    struct Root {
+        data: Data,
+    }
+    let root: Root = serde_json::from_str(json).context("invalid PR JSON")?;
+    root.data
+        .repository
+        .pull_request
+        .map(PrSummary::from)
+        .context("GitHub answered no pull request")
+}
+
+pub(crate) fn log_query_cost(label: &str, json: &str) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+        return;
+    };
+    let rate = &value["data"]["rateLimit"];
+    if let Some(cost) = rate["cost"].as_u64() {
+        log::info!(
+            "[gh-cost] {label}: cost {cost}, remaining {}, resets {}",
+            rate["remaining"].as_u64().unwrap_or_default(),
+            rate["resetAt"].as_str().unwrap_or("?")
+        );
+    }
+}
+
+impl CliGitHub {
+    pub(crate) fn pr_list_summaries(
+        &self,
+        owner: &str,
+        repo: &str,
+        state: PrListState,
+        limit: usize,
+    ) -> Result<Vec<PrSummary>, GhError> {
+        let mut prs: Vec<PrSummary> = Vec::new();
+        let mut after: Option<String> = None;
+        while prs.len() < limit {
+            let page = (limit - prs.len()).min(PR_PAGE_SIZE);
+            let query = pr_list_summary_query(state, page);
+            let mut strings = vec![("owner", owner), ("name", repo)];
+            if let Some(cursor) = after.as_deref() {
+                strings.push(("after", cursor));
+            }
+            let args = crate::cli::graphql_args(&query, &strings, &[]);
+            let out = self.run_gh_timed(&args, None, None, std::time::Duration::from_secs(60))?;
+            let json = String::from_utf8_lossy(&out.body);
+            log_query_cost(&format!("pr list {owner}/{repo}"), &json);
+            let parsed = parse_pr_list_summary_page(&json).map_err(GhError::from)?;
+            for pr in parsed.prs {
+                if !prs.iter().any(|p| p.number == pr.number) {
+                    prs.push(pr);
+                }
+            }
+            match parsed.next {
+                Some(cursor) => after = Some(cursor),
+                None => break,
+            }
+        }
+        prs.truncate(limit);
+        Ok(prs)
     }
 
-    pub(crate) fn pr_list_json(
+    pub(crate) fn pr_summary(
         &self,
-        repo_slug: &str,
-        state: &str,
-        limit: usize,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
-        let args = vec![
-            "pr".to_string(),
-            "list".to_string(),
-            "--repo".to_string(),
-            repo_slug.to_string(),
-            "--state".to_string(),
-            state.to_string(),
-            "--json".to_string(),
-            fields.to_string(),
-            "--limit".to_string(),
-            limit.to_string(),
-        ];
-        Ok(self
-            .run_gh_timed(&args, None, None, std::time::Duration::from_secs(60))?
-            .body)
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> Result<PrSummary, GhError> {
+        let n = number.to_string();
+        let json = self.graphql(
+            &pr_summary_query(),
+            &[("owner", owner), ("name", repo)],
+            &[("number", &n)],
+        )?;
+        log_query_cost(&format!("pr {owner}/{repo}#{number}"), &json);
+        parse_pr_summary(&json).map_err(GhError::from)
     }
 }
 

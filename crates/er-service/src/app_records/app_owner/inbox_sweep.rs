@@ -305,68 +305,98 @@ impl AppOwner {
         }
         drop(inbox);
 
+        let mut ci_by_repo: Vec<(RepoKey, Vec<CiPr>)> = Vec::new();
         for (remote, owner, pr_number, repo_name, pr_title, head_ref) in ci_work {
-            let ci_key = format!("{remote}#{pr_number}");
-            let checks = match github.pr_checks_remote(&owner, &repo_name, pr_number) {
-                Ok(checks) => checks,
+            let repo_key = (remote, owner, repo_name);
+            let pr = (pr_number, pr_title, head_ref);
+            match ci_by_repo.iter_mut().find(|(key, _)| *key == repo_key) {
+                Some((_, prs)) => prs.push(pr),
+                None => ci_by_repo.push((repo_key, vec![pr])),
+            }
+        }
+        for ((remote, owner, repo_name), prs) in ci_by_repo {
+            let numbers: Vec<u64> = prs.iter().map(|(number, _, _)| *number).collect();
+            let rollups = match github.pr_check_rollups(&owner, &repo_name, &numbers) {
+                Ok(rollups) => rollups,
                 Err(er_github::GhError::RateLimited { .. }) => continue,
                 Err(_) => {
-                    lock(&self.inbox)
-                        .ci_state
-                        .entry(ci_key)
-                        .or_insert_with(|| ObservedCiState {
-                            fetched_at_ms: now,
-                            check_state: "unknown".to_string(),
-                            failing_checks: Vec::new(),
-                        })
-                        .fetched_at_ms = now;
+                    let mut inbox = lock(&self.inbox);
+                    for pr_number in numbers {
+                        inbox
+                            .ci_state
+                            .entry(format!("{remote}#{pr_number}"))
+                            .or_insert_with(|| ObservedCiState {
+                                fetched_at_ms: now,
+                                check_state: "unknown".to_string(),
+                                failing_checks: Vec::new(),
+                            })
+                            .fetched_at_ms = now;
+                    }
                     continue;
                 }
             };
-            let (state_name, failing_checks) = normalize_check_state(&checks);
-            let mut inbox = lock(&self.inbox);
-            let prev = inbox.ci_state.get(&ci_key).cloned();
-            let prev_state = prev
-                .as_ref()
-                .map(|c| c.check_state.as_str())
-                .unwrap_or("unknown");
-            if state_name == "failure" && prev_state != "failure" {
-                let body = if failing_checks.is_empty() {
-                    pr_title.clone()
+            for (pr_number, pr_title, head_ref) in prs {
+                let ci_key = format!("{remote}#{pr_number}");
+                let rollup = rollups
+                    .iter()
+                    .find(|(number, _)| *number == pr_number)
+                    .and_then(|(_, state)| state.as_deref());
+                let state_name = rollup_state_name(rollup).to_string();
+                let prev = lock(&self.inbox).ci_state.get(&ci_key).cloned();
+                let prev_state = prev
+                    .as_ref()
+                    .map(|c| c.check_state.as_str())
+                    .unwrap_or("unknown");
+                let newly_failing = state_name == "failure" && prev_state != "failure";
+                let failing_checks = if newly_failing {
+                    github
+                        .pr_checks_remote(&owner, &repo_name, pr_number)
+                        .map(|checks| normalize_check_state(&checks).1)
+                        .unwrap_or_default()
+                } else if state_name == "failure" {
+                    prev.map(|c| c.failing_checks).unwrap_or_default()
                 } else {
-                    format!("{pr_title} — failing: {}", failing_checks.join(", "))
+                    Vec::new()
                 };
-                new_items.push(InboxItem {
-                    id: format!("inbox-ci-failed-{remote}-{pr_number}-{now}"),
-                    kind: "ci_failed".to_string(),
-                    severity: "warning".to_string(),
-                    title: format!("CI failed on PR #{pr_number}"),
-                    body,
-                    source: "github".to_string(),
-                    target: InboxTarget {
-                        project_id: project_by_remote.get(&remote).map(|p| p.id.clone()),
-                        repo_root: project_by_remote.get(&remote).map(|p| p.root_path.clone()),
-                        remote: Some(remote.clone()),
-                        pr_number: Some(pr_number),
-                        branch: Some(head_ref.clone()),
-                        url: None,
+                if newly_failing {
+                    let body = if failing_checks.is_empty() {
+                        pr_title.clone()
+                    } else {
+                        format!("{pr_title} — failing: {}", failing_checks.join(", "))
+                    };
+                    new_items.push(InboxItem {
+                        id: format!("inbox-ci-failed-{remote}-{pr_number}-{now}"),
+                        kind: "ci_failed".to_string(),
+                        severity: "warning".to_string(),
+                        title: format!("CI failed on PR #{pr_number}"),
+                        body,
+                        source: "github".to_string(),
+                        target: InboxTarget {
+                            project_id: project_by_remote.get(&remote).map(|p| p.id.clone()),
+                            repo_root: project_by_remote.get(&remote).map(|p| p.root_path.clone()),
+                            remote: Some(remote.clone()),
+                            pr_number: Some(pr_number),
+                            branch: Some(head_ref.clone()),
+                            url: None,
+                        },
+                        created_at_ms: now,
+                        read_at_ms: None,
+                        dedupe_key: format!("github:{remote}:{pr_number}:ci_failed"),
+                    });
+                }
+                let mut inbox = lock(&self.inbox);
+                inbox.ci_state.insert(
+                    ci_key.clone(),
+                    ObservedCiState {
+                        fetched_at_ms: now,
+                        check_state: state_name.clone(),
+                        failing_checks: failing_checks.clone(),
                     },
-                    created_at_ms: now,
-                    read_at_ms: None,
-                    dedupe_key: format!("github:{remote}:{pr_number}:ci_failed"),
-                });
-            }
-            inbox.ci_state.insert(
-                ci_key.clone(),
-                ObservedCiState {
-                    fetched_at_ms: now,
-                    check_state: state_name.clone(),
-                    failing_checks: failing_checks.clone(),
-                },
-            );
-            if let Some(pr_state) = inbox.observed_pr.get_mut(&ci_key) {
-                pr_state.check_state = Some(state_name);
-                pr_state.failing_checks = failing_checks;
+                );
+                if let Some(pr_state) = inbox.observed_pr.get_mut(&ci_key) {
+                    pr_state.check_state = Some(state_name);
+                    pr_state.failing_checks = failing_checks;
+                }
             }
         }
 
@@ -510,6 +540,18 @@ fn refresh_failed_item(
         created_at_ms: now,
         read_at_ms: None,
         dedupe_key: format!("github:{remote}:refresh_failed"),
+    }
+}
+
+type RepoKey = (String, String, String);
+type CiPr = (u64, String, String);
+
+fn rollup_state_name(rollup: Option<&str>) -> &'static str {
+    match rollup.map(str::to_ascii_uppercase).as_deref() {
+        Some("SUCCESS") => "success",
+        Some("FAILURE" | "ERROR") => "failure",
+        Some("PENDING" | "EXPECTED") => "pending",
+        _ => "unknown",
     }
 }
 

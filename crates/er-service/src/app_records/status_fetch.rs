@@ -41,6 +41,8 @@ pub(crate) fn fetch_github_status(
         can_bypass_rules(github, owner, repo, number, &overview, base_has_merge_queue);
     let comments = bundle.comments;
     let reviews = bundle.reviews;
+    let comments_count = bundle.comments_count;
+    let reviews_count = bundle.reviews_count;
     on_change(
         "gh_status_fetch",
         &[
@@ -120,8 +122,8 @@ pub(crate) fn fetch_github_status(
         mergeable: overview.mergeable,
         labels: overview.labels,
         checks: check_summaries,
-        comments_count: comments.len(),
-        reviews_count: reviews.len(),
+        comments_count,
+        reviews_count,
         recent_comments,
         recent_reviews,
         last_updated,

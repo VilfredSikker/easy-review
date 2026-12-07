@@ -147,6 +147,50 @@ fn pr_target_with(
     })
 }
 
+type DiffKey = (String, String, u64, String);
+
+const DIFFS_KEPT: usize = 8;
+
+static DIFFS_AT_HEAD: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::VecDeque<(DiffKey, String, String)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn diff_comes_from_github(ctx: &TabContext) -> bool {
+    ctx.remote_repo.is_some()
+        || (ctx.local_branch_view.is_some()
+            && ctx.checkout_root.is_none()
+            && ctx.pr_number.is_some())
+}
+
+fn diff_at_head(
+    key: DiffKey,
+    head: &str,
+    fetch: impl FnOnce() -> Result<String, WorkspaceError>,
+) -> Result<String, WorkspaceError> {
+    let kept = |diffs: &std::collections::VecDeque<(DiffKey, String, String)>| {
+        diffs
+            .iter()
+            .find(|(k, h, _)| *k == key && h == head)
+            .map(|(_, _, raw)| raw.clone())
+    };
+    let lock = || {
+        DIFFS_AT_HEAD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some(raw) = kept(&lock()) {
+        return Ok(raw);
+    }
+    let raw = fetch()?;
+    let mut diffs = lock();
+    diffs.retain(|(k, _, _)| *k != key);
+    diffs.push_back((key, head.to_string(), raw.clone()));
+    while diffs.len() > DIFFS_KEPT {
+        diffs.pop_front();
+    }
+    Ok(raw)
+}
+
 /// Reads the tab's PR comments and overview. The diff the comments anchor to
 /// is read here through the ports, so the command carries only the tab.
 pub(crate) fn fetch_sync(
@@ -155,12 +199,25 @@ pub(crate) fn fetch_sync(
     source: SyncSource,
 ) -> Result<Fetched, WorkspaceError> {
     let ports = match source {
-        SyncSource::Background => deps.ports().background(),
+        SyncSource::Background { .. } => deps.ports().background(),
         SyncSource::Manual { .. } => deps.ports().clone(),
     };
     let github = ports.github.clone();
     let pr = pr_target_with(deps, &*github, &context)?;
-    let raw = fetch_raw_with(&ports, &context)?;
+    let raw = match &source {
+        SyncSource::Background {
+            head_oid: Some(head),
+        } if diff_comes_from_github(&context) => {
+            let key = (
+                pr.owner.clone(),
+                pr.repo.clone(),
+                pr.number,
+                context.scope.clone(),
+            );
+            diff_at_head(key, head, || fetch_raw_with(&ports, &context))?
+        }
+        _ => fetch_raw_with(&ports, &context)?,
+    };
     let anchor_hash = er_core::hash::compute_diff_hash(&raw);
     // The fetched diff is the branch diff on a branch tab; a staged or
     // unstaged tab keeps the branch hash it was given.
@@ -198,10 +255,10 @@ pub(crate) fn fetch_sync(
             }
             true
         }
-        SyncSource::Background => false,
+        SyncSource::Background { .. } => false,
     };
     let fetched = fetch_comment_sync(&sync, use_cache)?;
-    if source == SyncSource::Background {
+    if matches!(source, SyncSource::Background { .. }) {
         // This read supersedes any cached bundle, so a manual pull within the
         // bundle's lifetime cannot go back to an older one.
         github.invalidate_comments();
@@ -212,4 +269,36 @@ pub(crate) fn fetch_sync(
         fetched,
         store,
     })))
+}
+
+#[cfg(test)]
+mod diff_at_head_tests {
+    use super::*;
+
+    fn key(n: u64) -> DiffKey {
+        ("diff-at-head".into(), "r".into(), n, "branch".into())
+    }
+
+    #[test]
+    fn a_diff_is_read_once_per_head() {
+        let mut reads = 0;
+        let mut read = |raw: &str| {
+            reads += 1;
+            Ok::<_, WorkspaceError>(raw.to_string())
+        };
+        assert_eq!(diff_at_head(key(1), "a", || read("one")).unwrap(), "one");
+        assert_eq!(diff_at_head(key(1), "a", || read("two")).unwrap(), "one");
+        assert_eq!(
+            diff_at_head(key(1), "b", || read("three")).unwrap(),
+            "three"
+        );
+        assert_eq!(reads, 2);
+    }
+
+    #[test]
+    fn a_failed_read_is_not_kept() {
+        let failed = diff_at_head(key(2), "a", || Err(WorkspaceError::Failed("no".into())));
+        assert!(failed.is_err());
+        assert_eq!(diff_at_head(key(2), "a", || Ok("ok".into())).unwrap(), "ok");
+    }
 }

@@ -6,6 +6,7 @@ import {
   decisionEvent,
   initialDecision,
   pendingThreadIds,
+  samePendingReview,
   submittedToast,
   type PendingReview,
   type ReviewDecision,
@@ -43,6 +44,10 @@ class PendingReviewStore {
 
   follow(key: string | null): void {
     if (key === this.key) return;
+    if (samePendingReview(this.key, key)) {
+      this.key = key;
+      return;
+    }
     this.key = key;
     this.review = null;
     this.error = null;
@@ -57,14 +62,14 @@ class PendingReviewStore {
     this.loading = true;
     try {
       const review = await getPendingReview();
-      if (this.key === key) {
+      if (samePendingReview(key, this.key)) {
         this.review = review;
         this.error = null;
       }
     } catch (e) {
-      if (this.key === key) this.error = String(e);
+      if (samePendingReview(key, this.key)) this.error = String(e);
     } finally {
-      if (this.key === key) this.loading = false;
+      if (samePendingReview(key, this.key)) this.loading = false;
     }
   }
 
@@ -85,7 +90,7 @@ class PendingReviewStore {
     this.busy = true;
     try {
       const review = await addPendingReviewComment(target, text);
-      if (this.key === key) this.review = review;
+      if (samePendingReview(key, this.key)) this.review = review;
       app.showToast("success", addedToast(review.comments.length), undefined, {
         action: { label: "Review", onClick: () => this.show() },
       });
@@ -120,7 +125,7 @@ class PendingReviewStore {
     this.busy = true;
     try {
       const review = await removePendingReviewComment(commentId);
-      if (this.key === key) this.review = review;
+      if (samePendingReview(key, this.key)) this.review = review;
       void app.cmd("pull_github_comments", { force: true });
     } catch (e) {
       app.showToast("error", String(e));

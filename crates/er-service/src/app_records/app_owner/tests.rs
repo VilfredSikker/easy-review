@@ -421,11 +421,11 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
             let names: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
             lock(&hears).push(format!("{kind}: {}", names.join(" ")));
         });
-        let github = |json: &[u8]| -> Arc<dyn er_github::GitHub> {
-            Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())))
+        let github = || -> Arc<dyn er_github::GitHub> {
+            Arc::new(er_github::FakeGitHub::default().with_pr_list_summaries(Ok(Vec::new())))
         };
 
-        assert!(owner.refresh_prs(github(b"[]")).is_empty());
+        assert!(owner.refresh_prs(github()).is_empty());
         assert_eq!(
             *lock(&heard),
             [
@@ -435,7 +435,7 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
         );
 
         lock(&heard).clear();
-        assert_eq!(owner.refresh_remote_prs(github(b"[]"), "acme/a"), Ok(()));
+        assert_eq!(owner.refresh_remote_prs(github(), "acme/a"), Ok(()));
         assert_eq!(*lock(&heard), ["pr_list_fetch: count remote ms"]);
     });
 }

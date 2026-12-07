@@ -467,13 +467,13 @@ pub enum Command {
 }
 
 /// What started a comment sync, which decides how fresh the read must be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncSource {
     /// The user asked. `force` skips the hover-prefetch bundle.
     Manual { force: bool },
-    /// The periodic tick. Always reads GitHub, then drops the cached bundle so
-    /// a later manual pull cannot go back to an older one.
-    Background,
+    /// The periodic tick. Always reads the comments and drops the cached
+    /// bundle; a PR diff read at the same head is reused (ADR 0119).
+    Background { head_oid: Option<String> },
 }
 
 /// A line the composer selected for the pending review, in its side's numbering.

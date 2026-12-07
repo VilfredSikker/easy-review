@@ -9,6 +9,7 @@ import {
   pendingCommentWhere,
   pendingReviewKey,
   pendingThreadIds,
+  samePendingReview,
   reviewGate,
   singleCommentBlockedReason,
   submitBlockedReason,
@@ -101,6 +102,14 @@ describe("pending identity", () => {
     expect(pendingReviewKey(null, gh())).toBeNull();
     expect(pendingReviewKey(7, gh())).toBe("o/r#7");
     expect(pendingReviewKey(9, gh())).toBe("#9");
+  });
+
+  it("treats a key that learned its repo as the same review", () => {
+    expect(samePendingReview("#7", "o/r#7")).toBe(true);
+    expect(samePendingReview("o/r#7", "#7")).toBe(false);
+    expect(samePendingReview("#7", "o/r#17")).toBe(false);
+    expect(samePendingReview("o/r#7", "x/y#7")).toBe(false);
+    expect(samePendingReview("#7", null)).toBe(false);
   });
 });
 

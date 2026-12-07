@@ -236,7 +236,7 @@ fn my_open_pr() -> crate::app_records::sidebar::PrInfo {
 }
 
 fn checks_calls_over_two_sweeps(error: er_github::GhError) -> usize {
-    let github = er_github::FakeGitHub::default().with_pr_checks_remote(Err(error));
+    let github = er_github::FakeGitHub::default().with_pr_check_rollups(Err(error));
     let owner = owner(Some("me"));
     owner.cache_pr("acme/a", my_open_pr());
     let prefs = InboxConfig::default();
@@ -245,8 +245,83 @@ fn checks_calls_over_two_sweeps(error: er_github::GhError) -> usize {
     github
         .calls()
         .iter()
-        .filter(|call| call.starts_with("pr_checks_remote"))
+        .filter(|call| call.starts_with("pr_check_rollups"))
         .count()
+}
+
+fn my_pr(number: u64) -> crate::app_records::sidebar::PrInfo {
+    let mut pr = my_open_pr();
+    pr.number = number;
+    pr
+}
+
+#[test]
+fn ci_for_every_authored_pr_is_one_rollup_call_per_repo() {
+    in_storage(|| {
+        let github = er_github::FakeGitHub::default().with_pr_check_rollups(Ok(vec![
+            (7, Some("SUCCESS".into())),
+            (8, Some("PENDING".into())),
+            (9, None),
+        ]));
+        let owner = owner(Some("me"));
+        for number in [7, 8, 9] {
+            owner.cache_pr("acme/a", my_pr(number));
+        }
+
+        owner.sweep_inbox(&github, &InboxConfig::default(), None);
+
+        let calls = github.calls();
+        let rollups: Vec<&String> = calls
+            .iter()
+            .filter(|call| call.starts_with("pr_check_rollups"))
+            .collect();
+        assert_eq!(rollups.len(), 1, "{calls:?}");
+        assert!(rollups[0].contains("numbers=[7, 8, 9]"), "{calls:?}");
+        assert!(
+            !calls
+                .iter()
+                .any(|call| call.starts_with("pr_checks_remote")),
+            "no PR turned red, so no per-PR checks call: {calls:?}"
+        );
+        let inbox = owner.inbox.lock().unwrap();
+        assert_eq!(inbox.ci_state["acme/a#7"].check_state, "success");
+        assert_eq!(inbox.ci_state["acme/a#8"].check_state, "pending");
+        assert_eq!(inbox.ci_state["acme/a#9"].check_state, "unknown");
+    });
+}
+
+#[test]
+fn a_pr_that_turns_red_reads_its_failing_check_names_once() {
+    in_storage(|| {
+        let github = er_github::FakeGitHub::default()
+            .with_pr_check_rollups(Ok(vec![(7, Some("FAILURE".into()))]))
+            .with_pr_checks_remote(Ok(vec![er_github::CheckRun {
+                name: "test".into(),
+                status: "COMPLETED".into(),
+                conclusion: "FAILURE".into(),
+                ..Default::default()
+            }]));
+        let owner = owner(Some("me"));
+        owner.cache_pr("acme/a", my_open_pr());
+
+        owner.sweep_inbox(&github, &InboxConfig::default(), None);
+
+        let inbox = owner.inbox.lock().unwrap();
+        assert_eq!(inbox.ci_state["acme/a#7"].check_state, "failure");
+        assert_eq!(
+            inbox.ci_state["acme/a#7"].failing_checks,
+            vec!["test".to_string()]
+        );
+        let calls = github.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("pr_checks_remote"))
+                .count(),
+            1,
+            "{calls:?}"
+        );
+    });
 }
 
 #[test]

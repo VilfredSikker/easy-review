@@ -501,7 +501,58 @@ fn check_time(v: &serde_json::Value) -> Option<String> {
 pub struct PrStatusBundle {
     pub overview: PrOverviewFull,
     pub comments: Vec<PrComment>,
+    pub comments_count: usize,
     pub reviews: Vec<PrReview>,
+    pub reviews_count: usize,
+}
+
+pub(crate) const PR_STATUS_RECENT_COMMENTS: usize = 5;
+
+pub(crate) fn pr_status_query() -> String {
+    format!(
+        "query($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{\
+number title body state isDraft url createdAt reviewDecision mergeable mergeStateStatus \
+headRefName headRefOid baseRefName isCrossRepository author{{login}} autoMergeRequest{{mergeMethod}} \
+labels(first:50){{nodes{{name}}}} \
+reviewRequests(first:50){{nodes{{requestedReviewer{{__typename ...on User{{login}} ...on Bot{{login}} ...on Team{{slug name}}}}}}}} \
+commits(last:1){{totalCount}} \
+comments(last:{PR_STATUS_RECENT_COMMENTS}){{totalCount nodes{{author{{login}} body createdAt url}}}} \
+reviews(last:100){{totalCount nodes{{author{{login}} state body submittedAt commit{{oid}}}}}}\
+}}}} {}}}",
+        crate::lookup::RATE_LIMIT_FIELDS
+    )
+}
+
+pub fn parse_pr_status(json: &str) -> Result<PrStatusBundle> {
+    let root: serde_json::Value = serde_json::from_str(json).context("invalid PR status JSON")?;
+    let pr = &root["data"]["repository"]["pullRequest"];
+    if !pr.is_object() {
+        anyhow::bail!("GitHub answered no pull request");
+    }
+    let nodes = |key: &str| pr[key]["nodes"].as_array().cloned().unwrap_or_default();
+    let total = |key: &str| pr[key]["totalCount"].as_u64().unwrap_or(0) as usize;
+    let mut flat = pr.clone();
+    flat["labels"] = serde_json::Value::Array(nodes("labels"));
+    flat["reviewRequests"] = serde_json::Value::Array(
+        nodes("reviewRequests")
+            .into_iter()
+            .map(|r| r["requestedReviewer"].clone())
+            .filter(serde_json::Value::is_object)
+            .collect(),
+    );
+    flat["comments"] = serde_json::Value::Array(nodes("comments"));
+    flat["reviews"] = serde_json::Value::Array(nodes("reviews"));
+    flat["commits"] = serde_json::Value::Null;
+    let flat = flat.to_string();
+    let mut overview = parse_pr_overview(&flat)?;
+    overview.commit_count = total("commits");
+    Ok(PrStatusBundle {
+        overview,
+        comments: parse_pr_comments(&flat)?,
+        comments_count: total("comments"),
+        reviews: parse_pr_reviews(&flat)?,
+        reviews_count: total("reviews"),
+    })
 }
 
 impl CliGitHub {
@@ -511,28 +562,14 @@ impl CliGitHub {
         repo: &str,
         number: u64,
     ) -> Result<PrStatusBundle, GhError> {
-        let repo_slug = format!("{owner}/{repo}");
-        let out = self.run_gh_args(
-            &[
-                "pr",
-                "view",
-                &number.to_string(),
-                "--repo",
-                &repo_slug,
-                "--json",
-                "number,title,body,state,isDraft,author,reviewDecision,mergeable,mergeStateStatus,headRefName,headRefOid,isCrossRepository,autoMergeRequest,baseRefName,labels,url,comments,reviews,createdAt,reviewRequests,commits",
-            ],
-            None,
+        let n = number.to_string();
+        let json = self.graphql(
+            &pr_status_query(),
+            &[("owner", owner), ("name", repo)],
+            &[("number", &n)],
         )?;
-        let json = String::from_utf8_lossy(&out.body);
-        let overview = parse_pr_overview(&json)?;
-        let comments = parse_pr_comments(&json).unwrap_or_default();
-        let reviews = parse_pr_reviews(&json).unwrap_or_default();
-        Ok(PrStatusBundle {
-            overview,
-            comments,
-            reviews,
-        })
+        crate::lookup::log_query_cost(&format!("pr status {owner}/{repo}#{number}"), &json);
+        parse_pr_status(&json).map_err(GhError::from)
     }
 
     pub(crate) fn pr_checks_remote(
