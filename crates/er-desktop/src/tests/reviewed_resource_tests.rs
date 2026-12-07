@@ -1,5 +1,6 @@
-use er_engine::TabKey;
 use er_protocol::{Ack, Command, ErErrorKind, PaintedView, Resource, ResourceKey, TabReviewed};
+use er_service::front_end::TabKey;
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 
 use super::diff_command_tests::{send, with_tab};
 use super::diff_resource_tests::{fake_git, fake_ports, state_over, with_storage};
@@ -125,9 +126,13 @@ fn named(ack: &Ack) -> Vec<(ResourceKey, u64)> {
         .collect()
 }
 
-fn seed_tour(state: &DesktopState, key: TabKey, tab: &er_engine::tabs_record::TabDescriptor) {
+fn seed_tour(
+    state: &DesktopState,
+    key: TabKey,
+    tab: &er_service::front_end::tabs_record::TabDescriptor,
+) {
     let content = state.service.tab_content(key, tab).expect("the loaded tab");
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErTour>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::tour::ErTour>(
         std::path::Path::new(&content.context.er_dir),
         serde_json::json!({
             "version": 1,
@@ -218,9 +223,8 @@ fn the_mark_reviewed_reports_its_median() {
     }
     with_storage(|dir| {
         let git: Arc<dyn er_git::Git> = Arc::new(fake_git().with_diff_raw(Ok(raw)));
-        let github: Arc<dyn er_engine::github::GitHub> =
-            Arc::new(er_engine::github::FakeGitHub::default());
-        let state = state_over(dir, er_engine::ports::Ports { git, github });
+        let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+        let state = state_over(dir, er_github::Ports { git, github });
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo: {e}"));
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());

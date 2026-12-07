@@ -19,10 +19,8 @@ fn project(id: &str, root: &str, remote: Option<&str>) -> ProjectRecord {
 }
 
 fn save(file: &ProjectsFile) {
-    let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-    er_engine::store_registry::store()
-        .write_durable(&key, file)
-        .unwrap();
+    let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+    er_store::layout::store().write_durable(&key, file).unwrap();
     projects::invalidate_load_cache();
 }
 
@@ -69,7 +67,7 @@ fn version(owner: &AppOwner, key: &ResourceKey) -> u64 {
 
 fn in_storage(test: impl FnOnce()) {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), test);
+    er_store::root::with_test_storage_root(tmp.path(), test);
 }
 
 /// A refresh that gives one project's branch a worktree moves that
@@ -347,12 +345,7 @@ fn no_sidebar_resource_says_what_is_active() {
 #[test]
 fn the_owner_never_names_the_app() {
     let text = production_source("src/app_records/app_owner.rs");
-    for name in [
-        "AppState",
-        "er_engine::app",
-        "Mutex<App>",
-        "crate::route_helpers",
-    ] {
+    for name in ["AppState", "Mutex<App>", "crate::route_helpers"] {
         assert!(!text.contains(name), "app_owner.rs names {name}");
     }
 }
@@ -369,7 +362,7 @@ fn an_inbox_write_moves_the_inbox() {
         assert_eq!(owner.inbox(), (0, er_protocol::Inbox::default()));
         assert_eq!(version(&owner, &ResourceKey::Inbox), 0);
 
-        owner.read_inbox_prefs_from(|| Some(er_engine::config::InboxConfig::default()));
+        owner.read_inbox_prefs_from(|| Some(er_core::config::InboxConfig::default()));
         owner.publish();
         let (before, inbox) = owner.inbox();
         assert!(before > 0);

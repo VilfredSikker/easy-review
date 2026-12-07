@@ -1,7 +1,8 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::sync::Arc;
 
-use er_engine::tab_identity::workspace_key;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
+use er_core::tab_identity::workspace_key;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::{Command, OpenTarget};
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
@@ -16,7 +17,7 @@ fn diff() -> String {
         .to_string()
 }
 
-fn ports() -> er_engine::ports::Ports {
+fn ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(
         er_git::FakeGit::default()
             .with_current_branch(Ok("feature".to_string()))
@@ -28,13 +29,13 @@ fn ports() -> er_engine::ports::Ports {
             .with_is_merge_in_progress(false)
             .with_remote_url(Ok(format!("https://github.com/{REMOTE}.git"))),
     );
-    let github: Arc<dyn er_engine::github::GitHub> = Arc::new(
-        er_engine::github::FakeGitHub::default()
+    let github: Arc<dyn er_github::GitHub> = Arc::new(
+        er_github::FakeGitHub::default()
             .with_pr_state(Ok("OPEN".to_string()))
             .with_pr_diff_remote(Ok(diff()))
             .with_pr_diff(Ok(diff())),
     );
-    er_engine::ports::Ports { git, github }
+    er_github::Ports { git, github }
 }
 
 fn state(dir: &ReviewFlowTestDir) -> DesktopState {
@@ -47,7 +48,7 @@ fn state(dir: &ReviewFlowTestDir) -> DesktopState {
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 /// A project on `root` that tracks the remote, so a remote open has a local
@@ -60,7 +61,7 @@ fn track_remote(root: &str) {
         remote: Some(REMOTE.to_string()),
         ..Default::default()
     };
-    let saved = er_engine::projects_pins::update(|file| {
+    let saved = er_store::kinds::projects_pins::update(|file| {
         file.projects.push(record);
         Ok(true)
     });

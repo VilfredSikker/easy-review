@@ -1,11 +1,12 @@
+use er_service::test_support::{er_git, er_github, er_store};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_protocol::{Command, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::AppCommand;
 
 use super::{git_fixture_command, review_flow_test_state, ReviewFlowTestDir};
@@ -22,7 +23,7 @@ const WAIT: Duration = Duration::from_secs(10);
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
@@ -61,9 +62,9 @@ fn new_tab(state: &DesktopState, tab: TabDescriptor) {
 
 fn registry_fixture(dir: &ReviewFlowTestDir) -> (DesktopState, BTreeSet<String>) {
     let mut state = review_flow_test_state(dir);
-    state.ports = er_engine::ports::Ports {
-        git: er_engine::ports::Ports::cli().git,
-        github: Arc::new(er_engine::github::FakeGitHub::default()),
+    state.ports = er_github::Ports {
+        git: er_github::Ports::cli().git,
+        github: Arc::new(er_github::FakeGitHub::default()),
     };
     let saved: BTreeSet<String> = ["saved-a", "saved-b"]
         .iter()
@@ -140,16 +141,16 @@ fn loaded_with(
     desktop_git: er_git::FakeGit,
 ) -> (DesktopState, String, Arc<er_git::FakeGit>) {
     let mut state = review_flow_test_state(dir);
-    let service_ports = er_engine::ports::Ports {
+    let service_ports = er_github::Ports {
         git: Arc::new(service_git()),
-        github: Arc::new(er_engine::github::FakeGitHub::default()),
+        github: Arc::new(er_github::FakeGitHub::default()),
     };
     let settings = dir.path().join("settings").join("config.toml");
     state.service = crate::service::test_host(service_ports, settings, &state.app_owner);
     let desktop_git = Arc::new(desktop_git);
-    state.ports = er_engine::ports::Ports {
+    state.ports = er_github::Ports {
         git: desktop_git.clone(),
-        github: Arc::new(er_engine::github::FakeGitHub::default()),
+        github: Arc::new(er_github::FakeGitHub::default()),
     };
     let root = dir.path().join("loaded");
     std::fs::create_dir_all(&root).unwrap();
@@ -304,8 +305,8 @@ fn pr(number: u64, head: &str, author: &str) -> PrInfo {
 }
 
 fn save(projects: Vec<ProjectRecord>) {
-    let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-    er_engine::store_registry::store()
+    let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+    er_store::layout::store()
         .write_durable(
             &key,
             &ProjectsFile {
@@ -377,7 +378,7 @@ fn an_owner_publish_reaches_the_wire() {
         let mut state = review_flow_test_state(dir);
         let (wake, wakes) = mpsc::channel();
         let settings = dir.path().join("settings").join("config.toml");
-        let deps = er_service::WorkspaceDeps::new(er_engine::ports::Ports::for_test());
+        let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
         let host =
             crate::service::host(deps, settings, &state.app_owner, |_| {}, Some(wake.clone()));
         state.service = Arc::new(host);
@@ -421,9 +422,9 @@ fn command_git() -> er_git::FakeGit {
 
 fn command_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
-    state.ports = er_engine::ports::Ports {
+    state.ports = er_github::Ports {
         git: Arc::new(command_git()),
-        github: Arc::new(er_engine::github::FakeGitHub::default()),
+        github: Arc::new(er_github::FakeGitHub::default()),
     };
     let untracked = |id: &str| ProjectRecord {
         tracked_branches: Vec::new(),
@@ -482,7 +483,7 @@ fn a_project_command_bumps_the_desktop_revision_through_the_host() {
         let relay = move |_| {
             crate::profile_log::bump_desktop_revision(&revision, "service_view");
         };
-        let deps = er_service::WorkspaceDeps::new(er_engine::ports::Ports::for_test());
+        let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
         let settings = dir.path().join("settings").join("config.toml");
         let host = crate::service::host(deps, settings, &state.app_owner, relay, None);
         state.service = Arc::new(host);

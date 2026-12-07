@@ -1,3 +1,4 @@
+use er_service::test_support::{er_github, er_store};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,7 +19,7 @@ const WAIT: Duration = Duration::from_secs(5);
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 fn config_path(dir: &ReviewFlowTestDir) -> std::path::PathBuf {
@@ -155,7 +156,7 @@ fn a_settings_write_reaches_the_wire() {
     with_storage(|dir| {
         let (wake, wakes) = mpsc::channel();
         let mut state = review_flow_test_state(dir);
-        let deps = er_service::WorkspaceDeps::new(er_engine::ports::Ports::for_test());
+        let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
         let owner = &state.app_owner;
         let host = crate::service::host(deps, config_path(dir), owner, |_| {}, Some(wake));
         state.service = Arc::new(host);
@@ -189,7 +190,7 @@ fn a_risk_read_is_a_load_then_a_fetch_without_the_app() {
         let ruled = send(
             &state,
             Command::ApplyConfigPatch {
-                key: er_engine::config::RISK_RULE_PATCH_KEY.into(),
+                key: er_service::front_end::config::RISK_RULE_PATCH_KEY.into(),
                 value: ConfigFieldValue::String(rule.into()),
             },
         );

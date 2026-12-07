@@ -25,10 +25,10 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{flow_run_results, ReviewFlowResults};
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use crate::review_flow::driver::{flow_run_results, ReviewFlowResults};
+use crate::tab_key::TabKey;
+use er_core::tabs_record::TabDescriptor;
+use er_github::ports::Ports;
 
 use crate::actor::{spawn, WorkspaceDeps};
 use crate::app_records::AppOwner;
@@ -475,9 +475,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use std::time::Duration;
 
-    use er_engine::pr_open_cache::save_persisted_pr_open_cache;
-    use er_engine::pr_open_entry::{PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness};
-    use er_engine::tabs_record::{save_tabs, TabDescriptor, TabKind, TabsFile};
+    use er_core::pr_open_entry::{PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness};
+    use er_store::kinds::pr_open_cache::save_persisted_pr_open_cache;
+    use er_store::kinds::tabs_record::{save_tabs, TabDescriptor, TabKind, TabsFile};
 
     use super::*;
     use crate::app_registry::AppCommand;
@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn a_load_for_an_unlisted_key_is_refused() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let host = host(dir.path());
             let tab = working("/repo");
             new_tab(&host, tab.clone())?;
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn the_host_registry_reads_and_writes_no_app_record() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             save_tabs(&[working("/saved")], 0)?;
             let cache_key = PrOpenCacheKey {
                 project_id: "project".into(),
@@ -582,7 +582,7 @@ mod tests {
                 },
             )])));
             save_persisted_pr_open_cache(&seeded);
-            let tabs_file = er_engine::store_registry::app_path::<TabsFile>()
+            let tabs_file = er_store::layout::app_path::<TabsFile>()
                 .ok_or_else(|| anyhow::anyhow!("no tabs path"))?;
             let cache_file = tabs_file.with_file_name("pr-open-cache.json");
             let files = [tabs_file, cache_file];
@@ -632,11 +632,11 @@ mod tests {
     #[test]
     fn the_records_host_saves_the_tab_list() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let deps = WorkspaceDeps::new(Ports::for_test());
             let host = ServiceHost::with_app_records(deps, dir.path().join("c.toml"), &owner());
             new_tab(&host, working("/saved"))?;
-            let saved = er_engine::tabs_record::load_tabs()
+            let saved = er_store::kinds::tabs_record::load_tabs()
                 .ok_or_else(|| anyhow::anyhow!("no saved tab list"))?;
             let roots: Vec<_> = saved
                 .tabs
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn a_records_publish_reaches_the_sender() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let (tx, events) = std::sync::mpsc::channel();
             let owner = owner();
             let deps = WorkspaceDeps::new(Ports::for_test());
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn a_second_load_inside_its_window_posts_none() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let host = host(dir.path());
             let tab = working("/repo");
             let key = new_tab(&host, tab.clone())?;
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn actor_and_registry_events_reach_the_sender() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        er_engine::storage::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let (tx, events) = std::sync::mpsc::channel();
             let github = er_github::FakeGitHub::default().with_pr_state(Ok("OPEN".to_string()));
             let ports = Ports::with_github(Arc::new(github));

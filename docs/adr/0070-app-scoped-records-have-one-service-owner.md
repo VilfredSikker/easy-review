@@ -23,10 +23,10 @@ lock and writes after releasing it, and port calls run on effect threads.
 
 ## Consequences
 
-- The tab record lives in the engine, which must not name the desktop's
+- The tab record lives in the shared crates, which must not name the desktop's
   browser fields (ADR 0068). `TabDescriptor` keeps keys it does not own in a
   flattened map, and the desktop reads and writes its browser URL and layout
-  there. A key the engine does not know now survives the engine's load and
+  there. A key the shared record does not know now survives its load and
   save, and so a save from the registry; the desktop's flag-off save, gone
   since phase 5, rebuilt each descriptor from its tab and dropped such a key. The saved file's
   key order can differ from older builds.
@@ -42,8 +42,10 @@ lock and writes after releasing it, and port calls run on effect threads.
   owner, a second app-scoped owner beside `AppRegistry`. In its process it
   is the one writer of the projects record and the one saver of the inbox:
   the record's writers are private to the crate, and the desktop calls the
-  owner's methods. Across processes, MCP's pin tools still write the record
-  through the engine, and the store's scope lock orders the writers. The
-  desktop's three store kinds (the inbox, the PR cache and the GitHub status
-  cache) register through `register_desktop_kinds`, which only the
-  desktop's composition calls, so the TUI and MCP registries leave them out.
+  owner's methods. Across processes, MCP's pin tools write the record
+  through er-service's `pin_pr_for_mcp`, and the store's scope lock orders
+  the writers. The desktop's three store kinds (the inbox, the PR cache and
+  the GitHub status cache) register through `register_desktop_kinds`, which
+  only the desktop's composition calls, so the TUI and MCP registries leave
+  them out.
+- **The remote PR open cache is memory only.** `crates/er-service/src/app_records/remote_pr_open_cache.rs` holds the inputs of a remote-only PR open (diff, metadata, commits) for the hover prefetch and re-fetches on every start, because freshness matters more than persistence there. It keeps 12 entries, evicts by a strictly increasing tick (wall-clock milliseconds would tie), skips a diff over 20 MB, and a prefetch claim is a plain set that an open polls every 50 ms rather than a condvar. An entry's `RemotePrOpenEntry.head_oid` is the staleness baseline of the tab it opens: without it, a head that advanced after the open never lights the stale pill.

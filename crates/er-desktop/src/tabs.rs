@@ -3,9 +3,11 @@
 //! desktop keeps each tab's browser URL and layout in its view state, and a
 //! saved descriptor hands them back on restore.
 
-#[cfg(test)]
-pub use er_engine::tabs_record::{load_tabs, save_tabs, TabsFile};
 pub use er_service::front_end::tabs_record::TabDescriptor;
+#[cfg(test)]
+use er_service::test_support::er_store;
+#[cfg(test)]
+pub use er_store::kinds::tabs_record::{load_tabs, save_tabs, TabsFile};
 
 use crate::view_state::{BrowserLayout, DesktopViewState};
 
@@ -41,6 +43,7 @@ pub fn apply_descriptor_browser(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_store;
 
     /// The browser state restores from the keys an older record used, so a
     /// saved URL and layout survive a restart.
@@ -56,7 +59,7 @@ mod tests {
             "browser_layout": "split"
         }))
         .expect("descriptor");
-        let key = er_engine::TabKey::next();
+        let key = er_service::front_end::TabKey::next();
         let mut view = DesktopViewState::default();
         apply_descriptor_browser(&mut view, key, &saved);
         let browser = view.browser(key);
@@ -69,8 +72,8 @@ mod tests {
     #[test]
     fn a_tabs_file_from_before_the_view_state_restores_url_and_layout() {
         let storage = tempfile::tempdir().expect("tempdir");
-        er_engine::storage::with_test_storage_root(storage.path(), || {
-            let path = er_engine::store_registry::app_path::<TabsFile>().expect("tabs path");
+        er_store::root::with_test_storage_root(storage.path(), || {
+            let path = er_store::layout::app_path::<TabsFile>().expect("tabs path");
             std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
             std::fs::write(
                 &path,
@@ -80,7 +83,7 @@ mod tests {
 
             let file = load_tabs().expect("the old file still loads");
             assert_eq!(file.tabs[0].pr_number, Some(42));
-            let key = er_engine::TabKey::next();
+            let key = er_service::front_end::TabKey::next();
             let mut view = DesktopViewState::default();
             apply_descriptor_browser(&mut view, key, &file.tabs[0]);
             let browser = view.browser(key);

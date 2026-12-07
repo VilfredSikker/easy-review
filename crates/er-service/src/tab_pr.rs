@@ -5,10 +5,10 @@
 //! loads; a sync (`force`) reads it again. Every read is best effort: a PR
 //! GitHub cannot describe still shows its diff.
 
-use er_engine::gh_stack::StackSource;
-use er_engine::pr_open_entry::PR_COMMIT_CACHE_LIMIT;
-use er_engine::tab_identity::ResolvedTab;
+use er_core::pr_open_entry::PR_COMMIT_CACHE_LIMIT;
+use er_core::tab_identity::ResolvedTab;
 use er_git::CommitInfo;
+use er_github::gh_stack::StackSource;
 use er_github::PrOverviewData;
 
 use crate::actor::WorkspaceDeps;
@@ -62,7 +62,7 @@ pub(crate) fn stack_source(
         .or_else(|| {
             tab.local_branch_view
                 .clone()
-                .filter(|b| !er_engine::storage::is_pr_placeholder_branch(b))
+                .filter(|b| !er_core::slug::is_pr_placeholder_branch(b))
         })?;
     Some(StackSource::PrChain { repo, head })
 }
@@ -88,8 +88,8 @@ pub(crate) fn branch_overview(
 pub(crate) fn read_stack(
     deps: &WorkspaceDeps,
     source: &StackSource,
-) -> er_engine::gh_stack::StackInfo {
-    er_engine::gh_stack::load_from_with(&*deps.ports().github, source)
+) -> er_github::gh_stack::StackInfo {
+    er_github::gh_stack::load_from_with(&*deps.ports().github, source)
 }
 
 pub(crate) fn load_pr(deps: &WorkspaceDeps, tab: &ResolvedTab, load: PrLoad<'_>) -> LoadedPr {
@@ -193,8 +193,8 @@ fn local_head(deps: &WorkspaceDeps, tab: &ResolvedTab, number: u64) -> Option<St
 
 #[cfg(test)]
 mod tests {
-    use er_engine::gh_stack::{StackInfo, StackSource};
-    use er_engine::tab_identity::{DiffMode, ResolvedTab};
+    use er_core::tab_identity::{DiffMode, ResolvedTab};
+    use er_github::gh_stack::{StackInfo, StackSource};
 
     use super::still_reads;
     use crate::content::StackRead;

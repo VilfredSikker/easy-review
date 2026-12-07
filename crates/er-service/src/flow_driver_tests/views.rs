@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::review_flow::driver::{review_flow_inputs, ReviewFlowInputs, ReviewedTab};
 use anyhow::Result;
-use er_engine::ai::change_facts::OwnedRepoRules;
-use er_engine::ai::review_flow::{FlowState, FlowTaskStatus};
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::config::{ErConfig, ReviewModelGroups, ReviewModelRef};
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{review_flow_inputs, ReviewFlowInputs, ReviewedTab};
-use er_engine::tab_identity::{DiffMode, TabIdentity};
+use er_core::change_facts::OwnedRepoRules;
+use er_core::config::{ErConfig, ReviewModelGroups, ReviewModelRef};
+use er_core::review_flow::{FlowState, FlowTaskStatus};
+use er_core::review_md::ReviewMdSource;
+use er_core::tab_identity::{DiffMode, TabIdentity};
+use er_github::ports::Ports;
 use std::sync::Arc;
 
 use super::driver::{dirs, fake_config, with_script, with_second_provider, RAW};
@@ -153,19 +153,19 @@ esac
 "#,
                 log = log.display(),
             );
-            let mut config = with_script(er_engine::test_support::staged_script(
+            let mut config = with_script(er_agent::test_support::staged_script(
                 &script,
                 &paths.bucket,
             ));
             if deep {
                 with_second_provider(&mut config);
             }
-            er_engine::storage::with_process_test_storage_root(dir.path(), || {
+            er_store::root::with_process_test_storage_root(dir.path(), || {
                 let mut tab = tab(&paths.repo, &paths.bucket);
                 tab.local_branch_view = Some("feature".into());
                 tab.checkout_root = Some(checkout.to_string_lossy().into_owned());
                 tab.remote_repo = remote.map(str::to_owned);
-                let view = review_flow_inputs(&tab, "branch").unwrap();
+                let view = review_flow_inputs(&tab, "branch", &[]).unwrap();
                 assert_eq!(view.target.repo_root, paths.repo);
                 assert_eq!(view.target.er_dir, paths.bucket);
                 assert_eq!(view.repo_root, checkout.to_string_lossy());
@@ -217,21 +217,21 @@ esac
 "#,
             log = log.display(),
         );
-        let mut config = with_script(er_engine::test_support::staged_script(
+        let mut config = with_script(er_agent::test_support::staged_script(
             &script,
             &paths.bucket,
         ));
         if deep {
             with_second_provider(&mut config);
         }
-        er_engine::storage::with_process_test_storage_root(dir.path(), || {
+        er_store::root::with_process_test_storage_root(dir.path(), || {
             let mut tab = tab(&paths.repo, &paths.bucket);
             tab.remote_repo = Some("example/pr-no-checkout".into());
             tab.pr_number = Some(7);
             tab.local_branch_view = Some("feature/pr-head".into());
             tab.current_branch = "feature/pr-head".into();
             tab.pr_head_ref = Some("refs/er/pr/7/head".into());
-            let view = review_flow_inputs(&tab, "branch").unwrap();
+            let view = review_flow_inputs(&tab, "branch", &[]).unwrap();
             assert_eq!(view.repo_root, paths.repo);
 
             let harness = Harness::new(Ports::cli());
@@ -260,11 +260,11 @@ esac
 fn view_without_checkout_still_rejects_working_tree_scopes() {
     let dir = tempfile::tempdir().unwrap();
     let paths = dirs(dir.path());
-    er_engine::storage::with_test_storage_root(dir.path(), || {
+    er_store::root::with_test_storage_root(dir.path(), || {
         let mut tab = tab(&paths.repo, &paths.bucket);
         tab.mode = DiffMode::Unstaged;
         tab.local_branch_view = Some("feature/pr-head".into());
-        let error = review_flow_inputs(&tab, "unstaged")
+        let error = review_flow_inputs(&tab, "unstaged", &[])
             .unwrap_err()
             .to_string();
         assert!(error.contains("checkout"), "{error}");
@@ -277,7 +277,7 @@ fn view_without_checkout_still_rejects_working_tree_scopes() {
         });
         let refused = harness.start("unstaged").unwrap_err().to_string();
         assert_eq!(refused, error);
-        assert!(er_engine::arena::check_bucket_admission(&paths.bucket).is_ok());
+        assert!(crate::review_flow::arena::check_bucket_admission(&paths.bucket).is_ok());
     });
 }
 
@@ -306,7 +306,7 @@ fn a_started_flow_keeps_its_captured_triage_model() {
         standard: vec![selection("standard", "standard-model")],
         advanced: vec![selection("standard", "standard-model")],
     };
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let harness = Harness::new(Ports::cli());
         let view = super::driver::view(&paths);
         harness.set_context(&config, view.clone());

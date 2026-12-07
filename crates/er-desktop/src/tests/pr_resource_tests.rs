@@ -1,3 +1,4 @@
+use er_service::test_support::{er_git, er_github};
 use std::sync::Arc;
 
 use er_protocol::{
@@ -24,13 +25,12 @@ fn stack_json() -> String {
     .to_string()
 }
 
-fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_engine::TabKey)) {
+fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_service::front_end::TabKey)) {
     with_storage(|dir| {
         let git: Arc<dyn er_git::Git> = Arc::new(fake_git());
-        let github =
-            er_engine::github::FakeGitHub::default().with_stack_view_json(Ok(stack_json()));
-        let github: Arc<dyn er_engine::github::GitHub> = Arc::new(github);
-        let state = state_over(dir, er_engine::ports::Ports { git, github });
+        let github = er_github::FakeGitHub::default().with_stack_view_json(Ok(stack_json()));
+        let github: Arc<dyn er_github::GitHub> = Arc::new(github);
+        let state = state_over(dir, er_github::Ports { git, github });
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
@@ -41,7 +41,7 @@ fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_engine::TabKey)) {
     });
 }
 
-fn pr(state: &DesktopState, key: er_engine::TabKey) -> (u64, TabPr) {
+fn pr(state: &DesktopState, key: er_service::front_end::TabKey) -> (u64, TabPr) {
     let tab = er_service::wire_tab_key(key);
     let fetched =
         crate::resources::fetch(state, ResourceKey::Pr { tab }).unwrap_or_else(|e| panic!("{e:?}"));
@@ -191,7 +191,7 @@ fn status_of(state: &DesktopState, remote: &str, number: u64) -> (u64, PrStatus)
 #[test]
 fn a_status_fetch_shows_on_its_pr_status_while_it_runs() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let state = state_over(dir, er_github::Ports::for_test());
         let key = ("acme".to_string(), "widgets".to_string(), 9);
         let wire = ResourceKey::PrStatus {
             remote: "acme/widgets".into(),
@@ -225,7 +225,7 @@ fn a_status_fetch_shows_on_its_pr_status_while_it_runs() {
 #[test]
 fn the_end_of_a_first_fetch_that_stored_nothing_is_pushed() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let state = state_over(dir, er_github::Ports::for_test());
         let key = ("acme".to_string(), "widgets".to_string(), 9);
         let wire = crate::resources::Watched::Sidebar(ResourceKey::PrStatus {
             remote: "acme/widgets".into(),
@@ -251,7 +251,7 @@ fn the_end_of_a_first_fetch_that_stored_nothing_is_pushed() {
 #[test]
 fn a_guard_dropped_in_a_panic_ends_its_refresh_and_fetch() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let state = state_over(dir, er_github::Ports::for_test());
         let key = ("acme".to_string(), "widgets".to_string(), 9);
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _refresh = state.app_owner.begin_pr_list_refresh();
@@ -359,7 +359,7 @@ fn jobs_of(state: &DesktopState) -> (u64, er_protocol::Jobs) {
 #[test]
 fn a_pr_list_refresh_shows_in_jobs_while_it_runs() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let state = state_over(dir, er_github::Ports::for_test());
         let (before, idle) = jobs_of(&state);
         assert!(!idle.pr_list_refresh);
         let refresh = state.app_owner.begin_pr_list_refresh();
@@ -381,7 +381,7 @@ fn a_pr_list_refresh_shows_in_jobs_while_it_runs() {
 #[test]
 fn a_status_fetch_leaves_another_prs_version_alone() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let state = state_over(dir, er_github::Ports::for_test());
         let version = |number: u64| {
             let wire = ResourceKey::PrStatus {
                 remote: "acme/widgets".into(),
@@ -412,7 +412,7 @@ fn a_status_fetch_leaves_another_prs_version_alone() {
 #[test]
 fn the_relay_pushes_a_fetch_for_its_own_stored_status_only() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::for_test());
+        let state = state_over(dir, er_github::Ports::for_test());
         for number in [9, 10] {
             let key = ("acme".to_string(), "widgets".to_string(), number);
             let ticket = er_service::app_records::gh_status_cache::begin_fetch();

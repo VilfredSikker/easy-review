@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
 use er_agent::jobs::JobSink;
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::tab_identity::DiffMode;
 
 use crate::content::{ContentPatch, TabContent};
 use crate::effect::{resolve_target, LoadInput};
@@ -35,7 +35,7 @@ use crate::worktree::{Watched, Write};
 pub struct WorkspaceDeps {
     ports: Ports,
     jobs: Option<Arc<dyn JobSink>>,
-    post_session: Arc<Mutex<er_engine::github_post_session::PostSession>>,
+    post_session: Arc<Mutex<crate::github_posts::session::PostSession>>,
     /// The process's app registry, shared by every workspace actor. Actors
     /// read or request through it; it alone writes the app records.
     app_registry: Option<Arc<crate::app_registry::AppRegistry>>,
@@ -51,7 +51,7 @@ impl WorkspaceDeps {
             ports,
             jobs: None,
             post_session: Arc::new(Mutex::new(
-                er_engine::github_post_session::PostSession::default(),
+                crate::github_posts::session::PostSession::default(),
             )),
             app_registry: None,
             tasks: None,
@@ -95,7 +95,7 @@ impl WorkspaceDeps {
 
     /// The retry state a GitHub comment create keeps between attempts. Effects
     /// lock it only around begin and finish; the post itself runs unlocked.
-    pub(crate) fn post_session(&self) -> &Arc<Mutex<er_engine::github_post_session::PostSession>> {
+    pub(crate) fn post_session(&self) -> &Arc<Mutex<crate::github_posts::session::PostSession>> {
         &self.post_session
     }
 
@@ -364,7 +364,7 @@ fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> L
     if mode == DiffMode::History && content.tab.mode != DiffMode::History {
         let from = content.tab.mode;
         input.history.return_mode =
-            er_engine::history::return_mode(from, content.tab.tour_is_pr, is_remote);
+            er_git::history::return_mode(from, content.tab.tour_is_pr, is_remote);
     }
     input.auto_unmark = false;
     input.recheck_branch = false;
@@ -508,8 +508,9 @@ fn handle_command(
                 .find_map(|content| content.ai.state.tour.clone());
             let deps = deps.clone();
             spawn_effect(tx, reply, move || {
-                let tour = shown
-                    .or_else(|| er_engine::ai::load_tour_sidecar(&context.er_dir, "tour.json"));
+                let tour = shown.or_else(|| {
+                    er_store::kinds::loader::load_tour_sidecar(&context.er_dir, "tour.json")
+                });
                 crate::annotations::bulk_review_pillar(
                     &deps,
                     &context,
@@ -787,7 +788,7 @@ fn handle_command(
             spawn_ai_write(deps, state, tx, reply, context, |context| {
                 crate::finding_writes::clear_drafts(
                     context,
-                    er_engine::ai::annotation_cleanup::cleanup_questions_and_notes,
+                    er_store::kinds::annotation_cleanup::cleanup_questions_and_notes,
                 )
             });
         }
@@ -795,7 +796,7 @@ fn handle_command(
             spawn_ai_write(deps, state, tx, reply, context, |context| {
                 crate::finding_writes::clear_drafts(
                     context,
-                    er_engine::ai::annotation_cleanup::cleanup_question_answers,
+                    er_store::kinds::annotation_cleanup::cleanup_question_answers,
                 )
             });
         }
@@ -803,7 +804,7 @@ fn handle_command(
             spawn_ai_write(deps, state, tx, reply, context, |context| {
                 crate::finding_writes::clear_drafts(
                     context,
-                    er_engine::ai::annotation_cleanup::cleanup_note_replies,
+                    er_store::kinds::annotation_cleanup::cleanup_note_replies,
                 )
             });
         }

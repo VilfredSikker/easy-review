@@ -1331,7 +1331,10 @@ name = "er-agent"
 version = "0.6.5"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
+ "er-agent",
  "er-core",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -1357,11 +1360,8 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "block2",
- "er-engine",
- "er-git",
  "er-protocol",
  "er-service",
- "er-store",
  "log",
  "objc2",
  "objc2-foundation",
@@ -1384,33 +1384,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "er-engine"
-version = "0.6.5"
-dependencies = [
- "anyhow",
- "dirs 6.0.0",
- "er-agent",
- "er-core",
- "er-engine",
- "er-git",
- "er-github",
- "er-store",
- "glob",
- "libc",
- "log",
- "notify",
- "notify-debouncer-mini",
- "png",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "tempfile",
- "toml 1.2.1+spec-1.1.0",
-]
-
-[[package]]
 name = "er-git"
 version = "0.6.5"
 dependencies = [
@@ -1429,8 +1402,11 @@ dependencies = [
  "chrono",
  "er-core",
  "er-git",
+ "libc",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
@@ -1453,7 +1429,6 @@ version = "0.6.5"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
- "er-engine",
  "er-service",
  "rmcp",
  "schemars 1.2.3",
@@ -1483,12 +1458,14 @@ dependencies = [
  "dirs 6.0.0",
  "er-agent",
  "er-core",
- "er-engine",
  "er-git",
  "er-github",
  "er-protocol",
+ "er-service",
  "er-store",
  "log",
+ "notify",
+ "notify-debouncer-mini",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -1503,6 +1480,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "er-core",
+ "er-store",
  "log",
  "schemars 1.2.3",
  "serde",
@@ -1517,13 +1495,8 @@ dependencies = [
  "anyhow",
  "clap",
  "crossterm",
- "er-agent",
- "er-engine",
- "er-git",
- "er-github",
  "er-protocol",
  "er-service",
- "er-store",
  "ratatui",
  "serde",
  "serde_json",

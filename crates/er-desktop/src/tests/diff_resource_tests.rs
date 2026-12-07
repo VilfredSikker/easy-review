@@ -1,11 +1,12 @@
 // ADR 0067
+use er_service::test_support::{er_git, er_github, er_store};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
 use er_protocol::{ErErrorKind, Resource, ResourceKey, TabDiff, Versioned};
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, Command, SettingsCommand};
 
 use super::{review_flow_test_state, ReviewFlowTestDir};
@@ -44,14 +45,13 @@ pub(super) fn fake_git() -> er_git::FakeGit {
         .with_remote_url(Ok("https://github.com/acme/widgets.git".to_string()))
 }
 
-pub(super) fn fake_ports() -> er_engine::ports::Ports {
+pub(super) fn fake_ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(fake_git());
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    er_engine::ports::Ports { git, github }
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    er_github::Ports { git, github }
 }
 
-pub(super) fn state_over(dir: &ReviewFlowTestDir, ports: er_engine::ports::Ports) -> DesktopState {
+pub(super) fn state_over(dir: &ReviewFlowTestDir, ports: er_github::Ports) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
     state.service = crate::service::test_host(ports, settings, &state.app_owner);
@@ -61,7 +61,7 @@ pub(super) fn state_over(dir: &ReviewFlowTestDir, ports: er_engine::ports::Ports
 pub(super) fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 pub(super) fn listed(
@@ -234,7 +234,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 #[test]
 fn a_failed_first_load_answers_its_error_and_a_refresh_loads_once_the_cause_is_gone() {
     with_storage(|dir| {
-        let ports = er_engine::ports::Ports::with_git(Arc::new(er_git::CliGit));
+        let ports = er_github::Ports::with_git(Arc::new(er_git::CliGit));
         let state = state_over(dir, ports);
         let (key, tab) = listed(&state, dir, "later");
         let (first, _) = fetch_within_bound(&state, key);
@@ -274,12 +274,13 @@ fn the_rows_read_the_repo_rule_tables_and_a_settings_write_moves_the_diff() {
         std::fs::create_dir_all(dir.path().join("settings")).unwrap_or_else(|e| panic!("{e}"));
         let path = dir.path().join("settings").join("config.toml");
         std::fs::write(path, config).unwrap_or_else(|e| panic!("{e}"));
-        let committed = er_engine::config::RiskRuleProposal {
+        use er_service::front_end::config::CommitRiskRuleProposal as _;
+        let committed = er_service::front_end::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()
         };
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         assert!(committed.commit_to_store("widgets", &store).is_ok());
         let state = state_over(dir, fake_ports());
         let settings = state.service.settings();

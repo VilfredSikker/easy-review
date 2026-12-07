@@ -283,6 +283,7 @@ pub fn list_expert_info() -> Vec<ExpertInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review::{Confidence, ErFileReview, RiskLevel};
 
     #[test]
     fn agent_label_maps_general_expert_professor() {
@@ -298,5 +299,96 @@ mod tests {
         assert!(list.iter().any(|r| r.kind == "professor"));
         assert!(list.first().is_some_and(|r| r.kind == "triage"));
         assert_eq!(list.len(), EXPERTS.len() + 3);
+    }
+
+    fn sample_finding(id: &str) -> Finding {
+        Finding {
+            id: id.to_string(),
+            severity: RiskLevel::Medium,
+            lens: String::new(),
+            category: "correctness".to_string(),
+            raised_by: Vec::new(),
+            providers: Vec::new(),
+            title: "Test".to_string(),
+            description: String::new(),
+            hunk_index: Some(0),
+            line_start: Some(1),
+            line_end: None,
+            line_content: String::new(),
+            stale: false,
+            suggestion: String::new(),
+            related_files: vec![],
+            outside_diff: false,
+            confidence: Confidence::Confirmed,
+            verification_plan: String::new(),
+            evidence: vec![],
+            responses: vec![],
+            resolved: false,
+            resolved_note: String::new(),
+            resolved_at: String::new(),
+            promoted_to: None,
+        }
+    }
+
+    #[test]
+    fn backfill_attributes_findings_written_before_lens_existed() {
+        let mut review = ErReview {
+            version: 1,
+            diff_hash: "h".to_string(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files: HashMap::from([(
+                "src/a.rs".to_string(),
+                ErFileReview {
+                    risk: RiskLevel::Low,
+                    risk_reason: String::new(),
+                    summary: String::new(),
+                    findings: vec![
+                        sample_finding("sec-1"),
+                        sample_finding("pat-2"),
+                        sample_finding("prof-3"),
+                        sample_finding("f-4"),
+                    ],
+                },
+            )]),
+            file_hashes: HashMap::new(),
+        };
+        review.files.get_mut("src/a.rs").unwrap().findings[0].lens = "api".to_string();
+
+        backfill_finding_lenses(&mut review);
+
+        let lenses: Vec<&str> = review.files["src/a.rs"]
+            .findings
+            .iter()
+            .map(|f| f.lens.as_str())
+            .collect();
+        assert_eq!(lenses, vec!["api", "patterns", "professor", "general"]);
+    }
+
+    #[test]
+    fn lens_for_producer_id_normalizes_task_kinds() {
+        assert_eq!(lens_for_producer_id("expert:security"), "security");
+        assert_eq!(lens_for_producer_id("expert:simplifying"), "simplifying");
+        assert_eq!(lens_for_producer_id("professor"), "professor");
+        assert_eq!(lens_for_producer_id("general"), GENERAL_LENS);
+        assert_eq!(lens_for_producer_id("triage"), GENERAL_LENS);
+        assert_eq!(lens_for_producer_id(""), GENERAL_LENS);
+        assert_eq!(lens_for_producer_id("expert:retired"), GENERAL_LENS);
+    }
+
+    #[test]
+    fn parse_reviewer_kind_accepts_all_kinds() {
+        assert_eq!(parse_reviewer_kind("general"), Some(ReviewerKind::General));
+        assert_eq!(
+            parse_reviewer_kind("expert:api"),
+            Some(ReviewerKind::Expert("api".to_string()))
+        );
+        assert_eq!(
+            parse_reviewer_kind("professor"),
+            Some(ReviewerKind::Professor)
+        );
+        assert_eq!(parse_reviewer_kind("triage"), Some(ReviewerKind::Triage));
+        assert!(parse_reviewer_kind("expert:unknown").is_none());
     }
 }

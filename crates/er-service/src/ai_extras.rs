@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
-use er_engine::ai;
-use er_engine::file_rows::active_finding_count;
-use er_engine::tab_identity::{branch_bucket_er_dir, DiffMode, ResolvedTab};
+use crate::tab_identity::branch_bucket_er_dir;
+use er_core::file_rows::active_finding_count;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
 
 #[derive(Clone, Debug, Default)]
 pub struct AiExtras {
@@ -37,8 +37,8 @@ pub(crate) fn read_extras(
     comments_dir: &str,
 ) -> AiExtras {
     AiExtras {
-        promotions: ai::load_finding_promotions(er_dir),
-        has_review_json: ai::review_file_exists(er_dir),
+        promotions: er_store::kinds::promotions::load_finding_promotions(er_dir),
+        has_review_json: er_store::kinds::review::review_file_exists(er_dir),
         other_bucket: other_bucket_dir(tab, git, er_dir, comments_dir)
             .map(|(view, dir)| other_bucket_facts(view, &dir)),
     }
@@ -72,10 +72,14 @@ fn other_bucket_dir(
 fn other_bucket_facts(view: &'static str, dir: &str) -> OtherBucketFacts {
     // Loaded as of the bucket's own generation, so the loader merges the
     // expert and professor sidecars its own view would.
-    let overlay = ai::arbiter_overlay_stamp(dir);
-    let state =
-        ai::load_ai_state_with_arbiter(dir, &generation_hash(dir), None, overlay.as_deref());
-    let tour = ai::load_tour_sidecar(dir, "tour.json");
+    let overlay = er_store::kinds::arbiter::arbiter_overlay_stamp(dir);
+    let state = er_store::kinds::loader::load_ai_state_with_arbiter(
+        dir,
+        &generation_hash(dir),
+        None,
+        overlay.as_deref(),
+    );
+    let tour = er_store::kinds::loader::load_tour_sidecar(dir, "tour.json");
     OtherBucketFacts {
         view,
         triage_hash: state.triage.as_ref().map(|t| t.diff_hash.clone()),
@@ -88,15 +92,17 @@ fn other_bucket_facts(view: &'static str, dir: &str) -> OtherBucketFacts {
 /// The diff hash a bucket's sidecars were generated against: `review.json`'s,
 /// else the newest expert, professor or triage sidecar's.
 fn generation_hash(dir: &str) -> String {
-    let review = ai::load_review(dir).map(|review| review.diff_hash);
+    let review = er_store::kinds::review::load_review(dir).map(|review| review.diff_hash);
     if let Some(hash) = review.filter(|hash| !hash.is_empty()) {
         return hash;
     }
-    let experts = ai::load_expert_reviews(dir)
+    let experts = er_store::kinds::experts::load_expert_reviews(dir)
         .into_iter()
         .map(|e| (e.created_at, e.diff_hash));
-    let professor = ai::load_professor_review(dir).map(|p| (p.created_at, p.diff_hash));
-    let triage = ai::load_triage_review(dir).map(|t| (t.created_at, t.diff_hash));
+    let professor =
+        er_store::kinds::professor::load_professor_review(dir).map(|p| (p.created_at, p.diff_hash));
+    let triage =
+        er_store::kinds::triage::load_triage_review(dir).map(|t| (t.created_at, t.diff_hash));
     experts
         .chain(professor)
         .chain(triage)

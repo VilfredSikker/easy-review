@@ -15,3 +15,7 @@ A finding is stale when the diff it was generated against no longer hashes to th
 - Comment relocation's exact-content pass returns `Relocated` only when the anchor's content occurs exactly once; a duplicate falls through to context scoring. Content such as a lone closing brace repeats, and taking the first match would attach the comment to the wrong line.
 - A fuzzy match more than 50 lines from the original anchor that only meets the minimum context threshold is `Lost`. In repetitive files (JSON, YAML, protobuf) such a match is likely a false positive, and lost is better than silently attached to the wrong place.
 - A hunk-level anchor with no hunk header is `Lost`, never matched by hunk index: nothing would verify that the hunk at the same index is the same hunk.
+- Relocation writes its anchors back best effort: a failed write is ignored, because the next refresh relocates again. Each write applies its updates to the file as it is at write time, not to the copy the pass read, so a comment added between the pass and the write survives.
+- After any anchor moves, the comment index is rebuilt. Without it, file counts still look right while inline lookups go stale and show each comment at its old hunk.
+- A GitHub reply is never relocated: it follows its parent, so it carries no anchor of its own to move.
+- Finding staleness finds each review file's diff file through a map by path. A linear scan per review file would be quadratic on a large diff.

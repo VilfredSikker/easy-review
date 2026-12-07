@@ -87,8 +87,8 @@ fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEn
 /// mismatch, or a corrupt record all yield `Ok(None)` so a bad record never
 /// crashes startup.
 pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
-    let key = er_engine::store_registry::app_key::<PersistedGhStatusFile>()?;
-    let parsed = match er_engine::store_registry::store().read(&key)? {
+    let key = er_store::layout::app_key::<PersistedGhStatusFile>()?;
+    let parsed = match er_store::layout::store().read(&key)? {
         Loaded::Found(stored) => stored.value,
         Loaded::Absent | Loaded::Unreadable(_) => return Ok(None),
     };
@@ -103,14 +103,14 @@ pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
 
 /// Persist the GitHub-status cache. Best-effort: failures are logged.
 pub fn save_persisted_gh_status_cache(cache: &Arc<Mutex<GithubStatusCache>>) {
-    let Ok(key) = er_engine::store_registry::app_key::<PersistedGhStatusFile>() else {
+    let Ok(key) = er_store::layout::app_key::<PersistedGhStatusFile>() else {
         return;
     };
     let cache_map = cache.lock().ok().map(|g| g.clone()).unwrap_or_default();
     let payload = PersistedGhStatusFile {
         entries: build_persisted_entries(&cache_map),
     };
-    if let Err(e) = er_engine::store_registry::store().write(&key, &payload) {
+    if let Err(e) = er_store::layout::store().write(&key, &payload) {
         log::error!("[gh-status-cache] failed to persist GitHub status cache: {e}");
     }
 }
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn round_trip_preserves_entries() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let mut cache: GithubStatusCache = HashMap::new();
             cache.insert(
                 ("myorg".to_string(), "myrepo".to_string(), 42),
@@ -294,8 +294,7 @@ mod tests {
     }
 
     fn write_raw_envelope(version: u32) {
-        let path =
-            er_engine::store_registry::app_path::<PersistedGhStatusFile>().expect("record path");
+        let path = er_store::layout::app_path::<PersistedGhStatusFile>().expect("record path");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             path,
@@ -309,7 +308,7 @@ mod tests {
     #[test]
     fn schema_mismatch_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             write_raw_envelope(2 + 99);
             assert!(load_persisted_gh_status_cache().expect("load").is_none());
         });
@@ -318,7 +317,7 @@ mod tests {
     #[test]
     fn a_version_one_cache_file_is_dropped() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             write_raw_envelope(1);
             assert!(load_persisted_gh_status_cache().expect("load").is_none());
         });

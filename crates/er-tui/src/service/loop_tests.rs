@@ -2,17 +2,18 @@
 //! second, the session it saves and restores, and that no key waits while an
 //! actor's effect is held.
 
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::ports::Ports;
-use er_engine::session_store::{self, SessionState};
-use er_engine::TabKey;
 use er_git::{BlameRequest, CliGit, CommitInfo, Git, GitError, LineAttribution, Worktree};
+use er_github::ports::Ports;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
+use er_store::kinds::session::{self, SessionState};
 
 use super::shell::Shell;
 use super::startup::Args;
@@ -61,7 +62,7 @@ fn position(shell: &Shell) -> (usize, usize, Option<String>) {
 
 fn saved_session(content: &TabContent) -> Option<SessionState> {
     let scope = er_store::Scope::dir(&content.context.er_dir).ok()?;
-    session_store::load_session(&er_engine::store_registry::store(), &scope)
+    session::load_session(&er_store::layout::store(), &scope)
 }
 
 fn quit(shell: &mut Shell) {
@@ -73,7 +74,7 @@ fn quit(shell: &mut Shell) {
 fn an_actor_event_wakes_the_loop_for_a_redraw() {
     let repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let mut hl = Highlighter::new();
@@ -121,13 +122,13 @@ fn an_actor_event_wakes_the_loop_for_a_redraw() {
 fn the_reload_tick_takes_an_outside_write() {
     let repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let before = content(&shell);
         let er_dir = &before.context.er_dir;
         std::fs::create_dir_all(er_dir).unwrap_or_else(|e| panic!("{e}"));
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
             Path::new(er_dir),
             serde_json::json!({
                 "version": 1,
@@ -156,7 +157,7 @@ fn a_session_restores_on_the_same_diff_only() {
     let repo = fixture(3);
     let storage = storage();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut first = shell(&args(vec![path.clone()]), storage.path());
         settle(&mut first, loaded);
         for code in [KeyCode::Char('k'), KeyCode::Char('k'), KeyCode::Char('n')] {
@@ -203,7 +204,7 @@ fn a_restored_draft_keeps_its_client_id() {
     let repo = fixture(1);
     let storage = storage();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut first = shell(&args(vec![path.clone()]), storage.path());
         settle(&mut first, loaded);
         let loaded = content(&first);
@@ -222,7 +223,7 @@ fn a_restored_draft_keeps_its_client_id() {
         session.comment_draft_reply_to = Some("thread-1".into());
         session.comment_draft_client_id = Some("client-1".into());
         let scope = er_store::Scope::dir(&loaded.context.er_dir).unwrap_or_else(|e| panic!("{e}"));
-        session_store::save_session(&er_engine::store_registry::store(), &scope, &session)
+        session::save_session(&er_store::layout::store(), &scope, &session)
             .unwrap_or_else(|e| panic!("{e}"));
 
         let mut again = shell(&args(vec![path]), storage.path());
@@ -362,7 +363,7 @@ fn no_key_waits_while_an_effect_is_held() {
     let (first, second) = (fixture(3), fixture(1));
     let storage = storage();
     let start = plan(&args(vec![path_of(&first), path_of(&second)]));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let gate = Arc::new(Gate::default());
         let ports = Ports {
             git: Arc::new(GatedGit(Arc::clone(&gate))),
@@ -411,7 +412,7 @@ fn no_key_waits_while_an_effect_is_held() {
 fn a_refusal_holds_until_it_has_been_drawn() {
     let repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.land_failed_reply("summary failed (feature): no agent".into());
@@ -440,7 +441,7 @@ fn a_refusal_holds_until_it_has_been_drawn() {
 fn a_long_notice_behind_a_refusal_keeps_its_own_dwell() {
     let repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let shown = |shell: &Shell| shell.view().notification.clone().unwrap_or_default();
@@ -471,7 +472,7 @@ fn a_long_notice_behind_a_refusal_keeps_its_own_dwell() {
 fn a_key_press_shows_the_notice_a_refusal_held_back() {
     let repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.land_failed_reply("summary failed (feature): no agent".into());
@@ -500,7 +501,7 @@ fn a_key_press_shows_the_notice_a_refusal_held_back() {
 fn a_key_notice_replaces_a_held_refusal_at_once() {
     let repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let shown = |shell: &Shell| shell.view().notification.clone().unwrap_or_default();

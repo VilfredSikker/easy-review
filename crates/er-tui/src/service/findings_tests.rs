@@ -2,12 +2,15 @@
 //! finding focus, and the finding reply draw and act from the published AI
 //! state. The finding steps skip what the Gate hides.
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::ai::{ErChecklist, ErGithubComments, ErReview};
-use er_engine::test_support::{read_sidecar, write_sidecar_json};
+use er_core::annotations::ErGithubComments;
+use er_core::checklist::ErChecklist;
+use er_core::review::ErReview;
+use er_store::sidecar_fixtures::{read_sidecar, write_sidecar_json};
 
 use super::parity::assert_frame;
 use super::parity::assert_json;
@@ -135,7 +138,7 @@ fn the_ai_summary_panel_draws_and_acts_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, |dir, hash| {
             seed_summary(dir, hash, false);
@@ -172,7 +175,7 @@ fn the_finding_focus_draws_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(520);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let stub = |shell: &Shell, idx: usize| {
             shell
@@ -220,7 +223,7 @@ fn finding_steps_skip_what_the_gate_hides() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_gated);
         let mut hl = Highlighter::new();
@@ -250,7 +253,7 @@ fn finding_steps_skip_what_the_gate_hides() {
 fn a_finding_reply_writes_a_root_and_the_reply() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         seed_shell(&mut shell, seed_findings);
@@ -311,7 +314,7 @@ fn a_finding_reply_writes_a_root_and_the_reply() {
 fn a_checklist_toggle_lands_on_its_tab_with_the_notice_of_the_press() {
     let (first, second) = (fixture(3), fixture(3));
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(
             &args(vec![path_of(&first), path_of(&second)]),
             storage.path(),
@@ -390,7 +393,7 @@ fn compose_finding_reply(shell: &mut Shell) {
 fn enter_while_a_finding_reply_is_in_flight_writes_one_thread() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         seed_shell(&mut shell, seed_findings);
@@ -412,7 +415,7 @@ fn enter_while_a_finding_reply_is_in_flight_writes_one_thread() {
 fn a_refused_finding_reply_keeps_its_text_and_id() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         seed_shell(&mut shell, seed_findings);
@@ -448,7 +451,7 @@ fn the_summary_jump_onto_a_stub_draws_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(520);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let stub = |shell: &Shell, idx: usize| {
             shell
@@ -482,7 +485,7 @@ fn the_summary_jump_onto_a_stub_draws_like_the_app() {
 fn the_summary_jump_focuses_the_first_finding_the_gate_shows() {
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_gated);
         let codes = [

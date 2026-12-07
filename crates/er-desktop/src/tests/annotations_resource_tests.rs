@@ -1,11 +1,12 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Resource, ResourceKey, ReviewJson};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::TabContent;
 
 use super::diff_resource_tests::{fake_git, listed, raw_diff, state_over, with_storage};
@@ -17,14 +18,14 @@ use er_service::card_asks::PendingAiReply;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-fn ports() -> er_engine::ports::Ports {
+fn ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
-    let github: Arc<dyn er_engine::github::GitHub> = Arc::new(
-        er_engine::github::FakeGitHub::default()
+    let github: Arc<dyn er_github::GitHub> = Arc::new(
+        er_github::FakeGitHub::default()
             .with_pr_diff(Ok(raw_diff()))
             .with_pr_commits(Ok(Vec::new())),
     );
-    er_engine::ports::Ports { git, github }
+    er_github::Ports { git, github }
 }
 
 fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
@@ -90,7 +91,7 @@ fn an_outside_comment_in_the_pr_bucket_reaches_a_branch_view_through_the_tick() 
         let (state, tab) = branch_view_of_a_pr(dir);
         let loaded = content(&state, &tab);
         let pr_bucket = Path::new(&loaded.context.comments_dir);
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
             pr_bucket,
             serde_json::json!({ "version": 1, "diff_hash": "", "comments": [{
                 "id": "c-outside", "file": "src/f0.rs", "hunk_index": 0, "line_start": 1,
@@ -120,8 +121,8 @@ fn an_arena_accept_reaches_the_ai_section_through_the_tick() {
         let (state, tab) = branch_view_of_a_pr(dir);
         let loaded = content(&state, &tab);
         let bucket = Path::new(&loaded.context.er_dir);
-        er_engine::test_support::write_sidecar_json::<
-            er_engine::ai::accepted_findings::AcceptedFindings,
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
         >(
             bucket,
             serde_json::json!({ "version": 1, "findings": [{
@@ -144,7 +145,7 @@ fn an_arena_accept_reaches_the_ai_section_through_the_tick() {
     });
 }
 
-fn ui_annotation(id: &str) -> er_engine::ai::UiAnnotation {
+fn ui_annotation(id: &str) -> er_store::kinds::ui_annotations::UiAnnotation {
     serde_json::from_value(serde_json::json!({
         "id": id, "url": "/", "box_x": 0.0, "box_y": 0.0, "box_w": 1.0, "box_h": 1.0,
         "viewport_w": 10, "viewport_h": 10, "text": "here",
@@ -160,8 +161,14 @@ fn the_view_bucket_reads_answer_the_branch_view_and_never_the_pr_bucket() {
         let loaded = content(&state, &tab);
         let context = &loaded.context;
         let saved = [
-            er_engine::ai::save_ui_annotations(&context.er_dir, &[ui_annotation("ui-view")]),
-            er_engine::ai::save_ui_annotations(&context.comments_dir, &[ui_annotation("ui-pr")]),
+            er_store::kinds::ui_annotations::save_ui_annotations(
+                &context.er_dir,
+                &[ui_annotation("ui-view")],
+            ),
+            er_store::kinds::ui_annotations::save_ui_annotations(
+                &context.comments_dir,
+                &[ui_annotation("ui-pr")],
+            ),
         ];
         assert!(saved.iter().all(Result::is_ok), "{saved:?}");
         let wire = er_service::wire_tab_key(tab.0);
@@ -208,7 +215,7 @@ fn every_pending_reply_write_moves_jobs_and_nothing_else() {
         };
         let reply = PendingAiReply {
             started_at_ms: 1,
-            ai_action: Some(er_engine::ai::AI_ACTION_ASK),
+            ai_action: Some(er_core::annotations::AI_ACTION_ASK),
         };
 
         desktop.pending_ai_replies.insert("q-1".into(), reply);
@@ -229,9 +236,8 @@ fn every_pending_reply_write_moves_jobs_and_nothing_else() {
 
 fn working(dir: &ReviewFlowTestDir, raw: String) -> (DesktopState, (TabKey, TabDescriptor)) {
     let git: Arc<dyn er_git::Git> = Arc::new(fake_git().with_diff_raw(Ok(raw)));
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    let state = state_over(dir, er_engine::ports::Ports { git, github });
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    let state = state_over(dir, er_github::Ports { git, github });
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
     let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
@@ -298,7 +304,7 @@ fn an_outside_question_moves_the_annotations_through_the_tick() {
         let (state, tab) = working(dir, raw_diff());
         let before = annotations_version(&state, &tab);
         let bucket = content(&state, &tab).context.er_dir.clone();
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
             Path::new(&bucket),
             serde_json::json!({ "version": 1, "diff_hash": "", "questions": [{
                 "id": "q-outside", "file": "src/f0.rs", "hunk_index": 0, "line_start": 1,
@@ -335,7 +341,7 @@ fn an_outside_promotion_reaches_the_finding_through_the_tick() {
         let (state, tab) = working(dir, raw_diff());
         let er_dir = content(&state, &tab).context.er_dir.clone();
         let bucket = Path::new(&er_dir);
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             bucket,
             serde_json::json!({ "version": 1, "diff_hash": "", "files": { "src/f0.rs": {
                 "risk": "high", "findings": [{ "id": "f-1", "severity": "high", "title": "claim" }]
@@ -355,7 +361,7 @@ fn an_outside_promotion_reaches_the_finding_through_the_tick() {
         let promoted = [("f-1".to_string(), "77".to_string())]
             .into_iter()
             .collect();
-        let saved = er_engine::ai::save_finding_promotions(&er_dir, &promoted);
+        let saved = er_store::kinds::promotions::save_finding_promotions(&er_dir, &promoted);
         assert!(saved.is_ok(), "{saved:?}");
         stamp_ahead(&bucket.join("finding-promotions.json"));
         tick::run(&state);

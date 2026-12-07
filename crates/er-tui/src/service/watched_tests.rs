@@ -2,14 +2,15 @@
 //! reader thread and draw as their parity goldens hold; a snapshot
 //! update and a delete go through the service.
 
+use er_service::test_support::{er_core, er_git, er_store};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::KeyCode;
-use er_engine::config::{ConfigFieldValue, WatchedConfig};
-use er_engine::tab_identity::DiffMode;
-use er_engine::watch::WatchEvent;
+use er_core::tab_identity::DiffMode;
+use er_service::front_end::config::{ConfigFieldValue, WatchedConfig};
+use er_service::front_end::watch::WatchEvent;
 use er_service::{Command, SettingsCommand};
 
 use super::loop_tests::{Gate, GatedGit};
@@ -99,7 +100,7 @@ fn the_watched_files_draw_like_the_app() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         let mut hl = Highlighter::new();
         assert_frame("listed", &shell_frame(&mut shell, &mut hl));
@@ -153,7 +154,7 @@ fn a_watcher_refresh_reads_the_selected_text_again() {
     let config = "[watched]\npaths = [\"*.env\"]\ndiff_mode = \"content\"\n";
     std::fs::write(storage.path().join("config.toml"), config).unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         shell.handle_key(key(KeyCode::Char('k')));
         settle(&mut shell, |shell| text(shell) == "A=1\n");
@@ -186,7 +187,7 @@ fn a_snapshot_update_goes_through_the_service() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         shell.handle_key(key(KeyCode::Char('k')));
         settle(&mut shell, |shell| showing(shell, unchanged));
@@ -216,7 +217,7 @@ fn a_watched_delete_writes_and_draws_like_the_app() {
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
     let a_env = repo.path().join("a.env");
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         std::fs::write(&a_env, "A=1\n").unwrap_or_else(|e| panic!("{e}"));
         aged(&a_env, 1800);
 
@@ -263,7 +264,7 @@ fn a_watched_path_added_in_the_hub_lists_at_once() {
     let repo = watched_repo(storage.path());
     std::fs::write(repo.path().join("n.log"), "N=1\n").unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         let pattern = ConfigFieldValue::String("*.log".into());
         patch_paths(&mut shell, "watched.paths.add", pattern);
@@ -279,7 +280,7 @@ fn emptied_watched_paths_clear_the_list() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let repo = watched_repo(storage.path());
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
         // Hidden, then shown again: `W` now decides.
         for code in [KeyCode::Char('W'), KeyCode::Char('W')] {
@@ -305,7 +306,7 @@ fn emptied_watched_paths_clear_the_list() {
 /// The scans that land before a diff read sent after them. The worker
 /// answers in order, so once the diff lands every earlier scan has landed
 /// or been dropped.
-fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> usize {
+fn scans_before_a_diff(reader: &Reader, key: er_service::front_end::TabKey, root: &str) -> usize {
     let file = listed("a.env", SystemTime::now());
     reader.read(key, root, &file, Some(root));
     let deadline = Instant::now() + WAIT;
@@ -320,14 +321,14 @@ fn scans_before_a_diff(reader: &Reader, key: er_engine::TabKey, root: &str) -> u
     panic!("the diff read never landed");
 }
 
-fn held_scan(root: &str) -> (Arc<Gate>, Reader, er_engine::TabKey, Instant) {
+fn held_scan(root: &str) -> (Arc<Gate>, Reader, er_service::front_end::TabKey, Instant) {
     let gate = Arc::new(Gate::default());
     let mut reader = Reader::spawn(Arc::new(GatedGit(Arc::clone(&gate))));
     let config = WatchedConfig {
         paths: vec!["*.env".into()],
         ..WatchedConfig::default()
     };
-    let key = er_engine::TabKey::next();
+    let key = er_service::front_end::TabKey::next();
     let start = Instant::now();
     gate.set(true);
     assert!(reader.scan_due(key, 1, start));

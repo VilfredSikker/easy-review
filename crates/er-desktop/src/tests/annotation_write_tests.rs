@@ -1,11 +1,12 @@
+use er_service::test_support::{er_core, er_git, er_github};
 use std::path::Path;
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{
     Annotations, Command, ErErrorKind, LineTarget, PaintedView, Resource, ResourceKey,
 };
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::AppCommand;
 
 use super::diff_command_tests::{send, with_tab};
@@ -183,7 +184,7 @@ fn deleting_a_thread_drops_its_pending_ai_reply_from_jobs() {
         assert!(added.is_ok(), "{added:?}");
         let reply = PendingAiReply {
             started_at_ms: 1,
-            ai_action: Some(er_engine::ai::AI_ACTION_ASK),
+            ai_action: Some(er_core::annotations::AI_ACTION_ASK),
         };
         state.pending_ai_replies.insert("q-1-5".into(), reply);
         let jobs = || match crate::resources::fetch(state, ResourceKey::Jobs) {
@@ -272,7 +273,7 @@ fn readme_note(key: TabKey, preview_key: String) -> Command {
 #[test]
 fn a_document_thread_is_checked_against_its_own_tabs_preview() {
     with_storage(|dir| {
-        let state = state_over(dir, er_engine::ports::Ports::cli());
+        let state = state_over(dir, er_github::Ports::cli());
         let root = dir.path().join("repo");
         let (key, tab) = readme_tab(&state, &root);
         let picked = readme_key(&state, key);
@@ -319,9 +320,8 @@ fn the_add_question_reports_its_median() {
     with_storage(|dir| {
         let git: Arc<dyn er_git::Git> =
             Arc::new(super::diff_resource_tests::fake_git().with_diff_raw(Ok(raw)));
-        let github: Arc<dyn er_engine::github::GitHub> =
-            Arc::new(er_engine::github::FakeGitHub::default());
-        let state = state_over(dir, er_engine::ports::Ports { git, github });
+        let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+        let state = state_over(dir, er_github::Ports { git, github });
         let key = open(&state, dir.path(), "repo");
         let painted = view(&state, key);
         let effects = crate::resources::send::Effects {

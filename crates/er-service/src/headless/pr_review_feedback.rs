@@ -4,12 +4,13 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use er_core::annotations::{ErNotes, ErQuestions, PrivateAnnotation};
+use er_core::annotations::{LineAnchor, WrittenPayload};
 use er_core::clock::now_rfc3339;
 use er_core::hash::compute_diff_hash;
 use er_core::review::{Finding, RiskLevel};
-use er_engine::ai::annotation_store;
-use er_engine::ai::{append_finding_response, load_ai_state};
-use er_engine::annotations::{LineAnchor, WrittenPayload};
+use er_store::kinds::annotation_store;
+use er_store::kinds::finding_responses::append_finding_response;
+use er_store::kinds::loader::load_ai_state;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrFindingItem {
@@ -60,8 +61,8 @@ pub struct PrFeedbackResolve {
 
 #[cfg(test)]
 fn resolve_pr_er_dir(owner: &str, repo: &str, pr: u64) -> Result<String> {
-    let slug = er_engine::github::owner_repo_storage_slug(owner, repo);
-    let er_dir = er_engine::storage::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
+    let slug = er_core::slug::repo_storage_slug(owner, repo);
+    let er_dir = er_store::layout::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
     if er_dir.is_empty() {
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");
     }
@@ -79,9 +80,7 @@ fn pr_diff_hash(er_dir: &str) -> String {
             return compute_diff_hash(&content);
         }
     }
-    if let Some(review) =
-        er_engine::store_registry::read_found::<er_core::review::ErReview>(er_dir, ())
-    {
+    if let Some(review) = er_store::layout::read_found::<er_core::review::ErReview>(er_dir, ()) {
         if !review.diff_hash.is_empty() {
             return review.diff_hash;
         }
@@ -90,14 +89,14 @@ fn pr_diff_hash(er_dir: &str) -> String {
         return String::new();
     };
     if let Ok(er_store::Loaded::Found(stored)) =
-        er_engine::ai::annotation_store::load_questions(&store, &scope)
+        er_store::kinds::annotation_store::load_questions(&store, &scope)
     {
         if !stored.value.diff_hash.is_empty() {
             return stored.value.diff_hash;
         }
     }
     if let Ok(er_store::Loaded::Found(stored)) =
-        er_engine::ai::annotation_store::load_notes(&store, &scope)
+        er_store::kinds::annotation_store::load_notes(&store, &scope)
     {
         if !stored.value.diff_hash.is_empty() {
             return stored.value.diff_hash;
@@ -169,15 +168,12 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
 }
 
 fn store_for(er_dir: &str) -> Result<(er_store::ArtifactStore, er_store::Scope)> {
-    Ok((
-        er_engine::store_registry::store(),
-        er_store::Scope::dir(er_dir)?,
-    ))
+    Ok((er_store::layout::store(), er_store::Scope::dir(er_dir)?))
 }
 
 fn load_questions(er_dir: &str) -> Result<ErQuestions> {
     let (store, scope) = store_for(er_dir)?;
-    match er_engine::ai::annotation_store::load_questions(&store, &scope)? {
+    match er_store::kinds::annotation_store::load_questions(&store, &scope)? {
         er_store::Loaded::Found(stored) => Ok(stored.value),
         er_store::Loaded::Absent => Ok(ErQuestions {
             version: 1,
@@ -185,7 +181,7 @@ fn load_questions(er_dir: &str) -> Result<ErQuestions> {
             questions: Vec::new(),
         }),
         er_store::Loaded::Unreadable(reason) => {
-            let path = er_engine::ai::annotation_store::path_of::<ErQuestions>(&store, &scope)?;
+            let path = er_store::kinds::annotation_store::path_of::<ErQuestions>(&store, &scope)?;
             bail!("parse corrupt annotation at {}: {reason:?}", path.display())
         }
     }
@@ -193,7 +189,7 @@ fn load_questions(er_dir: &str) -> Result<ErQuestions> {
 
 fn load_notes(er_dir: &str) -> Result<ErNotes> {
     let (store, scope) = store_for(er_dir)?;
-    match er_engine::ai::annotation_store::load_notes(&store, &scope)? {
+    match er_store::kinds::annotation_store::load_notes(&store, &scope)? {
         er_store::Loaded::Found(stored) => Ok(stored.value),
         er_store::Loaded::Absent => Ok(ErNotes {
             version: 1,
@@ -201,7 +197,7 @@ fn load_notes(er_dir: &str) -> Result<ErNotes> {
             notes: Vec::new(),
         }),
         er_store::Loaded::Unreadable(reason) => {
-            let path = er_engine::ai::annotation_store::path_of::<ErNotes>(&store, &scope)?;
+            let path = er_store::kinds::annotation_store::path_of::<ErNotes>(&store, &scope)?;
             bail!("parse corrupt annotation at {}: {reason:?}", path.display())
         }
     }
@@ -360,7 +356,7 @@ fn mcp_reply(
     text: &str,
     author: &str,
 ) -> Result<String> {
-    let id = er_engine::ai::annotation_store::new_annotation_id(kind.prefix());
+    let id = er_core::annotations::new_annotation_id(kind.prefix());
     write_thread_reply(ThreadReply {
         er_dir,
         kind,
@@ -689,7 +685,7 @@ pub(crate) fn resolve_thread_row(
 mod tests {
     use super::*;
     use er_core::review::{Confidence, ErFileReview, ErReview, Finding};
-    use er_engine::test_support::write_sidecar;
+    use er_store::sidecar_fixtures::write_sidecar;
     use std::collections::HashMap;
 
     /// The source label comes from `lens`, which holds the flat producer
@@ -709,7 +705,7 @@ mod tests {
 
     fn with_storage_root<F: FnOnce()>(f: F) {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), f);
+        er_store::root::with_test_storage_root(dir.path(), f);
     }
 
     fn sample_question(id: &str) -> PrivateAnnotation {

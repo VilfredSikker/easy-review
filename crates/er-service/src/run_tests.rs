@@ -3,10 +3,10 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::app_registry::AppCommand;
@@ -89,7 +89,7 @@ fn with_repo(
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo)?;
     let repo_text = repo.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         test(dir.path(), &repo_text)
     })
 }
@@ -212,7 +212,7 @@ fn an_acceptance_goes_to_the_actor_holding_the_flow() -> anyhow::Result<()> {
     host.handle_for("/b");
     let flow = crate::LiveReviewFlow {
         er_dir: "/flows/a".into(),
-        flow: er_engine::ai::review_flow::ReviewFlow::new("hash"),
+        flow: er_core::review_flow::ReviewFlow::new("hash"),
         draining: false,
         run_targets: Vec::new(),
         rerun_stages: Vec::new(),
@@ -274,7 +274,7 @@ fn a_professor_run_queues_the_professor_lens() -> anyhow::Result<()> {
 #[test]
 fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Triage)?;
-    assert_eq!(kinds, [er_engine::ai::triage_task_kind()]);
+    assert_eq!(kinds, [er_core::triage::triage_task_kind()]);
     assert!(prepared, "no prepared diff in the bucket");
     Ok(())
 }
@@ -323,7 +323,7 @@ fn the_lenses_refuse_what_the_app_refuses() -> anyhow::Result<()> {
         let host = ServiceHost::new(gated_ports(Arc::default()), dir.join("config.toml"));
         let (_, content) = loaded(&host, repo)?;
         let mut history = (*content).clone();
-        history.tab.mode = er_engine::tab_identity::DiffMode::History;
+        history.tab.mode = er_core::tab_identity::DiffMode::History;
         let mut remote = (*content).clone();
         remote.context.is_remote = true;
         let hooks = host.task_hooks();
@@ -371,7 +371,7 @@ fn a_flow_acceptance_reaches_the_actor_holding_the_flow() -> anyhow::Result<()> 
         drop(holder.send(Command::Hold));
         let flow = crate::LiveReviewFlow {
             er_dir: "/flows/a".into(),
-            flow: er_engine::ai::review_flow::ReviewFlow::new("hash"),
+            flow: er_core::review_flow::ReviewFlow::new("hash"),
             draining: false,
             run_targets: Vec::new(),
             rerun_stages: Vec::new(),
@@ -406,7 +406,7 @@ fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
         let agent = Agent::in_dir(dir);
         let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
         let (_, content) = loaded(&host, repo)?;
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&content.context.er_dir),
             serde_json::json!({"version": 1, "diff_hash": "h", "files": {}}),
         );

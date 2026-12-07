@@ -1,10 +1,11 @@
+use er_service::test_support::er_core;
 use std::sync::Arc;
 
-use er_engine::TabKey;
 use er_protocol::{
     ArenaPlan, ArenaReviewer, ArenaRunJob, ArenaRunStatus, ArenaRuns, Command, Resource,
     ResourceKey,
 };
+use er_service::front_end::TabKey;
 
 use super::arena_resource_tests::{
     arena_state, bucket, local_ports, open, record, wait_until, HoldingSink,
@@ -223,7 +224,7 @@ fn an_estimate_prices_the_files_its_plan_names() {
             panic!("not an estimate: {fetched:?}");
         };
         let raw = super::diff_resource_tests::raw_diff();
-        let named = er_engine::git::filter_raw_diff_by_paths(&raw, &files);
+        let named = er_core::diff::filter_raw_diff_by_paths(&raw, &files);
         assert!(named.len() < raw.len(), "the fixture names every file");
         assert_eq!(estimate.diff_bytes, named.len() as u64);
     });
@@ -301,7 +302,8 @@ fn the_run_list_matches_the_engine_list() {
                     .1
                     .iter()
                     .any(|run| run.run_id == run_id && ended(run))
-                    && er_engine::arena::check_bucket_admission(&bucket(&state, &tab)).is_ok()
+                    && er_service::review_flow::arena::check_bucket_admission(&bucket(&state, &tab))
+                        .is_ok()
             });
             ids.push(run_id);
         }
@@ -313,8 +315,10 @@ fn the_run_list_matches_the_engine_list() {
             panic!("not a run list");
         };
         let bucket = bucket(&state, &tab);
-        let engine =
-            er_engine::arena::list_summaries(std::path::Path::new(&bucket), Some("feature"));
+        let engine = er_service::review_flow::arena::list_summaries(
+            std::path::Path::new(&bucket),
+            Some("feature"),
+        );
         let engine = engine.unwrap_or_else(|e| panic!("{e}"));
         let rows = |runs: Vec<(String, String, u32)>| runs;
         assert_eq!(engine.len(), 2, "the fixture lists {engine:?}");
@@ -340,7 +344,7 @@ fn the_run_list_matches_the_engine_list() {
 fn the_arena_wire_names_no_app() {
     let source = include_str!("../resources/arena.rs");
     let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-    for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+    for app in ["AppState", ".app.lock(", "state.app"] {
         assert!(!body.contains(app), "resources/arena.rs names {app}");
     }
 }

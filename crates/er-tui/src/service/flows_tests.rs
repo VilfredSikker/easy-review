@@ -4,16 +4,18 @@
 //! list. Every agent is the gated `/bin/sh` fake, which answers a
 //! Deep flow by its prompt and ends on its own.
 
+use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::ai::accepted_findings::AcceptedFindings;
-use er_engine::ai::review_flow::FlowState;
-use er_engine::ai::PanelContent;
-use er_engine::test_support::{read_sidecar, STAGING_PREAMBLE, WRITE_TRIAGE_SIDECAR};
+use er_agent::test_support::{STAGING_PREAMBLE, WRITE_TRIAGE_SIDECAR};
+use er_core::accepted_findings::AcceptedFindings;
+use er_core::ai_state::PanelContent;
+use er_core::review_flow::FlowState;
 use er_service::test_support::{open_gate, Agent};
 use er_service::LiveReviewFlow;
+use er_store::sidecar_fixtures::read_sidecar;
 
 use super::ai_runs_tests::{choose, notice};
 use super::parity::assert_frame;
@@ -146,7 +148,7 @@ fn flag_on_flows_go_through_the_host() {
 fn an_accepted_flow_lands_both_findings_in_the_review() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let _agent = flow_agent(storage.path(), false);
         let mut shell = flow_shell(&repo, storage.path());
         choose(&mut shell, 'a', "Review");
@@ -183,7 +185,7 @@ fn an_accepted_flow_lands_both_findings_in_the_review() {
 fn the_flow_rows_cancel_and_decline() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = flow_agent(storage.path(), true);
         let _release = Release(agent.first.clone());
         let mut shell = flow_shell(&repo, storage.path());
@@ -220,7 +222,7 @@ fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = flow_agent(storage.path(), true);
         let _release = Release(agent.first.clone());
         let mut shell = flow_shell(&flag_repo, storage.path());
@@ -260,7 +262,7 @@ fn an_interrupted_flow_shows_and_reruns_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let _agent = flow_agent(storage.path(), false);
         // The record goes in the bucket before the start that loads it.
         let first = flow_shell(&flag_repo, storage.path());
@@ -303,7 +305,7 @@ fn interrupted_record(bucket: &Path) {
         "stages": [{ "id": "triage", "stage": "triage", "label": "Triage",
                      "status": "running", "diff_hash": "hash" }]
     });
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
         bucket, record,
     );
 }
@@ -313,7 +315,7 @@ fn the_drops_row_lists_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = flow_shell(&flag_repo, storage.path());
         let content = shell
             .active_content()
@@ -350,18 +352,19 @@ fn dropped_review(dir: &str, hash: &str) {
         serde_json::json!({"id": id, "severity": "medium", "title": format!("Finding {id}"),
             "hunk_index": 0, "line_start": line, "confidence": "tentative"})
     };
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         dir,
         serde_json::json!({"version": 1, "diff_hash": hash, "files": {
             "src/f000.rs": {"risk": "medium", "findings": [finding("f1", 4), finding("f2", 5)]}
         }}),
     );
     let verdict = |id: &str, line: usize, verdict: &str| {
-        let key = er_engine::ai::finding_key("src/f000.rs", Some(line), &format!("Finding {id}"));
+        let key =
+            er_core::identity::finding_key("src/f000.rs", Some(line), &format!("Finding {id}"));
         serde_json::json!({"id": key, "file": "src/f000.rs", "verdict": verdict,
             "confidence": "tentative"})
     };
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ArbiterReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         dir,
         serde_json::json!({"version": 1, "diff_hash": hash,
             "verdicts": [verdict("f1", 4, "kept"), verdict("f2", 5, "dropped")]}),
@@ -369,7 +372,7 @@ fn dropped_review(dir: &str, hash: &str) {
 }
 
 fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
-    use er_engine::review_flow_driver::{ReviewFlowResultFinding, ReviewFlowResults};
+    use er_service::review_flow::driver::{ReviewFlowResultFinding, ReviewFlowResults};
     let finding = |(id, selectable): &(&str, bool)| ReviewFlowResultFinding {
         id: (*id).into(),
         file: "src/f000.rs".into(),
@@ -378,7 +381,7 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
         body: String::new(),
         confidence: 0.5,
         raised_by: vec!["general".into()],
-        verdict: er_engine::arena::Verdict::Kept,
+        verdict: er_service::review_flow::arena::Verdict::Kept,
         accepted: !selectable,
         selectable: *selectable,
     };
@@ -394,25 +397,24 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
 fn the_progress_keys_only_move_and_scroll() {
     use super::flows::{progress_key, Progress, Then};
     use crate::input::keys::OverlayAction as O;
-    let mut flow = er_engine::ai::review_flow::ReviewFlow::new("hash");
+    let mut flow = er_core::review_flow::ReviewFlow::new("hash");
     for id in ["a", "b"] {
-        flow.tasks
-            .push(er_engine::ai::review_flow::FlowTaskProgress {
-                id: id.into(),
-                stage: er_engine::ai::review_flow::FlowTaskStage::Finding,
-                lens: None,
-                label: id.into(),
-                purpose: String::new(),
-                provider_id: String::new(),
-                provider_label: String::new(),
-                model_id: String::new(),
-                model_label: String::new(),
-                status: er_engine::ai::review_flow::FlowTaskStatus::Running,
-                error: None,
-                background_task_id: None,
-                round: None,
-                total_rounds: None,
-            });
+        flow.tasks.push(er_core::review_flow::FlowTaskProgress {
+            id: id.into(),
+            stage: er_core::review_flow::FlowTaskStage::Finding,
+            lens: None,
+            label: id.into(),
+            purpose: String::new(),
+            provider_id: String::new(),
+            provider_label: String::new(),
+            model_id: String::new(),
+            model_label: String::new(),
+            status: er_core::review_flow::FlowTaskStatus::Running,
+            error: None,
+            background_task_id: None,
+            round: None,
+            total_rounds: None,
+        });
     }
     let mut progress = Progress::new("/captured/bucket".into(), flow);
     for action in [

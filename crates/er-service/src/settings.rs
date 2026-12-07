@@ -23,16 +23,19 @@ use std::thread;
 use std::time::Duration;
 
 use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
-use er_core::risk_rules::RiskRuleTable;
-use er_engine::config::{
-    adopt_config_from, apply_config_field, config_hub_view, config_pair_load_banner,
-    config_pair_load_failed, hub_edits, normalize_effort, risk_rules_view, save_config_pair_to,
-    AiSelection, ConfigFieldValue, ConfigHubView, ConfigLoadError, ErConfig, ModelUpsert,
-    ProviderUpsert, ReviewModelGroups, RiskFilesView, RiskRulesView,
+use er_core::config::{
+    apply_config_field, risk_rules_view, ConfigFieldValue, ReviewModelGroups, RiskFilesView,
+    RiskRulesView,
 };
-use er_engine::model_discovery::{overlay_discovered_models, DiscoveredModel};
+use er_core::config::{normalize_effort, AiSelection, ErConfig};
+use er_core::model_discovery::{overlay_discovered_models, DiscoveredModel};
+use er_core::risk_rules::RiskRuleTable;
 
 use crate::actor::WorkspaceDeps;
+use crate::config::{
+    adopt_config_from, config_hub_view, config_pair_load_banner, config_pair_load_failed,
+    hub_edits, save_config_pair_to, ConfigHubView, ConfigLoadError, ModelUpsert, ProviderUpsert,
+};
 use crate::guard::ActorThread;
 use crate::handle::{WorkspaceError, REPLY_TIMEOUT};
 use crate::protocol::Event;
@@ -300,7 +303,7 @@ fn overlay_cached_models(config: &mut ErConfig) {
         if provider.models_command.is_empty() {
             continue;
         }
-        let cache = er_engine::model_discovery::load_valid_cache(id, &provider.models_command);
+        let cache = crate::model_discovery::load_valid_cache(id, &provider.models_command);
         if let Some(cache) = cache {
             overlay_discovered_models(provider, &cache.models);
         }
@@ -633,12 +636,9 @@ fn handle_command(
         } => {
             let deps = deps.clone();
             return spawn_effect(tx, reply, move || {
-                let key = er_engine::storage::rules_key(
-                    &*deps.ports().git,
-                    &repo_root,
-                    remote_repo.as_deref(),
-                );
-                let artifact = er_engine::config::load_risk_rules_table(&key);
+                let key =
+                    er_git::slug::rules_key(&*deps.ports().git, &repo_root, remote_repo.as_deref());
+                let artifact = er_store::kinds::risk_rules::load_risk_rules_table(&key);
                 Ok(Outcome::RiskLoaded {
                     repo_root,
                     remote_repo,
@@ -720,17 +720,17 @@ fn refresh_models(
         let mut errors = Vec::new();
         let attempted = targets.iter().map(|(id, _)| id.clone()).collect();
         for (pid, command) in targets {
-            let cache = er_engine::model_discovery::load_valid_cache(&pid, &command);
+            let cache = crate::model_discovery::load_valid_cache(&pid, &command);
             let fresh = cache
                 .as_ref()
-                .is_some_and(er_engine::model_discovery::cache_is_fresh);
+                .is_some_and(er_core::model_discovery::cache_is_fresh);
             if fresh && !force {
                 if let Some(cache) = cache {
                     found.push((pid, cache.models));
                 }
                 continue;
             }
-            match er_engine::model_discovery::discover_and_cache(&pid, &command) {
+            match crate::model_discovery::discover_and_cache(&pid, &command) {
                 Ok(models) => found.push((pid, models)),
                 Err(e) => {
                     // Stale-while-revalidate: keep serving the prior cache.

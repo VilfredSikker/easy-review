@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub use er_engine::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
+pub use er_core::projects_pins::{ProjectRecord, ProjectsFile, SavedPrEntry};
+
+pub mod pins;
 
 const MAX_PR_HISTORY: usize = 50;
 
@@ -307,8 +309,8 @@ pub fn load() -> ProjectsFile {
     // under user input, re-reading it repeatedly is wasted work. The path is
     // part of the key: a file system with coarse timestamps gives two records
     // written in one tick the same mtime, and each test has its own root.
-    let path = er_engine::projects_pins::projects_artifact_path();
-    let mtime = er_engine::projects_pins::modified();
+    let path = er_store::kinds::projects_pins::projects_artifact_path();
+    let mtime = er_store::kinds::projects_pins::modified();
     if let (Some(mtime), Ok(guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
         if let Some((cached_path, cached_mtime, cached_file)) = guard.as_ref() {
             if *cached_mtime == mtime && *cached_path == path {
@@ -316,7 +318,7 @@ pub fn load() -> ProjectsFile {
             }
         }
     }
-    let parsed = er_engine::projects_pins::load();
+    let parsed = er_store::kinds::projects_pins::load();
     if let (Some(mtime), Ok(mut guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
         *guard = Some((path, mtime, parsed.clone()));
     }
@@ -327,7 +329,7 @@ pub fn load() -> ProjectsFile {
 /// interleave with another one.
 fn update_file(op: impl FnOnce(&mut ProjectsFile) -> anyhow::Result<bool>) -> anyhow::Result<()> {
     let _guard = PROJECTS_IO.lock().unwrap_or_else(|e| e.into_inner());
-    er_engine::projects_pins::update(op)?;
+    er_store::kinds::projects_pins::update(op)?;
     invalidate_load_cache();
     PROJECTS_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
     Ok(())
@@ -458,7 +460,7 @@ pub struct TabProjectRef {
 }
 
 impl TabProjectRef {
-    pub fn from_descriptor(tab: &er_engine::tabs_record::TabDescriptor) -> Self {
+    pub fn from_descriptor(tab: &er_core::tabs_record::TabDescriptor) -> Self {
         let remote = match (&tab.pr_owner, &tab.pr_repo) {
             (Some(owner), Some(repo)) => Some(format!("{owner}/{repo}")),
             _ => None,
@@ -891,11 +893,11 @@ mod tests {
     #[test]
     fn projects_written_by_mcp_pin_are_read_by_desktop_load() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let mut record = local_project("local", Some("owner/repo"));
             record.tracked_prs = vec![99];
-            let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-            er_engine::store_registry::store()
+            let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+            er_store::layout::store()
                 .write_durable(
                     &key,
                     &ProjectsFile {
@@ -905,8 +907,7 @@ mod tests {
                 )
                 .unwrap();
 
-            // The engine function is what MCP's pin tool calls.
-            let pinned = er_engine::projects_pins::pin_pr("local", 5, "Pinned").unwrap();
+            let pinned = pins::pin_pr("local", 5, "Pinned").unwrap();
             assert_eq!(pinned.number, 5);
 
             let file = load();
@@ -929,9 +930,9 @@ mod tests {
         let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
         for (root, id) in roots.iter().zip(["one", "two"]) {
-            er_engine::storage::with_test_storage_root(root.path(), || {
-                let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-                er_engine::store_registry::store()
+            er_store::root::with_test_storage_root(root.path(), || {
+                let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+                er_store::layout::store()
                     .write_durable(
                         &key,
                         &ProjectsFile {
@@ -940,14 +941,14 @@ mod tests {
                         },
                     )
                     .unwrap();
-                let path = er_engine::projects_pins::projects_artifact_path().unwrap();
+                let path = er_store::kinds::projects_pins::projects_artifact_path().unwrap();
                 let file = std::fs::File::options().write(true).open(path).unwrap();
                 file.set_modified(stamp).unwrap();
             });
         }
         invalidate_load_cache();
         for (root, id) in roots.iter().zip(["one", "two"]) {
-            let loaded = er_engine::storage::with_test_storage_root(root.path(), load);
+            let loaded = er_store::root::with_test_storage_root(root.path(), load);
             let ids: Vec<String> = loaded.projects.into_iter().map(|p| p.id).collect();
             assert_eq!(ids, [id]);
         }
@@ -1223,7 +1224,7 @@ mod tests {
 
         // Compare against git's own answer for the top level: on macOS the
         // temp path is a /var symlink and git reports the resolved /private/var.
-        let git = &*er_engine::ports::Ports::cli().git;
+        let git = &*er_github::ports::Ports::cli().git;
         let top = project_root_for(git, repo.to_str().unwrap()).expect("repo root resolves");
         let from_subdir = project_root_for(git, repo.join("crates/er-desktop").to_str().unwrap());
         assert_eq!(
@@ -1237,7 +1238,7 @@ mod tests {
     fn project_root_for_rejects_a_path_outside_any_repository() {
         assert_eq!(
             project_root_for(
-                &*er_engine::ports::Ports::cli().git,
+                &*er_github::ports::Ports::cli().git,
                 "/nonexistent-path-for-er-project-test"
             ),
             None
@@ -1325,7 +1326,7 @@ mod tests {
             ("origin", "git@github.com:VilfredSikker/easy-review.git"),
         ]);
         let root = tmp.path().join("repo");
-        let url = local_remote_url(&*er_engine::ports::Ports::cli().git, root.to_str().unwrap())
+        let url = local_remote_url(&*er_github::ports::Ports::cli().git, root.to_str().unwrap())
             .expect("a local remote");
         assert_eq!(url, "git@github.com:VilfredSikker/easy-review.git");
         assert_eq!(
@@ -1342,7 +1343,7 @@ mod tests {
         let tmp = repo_with_remotes(&[]);
         let root = tmp.path().join("repo");
         assert_eq!(
-            local_remote_url(&*er_engine::ports::Ports::cli().git, root.to_str().unwrap()),
+            local_remote_url(&*er_github::ports::Ports::cli().git, root.to_str().unwrap()),
             None
         );
     }
@@ -1358,7 +1359,7 @@ mod tests {
             "git@github.com:er-test-no-such-org-zz9/no-such-repo.git",
         )]);
         let root = tmp.path().join("repo");
-        let ports = er_engine::ports::Ports::cli();
+        let ports = er_github::ports::Ports::cli();
         assert_eq!(
             resolve_repo_remote(&*ports.github, &*ports.git, root.to_str().unwrap()).as_deref(),
             Some("er-test-no-such-org-zz9/no-such-repo")
@@ -1375,18 +1376,18 @@ mod tests {
         let writer = PROJECTS_IO.lock().unwrap_or_else(|e| e.into_inner());
         let pin_root = root.clone();
         let pin = std::thread::spawn(move || {
-            er_engine::storage::with_test_storage_root(pin_root.as_path(), || {
+            er_store::root::with_test_storage_root(pin_root.as_path(), || {
                 pin_pr_for_mcp(None, "owner", "repo", 7, "Pinned").unwrap()
             })
         });
         // Time for the pin to reach the lock. A lookup made outside the lock
         // runs in this window and finds no project.
         std::thread::sleep(std::time::Duration::from_millis(300));
-        er_engine::storage::with_test_storage_root(root.as_path(), || {
+        er_store::root::with_test_storage_root(root.as_path(), || {
             let mut mine = local_project("mine", Some("owner/repo"));
             mine.name = "Mine".to_string();
-            let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-            er_engine::store_registry::store()
+            let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+            er_store::layout::store()
                 .write_durable(
                     &key,
                     &ProjectsFile {
@@ -1402,7 +1403,7 @@ mod tests {
         let (id, name, entry) = pin.join().unwrap();
         assert_eq!((id.as_str(), name.as_str()), ("mine", "Mine"));
         assert_eq!(entry.number, 7);
-        er_engine::storage::with_test_storage_root(root.as_path(), || {
+        er_store::root::with_test_storage_root(root.as_path(), || {
             let file = load();
             let ids: Vec<&str> = file.projects.iter().map(|p| p.id.as_str()).collect();
             assert_eq!(ids, ["mine"]);
@@ -1417,7 +1418,7 @@ mod tests {
     fn a_pin_landing_during_a_desktop_update_survives() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().to_path_buf();
-        er_engine::storage::with_test_storage_root(root.as_path(), || {
+        er_store::root::with_test_storage_root(root.as_path(), || {
             let mut file = ProjectsFile::default();
             file.projects
                 .push(local_project("target", Some("owner/repo")));
@@ -1428,8 +1429,8 @@ mod tests {
                 filler.name = "x".repeat(120);
                 file.projects.push(filler);
             }
-            let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-            er_engine::store_registry::store()
+            let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+            er_store::layout::store()
                 .write_durable(&key, &file)
                 .unwrap();
         });
@@ -1437,20 +1438,20 @@ mod tests {
         for round in 0..50u64 {
             let track_root = root.clone();
             let track = std::thread::spawn(move || {
-                er_engine::storage::with_test_storage_root(track_root.as_path(), || {
+                er_store::root::with_test_storage_root(track_root.as_path(), || {
                     track_pr("target", round).unwrap();
                 });
             });
             let pin_root = root.clone();
             let pin = std::thread::spawn(move || {
-                er_engine::storage::with_test_storage_root(pin_root.as_path(), || {
-                    er_engine::projects_pins::pin_pr("target", 10_000 + round, "Pinned").unwrap();
+                er_store::root::with_test_storage_root(pin_root.as_path(), || {
+                    pins::pin_pr("target", 10_000 + round, "Pinned").unwrap();
                 });
             });
             track.join().unwrap();
             pin.join().unwrap();
 
-            er_engine::storage::with_test_storage_root(root.as_path(), || {
+            er_store::root::with_test_storage_root(root.as_path(), || {
                 let file = load();
                 let project = file
                     .projects
