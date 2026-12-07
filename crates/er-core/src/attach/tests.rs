@@ -946,6 +946,56 @@ mod ai_state_lookups {
     }
 
     #[test]
+    fn hints_skip_a_detached_thread_and_put_replies_at_their_parents_place() {
+        let detached = question("d1", PATH, Some(0), Some(10));
+        let mut detached_reply = question("d1r", PATH, Some(0), Some(20));
+        detached_reply.in_reply_to = Some("d1".to_string());
+        let placed = question("p1", PATH, Some(0), Some(12));
+        let mut placed_reply = question("p1r", PATH, Some(0), Some(99));
+        placed_reply.in_reply_to = Some("p1".to_string());
+        let mut state = with_rows(
+            vec![detached, detached_reply, placed, placed_reply],
+            Vec::new(),
+            Vec::new(),
+        );
+        state.comment_places.insert(
+            (AnnotationKind::Question, "d1".to_string()),
+            Place::detached(DetachReason::LineGone),
+        );
+        state.comment_places.insert(
+            (AnnotationKind::Question, "p1".to_string()),
+            Place::Moved {
+                hunk_index: Some(1),
+                line_start: 30,
+                line_end: None,
+            },
+        );
+        let hints: Vec<(Option<usize>, Option<usize>, String)> = state
+            .all_hints_ordered()
+            .into_iter()
+            .map(|(_, hunk, line, id, _)| (hunk, line, id))
+            .collect();
+        assert_eq!(
+            hints,
+            vec![
+                (Some(1), Some(30), "p1".to_string()),
+                (Some(1), Some(30), "p1r".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_resolved_detached_thread_still_draws_at_its_stored_place() {
+        let mut q = target_question("q1");
+        q.anchor_status = "lost".to_string();
+        q.resolved = true;
+        let state = with_rows(vec![q], Vec::new(), Vec::new());
+        assert_eq!(state.comments_for_line(PATH, 0, 10).len(), 1);
+        assert_eq!(state.all_hints_ordered().len(), 1);
+        assert!(detached_items(&state).is_empty());
+    }
+
+    #[test]
     fn an_outside_hunk_comment_is_listed_at_its_found_line_and_not_in_its_old_hunk() {
         let q = target_question("q1");
         let mut state = with_rows(vec![q], Vec::new(), Vec::new());

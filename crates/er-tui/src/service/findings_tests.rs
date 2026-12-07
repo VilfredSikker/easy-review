@@ -724,7 +724,7 @@ fn scene_text(scene: &super::golden_tests::Scene, width: u16, height: u16) -> St
         .collect()
 }
 
-fn lost(ai: &mut er_core::ai_state::AiState, kind: er_core::attach::AnnotationKind, id: &str) {
+fn detach(ai: &mut er_core::ai_state::AiState, kind: er_core::attach::AnnotationKind, id: &str) {
     let reason = er_core::attach::DetachReason::LineGone;
     ai.comment_places.insert(
         (kind, id.to_string()),
@@ -770,8 +770,8 @@ fn every_kind_detached(ai: &mut er_core::ai_state::AiState) {
         }))
         .unwrap_or_else(|e| panic!("{e}")),
     );
-    lost(ai, AnnotationKind::Question, "q1");
-    lost(ai, AnnotationKind::Note, "n1");
+    detach(ai, AnnotationKind::Question, "q1");
+    detach(ai, AnnotationKind::Note, "n1");
     let gone = Place::detached(DetachReason::FileLeftDiff);
     ai.comment_places
         .insert((AnnotationKind::Comment, "c1".to_string()), gone);
@@ -788,7 +788,7 @@ fn ai_panel_is_drawn_with_only_detached_items() {
             }))
             .unwrap_or_else(|e| panic!("{e}")),
         );
-        lost(ai, er_core::attach::AnnotationKind::Question, "q1");
+        detach(ai, er_core::attach::AnnotationKind::Question, "q1");
     });
     assert!(!scene.content.ai.state.has_data());
     super::layers::cycle_panel(&mut scene.state, &scene.content, true);
@@ -1150,4 +1150,133 @@ fn detached_document_note_is_in_the_section() {
     scene.state.panel = Some(er_core::ai_state::PanelContent::AiSummary);
     let panel = scene_text(&scene, 140, 20);
     assert!(panel.contains("note README.md:40"), "{panel}");
+}
+
+fn outside_at(line: usize) -> impl FnOnce(&mut er_core::ai_state::AiState) {
+    move |ai| {
+        crate::golden::seed_review(ai);
+        if let Some(review) = ai.review.as_mut() {
+            for file in review.files.values_mut() {
+                file.findings[0].place = er_core::attach::Place::OutsideHunks { line_start: line };
+            }
+        }
+    }
+}
+
+#[test]
+fn enter_lands_once_the_widened_context_holds_the_line() {
+    let mut scene = detached_scene(outside_at(2));
+    scene.state.focused_finding_id = Some("f1".into());
+    scene.state.current_line = None;
+    let key = er_service::front_end::TabKey::next();
+    let jumped = super::findings::jump_to_focused(key, &mut scene.state, &scene.content);
+    assert!(matches!(jumped, super::findings::Focused::Done));
+    let file = &scene.content.diff.files[scene.state.selected_file];
+    let line = scene.state.current_line.unwrap_or_else(|| panic!("no line"));
+    assert_eq!(
+        file.hunks[scene.state.current_hunk].lines[line].new_num,
+        Some(2)
+    );
+}
+
+#[test]
+fn enter_at_full_context_does_not_widen_again() {
+    let mut scene = detached_scene(outside_at(30));
+    scene.state.focused_finding_id = Some("f1".into());
+    let path = scene.content.diff.files[scene.state.selected_file]
+        .path
+        .clone();
+    scene
+        .state
+        .context_sent
+        .insert(path, er_service::front_end::git::FULL_CONTEXT);
+    let key = er_service::front_end::TabKey::next();
+    match super::findings::jump_to_focused(key, &mut scene.state, &scene.content) {
+        super::findings::Focused::Notice(notice) => {
+            assert!(notice.contains("Line 30 is outside the diff"), "{notice}");
+        }
+        _ => panic!("widened past the whole file"),
+    }
+}
+
+#[test]
+fn file_panel_findings_exclude_a_detached_finding() {
+    let mut scene = detached_scene(every_kind_detached);
+    scene.state.panel = Some(er_core::ai_state::PanelContent::FileDetail);
+    let panel = scene_text(&scene, 140, 40);
+    assert!(panel.contains("Findings (1)"), "{panel}");
+    assert_eq!(panel.matches("Audience read early").count(), 1, "{panel}");
+}
+
+#[test]
+fn enter_on_a_detached_comment_in_the_file_panel_says_why() {
+    use crate::input::keys::{NormalAction, TuiAction};
+    let mut scene = detached_scene(every_kind_detached);
+    scene.state.panel = Some(er_core::ai_state::PanelContent::FileDetail);
+    scene.state.panel_focus = true;
+    super::findings::step_panel(&mut scene.state, &scene.content, true);
+    super::findings::step_panel(&mut scene.state, &scene.content, true);
+    assert_eq!(scene.state.focused_comment_id.as_deref(), Some("q1"));
+    assert_eq!(
+        press(&scene, KeyCode::Enter),
+        TuiAction::Normal(NormalAction::JumpToFocusedFinding)
+    );
+    let key = er_service::front_end::TabKey::next();
+    match super::findings::jump_to_focused(key, &mut scene.state, &scene.content) {
+        super::findings::Focused::Notice(notice) => {
+            assert!(notice.contains("Could not reattach: line gone"), "{notice}");
+            assert!(notice.contains("x to close or delete"), "{notice}");
+        }
+        _ => panic!("no notice"),
+    }
+}
+
+fn resolved_detached_question(ai: &mut er_core::ai_state::AiState) {
+    ai.questions = Some(
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "hash",
+            "questions": [{"id": "q1", "file": "src/auth.rs", "hunk_index": 0,
+                           "line_start": 3, "text": "Why compare to er?", "resolved": true}]
+        }))
+        .unwrap_or_else(|e| panic!("{e}")),
+    );
+    detach(ai, er_core::attach::AnnotationKind::Question, "q1");
+}
+
+#[test]
+fn a_resolved_detached_thread_stays_drawn_at_its_stored_place() {
+    let mut scene = detached_scene(resolved_detached_question);
+    assert!(scene.state.detached.items.is_empty());
+    let drawn = scene_text(&scene, 120, 40);
+    assert!(drawn.contains("Why compare to er?"), "{drawn}");
+    scene.state.layers.hide_resolved = true;
+    let hidden = scene_text(&scene, 120, 40);
+    assert!(!hidden.contains("Why compare to er?"), "{hidden}");
+}
+
+#[test]
+fn detached_rows_take_focus_on_arrival_and_release_it_when_gone() {
+    let mut scene = detached_scene(every_kind_detached);
+    super::findings::follow(&mut scene.state, &scene.content);
+    assert_eq!(
+        scene.state.review_focus,
+        er_core::ai_state::ReviewFocus::Detached
+    );
+    scene.state.focused_comment_id = Some("q1".into());
+    scene.ai(|ai| {
+        ai.comment_places.clear();
+        ai.questions = None;
+        ai.notes = None;
+        ai.github_comments = None;
+        crate::golden::seed_review(ai);
+        ai.questions = None;
+    });
+    super::findings::follow(&mut scene.state, &scene.content);
+    assert!(scene.state.detached.items.is_empty());
+    assert_eq!(
+        scene.state.review_focus,
+        er_core::ai_state::ReviewFocus::Files
+    );
+    assert_eq!(scene.state.focused_comment_id, None);
+    assert_eq!(scene.state.focused_finding_id, None);
 }

@@ -11,9 +11,11 @@
 use std::collections::HashSet;
 
 use er_service::front_end::ai::{
-    detached_items, AiState, AnnotationKind, DetachedItem, DispositionKind, Place, ReviewFocus,
+    detached_items, AiState, AnnotationKind, DetachedItem, DispositionKind, Place, Placement,
+    ReviewFocus,
 };
-use er_service::front_end::git::{DiffFile, DEFAULT_CONTEXT_LINES};
+use er_service::front_end::git::{shows_whole_file, DiffFile, DEFAULT_CONTEXT_LINES, FULL_CONTEXT};
+use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 use tui_textarea::TextArea;
@@ -133,21 +135,20 @@ pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
 
 #[derive(Default)]
 pub struct DetachedRows {
-    built_for: Option<(u64, usize)>,
+    built_for: Option<u64>,
+    arrived: bool,
     pub items: Vec<DetachedItem>,
 }
 
 impl DetachedRows {
     pub fn follow(&mut self, content: &TabContent) {
-        let section = (
-            content.ai.revision,
-            std::sync::Arc::as_ptr(&content.ai).addr(),
-        );
-        if self.built_for == Some(section) {
+        if self.built_for == Some(content.ai.revision) {
             return;
         }
-        self.built_for = Some(section);
+        self.built_for = Some(content.ai.revision);
+        let was_empty = self.items.is_empty();
         self.items = detached_items(&content.ai.state);
+        self.arrived |= was_empty && !self.items.is_empty();
     }
 }
 
@@ -182,11 +183,15 @@ pub fn follow(state: &mut TabViewState, content: &TabContent) {
         return;
     }
     state.findings_followed = Some(revision);
+    let arrived = std::mem::take(&mut state.detached.arrived);
     if state.detached.items.is_empty() && state.review_focus == ReviewFocus::Detached {
         state.review_focus = ReviewFocus::Files;
         state.review_cursor = 0;
-    } else if !state.detached.items.is_empty() && !content.ai.state.has_data() {
+        state.focused_comment_id = None;
+        state.focused_finding_id = None;
+    } else if !state.detached.items.is_empty() && (arrived || !content.ai.state.has_data()) {
         state.review_focus = ReviewFocus::Detached;
+        state.review_cursor = 0;
     }
     let ai = &content.ai.state;
     let present = |id: &String| {
@@ -259,7 +264,7 @@ fn outside_notice(line: Option<usize>) -> String {
 
 pub fn jump_to_focused(key: TabKey, state: &mut TabViewState, content: &TabContent) -> Focused {
     let Some(id) = state.focused_finding_id.as_deref() else {
-        return Focused::Done;
+        return detached_comment_notice(state);
     };
     let Some(file) = content.diff.files.get(state.selected_file) else {
         return Focused::Done;
@@ -280,7 +285,11 @@ pub fn jump_to_focused(key: TabKey, state: &mut TabViewState, content: &TabConte
                 reason_label(reason)
             ))
         }
-        Place::OutsideHunks { line_start } => return widen(key, state, content, file, line_start),
+        Place::OutsideHunks { line_start } => Some(Placement {
+            hunk_index: None,
+            line_start: Some(line_start),
+            line_end: None,
+        }),
         _ => finding.placed(),
     };
     let (hunk, start) = at.map_or((None, None), |at| (at.hunk_index, at.line_start));
@@ -311,10 +320,32 @@ pub fn jump_to_focused(key: TabKey, state: &mut TabViewState, content: &TabConte
                 .first()
                 .map(|hunk| hunk.lines.len().saturating_sub(1));
         }
+        (Some(line), None, _) if matches!(finding.place, Place::OutsideHunks { .. }) => {
+            return widen(key, state, content, file, line)
+        }
         _ => return Focused::Notice(outside_notice(start)),
     }
     state.scroll_to_cursor(Some(file));
     Focused::Done
+}
+
+fn detached_comment_notice(state: &mut TabViewState) -> Focused {
+    let Some(id) = state.focused_comment_id.as_deref() else {
+        return Focused::Done;
+    };
+    let item = state
+        .detached
+        .items
+        .iter()
+        .find(|item| item.kind != AnnotationKind::Finding && item.id == id);
+    let Some(reason) = item.map(|item| item.reason) else {
+        return Focused::Done;
+    };
+    state.panel_focus = false;
+    Focused::Notice(format!(
+        "Could not reattach: {} — x to close or delete",
+        reason_label(reason)
+    ))
 }
 
 fn widen(
@@ -324,7 +355,11 @@ fn widen(
     file: &DiffFile,
     line: usize,
 ) -> Focused {
-    if content.tab.identity().is_remote() {
+    if content.tab.identity().is_remote()
+        || content.tab.mode == DiffMode::History
+        || file.compacted
+        || shows_whole_file(file)
+    {
         return Focused::Notice(outside_notice(Some(line)));
     }
     let distance = file
@@ -346,7 +381,10 @@ fn widen(
         .or_else(|| content.diff.context.get(&file.path))
         .copied()
         .unwrap_or(DEFAULT_CONTEXT_LINES);
-    let lines = distance.max(shown + 1);
+    let lines = distance.max(shown + 1).min(FULL_CONTEXT);
+    if lines <= shown {
+        return Focused::Notice(outside_notice(Some(line)));
+    }
     let command = super::context::widen(key, state, &file.path, lines);
     Focused::Widen {
         command: Box::new(command),

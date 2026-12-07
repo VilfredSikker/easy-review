@@ -38,7 +38,7 @@ impl Scene {
         let mut state = ai.state.clone();
         edit(&mut state);
         self.content.ai = Arc::new(er_service::AiSection {
-            revision: ai.revision,
+            revision: ai.revision + 1,
             written: ai.written,
             state,
             reattachment: Arc::clone(&ai.reattachment),

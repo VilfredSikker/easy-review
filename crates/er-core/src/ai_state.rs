@@ -527,11 +527,16 @@ impl AiState {
     }
 
     pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Option<Placement> {
-        self.comment_place(comment).placement(Placement {
+        let stored = Placement {
             hunk_index: comment.hunk_index(),
             line_start: comment.line_start(),
             line_end: comment.line_end(),
-        })
+        };
+        let place = self.comment_place(comment);
+        if comment.is_resolved() && place.is_detached() {
+            return Some(stored);
+        }
+        place.placement(stored)
     }
 
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
@@ -882,10 +887,7 @@ impl AiState {
         let mut extended: Vec<ExtendedHint> = Vec::new();
         let mut push = |comment: CommentRef<'_>, i: usize, hint: HintType| {
             let parent = comment.in_reply_to().and_then(|id| self.find_comment(id));
-            if parent.is_some_and(|parent| self.comment_placed(&parent).is_none()) {
-                return;
-            }
-            let Some(at) = self.comment_placed(&comment) else {
+            let Some(at) = self.comment_placed(parent.as_ref().unwrap_or(&comment)) else {
                 return;
             };
             extended.push((
