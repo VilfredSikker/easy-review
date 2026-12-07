@@ -50,13 +50,30 @@ describe("HunkSignals", () => {
   });
 });
 
+describe("HunkSignals eviction", () => {
+  it("wakes an evicted hash's readers once, then forgets its signal", () => {
+    const { hub, made, missing } = signals();
+    hub.moved(["a"]);
+    const a = made[1];
+    hub.read("a");
+    hub.moved([], new Set(["a"]));
+    expect(a.bumps).toBe(1);
+    hub.read("a");
+    expect(a.reads).toBe(1);
+    expect(missing.reads).toBe(1);
+    hub.moved(["a"]);
+    expect(missing.bumps).toBe(1);
+    expect(made).toHaveLength(3);
+  });
+});
+
 describe("TrackedHunkCache", () => {
   it("names the hashes a batch put", () => {
     const cache = new TrackedHunkCache();
     cache.put("a", hunk("x"));
     cache.put("b", hunk("y"));
-    expect(cache.drain()).toEqual(["a", "b"]);
-    expect(cache.drain()).toEqual([]);
+    expect(cache.drain()).toEqual({ put: ["a", "b"], evicted: new Set() });
+    expect(cache.drain()).toEqual({ put: [], evicted: new Set() });
   });
 
   it("names a hash the bound evicted, so its reader sees it go", () => {
@@ -65,6 +82,6 @@ describe("TrackedHunkCache", () => {
     cache.drain();
     cache.put("b", hunk("y".repeat(20)));
     expect(cache.has("a")).toBe(false);
-    expect(cache.drain().sort()).toEqual(["a", "b"]);
+    expect(cache.drain()).toEqual({ put: ["b"], evicted: new Set(["a"]) });
   });
 });

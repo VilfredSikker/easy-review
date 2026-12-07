@@ -4,7 +4,8 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TaskJob } from "$lib/protocol/generated/TaskJob";
 import type { ResourceClient } from "$lib/protocol/client";
 import type { AgentCommandStatus, AgentLogEntry, PageView, BackgroundTask } from "$lib/pageTypes";
-import { profileLogRateLimited } from "$lib/profileLog";
+import { profileLogRateLimited, profileRequested } from "$lib/profileLog";
+import { elapsedMs } from "$lib/profileTimer";
 import { viewTaskTarget } from "$lib/viewIdentity";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
@@ -174,7 +175,7 @@ export class TasksAdapter {
     for (const id of [...this.readAt.keys()]) if (!listed.has(id)) this.readAt.delete(id);
     if (!view) return;
     const painted = rows.filter((task) => onPaintedTab(task, view));
-    const started = performance.now();
+    const started = profileRequested() ? performance.now() : null;
     let changed = 0;
     const due = painted.filter((task) => task.status === "running" || this.readAt.get(task.id) !== task.status);
     await Promise.all(
@@ -188,10 +189,10 @@ export class TasksAdapter {
         this.readAt.set(task.id, task.status);
       }),
     );
-    if (due.length > 0) {
+    if (started !== null && due.length > 0) {
       profileLogRateLimited(
         "task_logs_refresh",
-        { ms: Math.round(performance.now() - started), read: due.length, changed },
+        { ms: elapsedMs(started), read: due.length, changed },
         2,
       );
     }

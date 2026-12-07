@@ -2,7 +2,8 @@ import type { Hunk } from "$lib/protocol/generated/Hunk";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { resourceClient } from "$lib/protocol/client";
 import { HunkLoader, type HashedFile } from "$lib/hunkLoader";
-import { profileLogRateLimited } from "$lib/profileLog";
+import { profileLogRateLimited, profileRequested } from "$lib/profileLog";
+import { elapsedMs } from "$lib/profileTimer";
 import { diffKey } from "./diffAdapter";
 import { HunkSignals, TrackedHunkCache, type Signal } from "./hunkSignals";
 import { resources } from "./resourceStore";
@@ -28,15 +29,11 @@ const loader = new HunkLoader({
   fetch: (keys) => client.fetch(keys),
   refetchDiff: (tab) => resources.recheck([diffKey(tab)]),
   changed: () => {
-    const started = performance.now();
-    const hashes = cache.drain();
-    const woke = signals.moved(hashes);
-    profileLogRateLimited("hunk_batch", {
-      ms: Math.round((performance.now() - started) * 100) / 100,
-      hashes: hashes.length,
-      woke,
-      cached: cache.size,
-    });
+    const started = profileRequested() ? performance.now() : null;
+    const { put, evicted } = cache.drain();
+    const woke = signals.moved(put, evicted);
+    if (started === null) return;
+    profileLogRateLimited("hunk_batch", { ms: elapsedMs(started), hashes: put.length, evicted: evicted.size, woke, cached: cache.size });
   },
   report: (e) => console.warn(`[hunks] ${e.kind}: ${e.message}`),
 });

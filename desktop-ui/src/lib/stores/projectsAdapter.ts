@@ -9,7 +9,9 @@ import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { BranchInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import { prCacheAge, projectPrFields, prsKey } from "./prsAdapter";
-import { profileLogRateLimited } from "$lib/profileLog";
+import { profileLogRateLimited, profileRequested } from "$lib/profileLog";
+import { elapsedMs } from "$lib/profileTimer";
+import { holdExactly } from "./keyHolds";
 import { resourceKeyId, type ResourceStore } from "./resourceStore";
 
 export const PROJECTS_KEY: ResourceKey = { kind: "projects" };
@@ -168,11 +170,11 @@ export class ProjectsAdapter {
       return value?.kind === "branches" ? value : undefined;
     };
     const now = (this.deps.now ?? Date.now)();
-    const started = performance.now();
+    const started = profileRequested() ? performance.now() : null;
     const before = this.rows.current;
     const projects = this.rows.read(held.projects, branches, (remote) => this.prs(remote), this.deps.activeTab(), now);
-    if (projects !== before) {
-      profileLogRateLimited("projects_derive", { ms: Math.round((performance.now() - started) * 100) / 100, projects: projects.length }, 4);
+    if (started !== null && projects !== before) {
+      profileLogRateLimited("projects_derive", { ms: elapsedMs(started), projects: projects.length }, 4);
     }
     return projects;
   }
@@ -200,11 +202,11 @@ export class ProjectsAdapter {
   }
 
   showPrs(remotes: readonly string[]): void {
-    showExactly(this.prHolds, remotes, (remote) => this.deps.store.show(prsKey(remote)));
+    holdExactly(this.prHolds, remotes.map((remote) => [remote, remote] as const), (remote) => this.deps.store.show(prsKey(remote)));
   }
 
   showBranches(ids: readonly string[]): void {
-    showExactly(this.branchHolds, ids, (id) => this.deps.store.show(branchesKey(id)));
+    holdExactly(this.branchHolds, ids.map((id) => [id, id] as const), (id) => this.deps.store.show(branchesKey(id)));
   }
 
   reorder(orderedIds: string[]): Promise<void> {
@@ -316,17 +318,5 @@ export class ProjectsAdapter {
     if (resourceKeyId(key) === resourceKeyId(PROJECTS_KEY)) return true;
     if (key.kind === "prs") return this.prHolds.has(key.remote);
     return key.kind === "branches" && this.branchHolds.has(key.project);
-  }
-}
-
-function showExactly(holds: Map<string, () => void>, wanted: readonly string[], show: (id: string) => () => void): void {
-  const keep = new Set(wanted);
-  for (const [id, release] of holds) {
-    if (keep.has(id)) continue;
-    release();
-    holds.delete(id);
-  }
-  for (const id of keep) {
-    if (!holds.has(id)) holds.set(id, show(id));
   }
 }

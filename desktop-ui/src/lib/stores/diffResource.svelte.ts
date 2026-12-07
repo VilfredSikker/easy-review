@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import { asErError, resourceClient } from "$lib/protocol/client";
-import { profileLogRateLimited } from "$lib/profileLog";
+import { profileLogRateLimited, profileRequested } from "$lib/profileLog";
+import { elapsedMs } from "$lib/profileTimer";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -88,10 +89,10 @@ imagePreview.route((path, context) => {
 $effect.root(() => {
   $effect(() => showDiff(tabsResource.activeKey));
   $effect(() => {
-    const started = performance.now();
+    const started = profileRequested() ? performance.now() : null;
     const keys = tabsResource.prRows().flatMap(({ key, remote }): ResourceKey[] => [diffKey(key), { kind: "prs", remote }]);
     const change = untrack(() => prTabHolds.hold(keys));
-    profileLogRateLimited("pr_tab_keys", { ms: Math.round((performance.now() - started) * 100) / 100, ...change }, 4);
+    if (started !== null) profileLogRateLimited("pr_tab_keys", { ms: elapsedMs(started), ...change }, 4);
   });
   return () => prTabHolds.releaseAll();
 });

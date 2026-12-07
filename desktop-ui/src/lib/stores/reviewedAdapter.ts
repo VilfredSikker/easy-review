@@ -24,16 +24,6 @@ function pendingId(tab: TabKey, path: string): string {
   return `${tab}|${path}`;
 }
 
-/**
- * The active tab's reviewed marks and counts, from `reviewed(tab)`. The
- * server counts (A8); a click's
- * checkmark shows at once and stays pending until its `Ack`'s versions are
- * held, and a refused write takes it back. A single-file write waits for both
- * `reviewed(tab)` and `diff(tab)`: the two are fetched on their own, and until
- * both are held the rows the page draws can be the tab the registry left, so a
- * click there would send the new tab's key with the old tab's path, and `r`
- * could read the wrong direction from the old tab's mark.
- */
 const flips = new WeakMap<FileView, FileView>();
 
 function flipped(file: FileView, reviewed: boolean): FileView {
@@ -44,6 +34,16 @@ function flipped(file: FileView, reviewed: boolean): FileView {
   return next;
 }
 
+/**
+ * The active tab's reviewed marks and counts, from `reviewed(tab)`. The
+ * server counts (A8); a click's
+ * checkmark shows at once and stays pending until its `Ack`'s versions are
+ * held, and a refused write takes it back. A single-file write waits for both
+ * `reviewed(tab)` and `diff(tab)`: the two are fetched on their own, and until
+ * both are held the rows the page draws can be the tab the registry left, so a
+ * click there would send the new tab's key with the old tab's path, and `r`
+ * could read the wrong direction from the old tab's mark.
+ */
 export class ReviewedAdapter {
   /** The checkmarks painted and not yet acknowledged; `click` tells one click's paint from a later one's. */
   private readonly pending = new SvelteMap<string, { reviewed: boolean; click: object }>();

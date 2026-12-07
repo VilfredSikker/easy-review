@@ -55,6 +55,10 @@ export function shareUnchanged<T extends object>(prev: T | null, next: T): Share
   return { view: out as T, changed };
 }
 
+export function rebuildView<T extends object>(prev: T | null, overlays: readonly ((view: T) => T)[], base: T): Shared<T> {
+  return shareUnchanged(prev, overlays.reduce((view, overlay) => overlay(view), base));
+}
+
 export function countKept<T>(prev: readonly T[] | undefined, next: readonly T[]): number {
   if (!prev) return 0;
   const held = new Set(prev);

@@ -9,6 +9,7 @@ export interface Signal {
 export class TrackedHunkCache extends HunkCache {
   private readonly known = new Set<string>();
   private touched: string[] = [];
+  private gone: string[] = [];
 
   override put(hash: string, hunks: Hunk[]): void {
     const before = this.size;
@@ -18,17 +19,19 @@ export class TrackedHunkCache extends HunkCache {
       for (const held of this.known) {
         if (this.has(held)) continue;
         this.known.delete(held);
-        this.touched.push(held);
+        this.gone.push(held);
       }
     }
     this.known.add(hash);
     this.touched.push(hash);
   }
 
-  drain(): string[] {
-    const touched = this.touched;
+  drain(): { put: string[]; evicted: Set<string> } {
+    const put = this.touched;
+    const evicted = new Set(this.gone.filter((hash) => !this.has(hash)));
     this.touched = [];
-    return touched;
+    this.gone = [];
+    return { put: put.filter((hash) => !evicted.has(hash)), evicted };
   }
 }
 
@@ -51,16 +54,19 @@ export class HunkSignals {
     this.missing.read();
   }
 
-  moved(hashes: Iterable<string>): number {
+  moved(hashes: Iterable<string>, evicted: ReadonlySet<string> = new Set()): number {
     let woke = 0;
     let missed = false;
-    for (const hash of new Set(hashes)) {
+    for (const hash of new Set([...hashes, ...evicted])) {
       const held = this.byHash.get(hash);
       if (held) {
         held.bump();
         woke += 1;
+      }
+      if (!evicted.has(hash)) {
+        if (!held) this.byHash.set(hash, this.signal());
       } else {
-        this.byHash.set(hash, this.signal());
+        this.byHash.delete(hash);
       }
       if (this.wanted.delete(hash)) missed = true;
     }

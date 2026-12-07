@@ -1,6 +1,7 @@
 import type { Ai, PageView } from "../pageTypes";
-import { profileEnabled, profileLogRateLimited } from "../profileLog";
-import { countKept, shareUnchanged } from "./viewShare";
+import { profileRequested, profileLogRateLimited } from "../profileLog";
+import { elapsedMs } from "../profileTimer";
+import { countKept, rebuildView } from "./viewShare";
 
 export type ViewOverlay = (view: PageView) => PageView;
 
@@ -79,14 +80,13 @@ class PageViewStore {
     if (this.pinned) return this.pinned.view;
     const tabs = this.tabs();
     if (!tabs) return (this.last = null);
-    const started = performance.now();
-    const built = this.overlays.reduce((view, overlay) => overlay(view), emptyView(tabs));
+    const started = profileRequested() ? performance.now() : null;
     const prev = this.last;
-    const { view, changed } = shareUnchanged(prev, built);
+    const { view, changed } = rebuildView(prev, this.overlays, emptyView(tabs));
     this.last = view;
-    if (profileEnabled()) {
+    if (started !== null) {
       profileLogRateLimited("page_view_rebuild", {
-        ms: Math.round((performance.now() - started) * 100) / 100,
+        ms: elapsedMs(started),
         changed: changed.join(","),
         files: view.files.length,
         files_kept: countKept(prev?.files, view.files),

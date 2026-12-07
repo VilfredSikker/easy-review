@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { countKept, shareArray, shareUnchanged, shallowEqual } from "./viewShare";
+import { countKept, rebuildView, shareArray, shareUnchanged, shallowEqual } from "./viewShare";
 
 describe("shareUnchanged", () => {
   it("returns the previous view when a rebuild produced equal fields", () => {
@@ -47,6 +47,49 @@ describe("shareArray", () => {
     const next = shareArray(prev, [{ id: 1 }, { id: 2 }]);
     expect(next).not.toBe(prev);
     expect(next[0]).toBe(prev[0]);
+  });
+});
+
+describe("shareArray and shallowEqual edges", () => {
+  it("returns a new array when the next one is a shorter prefix of the previous", () => {
+    const prev = [{ id: 1 }, { id: 2 }];
+    const next = shareArray(prev, [{ id: 1 }]);
+    expect(next).not.toBe(prev);
+    expect(next).toHaveLength(1);
+    expect(next[0]).toBe(prev[0]);
+  });
+
+  it("does not call an object that gained a key equal", () => {
+    expect(shallowEqual({ x: 1 }, { x: 1, y: 2 })).toBe(false);
+    expect(shallowEqual({ x: 1, y: 2 }, { x: 1 })).toBe(false);
+  });
+});
+
+describe("rebuildView", () => {
+  type View = { files: { path: string }[]; mode: string; ai: { high: number } };
+  const base = (): View => ({ files: [], mode: "branch", ai: { high: 0 } });
+
+  it("keeps the previous view when the overlays rebuilt equal fields", () => {
+    let high = 0;
+    const overlays = [
+      (view: View): View => ({ ...view, files: [{ path: "a" }] }),
+      (view: View): View => ({ ...view, ai: { high } }),
+    ];
+    const first = rebuildView(null, overlays, base()).view;
+    const second = rebuildView(first, overlays, base());
+    expect(second.view).toBe(first);
+    expect(second.changed).toEqual([]);
+    high = 2;
+    const third = rebuildView(first, overlays, base());
+    expect(third.view).not.toBe(first);
+    expect(third.view.ai.high).toBe(2);
+    expect(third.view.files).toBe(first.files);
+    expect(third.changed).toEqual(["ai"]);
+  });
+
+  it("applies the overlays in order", () => {
+    const overlays = [(view: View): View => ({ ...view, mode: "staged" }), (view: View): View => ({ ...view, mode: `${view.mode}!` })];
+    expect(rebuildView(null, overlays, base()).view.mode).toBe("staged!");
   });
 });
 

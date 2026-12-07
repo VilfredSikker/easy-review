@@ -7,8 +7,11 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
-import type { PageView, ThreadView } from "$lib/pageTypes";
-import { AnnotationsAdapter, JOBS, annotationsKey } from "./annotationsAdapter";
+import type { Branches } from "$lib/protocol/generated/Branches";
+import type { PageView, TabSummary, ThreadView } from "$lib/pageTypes";
+import { AnnotationsAdapter, JOBS, annotationsKey, uiRows } from "./annotationsAdapter";
+import type { PendingPaint } from "./annotationWrites";
+import type { UiAnnotation } from "$lib/protocol/generated/UiAnnotation";
 import { DiffAdapter, diffKey, fileFromRow, type HunkSource } from "./diffAdapter";
 import { ProjectRows } from "./projectsAdapter";
 import { PR_CACHE_TTL_MS } from "./prsAdapter";
@@ -152,6 +155,46 @@ describe("AnnotationsAdapter keeps the AI slice", () => {
   });
 });
 
+describe("AnnotationsAdapter memo keys", () => {
+  const wireAi = (id: string) => ({ threads: [thread(id, "a.rs")], findings: [], resolved_findings: [], dropped_findings: [], high: 0 });
+  const annotationsOf = (id: string) => ({ kind: "annotations", ai: wireAi(id), tour: null, other_bucket: null, view: null }) as unknown as Resource;
+  const noJobs = { kind: "jobs", ai_replies: [], arena_runs: [], review_flows: [], tasks: [], triage: [] } as unknown as Resource;
+
+  it("follows a new annotations push while jobs and paints hold", () => {
+    const store = held([[annotationsKey(TAB), annotationsOf("q-1")], [JOBS, noJobs]]);
+    const paints: PendingPaint[] = [];
+    const adapter = new AnnotationsAdapter({ store, activeKey: () => TAB, paints: () => paints });
+    expect(adapter.threads()?.map((t) => t.id)).toEqual(["q-1"]);
+    store.set(annotationsKey(TAB), annotationsOf("q-2"));
+    expect(adapter.threads()?.map((t) => t.id)).toEqual(["q-2"]);
+    expect(adapter.overlay(raw).ai.threads.map((t) => t.id)).toEqual(["q-2"]);
+  });
+
+  it("follows a paint added while the wire and jobs hold", () => {
+    const store = held([[annotationsKey(TAB), annotationsOf("q-1")], [JOBS, noJobs]]);
+    let paints: PendingPaint[] = [];
+    const adapter = new AnnotationsAdapter({ store, activeKey: () => TAB, paints: () => [...paints] });
+    const first = adapter.overlay(raw).ai;
+    paints = [{ threads: [thread("c-9", "b.rs")], replies: [], hidden: [] }];
+    const painted = adapter.overlay(raw).ai;
+    expect(painted).not.toBe(first);
+    expect(painted.threads.map((t) => t.id)).toEqual(["q-1", "c-9"]);
+    expect(adapter.overlay(raw).ai).toBe(painted);
+  });
+});
+
+describe("uiRows", () => {
+  const wire = (id: string) => [{ id, dom_context_json: null }] as unknown as UiAnnotation[];
+
+  it("parses the same rows once and new rows again", () => {
+    const rows = wire("u-1");
+    expect(uiRows(rows)).toBe(uiRows(rows));
+    const next = uiRows(wire("u-2"));
+    expect(next).not.toBe(uiRows(rows));
+    expect(next[0].id).toBe("u-2");
+  });
+});
+
 describe("TasksAdapter.refreshLogs", () => {
   it("sets a running task's log only when its lines changed", async () => {
     const task = {
@@ -198,6 +241,18 @@ describe("TasksAdapter.refreshLogs", () => {
     const adapter = new TasksAdapter({ store, activeKey: () => TAB, logs: new Map(), client: { fetch: async () => [] } });
     expect(adapter.tasks()).toBe(adapter.tasks() as never);
   });
+
+  it("returns new snapshots when a jobs push brings new rows", () => {
+    const jobs = (ids: string[]) =>
+      ({ kind: "jobs", ai_replies: [], arena_runs: [], review_flows: [], tasks: ids.map((id) => ({ id, status: "running" })), triage: [] }) as unknown as Resource;
+    const store = held([[JOBS, jobs(["a"])]]);
+    const adapter = new TasksAdapter({ store, activeKey: () => TAB, logs: new Map(), client: { fetch: async () => [] } });
+    const first = adapter.tasks();
+    store.set(JOBS, jobs(["a", "b"]));
+    const next = adapter.tasks();
+    expect(next).not.toBe(first);
+    expect(next?.map((t) => t.id)).toEqual(["a", "b"]);
+  });
 });
 
 describe("ProjectRows", () => {
@@ -226,6 +281,39 @@ describe("ProjectRows", () => {
     expect(stale[1]).toBe(first[1]);
     const older = rows.read(wire, noBranches, () => list, null, PR_CACHE_TTL_MS + 30_001);
     expect(older[0].pr_cache_age_ms).toBe(PR_CACHE_TTL_MS + 30_001);
+  });
+
+  const branchesOf = (current: string, names: string[]) =>
+    ({ currentBranch: current, localBranches: names.map((name) => ({ name, upstream: null, isMerged: false, worktreePath: null, prNumber: null })), autoBranches: [] }) as unknown as Branches;
+  const activeTab = (repo_root: string, branch: string | null) => ({ is_active: true, repo_root, branch, remote: null }) as unknown as TabSummary;
+
+  it("follows a branches push", () => {
+    const rows = new ProjectRows();
+    const list = prs(0);
+    const first = rows.read(wire, () => branchesOf("main", ["main"]), () => list, null, 1_000);
+    const next = rows.read(wire, () => branchesOf("main", ["main", "feature"]), () => list, null, 1_000);
+    expect(next[0]).not.toBe(first[0]);
+    expect(next[0].local_branches.map((b) => b.name)).toEqual(["main", "feature"]);
+  });
+
+  it("follows the active branch moving on the active project", () => {
+    const rows = new ProjectRows();
+    const list = prs(0);
+    const branches = branchesOf("main", ["main", "feature"]);
+    const first = rows.read(wire, () => branches, () => list, activeTab("/src/a", "main"), 1_000);
+    expect(first[0].local_branches.find((b) => b.is_current)?.name).toBe("main");
+    const next = rows.read(wire, () => branches, () => list, activeTab("/src/a", "feature"), 1_000);
+    expect(next[0].local_branches.find((b) => b.is_current)?.name).toBe("feature");
+    expect(next[1]).toBe(first[1]);
+  });
+
+  it("follows a project becoming active and inactive", () => {
+    const rows = new ProjectRows();
+    const list = prs(0);
+    const first = rows.read(wire, noBranches, () => list, activeTab("/src/b", null), 1_000);
+    expect(first.map((p) => p.is_active)).toEqual([false, true]);
+    const next = rows.read(wire, noBranches, () => list, activeTab("/src/a", null), 1_000);
+    expect(next.map((p) => p.is_active)).toEqual([true, false]);
   });
 
   it("rebuilds a project whose PR list moved", () => {
