@@ -26,6 +26,7 @@ pub enum WorkspaceError {
     Disconnected,
     Timeout(Duration),
     Failed(String),
+    Stale(String),
     /// A GitHub call failed. The variant is the port's own classification
     /// (ADR 0055), so a caller matches it instead of reading text.
     Github(er_github::GhError),
@@ -38,7 +39,7 @@ impl fmt::Display for WorkspaceError {
             Self::Timeout(timeout) => {
                 write!(f, "workspace actor did not reply within {timeout:?}")
             }
-            Self::Failed(message) => write!(f, "{message}"),
+            Self::Failed(message) | Self::Stale(message) => write!(f, "{message}"),
             Self::Github(error) => write!(f, "{error}"),
         }
     }
@@ -62,6 +63,7 @@ impl From<WorkspaceError> for er_protocol::ErError {
             WorkspaceError::Disconnected => ErErrorKind::Disconnected,
             WorkspaceError::Timeout(_) => ErErrorKind::Timeout,
             WorkspaceError::Failed(_) => ErErrorKind::Refused,
+            WorkspaceError::Stale(_) => ErErrorKind::Stale,
             WorkspaceError::Github(_) => ErErrorKind::Github,
         };
         Self {

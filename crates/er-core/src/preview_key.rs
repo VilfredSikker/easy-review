@@ -58,6 +58,7 @@ pub struct StampSource<'a> {
     pub revision: Option<&'a str>,
 }
 
+#[derive(Clone, Copy)]
 pub struct PreviewKeyInputs<'a> {
     pub repo_root: &'a str,
     pub remote_repo: Option<&'a str>,
@@ -109,6 +110,10 @@ pub fn file_preview_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
     if !has_preview(path) {
         return String::new();
     }
+    file_text_key(inputs, path)
+}
+
+pub fn file_text_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
     let history = inputs.history();
     fingerprint((
         inputs.repo_root,
@@ -217,6 +222,35 @@ mod tests {
         assert_eq!(
             preview_context_key(&inputs(Some(RAW), "a")),
             preview_context_key(&inputs(None, "b"))
+        );
+    }
+
+    #[test]
+    fn a_text_key_keys_every_path_and_equals_the_preview_key_of_a_document() {
+        let headers = parse_diff_headers(RAW);
+        let no_mtimes: HashMap<String, SystemTime> = HashMap::new();
+        let no_blobs: HashMap<String, String> = HashMap::new();
+        let inputs = PreviewKeyInputs {
+            repo_root: "/repo",
+            remote_repo: None,
+            mode: DiffMode::Branch,
+            checkout_root: None,
+            preview_head_oid: None,
+            history_commit: None,
+            raw: Some(RAW),
+            diff_hash: "a",
+            headers: &headers,
+            mtimes: &no_mtimes,
+            blob_ids: &no_blobs,
+        };
+        assert_eq!(
+            file_text_key(&inputs, "docs/a.md"),
+            file_preview_key(&inputs, "docs/a.md")
+        );
+        assert!(!file_text_key(&inputs, "src/a.rs").is_empty());
+        assert_ne!(
+            file_text_key(&inputs, "src/a.rs"),
+            file_text_key(&inputs, "src/b.rs")
         );
     }
 

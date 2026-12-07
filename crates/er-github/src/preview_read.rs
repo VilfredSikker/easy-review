@@ -60,6 +60,14 @@ pub fn capture_file_preview(
     capture(src, path, status).map(|(request, _)| request)
 }
 
+pub fn capture_file_text(
+    src: &PreviewSource<'_>,
+    path: &str,
+    status: Option<FileStatus>,
+) -> Result<FilePreviewRequest> {
+    capture(src, path, status).map(|(request, _)| request)
+}
+
 pub fn capture_image_preview(
     src: &PreviewSource<'_>,
     path: &str,
@@ -335,12 +343,27 @@ pub(crate) fn verify_blob(bytes: &[u8], expected: &str) -> Result<()> {
 }
 
 impl FilePreviewRequest {
+    #[must_use]
+    pub fn local_only(self, repo_root: &str) -> Option<Self> {
+        let source = match self.source {
+            Source::Remote(_, _, _, Some(blob)) => Source::Blob(repo_root.to_string(), blob),
+            Source::Remote(_, _, _, None) => return None,
+            source => source,
+        };
+        Some(Self { source, ..self })
+    }
+
     pub fn read(&self, git: &dyn er_git::Git) -> Result<String> {
-        let bytes = self.read_bytes(git, MAX_PREVIEW_BYTES)?;
-        if bytes.contains(&0) {
-            bail!("Binary document cannot be previewed");
-        }
-        String::from_utf8(bytes).context("Document is not UTF-8 text")
+        text(self.read_bytes(git, MAX_PREVIEW_BYTES)?)
+    }
+
+    pub fn read_local(&self, git: &dyn er_git::Git) -> Result<String> {
+        let bytes = match &self.source {
+            Source::Blob(root, oid) => git.read_local_blob(root, oid, MAX_PREVIEW_BYTES)?,
+            Source::Remote(..) => bail!("Document text is only on GitHub"),
+            _ => self.read_bytes(git, MAX_PREVIEW_BYTES)?,
+        };
+        text(bytes)
     }
 
     pub fn read_bytes(&self, git: &dyn er_git::Git, limit: usize) -> Result<Vec<u8>> {
@@ -412,6 +435,13 @@ impl FilePreviewRequest {
     }
 }
 
+fn text(bytes: Vec<u8>) -> Result<String> {
+    if bytes.contains(&0) {
+        bail!("Binary document cannot be previewed");
+    }
+    String::from_utf8(bytes).context("Document is not UTF-8 text")
+}
+
 #[derive(Debug, Clone)]
 pub struct ImagePreviewRequest {
     pub before: Option<FilePreviewRequest>,
@@ -421,6 +451,48 @@ pub struct ImagePreviewRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn remote_request(blob: Option<&str>) -> FilePreviewRequest {
+        FilePreviewRequest {
+            path: "docs/a.md".to_string(),
+            preview_context_key: String::new(),
+            preview_key: String::new(),
+            source: Source::Remote(
+                "o/r".to_string(),
+                "c".repeat(40),
+                false,
+                blob.map(str::to_string),
+            ),
+            github: Arc::new(crate::fake::FakeGitHub::default()),
+        }
+    }
+
+    #[test]
+    fn a_local_only_request_reads_a_remote_file_from_its_local_blob_or_not_at_all() {
+        let local = remote_request(Some("e69de29")).local_only("/repo");
+        assert!(matches!(
+            local.map(|request| request.source),
+            Some(Source::Blob(root, oid)) if root == "/repo" && oid == "e69de29"
+        ));
+        assert!(remote_request(None).local_only("/repo").is_none());
+    }
+
+    #[test]
+    fn a_local_read_reads_a_blob_without_a_lazy_fetch_and_never_reads_github() -> Result<()> {
+        let git = er_git::FakeGit::default().with_read_blob(Ok(b"text\n".to_vec()));
+        let local = remote_request(Some("e69de29")).local_only("/repo");
+        let local = local.context("a local blob")?;
+        assert_eq!(local.read_local(&git)?, "text\n");
+        let calls = git.calls();
+        assert!(
+            calls
+                .iter()
+                .all(|call| call.starts_with("read_local_blob(")),
+            "{calls:?}"
+        );
+        assert!(remote_request(Some("e69de29")).read_local(&git).is_err());
+        Ok(())
+    }
 
     #[test]
     fn a_document_path_must_stay_inside_the_checkout() {

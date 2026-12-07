@@ -330,6 +330,7 @@ impl Git for GatedGit {
         list_worktrees(repo_root: &str) -> Result<Vec<Worktree>, GitError>;
         blob_oid(root: &str, spec: &str) -> Result<String, GitError>;
         read_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError>;
+        read_local_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError>;
         paths_present_at(root: &str, rev: &str, paths: &[String]) -> Result<Vec<String>, GitError>;
         blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution, GitError>;
         merge_base(repo_root: &str, a: &str, b: &str) -> Result<String, GitError>;

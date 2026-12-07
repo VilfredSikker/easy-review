@@ -29,6 +29,7 @@ mod content;
 pub mod dev_log;
 mod diff_resource;
 mod effect;
+mod file_texts;
 mod finding_writes;
 mod first_launch;
 mod flow_view;

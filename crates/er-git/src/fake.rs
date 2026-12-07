@@ -634,6 +634,21 @@ impl Git for FakeGit {
             .unwrap_or_else(|| Err(unscripted("blob_oid")))
     }
 
+    fn read_local_blob(
+        &self,
+        root: &str,
+        spec: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, GitError> {
+        let state = self.record(format!(
+            "read_local_blob(root={root:?}, spec={spec:?}, max_bytes={max_bytes:?})"
+        ));
+        state
+            .read_blob
+            .clone()
+            .unwrap_or_else(|| Err(unscripted("read_local_blob")))
+    }
+
     fn read_blob(&self, root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError> {
         let (answer, hook) = {
             let state = self.record(format!(

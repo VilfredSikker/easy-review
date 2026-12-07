@@ -789,6 +789,31 @@ fn document_plan_never_sets_a_hunk_index() {
 }
 
 #[test]
+fn a_document_row_whose_file_left_the_diff_is_not_written_lost_even_with_its_text() {
+    let edited = README.replace("Run the installer.", "Run something else.");
+    for text in [README.to_string(), edited] {
+        for status in ["", "original", "relocated"] {
+            let mut note = document_note("n1");
+            note.anchor_status = status.to_string();
+            note.relocated_at_hash = "older".to_string();
+            let state = with_rows(Vec::new(), vec![note], Vec::new());
+            let plan = plan_anchor_updates::<DiffFile>(
+                &state,
+                &[],
+                false,
+                &readme_facts(text.clone()),
+                "new",
+            );
+            assert_eq!(
+                plan.notes["n1"].place,
+                Place::detached(DetachReason::FileLeftDiff)
+            );
+            assert_eq!(plan.notes["n1"].update, None, "stored {status:?}");
+        }
+    }
+}
+
+#[test]
 fn document_anchor_without_text_is_unverified_and_keeps_its_stored_row() {
     let mut note = document_note("n1");
     note.relocated_at_hash = "older".to_string();

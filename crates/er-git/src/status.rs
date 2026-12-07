@@ -1031,10 +1031,29 @@ pub(crate) fn git_blob_oid(root: &str, spec: &str) -> Result<String, GitError> {
 }
 
 pub(crate) fn git_read_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError> {
+    read_blob_with(blob_command(root, spec, false), max_bytes)
+}
+
+pub(crate) fn git_read_local_blob(
+    root: &str,
+    spec: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>, GitError> {
+    read_blob_with(blob_command(root, spec, true), max_bytes)
+}
+
+fn blob_command(root: &str, spec: &str, local: bool) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(root).args(["cat-file", "blob", spec]);
+    if local {
+        command.env("GIT_NO_LAZY_FETCH", "1");
+    }
+    command
+}
+
+fn read_blob_with(mut command: Command, max_bytes: usize) -> Result<Vec<u8>, GitError> {
     let output = crate::proc::run_with_bounded_stdout(
-        Command::new("git")
-            .current_dir(root)
-            .args(["cat-file", "blob", spec]),
+        &mut command,
         std::time::Duration::from_secs(5),
         max_bytes,
     )
@@ -1295,6 +1314,17 @@ pub(crate) fn git_branch_merged(root: &str, base: &str) -> Result<String, GitErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_blob_read_never_fetches_from_a_promisor_remote() {
+        let lazy = |command: &Command| {
+            command
+                .get_envs()
+                .any(|(key, value)| key == "GIT_NO_LAZY_FETCH" && value == Some("1".as_ref()))
+        };
+        assert!(lazy(&blob_command("/repo", "abc", true)));
+        assert!(!lazy(&blob_command("/repo", "abc", false)));
+    }
 
     #[test]
     fn file_status_symbol_added() {

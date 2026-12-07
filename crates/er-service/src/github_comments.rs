@@ -443,7 +443,7 @@ pub(crate) fn promote_finding_to_comment(
     let mut state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     if let Some(content) = shown {
         content
-            .attach_over(&content.diff.files)
+            .attach_over(&content.diff.files, None)
             .in_memory(&mut state);
     }
     let review = state

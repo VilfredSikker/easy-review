@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 
 use super::*;
 
+mod documents;
+
 const AFTER: &str = "\
 diff --git a/src/a.rs b/src/a.rs
 --- a/src/a.rs
@@ -1042,10 +1044,14 @@ fn reload_patch(key: TabKey, content: &crate::TabContent, ids: &[&str]) -> Conte
 
 fn parse_patch(key: TabKey, content: &crate::TabContent) -> ContentPatch {
     let files = parsed_after();
+    let ports = Ports {
+        git: branch_git(AFTER),
+        github: Arc::new(FakeGitHub::default()),
+    };
     ContentPatch::Parsed {
         key,
         since: content.diff.revision,
-        ai: content.parsed_ai(&files),
+        ai: content.parsed_ai(&files, &ports),
         files,
         expanded: Vec::new(),
     }
