@@ -154,3 +154,102 @@ fn suggest_post_is_refused_when_the_head_moved() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+fn remote_content(mode: DiffMode, er_dir: &Path) -> anyhow::Result<Arc<crate::TabContent>> {
+    let mut loaded = loaded_tab("");
+    let slug = Some("acme/widgets".to_string());
+    loaded.tab.mode = mode;
+    loaded.tab.remote_repo = slug.clone();
+    loaded.tab.pr_number = Some(7);
+    loaded.context.is_remote = true;
+    loaded.context.remote_repo = slug;
+    loaded.context.pr_number = Some(7);
+    loaded.context.er_dir = er_dir.to_string_lossy().into_owned();
+    loaded.context.comments_dir = er_dir.join("comments").to_string_lossy().into_owned();
+    loaded.context.diff_hash = "shown".to_string();
+    loaded.context.branch_diff_hash = "shown".to_string();
+    loaded.diff.files = er_core::diff::parse::parse_diff(MOVED);
+    loaded.diff.meta.raw = MOVED.to_string();
+    loaded.diff.meta.diff_hash = "shown".to_string();
+    loaded.diff.meta.preview_head_oid = Some("h1".to_string());
+    let mut state = crate::workspace::WorkspaceState::new();
+    let key = TabKey::next();
+    state
+        .apply_patch(ContentPatch::Loaded {
+            key,
+            since: None,
+            loaded,
+        })
+        .map_err(|refused| anyhow::anyhow!("{refused}"))?;
+    content_of(state.view(), key)
+}
+
+fn promote_shown(mode: DiffMode, body: Option<&str>) -> anyhow::Result<Promoted> {
+    let mut promoted = None;
+    with_root(|repo| {
+        let er_dir = Path::new(repo).join("er");
+        std::fs::create_dir_all(er_dir.join("comments"))?;
+        write_fix(&er_dir, "shown");
+        let content = remote_content(mode, &er_dir)?;
+        let github = github("h1");
+        let deps = WorkspaceDeps::new(Ports {
+            git: git(MOVED),
+            github: github.clone(),
+        });
+        let outcome = crate::github_comments::promote_finding_to_comment(
+            &deps,
+            &content.context,
+            Some(&content),
+            "f",
+            body.map(str::to_string),
+        )
+        .map(|(id, _)| Reply::CommentPromoted { id });
+        let posts = github
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("post_line_comment("))
+            .collect();
+        let kept = std::fs::read_to_string(er_dir.join("review.json"))?.contains("\"f\"");
+        promoted = Some(Promoted {
+            outcome,
+            posts,
+            kept,
+        });
+        Ok(())
+    })?;
+    promoted.ok_or_else(|| anyhow::anyhow!("nothing promoted"))
+}
+
+#[test]
+fn a_view_that_is_not_the_pr_diff_posts_prose_though_it_carries_the_head() -> anyhow::Result<()> {
+    let pr = promote_shown(DiffMode::PrDiff, None)?;
+    assert!(pr.outcome.is_ok(), "{:?}", pr.outcome);
+    assert!(pr.posts[0].contains("```suggestion"), "{:?}", pr.posts);
+    for mode in [DiffMode::History, DiffMode::Tour, DiffMode::Conflicts] {
+        let prose = promote_shown(mode, None)?;
+        assert!(prose.outcome.is_ok(), "{mode:?}: {:?}", prose.outcome);
+        assert_eq!(prose.posts.len(), 1, "{mode:?}");
+        assert!(
+            !prose.posts[0].contains("suggestion"),
+            "{mode:?}: {:?}",
+            prose.posts
+        );
+        assert!(
+            prose.posts[0].contains("line_end: Some(2)"),
+            "{mode:?}: {:?}",
+            prose.posts
+        );
+
+        let fenced = promote_shown(mode, Some("x\n```suggestion\nb-fixed\n```"))?;
+        let error = fenced.outcome.err().map(|error| error.to_string());
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|error| error.contains("only from the PR's own view")),
+            "{mode:?}: {error:?}"
+        );
+        assert!(fenced.posts.is_empty(), "{mode:?}");
+        assert!(fenced.kept, "{mode:?}");
+    }
+    Ok(())
+}

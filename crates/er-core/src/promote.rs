@@ -11,6 +11,7 @@ let _ = PromotedComment {
     line_end: None,
     side: String::new(),
     body: String::new(),
+    expected_head: None,
 };
 ```"#]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub struct PromotedComment {
     line_end: Option<usize>,
     side: String,
     body: String,
+    expected_head: Option<String>,
 }
 
 impl PromotedComment {
@@ -47,6 +49,10 @@ impl PromotedComment {
     pub fn body(&self) -> &str {
         &self.body
     }
+
+    pub fn expected_head(&self) -> Option<&str> {
+        self.expected_head.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -64,6 +70,8 @@ pub enum PromoteError {
     NoLine,
     Detached,
     FixMoved,
+    HeadUnknown,
+    NoCheckedFix,
     SuggestionOutsidePr,
 }
 
@@ -79,7 +87,15 @@ impl std::fmt::Display for PromoteError {
             Self::Detached => f.write_str(
                 "er could not find this finding's line in the current diff, so it cannot become a GitHub comment",
             ),
-            Self::FixMoved => f.write_str(SUGGESTION_HEAD_MOVED),
+            Self::FixMoved => f.write_str(
+                "This finding's fix no longer matches the code, so it cannot be posted as a suggestion; refresh and promote again",
+            ),
+            Self::HeadUnknown => f.write_str(
+                "er does not know which head this PR view shows, so it cannot pin a suggestion; refresh and promote again",
+            ),
+            Self::NoCheckedFix => f.write_str(
+                "er has no checked fix for this finding, so the suggestion block cannot be posted; delete it to post the comment",
+            ),
             Self::SuggestionOutsidePr => f.write_str(
                 "A suggestion posts only from the PR's own view; open the PR, or delete the suggestion block",
             ),
@@ -107,6 +123,7 @@ pub fn promote_to_github(
         line_end: None,
         side: normal_side(&source.side),
         body,
+        expected_head: None,
     })
 }
 
@@ -153,31 +170,38 @@ pub fn promote_to_note(
 
 pub const SUGGESTION_HEAD_MOVED: &str = "the PR head moved; refresh and promote again";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuggestView<'a> {
+    NotPr,
+    Pr(Option<&'a str>),
+}
+
 pub fn promote_finding(
     file: &str,
     finding: &Finding,
     replies: &[(String, String)],
     body: Option<String>,
-    suggest: bool,
+    view: SuggestView<'_>,
 ) -> Result<PromotedComment, PromoteError> {
     let at = finding.placed().ok_or(PromoteError::Detached)?;
     let line_start = at.line_start.ok_or(PromoteError::NoLine)?;
-    let suggestion = if suggest {
-        Some(suggestion_of(finding).ok_or(PromoteError::FixMoved)?)
-    } else {
-        None
+    let expected_head = match body.as_deref() {
+        Some(text) if carries_suggestion(text) => Some(pin(view, finding)?),
+        Some(_) => None,
+        None => pin(view, finding).ok(),
     };
-    let mut default = if finding.description.is_empty() {
-        finding.title.clone()
-    } else {
-        format!("{}\n\n{}", finding.title, finding.description)
+    let suggestion = match expected_head {
+        Some(_) => Some(suggestion_of(finding).ok_or(PromoteError::NoCheckedFix)?),
+        None => None,
     };
-    if let Some((_, block)) = &suggestion {
-        default.push_str("\n\n");
-        default.push_str(block);
-    }
-    let default = append_promote_replies(default, replies);
-    let body = body.unwrap_or(default);
+    let body = match body {
+        Some(body) => body,
+        None => default_body(
+            finding,
+            replies,
+            suggestion.as_ref().map(|(_, block)| block),
+        ),
+    };
     Ok(PromotedComment {
         path: file.to_string(),
         hunk_index: at.hunk_index,
@@ -185,7 +209,36 @@ pub fn promote_finding(
         line_end: suggestion.map(|(lines, _)| line_start + lines - 1),
         side: "RIGHT".to_string(),
         body,
+        expected_head,
     })
+}
+
+fn pin(view: SuggestView<'_>, finding: &Finding) -> Result<String, PromoteError> {
+    let SuggestView::Pr(head) = view else {
+        return Err(PromoteError::SuggestionOutsidePr);
+    };
+    match finding.fix_anchor {
+        FixAnchor::NoFix => Err(PromoteError::NoCheckedFix),
+        FixAnchor::Unchecked | FixAnchor::Mismatch => Err(PromoteError::FixMoved),
+        FixAnchor::Matches => head
+            .filter(|head| !head.is_empty())
+            .map(str::to_string)
+            .ok_or(PromoteError::HeadUnknown),
+    }
+}
+
+fn default_body(finding: &Finding, replies: &[(String, String)], block: Option<&String>) -> String {
+    let mut body = if finding.description.is_empty() {
+        defuse(&finding.title)
+    } else {
+        defuse(&format!("{}\n\n{}", finding.title, finding.description))
+    };
+    if let Some(block) = block {
+        body.push_str("\n\n");
+        body.push_str(block);
+    }
+    body.push_str(&defuse(&append_promote_replies(String::new(), replies)));
+    body
 }
 
 fn suggestion_of(finding: &Finding) -> Option<(usize, String)> {
@@ -208,39 +261,30 @@ fn suggestion_of(finding: &Finding) -> Option<(usize, String)> {
     Some((lines, block))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuggestView<'a> {
-    NotPr,
-    Pr(Option<&'a str>),
-}
-
-pub fn suggestion_head(
-    view: SuggestView<'_>,
-    finding: &Finding,
-    body: Option<&str>,
-) -> Result<Option<String>, PromoteError> {
-    let asked = finding.fix_anchor != FixAnchor::NoFix && body.is_none_or(carries_suggestion);
-    if !asked {
-        return Ok(None);
-    }
-    match (view, finding.fix_anchor, body) {
-        (SuggestView::Pr(Some(head)), FixAnchor::Matches, _) if !head.is_empty() => {
-            Ok(Some(head.to_string()))
-        }
-        (SuggestView::NotPr, _, Some(_)) => Err(PromoteError::SuggestionOutsidePr),
-        (SuggestView::Pr(_), _, Some(_)) => Err(PromoteError::FixMoved),
-        _ => Ok(None),
-    }
+fn suggestion_fence(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(|c: char| {
+        c.is_whitespace() || c.is_ascii_digit() || matches!(c, '>' | '-' | '*' | '+' | '.' | ')')
+    });
+    let mark = rest.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let info = rest.trim_start_matches(mark);
+    let suggests =
+        rest.len() - info.len() >= 3 && info.trim_start().to_lowercase().starts_with("suggestion");
+    suggests.then_some(rest)
 }
 
 pub fn carries_suggestion(body: &str) -> bool {
-    body.lines().any(|line| {
-        let rest = line.trim_start_matches(' ');
-        let fenced = rest.trim_start_matches('`');
-        line.len() - rest.len() <= 3
-            && rest.len() - fenced.len() >= 3
-            && fenced.split_whitespace().next() == Some("suggestion")
-    })
+    body.split('\n')
+        .any(|line| suggestion_fence(line).is_some())
+}
+
+fn defuse(text: &str) -> String {
+    text.split('\n')
+        .map(|line| match suggestion_fence(line) {
+            Some(rest) => format!("{}\\{rest}", line.strip_suffix(rest).unwrap_or_default()),
+            None => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn build_promoted_body(root_text: &str, replies: &[(String, String)]) -> String {
@@ -361,7 +405,7 @@ mod tests {
         let mut finding = finding();
         finding.line_start = None;
         assert_eq!(
-            promote_finding("a.rs", &finding, &[], None, false).unwrap_err(),
+            promote_finding("a.rs", &finding, &[], None, SuggestView::NotPr).unwrap_err(),
             PromoteError::NoLine
         );
     }
@@ -410,7 +454,7 @@ mod tests {
 
     #[test]
     fn promote_finding_builds_a_comment_for_the_finding_line() {
-        let promoted = promote_finding("a.rs", &finding(), &[], None, false).unwrap();
+        let promoted = promote_finding("a.rs", &finding(), &[], None, SuggestView::NotPr).unwrap();
         assert_eq!(promoted.path(), "a.rs");
         assert_eq!(promoted.line_start(), 4);
         assert_eq!(promoted.hunk_index(), Some(1));
@@ -426,14 +470,14 @@ mod tests {
             line_start: 14,
             line_end: None,
         };
-        let promoted = promote_finding("a.rs", &moved, &[], None, false).unwrap();
+        let promoted = promote_finding("a.rs", &moved, &[], None, SuggestView::NotPr).unwrap();
         assert_eq!(promoted.line_start(), 14);
         assert_eq!(promoted.hunk_index(), Some(2));
 
         let mut detached = finding();
         detached.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
         assert_eq!(
-            promote_finding("a.rs", &detached, &[], None, false).unwrap_err(),
+            promote_finding("a.rs", &detached, &[], None, SuggestView::NotPr).unwrap_err(),
             PromoteError::Detached
         );
     }
@@ -441,7 +485,8 @@ mod tests {
     #[test]
     fn promote_finding_appends_its_replies() {
         let replies = vec![("AI".to_string(), "reply".to_string())];
-        let promoted = promote_finding("a.rs", &finding(), &replies, None, false).unwrap();
+        let promoted =
+            promote_finding("a.rs", &finding(), &replies, None, SuggestView::NotPr).unwrap();
         assert!(promoted.body().contains("> **AI** replied:\n> reply"));
     }
 
@@ -453,6 +498,8 @@ mod tests {
         finding
     }
 
+    const PINNED: SuggestView<'static> = SuggestView::Pr(Some("h1"));
+
     #[test]
     fn promote_with_suggest_appends_a_suggestion_block_and_spans_the_lines() {
         let finding = fixed(
@@ -460,9 +507,10 @@ mod tests {
             "let abc = (1, 2, 3);\n",
         );
         let replies = vec![("AI".to_string(), "agreed".to_string())];
-        let promoted = promote_finding("a.rs", &finding, &replies, None, true).unwrap();
+        let promoted = promote_finding("a.rs", &finding, &replies, None, PINNED).unwrap();
         assert_eq!(promoted.line_start(), 4);
         assert_eq!(promoted.line_end(), Some(6));
+        assert_eq!(promoted.expected_head(), Some("h1"));
         assert_eq!(
             promoted.body(),
             "Null deref\n\ndesc\n\n```suggestion\nlet abc = (1, 2, 3);\n```\n\n> **AI** replied:\n> agreed"
@@ -477,14 +525,14 @@ mod tests {
             line_start: 14,
             line_end: None,
         };
-        let promoted = promote_finding("a.rs", &finding, &[], None, true).unwrap();
+        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
         assert_eq!((promoted.line_start(), promoted.line_end()), (14, Some(15)));
     }
 
     #[test]
     fn suggestion_fence_outgrows_backticks_in_the_code() {
         let finding = fixed("x", "let s = \"```\";\n````\n`a`");
-        let promoted = promote_finding("a.rs", &finding, &[], None, true).unwrap();
+        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
         assert!(
             promoted
                 .body()
@@ -497,92 +545,155 @@ mod tests {
     #[test]
     fn an_empty_replacement_suggests_deleting_the_lines() {
         let finding = fixed("a\nb", "");
-        let promoted = promote_finding("a.rs", &finding, &[], None, true).unwrap();
+        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
         assert!(promoted.body().ends_with("\n\n```suggestion\n```"));
         assert_eq!(promoted.line_end(), Some(5));
-        let blank = promote_finding("a.rs", &fixed("a\nb", "\n"), &[], None, true).unwrap();
+        let blank = promote_finding("a.rs", &fixed("a\nb", "\n"), &[], None, PINNED).unwrap();
         assert!(blank.body().ends_with("\n\n```suggestion\n\n```"));
     }
 
     #[test]
     fn promote_without_suggest_is_unchanged() {
-        let plain = promote_finding("a.rs", &finding(), &[], None, false).unwrap();
-        let with_fix = promote_finding("a.rs", &fixed("a\nb", "c"), &[], None, false).unwrap();
+        let plain = promote_finding("a.rs", &finding(), &[], None, SuggestView::NotPr).unwrap();
+        let with_fix =
+            promote_finding("a.rs", &fixed("a\nb", "c"), &[], None, SuggestView::NotPr).unwrap();
         assert_eq!(plain, with_fix);
         assert_eq!(with_fix.body(), "Null deref\n\ndesc");
         assert_eq!(with_fix.line_end(), None);
+        assert_eq!(with_fix.expected_head(), None);
     }
 
     #[test]
-    fn an_edited_body_is_posted_as_written_over_the_fix_lines() {
+    fn an_edited_body_keeping_the_block_is_posted_as_written_over_the_fix_lines() {
+        let body = "kept\n```suggestion\nc\n```".to_string();
+        let promoted =
+            promote_finding("a.rs", &fixed("a\nb", "c"), &[], Some(body.clone()), PINNED).unwrap();
+        assert_eq!(promoted.body(), body);
+        assert_eq!(promoted.line_end(), Some(5));
+        assert_eq!(promoted.expected_head(), Some("h1"));
+    }
+
+    #[test]
+    fn an_edited_body_without_the_block_posts_prose_on_one_line() {
         let promoted = promote_finding(
             "a.rs",
             &fixed("a\nb", "c"),
             &[],
-            Some("kept my words".to_string()),
-            true,
+            Some("my words".to_string()),
+            PINNED,
         )
         .unwrap();
-        assert_eq!(promoted.body(), "kept my words");
-        assert_eq!(promoted.line_end(), Some(5));
+        assert_eq!(promoted.body(), "my words");
+        assert_eq!(
+            (promoted.line_end(), promoted.expected_head()),
+            (None, None)
+        );
     }
 
     #[test]
-    fn suggest_is_refused_unless_the_fix_matches() {
-        for anchor in [
-            crate::review::FixAnchor::NoFix,
-            crate::review::FixAnchor::Unchecked,
-            crate::review::FixAnchor::Mismatch,
-        ] {
+    fn the_default_text_suggests_only_a_matching_fix_at_a_known_pr_head() {
+        let prose = |view, finding: &Finding| {
+            let promoted = promote_finding("a.rs", finding, &[], None, view).unwrap();
+            (
+                promoted.expected_head().map(str::to_string),
+                promoted.line_end(),
+            )
+        };
+        let mut mismatch = fixed("a", "b");
+        mismatch.fix_anchor = crate::review::FixAnchor::Mismatch;
+        assert_eq!(prose(SuggestView::NotPr, &fixed("a", "b")), (None, None));
+        assert_eq!(prose(SuggestView::Pr(None), &fixed("a", "b")), (None, None));
+        assert_eq!(
+            prose(SuggestView::Pr(Some("")), &fixed("a", "b")),
+            (None, None)
+        );
+        assert_eq!(prose(PINNED, &mismatch), (None, None));
+        assert_eq!(prose(PINNED, &finding()), (None, None));
+        assert_eq!(
+            prose(PINNED, &fixed("a", "b")),
+            (Some("h1".to_string()), Some(4))
+        );
+    }
+
+    #[test]
+    fn a_kept_block_is_refused_unless_a_matching_fix_is_pinned() {
+        let block = || Some("```suggestion\nb\n```".to_string());
+        let refusal = |view, finding: &Finding| {
+            promote_finding("a.rs", finding, &[], block(), view).unwrap_err()
+        };
+        let with = |anchor| {
             let mut finding = fixed("a", "b");
             finding.fix_anchor = anchor;
-            assert_eq!(
-                promote_finding("a.rs", &finding, &[], None, true).unwrap_err(),
-                PromoteError::FixMoved,
-                "{anchor:?}"
-            );
-        }
+            finding
+        };
+        use crate::review::FixAnchor::{Mismatch, NoFix, Unchecked};
+        assert_eq!(
+            refusal(SuggestView::NotPr, &fixed("a", "b")),
+            PromoteError::SuggestionOutsidePr
+        );
+        assert_eq!(
+            refusal(SuggestView::Pr(None), &fixed("a", "b")),
+            PromoteError::HeadUnknown
+        );
+        assert_eq!(refusal(PINNED, &with(Mismatch)), PromoteError::FixMoved);
+        assert_eq!(refusal(PINNED, &with(Unchecked)), PromoteError::FixMoved);
+        assert_eq!(refusal(PINNED, &with(NoFix)), PromoteError::NoCheckedFix);
+        assert_eq!(refusal(PINNED, &finding()), PromoteError::NoCheckedFix);
+        assert_eq!(
+            refusal(SuggestView::NotPr, &finding()),
+            PromoteError::SuggestionOutsidePr
+        );
         let mut detached = fixed("a", "b");
         detached.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
-        assert_eq!(
-            promote_finding("a.rs", &detached, &[], None, true).unwrap_err(),
-            PromoteError::Detached
-        );
+        assert_eq!(refusal(PINNED, &detached), PromoteError::Detached);
     }
 
     #[test]
-    fn a_suggestion_is_pinned_only_in_a_pr_view_at_a_known_head() {
-        let matches = fixed("a", "b");
-        let block = Some("```suggestion\nb\n```");
-        let at = |view, finding: &Finding, body| suggestion_head(view, finding, body);
-        let pinned = SuggestView::Pr(Some("h1"));
-        assert_eq!(at(pinned, &matches, None), Ok(Some("h1".to_string())));
-        assert_eq!(at(pinned, &matches, block), Ok(Some("h1".to_string())));
-        assert_eq!(at(pinned, &matches, Some("prose only")), Ok(None));
-        assert_eq!(at(SuggestView::NotPr, &matches, None), Ok(None));
-        assert_eq!(
-            at(SuggestView::NotPr, &matches, block),
-            Err(PromoteError::SuggestionOutsidePr)
-        );
-        assert_eq!(at(SuggestView::Pr(None), &matches, None), Ok(None));
-        assert_eq!(
-            at(SuggestView::Pr(None), &matches, block),
-            Err(PromoteError::FixMoved)
-        );
-        let mut mismatch = matches.clone();
-        mismatch.fix_anchor = crate::review::FixAnchor::Mismatch;
-        assert_eq!(at(pinned, &mismatch, None), Ok(None));
-        assert_eq!(at(pinned, &mismatch, block), Err(PromoteError::FixMoved));
-        assert_eq!(at(pinned, &finding(), block), Ok(None));
-        assert_eq!(at(SuggestView::NotPr, &finding(), block), Ok(None));
+    fn a_fence_in_the_ai_text_never_becomes_a_suggestion() {
+        let mut finding = fixed("a", "b");
+        finding.description = "Try:\n```suggestion\nx\n```".to_string();
+        let replies = vec![("AI".to_string(), "  ~~~Suggestion\ny".to_string())];
+        for view in [SuggestView::NotPr, SuggestView::Pr(None)] {
+            let promoted = promote_finding("a.rs", &finding, &replies, None, view).unwrap();
+            assert!(!carries_suggestion(promoted.body()), "{}", promoted.body());
+            assert!(promoted.body().contains("Try:\n\\```suggestion\nx"));
+            assert_eq!(promoted.expected_head(), None);
+        }
+        let pinned = promote_finding("a.rs", &finding, &replies, None, PINNED).unwrap();
+        let fences = pinned
+            .body()
+            .split('\n')
+            .filter(|line| suggestion_fence(line).is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(fences, ["```suggestion"], "{}", pinned.body());
     }
 
     #[test]
-    fn a_body_carries_a_suggestion_only_with_a_suggestion_fence() {
-        assert!(carries_suggestion("Fix\n\n```suggestion\nx\n```"));
-        assert!(carries_suggestion("  ````suggestion\nx\n````"));
-        assert!(!carries_suggestion("```rust\nx\n```"));
-        assert!(!carries_suggestion("use a suggestion block"));
-        assert!(!carries_suggestion("    ```suggestion"));
+    fn a_body_carries_a_suggestion_with_any_suggestion_fence() {
+        for body in [
+            "Fix\n\n```suggestion\nx\n```",
+            "  ````suggestion\nx\n````",
+            "    ```suggestion",
+            "\t```suggestion",
+            "~~~suggestion\nx\n~~~",
+            "```Suggestion",
+            "``` SUGGESTION extra",
+            "- ```suggestion",
+            "1. ```suggestion",
+            "> ```suggestion",
+            "> > - ~~~suggestion",
+            "```suggestion\r",
+        ] {
+            assert!(carries_suggestion(body), "{body:?}");
+        }
+        for body in [
+            "```rust\nx\n```",
+            "use a suggestion block",
+            "``suggestion",
+            "\\```suggestion",
+            "x ```suggestion",
+        ] {
+            assert!(!carries_suggestion(body), "{body:?}");
+        }
     }
 }

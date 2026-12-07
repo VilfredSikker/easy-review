@@ -497,12 +497,10 @@ pub(crate) fn promote_finding_to_comment(
     }
     let source = (file.clone(), finding.clone());
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
-    let expected_head =
-        er_core::promote::suggestion_head(suggest_view(shown), finding, body.as_deref())
+    let promoted =
+        er_core::promote::promote_finding(file, finding, &replies, body, suggest_view(shown))
             .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
-    let suggest = expected_head.is_some();
-    let promoted = er_core::promote::promote_finding(file, finding, &replies, body, suggest)
-        .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
+    let expected_head = promoted.expected_head().map(str::to_string);
     let files = parse_diff(&fetch_raw(deps, ctx)?);
     let posted = post_pinned(
         deps,
@@ -546,12 +544,18 @@ pub(crate) fn promote_finding_to_comment(
 
 fn suggest_view(shown: Option<&TabContent>) -> er_core::promote::SuggestView<'_> {
     match shown {
-        Some(content)
-            if content.tab.mode == DiffMode::PrDiff || content.tab.identity().is_remote() =>
-        {
+        Some(content) if shows_the_pr_diff(&content.tab) => {
             er_core::promote::SuggestView::Pr(content.diff.meta.preview_head_oid.as_deref())
         }
         _ => er_core::promote::SuggestView::NotPr,
+    }
+}
+
+fn shows_the_pr_diff(tab: &er_core::tab_identity::ResolvedTab) -> bool {
+    match tab.mode {
+        DiffMode::PrDiff => true,
+        DiffMode::Tour => false,
+        mode => tab.identity().is_remote() && !crate::history::own_diff(mode),
     }
 }
 
