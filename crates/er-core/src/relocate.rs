@@ -161,30 +161,40 @@ pub fn relocate_comment(anchor: &CommentAnchor, diff_file: &DiffFile) -> Relocat
         return moved_to(anchor, *hunk_idx, *line);
     }
 
-    let stored = candidates
-        .iter()
-        .find(|(_, line)| *line == target_line)
-        .copied();
-    let singled_out = match pass2_scored(anchor, diff_file).as_slice() {
-        [only] => Some(*only),
-        _ => None,
-    };
-    if let Some((hunk_idx, line)) = singled_out.or(stored) {
-        return moved_to(anchor, hunk_idx, line);
+    let at_stored =
+        |found: &[(usize, usize)]| found.iter().find(|(_, line)| *line == target_line).copied();
+    match pass2_scored(anchor, diff_file).as_slice() {
+        [(hunk_idx, line)] => return moved_to(anchor, *hunk_idx, *line),
+        [] => {
+            if let Some((hunk_idx, line)) = at_stored(&candidates) {
+                return moved_to(anchor, hunk_idx, line);
+            }
+        }
+        tied => {
+            if let Some((hunk_idx, line)) = at_stored(tied) {
+                return moved_to(anchor, hunk_idx, line);
+            }
+            if let Some(near) = nearest(tied, target_line) {
+                return RelocationResult::Ambiguous { near };
+            }
+        }
     }
 
     if let Some(result) = pass3_fuzzy(anchor, diff_file) {
         return result;
     }
 
-    match candidates
-        .iter()
-        .map(|(_, line)| *line)
-        .min_by_key(|line| line.abs_diff(target_line))
-    {
+    match nearest(&candidates, target_line) {
         Some(near) if candidates.len() > 1 => RelocationResult::Ambiguous { near },
         _ => RelocationResult::Lost,
     }
+}
+
+fn nearest(found: &[(usize, usize)], target_line: usize) -> Option<usize> {
+    found
+        .iter()
+        .map(|(_, line)| *line)
+        .min_by_key(|line| line.abs_diff(target_line))
 }
 
 fn exact_candidates(anchor: &CommentAnchor, diff_file: &DiffFile) -> Vec<(usize, usize)> {
@@ -207,7 +217,7 @@ fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Vec<(usize, usi
     let Some(target_line) = anchor.line_start else {
         return Vec::new();
     };
-    let mut best_score = 2i32;
+    let mut best_score = 3i32;
     let mut best: Vec<(usize, usize)> = Vec::new();
 
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
@@ -843,6 +853,43 @@ mod tests {
                 new_line_start: 5,
                 new_line_end: None,
             }
+        );
+    }
+
+    #[test]
+    fn a_header_and_nearness_alone_never_single_out_a_repeated_line() {
+        let header = "@@ -30,8 +30,8 @@ fn g()";
+        let file = make_file(vec![
+            make_hunk("@@ -1,3 +1,3 @@", vec![ctx_line("}", 3, 3)]),
+            make_hunk(header, vec![ctx_line("}", 34, 35)]),
+        ]);
+        let mut a = anchor(Some(40), "}", vec!["unrelated();"], vec![]);
+        a.hunk_header = header.to_string();
+        assert_eq!(
+            relocate_comment(&a, &file),
+            RelocationResult::Ambiguous { near: 35 }
+        );
+    }
+
+    #[test]
+    fn context_tied_away_from_the_stored_line_is_ambiguous() {
+        let file = make_file(vec![make_hunk(
+            "@@ -1,8 +1,8 @@",
+            vec![
+                ctx_line("    f1();", 1, 1),
+                ctx_line("}", 2, 2),
+                ctx_line("fn g() {", 3, 3),
+                ctx_line("    f1();", 4, 4),
+                ctx_line("}", 5, 5),
+                ctx_line("fn g() {", 6, 6),
+                ctx_line("    other();", 7, 7),
+                ctx_line("}", 8, 8),
+            ],
+        )]);
+        let a = anchor(Some(8), "}", vec!["    f1();"], vec!["fn g() {"]);
+        assert_eq!(
+            relocate_comment(&a, &file),
+            RelocationResult::Ambiguous { near: 5 }
         );
     }
 
