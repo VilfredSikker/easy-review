@@ -93,6 +93,11 @@
         paneLoading = false;
         return;
       }
+      if (isInvalid(err)) {
+        paneLoading = false;
+        app.showToast("error", asErError(err).message);
+        return;
+      }
       console.warn("[er] native review browser unavailable, using proxy fallback", err);
       useProxyFallback = true;
       iframeSrc = toProxyUrl(url);
@@ -398,7 +403,7 @@
       await browserReload(tab);
     } catch (err) {
       console.warn("[er] browser reload failed, re-navigating", err);
-      await navigateBrowser(url);
+      await navigateBrowser(url, tab);
     }
   }
 
