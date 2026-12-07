@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use super::*;
@@ -265,7 +265,7 @@ fn a_saved_screenshot_reads_back_byte_for_byte() {
     let row = load_ui_annotations(&bucket);
     assert_eq!(row[0].screenshot_path.as_deref(), Some(path.as_str()));
 
-    let read = er_engine::storage::with_test_storage_root(tmp.path(), || {
+    let read = er_store::root::with_test_storage_root(tmp.path(), || {
         read_annotation_screenshot(&bucket, &path)
     });
     assert_eq!(decode_data_url_png(&read.unwrap()), Some(bytes));
@@ -282,7 +282,7 @@ fn a_screenshot_path_outside_the_bucket_is_refused() {
     let beside = beside.to_string_lossy().into_owned();
 
     let read = |path: &str| {
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             read_annotation_screenshot(&bucket, path)
         })
     };
@@ -297,7 +297,7 @@ fn a_screenshot_path_outside_the_bucket_is_refused() {
 #[test]
 fn a_clear_removes_the_cleared_rows_screenshots() {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), || {
+    er_store::root::with_test_storage_root(tmp.path(), || {
         let bucket = tmp.path().to_string_lossy().into_owned();
         let deps = deps();
         write(&deps, &bucket, added("ui-shot")).unwrap();

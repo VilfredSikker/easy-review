@@ -1,11 +1,9 @@
 # er-store — typed artifact storage
 
-Every sidecar file the engine, TUI and desktop keep goes through this crate. A
+Every sidecar file the service, TUI and desktop keep goes through this crate. A
 caller builds an `ArtifactKey` from a `Scope` and a slot, then calls
 `ArtifactStore`; the store owns the bucket path, the temp-file rename, the size
-guard and the version check. Never join a store path by hand: the engine's
-equivalence test pins `Scope` to `storage::view_bucket_dir` and
-`storage::pr_bucket_dir` until every caller migrates.
+guard and the version check. Never join a store path by hand: take it from `er_store::layout`.
 [ADR 0056](../../docs/adr/0056-er-store-format.md).
 
 ## One format

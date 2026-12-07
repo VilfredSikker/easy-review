@@ -1,12 +1,13 @@
 //! The working-tree keys (P69.1): a refusal shows the port's message, and
 //! stage, commit and the Git hub draw and write as their parity goldens hold.
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::process::Command as Git;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_service::Command;
 
 use super::parity::assert_frame;
@@ -85,7 +86,7 @@ fn a_refused_push_shows_the_ports_message() {
         paths: vec![path_of(&repo)],
         ..Args::default()
     };
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args, storage.path());
         settle(&mut shell, loaded);
         to_mode(&mut shell, DiffMode::Staged);
@@ -133,7 +134,7 @@ fn a_stage_writes_and_draws_like_the_app() {
     let repo = edited_fixture();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path.clone()],
             ..Args::default()
@@ -156,7 +157,7 @@ fn a_commit_draws_like_the_app() {
     git(repo.path(), &["add", "src/f000.rs"]);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path.clone()],
             ..Args::default()
@@ -185,7 +186,7 @@ fn the_git_hub_draws_like_the_app() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path.clone()],
             ..Args::default()

@@ -106,8 +106,8 @@ impl ReviewFlows {
         host: &mut dyn ReviewFlowHost,
         scope: &str,
         resume: Option<(
-            &er_store::kinds::workflow_record::WorkflowRecord,
-            &er_store::kinds::workflow_record::ResumePlan,
+            &er_core::workflow::WorkflowRecord,
+            &er_core::workflow::ResumePlan,
         )>,
     ) -> Result<()> {
         let ReviewFlowInputs {
@@ -178,10 +178,8 @@ impl ReviewFlows {
                 bail!("the prepared diff changed; start a new review flow");
             }
             let depth = match record.kind {
-                Some(er_store::kinds::workflow_record::WorkflowKind::Quick) => FlowDepth::Quick,
-                Some(er_store::kinds::workflow_record::WorkflowKind::Standard) => {
-                    FlowDepth::Standard
-                }
+                Some(er_core::workflow::WorkflowKind::Quick) => FlowDepth::Quick,
+                Some(er_core::workflow::WorkflowKind::Standard) => FlowDepth::Standard,
                 _ => {
                     let _ = host.release_review_flow_lease(&lease);
                     bail!("this workflow cannot be resumed");
@@ -191,7 +189,7 @@ impl ReviewFlows {
             let record_lenses: Vec<String> = record
                 .stages
                 .iter()
-                .filter(|stage| stage.stage == er_store::kinds::workflow_record::StageKind::Finding)
+                .filter(|stage| stage.stage == er_core::workflow::StageKind::Finding)
                 .filter_map(|stage| stage.id.strip_prefix("finding:").map(str::to_string))
                 .collect();
             let verifying_rerun = plan
@@ -744,14 +742,10 @@ impl ReviewFlows {
         if terminal {
             let outcome = match self.flows.get(key).map(|flow| &flow.state) {
                 Some(FlowState::Done { .. } | FlowState::Skipped) => {
-                    Some(er_store::kinds::workflow_record::WorkflowOutcome::Complete)
+                    Some(er_core::workflow::WorkflowOutcome::Complete)
                 }
-                Some(FlowState::Failed { .. }) => {
-                    Some(er_store::kinds::workflow_record::WorkflowOutcome::Failed)
-                }
-                Some(FlowState::Cancelled) => {
-                    Some(er_store::kinds::workflow_record::WorkflowOutcome::Cancelled)
-                }
+                Some(FlowState::Failed { .. }) => Some(er_core::workflow::WorkflowOutcome::Failed),
+                Some(FlowState::Cancelled) => Some(er_core::workflow::WorkflowOutcome::Cancelled),
                 _ => None,
             };
             if let Some(outcome) = outcome {

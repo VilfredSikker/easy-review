@@ -133,7 +133,7 @@ mod tests {
         );
         assert_eq!(
             unwraps[0].file.as_deref(),
-            Some("crates/er-engine/src/lib.rs")
+            Some("crates/er-core/src/lib.rs")
         );
         assert_eq!((unwraps[0].line, unwraps[0].column), (10, 5));
         assert_eq!(unwraps[0].level, "warning");

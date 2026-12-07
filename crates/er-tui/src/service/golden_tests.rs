@@ -1,6 +1,7 @@
+use er_service::test_support::{er_core, er_git, er_store};
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_service::front_end::config::ErConfig;
 use er_service::{DiffSection, TabContent};
 use ratatui::buffer::Buffer;
@@ -10,7 +11,7 @@ use super::agent_log::Jobs;
 use super::tests::{fixture, loaded, path_of, settle, shell};
 use super::tui_view::{self, Frame, Mode, Overlay, TabViewState, TuiView};
 use crate::ui::highlight::Highlighter;
-use er_engine::ai::PanelContent;
+use er_core::ai_state::PanelContent;
 
 pub(crate) struct Scene {
     pub(crate) view: TuiView,
@@ -32,7 +33,7 @@ impl Scene {
         view
     }
 
-    pub(crate) fn ai(&mut self, edit: impl FnOnce(&mut er_engine::ai::AiState)) {
+    pub(crate) fn ai(&mut self, edit: impl FnOnce(&mut er_core::ai_state::AiState)) {
         let ai = &self.content.ai;
         let mut state = ai.state.clone();
         edit(&mut state);
@@ -57,7 +58,7 @@ impl Scene {
         });
     }
 
-    pub(crate) fn files(&mut self, files: Vec<er_engine::git::DiffFile>) {
+    pub(crate) fn files(&mut self, files: Vec<er_core::diff::DiffFile>) {
         let diff = &self.content.diff;
         self.content.diff = Arc::new(DiffSection {
             revision: diff.revision,
@@ -130,7 +131,7 @@ fn scene(loaded: &TabContent, settings: &er_service::SettingsView) -> Scene {
     content.tab.pr_number = None;
     content.tab.local_branch_view = None;
     content.tab.checkout_root = None;
-    let files = er_engine::git::parse_diff(crate::golden::RAW_DIFF);
+    let files = er_core::diff::parse_diff(crate::golden::RAW_DIFF);
     content.diff = Arc::new(DiffSection {
         revision: content.diff.revision,
         files: files.into_iter().map(Arc::new).collect(),
@@ -192,7 +193,7 @@ fn with_loaded(run: impl FnOnce(&TabContent, &er_service::SettingsView)) {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = super::startup::Args {
             paths: vec![path],
             ..super::startup::Args::default()
@@ -359,8 +360,8 @@ const PANES: &[Fixture] = &[
     }),
 ];
 
-fn watched_file(path: &str, hours: u64, size: u64) -> er_engine::git::WatchedFile {
-    er_engine::git::WatchedFile {
+fn watched_file(path: &str, hours: u64, size: u64) -> er_git::WatchedFile {
+    er_git::WatchedFile {
         path: path.into(),
         modified: std::time::SystemTime::now() - std::time::Duration::from_hours(hours),
         size,
@@ -369,12 +370,12 @@ fn watched_file(path: &str, hours: u64, size: u64) -> er_engine::git::WatchedFil
 
 fn snapshot_changed() -> crate::screen::watched::SnapshotDiff {
     let snapshot = "diff --git a/.env.local b/.env.local\n--- a/.env.local\n+++ b/.env.local\n@@ -1,1 +1,2 @@\n KEY=1\n+TOKEN=abc\n";
-    let file = er_engine::git::parse_diff(snapshot).into_iter().next();
+    let file = er_core::diff::parse_diff(snapshot).into_iter().next();
     crate::screen::watched::SnapshotDiff::Changed(file)
 }
 
 fn history(scene: &mut Scene, age: &str) {
-    let commit = er_engine::git::CommitInfo {
+    let commit = er_core::commit::CommitInfo {
         hash: "a".repeat(40),
         short_hash: "aaaaaaa".into(),
         subject: "Validate the token audience".into(),
@@ -494,7 +495,7 @@ const CHROME: &[Fixture] = &[
         scene.overlay(Overlay::Copy(hub));
     }),
     fixture_of("overlay_worktrees", 90, 20, |scene| {
-        let worktree = |path: &str, branch: &str| er_engine::git::Worktree {
+        let worktree = |path: &str, branch: &str| er_git::Worktree {
             path: path.into(),
             branch: branch.into(),
             head: "abc1234".into(),
@@ -587,7 +588,7 @@ const CHROME: &[Fixture] = &[
         scene.overlay(Overlay::ConfigHub(hub));
     }),
     fixture_of("overlay_flow_progress", 90, 20, |scene| {
-        use er_engine::ai::review_flow::*;
+        use er_core::review_flow::*;
         let mut flow = ReviewFlow::new("hash");
         flow.tasks.push(FlowTaskProgress {
             id: "finder".into(),
@@ -639,7 +640,7 @@ const CHROME: &[Fixture] = &[
         let draft = &mut scene.state.draft;
         draft.file = "src/auth.rs".into();
         draft.line = Some(2);
-        draft.kind = er_engine::ai::CommentType::Question;
+        draft.kind = er_core::comments::CommentType::Question;
         draft.textarea = vec!["Why read the audience first?".to_string()].into();
     }),
     fixture_of("input_confirm", 100, 10, |scene| {

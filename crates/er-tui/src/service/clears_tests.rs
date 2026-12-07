@@ -3,13 +3,15 @@
 //! results; a clear is refused while a review flow holds the bucket, holds
 //! the bucket's admission while it runs, and says so when the bucket is busy.
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::ai::{ErNotes, ErQuestions, ErReview};
-use er_engine::test_support::write_sidecar_json;
+use er_core::annotations::{ErNotes, ErQuestions};
+use er_core::review::ErReview;
 use er_service::{Command, ReviewArtifact};
+use er_store::sidecar_fixtures::write_sidecar_json;
 
 use super::clears::{self, Clear};
 use super::findings_tests::seed_shell;
@@ -88,7 +90,7 @@ fn z_and_shift_z_ask_and_clear_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_drafts);
         let mut hl = Highlighter::new();
@@ -114,7 +116,7 @@ fn z_and_shift_z_ask_and_clear_like_the_app() {
 fn the_review_clear_takes_the_professor_and_expert_results() {
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_shell(&mut shell, seed_reviews);
         for code in ['Z', 'y'] {
@@ -135,7 +137,7 @@ fn the_review_clear_takes_the_professor_and_expert_results() {
 
 pub(super) fn take_lease(dir: &str) -> er_store::LeaseGuard {
     let scope = er_store::Scope::dir(dir).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::store_registry::store()
+    er_store::layout::store()
         .lease(&scope, Duration::ZERO, "flow-1")
         .unwrap_or_else(|e| panic!("{e}"))
 }
@@ -144,7 +146,7 @@ pub(super) fn take_lease(dir: &str) -> er_store::LeaseGuard {
 fn a_clear_is_refused_while_a_flow_holds_the_bucket() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         seed_shell(&mut shell, seed_drafts);
@@ -189,7 +191,7 @@ fn a_clear_is_refused_while_a_flow_holds_the_bucket() {
 fn clear_while_busy(shell: &mut Shell, code: char, said: &str) {
     let dir = er_dir(shell);
     let scope = er_store::Scope::dir(&dir).unwrap_or_else(|e| panic!("{e}"));
-    let lock = er_engine::store_registry::store()
+    let lock = er_store::layout::store()
         .lock_scope(&scope, Duration::ZERO)
         .unwrap_or_else(|e| panic!("{e}"));
     shell.handle_key(key(KeyCode::Char(code)));
@@ -222,7 +224,7 @@ fn clear_while_busy(shell: &mut Shell, code: char, said: &str) {
 fn a_busy_bucket_refuses_the_clear_and_says_so() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         seed_shell(&mut shell, seed_drafts);
@@ -239,7 +241,7 @@ fn a_busy_bucket_refuses_the_clear_and_says_so() {
 fn the_keys_open_no_clear_prompt_on_a_remote_tab() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let local = shell
@@ -263,7 +265,7 @@ fn the_keys_open_no_clear_prompt_on_a_remote_tab() {
 fn the_hub_cleanup_rows_ask_before_their_clears() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         seed_shell(&mut shell, seed_drafts);

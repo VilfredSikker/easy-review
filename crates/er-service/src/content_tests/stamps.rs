@@ -64,7 +64,7 @@ fn a_write_during_the_read_leaves_the_stamp_behind_it() -> anyhow::Result<()> {
     let bucket = dir.path().to_string_lossy().into_owned();
     std::fs::write(dir.path().join("questions.json"), "{}")?;
 
-    er_engine::storage::with_test_storage_root(dir.path().join("store"), || {
+    er_store::root::with_test_storage_root(dir.path().join("store"), || {
         let (stamp, ()) = read_stamped(vec![bucket.clone()], |_| {
             let later = std::time::SystemTime::now() + Duration::from_secs(60);
             let path = Path::new(&bucket).join("questions.json");

@@ -60,6 +60,10 @@ pub(crate) fn get_repo_root_at(path: &str) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+pub fn canonical_dir(path: &str) -> std::io::Result<std::path::PathBuf> {
+    std::fs::canonicalize(path)
+}
+
 pub(crate) fn get_current_branch_in(repo_root: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--abbrev-ref", "HEAD"])

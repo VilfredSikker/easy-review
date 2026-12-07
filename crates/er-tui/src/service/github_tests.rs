@@ -1,15 +1,16 @@
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent};
-use er_engine::ai::ErGithubComments;
-use er_engine::ports::Ports;
-use er_engine::test_support::{read_sidecar, write_sidecar_json};
+use er_core::annotations::ErGithubComments;
+use er_github::ports::Ports;
 use er_github::{BranchPrProbe, CreatedComment, FakeGitHub, GhError, PrLookup, PrOverviewData};
 use er_service::front_end::TabKey;
 use er_service::github_posts::post::{NO_PR_FOR_COMMENT, RETRY_TOO_EARLY};
 use er_service::{EARLIER_VERSION_POSTED, OWN_PR_APPROVAL_REFUSED};
+use er_store::sidecar_fixtures::{read_sidecar, write_sidecar_json};
 
 use super::parity::assert_frame;
 use super::parity::assert_json;
@@ -134,7 +135,7 @@ fn a_pull_reads_github_and_moves_the_ai_section() {
         threads: std::collections::HashMap::new(),
     };
     let github = Arc::new(on_pr_7().with_pr_comment_bundle_cached(Ok(Arc::new(bundle))));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         let before = shell.active_content().map_or(0, |c| c.ai.revision);
         shell.handle_key(key(KeyCode::Char('G')));
@@ -170,7 +171,7 @@ fn a_pull_with_no_pr_marks_the_tab_absent() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github =
         Arc::new(FakeGitHub::default().with_lookup_pr_for_current_branch(Ok(PrLookup::Absent)));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         git_hub_row(&mut shell, PULL_ROW);
         settle_replies(&mut shell);
@@ -243,7 +244,7 @@ pub(super) fn overview(author: &str) -> PrOverviewData {
 #[test]
 fn approve_sends_one_approve_decision() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let script = FakeGitHub::default()
             .with_viewer_login(Ok("me".into()))
             .with_overview_no_checks(Ok(Some(overview("someone"))))
@@ -265,7 +266,7 @@ fn approve_sends_one_approve_decision() {
 #[test]
 fn approving_your_own_pr_shows_the_refusal() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let script = FakeGitHub::default()
             .with_viewer_login(Ok("me".into()))
             .with_overview_no_checks(Ok(Some(overview("me"))))
@@ -296,7 +297,7 @@ fn a_tab_known_to_have_no_pr_refuses_the_github_composer() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github =
         Arc::new(FakeGitHub::default().with_probe_pr_for_current_branch(Ok(BranchPrProbe::Absent)));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&flag_repo, &github, storage.path());
         settle(&mut shell, |shell| known(shell) == PrKnown::Absent);
         let mut hl = Highlighter::new();
@@ -316,7 +317,7 @@ fn a_tab_known_to_have_no_pr_refuses_the_github_composer() {
 #[test]
 fn the_probe_marks_only_a_no_pr_answer_absent() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let repo = fixture(1);
         let failing = Arc::new(
             FakeGitHub::default().with_probe_pr_for_current_branch(Err(unknown_outcome())),
@@ -347,7 +348,7 @@ fn a_refused_github_comment_keeps_its_text_and_its_client_id() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(on_pr_7().with_post_line_comment(Err(unknown_outcome())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         for _ in 0..4 {
             shell.handle_key(key(KeyCode::Down));
@@ -379,7 +380,7 @@ fn comment_on_pr_posts_pr_wide_once() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(on_pr_7().with_post_general(Err(unknown_outcome())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         git_hub_row(&mut shell, COMMENT_ROW);
         assert_eq!(shell.view().input_mode, Mode::Comment);
@@ -406,7 +407,7 @@ fn a_github_line_comment_posts_like_the_app() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let script = || Arc::new(on_pr_7().with_post_line_comment(Ok(created(901))));
     let flag_github = script();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&flag_repo, &flag_github, storage.path());
         let mut hl = Highlighter::new();
         let mut keys = vec![key(KeyCode::Down); 4];
@@ -474,7 +475,7 @@ fn comment_ids(dir: &str) -> Vec<String> {
 #[test]
 fn r_on_a_posted_comment_replies_in_its_thread() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         for refused in [false, true] {
             let repo = fixture(1);
             let answer = if refused {
@@ -511,7 +512,7 @@ fn r_on_a_posted_comment_replies_in_its_thread() {
 #[test]
 fn e_on_a_posted_comment_edits_it_on_github_first() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         for refused in [false, true] {
             let repo = fixture(1);
             let answer = if refused {
@@ -555,7 +556,7 @@ fn e_on_a_posted_comment_edits_it_on_github_first() {
 #[test]
 fn x_on_a_posted_comment_deletes_it_on_github_first() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         for refused in [false, true] {
             let repo = fixture(1);
             let answer = if refused {
@@ -646,7 +647,7 @@ fn a_comment_whose_pr_lookup_fails_keeps_its_text() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github =
         Arc::new(FakeGitHub::default().with_lookup_pr_for_current_branch(Err(unknown_outcome())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         for _ in 0..4 {
             shell.handle_key(key(KeyCode::Down));

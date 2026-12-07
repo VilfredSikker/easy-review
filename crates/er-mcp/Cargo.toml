@@ -24,10 +24,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 schemars = "1"
 
 [dev-dependencies]
-# The tests scope the engine's storage root per thread and seed records with
-# the engine's test helpers; those are behind this feature. Production code
-# reaches the engine only through er-service.
-er-engine = { path = "../er-engine", default-features = false, features = ["test-support"] }
+er-service = { path = "../er-service", features = ["test-support"] }
 tempfile = "3"
 toml.workspace = true
 

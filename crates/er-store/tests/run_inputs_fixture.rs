@@ -6,14 +6,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use er_core::change_facts::RepoRules;
 use er_core::file_kinds::FileKindRepoConfig;
 use er_core::risk_rules::{RiskRule, RiskRuleTable, RiskRules};
-use er_engine::ai::change_facts::RepoRules;
-use er_engine::ai::prepared_diff::{
+use er_store::kinds::prepared_inputs::{
     diff_tmp_hash, diff_tmp_len, ensure_diff_artifacts, ensure_review_inputs, read_diff_tmp,
-    tour_input_dir,
+    tour_input_dir, write_review_md,
 };
-use er_engine::ai::review_md::write_review_md;
 use er_store::Scope;
 
 const RAW: &str = concat!(
@@ -95,7 +94,7 @@ fn with_bucket(f: impl FnOnce(&Path, &str)) {
     let temp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(temp.path()).unwrap();
     let bucket: PathBuf = root.join("repos/r/prs/pr-1");
-    er_engine::storage::with_test_storage_root(&root, || {
+    er_store::root::with_test_storage_root(&root, || {
         f(&bucket, bucket.to_str().unwrap());
     });
 }
@@ -178,19 +177,21 @@ fn a_full_run_clears_exactly_its_own_previous_snapshot() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "{}").unwrap();
         }
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = Scope::dir(er_dir).unwrap();
 
-        er_engine::ai::clear_full_run_artifacts(&store, &scope, "professor").unwrap();
+        er_store::kinds::scoped_stamp::clear_full_run_artifacts(&store, &scope, "professor")
+            .unwrap();
         assert!(!bucket.join("professor.prev.json").exists());
         assert!(!bucket.join("review-files.txt").exists());
         assert!(bucket.join("review.prev.json").exists());
 
-        er_engine::ai::clear_full_run_artifacts(&store, &scope, "expert-security").unwrap();
+        er_store::kinds::scoped_stamp::clear_full_run_artifacts(&store, &scope, "expert-security")
+            .unwrap();
         assert!(!bucket.join("experts/security.prev.json").exists());
         assert!(bucket.join("experts/perf.prev.json").exists());
 
-        er_engine::ai::clear_full_run_artifacts(&store, &scope, "review").unwrap();
+        er_store::kinds::scoped_stamp::clear_full_run_artifacts(&store, &scope, "review").unwrap();
         assert!(!bucket.join("review.prev.json").exists());
         for kept in [
             "experts/perf.prev.json",

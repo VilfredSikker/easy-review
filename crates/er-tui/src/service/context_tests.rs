@@ -1,3 +1,4 @@
+use er_service::test_support::er_store;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
@@ -19,7 +20,7 @@ fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
 fn parity(threshold: usize, keys: &str) {
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path_of(&flag_repo)],
             ..Args::default()
@@ -46,7 +47,7 @@ fn the_automatic_pick_draws_like_the_app() {
     parity(100, "jjk-j");
 }
 
-/// The counts come from `er_engine::git`'s rule and the service fetches the
+/// The counts come from `er_core::diff`'s rule and the service fetches the
 /// file: no TUI module fetches or measures one itself.
 #[test]
 fn the_service_fetches_the_context() {

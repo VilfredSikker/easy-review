@@ -1020,9 +1020,9 @@ mod tests {
         // The case `risk:*` cannot serve: nothing has been reviewed, so every
         // call passes no review, and the declared tier still decides.
         let rules = parse_filter_expr("+importance:high");
-        let importance = risk_rules(&[("crates/er-engine/src/**", "high")], None);
+        let importance = risk_rules(&[("crates/er-service/src/**", "high")], None);
         let core = make_file(
-            "crates/er-engine/src/app/filter.rs",
+            "crates/er-service/src/app/filter.rs",
             FileStatus::Modified,
             5,
             3,
@@ -1067,9 +1067,9 @@ mod tests {
         // A review exists here, which is what a risk rule needs and an
         // importance rule must not: the tier answers the same either way.
         let rules = parse_filter_expr("+importance:high");
-        let importance = risk_rules(&[("crates/er-engine/src/**", "high")], None);
+        let importance = risk_rules(&[("crates/er-service/src/**", "high")], None);
         let core = make_file(
-            "crates/er-engine/src/app/filter.rs",
+            "crates/er-service/src/app/filter.rs",
             FileStatus::Modified,
             5,
             3,

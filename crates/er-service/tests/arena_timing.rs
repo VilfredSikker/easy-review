@@ -34,7 +34,7 @@ fn write_fake_provider(dir: &Path) -> PathBuf {
         .canonicalize()
         .expect("arena fixtures are present");
     let script = dir.join("fake-provider.sh");
-    er_engine::test_support::write_executable_script(
+    er_agent::test_support::write_executable_script(
         &script,
         &format!(
             r#"#!/bin/sh
@@ -150,7 +150,7 @@ fn arena_wall_clock_tracks_round_count_not_the_cap() {
     let tmp = tempfile::tempdir().expect("tempdir");
 
     let (one_round, two_rounds, above_cap) =
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             (
                 run_arena("one-round", REVIEWERS, Some(1), tmp.path()),
                 run_arena("two-rounds", REVIEWERS, Some(2), tmp.path()),

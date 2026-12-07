@@ -269,11 +269,11 @@ mod tests {
     use super::*;
 
     fn output<T: er_store::Artifact<Slot = ()>>(dir: &Path, value: &T) {
-        er_engine::test_support::write_sidecar(dir, value);
+        er_store::sidecar_fixtures::write_sidecar(dir, value);
     }
 
     fn output_slot<T: er_store::Artifact>(dir: &Path, slot: T::Slot, value: &T) {
-        er_engine::test_support::write_sidecar_slot(dir, slot, value);
+        er_store::sidecar_fixtures::write_sidecar_slot(dir, slot, value);
     }
 
     fn raw_output(path: &Path, value: &impl serde::Serialize) {
@@ -380,7 +380,7 @@ mod tests {
             let backup = archive_flow_output(root, "run-restore", &FlowProducer::General).unwrap();
             backup.restore().unwrap();
             assert_eq!(
-                er_engine::test_support::read_sidecar::<ErReview>(root).diff_hash,
+                er_store::sidecar_fixtures::read_sidecar::<ErReview>(root).diff_hash,
                 "old"
             );
 
@@ -388,7 +388,7 @@ mod tests {
             std::fs::write(root.join("review.json"), b"not json").unwrap();
             backup.restore().unwrap();
             assert_eq!(
-                er_engine::test_support::read_sidecar::<ErReview>(root).diff_hash,
+                er_store::sidecar_fixtures::read_sidecar::<ErReview>(root).diff_hash,
                 "old"
             );
             assert_eq!(
@@ -413,7 +413,7 @@ mod tests {
 
             backup.restore().unwrap();
 
-            let current: ErReview = er_engine::test_support::read_sidecar(root);
+            let current: ErReview = er_store::sidecar_fixtures::read_sidecar(root);
             let archived = match er_store::envelope::parse::<ErReview>(
                 serde_json::from_slice(&std::fs::read(backup.archive_path().unwrap()).unwrap())
                     .unwrap(),

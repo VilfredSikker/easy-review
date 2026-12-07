@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -7,7 +7,7 @@ use syn::{ExprPath, Item};
 use crate::attrs::{is_test_item, item_attrs};
 use crate::diagnostics::Diagnostic;
 
-pub const CODE: &str = "er::sidecar_fs";
+pub const CODE: &str = "er::disk_access";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -67,30 +67,33 @@ pub fn findings(source: &str) -> Vec<Finding> {
 
 pub fn evaluate(
     findings_by_file: &BTreeMap<String, Vec<Finding>>,
-    existing: &BTreeSet<String>,
-    deny: &[String],
+    allow: &[String],
     code: &str,
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    for entry in deny {
-        if !existing.contains(entry) {
+    for (file, findings) in findings_by_file {
+        if allow.iter().any(|entry| entry == file) {
+            continue;
+        }
+        for finding in findings {
+            let message = format!(
+                "{} in a file off the disk allow-list: go through `er_store`, or a module that already reaches the disk",
+                finding.message
+            );
+            out.push(error(file, finding.line, code, &message));
+        }
+    }
+    for entry in allow {
+        let found = findings_by_file
+            .get(entry)
+            .is_some_and(|findings| !findings.is_empty());
+        if !found {
             out.push(error(
                 entry,
                 1,
                 code,
-                "deny entry names a missing file; move it with the file or remove it",
+                &format!("stale allow-list entry: remove {entry}"),
             ));
-            continue;
-        }
-        let Some(findings) = findings_by_file.get(entry) else {
-            continue;
-        };
-        for finding in findings {
-            let message = format!(
-                "{} in a file that must read and write through the artifact store",
-                finding.message
-            );
-            out.push(error(entry, finding.line, code, &message));
         }
     }
     out
@@ -111,29 +114,56 @@ fn error(file: &str, line: usize, code: &str, message: &str) -> Diagnostic {
 mod tests {
     use super::*;
 
-    const LISTED: &str = "crates/er-engine/src/ai/annotation_store.rs";
+    const LISTED: &str = "crates/er-store/src/atomic.rs";
+    const UNLISTED: &str = "crates/er-service/src/runs.rs";
+    const WRITE: &str = "fn f() { std::fs::write(\"x\", \"y\").unwrap(); }";
 
-    fn by_file(file: &str, source: &str) -> BTreeMap<String, Vec<Finding>> {
+    fn by_file(entries: &[(&str, &str)]) -> BTreeMap<String, Vec<Finding>> {
         let mut map = BTreeMap::new();
-        let found = findings(source);
-        if !found.is_empty() {
-            map.insert(file.to_string(), found);
+        for (file, source) in entries {
+            let found = findings(source);
+            if !found.is_empty() {
+                map.insert(file.to_string(), found);
+            }
         }
         map
     }
 
-    fn existing(files: &[&str]) -> BTreeSet<String> {
-        files.iter().map(|file| file.to_string()).collect()
-    }
-
     #[test]
-    fn std_fs_call_in_a_listed_file_is_flagged() {
-        let map = by_file(LISTED, "fn f() { std::fs::write(\"x\", \"y\").unwrap(); }");
-        let diags = evaluate(&map, &existing(&[LISTED]), &[LISTED.to_string()], CODE);
+    fn std_fs_call_in_a_file_off_the_list_fails() {
+        let map = by_file(&[(UNLISTED, WRITE)]);
+        let diags = evaluate(&map, &[], CODE);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].level, "error");
         assert_eq!(diags[0].code.as_deref(), Some(CODE));
+        assert_eq!(diags[0].file.as_deref(), Some(UNLISTED));
         assert!(diags[0].rendered.contains("`std::fs::write`"), "{diags:?}");
+    }
+
+    #[test]
+    fn std_fs_call_in_a_listed_file_passes() {
+        let map = by_file(&[(LISTED, WRITE)]);
+        assert!(evaluate(&map, &[LISTED.to_string()], CODE).is_empty());
+    }
+
+    #[test]
+    fn a_listed_file_with_no_findings_is_stale() {
+        let diags = evaluate(&BTreeMap::new(), &[LISTED.to_string()], CODE);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].file.as_deref(), Some(LISTED));
+        assert!(
+            diags[0].rendered.contains("stale allow-list entry"),
+            "{diags:?}"
+        );
+    }
+
+    #[test]
+    fn a_listed_file_that_does_not_exist_is_stale() {
+        let missing = "crates/er-service/src/diagram_upload.rs";
+        let map = by_file(&[(LISTED, WRITE)]);
+        let diags = evaluate(&map, &[LISTED.to_string(), missing.to_string()], CODE);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].file.as_deref(), Some(missing));
     }
 
     #[test]
@@ -148,44 +178,9 @@ mod tests {
     }
 
     #[test]
-    fn a_file_not_on_the_list_is_ignored() {
-        let map = by_file(
-            "crates/er-engine/src/ai/comments.rs",
-            "fn f() { std::fs::write(\"x\", \"y\").unwrap(); }",
-        );
-        assert!(!map.is_empty(), "the finder still sees the call");
-        let diags = evaluate(&map, &existing(&[LISTED]), &[LISTED.to_string()], CODE);
-        assert!(diags.is_empty(), "{diags:?}");
-    }
-
-    #[test]
-    fn an_entry_with_no_findings_is_fine() {
-        let diags = evaluate(
-            &BTreeMap::new(),
-            &existing(&[LISTED]),
-            &[LISTED.to_string()],
-            CODE,
-        );
-        assert!(diags.is_empty(), "{diags:?}");
-    }
-
-    #[test]
-    fn an_entry_for_a_file_that_does_not_exist_fails() {
-        let missing = "crates/er-engine/src/diagram_upload.rs";
-        let diags = evaluate(
-            &BTreeMap::new(),
-            &existing(&[LISTED]),
-            &[missing.to_string()],
-            CODE,
-        );
-        assert_eq!(diags.len(), 1, "{diags:?}");
-        assert_eq!(diags[0].level, "error");
-        assert_eq!(diags[0].code.as_deref(), Some(CODE));
-        assert_eq!(diags[0].file.as_deref(), Some(missing));
-        assert!(
-            diags[0].rendered.contains("names a missing file"),
-            "{diags:?}"
-        );
+    fn a_test_support_module_is_production_code() {
+        let source = "#[cfg(any(test, feature = \"test-support\"))] fn f() { std::fs::write(\"x\", \"y\"); }";
+        assert_eq!(findings(source).len(), 1);
     }
 
     #[test]

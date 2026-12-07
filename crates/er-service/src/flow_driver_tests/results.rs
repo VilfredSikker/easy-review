@@ -5,10 +5,10 @@ use crate::review_flow::arena::{load_run, save_run, ArenaPaths};
 use crate::review_flow::driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
 use er_core::arena::model::{ArenaRun, ArenaRunKind, RunStatus};
 use er_core::config::ErConfig;
-use er_engine::ai::review_flow::{FlowState, ReviewFlow};
-use er_engine::ports::Ports;
-use er_engine::tab_identity::{DiffMode, TabIdentity};
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::review_flow::{FlowState, ReviewFlow};
+use er_core::tab_identity::{DiffMode, TabIdentity};
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -69,7 +69,7 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
 fn with_fixture(f: impl FnOnce(&Fixture)) {
     let repo = tempfile::tempdir().unwrap();
     let storage = repo.path().to_path_buf();
-    er_engine::storage::with_test_storage_root(storage, || f(&fixture(repo)));
+    er_store::root::with_test_storage_root(storage, || f(&fixture(repo)));
 }
 
 fn fixture(repo: TempDir) -> Fixture {
@@ -428,7 +428,7 @@ fn seed_old_overlay(fixture: &Fixture) -> Vec<u8> {
     })).unwrap());
     run.findings[0].raised_by = vec!["deep-finder".into()];
     save_run(&paths, &run).unwrap();
-    er_engine::test_support::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         Path::new(&fixture.er_dir),
         json!({
             "version": 1, "diff_hash": run.diff_hash, "run_id": "old-quick",
@@ -439,7 +439,7 @@ fn seed_old_overlay(fixture: &Fixture) -> Vec<u8> {
         }),
     );
     let bytes = std::fs::read(Path::new(&fixture.er_dir).join("arbiter.json")).unwrap();
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(&fixture.er_dir),
         json!({
             "version":1,"diff_hash":run.diff_hash,"files":{"file.txt":{"risk":"medium","findings":[
@@ -457,11 +457,11 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
         seed_old_overlay(fixture);
         fixture.accept(&["kept"]).unwrap();
         let run = load_run(&fixture.paths()).unwrap();
-        let state = er_engine::ai::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
         let review = state.review.unwrap();
         let rows = &review.files["file.txt"].findings;
         assert_eq!(
-            er_engine::ai::project_visible_findings(
+            er_core::ai_state::project_visible_findings(
                 rows.iter()
                     .filter(|f| f.is_active())
                     .map(|f| ("file.txt", f)),
@@ -482,7 +482,7 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
             .find(|f| f.id == "unrelated")
             .unwrap()
             .is_active());
-        let mut later = er_engine::ai::load_arbiter_review(&fixture.er_dir).unwrap();
+        let mut later = er_store::kinds::arbiter::load_arbiter_review(&fixture.er_dir).unwrap();
         assert!(
             later.run_id.is_empty(),
             "mixed rulings do not belong to the old Quick run"
@@ -495,8 +495,8 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
             }))
             .unwrap(),
         );
-        er_engine::ai::write_arbiter_review(&fixture.er_dir, &later).unwrap();
-        let state = er_engine::ai::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        er_store::kinds::arbiter::write_arbiter_review(&fixture.er_dir, &later).unwrap();
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
         assert!(!state.review.unwrap().files["file.txt"]
             .findings
             .iter()
@@ -563,7 +563,7 @@ fn run_save_failure_restores_superseded_overlay_byte_for_byte() {
 fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     with_fixture(|fixture| {
         let review_path = Path::new(&fixture.er_dir).join("review.json");
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&fixture.er_dir),
             json!({"version":1,"diff_hash":"old-generation","files":{"legacy.rs":{"risk":"medium","findings":[{"id":"legacy","severity":"medium","title":"Old generation finding"}]}}}),
         );
@@ -575,8 +575,8 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
             old_review,
             "acceptance writes the artifact, not review.json"
         );
-        let artifact: er_engine::ai::accepted_findings::AcceptedFindings =
-            er_engine::test_support::read_sidecar(Path::new(&fixture.er_dir));
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
         assert_eq!(artifact.findings.len(), 1);
         let row = &artifact.findings[0];
         assert_eq!(row.finding.id, format!("arena-{}-kept", fixture.run_id));
@@ -607,7 +607,7 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
 fn acceptance_does_not_restamp_the_general_review() {
     with_fixture(|fixture| {
         let review_path = Path::new(&fixture.er_dir).join("review.json");
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&fixture.er_dir),
             json!({
                 "version": 1,
@@ -623,7 +623,7 @@ fn acceptance_does_not_restamp_the_general_review() {
             "acceptance leaves review.json byte-identical"
         );
         let run = load_run(&fixture.paths()).unwrap();
-        let state = er_engine::ai::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
         let review = state.review.expect("the general review still loads");
         assert_eq!(
             review.diff_hash, "older-generation",
@@ -707,8 +707,8 @@ fn run_save_failure_rolls_back_a_new_accepted_findings_artifact() {
 fn run_save_failure_restores_a_previous_accepted_findings_artifact_byte_for_byte() {
     with_fixture(|fixture| {
         let paths = fixture.paths();
-        er_engine::test_support::write_sidecar_json::<
-            er_engine::ai::accepted_findings::AcceptedFindings,
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
         >(
             Path::new(&fixture.er_dir),
             json!({

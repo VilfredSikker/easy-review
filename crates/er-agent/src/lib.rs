@@ -15,3 +15,5 @@ pub mod jobs;
 pub mod models_command;
 pub mod prompts;
 pub mod provider;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

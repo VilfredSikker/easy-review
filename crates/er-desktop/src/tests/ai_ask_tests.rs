@@ -1,7 +1,8 @@
+use er_service::test_support::{er_core, er_store};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Ack, Command, Jobs, Resource, ResourceKey};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
@@ -105,7 +106,7 @@ pub(super) fn question(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor
 }
 
 pub(super) fn replies(bucket: &str, question: &str) -> Vec<(String, Option<String>, String)> {
-    er_engine::ai::load_ai_state(bucket, "", None)
+    er_store::kinds::loader::load_ai_state(bucket, "", None)
         .questions
         .map(|q| q.questions)
         .unwrap_or_default()
@@ -228,7 +229,7 @@ pub(super) fn write_finding(
     (key, tab): &(TabKey, TabDescriptor),
     bucket: &str,
 ) {
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(bucket),
         serde_json::json!({
             "version": 1,
@@ -260,7 +261,7 @@ pub(super) fn write_finding(
 }
 
 fn responses(bucket: &str) -> Vec<String> {
-    er_engine::ai::load_ai_state(bucket, "", None)
+    er_store::kinds::loader::load_ai_state(bucket, "", None)
         .review
         .iter()
         .flat_map(|review| review.files.values())
@@ -302,8 +303,8 @@ fn an_ai_assisted_finding_reply_creates_the_thread() {
     });
 }
 
-fn comments(bucket: &str) -> Vec<er_engine::ai::GithubComment> {
-    er_engine::ai::load_ai_state(bucket, "", None)
+fn comments(bucket: &str) -> Vec<er_core::annotations::GithubComment> {
+    er_store::kinds::loader::load_ai_state(bucket, "", None)
         .github_comments
         .map(|c| c.comments)
         .unwrap_or_default()
@@ -426,13 +427,7 @@ fn the_ask_module_names_no_app() {
             include_str!("../resources/ai_asks.rs"),
         ),
     ] {
-        for app in [
-            "er_engine::app::App",
-            "AppState",
-            ".app.lock(",
-            "current_ai_",
-            "sync_ai_selection",
-        ] {
+        for app in ["AppState", ".app.lock(", "current_ai_", "sync_ai_selection"] {
             assert!(!source.contains(app), "{name} names {app}");
         }
     }

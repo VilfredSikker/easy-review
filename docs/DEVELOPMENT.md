@@ -6,7 +6,7 @@ Cargo workspace at the repo root:
 
 | Crate / package | Output | Role |
 |-----------------|--------|------|
-| `er-engine` | library | Core logic (git, AI sidecars, state) — shared by TUI and desktop |
+| `er-service` | library | The service both front ends drive: state, use cases and workflows |
 | `er-tui` | `er` binary | Terminal UI |
 | `er-desktop` | `er-desktop` binary | Tauri desktop shell |
 | `er-mcp` | `er-mcp` binary | MCP stdio server exposing the PR review API |
@@ -45,7 +45,7 @@ Defined in [`.cargo/config.toml`](../.cargo/config.toml). Each alias runs [`carg
 | `cargo tui-build` | `scripts/er-tui.sh build -p er-tui` | Dev build of terminal `er` → `target/tui/` |
 | `cargo tui-release` | `scripts/er-tui.sh build --release -p er-tui` | Release build → `target/tui/release/er` |
 | `cargo tui-install` | `scripts/er-tui.sh install --path crates/er-tui` | Install `er` to `~/.cargo/bin` |
-| `cargo tui-test` | `scripts/er-tui.sh test -p er-engine -p er-tui -p er-store` | Fast tests (no desktop) |
+| `cargo tui-test` | `scripts/er-tui.sh test -p er-service -p er-tui -p er-store` | Fast tests (no desktop) |
 | `cargo tui-run` | `scripts/er-tui.sh run -p er-tui` | Run TUI from repo root |
 | `cargo tui …` | `scripts/er-tui.sh …` | Passthrough to scoped cargo |
 | `cargo er-dev` | `scripts/tauri-dev.sh` | Desktop dev (`target/desktop/`) |
@@ -58,7 +58,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 | Script | `CARGO_TARGET_DIR` | Purpose |
 |--------|-------------------|---------|
-| [`scripts/er-tui.sh`](../scripts/er-tui.sh) | `target/tui` | TUI / engine builds and tests |
+| [`scripts/er-tui.sh`](../scripts/er-tui.sh) | `target/tui` | TUI and library builds and tests |
 | [`scripts/tauri-dev.sh`](../scripts/tauri-dev.sh) | `target/desktop` | Tauri dev server |
 | [`scripts/tauri-build.sh`](../scripts/tauri-build.sh) | `target/desktop` | Desktop release bundle (`.app` + `.dmg`, ad-hoc) |
 | [`scripts/tauri-sign-release.sh`](../scripts/tauri-sign-release.sh) | `target/desktop` | Signed + notarized release (Developer ID) |
@@ -66,7 +66,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ```bash
 ./scripts/er-tui.sh build -p er-tui
-./scripts/er-tui.sh test -p er-engine -p er-tui -p er-store
+./scripts/er-tui.sh test -p er-service -p er-tui -p er-store
 ./scripts/er-tui.sh run -p er-tui -- --filter '*.rs'
 ./scripts/tauri-dev.sh --logs arena
 ./scripts/cargo-gc.sh              # manual reclaim; --force also drops target/desktop
@@ -74,15 +74,15 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ## Per-crate: local dev
 
-### `er-engine` (library)
+### `er-service` (library)
 
 No binary — build via dependents or check directly.
 
 ```bash
 # Dev
-cargo check -p er-engine
-cargo test -p er-engine
-./scripts/er-tui.sh test -p er-engine
+cargo check -p er-service
+cargo test -p er-service
+./scripts/er-tui.sh test -p er-service
 
 # Debug logging (agent runs)
 ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # keeps each agent run's full transcript in <er dir>/debug-agent.log
@@ -360,12 +360,14 @@ cd desktop-ui && bun run lint:raw                    # every violation, baseline
 warnings by design; use `just clippy`.
 
 The gate also runs static rules over every crate source, each under its own
-code. `er::sidecar_fs` fails a direct filesystem call in a file that must use
-the store, `er::store_bytes` fails an `er-store` function that takes written
+code. `er::disk_access` fails a direct `std::fs`, `File::` or `OpenOptions::`
+call in any file off `disk-access.allow` in the root `Cargo.toml`; review keeps
+the list from growing, an entry with no call fails as stale, and test-only code is exempt
+(ADR 0115). `er::store_bytes` fails an `er-store` function that takes written
 bytes, `er::clock_copy` fails a second `now_epoch_ms` or `now_epoch_secs` (or the
 names they had) outside `er_core::clock`, `er::front_end_deps` fails er-tui, er-desktop or er-mcp when a
-normal or build dependency (any target table, renames resolved) names a workspace crate
-other than er-service and er-protocol (dev-dependencies are exempt), `er::headless_graph`
+normal, build or dev dependency (any target table, renames resolved) names a workspace crate
+other than er-service and er-protocol (a test takes the adapters' fixtures from `er_service::test_support`), `er::headless_graph`
 fails when `notify` is reachable from er-service's normal dependencies, and the spawn rules fail a process spawn
 outside its home.
 `er::registry` fails a stored kind used but never registered, a registered kind

@@ -6,11 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use er_engine::ai::accepted_findings::AcceptedFinding;
-use er_engine::ai::{
-    build_findings_projection, finding_key, load_ai_state, AiState, ArbiterEffect, ArbiterReview,
-    ArbiterRuling, ErReview, ExpertReview, ProjectionInputs,
-};
+use er_core::accepted_findings::AcceptedFinding;
+use er_core::ai_state::AiState;
+use er_core::arbiter::{ArbiterEffect, ArbiterReview, ArbiterRuling};
+use er_core::experts::ExpertReview;
+use er_core::identity::finding_key;
+use er_core::projection::{build_findings_projection, ProjectionInputs};
+use er_core::review::{Confidence, ErReview};
+use er_store::kinds::loader::load_ai_state;
 use serde_json::{json, Value};
 
 fn write_sidecar(dir: &Path, rel: &str, content: &str) {
@@ -42,7 +45,7 @@ fn write_sidecar(dir: &Path, rel: &str, content: &str) {
 }
 
 fn load(dir: &Path) -> AiState {
-    er_engine::storage::with_test_storage_root(dir, || {
+    er_store::root::with_test_storage_root(dir, || {
         load_ai_state(dir.to_str().expect("utf-8 temp path"), "H", None)
     })
 }
@@ -61,9 +64,7 @@ fn ids(state: &AiState, file: &str) -> Vec<String> {
         .collect()
 }
 
-/// The compared form. `Finding.providers` is `skip_serializing`, so the derive
-/// drops it; reinsert it or a provenance change could not fail a golden.
-fn canonical(
+fn canonical_with_unserialized_providers(
     review: Option<&ErReview>,
     effect: &ArbiterEffect,
     graded_keys: &HashSet<String>,
@@ -163,7 +164,7 @@ fn case_01_general_only() -> Value {
 
     let state = load(dir.path());
     assert_eq!(ids(&state, "a.rs"), ["sec-1", "f-2"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -215,7 +216,7 @@ fn case_02_general_plus_expert_per_file() -> Value {
     let state = load(dir.path());
     assert_eq!(ids(&state, "a.rs"), ["f-1", "sec-1", "prof-1"]);
     assert_eq!(ids(&state, "b.rs"), ["sec-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -268,7 +269,7 @@ fn case_03_experts_only() -> Value {
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.created_at, "2026-01-02T00:00:00Z");
     assert_eq!(ids(&state, "a.rs"), ["sec-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -340,7 +341,7 @@ fn case_04_stale_generation_expert() -> Value {
 
     let state = load(dir.path());
     assert_eq!(ids(&state, "a.rs"), ["f-1", "rel-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -376,7 +377,7 @@ fn case_05a_professor_fresh() -> Value {
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.created_at, "2026-01-03T00:00:00Z");
     assert_eq!(ids(&state, "a.rs"), ["prof-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -411,7 +412,7 @@ fn case_05b_professor_stale() -> Value {
 
     let state = load(dir.path());
     assert!(state.review.is_none(), "a stale professor builds no review");
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -489,7 +490,7 @@ fn case_06_arbiter_overlay() -> Value {
     );
     let review = state.review.as_ref().expect("a review");
     let gamma = &review.files["a.rs"].findings[2];
-    assert_eq!(gamma.confidence, er_engine::ai::Confidence::Confirmed);
+    assert_eq!(gamma.confidence, Confidence::Confirmed);
     assert!(
         gamma.responses[0].id.starts_with("arbiter-"),
         "{:?}",
@@ -503,7 +504,7 @@ fn case_06_arbiter_overlay() -> Value {
     assert_eq!(state.arbiter_verdicts[&delta_key].1, "needs the owner");
     assert_eq!(state.arbiter_graded_keys.len(), 4);
     assert_eq!(state.arbiter_verdicts.len(), 4);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -565,7 +566,7 @@ fn case_07_expert_order() -> Value {
         .map(|finding| finding.id.as_str())
         .collect();
     assert_eq!(ids, ["api-1", "sec-1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         projection.review.as_ref(),
         &projection.arbiter_effect,
         &projection.arbiter_graded_keys,
@@ -634,7 +635,7 @@ fn case_08_provenance_before_the_arbiter() -> Value {
     assert_eq!(a.lens, "security");
     let b = &review.files["b.rs"].findings[0];
     assert_eq!(b.providers, ["arbiter-b"]);
-    canonical(
+    canonical_with_unserialized_providers(
         projection.review.as_ref(),
         &projection.arbiter_effect,
         &projection.arbiter_graded_keys,
@@ -651,9 +652,6 @@ fn projection_provenance_runs_before_the_arbiter() {
     );
 }
 
-/// Accepted rows keep the place the import left them: after the general
-/// review's own rows and before the expert rows, with the artifact's stored
-/// providers restored after the provenance clear.
 fn case_09_accepted_rows_keep_their_place() -> Value {
     let dir = tempfile::tempdir().expect("tempdir");
     write_sidecar(
@@ -705,7 +703,7 @@ fn case_09_accepted_rows_keep_their_place() -> Value {
     let accepted = &state.review.as_ref().expect("a review").files["a.rs"].findings[1];
     assert_eq!(accepted.providers, ["deep-provider"]);
     assert_eq!(accepted.lens, "general");
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,
@@ -742,7 +740,7 @@ fn case_10_accepted_only() -> Value {
     let review = state.review.as_ref().expect("a synthesized review");
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.files["a.rs"].findings[0].providers, ["p1"]);
-    canonical(
+    canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
         &state.arbiter_graded_keys,

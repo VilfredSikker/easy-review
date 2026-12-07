@@ -723,7 +723,7 @@ mod tests {
         let dir = init_repo_with_a_merged_and_an_open_branch();
         let root = dir.path().to_string_lossy().to_string();
 
-        let merged = merged_into_base(&*er_engine::ports::Ports::cli().git, &root, "main");
+        let merged = merged_into_base(&*er_github::ports::Ports::cli().git, &root, "main");
         assert!(merged.contains("merged-branch"), "got {merged:?}");
         assert!(merged.contains("main"), "the base is merged into itself");
         assert!(
@@ -733,7 +733,7 @@ mod tests {
 
         // An unresolvable base yields nothing rather than a wrong answer —
         // the same outcome the per-branch form's `.unwrap_or(false)` gave.
-        let git = &*er_engine::ports::Ports::cli().git;
+        let git = &*er_github::ports::Ports::cli().git;
         assert!(merged_into_base(git, &root, "no-such-base").is_empty());
         assert!(merged_into_base(git, &root, "").is_empty());
     }
@@ -746,7 +746,7 @@ mod tests {
         let dir = init_repo_with_a_merged_and_an_open_branch();
         let root = dir.path().to_string_lossy().to_string();
 
-        let git = &*er_engine::ports::Ports::cli().git;
+        let git = &*er_github::ports::Ports::cli().git;
         let at_limit = merged_branches(git, &root, "main", MAX_WORKTREES_FOR_MERGED_CHECK);
         assert!(
             at_limit.contains("merged-branch"),
@@ -769,7 +769,7 @@ mod tests {
         let fake = std::sync::Arc::new(
             er_git::FakeGit::default().with_current_branch(Ok("feature".into())),
         );
-        let ports = er_engine::ports::Ports::with_git(fake.clone());
+        let ports = er_github::ports::Ports::with_git(fake.clone());
 
         let branch = detect_current_branch(&*ports.git, "/nonexistent-repo");
 

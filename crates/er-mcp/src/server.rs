@@ -1442,6 +1442,7 @@ impl ServerHandler for ErMcp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::{er_github, er_store};
 
     #[test]
     fn advertises_mcp_2026_07_28() {
@@ -1522,7 +1523,7 @@ mod tests {
     #[test]
     fn prs_query_lists_the_queue_through_the_github_port() {
         let github = std::sync::Arc::new(
-            er_engine::github::FakeGitHub::default()
+            er_github::FakeGitHub::default()
                 .with_pr_list_queue(Ok(vec![queue_pr(9, 900), queue_pr(7, 5)])),
         );
         let server = ErMcp::with_ports(Ports::with_github(github.clone()));
@@ -1533,7 +1534,7 @@ mod tests {
             .build()
             .unwrap();
         let root = tempfile::tempdir().unwrap();
-        let result = er_engine::storage::with_test_storage_root(root.path(), || {
+        let result = er_store::root::with_test_storage_root(root.path(), || {
             runtime.block_on(server.prs_query(Parameters(args)))
         })
         .unwrap();

@@ -215,7 +215,7 @@ mod tests {
     }
 
     fn write_comments(bucket: &Path, list: &[serde_json::Value]) {
-        er_engine::test_support::write_sidecar_json::<ErGithubComments>(
+        er_store::sidecar_fixtures::write_sidecar_json::<ErGithubComments>(
             bucket,
             json!({"version": 1, "diff_hash": "hash", "comments": list}),
         );

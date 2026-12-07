@@ -193,8 +193,8 @@ fn local_head(deps: &WorkspaceDeps, tab: &ResolvedTab, number: u64) -> Option<St
 
 #[cfg(test)]
 mod tests {
-    use er_engine::gh_stack::{StackInfo, StackSource};
-    use er_engine::tab_identity::{DiffMode, ResolvedTab};
+    use er_core::tab_identity::{DiffMode, ResolvedTab};
+    use er_github::gh_stack::{StackInfo, StackSource};
 
     use super::still_reads;
     use crate::content::StackRead;

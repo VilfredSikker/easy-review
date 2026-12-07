@@ -1,3 +1,4 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -31,7 +32,7 @@ fn raw_diff() -> String {
     raw
 }
 
-fn ports() -> er_engine::ports::Ports {
+fn ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(
         er_git::FakeGit::default()
             .with_current_branch(Ok("feature".to_string()))
@@ -41,9 +42,8 @@ fn ports() -> er_engine::ports::Ports {
             .with_is_merge_in_progress(false)
             .with_remote_url(Ok("https://github.com/acme/widgets.git".to_string())),
     );
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    er_engine::ports::Ports { git, github }
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    er_github::Ports { git, github }
 }
 
 fn fixture(
@@ -80,7 +80,7 @@ fn fixture(
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
@@ -114,7 +114,7 @@ fn relay(state: &DesktopState, wakes: Receiver<()>) -> Receiver<Moved> {
 /// reload sees it however coarse the file system's mtime is.
 fn write_review(er_dir: &str, diff_hash: &str) {
     let dir = std::path::Path::new(er_dir);
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         dir,
         serde_json::json!({
             "version": 1,
@@ -287,11 +287,11 @@ fn a_tab_row_carries_its_diffs_change_token() {
 }
 
 fn local_pr_without_a_branch(dir: &ReviewFlowTestDir) -> (DesktopState, (TabKey, TabDescriptor)) {
-    let github = er_engine::github::FakeGitHub::default()
+    let github = er_github::FakeGitHub::default()
         .with_pr_diff(Ok(raw_diff()))
         .with_pr_commits(Ok(Vec::new()))
         .with_get_repo_info(Ok(("acme".into(), "widgets".into())));
-    let ports = er_engine::ports::Ports {
+    let ports = er_github::Ports {
         github: Arc::new(github),
         ..ports()
     };
@@ -354,31 +354,14 @@ fn no_resource_module_names_the_app() {
     for entry in entries {
         let path = entry.unwrap_or_else(|e| panic!("{e}")).path();
         let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
-        for name in ["AppState", "er_engine::app"] {
-            assert!(!source.contains(name), "{} names {name}", path.display());
-        }
+        assert!(
+            !source.contains("AppState"),
+            "{} names AppState",
+            path.display()
+        );
         scanned += 1;
     }
     assert!(scanned >= 2, "scanned {scanned} modules");
-}
-
-#[test]
-fn no_flag_on_host_module_names_the_engine_app() {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for file in [
-        "../er-service/src/card_asks/run.rs",
-        "../er-service/src/card_asks/context.rs",
-        "src/runs.rs",
-        "src/task_hooks.rs",
-    ] {
-        let path = manifest.join(file);
-        let source =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert!(
-            !source.contains("er_engine::app"),
-            "{file} names er_engine::app"
-        );
-    }
 }
 
 #[test]
@@ -407,7 +390,7 @@ fn an_outside_question_reaches_the_flag_on_export_after_one_tick() {
         let loaded = content(&state, &tabs[0]);
         let (er_dir, diff_hash) = (&loaded.context.er_dir, &loaded.context.diff_hash);
         let dir = std::path::Path::new(er_dir);
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
             dir,
             serde_json::json!({
                 "version": 1,

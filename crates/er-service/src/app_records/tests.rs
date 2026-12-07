@@ -191,7 +191,7 @@ fn check_summary_carries_timing_and_duration() {
 #[test]
 fn triage_is_off_the_app() {
     let triage = include_str!("auto_triage.rs");
-    for word in ["er_engine::app", "App>", "app.lock"] {
+    for word in ["App>", "app.lock"] {
         assert!(!triage.contains(word), "auto_triage.rs names {word}");
     }
 }
