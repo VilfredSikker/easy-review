@@ -251,6 +251,59 @@ mod tests {
     }
 
     #[test]
+    fn status_entry_without_review_commit_loads() {
+        let tmp = tempfile::tempdir().unwrap();
+        er_engine::storage::with_test_storage_root(tmp.path(), || {
+            let mut entry = serde_json::to_value(make_snapshot("acme", "widgets", 7)).unwrap();
+            entry["reviewers"] = serde_json::json!([
+                {"reviewer": "bob", "is_team": false, "requested": false, "state": "APPROVED"}
+            ]);
+            let file = serde_json::json!({
+                "kind": "gh-status-cache", "version": 2, "diff_hash": null,
+                "producer": "host", "written_at": "2026-01-01T00:00:00Z",
+                "payload": {"entries": [{"key": ["acme", "widgets", 7], "entry": entry}]}
+            });
+            let path = er_engine::store_registry::app_path::<PersistedGhStatusFile>()
+                .expect("record path");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file.to_string()).unwrap();
+
+            let loaded = load_persisted_gh_status_cache()
+                .expect("load")
+                .expect("an old cache loads");
+            let reviewer = &loaded[&("acme".to_string(), "widgets".to_string(), 7)].reviewers[0];
+            assert_eq!(reviewer.state.as_deref(), Some("APPROVED"));
+            assert_eq!(reviewer.commit_oid, None);
+        });
+    }
+
+    #[test]
+    fn a_review_commit_survives_the_cache_and_an_absent_one_is_not_written() {
+        let mut record = make_snapshot("acme", "widgets", 7);
+        record.reviewers = vec![
+            crate::app_records::sidebar::GhReviewerSummary {
+                reviewer: "bob".into(),
+                is_team: false,
+                requested: false,
+                state: Some("APPROVED".into()),
+                commit_oid: Some("abc1234".into()),
+            },
+            crate::app_records::sidebar::GhReviewerSummary {
+                reviewer: "carol".into(),
+                is_team: false,
+                requested: true,
+                state: None,
+                commit_oid: None,
+            },
+        ];
+        let value = serde_json::to_value(&record).unwrap();
+        assert_eq!(value["reviewers"][0]["commit_oid"], "abc1234");
+        assert!(value["reviewers"][1].get("commit_oid").is_none());
+        let loaded: GithubStatusRecord = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.reviewers[0].commit_oid.as_deref(), Some("abc1234"));
+    }
+
+    #[test]
     fn a_fetch_that_started_earlier_cannot_overwrite_a_later_one() {
         let cache = Mutex::new(GithubStatusCache::new());
         let key = ("race-owner".to_string(), "race-repo".to_string(), 1);

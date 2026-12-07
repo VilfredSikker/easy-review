@@ -113,11 +113,12 @@ pub fn commit_contract(
             .validate(staging)
             .context("the agent wrote an invalid sidecar")?;
     }
-    let expected_hash = if contract.requires_diff_hash() {
-        Some(staged_diff_hash(staging)?)
+    let staged_diff = if contract.requires_diff_hash() {
+        Some(staged_diff(staging)?)
     } else {
         None
     };
+    let expected_hash = staged_diff.as_deref().map(er_core::hash::compute_diff_hash);
     let scope = scope_for(er_dir)?;
     let guard = store
         .lock_scope(&scope, DEFAULT_LOCK_TIMEOUT)
@@ -127,7 +128,7 @@ pub fn commit_contract(
     match contract {
         ArtifactContract::None => {}
         ArtifactContract::Review => {
-            let review = read_checked::<er_core::review::ErReview>(
+            let mut review = read_checked::<er_core::review::ErReview>(
                 staging,
                 "review.json",
                 expected_hash.as_deref(),
@@ -149,6 +150,10 @@ pub fn commit_contract(
                 |v| &v.diff_hash,
             )?;
             let summary = read_non_empty(staging, "summary.md")?;
+            er_core::hash::stamp_file_hashes(
+                &mut review.file_hashes,
+                staged_diff.as_deref().unwrap_or_default(),
+            );
             written.push(write_artifact(store, &guard, scope.clone(), (), &review)?);
             written.push(write_artifact(store, &guard, scope.clone(), (), &order)?);
             written.push(write_artifact(
@@ -349,16 +354,18 @@ fn commit_staged_overlay(
     if version != Some(1) {
         anyhow::bail!("scoped overlay has version {version:?}; this build accepts 1");
     }
-    let diff_hash = staged_diff_hash(staging)?;
+    let diff = staged_diff(staging)?;
+    let diff_hash = er_core::hash::compute_diff_hash(&diff);
     let scope = scope_for(er_dir)?;
     let guard = store
         .lock_scope(&scope, DEFAULT_LOCK_TIMEOUT)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let written = match command_name {
         "review" => {
-            let value: er_core::scoped::ScopedReview =
+            let mut value: er_core::scoped::ScopedReview =
                 serde_json::from_str(&text).context("invalid scoped review overlay")?;
             check_scoped_hash(&value, &diff_hash, "review")?;
+            er_core::hash::stamp_file_hashes(&mut value.file_hashes, &diff);
             write_artifact(store, &guard, scope, (), &value)?
         }
         "professor" => {
@@ -399,11 +406,9 @@ fn scope_for(er_dir: &str) -> Result<Scope> {
     Scope::dir(er_dir).map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-fn staged_diff_hash(staging: &str) -> Result<String> {
+fn staged_diff(staging: &str) -> Result<String> {
     let path = std::path::Path::new(staging).join("diff-tmp");
-    let diff = std::fs::read_to_string(&path)
-        .with_context(|| format!("read staged diff {}", path.display()))?;
-    Ok(er_core::hash::compute_diff_hash(&diff))
+    std::fs::read_to_string(&path).with_context(|| format!("read staged diff {}", path.display()))
 }
 
 fn check_scoped_hash<T: Artifact>(value: &T, diff_hash: &str, label: &str) -> Result<()> {
@@ -478,6 +483,106 @@ fn write_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TWO_FILE_DIFF: &str =
+        "diff --git a/src/a.rs b/src/a.rs\n+a\ndiff --git a/src/b.rs b/src/b.rs\n+b\n";
+
+    fn stored<T: Artifact<Slot = ()>>(bucket: &std::path::Path) -> T {
+        let key = ArtifactKey::<T>::new(Scope::dir(bucket.to_str().unwrap()).unwrap(), ()).unwrap();
+        match er_store::layout::store().read(&key).unwrap() {
+            er_store::Loaded::Found(stored) => stored.value,
+            _ => panic!("expected a stored artifact"),
+        }
+    }
+
+    #[test]
+    fn review_commit_stamps_file_hashes_from_the_staged_diff() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("bucket");
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("diff-tmp"), TWO_FILE_DIFF).unwrap();
+        let hash = er_core::hash::compute_diff_hash(TWO_FILE_DIFF);
+        let write = |name: &str, value: serde_json::Value| {
+            std::fs::write(staging.join(name), value.to_string()).unwrap();
+        };
+        write(
+            "review.json",
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": hash,
+                "file_hashes": { "src/a.rs": "agent guess" },
+                "files": {},
+            }),
+        );
+        write(
+            "order.json",
+            serde_json::json!({ "version": 1, "diff_hash": hash, "order": [] }),
+        );
+        write(
+            "checklist.json",
+            serde_json::json!({ "version": 1, "diff_hash": hash, "items": [] }),
+        );
+        std::fs::write(staging.join("summary.md"), "# Summary\n").unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit_contract(
+                ArtifactContract::Review,
+                &staging.to_string_lossy(),
+                &bucket.to_string_lossy(),
+                None,
+                &er_store::layout::store(),
+            )
+            .unwrap();
+            let review: er_core::review::ErReview = stored(&bucket);
+            assert_eq!(
+                review.file_hashes,
+                er_core::hash::compute_per_file_hashes(TWO_FILE_DIFF)
+            );
+        });
+    }
+
+    #[test]
+    fn scoped_review_commit_stamps_its_scope_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("bucket");
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::create_dir_all(staging.join("scoped")).unwrap();
+        let full = format!("{TWO_FILE_DIFF}diff --git a/src/c.rs b/src/c.rs\n+c\n");
+        let scope_paths = vec!["src/a.rs".to_string(), "src/c.rs".to_string()];
+        let filtered = er_core::diff::filter_raw_diff_by_paths(&full, &scope_paths);
+        std::fs::write(staging.join("diff-tmp"), &filtered).unwrap();
+        std::fs::write(
+            staging.join("scoped/general.json"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": er_core::hash::compute_diff_hash(&filtered),
+                "file_hashes": { "src/a.rs": "agent guess", "src/b.rs": "agent guess" },
+                "files": {},
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit_staged_scoped(
+                "review",
+                &staging.to_string_lossy(),
+                &bucket.to_string_lossy(),
+                &er_store::layout::store(),
+            )
+            .unwrap();
+            let overlay: er_core::scoped::ScopedReview = stored(&bucket);
+            let full_hashes = er_core::hash::compute_per_file_hashes(&full);
+            let mut expected = std::collections::HashMap::new();
+            for path in &scope_paths {
+                expected.insert(path.clone(), full_hashes[path].clone());
+            }
+            assert_eq!(overlay.file_hashes, expected);
+        });
+    }
 
     #[test]
     fn validate_comments_replaces_the_summary_whole_because_it_is_regenerated_output() {

@@ -21,6 +21,10 @@ pub struct PrFindingItem {
     pub title: String,
     pub description: String,
     pub suggestion: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub improved_code: Option<String>,
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
     pub line_end: Option<usize>,
@@ -158,6 +162,8 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
         title: f.title.clone(),
         description: f.description.clone(),
         suggestion: f.suggestion.clone(),
+        existing_code: f.existing_code.clone(),
+        improved_code: f.improved_code.clone(),
         hunk_index: f.hunk_index,
         line_start: f.line_start,
         line_end: f.line_end,
@@ -813,6 +819,9 @@ mod tests {
                 line_content: String::new(),
                 stale: false,
                 suggestion: String::new(),
+                existing_code: None,
+                improved_code: None,
+                fix_anchor: er_core::review::FixAnchor::NoFix,
                 related_files: vec![],
                 outside_diff: false,
                 pre_existing: false,
@@ -877,6 +886,35 @@ mod tests {
         assert!(!plain.pre_existing);
         let json = serde_json::to_value(&plain).unwrap();
         assert!(json.get("pre_existing").is_none(), "{json}");
+    }
+
+    #[test]
+    fn feedback_carries_fix_fields_and_omits_them_when_none() {
+        let fixed: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f1",
+            "severity": "high",
+            "title": "Bug",
+            "line_start": 4,
+            "existing_code": "let a = b[i];",
+            "improved_code": "let a = b.get(i);",
+        }))
+        .unwrap();
+        let item = finding_to_item("a.rs", &fixed);
+        assert_eq!(item.existing_code.as_deref(), Some("let a = b[i];"));
+        assert_eq!(item.improved_code.as_deref(), Some("let a = b.get(i);"));
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["existing_code"], "let a = b[i];");
+        assert_eq!(json["improved_code"], "let a = b.get(i);");
+
+        let plain: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f2",
+            "severity": "low",
+            "title": "Nit",
+        }))
+        .unwrap();
+        let json = serde_json::to_value(finding_to_item("a.rs", &plain)).unwrap();
+        assert!(json.get("existing_code").is_none(), "{json}");
+        assert!(json.get("improved_code").is_none(), "{json}");
     }
 
     #[test]

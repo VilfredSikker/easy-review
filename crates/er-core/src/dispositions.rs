@@ -45,6 +45,8 @@ pub struct FindingDisposition {
     pub confidence: Confidence,
     #[serde(default)]
     pub outside_diff: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
     pub kind: DispositionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -87,6 +89,7 @@ pub fn from_finding(
         severity: finding.severity,
         confidence: finding.confidence,
         outside_diff: finding.outside_diff,
+        pre_existing: finding.pre_existing,
         kind: answer.kind,
         reason: answer.reason.and_then(capped_reason),
         finding_kept: answer.kind.keeps_finding(),
@@ -214,6 +217,31 @@ mod tests {
         assert!(held.outside_diff);
         assert!(!held.finding_kept);
         assert!(record(DispositionKind::Fixed, "h1").finding_kept);
+    }
+
+    #[test]
+    fn a_disposition_carries_pre_existing_and_writes_no_key_when_false() {
+        let mut old = finding("Old bug", 3);
+        old.pre_existing = true;
+        let stamp = Stamp {
+            diff_hash: "h1",
+            recorded_at: "2026-12-05T00:00:00Z",
+        };
+        let answer = Answer {
+            kind: DispositionKind::Wrong,
+            reason: None,
+        };
+        let held = from_finding("src/a.rs", &old, answer, stamp);
+        assert!(held.pre_existing);
+        let written = serde_json::to_value(&held).unwrap();
+        assert_eq!(written["pre_existing"], serde_json::json!(true));
+
+        let fresh = record(DispositionKind::Wrong, "h1");
+        assert!(!fresh.pre_existing);
+        let written = serde_json::to_value(&fresh).unwrap();
+        assert!(written.get("pre_existing").is_none(), "{written}");
+        let loaded: FindingDisposition = serde_json::from_value(written).unwrap();
+        assert!(!loaded.pre_existing);
     }
 
     #[test]

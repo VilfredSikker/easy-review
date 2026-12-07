@@ -636,6 +636,8 @@ export interface GhReviewerSummary {
   requested: boolean;
   /** "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED" | "COMMENTED"; null until they review. */
   state: string | null;
+  commit_oid?: string | null;
+  covers_older_commit?: boolean;
 }
 
 export interface GhCommentSummary {

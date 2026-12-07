@@ -598,6 +598,9 @@ mod tests {
             line_content: String::new(),
             stale: false,
             suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: crate::review::FixAnchor::NoFix,
             related_files: vec![],
             outside_diff: false,
             pre_existing: false,
@@ -674,6 +677,27 @@ mod tests {
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].title, "New A");
         assert_eq!(review.files["src/b.rs"].findings[0].title, "Old B");
+    }
+
+    #[test]
+    fn scoped_overlay_hashes_replace_only_scope_paths() {
+        let mut base = base_review(vec![]);
+        for (path, hash) in [("src/a.rs", "a0"), ("src/b.rs", "b0"), ("src/c.rs", "c0")] {
+            base.file_hashes.insert(path.to_string(), hash.to_string());
+        }
+        let mut review = Some(base);
+        let mut overlay = scoped(vec![], &["src/a.rs", "src/c.rs"]);
+        overlay
+            .file_hashes
+            .insert("src/a.rs".to_string(), "a1".to_string());
+        overlay
+            .file_hashes
+            .insert("src/b.rs".to_string(), "outside the scope".to_string());
+        assert!(apply_scoped_review(&mut review, &overlay));
+        let hashes = review.unwrap().file_hashes;
+        assert_eq!(hashes["src/a.rs"], "a1");
+        assert_eq!(hashes["src/b.rs"], "b0");
+        assert!(!hashes.contains_key("src/c.rs"));
     }
 
     #[test]

@@ -330,16 +330,7 @@ pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
             return;
         }
         let current_hashes = crate::hash::compute_per_file_hashes(branch_raw_diff);
-        let mut stale = std::collections::HashSet::new();
-        for (file, review_hash) in &review.file_hashes {
-            match current_hashes.get(file) {
-                Some(current_hash) if current_hash == review_hash => {}
-                _ => {
-                    stale.insert(file.clone());
-                }
-            }
-        }
-        state.stale_files = stale;
+        state.stale_files = crate::hash::moved_files(&review.file_hashes, &current_hashes);
     }
 }
 
@@ -394,6 +385,22 @@ diff --git a/src/b.rs b/src/b.rs
         let mut stale: Vec<&str> = state.stale_files.iter().map(String::as_str).collect();
         stale.sort_unstable();
         assert_eq!(stale, vec!["src/b.rs", "src/gone.rs"]);
+    }
+
+    #[test]
+    fn stamped_review_marks_only_the_moved_file_stale() {
+        let diff_a = format!("{RAW}diff --git a/src/c.rs b/src/c.rs\n+c-new\n");
+        let mut file_hashes = HashMapOf::new();
+        file_hashes.insert("src/a.rs".to_string(), "agent guess".to_string());
+        crate::hash::stamp_file_hashes(&mut file_hashes, &diff_a);
+        let mut state = reviewed_against(file_hashes);
+        let diff_b = RAW.replace("+b-new", "+b-newer");
+
+        compute_stale_files(&mut state, &diff_b);
+
+        let mut stale: Vec<&str> = state.stale_files.iter().map(String::as_str).collect();
+        stale.sort_unstable();
+        assert_eq!(stale, vec!["src/b.rs", "src/c.rs"]);
     }
 
     #[test]

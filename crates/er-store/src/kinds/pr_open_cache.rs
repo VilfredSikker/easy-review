@@ -156,6 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn an_old_cache_whose_reviewers_lack_a_review_commit_loads() {
+        let tmp = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(tmp.path(), || {
+            let path = crate::layout::app_path::<PersistedPrOpenFile>().expect("record path");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(
+                path,
+                r#"{"kind":"pr-open-cache","version":1,"diff_hash":null,"producer":"host","written_at":"2026-01-01T00:00:00Z","payload":{"entries":[{"key":{"project_id":"proj","repo_root":"/tmp/repo","pr_number":7},"entry":{"freshness":{"base_branch":"main","head_branch":"feature","head_oid":"oid-7","updated_at":"2024-01-01T00:00:00Z"},"raw_diff":"diff 7","pr_data":{"number":7,"title":"t","body":"","state":"OPEN","author":"alice","url":"","base_branch":"main","head_branch":"feature","checks":[],"reviewers":[{"login":"bob","state":"APPROVED"}]},"pr_commits":null}}]}}"#,
+            )
+            .unwrap();
+            let loaded = load_persisted_pr_open_cache()
+                .expect("load")
+                .expect("an old cache loads");
+            let entry = loaded.get(&make_key(7)).expect("entry 7");
+            let reviewer = &entry.pr_data.as_ref().expect("pr data").reviewers[0];
+            assert_eq!(reviewer.state, "APPROVED");
+            assert_eq!(reviewer.commit_oid, None);
+        });
+    }
+
+    #[test]
     fn size_guard_skips_oversized_entry() {
         let mut cache: HashMap<PrOpenCacheKey, PrOpenCacheEntry> = HashMap::new();
         cache.insert(

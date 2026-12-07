@@ -122,3 +122,62 @@ fn the_review_json_from_the_loaded_section_matches_the_bucket_read() -> anyhow::
         Ok(())
     })
 }
+
+fn stage_review(staging: &Path, diff: &str) -> anyhow::Result<()> {
+    std::fs::create_dir_all(staging)?;
+    std::fs::write(staging.join("diff-tmp"), diff)?;
+    let hash = er_core::hash::compute_diff_hash(diff);
+    let files = [
+        (
+            "review.json",
+            json!({ "version": 1, "diff_hash": hash, "created_at": "t0", "files": {} }),
+        ),
+        (
+            "order.json",
+            json!({ "version": 1, "diff_hash": hash, "order": [] }),
+        ),
+        (
+            "checklist.json",
+            json!({ "version": 1, "diff_hash": hash, "items": [] }),
+        ),
+    ];
+    for (name, value) in files {
+        std::fs::write(staging.join(name), value.to_string())?;
+    }
+    std::fs::write(staging.join("summary.md"), "# Summary\n")?;
+    Ok(())
+}
+
+#[test]
+fn a_stale_review_reports_per_file_staleness() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(git(RAW));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        let staging = tempfile::tempdir()?;
+        let reviewed_diff = RAW.replace("+b-new", "+b-before");
+        stage_review(staging.path(), &reviewed_diff)?;
+        crate::agent_jobs::job_commit::commit_contract(
+            er_agent::agent_runtime::ArtifactContract::Review,
+            &staging.path().to_string_lossy(),
+            &er_dir,
+            None,
+            &er_store::layout::store(),
+        )?;
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert!(content.ai.state.is_stale, "the review's diff moved");
+        let stale: Vec<&str> = content
+            .ai
+            .state
+            .stale_files
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(stale, ["src/b.rs"]);
+        Ok(())
+    })
+}

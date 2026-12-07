@@ -10,6 +10,7 @@ pub struct FindingCaps {
     pub per_file: u32,
     pub total: u32,
     pub is_expert: bool,
+    pub pre_existing: u32,
 }
 
 impl FindingCaps {
@@ -18,6 +19,7 @@ impl FindingCaps {
             per_file: 4,
             total: 15,
             is_expert: false,
+            pre_existing: 3,
         }
     }
 
@@ -26,6 +28,22 @@ impl FindingCaps {
             per_file: 2,
             total: 10,
             is_expert: true,
+            pre_existing: 1,
+        }
+    }
+
+    pub const fn mentorship() -> Self {
+        Self {
+            pre_existing: 0,
+            ..Self::expert()
+        }
+    }
+
+    pub fn for_expert(expert_id: &str) -> Self {
+        if expert_id == MENTORSHIP_LENS {
+            Self::mentorship()
+        } else {
+            Self::expert()
         }
     }
 
@@ -34,6 +52,7 @@ impl FindingCaps {
             per_file: 3,
             total: 12,
             is_expert: true,
+            pre_existing: 0,
         }
     }
 }
@@ -283,6 +302,28 @@ pub fn list_expert_info() -> Vec<ExpertInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_existing_caps_are_three_general_one_per_lens_and_none_for_teaching() {
+        assert_eq!(FindingCaps::general().pre_existing, 3);
+        for def in EXPERTS.iter().filter(|def| def.id != MENTORSHIP_LENS) {
+            assert_eq!(
+                FindingCaps::for_expert(def.id).pre_existing,
+                1,
+                "{}",
+                def.id
+            );
+        }
+        assert_eq!(FindingCaps::for_expert(MENTORSHIP_LENS).pre_existing, 0);
+        assert_eq!(FindingCaps::professor().pre_existing, 0);
+        assert_eq!(
+            FindingCaps::mentorship(),
+            FindingCaps {
+                pre_existing: 0,
+                ..FindingCaps::expert()
+            }
+        );
+    }
 
     #[test]
     fn agent_label_maps_general_expert_professor() {

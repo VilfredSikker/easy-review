@@ -4,6 +4,8 @@ use er_protocol as wire;
 use serde_json::json;
 
 use super::{annotations_resource, triage, triage_review_update};
+use crate::people_facts::PeopleFacts;
+use er_core::config::{ErConfig, PeopleNeededConfig, PeopleNeededRepoConfig};
 
 fn finding(file: &str, severity: &str, agent: &str) -> wire::Finding {
     let row = json!({
@@ -79,7 +81,7 @@ fn triage_carries_people_needed() {
         "sensitive": { "reasons": [{ "kind": "secret", "evidence": "src/keys.rs:3" }] },
     }))
     .unwrap();
-    let wire = triage(&review, "h");
+    let wire = triage(&review, "h", PeopleFacts::default());
     assert_eq!(
         wire.people_needed,
         wire::PeopleNeeded {
@@ -96,7 +98,12 @@ fn triage_carries_people_needed() {
         "version": 1, "diff_hash": "old", "diff_stats": { "approx_risk": "info" },
     }))
     .unwrap();
-    assert_eq!(triage(&info, "h").people_needed.level, "unknown");
+    assert_eq!(
+        triage(&info, "h", PeopleFacts::default())
+            .people_needed
+            .level,
+        "unknown"
+    );
 }
 
 #[test]
@@ -113,7 +120,9 @@ fn the_resource_maps_the_pre_existing_flag() {
     loaded.ai.review = Some(review);
     let content =
         crate::content::TabContent::from_loaded(crate::front_end::TabKey::next(), *loaded, 1);
-    let findings = annotations_resource(&content).ai.findings;
+    let findings = annotations_resource(&content, &ErConfig::default())
+        .ai
+        .findings;
     let flag = |id: &str| findings.iter().find(|f| f.id == id).map(|f| f.pre_existing);
     assert_eq!((flag("old"), flag("new")), (Some(true), Some(false)));
 }
@@ -133,11 +142,95 @@ fn the_resource_maps_an_info_finding_to_nit() {
     loaded.ai.review = Some(review);
     let content =
         crate::content::TabContent::from_loaded(crate::front_end::TabKey::next(), *loaded, 1);
-    let findings = annotations_resource(&content).ai.findings;
+    let findings = annotations_resource(&content, &ErConfig::default())
+        .ai
+        .findings;
     let mark = |id: &str| findings.iter().find(|f| f.id == id).and_then(|f| f.mark);
     assert_eq!(mark("info"), Some(wire::FindingMark::Nit));
     assert_eq!(mark("high"), Some(wire::FindingMark::Important));
     assert_eq!(mark("old"), Some(wire::FindingMark::PreExisting));
     let json = serde_json::to_value(findings.iter().find(|f| f.id == "old").unwrap()).unwrap();
     assert_eq!(json["mark"], json!("pre-existing"));
+}
+
+fn people_content(author: &str) -> crate::content::TabContent {
+    let triage: er_core::triage::TriageReview = serde_json::from_value(json!({
+        "version": 1, "diff_hash": "",
+        "diff_stats": { "approx_risk": "low" },
+        "reach": { "level": "isolated" },
+    }))
+    .unwrap();
+    let header = |path: &str| er_core::diff::DiffFileHeader {
+        path: path.to_string(),
+        status: er_core::status::FileStatus::Modified,
+        adds: 1,
+        dels: 0,
+        hunk_count: 1,
+        similarity: None,
+        byte_offset: 0,
+        byte_length: 0,
+    };
+    let mut loaded = crate::content_tests::loaded_tab("/repo");
+    loaded.ai.triage = Some(triage);
+    loaded.diff.meta.rules_key = "er".to_string();
+    loaded.diff.meta.headers = vec![header("src/a.rs"), header("db/0001.sql")];
+    loaded.pr.overview = Some(er_core::pr_overview::PrOverviewData {
+        number: 1,
+        title: String::new(),
+        body: String::new(),
+        state: "open".to_string(),
+        author: author.to_string(),
+        url: String::new(),
+        base_branch: "main".to_string(),
+        head_branch: "topic".to_string(),
+        checks: Vec::new(),
+        reviewers: Vec::new(),
+    });
+    crate::content::TabContent::from_loaded(crate::front_end::TabKey::next(), *loaded, 1)
+}
+
+fn people_config(repo: &str, trusted: &[&str], always_human: &[(&str, &str)]) -> ErConfig {
+    let people_needed = PeopleNeededConfig {
+        repos: std::collections::BTreeMap::from([(
+            repo.to_string(),
+            PeopleNeededRepoConfig {
+                trusted_authors: trusted.iter().map(|s| (*s).to_string()).collect(),
+                always_human: always_human
+                    .iter()
+                    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                    .collect(),
+            },
+        )]),
+    };
+    ErConfig {
+        people_needed,
+        ..ErConfig::default()
+    }
+}
+
+fn level(content: &crate::content::TabContent, config: &ErConfig) -> String {
+    annotations_resource(content, config)
+        .ai
+        .triage
+        .unwrap()
+        .people_needed
+        .level
+}
+
+#[test]
+fn configured_rules_change_the_people_needed_label() {
+    let content = people_content("alice");
+    assert_eq!(level(&content, &ErConfig::default()), "one");
+
+    let trusted = people_config("er", &["Alice"], &[]);
+    assert_eq!(level(&content, &trusted), "none");
+
+    let stranger = people_content("mallory");
+    assert_eq!(level(&stranger, &trusted), "one");
+
+    let human = people_config("er", &["alice"], &[("db/**", "two")]);
+    assert_eq!(level(&content, &human), "two");
+
+    let other_repo = people_config("other", &["alice"], &[("db/**", "two")]);
+    assert_eq!(level(&content, &other_repo), "one");
 }

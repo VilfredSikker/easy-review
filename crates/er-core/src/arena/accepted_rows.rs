@@ -37,9 +37,12 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         line_content: String::new(),
         stale: false,
         suggestion: f.rationale.clone(),
+        existing_code: None,
+        improved_code: None,
+        fix_anchor: crate::review::FixAnchor::NoFix,
         related_files: vec![],
         outside_diff: false,
-        pre_existing: false,
+        pre_existing: f.pre_existing,
         confidence,
         verification_plan: String::new(),
         evidence: f.evidence.clone(),
@@ -189,6 +192,48 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].finding.line_start, None);
         assert_eq!(rows[0].finding.hunk_index, Some(1));
+    }
+
+    #[test]
+    fn accepted_row_carries_pre_existing() {
+        let run: ArenaRun = serde_json::from_value(serde_json::json!({
+            "id": "arena-1",
+            "branch_ref": "feature",
+            "base_branch": "main",
+            "scope": "branch",
+            "diff_hash": "abc",
+            "created_at": "now",
+            "status": "complete",
+            "reviewers": [],
+            "findings": [
+                {
+                    "id": "old", "file": "src/a.rs", "line": 4, "title": "old bug",
+                    "body": "body", "severity_by_round": { "1": "high" }, "raised_by": [],
+                    "verdict": "kept", "confidence": 0.9, "rationale": "supported", "rounds": [],
+                    "pre_existing": true
+                },
+                {
+                    "id": "new", "file": "src/a.rs", "line": 9, "title": "new bug",
+                    "body": "body", "severity_by_round": { "1": "high" }, "raised_by": [],
+                    "verdict": "kept", "confidence": 0.9, "rationale": "supported", "rounds": []
+                }
+            ],
+            "cost_estimate": { "tokens_in": 0, "tokens_out": 0, "usd": 0.0 },
+            "config": {
+                "reviewers": [], "rounds": 3,
+                "arbiter": { "provider_id": "arbiter", "model_id": "model" },
+                "auto_accept_threshold": 0.75, "scope": "branch"
+            }
+        }))
+        .unwrap();
+
+        let rows = accepted_finding_rows(&run, &["old".to_string(), "new".to_string()], "now");
+
+        let flags: Vec<(&str, bool)> = rows
+            .iter()
+            .map(|row| (row.run_finding_id.as_str(), row.finding.pre_existing))
+            .collect();
+        assert_eq!(flags, vec![("old", true), ("new", false)]);
     }
 
     #[test]

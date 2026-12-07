@@ -7,8 +7,8 @@ use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
 use er_core::comments::CommentRef;
+use er_core::config::ErConfig;
 use er_core::file_rows::{finding_is_escalated, severity_str};
-use er_core::people_needed::{people_needed_for, PeopleNeededInputs};
 use er_core::review::{Finding, FindingMark, RiskLevel};
 use er_core::tab_identity::DiffMode;
 use er_core::tour::ErTour;
@@ -16,6 +16,7 @@ use er_protocol as wire;
 
 use crate::ai_extras::OtherBucketFacts;
 use crate::content::TabContent;
+use crate::people_facts::PeopleFacts;
 
 /// The version `annotations(tab)` answers at: the newest revision of the sections it
 /// reads. The pillar progress reads the reviewed marks and the tour's scope reads the
@@ -25,14 +26,15 @@ pub fn annotations_version(content: &TabContent) -> u64 {
         .ai
         .revision
         .max(content.reviewed.revision)
+        .max(content.pr.revision)
         .max(content.mode_revision)
 }
 
-pub fn annotations_resource(content: &TabContent) -> wire::Annotations {
+pub fn annotations_resource(content: &TabContent, config: &ErConfig) -> wire::Annotations {
     let ai = &content.ai.state;
     let shown_tour = ai.tour.as_ref();
     wire::Annotations {
-        ai: ai_annotations(content),
+        ai: ai_annotations(content, PeopleFacts::of(content, config)),
         tour: tour_resource(content),
         other_bucket: content.ai.extras.other_bucket.as_ref().map(|facts| {
             let hashes = [
@@ -78,7 +80,7 @@ fn step_back_card(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire:
         })
 }
 
-fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
+fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnnotations {
     let ai = &content.ai.state;
     let branch_diff_hash = content.context.branch_diff_hash.as_str();
     let (active, resolved, dropped) = projected_findings(ai);
@@ -109,7 +111,7 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
     let file_risks = ai.review.as_ref().map(file_risks).unwrap_or_default();
     let triage = ai.triage.as_ref().map(|t| {
         let review = ai.review.as_ref();
-        let mut triage = triage(t, branch_diff_hash);
+        let mut triage = triage(t, branch_diff_hash, people);
         triage.review_update = triage_review_update(
             review.is_some_and(|r| r.diff_hash == branch_diff_hash),
             review.map_or("", |r| r.created_at.as_str()),
@@ -541,7 +543,11 @@ fn message(
     }
 }
 
-fn triage(t: &er_core::triage::TriageReview, branch_diff_hash: &str) -> wire::Triage {
+fn triage(
+    t: &er_core::triage::TriageReview,
+    branch_diff_hash: &str,
+    people: PeopleFacts<'_>,
+) -> wire::Triage {
     let fresh = er_core::triage::triage_is_fresh(t, branch_diff_hash);
     wire::Triage {
         fresh,
@@ -588,18 +594,16 @@ fn triage(t: &er_core::triage::TriageReview, branch_diff_hash: &str) -> wire::Tr
         created_at: t.created_at.clone(),
         diff_hash: t.diff_hash.clone(),
         review_update: None,
-        people_needed: people_needed(t, fresh),
+        people_needed: people_needed(t, fresh, people),
     }
 }
 
-fn people_needed(t: &er_core::triage::TriageReview, fresh: bool) -> wire::PeopleNeeded {
-    let label = people_needed_for(
-        t,
-        &PeopleNeededInputs {
-            fresh,
-            ..PeopleNeededInputs::default()
-        },
-    );
+fn people_needed(
+    t: &er_core::triage::TriageReview,
+    fresh: bool,
+    people: PeopleFacts<'_>,
+) -> wire::PeopleNeeded {
+    let label = people.label(t, fresh);
     wire::PeopleNeeded {
         level: label.level_str().to_string(),
         paths_checked: label.paths_checked,

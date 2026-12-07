@@ -435,7 +435,7 @@ fn a_reviewer_whose_job_cannot_be_built_leaves_its_worker_to_run_the_rest() {
         paths: &paths,
     };
 
-    let round1 = run_round1_parallel(&ctx, "diff.patch", &reviewers, None).unwrap();
+    let round1 = run_round1_parallel(&ctx, &reviewers, None).unwrap();
     let round2 = run_round2_parallel(&ctx, "diff.patch", 2, "[]", &reviewers, None).unwrap();
 
     let failed = |failed: &[(String, String)]| -> Vec<String> {

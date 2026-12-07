@@ -224,6 +224,7 @@ pub fn github_reviewers(
             is_team: r.is_team,
             requested: r.requested,
             state: r.state,
+            commit_oid: r.commit_oid,
         })
         .collect()
 }

@@ -20,5 +20,5 @@ So "no person" needs a low-risk change with narrow reach, no sensitive evidence,
 ## Choices that would surprise a reader
 
 - **The sensitive floor replaces a separate "needs a person" triage field.** Triage already cites sensitive evidence; a second flag would mean a prompt change and golden churn for a signal the first one carries.
-- **Rules come later and are lenient.** The `[people_needed.<repo>]` section of `config.toml` (ADR 0005) is parsed like a risk rule: a wrong type costs that one entry, not the load. Until it is wired, every label is worked out with no rules.
+- **Rules are lenient and live in the config.** The `[people_needed.<repo>]` section of `config.toml` (ADR 0005) is parsed like a risk rule: a wrong type costs that one entry, not the load. The repo key is the rules key the `[risk]` and `[file_kinds]` tables use (the remote's repo name, slugged). The section has no Settings form. The desktop's `annotations(tab)` version includes the settings revision, so a config edit refreshes the label; the TUI reads the same rules from the settings view it draws with.
 - **It shows on the tab only.** The triage card and the TUI AI summary have the triage it needs; the status path, the sidebar and the inbox do not.
