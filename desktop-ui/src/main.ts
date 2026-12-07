@@ -1,32 +1,26 @@
 import { mount } from "svelte";
 import App from "./App.svelte";
 import { app } from "$lib/stores/app.svelte";
+import { pageView } from "$lib/stores/pageView.svelte";
 // Installs the sidebar reads before the first mount reads them.
 import "$lib/stores/projectsResource.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
+import { startPerfMonitor } from "$lib/perf/monitor";
+import { formatConsoleArgs } from "$lib/consoleFormat";
 
 attachConsole().catch(() => {});
-
-function fmt(args: unknown[]): string {
-  return args
-    .map((a) => {
-      if (typeof a === "string") return a;
-      try { return JSON.stringify(a); } catch { return String(a); }
-    })
-    .join(" ");
-}
 
 const origError = console.error.bind(console);
 const origWarn = console.warn.bind(console);
 console.error = (...args: unknown[]) => {
   origError(...args);
-  const msg = fmt(args);
+  const msg = formatConsoleArgs(args);
   try { app.pushLog("error", "console", msg); } catch { /* a console call must never throw */ }
   logError(msg).catch(() => {});
 };
 console.warn = (...args: unknown[]) => {
   origWarn(...args);
-  const msg = fmt(args);
+  const msg = formatConsoleArgs(args);
   try { app.pushLog("warn", "console", msg); } catch { /* a console call must never throw */ }
   logWarn(msg).catch(() => {});
 };
@@ -55,5 +49,13 @@ import "./app.css";
 
 const target = document.getElementById("app");
 if (!target) throw new Error("index.html is missing the #app mount point");
+
+startPerfMonitor({
+  context: () => ({
+    main_view: app.mainView,
+    diff_view: app.diffViewMode,
+    page_mode: pageView.current?.mode ?? "none",
+  }),
+});
 
 mount(App, { target });

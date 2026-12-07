@@ -39,6 +39,16 @@ impl Ports {
     }
 }
 
+impl Ports {
+    #[must_use]
+    pub fn background(&self) -> Self {
+        Self {
+            git: Arc::clone(&self.git),
+            github: self.github.background(),
+        }
+    }
+}
+
 impl std::fmt::Debug for Ports {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Ports").finish_non_exhaustive()

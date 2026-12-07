@@ -56,28 +56,22 @@ impl fmt::Display for GhError {
             | Self::Network { message }
             | Self::Local { message } => write!(f, "{message}"),
             Self::RateLimited {
-                reset_epoch_secs,
-                message,
-            } => {
-                if message.is_empty() {
-                    write!(f, "GitHub rate limit reached.")?;
-                } else {
-                    write!(f, "{message}")?;
-                }
-                if let Some(secs) = reset_epoch_secs {
-                    if let Some(reset) = chrono::DateTime::from_timestamp(*secs as i64, 0) {
-                        let local = reset.with_timezone(&chrono::Local);
-                        write!(f, " Resets at {}.", local.format("%H:%M:%S"))?;
-                    }
-                }
-                Ok(())
-            }
+                reset_epoch_secs, ..
+            } => match reset_epoch_secs.and_then(local_clock) {
+                Some(at) => write!(f, "GitHub rate limit reached, resets at {at}."),
+                None => write!(f, "GitHub rate limit reached, try again later."),
+            },
             Self::Tool { stderr, .. } if stderr.trim().is_empty() => {
                 write!(f, "gh exited with an error")
             }
             Self::Tool { stderr, .. } => write!(f, "{}", stderr.trim()),
         }
     }
+}
+
+fn local_clock(epoch_secs: u64) -> Option<String> {
+    let at = chrono::DateTime::from_timestamp(i64::try_from(epoch_secs).ok()?, 0)?;
+    Some(at.with_timezone(&chrono::Local).format("%H:%M").to_string())
 }
 
 impl std::error::Error for GhError {}
