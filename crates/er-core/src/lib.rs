@@ -9,6 +9,7 @@ pub mod attach;
 pub mod change_facts;
 pub mod checklist;
 pub mod clock;
+pub mod code_fix;
 pub mod comments;
 pub mod commit;
 pub mod config;
