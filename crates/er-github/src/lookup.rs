@@ -484,6 +484,13 @@ pub enum PrListState {
 }
 
 impl PrListState {
+    fn cost_label(self) -> &'static str {
+        match self {
+            PrListState::Open => "pr list open",
+            PrListState::Closed => "pr list closed",
+        }
+    }
+
     fn graphql_states(self) -> &'static str {
         match self {
             PrListState::Open => "[OPEN]",
@@ -710,7 +717,7 @@ pub(crate) fn log_query_cost(label: &str, json: &str) {
     };
     let rate = &value["data"]["rateLimit"];
     if let Some(cost) = rate["cost"].as_u64() {
-        log::info!(
+        log::debug!(
             "[gh-cost] {label}: cost {cost}, remaining {}, resets {}",
             rate["remaining"].as_u64().unwrap_or_default(),
             rate["resetAt"].as_str().unwrap_or("?")
@@ -738,16 +745,19 @@ impl CliGitHub {
             let args = crate::cli::graphql_args(&query, &strings, &[]);
             let out = self.run_gh_timed(&args, None, None, std::time::Duration::from_secs(60))?;
             let json = String::from_utf8_lossy(&out.body);
-            log_query_cost(&format!("pr list {owner}/{repo}"), &json);
+            log_query_cost(state.cost_label(), &json);
             let parsed = parse_pr_list_summary_page(&json).map_err(GhError::from)?;
+            if parsed.prs.is_empty() {
+                break;
+            }
             for pr in parsed.prs {
                 if !prs.iter().any(|p| p.number == pr.number) {
                     prs.push(pr);
                 }
             }
             match parsed.next {
-                Some(cursor) => after = Some(cursor),
-                None => break,
+                Some(cursor) if after.as_deref() != Some(cursor.as_str()) => after = Some(cursor),
+                _ => break,
             }
         }
         prs.truncate(limit);
@@ -766,7 +776,7 @@ impl CliGitHub {
             &[("owner", owner), ("name", repo)],
             &[("number", &n)],
         )?;
-        log_query_cost(&format!("pr {owner}/{repo}#{number}"), &json);
+        log_query_cost("pr summary", &json);
         parse_pr_summary(&json).map_err(GhError::from)
     }
 }

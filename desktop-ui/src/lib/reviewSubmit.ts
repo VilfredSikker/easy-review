@@ -173,8 +173,14 @@ export function pendingReviewKey(
   return `${repo}#${prNumber}`;
 }
 
-export function samePendingReview(earlier: string | null, later: string | null): boolean {
-  if (earlier === later) return true;
-  if (earlier == null || later == null) return false;
-  return earlier.startsWith("#") && later.endsWith(earlier);
+export interface PendingReviewScope {
+  tab: number | null;
+  key: string | null;
+}
+
+export function samePendingReview(earlier: PendingReviewScope, later: PendingReviewScope): boolean {
+  if (earlier.tab !== later.tab) return false;
+  if (earlier.key === later.key) return true;
+  if (earlier.key == null || later.key == null) return false;
+  return earlier.key.startsWith("#") && later.key.endsWith(earlier.key);
 }

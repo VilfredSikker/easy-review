@@ -514,13 +514,24 @@ pub(crate) fn pr_status_query() -> String {
 number title body state isDraft url createdAt reviewDecision mergeable mergeStateStatus \
 headRefName headRefOid baseRefName isCrossRepository author{{login}} autoMergeRequest{{mergeMethod}} \
 labels(first:50){{nodes{{name}}}} \
-reviewRequests(first:50){{nodes{{requestedReviewer{{__typename ...on User{{login}} ...on Bot{{login}} ...on Team{{slug name}}}}}}}} \
+reviewRequests(first:50){{nodes{{requestedReviewer{{__typename ...on User{{login}} ...on Bot{{login}} ...on Team{{slug name organization{{login}}}}}}}}}} \
 commits(last:1){{totalCount}} \
 comments(last:{PR_STATUS_RECENT_COMMENTS}){{totalCount nodes{{author{{login}} body createdAt url}}}} \
 reviews(last:100){{totalCount nodes{{author{{login}} state body submittedAt commit{{oid}}}}}}\
 }}}} {}}}",
         crate::lookup::RATE_LIMIT_FIELDS
     )
+}
+
+fn team_as_org_slug(mut reviewer: serde_json::Value) -> serde_json::Value {
+    let org = reviewer["organization"]["login"]
+        .as_str()
+        .map(str::to_string);
+    let slug = reviewer["slug"].as_str().map(str::to_string);
+    if let (Some(org), Some(slug)) = (org, slug) {
+        reviewer["slug"] = serde_json::Value::String(format!("{org}/{slug}"));
+    }
+    reviewer
 }
 
 pub fn parse_pr_status(json: &str) -> Result<PrStatusBundle> {
@@ -536,7 +547,7 @@ pub fn parse_pr_status(json: &str) -> Result<PrStatusBundle> {
     flat["reviewRequests"] = serde_json::Value::Array(
         nodes("reviewRequests")
             .into_iter()
-            .map(|r| r["requestedReviewer"].clone())
+            .map(|r| team_as_org_slug(r["requestedReviewer"].clone()))
             .filter(serde_json::Value::is_object)
             .collect(),
     );
@@ -568,7 +579,7 @@ impl CliGitHub {
             &[("owner", owner), ("name", repo)],
             &[("number", &n)],
         )?;
-        crate::lookup::log_query_cost(&format!("pr status {owner}/{repo}#{number}"), &json);
+        crate::lookup::log_query_cost("pr status", &json);
         parse_pr_status(&json).map_err(GhError::from)
     }
 

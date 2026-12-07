@@ -122,7 +122,7 @@ impl CliGitHub {
                 &[("owner", owner), ("name", repo)],
                 &[],
             )?;
-            crate::lookup::log_query_cost(&format!("check rollups {owner}/{repo}"), &json);
+            crate::lookup::log_query_cost(&format!("check rollups ({} PRs)", chunk.len()), &json);
             out.extend(parse_check_rollups(&json).map_err(GhError::from)?);
         }
         Ok(out)

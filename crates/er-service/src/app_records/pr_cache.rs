@@ -246,28 +246,38 @@ pub(crate) fn refresh_pr_cache(
 
     let t = std::time::Instant::now();
 
-    let mut fetched: Vec<(String, Result<Vec<PrInfo>, String>, u128)> = Vec::new();
-    for batch in remotes.chunks(PR_LIST_CONCURRENCY) {
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = batch
-                .iter()
-                .map(|remote| {
-                    let github = Arc::clone(&github);
-                    scope.spawn(move || {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut fetched: Vec<RemoteFetch> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..PR_LIST_CONCURRENCY.min(remotes.len()))
+            .map(|_| {
+                let github = Arc::clone(&github);
+                let (next, remotes) = (&next, &remotes);
+                scope.spawn(move || {
+                    let mut done = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(remote) = remotes.get(index) else {
+                            break done;
+                        };
                         let rt = std::time::Instant::now();
-                        let result = fetch_prs_for_remote(github, remote, cache);
-                        (remote.clone(), result, rt.elapsed().as_millis())
-                    })
+                        let result = fetch_prs_for_remote(Arc::clone(&github), remote, cache);
+                        done.push((index, remote.clone(), result, rt.elapsed().as_millis()));
+                    }
                 })
-                .collect();
-            fetched.extend(handles.into_iter().filter_map(|handle| handle.join().ok()));
-        });
-    }
+            })
+            .collect();
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok())
+            .flatten()
+            .collect()
+    });
+    fetched.sort_by_key(|(index, ..)| *index);
 
     let mut results: Vec<(String, Option<Vec<PrInfo>>)> = Vec::new();
     let mut refreshed_remotes: Vec<String> = Vec::new();
     let mut failed_remotes: Vec<(String, String)> = Vec::new();
-    for (remote, result, ms) in fetched {
+    for (_, remote, result, ms) in fetched {
         let prs = match result {
             Ok(prs) => {
                 on_change(
@@ -311,6 +321,8 @@ pub(crate) fn refresh_pr_cache(
 }
 
 const PR_LIST_CONCURRENCY: usize = 2;
+
+type RemoteFetch = (usize, String, Result<Vec<PrInfo>, String>, u128);
 
 /// Every open PR is fetched, however old. A stack's lower layers are often
 /// the oldest open PRs, and a single `--state all` window of the newest PRs

@@ -324,6 +324,77 @@ fn a_pr_that_turns_red_reads_its_failing_check_names_once() {
     });
 }
 
+fn failing_test_check() -> er_github::CheckRun {
+    er_github::CheckRun {
+        name: "test".into(),
+        status: "COMPLETED".into(),
+        conclusion: "FAILURE".into(),
+        ..Default::default()
+    }
+}
+
+fn names_calls(github: &er_github::FakeGitHub) -> usize {
+    github
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("pr_checks_remote"))
+        .count()
+}
+
+#[test]
+fn failing_check_names_that_could_not_be_read_are_read_on_the_next_sweep() {
+    in_storage(|| {
+        let github = er_github::FakeGitHub::default()
+            .with_pr_check_rollups(Ok(vec![(7, Some("FAILURE".into()))]))
+            .with_pr_checks_remote(Err(er_github::GhError::RateLimited {
+                reset_epoch_secs: None,
+                message: String::new(),
+            }));
+        let owner = owner(Some("me"));
+        owner.cache_pr("acme/a", my_open_pr());
+        let prefs = InboxConfig::default();
+
+        owner.sweep_inbox(&github, &prefs, None);
+        assert!(owner.inbox.lock().unwrap().ci_state["acme/a#7"]
+            .failing_checks
+            .is_empty());
+
+        let github = github.with_pr_checks_remote(Ok(vec![failing_test_check()]));
+        owner.sweep_inbox(&github, &prefs, None);
+
+        let inbox = owner.inbox.lock().unwrap();
+        assert_eq!(inbox.ci_state["acme/a#7"].check_state, "failure");
+        assert_eq!(
+            inbox.ci_state["acme/a#7"].failing_checks,
+            vec!["test".to_string()]
+        );
+        assert_eq!(names_calls(&github), 2);
+    });
+}
+
+#[test]
+fn a_red_pr_rereads_its_failing_check_names_when_its_head_moves() {
+    in_storage(|| {
+        let github = er_github::FakeGitHub::default()
+            .with_pr_check_rollups(Ok(vec![(7, Some("FAILURE".into()))]))
+            .with_pr_checks_remote(Ok(vec![failing_test_check()]));
+        let owner = owner(Some("me"));
+        let mut pr = my_open_pr();
+        pr.head_oid = "aaa".into();
+        owner.cache_pr("acme/a", pr.clone());
+        let prefs = InboxConfig::default();
+
+        owner.sweep_inbox(&github, &prefs, None);
+        owner.sweep_inbox(&github, &prefs, None);
+        assert_eq!(names_calls(&github), 1);
+
+        pr.head_oid = "bbb".into();
+        owner.cache_pr("acme/a", pr);
+        owner.sweep_inbox(&github, &prefs, None);
+        assert_eq!(names_calls(&github), 2);
+    });
+}
+
 #[test]
 fn a_checks_failure_waits_out_the_ci_ttl_and_a_rate_limit_does_not() {
     in_storage(|| {

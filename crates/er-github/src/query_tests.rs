@@ -48,6 +48,10 @@ fn the_rollup_batch_asks_for_the_state_alone_and_costs_one_point() {
 #[test]
 fn the_status_query_keeps_counts_and_drops_nested_lists() {
     let query = no_spaces(&pr_status_query());
+    assert_eq!(
+        query,
+        "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number title body state isDraft url createdAt reviewDecision mergeable mergeStateStatus headRefName headRefOid baseRefName isCrossRepository author{login} autoMergeRequest{mergeMethod} labels(first:50){nodes{name}} reviewRequests(first:50){nodes{requestedReviewer{__typename ...on User{login} ...on Bot{login} ...on Team{slug name organization{login}}}}} commits(last:1){totalCount} comments(last:5){totalCount nodes{author{login} body createdAt url}} reviews(last:100){totalCount nodes{author{login} state body submittedAt commit{oid}}}}} rateLimit{cost remaining resetAt}}"
+    );
     assert!(query.contains("commits(last:1){totalCount}"), "{query}");
     assert!(
         query.contains("comments(last:5){totalCount nodes{author{login} body createdAt url}}"),
@@ -141,6 +145,33 @@ fn the_list_pages_by_cursor_up_to_the_limit() {
 }
 
 #[test]
+fn paging_stops_when_the_cursor_does_not_move_or_a_page_is_empty() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.script(&["gh", "api"], Ok(ScriptedRunner::output(0, LIST_PAGE, "")));
+    runner.script(&["gh", "api"], Ok(ScriptedRunner::output(0, LIST_PAGE, "")));
+    let github = CliGitHub::new(runner.clone());
+    let prs = github
+        .pr_list_summaries("o", "r", PrListState::Open, 200)
+        .expect("stuck cursor");
+    assert_eq!(prs.len(), 2);
+    assert_eq!(
+        runner.calls().len(),
+        2,
+        "the repeated cursor ends the paging"
+    );
+
+    let empty = r#"{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"x"},"nodes":[]}}}}"#;
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.script(&["gh", "api"], Ok(ScriptedRunner::output(0, empty, "")));
+    let github = CliGitHub::new(runner.clone());
+    let prs = github
+        .pr_list_summaries("o", "r", PrListState::Open, 200)
+        .expect("empty page");
+    assert!(prs.is_empty());
+    assert_eq!(runner.calls().len(), 1);
+}
+
+#[test]
 fn a_short_limit_asks_for_a_short_page_and_stops() {
     let runner = Arc::new(ScriptedRunner::new());
     runner.script(&["gh", "api"], Ok(ScriptedRunner::output(0, LIST_PAGE, "")));
@@ -204,7 +235,7 @@ const STATUS: &str = r#"{"data":{"repository":{"pullRequest":{
 "reviewDecision":"APPROVED","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","headRefName":"fix","headRefOid":"abc","baseRefName":"main","isCrossRepository":false,
 "author":{"login":"contributor"},"autoMergeRequest":{"mergeMethod":"SQUASH"},
 "labels":{"nodes":[{"name":"bug"},{"name":"p1"}]},
-"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"dana"}},{"requestedReviewer":{"__typename":"Team","slug":"core","name":"Core"}},{"requestedReviewer":null}]},
+"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"dana"}},{"requestedReviewer":{"__typename":"Team","slug":"core","name":"Core","organization":{"login":"acme"}}},{"requestedReviewer":null}]},
 "commits":{"totalCount":12},
 "comments":{"totalCount":31,"nodes":[{"author":{"login":"alice"},"body":"hi","createdAt":"2026-06-02T00:00:00Z","url":"u1"},{"author":{"login":"bob"},"body":"one nit","createdAt":"2026-06-03T00:00:00Z","url":"u2"}]},
 "reviews":{"totalCount":2,"nodes":[{"author":{"login":"carol"},"state":"CHANGES_REQUESTED","body":"","submittedAt":"2026-06-02T09:00:00Z","commit":{"oid":"old"}},{"author":{"login":"carol"},"state":"APPROVED","body":"lgtm now","submittedAt":"2026-06-03T09:00:00Z","commit":{"oid":"abc"}}]}
@@ -224,7 +255,7 @@ fn the_status_bundle_reads_the_hand_written_answer() {
     assert!(!overview.review_requests[0].is_team);
     assert_eq!(overview.review_requests[0].reviewer, "dana");
     assert!(overview.review_requests[1].is_team);
-    assert_eq!(overview.review_requests[1].reviewer, "core");
+    assert_eq!(overview.review_requests[1].reviewer, "acme/core");
     assert_eq!(bundle.comments_count, 31);
     assert_eq!(bundle.comments.len(), 2);
     assert_eq!(bundle.comments[1].body, "one nit");

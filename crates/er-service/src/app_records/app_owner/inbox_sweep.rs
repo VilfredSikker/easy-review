@@ -220,7 +220,7 @@ impl AppOwner {
         let cache = lock(&self.pr_cache).clone();
 
         let mut new_items: Vec<InboxItem> = Vec::new();
-        let mut ci_work: Vec<(String, String, u64, String, String, String)> = Vec::new();
+        let mut ci_work: Vec<(RepoKey, CiPr)> = Vec::new();
         let mut inbox = lock(&self.inbox);
 
         let should_ingest_notifications = refresh_failed.is_none();
@@ -262,23 +262,26 @@ impl AppOwner {
                     new_items.extend(inbox_items_from_pr_transition(prev.as_ref(), &view, &ctx));
                 }
 
+                let head_moved = prev.as_ref().is_some_and(|p| p.head_oid != pr.head_oid);
                 let should_fetch_ci = is_my_pr && pr.state == "OPEN" && {
                     let ci_key = format!("{remote}#{}", pr.number);
-                    inbox
-                        .ci_state
-                        .get(&ci_key)
-                        .map(|c| now.saturating_sub(c.fetched_at_ms) >= inbox::CI_TTL_MS)
-                        .unwrap_or(true)
+                    head_moved
+                        || inbox
+                            .ci_state
+                            .get(&ci_key)
+                            .map(|c| now.saturating_sub(c.fetched_at_ms) >= inbox::CI_TTL_MS)
+                            .unwrap_or(true)
                 };
                 let owner_repo = remote.split_once('/').filter(|_| should_fetch_ci);
                 if let Some((owner, repo_name)) = owner_repo {
                     ci_work.push((
-                        remote.clone(),
-                        owner.to_string(),
-                        pr.number,
-                        repo_name.to_string(),
-                        pr.title.clone(),
-                        pr.head_ref.clone(),
+                        (remote.clone(), owner.to_string(), repo_name.to_string()),
+                        CiPr {
+                            number: pr.number,
+                            title: pr.title.clone(),
+                            head_ref: pr.head_ref.clone(),
+                            head_moved,
+                        },
                     ));
                 }
 
@@ -306,16 +309,14 @@ impl AppOwner {
         drop(inbox);
 
         let mut ci_by_repo: Vec<(RepoKey, Vec<CiPr>)> = Vec::new();
-        for (remote, owner, pr_number, repo_name, pr_title, head_ref) in ci_work {
-            let repo_key = (remote, owner, repo_name);
-            let pr = (pr_number, pr_title, head_ref);
+        for (repo_key, pr) in ci_work {
             match ci_by_repo.iter_mut().find(|(key, _)| *key == repo_key) {
                 Some((_, prs)) => prs.push(pr),
                 None => ci_by_repo.push((repo_key, vec![pr])),
             }
         }
         for ((remote, owner, repo_name), prs) in ci_by_repo {
-            let numbers: Vec<u64> = prs.iter().map(|(number, _, _)| *number).collect();
+            let numbers: Vec<u64> = prs.iter().map(|pr| pr.number).collect();
             let rollups = match github.pr_check_rollups(&owner, &repo_name, &numbers) {
                 Ok(rollups) => rollups,
                 Err(er_github::GhError::RateLimited { .. }) => continue,
@@ -335,7 +336,13 @@ impl AppOwner {
                     continue;
                 }
             };
-            for (pr_number, pr_title, head_ref) in prs {
+            for pr in prs {
+                let CiPr {
+                    number: pr_number,
+                    title: pr_title,
+                    head_ref,
+                    head_moved,
+                } = pr;
                 let ci_key = format!("{remote}#{pr_number}");
                 let rollup = rollups
                     .iter()
@@ -347,16 +354,20 @@ impl AppOwner {
                     .as_ref()
                     .map(|c| c.check_state.as_str())
                     .unwrap_or("unknown");
-                let newly_failing = state_name == "failure" && prev_state != "failure";
-                let failing_checks = if newly_failing {
+                let failing = state_name == "failure";
+                let newly_failing = failing && prev_state != "failure";
+                let prev_names = prev.map(|c| c.failing_checks).unwrap_or_default();
+                let read_names = failing && (newly_failing || head_moved || prev_names.is_empty());
+                let names = read_names.then(|| {
                     github
                         .pr_checks_remote(&owner, &repo_name, pr_number)
                         .map(|checks| normalize_check_state(&checks).1)
-                        .unwrap_or_default()
-                } else if state_name == "failure" {
-                    prev.map(|c| c.failing_checks).unwrap_or_default()
-                } else {
-                    Vec::new()
+                });
+                let names_missed = matches!(names, Some(Err(_)));
+                let failing_checks = match names {
+                    Some(names) => names.unwrap_or_default(),
+                    None if failing => prev_names,
+                    None => Vec::new(),
                 };
                 if newly_failing {
                     let body = if failing_checks.is_empty() {
@@ -388,7 +399,7 @@ impl AppOwner {
                 inbox.ci_state.insert(
                     ci_key.clone(),
                     ObservedCiState {
-                        fetched_at_ms: now,
+                        fetched_at_ms: if names_missed { 0 } else { now },
                         check_state: state_name.clone(),
                         failing_checks: failing_checks.clone(),
                     },
@@ -544,7 +555,12 @@ fn refresh_failed_item(
 }
 
 type RepoKey = (String, String, String);
-type CiPr = (u64, String, String);
+struct CiPr {
+    number: u64,
+    title: String,
+    head_ref: String,
+    head_moved: bool,
+}
 
 fn rollup_state_name(rollup: Option<&str>) -> &'static str {
     match rollup.map(str::to_ascii_uppercase).as_deref() {

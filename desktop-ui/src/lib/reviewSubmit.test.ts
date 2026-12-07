@@ -104,12 +104,18 @@ describe("pending identity", () => {
     expect(pendingReviewKey(9, gh())).toBe("#9");
   });
 
-  it("treats a key that learned its repo as the same review", () => {
-    expect(samePendingReview("#7", "o/r#7")).toBe(true);
-    expect(samePendingReview("o/r#7", "#7")).toBe(false);
-    expect(samePendingReview("#7", "o/r#17")).toBe(false);
-    expect(samePendingReview("o/r#7", "x/y#7")).toBe(false);
-    expect(samePendingReview("#7", null)).toBe(false);
+  it("treats a key that learned its repo on the same tab as the same review", () => {
+    const on = (tab: number | null, key: string | null) => ({ tab, key });
+    expect(samePendingReview(on(1, "#7"), on(1, "o/r#7"))).toBe(true);
+    expect(samePendingReview(on(1, "o/r#7"), on(1, "#7"))).toBe(false);
+    expect(samePendingReview(on(1, "#7"), on(1, "o/r#17"))).toBe(false);
+    expect(samePendingReview(on(1, "o/r#7"), on(1, "x/y#7"))).toBe(false);
+    expect(samePendingReview(on(1, "#7"), on(1, null))).toBe(false);
+  });
+
+  it("never carries a review from one tab's PR to another tab's PR with the same number", () => {
+    expect(samePendingReview({ tab: 1, key: "#7" }, { tab: 2, key: "y/z#7" })).toBe(false);
+    expect(samePendingReview({ tab: 1, key: "x/y#7" }, { tab: 2, key: "x/y#7" })).toBe(false);
   });
 });
 

@@ -147,7 +147,15 @@ fn pr_target_with(
     })
 }
 
-type DiffKey = (String, String, u64, String);
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DiffKey {
+    owner: String,
+    repo: String,
+    number: u64,
+    scope: String,
+    base_branch: String,
+    tab_diff_hash: String,
+}
 
 const DIFFS_KEPT: usize = 8;
 
@@ -208,12 +216,14 @@ pub(crate) fn fetch_sync(
         SyncSource::Background {
             head_oid: Some(head),
         } if diff_comes_from_github(&context) => {
-            let key = (
-                pr.owner.clone(),
-                pr.repo.clone(),
-                pr.number,
-                context.scope.clone(),
-            );
+            let key = DiffKey {
+                owner: pr.owner.clone(),
+                repo: pr.repo.clone(),
+                number: pr.number,
+                scope: context.scope.clone(),
+                base_branch: context.base_branch.clone(),
+                tab_diff_hash: context.branch_diff_hash.clone(),
+            };
             diff_at_head(key, head, || fetch_raw_with(&ports, &context))?
         }
         _ => fetch_raw_with(&ports, &context)?,
@@ -276,7 +286,14 @@ mod diff_at_head_tests {
     use super::*;
 
     fn key(n: u64) -> DiffKey {
-        ("diff-at-head".into(), "r".into(), n, "branch".into())
+        DiffKey {
+            owner: "diff-at-head".into(),
+            repo: "r".into(),
+            number: n,
+            scope: "branch".into(),
+            base_branch: "main".into(),
+            tab_diff_hash: "h1".into(),
+        }
     }
 
     #[test]
@@ -293,6 +310,33 @@ mod diff_at_head_tests {
             "three"
         );
         assert_eq!(reads, 2);
+    }
+
+    #[test]
+    fn a_retargeted_base_reads_again_at_the_same_head() {
+        let mut reads = 0;
+        let mut read = |raw: &str| {
+            reads += 1;
+            Ok::<_, WorkspaceError>(raw.to_string())
+        };
+        assert_eq!(diff_at_head(key(3), "a", || read("old")).unwrap(), "old");
+        let retargeted = DiffKey {
+            base_branch: "release".into(),
+            ..key(3)
+        };
+        assert_eq!(
+            diff_at_head(retargeted.clone(), "a", || read("new")).unwrap(),
+            "new"
+        );
+        let reloaded = DiffKey {
+            tab_diff_hash: "h2".into(),
+            ..retargeted
+        };
+        assert_eq!(
+            diff_at_head(reloaded, "a", || read("newer")).unwrap(),
+            "newer"
+        );
+        assert_eq!(reads, 3);
     }
 
     #[test]

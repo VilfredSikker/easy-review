@@ -100,7 +100,7 @@
   const reviewKey = $derived(pendingReviewKey(prNumber, snapshot?.github));
   let reviewButton = $state<HTMLButtonElement | null>(null);
   $effect(() => {
-    pendingReview.follow(reviewKey);
+    pendingReview.follow(reviewKey, tabsResource.activeKey);
   });
 
   const iconBtn =
