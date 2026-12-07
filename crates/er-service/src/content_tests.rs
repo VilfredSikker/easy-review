@@ -620,7 +620,7 @@ fn a_patch_from_before_the_tab_moved_is_refused_with_nothing_moved() -> anyhow::
                 since: started_at,
                 files: Vec::new(),
                 expanded: Vec::new(),
-                ai: None,
+                ai: Box::new(crate::content::ParsedAi { since: 0, ai: None }),
             },
         ),
     ] {

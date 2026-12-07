@@ -488,7 +488,7 @@ impl Planner<'_> {
             .candidates(file)
             .into_iter()
             .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent))
-            .is_none_or(|(_, current)| self.facts.texts.contains_key(current))
+            .is_some_and(|(_, current)| self.facts.texts.contains_key(current))
     }
 
     fn plan_document(&self, row: &Row<'_>) -> PlannedAnchor {
@@ -498,7 +498,12 @@ impl Planner<'_> {
             .into_iter()
             .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent));
         let place = match present {
-            None => Place::detached(DetachReason::FileLeftDiff),
+            None => {
+                return PlannedAnchor {
+                    place: Place::detached(DetachReason::FileLeftDiff),
+                    update: None,
+                };
+            }
             Some((_, current)) => match self.facts.text(current) {
                 None if row.anchor_status == LOST => {
                     return PlannedAnchor {

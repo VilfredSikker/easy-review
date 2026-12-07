@@ -228,7 +228,6 @@ diff --git a/src/b.rs b/src/b.rs
         let mut state = state_with_questions(vec![question("q1", "src/stub.rs", Some(0))]);
         let moved = relocate_all_comments(&mut state, &[stub("src/stub.rs")], true, "new");
         assert!(moved.questions.is_empty());
-        assert!(moved.questions.is_empty());
         let kept = &state.questions.as_ref().unwrap().questions[0];
         assert_eq!(kept.anchor_status, "original");
         assert!(!kept.stale);
@@ -251,7 +250,6 @@ diff --git a/src/b.rs b/src/b.rs
         let mut state = state_with_questions(vec![question("q1", "src/gone.rs", None)]);
         let moved = relocate_all_comments(&mut state, &[], false, "new");
         assert!(moved.questions.is_empty());
-        assert!(moved.questions.is_empty());
         let kept = &state.questions.as_ref().unwrap().questions[0];
         assert_eq!(kept.anchor_status, "original");
         assert_eq!(kept.relocated_at_hash, "");
@@ -259,23 +257,30 @@ diff --git a/src/b.rs b/src/b.rs
 
     #[test]
     fn without_file_text_a_document_row_and_its_reply_are_never_written() {
-        let mut document = question("q1", "README.md", None);
-        document.line_start = Some(7);
-        document.anchor_status = "lost".to_string();
-        let mut reply = question("q2", "README.md", None);
-        reply.line_start = Some(7);
-        reply.in_reply_to = Some("q1".to_string());
-        let mut state = state_with_questions(vec![document, reply]);
+        for status in ["lost", "original"] {
+            for files in [Vec::new(), vec![stub("README.md")]] {
+                let mut document = question("q1", "README.md", None);
+                document.line_start = Some(7);
+                document.anchor_status = status.to_string();
+                let mut reply = question("q2", "README.md", None);
+                reply.line_start = Some(7);
+                reply.in_reply_to = Some("q1".to_string());
+                let mut state = state_with_questions(vec![document, reply]);
 
-        let moved = relocate_all_comments(&mut state, &[stub("README.md")], false, "new");
+                let moved = relocate_all_comments(&mut state, &files, false, "new");
 
-        assert!(moved.questions.is_empty());
-        assert!(moved.questions.is_empty());
-        let rows = &state.questions.as_ref().unwrap().questions;
-        assert_eq!(rows[0].anchor_status, "lost");
-        assert_eq!(rows[1].anchor_status, "original");
-        assert!(rows.iter().all(|row| row.relocated_at_hash.is_empty()));
-        assert!(rows.iter().all(|row| row.hunk_index.is_none()));
+                let case = format!("status {status:?}, {} files", files.len());
+                assert!(moved.questions.is_empty(), "{case}");
+                let rows = &state.questions.as_ref().unwrap().questions;
+                assert_eq!(rows[0].anchor_status, status, "{case}");
+                assert_eq!(rows[1].anchor_status, "original", "{case}");
+                assert!(
+                    rows.iter().all(|row| row.relocated_at_hash.is_empty()),
+                    "{case}"
+                );
+                assert!(rows.iter().all(|row| row.hunk_index.is_none()), "{case}");
+            }
+        }
     }
 
     #[test]

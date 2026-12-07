@@ -161,9 +161,10 @@ fn document_anchor_on_an_edited_line_is_listed_as_detached_and_stored_lost() -> 
 #[test]
 fn document_anchor_whose_file_left_the_diff_is_detached() -> anyhow::Result<()> {
     with_root(|repo| {
-        write_doc(repo, MOVED_TEXT)?;
+        write_doc(repo, EDITED_TEXT)?;
         let handle = actor_over(git(AFTER));
-        let (key, _) = loaded_with_rows(&handle, repo, "")?;
+        let (key, er_dir) = loaded_with_rows(&handle, repo, "relocated")?;
+        let questions = std::fs::read(er_dir.join("questions.json"))?;
 
         handle.send_and_wait_with(refresh(key), WAIT)?;
 
@@ -172,6 +173,12 @@ fn document_anchor_whose_file_left_the_diff_is_detached() -> anyhow::Result<()> 
             detached_reasons(&content),
             [("q-d".to_string(), "file_left_diff".to_string())]
         );
+        let (hunk, line, status, hash) = stored_document(&er_dir);
+        assert_eq!(
+            (hunk, line, status.as_str(), hash.as_str()),
+            (None, usize::try_from(OLD_LINE).ok(), "relocated", OLD_HEAD)
+        );
+        assert_eq!(std::fs::read(er_dir.join("questions.json"))?, questions);
         Ok(())
     })
 }

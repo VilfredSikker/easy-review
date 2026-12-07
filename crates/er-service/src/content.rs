@@ -205,6 +205,7 @@ impl TabContent {
                 reattachment,
                 stamp: self.ai.stamp.clone(),
                 extras: self.ai.extras.clone(),
+                diff_revision: self.diff.revision,
             }),
         }
     }
@@ -243,29 +244,30 @@ impl TabContent {
             reattachment,
             stamp: self.ai.stamp.clone(),
             extras: self.ai.extras.clone(),
+            diff_revision: self.diff.revision,
         }
     }
 
-    pub(crate) fn parsed_ai(
-        &self,
-        files: &[(usize, DiffFile)],
-        ports: &Ports,
-    ) -> Option<Box<ParsedAi>> {
-        let paths: BTreeSet<String> = files
-            .iter()
-            .flat_map(|(_, file)| match &file.status {
-                FileStatus::Renamed(old) => vec![file.path.clone(), old.clone()],
-                _ => vec![file.path.clone()],
-            })
-            .collect();
-        if !annotates(&self.ai.state, &paths) {
-            return None;
-        }
-        let parsed = self.with_parsed(files.to_vec(), &[], self.diff.revision);
-        Some(Box::new(ParsedAi {
+    pub(crate) fn parsed_ai(&self, files: &[(usize, DiffFile)], ports: &Ports) -> Box<ParsedAi> {
+        let paths = parsed_paths(files);
+        let ai = annotates(&self.ai.state, &paths).then(|| {
+            self.with_parsed(files.to_vec(), &[], self.diff.revision)
+                .reattached_at(&paths, Some(ports))
+        });
+        Box::new(ParsedAi {
             since: self.ai.revision,
-            ai: parsed.reattached_at(&paths, Some(ports)),
-        }))
+            ai,
+        })
+    }
+
+    fn reattached_everywhere(&self) -> ReloadedAi {
+        let paths = self
+            .diff
+            .files
+            .iter()
+            .map(|file| file.path.clone())
+            .collect();
+        self.reattached_at(&paths, None)
     }
 
     pub(crate) fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
@@ -681,11 +683,12 @@ pub(crate) struct ReloadedAi {
     pub reattachment: Reattachment,
     pub stamp: SidecarStamp,
     pub extras: AiExtras,
+    pub diff_revision: u64,
 }
 
 pub(crate) struct ParsedAi {
     pub since: u64,
-    pub ai: ReloadedAi,
+    pub ai: Option<ReloadedAi>,
 }
 
 /// What an effect changed in the tabs' content. The actor applies it after
@@ -705,7 +708,7 @@ pub(crate) enum ContentPatch {
         since: u64,
         files: Vec<(usize, DiffFile)>,
         expanded: Vec<String>,
-        ai: Option<Box<ParsedAi>>,
+        ai: Box<ParsedAi>,
     },
     /// Parsed or expanded files compacted again, over the diff section at
     /// revision `since`.
@@ -976,12 +979,16 @@ pub(crate) fn apply(
             ..
         } => {
             if let Some(content) = tabs.get_mut(&key) {
-                let paths: BTreeSet<String> = files.iter().map(|(_, f)| f.path.clone()).collect();
+                let paths = parsed_paths(&files);
                 let parsed = content.with_parsed(files, &expanded, revision);
+                let ParsedAi { since, ai } = *ai;
                 let parsed = match ai {
-                    Some(ai) if ai.since == content.ai.revision => parsed.with_ai(ai.ai, revision),
-                    Some(_) => parsed.with_ai(parsed.reattached_at(&paths, None), revision),
-                    None => parsed,
+                    Some(ai) if since == content.ai.revision => parsed.with_ai(ai, revision),
+                    None if since == content.ai.revision => parsed,
+                    _ if annotates(&parsed.ai.state, &paths) => {
+                        parsed.with_ai(parsed.reattached_at(&paths, None), revision)
+                    }
+                    _ => parsed,
                 };
                 *content = Arc::new(parsed);
             }
@@ -995,7 +1002,13 @@ pub(crate) fn apply(
         }
         ContentPatch::Ai { key, since, ai } => {
             if let Some(content) = tabs.get_mut(&key).filter(|c| c.ai.revision == since) {
-                *content = Arc::new(content.with_ai(*ai, revision));
+                let moved = ai.diff_revision != content.diff.revision;
+                let next = content.with_ai(*ai, revision);
+                *content = Arc::new(if moved {
+                    next.with_ai(next.reattached_everywhere(), revision)
+                } else {
+                    next
+                });
             }
             0
         }
@@ -1126,11 +1139,38 @@ pub(crate) fn apply(
     }
 }
 
-fn annotates(state: &AiState, paths: &BTreeSet<String>) -> bool {
-    state
-        .all_hints_ordered()
+fn parsed_paths(files: &[(usize, DiffFile)]) -> BTreeSet<String> {
+    files
         .iter()
-        .any(|(file, ..)| paths.contains(file))
+        .flat_map(|(_, file)| match &file.status {
+            FileStatus::Renamed(old) => vec![file.path.clone(), old.clone()],
+            _ => vec![file.path.clone()],
+        })
+        .collect()
+}
+
+fn annotates(state: &AiState, paths: &BTreeSet<String>) -> bool {
+    let AiState {
+        questions,
+        notes,
+        github_comments,
+        review,
+        ..
+    } = state;
+    let private = questions
+        .iter()
+        .flat_map(|questions| &questions.questions)
+        .chain(notes.iter().flat_map(|notes| &notes.notes))
+        .any(|row| paths.contains(&row.file));
+    let comments = github_comments
+        .iter()
+        .flat_map(|comments| &comments.comments)
+        .any(|comment| paths.contains(&comment.file));
+    let findings = review
+        .iter()
+        .flat_map(|review| review.files.keys())
+        .any(|path| paths.contains(path));
+    private || comments || findings
 }
 
 pub(crate) fn preview_inputs<'a>(

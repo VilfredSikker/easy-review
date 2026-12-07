@@ -689,6 +689,7 @@ pub(crate) fn reload_ai(
         reattachment,
         stamp,
         extras,
+        diff_revision: content.diff.revision,
     })
 }
 
