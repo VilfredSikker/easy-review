@@ -382,6 +382,43 @@ pub struct ScopedRunStamp {
     pub base_diff_hash: String,
     pub base_created_at: String,
     pub previous_overlay: Option<Vec<u8>>,
+    pub advances_to: Option<String>,
+}
+
+// ADR 0107
+pub fn changes_only_advances(
+    review_hashes: &HashMap<String, String>,
+    scope_paths: &[String],
+    current_hashes: &HashMap<String, String>,
+) -> bool {
+    if review_hashes.is_empty() {
+        return false;
+    }
+    let scope = scope_set(scope_paths);
+    review_hashes
+        .keys()
+        .chain(current_hashes.keys())
+        .filter(|path| !scope.contains(path.as_str()))
+        .all(|path| review_hashes.get(path) == current_hashes.get(path))
+}
+
+// ADR 0107
+pub fn base_survives_outside_scope<'a>(
+    base_hashes: &HashMap<String, String>,
+    base_files: impl IntoIterator<Item = &'a String>,
+    scope_paths: &[String],
+    current_hashes: &HashMap<String, String>,
+) -> bool {
+    let scope = scope_set(scope_paths);
+    changes_only_advances(base_hashes, scope_paths, current_hashes)
+        && base_files
+            .into_iter()
+            .filter(|path| !scope.contains(path.as_str()))
+            .all(|path| current_hashes.contains_key(path))
+}
+
+fn stamped_diff_hash(agent: String, stamp: &ScopedRunStamp) -> String {
+    stamp.advances_to.clone().unwrap_or(agent)
 }
 
 pub fn previous_identity_matches(
@@ -418,7 +455,7 @@ pub fn merge_review(
     }
     let mut merged = ScopedReview {
         version: agent.version,
-        diff_hash: agent.diff_hash.clone(),
+        diff_hash: stamped_diff_hash(agent.diff_hash.clone(), stamp),
         created_at: previous
             .map(|p| p.created_at.clone())
             .unwrap_or_else(|| agent.created_at.clone()),
@@ -479,7 +516,7 @@ pub fn merge_professor(
     }
     let mut merged = ScopedProfessorReview {
         version: agent.version,
-        diff_hash: agent.diff_hash.clone(),
+        diff_hash: stamped_diff_hash(agent.diff_hash.clone(), stamp),
         diff_scope: if agent.diff_scope.is_empty() {
             previous.map(|p| p.diff_scope.clone()).unwrap_or_default()
         } else {
@@ -539,7 +576,7 @@ pub fn merge_expert(
     let mut merged = ScopedExpertReview {
         version: agent.version,
         expert_id: agent.expert_id.clone(),
-        diff_hash: agent.diff_hash.clone(),
+        diff_hash: stamped_diff_hash(agent.diff_hash.clone(), stamp),
         diff_scope: if agent.diff_scope.is_empty() {
             previous.map(|p| p.diff_scope.clone()).unwrap_or_default()
         } else {
@@ -876,5 +913,74 @@ mod tests {
         overlay.host_stamped = false;
         assert!(!apply_scoped_review(&mut review, &overlay));
         assert_eq!(review.unwrap().files["src/a.rs"].findings[0].title, "Old A");
+    }
+
+    fn hashes(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(path, hash)| ((*path).to_string(), (*hash).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn changes_only_overlay_advances_hash_only_when_unscoped_hashes_match() {
+        let reviewed = hashes(&[("src/a.rs", "a0"), ("src/b.rs", "b0")]);
+        let scope = vec!["src/a.rs".to_string()];
+
+        let only_a_moved = hashes(&[("src/a.rs", "a1"), ("src/b.rs", "b0")]);
+        assert!(changes_only_advances(&reviewed, &scope, &only_a_moved));
+
+        let b_moved_too = hashes(&[("src/a.rs", "a1"), ("src/b.rs", "b1")]);
+        assert!(!changes_only_advances(&reviewed, &scope, &b_moved_too));
+
+        let c_appeared = hashes(&[("src/a.rs", "a1"), ("src/b.rs", "b0"), ("src/c.rs", "c0")]);
+        assert!(!changes_only_advances(&reviewed, &scope, &c_appeared));
+
+        let b_left = hashes(&[("src/a.rs", "a1")]);
+        assert!(!changes_only_advances(&reviewed, &scope, &b_left));
+
+        assert!(!changes_only_advances(
+            &HashMap::new(),
+            &scope,
+            &only_a_moved
+        ));
+
+        let rows = ["src/a.rs".to_string(), "src/x.rs".to_string()];
+        assert!(base_survives_outside_scope(
+            &reviewed,
+            &rows[..1],
+            &scope,
+            &only_a_moved
+        ));
+        assert!(!base_survives_outside_scope(
+            &reviewed,
+            &rows,
+            &scope,
+            &only_a_moved
+        ));
+
+        let stamp = |advances_to: Option<&str>| ScopedRunStamp {
+            scope_paths: scope.clone(),
+            base_diff_hash: "hash".to_string(),
+            base_created_at: "t0".to_string(),
+            previous_overlay: None,
+            advances_to: advances_to.map(str::to_string),
+        };
+        let agent = scoped(
+            vec![("src/a.rs", vec![finding("n1", "New A", 5)])],
+            &["src/a.rs"],
+        );
+        let filtered = ScopedReview {
+            diff_hash: "filtered".to_string(),
+            ..agent
+        };
+        assert_eq!(
+            merge_review(filtered.clone(), None, &stamp(Some("full"))).diff_hash,
+            "full"
+        );
+        assert_eq!(
+            merge_review(filtered, None, &stamp(None)).diff_hash,
+            "filtered"
+        );
     }
 }

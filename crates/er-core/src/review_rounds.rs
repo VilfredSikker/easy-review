@@ -346,6 +346,13 @@ pub fn plan_next_round(
     }
 }
 
+pub const fn changes_only_depth(depth: FlowDepth) -> FlowDepth {
+    match depth {
+        FlowDepth::Deep => FlowDepth::Standard,
+        other => other,
+    }
+}
+
 pub fn start_round(rounds: &mut ReviewRounds, pending: PendingRound) -> Option<StepBack> {
     rounds.pending = Some(pending);
     rounds.step_back.take()
@@ -1289,6 +1296,13 @@ mod tests {
                 ]
             }
         );
+    }
+
+    #[test]
+    fn a_changes_only_round_runs_at_most_standard() {
+        assert_eq!(changes_only_depth(FlowDepth::Quick), FlowDepth::Quick);
+        assert_eq!(changes_only_depth(FlowDepth::Standard), FlowDepth::Standard);
+        assert_eq!(changes_only_depth(FlowDepth::Deep), FlowDepth::Standard);
     }
 
     #[test]

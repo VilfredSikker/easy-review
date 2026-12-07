@@ -468,6 +468,8 @@ impl ReviewFlowHost for ServiceFlowHost {
         prompt: String,
         config: ErConfig,
         selection: AiSelection,
+        scoped_stamp: Option<er_core::scoped::ScopedRunStamp>,
+        scoped_inputs: Option<std::sync::Arc<er_core::prepared_diff::ScopedInputs>>,
     ) -> Result<String> {
         if target.repo_root.is_empty() && target.remote_repo.is_none() {
             bail!("Open a repository or PR first — nothing to review yet");
@@ -492,7 +494,8 @@ impl ReviewFlowHost for ServiceFlowHost {
                 prompt,
                 prepared_diff: true,
                 host_write_diagram: None,
-                scoped_stamp: None,
+                scoped_stamp,
+                scoped_inputs,
                 staging,
                 config: &config,
                 selection: &selection,

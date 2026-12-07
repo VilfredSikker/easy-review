@@ -400,6 +400,7 @@ mod tests {
                 base_diff_hash: String::new(),
                 base_created_at: String::new(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(!stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             assert!(!stamp_scoped_overlay(&store, &scope, "professor", &stamp).unwrap());
@@ -433,6 +434,7 @@ mod tests {
                 base_diff_hash: String::new(),
                 base_created_at: String::new(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
 
@@ -459,6 +461,7 @@ mod tests {
                 base_diff_hash: String::new(),
                 base_created_at: String::new(),
                 previous_overlay: Some(previous),
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             let merged: ScopedReview = read_sidecar(&dir);
@@ -483,6 +486,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: None,
+                advances_to: None,
             };
 
             let first = scoped(vec![("src/a.rs", vec![finding("", "A", 1)])], &["src/a.rs"]);
@@ -530,6 +534,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             let stamped: ScopedReview = read_sidecar(&dir);
@@ -579,6 +584,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: Some(bytes.clone()),
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
@@ -616,6 +622,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: Some(previous_bytes),
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             let merged: ScopedReview = read_sidecar(&dir);
@@ -645,6 +652,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
 
@@ -796,6 +804,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
 
@@ -827,6 +836,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             assert_eq!(
@@ -852,6 +862,7 @@ mod tests {
                 base_diff_hash: String::new(),
                 base_created_at: String::new(),
                 previous_overlay: None,
+                advances_to: None,
             };
             let error = stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap_err();
             assert!(error.to_string().contains("unreadable"), "{error}");
@@ -882,6 +893,7 @@ mod tests {
                 base_diff_hash: "hash".to_string(),
                 base_created_at: "t0".to_string(),
                 previous_overlay: None,
+                advances_to: None,
             };
             for bytes in [&br#"{"version":99,"outcomes":[]}"#[..], b"not json"] {
                 std::fs::write(dir.join("validation.json"), bytes).unwrap();
@@ -913,6 +925,7 @@ mod tests {
                 base_diff_hash: String::new(),
                 base_created_at: String::new(),
                 previous_overlay: None,
+                advances_to: None,
             };
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
 
@@ -1061,6 +1074,7 @@ mod tests {
                     base_diff_hash: "hash".to_string(),
                     base_created_at: "t0".to_string(),
                     previous_overlay: Some(previous),
+                    advances_to: None,
                 };
                 assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
             });

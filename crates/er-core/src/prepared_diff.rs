@@ -35,6 +35,40 @@ pub fn annotate_diff_raw(raw: &str) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedInputs {
+    diff_hash: String,
+    files: Vec<(&'static str, String)>,
+}
+
+impl ScopedInputs {
+    pub fn new(filtered: &str, scope_paths: &[String]) -> Self {
+        let diff_hash = crate::hash::compute_diff_hash(filtered);
+        let mut manifest = String::new();
+        for path in scope_paths {
+            manifest.push_str(path);
+            manifest.push('\n');
+        }
+        Self {
+            files: vec![
+                ("diff-tmp", filtered.to_string()),
+                ("diff-annotated", annotate_diff_raw(filtered)),
+                (".diff-tmp.sha256", diff_hash.clone()),
+                ("review-files.txt", manifest),
+            ],
+            diff_hash,
+        }
+    }
+
+    pub fn diff_hash(&self) -> &str {
+        &self.diff_hash
+    }
+
+    pub fn files(&self) -> &[(&'static str, String)] {
+        &self.files
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HunkTarget {
     pub path: String,
     pub line: Option<usize>,

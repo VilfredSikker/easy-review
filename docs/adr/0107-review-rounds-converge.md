@@ -2,7 +2,7 @@
 
 _Area: findings._
 
-_Amends ADR 0058._
+_Amends ADRs 0058 and 0059._
 
 Asking for another review of the same view brought back the claims the person
 had already answered. A finding they dismissed came back at a new line after
@@ -101,6 +101,62 @@ conditions recorded below.
   clear dismissals or promotions: the person answered those claims, and a new
   round is no reason to ask again. Advanced "Run review" counts no round.
 
+## Changes-only rounds
+
+After the first round, a default Review whose files moved re-checks only those
+files. This amends ADR 0059, where a scoped run never spoke for the rest of the
+diff. The owner approved it with the freshness computed by the host.
+
+- **A changes-only round writes overlays, never the full files.** Its finders
+  run over the moved files' diff and write the ADR 0059 scoped overlays, so
+  `review.json` and `experts/<id>.json` keep the earlier round's rows for every
+  other file. Each overlay carries its scope paths' hashes, which the host stamps
+  at commit (ADR 0010); the unchanged files' hashes stay in the review.
+- **The host decides that the review is up to date, not the agent.** At the
+  start of the round er compares the composed review's per-file hashes with the
+  current diff's. Only when every file outside the scope still matches does it
+  stamp each overlay with the current diff hash in place of the moved files'
+  own hash, and the loader advances the lens's hash to it while that overlay
+  applies. The overlay's hash matches only the diff it was checked against, so
+  a later edit anywhere makes the review stale again, as a full run would. The
+  triage, order and checklist files of the generation the overlay advanced from
+  do not mark the view stale.
+- **The loader checks the advance again, file by file.** It advances a lens
+  only when every file the composed review holds outside the overlay's scope
+  is still in the current diff, unchanged. A file that left the diff, or
+  changed, keeps the review stale, even when the overlay's hash equals the
+  current one, as it does after a selected-files run over every file now in
+  the diff. The current per-file hashes come from the review round recorded
+  for that hash, or else from the bucket's prepared diff.
+- **Narrowed inputs go to the job's staging, never to the bucket.** The
+  bucket's prepared diff stays the whole diff, so Validate, the PR feedback and
+  the uploads read the diff the review speaks for. This holds for an Advanced
+  selected-files run too. An Advanced run whose earlier overlay already moved
+  the review to the current diff moves its own overlay there as well, or the
+  run would make a fresh view stale.
+- **The arbiter speaks for the whole diff after a changes-only round.** It grades
+  only the moved files' rows, and `arbiter.json` is stamped with the advanced
+  hash and keeps the earlier verdicts for every file outside the scope, but
+  only when they belong to the round this one follows. Without that, the
+  advanced review would lose every earlier verdict.
+- **It reuses the last plan and never re-triages.** The lenses come from the
+  last triage, the depth from the last round, at most Standard: Deep is never
+  changes-only. Every lens must have reviewed the last round's diff, and the
+  general review's hashes for the files outside the scope must still match the
+  current diff. A lens set without the general review rests on the rounds'
+  `file_hashes`, which chose the moved files. The planner applies the
+  loader's file-by-file check below, so a round runs changes-only only when
+  the loader will advance it; a planner looser than the loader would leave the
+  view stale with nothing left to review. Otherwise, or when the moved files
+  have no diff left, the round runs in full. A resumed flow is never
+  changes-only: its stamped diff no longer matches, so it starts a new round.
+- **The finders are told what is still open and what was answered.** The prompt
+  lists the earlier round's open findings in the moved files, asking for the
+  same title word for word when the problem is still there, and the titles the
+  person dismissed there. Keeping the titles keeps the line-free key of ADR
+  0105, so the ledger sees one claim, not a new one. The Pre-existing cap is
+  unchanged.
+
 ## Consequences
 
 - `review-rounds.json` is written only by er, under the bucket's scope lock,
@@ -109,7 +165,5 @@ conditions recorded below.
 - `Finding` gains the optional `pattern` and `sites`, empty by default and
   skipped when empty, so old sidecars load and write unchanged. The
   `review_kinds.json` contract golden moves with them.
-- Changes-only rounds build on this record and are later work. Until then a
-  round whose files moved reviews every file and is recorded as full.
 - A refused start, at the cap or on an unchanged diff, answers the start
   command with the reason, since the flow host has no notice channel.

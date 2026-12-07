@@ -58,6 +58,16 @@ impl JobStaging {
         Ok(())
     }
 
+    pub fn stage_scoped_inputs(
+        &self,
+        inputs: &er_core::prepared_diff::ScopedInputs,
+    ) -> std::io::Result<()> {
+        for (name, text) in inputs.files() {
+            std::fs::write(self.root.join(name), text)?;
+        }
+        Ok(())
+    }
+
     pub fn stage_update_inputs(&self, er_dir: &str, files: &[&str]) -> std::io::Result<()> {
         for name in files {
             let source = Path::new(er_dir).join(name);
@@ -197,6 +207,32 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(Path::new(&staging.path()).join(".diff-tmp.sha256")).unwrap(),
             "abc123"
+        );
+    }
+
+    #[test]
+    fn scoped_inputs_replace_the_bucket_diff_in_the_staging_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = dir.path().join("bucket");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::write(bucket.join("diff-tmp"), "full").unwrap();
+        std::fs::write(bucket.join(".diff-tmp.sha256"), "full-hash").unwrap();
+        let staging = JobStaging::create_in(&dir.path().join("staging")).unwrap();
+        let narrowed = "diff --git a/a.rs b/a.rs\n+x\n";
+        let inputs = er_core::prepared_diff::ScopedInputs::new(narrowed, &["a.rs".to_string()]);
+
+        staging.stage_inputs(bucket.to_str().unwrap()).unwrap();
+        staging.stage_scoped_inputs(&inputs).unwrap();
+
+        let staged = Path::new(&staging.path()).to_path_buf();
+        let read = |name: &str| std::fs::read_to_string(staged.join(name)).unwrap();
+        assert_eq!(read("diff-tmp"), narrowed);
+        assert_eq!(read(".diff-tmp.sha256"), inputs.diff_hash());
+        assert_eq!(read("review-files.txt"), "a.rs\n");
+        assert!(read("diff-annotated").contains("+x"));
+        assert_eq!(
+            std::fs::read_to_string(bucket.join("diff-tmp")).unwrap(),
+            "full"
         );
     }
 

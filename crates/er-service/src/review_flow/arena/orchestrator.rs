@@ -617,6 +617,33 @@ pub struct SeededStartParams {
     pub source_lenses: Option<Vec<String>>,
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
     pub reviewed_ref_note: Option<String>,
+    pub changes_only: Option<ChangesOnlyVerdicts>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangesOnlyVerdicts {
+    pub scope_paths: Vec<String>,
+    pub prior_hash: String,
+}
+
+// ADR 0107
+pub fn carry_arbiter_forward(
+    er_dir: &str,
+    mut next: er_core::arbiter::ArbiterReview,
+    carry: &ChangesOnlyVerdicts,
+) -> Result<()> {
+    let prior = er_store::kinds::arbiter::load_arbiter_review(er_dir);
+    let judged = next.verdicts.len();
+    er_core::arbiter::carry_verdicts(
+        &mut next,
+        prior.as_ref(),
+        &carry.prior_hash,
+        &carry.scope_paths,
+    );
+    if judged == 0 && next.verdicts.is_empty() {
+        return Ok(());
+    }
+    er_store::kinds::arbiter::write_arbiter_review(er_dir, &next)
 }
 
 pub fn start_seeded_run(
@@ -634,6 +661,10 @@ pub fn start_seeded_run(
             &params.review_hash,
             params.include_general,
             Some(source_lenses),
+            params
+                .changes_only
+                .as_ref()
+                .map(|carry| carry.scope_paths.as_slice()),
         ),
         None if params.include_general => super::seeded::dedupe_flow_findings(
             &params.er_dir,
@@ -694,6 +725,7 @@ pub fn start_seeded_run(
     let er_dir = params.er_dir.clone();
     let diff_hash = params.diff_hash.clone();
     let reviewed_ref_note = params.reviewed_ref_note;
+    let changes_only = params.changes_only;
     let workflow_for_error = workflow.clone();
 
     let started = start_arena_supervisor(controls, Arc::clone(&control), move |control| {
@@ -721,7 +753,11 @@ pub fn start_seeded_run(
             Ok(ArbiterOutcome::Judged) => {
                 let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
                 // ADR 0035
-                if let Err(e) = er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter) {
+                let written = match changes_only.as_ref() {
+                    Some(carry) => carry_arbiter_forward(&er_dir, arbiter, carry),
+                    None => er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter),
+                };
+                if let Err(e) = written {
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
                 }
                 run.status = RunStatus::Complete;

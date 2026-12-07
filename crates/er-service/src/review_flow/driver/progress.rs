@@ -529,6 +529,7 @@ mod tests {
                 professor_follow_up_suggested: false,
                 draining: false,
                 round: None,
+                changes_only: None,
             };
             let controls = crate::review_flow::arena::ArenaRunControls::default();
             let control = controls.new_control("run", &bucket);
@@ -639,6 +640,7 @@ mod tests {
                 professor_follow_up_suggested: false,
                 draining: false,
                 round: None,
+                changes_only: None,
             };
             let reviewer_id = "general::provider-model";
             let mut flow = ReviewFlow::new("hash");

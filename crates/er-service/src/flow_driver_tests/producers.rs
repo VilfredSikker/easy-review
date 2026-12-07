@@ -63,6 +63,7 @@ fn queue(tasks: &TaskHost, bucket: &str, kind: &str) -> Result<String, String> {
         prepared_diff: false,
         host_write_diagram: None,
         scoped_stamp: None,
+        scoped_inputs: None,
         config: (hooks().config)(),
         selection: AiSelection::default(),
         quiet: true,

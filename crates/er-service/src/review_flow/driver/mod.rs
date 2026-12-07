@@ -1,3 +1,4 @@
+mod changes_only;
 mod deep;
 mod host;
 mod output;
@@ -73,6 +74,7 @@ pub struct ReviewFlowContext {
     professor_follow_up_suggested: bool,
     draining: bool,
     round: Option<rounds::StartedRound>,
+    changes_only: Option<changes_only::ChangesOnlyRun>,
 }
 
 #[derive(Default)]
@@ -255,6 +257,7 @@ impl ReviewFlows {
                 professor_follow_up_suggested: false,
                 draining: false,
                 round: None,
+                changes_only: None,
             };
             for lens in &record_lenses {
                 if !rerun_lenses.contains(lens) {
@@ -302,6 +305,40 @@ impl ReviewFlows {
             let _ = host.release_review_flow_lease(&lease);
             bail!("review flow lease is missing its holder");
         };
+        if let Some(plan) = round
+            .as_ref()
+            .and_then(|started| started.changes_only.clone())
+        {
+            let context = ReviewFlowContext {
+                lease,
+                target,
+                scope: scope.to_owned(),
+                arena_scope,
+                repo_root,
+                reviewed_ref_note,
+                branch_ref,
+                base_branch,
+                raw_diff,
+                config,
+                model_pools,
+                assignments: Vec::new(),
+                arbiter: None,
+                owned_tasks: HashMap::new(),
+                enqueued_lenses: HashSet::new(),
+                successful_lenses: HashSet::new(),
+                successful_finder_providers: Vec::new(),
+                successful_arbiter_provider: None,
+                backups: HashMap::new(),
+                next_archive: 2,
+                arena_run_id: None,
+                arena_progress_round: 0,
+                professor_follow_up_suggested: false,
+                draining: false,
+                round,
+                changes_only: None,
+            };
+            return self.start_changes_only(host, context, plan, &diff_hash, holder);
+        }
         if let Err(error) =
             Self::create_workflow_record(&target.er_dir, None, &diff_hash, &[], None, holder)
         {
@@ -334,6 +371,8 @@ impl ReviewFlows {
             prompt,
             triage_config,
             triage_selection,
+            None,
+            None,
         ) {
             Ok(id) => id,
             Err(error) => {
@@ -401,6 +440,7 @@ impl ReviewFlows {
                 professor_follow_up_suggested: false,
                 draining: false,
                 round,
+                changes_only: None,
             },
         );
         if let Some(flow) = self.flows.get(&key) {
@@ -876,11 +916,39 @@ impl ReviewFlows {
                 });
                 continue;
             };
-            let producer = if assignment.lens == "general" {
-                FlowProducer::General
-            } else {
-                FlowProducer::Expert(assignment.lens.clone())
+            let general = assignment.lens == "general";
+            let changes_only = context.changes_only.as_ref();
+            let producer = match (general, changes_only.is_some()) {
+                (true, false) => FlowProducer::General,
+                (false, false) => FlowProducer::Expert(assignment.lens.clone()),
+                (true, true) => FlowProducer::ScopedGeneral,
+                (false, true) => FlowProducer::ScopedExpert(assignment.lens.clone()),
             };
+            let (kind, command, reviewer) = if general {
+                (
+                    "review".to_owned(),
+                    "review".to_owned(),
+                    "general".to_owned(),
+                )
+            } else {
+                (
+                    er_core::experts::expert_task_kind(&assignment.lens),
+                    format!("expert-{}", assignment.lens),
+                    format!("expert:{}", assignment.lens),
+                )
+            };
+            let overlay = changes_only
+                .and_then(|_| er_store::kinds::scoped_stamp::scoped_overlay_path(&command));
+            let stamp = changes_only.and_then(|run| {
+                crate::runs::scoped::scope_stamps(
+                    &context.target.er_dir,
+                    &run.paths,
+                    std::slice::from_ref(&reviewer),
+                    Some(&flow.diff_hash),
+                )
+                .remove(&reviewer)
+            });
+            let prior = changes_only.map(|run| run.prior_for(&assignment.lens));
             let archive_key = make_archive_key(context.lease.sequence(), context.next_archive);
             context.next_archive = context.next_archive.wrapping_add(1).max(2);
             let backup =
@@ -892,21 +960,21 @@ impl ReviewFlows {
                     er_dir: &context.target.er_dir,
                     base_branch: &context.base_branch,
                     branch_ref: &context.branch_ref,
-                    diff_hash: &flow.diff_hash,
+                    diff_hash: changes_only
+                        .map_or(flow.diff_hash.as_str(), |run| run.inputs.diff_hash()),
                     reviewed_ref_note: context.reviewed_ref_note.as_deref(),
+                    changes_only: overlay
+                        .as_deref()
+                        .zip(prior.as_ref())
+                        .map(|(overlay, prior)| er_agent::prompts::ChangesOnlyFinder {
+                            overlay,
+                            prior,
+                        }),
                 },
             );
             let selection = selection_for_provider(context, provider);
             let mut launch_config = context.config.clone();
             launch_config.ai_hub.default_effort = selection.effort.clone();
-            let (kind, command) = if assignment.lens == "general" {
-                ("review".to_owned(), "review".to_owned())
-            } else {
-                (
-                    er_core::experts::expert_task_kind(&assignment.lens),
-                    format!("expert-{}", assignment.lens),
-                )
-            };
             match host.enqueue_with_selection(
                 kind,
                 &command,
@@ -915,6 +983,8 @@ impl ReviewFlows {
                 prompt,
                 launch_config,
                 selection,
+                stamp,
+                changes_only.map(|run| std::sync::Arc::clone(&run.inputs)),
             ) {
                 Ok(id) => {
                     let progress_id = format!("finding:{}", assignment.lens);
@@ -1000,6 +1070,10 @@ impl ReviewFlows {
             source_lenses: Some(successful),
             lens_providers,
             reviewed_ref_note: context.reviewed_ref_note.clone(),
+            changes_only: context
+                .changes_only
+                .as_ref()
+                .map(changes_only::ChangesOnlyRun::verdicts),
         };
         match host.arena_start_seeded_for(
             context.repo_root.clone(),
@@ -1021,6 +1095,22 @@ impl ReviewFlows {
                 );
             }
             None => {
+                if let Some(run) = context.changes_only.as_ref() {
+                    let carried = crate::review_flow::arena::carry_arbiter_forward(
+                        &context.target.er_dir,
+                        er_core::arbiter::ArbiterReview {
+                            version: 1,
+                            diff_hash: flow.diff_hash.clone(),
+                            created_at: er_core::clock::now_rfc3339(),
+                            run_id: String::new(),
+                            verdicts: Vec::new(),
+                        },
+                        &run.verdicts(),
+                    );
+                    if let Err(error) = carried {
+                        log::warn!("review flow: could not carry the arbiter forward: {error}");
+                    }
+                }
                 progress::set_arbiter_skipped(flow);
                 host.apply_flow_event_notifying(
                     flow,
@@ -1445,6 +1535,7 @@ mod tests {
             professor_follow_up_suggested: false,
             draining: false,
             round: None,
+            changes_only: None,
         };
         (context, guard)
     }

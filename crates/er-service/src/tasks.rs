@@ -116,6 +116,7 @@ pub struct Launch {
     pub prepared_diff: bool,
     pub host_write_diagram: Option<HostWriteDiagram>,
     pub scoped_stamp: Option<ScopedRunStamp>,
+    pub scoped_inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
     pub config: Arc<ErConfig>,
     pub selection: AiSelection,
     /// The caller tells the person once for a run of several tasks, so the
@@ -548,6 +549,7 @@ fn launch(
             prepared_diff: launch.prepared_diff,
             host_write_diagram: launch.host_write_diagram,
             scoped_stamp: launch.scoped_stamp,
+            scoped_inputs: launch.scoped_inputs,
             staging,
             config: &launch.config,
             selection: &launch.selection,
