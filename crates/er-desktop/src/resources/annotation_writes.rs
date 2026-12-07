@@ -163,6 +163,13 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
                 er_service::Command::ResolveThread { context, id }
             })),
         ),
+        Command::DeleteGithubComment { tab, view, id } => (
+            tab,
+            view,
+            service(Box::new(move |context| {
+                er_service::Command::DeleteGithubComment { context, id }
+            })),
+        ),
         Command::PromoteToNote {
             tab,
             view,

@@ -115,6 +115,18 @@ export function findingMarkLabel(finding: Pick<FlatFinding, "mark">): string | n
   return finding.mark === null ? null : FINDING_MARK_LABEL[finding.mark];
 }
 
+export function findingPlaceTags(finding: Pick<FlatFinding, "place" | "earlier_review">): string[] {
+  const tags: string[] = [];
+  if (finding.earlier_review) tags.push("from an earlier review");
+  if (finding.place === "unverified") tags.push("may have moved");
+  if (finding.place === "outside_hunks") tags.push("outside diff");
+  return tags;
+}
+
+export function findingDrawable(finding: Pick<FlatFinding, "place">): boolean {
+  return finding.place !== "detached";
+}
+
 const CONFIDENCE_GLYPH: Record<Confidence, string> = {
   confirmed: "✓",
   tentative: "?",
@@ -186,7 +198,7 @@ function hashStr(s: string): number {
 function findingVersion(f: FlatFinding): number {
   return hashStr(f.id) + (f.thread_id ? hashStr(f.thread_id) : 0) +
     (f.arbiter_verdict ? hashStr(f.arbiter_verdict) : 0) +
-    hashStr(`${f.file}:${f.line}:${f.hunk_index}`);
+    hashStr(`${f.file}:${f.line}:${f.hunk_index}:${f.place}:${f.earlier_review}`);
 }
 
 export function annotationVersion(
@@ -197,7 +209,9 @@ export function annotationVersion(
   { agentFilter = ALL_REVIEWERS, severityFilter = "all" }: AnnotationFilters = {},
 ): number {
   let h = 17;
-  for (const t of ai.threads) h = (h * 31 + hashStr(t.id) + (t.resolved ? 1 : 0) + (t.stale ? 2 : 0)) | 0;
+  for (const t of ai.threads) {
+    h = (h * 31 + hashStr(t.id) + (t.resolved ? 1 : 0) + (t.stale ? 2 : 0) + (t.unverified ? 4 : 0)) | 0;
+  }
   for (const f of ai.findings) h = (h * 31 + findingVersion(f)) | 0;
   h = (h * 31 + files.length) | 0;
   for (const file of files) {
@@ -229,7 +243,7 @@ function visibleFindingsFor(
 ): FlatFinding[] {
   if (visibility.hideFindings) return [];
   return filterByAgent(findings, agentFilter).filter(
-    (f) => severityFilter === "all" || f.severity === severityFilter,
+    (f) => findingDrawable(f) && (severityFilter === "all" || f.severity === severityFilter),
   );
 }
 

@@ -242,3 +242,25 @@ describe("overview jumps", () => {
     expect(src).toContain("<AgentOutputCard />");
   });
 });
+
+describe("overviewFindingsView with detached findings", () => {
+  const gone = [
+    finding({ id: "g1", place: "detached", line: null, agent_label: "Professor", providers: ["openai"] }),
+    finding({ id: "g2", place: "detached", line: null, agent_label: "Data", providers: ["anthropic"] }),
+  ];
+
+  it("counts what could not reattach when every finding is detached, and lists none", () => {
+    const view = overviewFindingsView({ findings: gone, resolved_findings: [] }, "informational");
+    expect(view.rows).toEqual([]);
+    expect(view.openCount).toBe(0);
+    expect(view.detachedCount).toBe(2);
+  });
+
+  it("keeps the lens and reviewer caption to the listed findings", () => {
+    const placed = finding({ id: "p", agent_label: "General", providers: ["openai"] });
+    const view = overviewFindingsView({ findings: [...gone, placed], resolved_findings: [] }, "informational");
+    expect(view.rows.map((f) => f.id)).toEqual(["p"]);
+    expect(lensCaption(view.lenses, view.reviewerCount)).toBe("General");
+    expect(view.detachedCount).toBe(2);
+  });
+});

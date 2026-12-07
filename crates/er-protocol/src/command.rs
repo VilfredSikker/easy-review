@@ -326,6 +326,11 @@ pub enum Command {
         view: PaintedView,
         id: String,
     },
+    DeleteGithubComment {
+        tab: TabKey,
+        view: PaintedView,
+        id: String,
+    },
     PromoteToNote {
         tab: TabKey,
         view: PaintedView,

@@ -2,10 +2,11 @@
   import { quoteSourceLines, threadsByBlock, type LineRange } from "$lib/documentAnchors";
   import type { DocumentBlock } from "$lib/documentPreview";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import type { FileView } from "$lib/pageTypes";
+  import type { FileView, ThreadView } from "$lib/pageTypes";
   import DocumentMarkdown from "./DocumentMarkdown.svelte";
   import InlineThread from "./InlineThread.svelte";
   import PreviewComposer from "./PreviewComposer.svelte";
+  import { MAY_HAVE_MOVED } from "./rpanel/commentsPanel";
 
   interface Props {
     source: string;
@@ -48,6 +49,15 @@
     draft !== null && block.startLine <= draft.lines.end && draft.lines.start <= block.endLine;
 </script>
 
+{#snippet previewThread(thread: ThreadView)}
+  <div class="preview-thread">
+    {#if thread.unverified}
+      <span class="may-have-moved" title="er has not checked this line against the file's text yet">{MAY_HAVE_MOVED}</span>
+    {/if}
+    <InlineThread {thread} hunk_idx={0} />
+  </div>
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="document-blocks" bind:this={root} {onmouseup}>
   {#each blocks as block (block.startLine)}
@@ -60,11 +70,11 @@
       <PreviewComposer {file} lines={draft.lines} quote={draft.quote} onclose={() => { draft = null; }} />
     {/if}
     {#each here ?? [] as thread (thread.id)}
-      <div class="preview-thread"><InlineThread {thread} hunk_idx={0} /></div>
+      {@render previewThread(thread)}
     {/each}
   {/each}
   {#each threads.get(-1) ?? [] as thread (thread.id)}
-    <div class="preview-thread"><InlineThread {thread} hunk_idx={0} /></div>
+    {@render previewThread(thread)}
   {/each}
 </div>
 
@@ -73,5 +83,6 @@
   .preview-block.annotated { border-left-color: color-mix(in srgb, var(--color-question) 55%, transparent); }
   .preview-block.selected { border-left-color: var(--color-question); background: color-mix(in srgb, var(--color-question) 8%, transparent); }
   .preview-thread { margin: 0.25rem 0 0.9rem; }
+  .may-have-moved { display: inline-block; margin-bottom: 0.25rem; padding: 0 0.35rem; border: 1px solid var(--color-hairline); border-radius: 4px; font-size: 0.6875rem; color: var(--color-fg-3); }
   .document-blocks :global(.document-text) { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 0.8rem; font-family: "JetBrains Mono", monospace; font-size: 0.8125rem; line-height: 1.6; }
 </style>

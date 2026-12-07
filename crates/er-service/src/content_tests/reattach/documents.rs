@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::time::SystemTime;
 
-use er_core::preview_key::file_preview_key;
+use er_core::preview_key::{file_preview_key, file_text_key};
 
 use super::*;
 
@@ -353,6 +353,26 @@ fn remote_handle(raw: &str) -> (WorkspaceHandle, Arc<FakeGit>, Arc<FakeGitHub>) 
     (handle, git, github)
 }
 
+fn remote_handle_moving_to_h2(
+    raw: &str,
+    h1_answers: usize,
+) -> (WorkspaceHandle, Arc<FakeGit>, Arc<FakeGitHub>) {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(raw.to_string()))
+            .with_pr_head_oid_remote_answers(vec![Ok("h1".to_string()); h1_answers])
+            .with_pr_head_oid_remote(Ok("h2".to_string()))
+            .with_overview_remote(Ok(None))
+            .with_commits_remote(Ok(Vec::new())),
+    );
+    let git = git(raw);
+    let handle = spawn(WorkspaceDeps::new(Ports {
+        git: git.clone(),
+        github: github.clone(),
+    }));
+    (handle, git, github)
+}
+
 fn remote_tab() -> TabDescriptor {
     TabDescriptor {
         kind: TabKind::RemotePr,
@@ -434,6 +454,55 @@ fn place(content: &crate::TabContent, preview_key: String) -> Command {
 
 fn preview_key_of(content: &crate::TabContent) -> String {
     file_preview_key(&content.preview_key_inputs(), DOC)
+}
+
+const MOVED_AGAIN_TEXT: &str =
+    "# Title\nadded 0\nadded 00\nadded 1\nadded 2\nadded 3\nadded 4\nadded 5\nintro\nthe anchored sentence\noutro\n";
+
+#[test]
+fn a_head_move_after_a_handed_text_asks_for_the_text_again() -> anyhow::Result<()> {
+    with_root(|_| {
+        let (probe, _, probed) = remote_handle(&doc_raw());
+        load_remote(&probe, "")?;
+        let heads_at_load = probed
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("pr_head_oid_remote("))
+            .count();
+        let (handle, _, _) = remote_handle_moving_to_h2(&doc_raw(), heads_at_load);
+        let (key, _) = load_remote(&handle, "")?;
+        let content = content_of(&handle.view(), key)?;
+        handle.send_and_wait_with(place(&content, preview_key_of(&content)), WAIT)?;
+        let placed = content_of(&handle.view(), key)?;
+        assert_eq!(document_threads(&placed), placed_at(NEW_LINE));
+        assert!(!placed.needs_document_text(DOC));
+
+        let sync = Command::RefreshDiff {
+            key,
+            force: true,
+            adopt_head_oid: Some("h2".to_string()),
+        };
+        handle.send_and_wait_with(sync, WAIT)?;
+        let moved = content_of(&handle.view(), key)?;
+        assert_ne!(
+            file_text_key(&moved.preview_key_inputs(), DOC),
+            file_text_key(&placed.preview_key_inputs(), DOC),
+            "the sync did not move the text key"
+        );
+        assert!(moved.needs_document_text(DOC));
+
+        let again = Command::PlaceDocumentThreads {
+            context: moved.context.clone(),
+            file: DOC.to_string(),
+            preview_key: preview_key_of(&moved),
+            source: MOVED_AGAIN_TEXT.to_string(),
+        };
+        handle.send_and_wait_with(again, WAIT)?;
+        let replaced = content_of(&handle.view(), key)?;
+        assert_eq!(document_threads(&replaced), placed_at(NEW_LINE + 2));
+        assert!(!replaced.needs_document_text(DOC));
+        Ok(())
+    })
 }
 
 #[test]

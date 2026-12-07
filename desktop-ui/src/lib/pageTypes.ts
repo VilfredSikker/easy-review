@@ -1,4 +1,4 @@
-import type { FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
+import type { DetachedItem, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
 
 export interface SpanView {
   text: string;
@@ -59,6 +59,8 @@ export interface ThreadView {
   side?: string;
   source: string;
   stale: boolean;
+  detached: boolean;
+  unverified: boolean;
   resolved: boolean;
   root: ThreadMessage;
   replies: ThreadMessage[];
@@ -242,6 +244,8 @@ export interface ReviewerInfo {
   description: string;
 }
 
+export type FindingPlace = "original" | "moved" | "outside_hunks" | "unverified" | "detached";
+
 /** How much a finding's grade can be trusted. Lower is more trustworthy. */
 export type Confidence = "confirmed" | "tentative" | "informational" | "dropped";
 
@@ -250,6 +254,9 @@ export interface FlatFinding {
   file: string;
   line: number | null;
   hunk_index: number | null;
+  place: FindingPlace;
+  original_line: number | null;
+  earlier_review: boolean;
   severity: "high" | "med" | "low";
   /** The producer's own grade, which an arbiter pass may have replaced. */
   confidence: Confidence;
@@ -486,6 +493,7 @@ export interface Ai {
   /** Built-in generate presets from the engine catalog (never hand-rolled in UI). */
   diagram_presets: DiagramPresetView[];
   open?: OpenFindingCounts;
+  detached: DetachedItem[];
 }
 
 export interface Pr {

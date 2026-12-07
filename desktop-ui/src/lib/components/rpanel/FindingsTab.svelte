@@ -7,7 +7,7 @@
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
-  import { confidenceGlyph, findingMarkLabel } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { navigateToFinding } from "$lib/dom";
   import { copyToClipboard } from "$lib/clipboard";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -25,6 +25,8 @@
   import ArenaPanelCard from "$lib/components/arena/ArenaPanelCard.svelte";
   import {
     arbiterSummary,
+    detachedFindingsLine,
+    emptyFindingsStatus,
     notPostedSummary,
     recurringSummary,
     roundSummary,
@@ -43,6 +45,8 @@
   import PanelActions from "./PanelActions.svelte";
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
   import StepBackCard from "./StepBackCard.svelte";
+  import DetachedSection from "./DetachedSection.svelte";
+  import { detachedCount } from "./detachedSection";
 
   interface Props {
     ai: Ai | null;
@@ -110,6 +114,8 @@
   const leadWithNoFindings = $derived(
     !!summary && showEmptyFindingsStatus(view.openCount === 0, summary),
   );
+  const detachedFindings = $derived(detachedCount(ai, "findings"));
+  const emptyStatus = $derived(emptyFindingsStatus(detachedFindings));
   let summaryOpen = $state(false);
   const summaryExpanded = $derived(summaryOpen || view.openCount === 0);
 
@@ -205,6 +211,8 @@
   }
 </script>
 
+<DetachedSection {ai} tab="findings" />
+
 {#if !hasReview}
   <div class="grid gap-2.5 justify-items-start py-4 px-1">
     <b class="text-[12.5px] font-semibold text-fg">Nothing in this view yet</b>
@@ -215,7 +223,7 @@
   </div>
 {:else}
   <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
-    <span>{view.openCount} findings across {view.fileCount} files</span>
+    <span>{view.openCount} findings across {view.fileCount} files{#if detachedFindings > 0}<span class="text-warning"> · {detachedFindingsLine(detachedFindings)}</span>{/if}</span>
     {#if openCounts}
       <span class="mono text-[11px] font-normal ml-auto {openFindingsTone(openCounts)}">{openFindingsLabel(openCounts)}</span>
     {/if}
@@ -267,7 +275,7 @@
   {#if summary}
     <div class="grid gap-1 text-[12px] text-fg-2">
       {#if leadWithNoFindings}
-        <b class="text-[12px] font-medium text-add-fg">{EMPTY_FINDINGS_STATUS}</b>
+        <b class="text-[12px] font-medium {emptyStatus.tone}">{emptyStatus.text}</b>
       {/if}
       {#if summaryExpanded}
         <div class="max-h-80 overflow-y-auto">
@@ -404,6 +412,13 @@
           {/if}
           <span class="ml-auto truncate">{findingLens(finding)}</span>
         </span>
+        {#if findingPlaceTags(finding).length > 0}
+          <span class="flex flex-wrap gap-1 text-[10.5px] text-fg-3">
+            {#each findingPlaceTags(finding) as tag (tag)}
+              <span class="px-1 rounded border border-hairline">{tag}</span>
+            {/each}
+          </span>
+        {/if}
         <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
         {#if finding.arbiter_verdict === "escalated"}
           <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
