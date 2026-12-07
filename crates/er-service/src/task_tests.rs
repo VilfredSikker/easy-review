@@ -104,6 +104,7 @@ fn a_stop_reaches_the_runner() -> anyhow::Result<()> {
             prepared_diff: false,
             host_write_diagram: None,
             scoped_stamp: None,
+            scoped_inputs: None,
             selection: er_core::config::AiSelection {
                 provider_id: Some("gated".into()),
                 model_id: Some("one".into()),
@@ -342,6 +343,33 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
             host.settings().view().risk_for(repo_root, None).is_some(),
             "the rules were not reloaded"
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_fix_and_a_note_never_hold_one_tree_at_once() -> anyhow::Result<()> {
+    in_storage(|bucket| {
+        let host = TaskHost::default();
+        let hooks = quiet_hooks();
+        let mut held = Vec::new();
+        let mut hold = |name: &str| {
+            tasks::hold_agent(&host, &hooks, target(bucket), name, |_| {
+                let (done, result) = std::sync::mpsc::channel();
+                held.push(done);
+                Ok(AgentPromptRun {
+                    run: AgentRunHandle::new(),
+                    result,
+                })
+            })
+        };
+        let note = crate::runs::note::SEND_NOTE_COMMAND;
+        let fix = crate::runs::fix::FIX_FINDINGS_COMMAND;
+        hold(note).map_err(anyhow::Error::msg)?;
+        let refused = hold(fix).err().unwrap_or_default();
+        assert!(refused.contains("working on a note"), "{refused}");
+        assert!(hold("notes").is_ok(), "other agents are not tree editors");
+        drop(held);
         Ok(())
     })
 }

@@ -23,6 +23,10 @@ impl ArenaPaths {
         self.root.join("diff.patch")
     }
 
+    pub fn diff_annotated(&self) -> PathBuf {
+        self.root.join("diff-annotated")
+    }
+
     pub fn review_md(&self) -> PathBuf {
         self.root.join(er_core::review_md::REVIEW_MD_FILE)
     }
@@ -113,9 +117,18 @@ pub fn load_historical_run(paths: &ArenaPaths) -> Result<Option<ArenaRun>> {
     }
 }
 
+pub fn reviewed_diff(paths: &ArenaPaths, run: &ArenaRun) -> String {
+    std::fs::read_to_string(paths.diff_patch())
+        .ok()
+        .filter(|patch| er_core::hash::compute_diff_hash(patch) == run.diff_hash)
+        .unwrap_or_default()
+}
+
 pub fn save_diff_patch(paths: &ArenaPaths, patch: &str) -> Result<()> {
     paths.ensure_dirs()?;
-    write_atomic(&paths.diff_patch(), patch.as_bytes())
+    write_atomic(&paths.diff_patch(), patch.as_bytes())?;
+    let annotated = er_core::prepared_diff::annotate_diff_raw(patch);
+    write_atomic(&paths.diff_annotated(), annotated.as_bytes())
 }
 
 pub fn save_round_output(
@@ -246,6 +259,7 @@ mod tests {
                 id: "deadbeef".into(),
                 file: "src/a.rs".into(),
                 line: Some(1),
+                hunk_index: None,
                 title: "t".into(),
                 body: "b".into(),
                 severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
@@ -259,6 +273,7 @@ mod tests {
                 evidence: vec![],
                 override_: None,
                 accepted_at: None,
+                pre_existing: false,
             }],
             cost_estimate: CostEstimate {
                 tokens_in: 0,
@@ -286,6 +301,36 @@ mod tests {
             list_run_ids(&er).unwrap(),
             vec!["run-fixture-001".to_string()]
         );
+    }
+
+    #[test]
+    fn reviewed_diff_is_the_patch_only_while_its_hash_is_the_runs() {
+        let dir = tempdir().unwrap();
+        let paths = ArenaPaths::for_run(dir.path(), "run-reviewed");
+        let patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        let mut run = sample_run("run-reviewed");
+        run.diff_hash = er_core::hash::compute_diff_hash(patch);
+
+        assert_eq!(reviewed_diff(&paths, &run), "", "no patch saved");
+        save_diff_patch(&paths, patch).unwrap();
+        assert_eq!(reviewed_diff(&paths, &run), patch);
+        save_diff_patch(&paths, &patch.replace("+new", "+other")).unwrap();
+        assert_eq!(reviewed_diff(&paths, &run), "", "the patch moved");
+    }
+
+    #[test]
+    fn saving_the_patch_writes_its_hunk_labelled_copy_beside_it() {
+        let dir = tempdir().unwrap();
+        let paths = ArenaPaths::for_run(dir.path(), "run-annotated");
+        let patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n";
+
+        save_diff_patch(&paths, patch).unwrap();
+
+        assert_eq!(fs::read_to_string(paths.diff_patch()).unwrap(), patch);
+        let annotated = fs::read_to_string(paths.diff_annotated()).unwrap();
+        assert_eq!(annotated, er_core::prepared_diff::annotate_diff_raw(patch));
+        assert!(annotated.contains("[h0 L1]  keep"), "{annotated}");
+        assert!(annotated.contains("[h0 L-2] -old"), "{annotated}");
     }
 
     #[test]

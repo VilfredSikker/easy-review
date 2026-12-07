@@ -133,15 +133,7 @@ pub fn set_finding_resolved(
             .filter(|f| matches_finding_id(&f.id, finding_id, prefix))
         {
             found = true;
-            if f.resolved == resolved {
-                continue;
-            }
-            f.resolved = resolved;
-            f.resolved_at.clone_from(&resolved_at);
-            if !resolved {
-                f.resolved_note.clear();
-            }
-            changed = true;
+            changed |= f.set_resolution(resolved, &resolved_at);
         }
         changed
     })?;
@@ -284,10 +276,14 @@ mod tests {
             line_start: Some(1),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: er_core::attach::Place::Original,
             suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: er_core::review::FixAnchor::NoFix,
             related_files: vec![],
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::Confirmed,
             verification_plan: String::new(),
             evidence: vec![],
@@ -296,6 +292,12 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
         }
     }
 

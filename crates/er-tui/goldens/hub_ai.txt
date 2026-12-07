@@ -10,12 +10,12 @@
                  │  Specialized review  Focused expert lens — security,│ience == "er"
                  │  Professor  Learn the implementation — teaching insi│
                  │  Validate review  Run review or add GitHub comments │
-                 │  Answer questions  No unresolved questions          │-> &str {
+                 │  Fix open findings  No open must-fix findings       │-> &str {
+                 │  Answer questions  No unresolved questions          │
                  │  Address notes  No unresolved notes                 │
                  │  Change agent/model  Current: Claude                │
                  │  Copy context to clipboard  Copy diff context for ag│
-                 │  Toggle AI findings  [A]  Show/hide inline AI findin│
                  └─────────────────────────────────────────────────────┘
  j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help
  ^q quit
-styles ba5486f74828a788
+styles 4750bd413d764cee

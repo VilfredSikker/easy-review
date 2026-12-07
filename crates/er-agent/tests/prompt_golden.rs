@@ -100,6 +100,19 @@ fn validate_prompt(bucket: Bucket) -> String {
     .replace(BUCKET, ER_DIR)
 }
 
+fn changes_only_prior() -> p::ChangesOnlyPrior {
+    p::ChangesOnlyPrior {
+        open: vec![p::PriorFinding {
+            file: "src/a.rs".to_string(),
+            title: "Index read before the length check".to_string(),
+        }],
+        dismissed: vec![p::PriorFinding {
+            file: "src/a.rs".to_string(),
+            title: "Retry loop has no cap".to_string(),
+        }],
+    }
+}
+
 fn cases() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -250,6 +263,26 @@ fn cases() -> Vec<(&'static str, String)> {
         (
             "file_scope_appendix",
             p::file_scope_appendix("/tmp/out", "/tmp/out/scoped/general.json"),
+        ),
+        (
+            "changes_only_appendix",
+            p::changes_only_appendix(&changes_only_prior()),
+        ),
+        (
+            "review_flow_finder_prompt changes only",
+            p::review_flow_finder_prompt(&p::FinderPromptInputs {
+                lens: "security",
+                scope: "branch",
+                er_dir: "/tmp/out",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: None,
+                changes_only: Some(p::ChangesOnlyFinder {
+                    overlay: "scoped/experts/security.json",
+                    prior: &changes_only_prior(),
+                }),
+            }),
         ),
         (
             "build_importance_prompt",
@@ -419,4 +452,19 @@ fn every_prompt_matches_its_golden() {
             expected.lines().nth(line)
         );
     }
+}
+
+#[test]
+fn no_rendered_prompt_carries_an_unescaped_brace_pair() {
+    let offenders: Vec<String> = cases()
+        .into_iter()
+        .filter(|(_, text)| {
+            text.contains("{{") || text.lines().any(|l| l.trim_start().starts_with("}}"))
+        })
+        .map(|(name, _)| name.to_string())
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "prompts render doubled braces: {offenders:?}"
+    );
 }

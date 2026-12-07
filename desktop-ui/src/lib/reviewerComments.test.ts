@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ThreadMessage, ThreadView } from "./pageTypes";
-import { entryWhere, reviewerEntries, reviewerStateLabel, reviewerStateTone, sameAuthor } from "./reviewerComments";
+import { entryWhere, olderApprovalNote, reviewerEntries, reviewerStateLabel, reviewerStateTone, sameAuthor } from "./reviewerComments";
 
 function msg(id: string, author: string, kind: ThreadMessage["kind"] = "human", body = `${id} body`): ThreadMessage {
   return { id, author, kind, timestamp: "2026-10-30T10:00:00Z", body_markdown: body };
@@ -71,5 +71,24 @@ describe("reviewer state", () => {
 
   it("shows a line range", () => {
     expect(entryWhere({ key: "", kind: "comment", text: "", at: "", file: "a/b.ts", line: 3, lineEnd: 7, threadId: "t" })).toBe("b.ts:3–7");
+  });
+});
+
+describe("olderApprovalNote", () => {
+  const old = "abc1234".repeat(5);
+  const head = "def5678".repeat(5);
+
+  it("names the approved commit and the PR head when the approval covers an older commit", () => {
+    expect(olderApprovalNote({ commit_oid: old, covers_older_commit: true }, head)).toBe("approved abc1234 · PR now at def5678");
+  });
+
+  it("shows nothing when the approval covers the head", () => {
+    expect(olderApprovalNote({ commit_oid: head, covers_older_commit: false }, head)).toBeNull();
+  });
+
+  it("shows nothing without the review commit, the head or the mark", () => {
+    expect(olderApprovalNote({ commit_oid: null, covers_older_commit: true }, head)).toBeNull();
+    expect(olderApprovalNote({ commit_oid: old, covers_older_commit: true }, "")).toBeNull();
+    expect(olderApprovalNote({}, head)).toBeNull();
   });
 });

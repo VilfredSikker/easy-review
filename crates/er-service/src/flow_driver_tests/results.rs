@@ -600,6 +600,39 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     });
 }
 
+#[test]
+fn acceptance_stamps_line_content_and_context_from_the_runs_diff() {
+    with_fixture(|fixture| {
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &fresh_diff(&fixture.target))
+            .unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
+        let finding = &artifact.findings[0].finding;
+        assert_eq!(finding.line_content, "feature");
+        assert_eq!(finding.context_before, ["base"]);
+        assert_eq!(finding.line_start, Some(2));
+    });
+}
+
+#[test]
+fn acceptance_stamps_nothing_from_a_run_diff_whose_hash_moved() {
+    with_fixture(|fixture| {
+        let moved = fresh_diff(&fixture.target).replace("+feature", "+other");
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &moved).unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
+        let finding = &artifact.findings[0].finding;
+        assert_eq!(finding.line_content, "");
+        assert!(finding.context_before.is_empty());
+    });
+}
+
 /// Acceptance used to re-stamp the general review's diff hash with the
 /// run's, marking a review from another generation as matching this diff
 /// (ADR 0035). The accepted row is visible and the review stays stale.
@@ -732,5 +765,43 @@ fn run_save_failure_restores_a_previous_accepted_findings_artifact_byte_for_byte
         assert!(save_refused(&error), "{error:#}");
         assert_eq!(std::fs::read(artifact_path).unwrap(), original);
         assert!(load_run(&paths).unwrap().accepted_finding_ids.is_empty());
+    });
+}
+
+#[test]
+fn acceptance_replaces_the_deep_round() {
+    use er_core::review_rounds::{ReviewRound, RoundKind};
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+    with_fixture(|fixture| {
+        let hash = load_run(&fixture.paths()).unwrap().diff_hash;
+        let recorded = ReviewRound {
+            n: 1,
+            kind: RoundKind::Full,
+            depth: er_core::review_flow::FlowDepth::Deep,
+            diff_hash: hash.clone(),
+            started_at: "2026-10-23T00:00:00Z".to_string(),
+            finished_at: "2026-10-23T00:01:00Z".to_string(),
+            passed: true,
+            ..ReviewRound::default()
+        };
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds.push(recorded.clone());
+            rounds.rounds_to_pass = Some(1);
+        })
+        .unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds.len(), 1, "acceptance replaces the round");
+        let round = &rounds.rounds[0];
+        assert_eq!(round.n, 1);
+        assert_eq!(round.depth, er_core::review_flow::FlowDepth::Deep);
+        assert_eq!(round.started_at, recorded.started_at);
+        assert_ne!(round.finished_at, recorded.finished_at);
+        assert_eq!(round.blocking_open, 1);
+        assert!(!round.passed);
+        assert_eq!(round.patterns, ["Kept finding"]);
+        assert_eq!(rounds.rounds_to_pass, None, "the round no longer passes");
     });
 }

@@ -79,7 +79,7 @@ pub(crate) fn step(action: ReviewFlowAction) -> Step {
                 finding_ids,
             }
         }
-        ReviewFlowAction::Start { scope } => Control::Start(scope),
+        ReviewFlowAction::Start { scope, full } => Control::Start { scope, full },
         ReviewFlowAction::Confirm => Control::Confirm,
         ReviewFlowAction::Decline => Control::Decline,
         ReviewFlowAction::Rerun => Control::Rerun,
@@ -93,7 +93,9 @@ fn ack(desktop: &DesktopState, wire: er_protocol::TabKey, created: Option<String
     let annotations = flow_service::entry(desktop, Some(wire))
         .ok()
         .and_then(|entry| desktop.service.tab_content(entry.key, &entry.descriptor))
-        .map_or(0, |content| er_service::annotations_version(&content));
+        .map_or(0, |content| {
+            super::annotations::content_version(desktop, &content)
+        });
     Ack {
         changed: vec![
             ResourceChanged {

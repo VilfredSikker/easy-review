@@ -1,0 +1,22 @@
+@@@ 01 frame moved
+| feature · feature (vs main)  +3 -1 · code +2 -1
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY              AI ON   1 open +1 nit  0/2 reviewed
+| FILES (2) · 2 findings        │ src/auth.rs                                            Hunk 1/1
+| ~ src/auth.rs    ●●    +2 -1  │  ~ src/auth.rs  +2 -1  Risk HIGH
+| ~ README.md            +1 -0  │  ℹ Token check
+|                               │
+|                               │ ▶ @@ -1,5 +1,6 @@
+|                               │   1    1 │ fn check(token: &str) -> bool {
+|                               │   2      │-    token.len() > 0
+|                               │        2 │+    let audience = audience_of(token);
+|                               │        3 │+    !token.is_empty() && audience == "er"
+|                               │  ● [Important] Audience read early
+|                               │    Read before validation.
+|                               │   3    4 │ }
+|                               │   4    5 │
+|                               │   5    6 │ fn audience_of(token: &str) -> &str {
+|                               │  ● [Nit] Empty token
+|                               │
+|                               │
+| j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
+|styles 744420fb5dc793a8

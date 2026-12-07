@@ -1,327 +1,70 @@
 use crate::ai_state::AiState;
+use crate::attach::{
+    apply_anchor_plan, attach_findings, keep_unowned, plan_anchor_updates, renamed_from,
+    AnchorPlan, FileFacts, PlannedAnchor,
+};
 use crate::diff::DiffFile;
-use crate::relocate::{relocate_comment, CommentAnchor, RelocationResult};
-use crate::status::FileStatus;
+use std::borrow::Borrow;
 use std::collections::HashMap;
 
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnchorUpdate {
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
+    pub line_end: Option<usize>,
     pub anchor_status: String,
     pub relocated_at_hash: String,
     pub stale: bool,
+    pub blob_id: Option<String>,
 }
 
-pub struct RelocatedAnchors {
+#[derive(Debug, Clone, Copy)]
+pub struct Reattach<'a> {
+    pub lazy: bool,
+    pub current_hash: &'a str,
+    pub owns_private: bool,
+    pub owns_comments: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct AnchorUpdates {
     pub questions: HashMap<String, AnchorUpdate>,
     pub notes: HashMap<String, AnchorUpdate>,
     pub comments: HashMap<String, AnchorUpdate>,
-    pub questions_changed: bool,
-    pub notes_changed: bool,
-    pub comments_changed: bool,
 }
 
-pub fn relocate_all_comments(
+fn updates(planned: &HashMap<String, PlannedAnchor>) -> HashMap<String, AnchorUpdate> {
+    planned
+        .iter()
+        .filter_map(|(id, plan)| Some((id.clone(), plan.update.clone()?)))
+        .collect()
+}
+
+impl AnchorUpdates {
+    pub fn of(plan: &AnchorPlan) -> Self {
+        Self {
+            questions: updates(&plan.questions),
+            notes: updates(&plan.notes),
+            comments: updates(&plan.comments),
+        }
+    }
+}
+
+pub fn reattach<F: Borrow<DiffFile>>(
     state: &mut AiState,
-    files: &[DiffFile],
-    lazy: bool,
-    current_hash: &str,
-) -> RelocatedAnchors {
-    let current_hash = current_hash.to_string();
-
-    let mut question_updates: std::collections::HashMap<String, AnchorUpdate> =
-        std::collections::HashMap::new();
-    let mut note_updates: std::collections::HashMap<String, AnchorUpdate> =
-        std::collections::HashMap::new();
-    let mut comment_updates: std::collections::HashMap<String, AnchorUpdate> =
-        std::collections::HashMap::new();
-    macro_rules! record {
-        ($map:ident, $item:expr) => {
-            $map.insert(
-                $item.id.clone(),
-                AnchorUpdate {
-                    hunk_index: $item.hunk_index,
-                    line_start: $item.line_start,
-                    anchor_status: $item.anchor_status.clone(),
-                    relocated_at_hash: $item.relocated_at_hash.clone(),
-                    stale: $item.stale,
-                },
-            );
-        };
+    files: &[F],
+    facts: &FileFacts,
+    how: Reattach<'_>,
+) -> AnchorPlan {
+    state.renamed_from = renamed_from(files);
+    let mut plan = plan_anchor_updates(state, files, how.lazy, facts, how.current_hash);
+    keep_unowned(&mut plan, state, how.owns_private, how.owns_comments);
+    apply_anchor_plan(state, &plan);
+    if let Some(review) = state.review.as_mut() {
+        attach_findings(review, files, how.lazy, facts);
+        crate::code_fix::check_fixes(review, files, how.lazy);
     }
-
-    let rename_map: std::collections::HashMap<String, String> = files
-        .iter()
-        .filter_map(|f| {
-            if let FileStatus::Renamed(ref old_path) = f.status {
-                Some((old_path.clone(), f.path.clone()))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    let is_lazy = lazy;
-
-    enum RelocateLookup {
-        Ready(usize),
-        UnparsedStub,
-        Missing,
-    }
-    let lookup_file = |path: &str| -> RelocateLookup {
-        let find_idx = |p: &str| -> Option<usize> { files.iter().position(|f| f.path == p) };
-        let Some(idx) = find_idx(path).or_else(|| rename_map.get(path).and_then(|np| find_idx(np)))
-        else {
-            return RelocateLookup::Missing;
-        };
-        if is_lazy {
-            let f = &files[idx];
-            if f.hunks.is_empty() && !f.compacted {
-                return RelocateLookup::UnparsedStub;
-            }
-        }
-        RelocateLookup::Ready(idx)
-    };
-
-    let questions_changed = if let Some(ref mut qs) = state.questions {
-        let mut changed = false;
-        for q in &mut qs.questions {
-            if q.relocated_at_hash == current_hash {
-                continue;
-            }
-            if q.is_file_level() || q.is_document_anchor() {
-                q.relocated_at_hash = current_hash.clone();
-                continue;
-            }
-            let result = match lookup_file(&q.file) {
-                RelocateLookup::UnparsedStub => continue,
-                RelocateLookup::Ready(idx) => {
-                    let anchor = CommentAnchor {
-                        hunk_index: q.hunk_index,
-                        line_start: q.line_start,
-                        line_content: q.line_content.clone(),
-                        context_before: q.context_before.clone(),
-                        context_after: q.context_after.clone(),
-                        old_line_start: q.old_line_start,
-                        hunk_header: q.hunk_header.clone(),
-                    };
-                    relocate_comment(&anchor, &files[idx])
-                }
-                RelocateLookup::Missing => RelocationResult::Lost,
-            };
-            match result {
-                RelocationResult::Unchanged => {
-                    q.anchor_status = "original".to_string();
-                    q.relocated_at_hash = current_hash.clone();
-                    q.stale = false;
-                    changed = true;
-                    record!(question_updates, q);
-                }
-                RelocationResult::Relocated {
-                    new_hunk_index,
-                    new_line_start,
-                } => {
-                    q.hunk_index = Some(new_hunk_index);
-                    q.line_start = Some(new_line_start);
-                    q.anchor_status = "relocated".to_string();
-                    q.relocated_at_hash = current_hash.clone();
-                    q.stale = false;
-                    changed = true;
-                    record!(question_updates, q);
-                }
-                RelocationResult::Lost => {
-                    q.anchor_status = "lost".to_string();
-                    q.stale = true;
-                    q.relocated_at_hash = current_hash.clone();
-                    changed = true;
-                    record!(question_updates, q);
-                }
-            }
-        }
-        changed
-    } else {
-        false
-    };
-
-    let notes_changed = if let Some(ref mut ns) = state.notes {
-        let mut changed = false;
-        for n in &mut ns.notes {
-            if n.relocated_at_hash == current_hash {
-                continue;
-            }
-            if n.is_file_level() || n.is_document_anchor() {
-                n.relocated_at_hash = current_hash.clone();
-                continue;
-            }
-            let result = match lookup_file(&n.file) {
-                RelocateLookup::UnparsedStub => continue,
-                RelocateLookup::Ready(idx) => {
-                    let anchor = CommentAnchor {
-                        hunk_index: n.hunk_index,
-                        line_start: n.line_start,
-                        line_content: n.line_content.clone(),
-                        context_before: n.context_before.clone(),
-                        context_after: n.context_after.clone(),
-                        old_line_start: n.old_line_start,
-                        hunk_header: n.hunk_header.clone(),
-                    };
-                    relocate_comment(&anchor, &files[idx])
-                }
-                RelocateLookup::Missing => RelocationResult::Lost,
-            };
-            match result {
-                RelocationResult::Unchanged => {
-                    n.anchor_status = "original".to_string();
-                    n.relocated_at_hash = current_hash.clone();
-                    n.stale = false;
-                    changed = true;
-                    record!(note_updates, n);
-                }
-                RelocationResult::Relocated {
-                    new_hunk_index,
-                    new_line_start,
-                } => {
-                    n.hunk_index = Some(new_hunk_index);
-                    n.line_start = Some(new_line_start);
-                    n.anchor_status = "relocated".to_string();
-                    n.relocated_at_hash = current_hash.clone();
-                    n.stale = false;
-                    changed = true;
-                    record!(note_updates, n);
-                }
-                RelocationResult::Lost => {
-                    n.anchor_status = "lost".to_string();
-                    n.stale = true;
-                    n.relocated_at_hash = current_hash.clone();
-                    changed = true;
-                    record!(note_updates, n);
-                }
-            }
-        }
-        changed
-    } else {
-        false
-    };
-
-    let comments_changed = if let Some(ref mut gc) = state.github_comments {
-        let mut changed = false;
-        for c in &mut gc.comments {
-            if c.relocated_at_hash == current_hash {
-                continue;
-            }
-            if c.in_reply_to.is_some() {
-                continue;
-            }
-            if c.hunk_index.is_none() && c.line_start.is_none() && c.hunk_header.is_empty() {
-                c.relocated_at_hash = current_hash.clone();
-                continue;
-            }
-            let result = match lookup_file(&c.file) {
-                RelocateLookup::UnparsedStub => continue,
-                RelocateLookup::Ready(idx) => {
-                    let anchor = CommentAnchor {
-                        hunk_index: c.hunk_index,
-                        line_start: c.line_start,
-                        line_content: c.line_content.clone(),
-                        context_before: c.context_before.clone(),
-                        context_after: c.context_after.clone(),
-                        old_line_start: c.old_line_start,
-                        hunk_header: c.hunk_header.clone(),
-                    };
-                    relocate_comment(&anchor, &files[idx])
-                }
-                RelocateLookup::Missing => RelocationResult::Lost,
-            };
-            match result {
-                RelocationResult::Unchanged => {
-                    c.anchor_status = "original".to_string();
-                    c.relocated_at_hash = current_hash.clone();
-                    c.stale = false;
-                    changed = true;
-                    record!(comment_updates, c);
-                }
-                RelocationResult::Relocated {
-                    new_hunk_index,
-                    new_line_start,
-                } => {
-                    c.hunk_index = Some(new_hunk_index);
-                    c.line_start = Some(new_line_start);
-                    c.anchor_status = "relocated".to_string();
-                    c.relocated_at_hash = current_hash.clone();
-                    c.stale = false;
-                    changed = true;
-                    record!(comment_updates, c);
-                }
-                RelocationResult::Lost => {
-                    c.anchor_status = "lost".to_string();
-                    c.stale = true;
-                    c.relocated_at_hash = current_hash.clone();
-                    changed = true;
-                    record!(comment_updates, c);
-                }
-            }
-        }
-        changed
-    } else {
-        false
-    };
-
-    if questions_changed || notes_changed || comments_changed {
-        state.rebuild_comment_index();
-    }
-
-    RelocatedAnchors {
-        questions: question_updates,
-        notes: note_updates,
-        comments: comment_updates,
-        questions_changed,
-        notes_changed,
-        comments_changed,
-    }
-}
-
-pub fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: bool) {
-    let is_lazy = lazy;
-    let rename_map: std::collections::HashMap<String, String> = files
-        .iter()
-        .filter_map(|f| match &f.status {
-            FileStatus::Renamed(old_path) => Some((old_path.clone(), f.path.clone())),
-            _ => None,
-        })
-        .collect();
-
-    let Some(ref mut review) = state.review else {
-        return;
-    };
-    let index_by_path: std::collections::HashMap<&str, usize> = files
-        .iter()
-        .enumerate()
-        .map(|(idx, f)| (f.path.as_str(), idx))
-        .collect();
-    for (path, file_review) in review.files.iter_mut() {
-        let idx = index_by_path
-            .get(path.as_str())
-            .or_else(|| {
-                rename_map
-                    .get(path)
-                    .and_then(|p| index_by_path.get(p.as_str()))
-            })
-            .copied();
-        let diff_file = match idx {
-            Some(idx) => {
-                let file = &files[idx];
-                if is_lazy && file.hunks.is_empty() && !file.compacted {
-                    continue;
-                }
-                Some(file)
-            }
-            None => None,
-        };
-        for finding in &mut file_review.findings {
-            finding.refresh_stale(diff_file);
-        }
-    }
+    plan
 }
 
 pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
@@ -330,22 +73,14 @@ pub fn compute_stale_files(state: &mut AiState, branch_raw_diff: &str) {
             return;
         }
         let current_hashes = crate::hash::compute_per_file_hashes(branch_raw_diff);
-        let mut stale = std::collections::HashSet::new();
-        for (file, review_hash) in &review.file_hashes {
-            match current_hashes.get(file) {
-                Some(current_hash) if current_hash == review_hash => {}
-                _ => {
-                    stale.insert(file.clone());
-                }
-            }
-        }
-        state.stale_files = stale;
+        state.stale_files = crate::hash::moved_files(&review.file_hashes, &current_hashes);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::status::FileStatus;
 
     const RAW: &str = "\
 diff --git a/src/a.rs b/src/a.rs
@@ -365,6 +100,35 @@ diff --git a/src/b.rs b/src/b.rs
 ";
 
     type HashMapOf = std::collections::HashMap<String, String>;
+
+    fn relocate_all_comments(
+        state: &mut AiState,
+        files: &[DiffFile],
+        lazy: bool,
+        current_hash: &str,
+    ) -> AnchorUpdates {
+        let how = Reattach {
+            lazy,
+            current_hash,
+            owns_private: true,
+            owns_comments: true,
+        };
+        AnchorUpdates::of(&reattach(state, files, &FileFacts::default(), how))
+    }
+
+    fn refresh_finding_staleness(state: &mut AiState, files: &[DiffFile], lazy: bool) {
+        let facts = FileFacts {
+            review_stale: state.is_stale,
+            ..FileFacts::default()
+        };
+        let how = Reattach {
+            lazy,
+            current_hash: "new",
+            owns_private: true,
+            owns_comments: true,
+        };
+        reattach(state, files, &facts, how);
+    }
 
     fn reviewed_against(file_hashes: HashMapOf) -> AiState {
         let mut state = AiState::default();
@@ -394,6 +158,22 @@ diff --git a/src/b.rs b/src/b.rs
         let mut stale: Vec<&str> = state.stale_files.iter().map(String::as_str).collect();
         stale.sort_unstable();
         assert_eq!(stale, vec!["src/b.rs", "src/gone.rs"]);
+    }
+
+    #[test]
+    fn stamped_review_marks_only_the_moved_file_stale() {
+        let diff_a = format!("{RAW}diff --git a/src/c.rs b/src/c.rs\n+c-new\n");
+        let mut file_hashes = HashMapOf::new();
+        file_hashes.insert("src/a.rs".to_string(), "agent guess".to_string());
+        crate::hash::stamp_file_hashes(&mut file_hashes, &diff_a);
+        let mut state = reviewed_against(file_hashes);
+        let diff_b = RAW.replace("+b-new", "+b-newer");
+
+        compute_stale_files(&mut state, &diff_b);
+
+        let mut stale: Vec<&str> = state.stale_files.iter().map(String::as_str).collect();
+        stale.sort_unstable();
+        assert_eq!(stale, vec!["src/b.rs", "src/c.rs"]);
     }
 
     #[test]
@@ -448,7 +228,6 @@ diff --git a/src/b.rs b/src/b.rs
     fn an_unparsed_lazy_stub_is_not_a_lost_comment() {
         let mut state = state_with_questions(vec![question("q1", "src/stub.rs", Some(0))]);
         let moved = relocate_all_comments(&mut state, &[stub("src/stub.rs")], true, "new");
-        assert!(!moved.questions_changed);
         assert!(moved.questions.is_empty());
         let kept = &state.questions.as_ref().unwrap().questions[0];
         assert_eq!(kept.anchor_status, "original");
@@ -459,7 +238,7 @@ diff --git a/src/b.rs b/src/b.rs
     fn a_comment_on_a_file_that_left_the_diff_is_lost_and_stale() {
         let mut state = state_with_questions(vec![question("q1", "src/gone.rs", Some(0))]);
         let moved = relocate_all_comments(&mut state, &[stub("src/other.rs")], false, "new");
-        assert!(moved.questions_changed);
+        assert!(!moved.questions.is_empty());
         let update = &moved.questions["q1"];
         assert_eq!(update.anchor_status, "lost");
         assert!(update.stale);
@@ -468,15 +247,41 @@ diff --git a/src/b.rs b/src/b.rs
     }
 
     #[test]
-    fn a_file_level_comment_is_only_stamped_with_the_hash() {
+    fn a_file_level_comment_is_never_written() {
         let mut state = state_with_questions(vec![question("q1", "src/gone.rs", None)]);
         let moved = relocate_all_comments(&mut state, &[], false, "new");
-        assert!(!moved.questions_changed);
         assert!(moved.questions.is_empty());
-        assert_eq!(
-            state.questions.as_ref().unwrap().questions[0].relocated_at_hash,
-            "new"
-        );
+        let kept = &state.questions.as_ref().unwrap().questions[0];
+        assert_eq!(kept.anchor_status, "original");
+        assert_eq!(kept.relocated_at_hash, "");
+    }
+
+    #[test]
+    fn without_file_text_a_document_row_and_its_reply_are_never_written() {
+        for status in ["lost", "original"] {
+            for files in [Vec::new(), vec![stub("README.md")]] {
+                let mut document = question("q1", "README.md", None);
+                document.line_start = Some(7);
+                document.anchor_status = status.to_string();
+                let mut reply = question("q2", "README.md", None);
+                reply.line_start = Some(7);
+                reply.in_reply_to = Some("q1".to_string());
+                let mut state = state_with_questions(vec![document, reply]);
+
+                let moved = relocate_all_comments(&mut state, &files, false, "new");
+
+                let case = format!("status {status:?}, {} files", files.len());
+                assert!(moved.questions.is_empty(), "{case}");
+                let rows = &state.questions.as_ref().unwrap().questions;
+                assert_eq!(rows[0].anchor_status, status, "{case}");
+                assert_eq!(rows[1].anchor_status, "original", "{case}");
+                assert!(
+                    rows.iter().all(|row| row.relocated_at_hash.is_empty()),
+                    "{case}"
+                );
+                assert!(rows.iter().all(|row| row.hunk_index.is_none()), "{case}");
+            }
+        }
     }
 
     #[test]
@@ -485,7 +290,7 @@ diff --git a/src/b.rs b/src/b.rs
         already.relocated_at_hash = "new".to_string();
         let mut state = state_with_questions(vec![already]);
         let moved = relocate_all_comments(&mut state, &[], false, "new");
-        assert!(!moved.questions_changed);
+        assert!(moved.questions.is_empty());
     }
 
     #[test]
@@ -534,11 +339,42 @@ diff --git a/src/b.rs b/src/b.rs
             comments: vec![reply],
         });
         let moved = relocate_all_comments(&mut state, &[], false, "new");
-        assert!(!moved.comments_changed);
+        assert!(moved.comments.is_empty());
         let kept = &state.github_comments.as_ref().unwrap().comments[0];
         assert_eq!(kept.anchor_status, "original");
         assert!(!kept.stale);
         assert_eq!(kept.relocated_at_hash, "");
+    }
+
+    #[test]
+    fn a_view_that_does_not_own_a_bucket_draws_its_rows_and_never_detaches_a_placed_one() {
+        let mut unplaced = question("q1", "src/gone.rs", Some(0));
+        unplaced.line_content = "gone".to_string();
+        let mut lost = question("q2", "src/gone.rs", Some(0));
+        lost.anchor_status = "lost".to_string();
+        let mut state = state_with_questions(vec![unplaced, lost]);
+        let how = Reattach {
+            lazy: false,
+            current_hash: "new",
+            owns_private: false,
+            owns_comments: false,
+        };
+
+        let plan = reattach(
+            &mut state,
+            &[stub("src/other.rs")],
+            &FileFacts::default(),
+            how,
+        );
+
+        assert!(AnchorUpdates::of(&plan).questions.is_empty());
+        assert_eq!(plan.questions["q1"].place, crate::attach::Place::Unverified);
+        assert_eq!(
+            plan.questions["q2"].place,
+            crate::attach::Place::detached(crate::attach::DetachReason::LineGone)
+        );
+        let rows = &state.questions.as_ref().unwrap().questions;
+        assert!(rows.iter().all(|row| row.relocated_at_hash.is_empty()));
     }
 
     fn finding_state(path: &str) -> AiState {
@@ -574,22 +410,28 @@ diff --git a/src/b.rs b/src/b.rs
         state
     }
 
-    fn finding_stale(state: &AiState, path: &str) -> bool {
-        state.review.as_ref().unwrap().files[path].findings[0].stale
+    fn finding_place(state: &AiState, path: &str) -> crate::attach::Place {
+        state.review.as_ref().unwrap().files[path].findings[0].place
     }
 
     #[test]
-    fn a_finding_in_a_file_that_left_the_diff_is_stale() {
+    fn a_finding_in_a_file_that_left_the_diff_is_detached() {
         let mut state = finding_state("src/gone.rs");
         refresh_finding_staleness(&mut state, &[stub("src/other.rs")], false);
-        assert!(finding_stale(&state, "src/gone.rs"));
+        assert_eq!(
+            finding_place(&state, "src/gone.rs"),
+            crate::attach::Place::detached(crate::attach::DetachReason::FileLeftDiff)
+        );
     }
 
     #[test]
-    fn a_finding_in_an_unparsed_lazy_stub_keeps_its_flag() {
+    fn a_finding_in_an_unparsed_lazy_stub_keeps_its_place() {
         let mut state = finding_state("src/stub.rs");
         refresh_finding_staleness(&mut state, &[stub("src/stub.rs")], true);
-        assert!(!finding_stale(&state, "src/stub.rs"));
+        assert_eq!(
+            finding_place(&state, "src/stub.rs"),
+            crate::attach::Place::Original
+        );
     }
 
     #[test]
@@ -598,6 +440,10 @@ diff --git a/src/b.rs b/src/b.rs
         let mut renamed = stub("src/new.rs");
         renamed.status = FileStatus::Renamed("src/old.rs".to_string());
         refresh_finding_staleness(&mut state, &[renamed], true);
-        assert!(!finding_stale(&state, "src/old.rs"));
+        assert_eq!(
+            finding_place(&state, "src/old.rs"),
+            crate::attach::Place::Original
+        );
+        assert_eq!(state.renamed_from["src/new.rs"], "src/old.rs");
     }
 }

@@ -45,6 +45,8 @@ export const commentThread: ThreadView = {
   line: 38,
   source: "local",
   stale: false,
+  detached: false,
+  unverified: false,
   resolved: false,
   root: {
     id: "thread-comment-1",
@@ -81,6 +83,8 @@ export const questionThread: ThreadView = {
   line: 144,
   source: "local",
   stale: false,
+  detached: false,
+  unverified: false,
   resolved: false,
   root: {
     id: "thread-question-1",
@@ -364,6 +368,11 @@ export const triageBroadGuarded: TriageView = {
   sensitive: [
     { kind: "authorization", evidence: "packages/db/pgschema/public/functions/reports/overview.sql", note: "SECURITY DEFINER data access" },
   ],
+  people_needed: {
+    level: "two",
+    reasons: ["medium risk", "bob is not a trusted author"],
+    paths_checked: true,
+  },
 };
 
 export const triageExpert: TriageView = {
@@ -441,6 +450,8 @@ export const aiWithFindings: Ai = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   high: 2,
   med: 1,
   low: 1,
@@ -456,6 +467,9 @@ export const aiWithFindings: Ai = {
       file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
       line: 42,
       hunk_index: 0,
+      place: "original",
+      original_line: 42,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -469,12 +483,17 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-2",
       file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
       line: 67,
       hunk_index: 0,
+      place: "original",
+      original_line: 67,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -488,12 +507,17 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-medium-1",
       file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
       line: 40,
       hunk_index: 0,
+      place: "original",
+      original_line: 40,
+      earlier_review: false,
       severity: "med",
       confidence: "tentative",
       lens_category: "",
@@ -507,12 +531,17 @@ export const aiWithFindings: Ai = {
       raised_by: ["reliability", "security"],
       providers: ["openai", "anthropic"],
       security_stage: true,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-4",
       file: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
       line: 18,
       hunk_index: 0,
+      place: "original",
+      original_line: 18,
+      earlier_review: false,
       severity: "low",
       confidence: "tentative",
       lens_category: "",
@@ -526,6 +555,8 @@ export const aiWithFindings: Ai = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: true,
+      mark: "pre-existing",
     },
   ],
   file_risks: [],
@@ -559,6 +590,7 @@ export const aiWithFindings: Ai = {
     },
   ],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
 export const aiEmpty: Ai = {
@@ -570,6 +602,8 @@ export const aiEmpty: Ai = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   high: 0,
   med: 0,
   low: 0,
@@ -590,6 +624,7 @@ export const aiEmpty: Ai = {
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
 export const aiEmptyWithSummary: Ai = {
@@ -641,6 +676,9 @@ function professorFinding(id: string, file: string, line: number, title: string)
     file,
     line,
     hunk_index: 0,
+    place: "original",
+    original_line: null,
+    earlier_review: false,
     severity: "low",
     confidence: "tentative",
     lens_category: "",
@@ -654,6 +692,8 @@ function professorFinding(id: string, file: string, line: number, title: string)
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
   };
 }
 
@@ -665,6 +705,8 @@ export const aiProfessorOnly: Ai = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   agent_summaries: {
     Professor:
       "This branch adds replicate deviation APIs backed by a three-part hash and shared SQL CTEs.\n\nTests isolate pure helpers from DB/HTTP; the metric validation path still lacks 422 coverage.",
@@ -701,6 +743,7 @@ export const aiProfessorOnly: Ai = {
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
 export const aiMultiAgent: Ai = {
@@ -719,6 +762,9 @@ export const aiMultiAgent: Ai = {
       file: "src/auth.rs",
       line: 22,
       hunk_index: 0,
+      place: "original",
+      original_line: 22,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -732,6 +778,8 @@ export const aiMultiAgent: Ai = {
       raised_by: [],
       providers: [],
       security_stage: true,
+      pre_existing: false,
+      mark: "important",
     },
   ],
   high: 3,

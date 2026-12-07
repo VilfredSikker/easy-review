@@ -3,6 +3,7 @@
 //! runs git, so a front end calls these off its loop (ADR 0074).
 
 pub mod diagram;
+pub mod fix;
 pub mod note;
 pub mod scoped;
 
@@ -157,7 +158,7 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
         &reviewer,
         target(content, er_dir, scope),
         prompt,
-        None,
+        ScopedLaunch::default(),
         false,
     )
     .map_err(refused)
@@ -224,7 +225,16 @@ fn lens(
 ) -> Result<(), ErError> {
     let scope = run.content.tab.mode.fetch_scope().to_string();
     let target = target(run.content, er_dir, scope);
-    spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, None, false).map_err(refused)
+    spawn_reviewer(
+        run.host,
+        run.hooks,
+        reviewer,
+        target,
+        prompt,
+        ScopedLaunch::default(),
+        false,
+    )
+    .map_err(refused)
 }
 
 /// Through the agent launcher, as the tab commands run. The comments
@@ -338,6 +348,12 @@ pub(crate) fn agent(
     .map_err(refused)
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ScopedLaunch {
+    pub(crate) stamp: Option<ScopedRunStamp>,
+    pub(crate) inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
+}
+
 /// Queues one finding lens, under its task kind and command name; `quiet`
 /// leaves its start for the caller to tell.
 pub(crate) fn spawn_reviewer(
@@ -346,9 +362,10 @@ pub(crate) fn spawn_reviewer(
     reviewer: &ReviewerKind,
     target: BackgroundTaskTarget,
     prompt: String,
-    stamp: Option<ScopedRunStamp>,
+    scoped: ScopedLaunch,
     quiet: bool,
 ) -> Result<(), String> {
+    let ScopedLaunch { stamp, inputs } = scoped;
     let (kind, name, stamp) = match reviewer {
         ReviewerKind::Triage => (
             er_core::triage::triage_task_kind(),
@@ -374,6 +391,7 @@ pub(crate) fn spawn_reviewer(
     crate::review_flow::arena::check_bucket_admission(&target.er_dir).map_err(|e| e.to_string())?;
     let launch = Launch {
         quiet,
+        scoped_inputs: inputs,
         ..launch((hooks.config)(), &kind, &name, target, prompt, stamp)
     };
     tasks::enqueue(host, hooks, launch).map(|_| ())
@@ -409,6 +427,7 @@ pub(crate) fn launch(
         prepared_diff: true,
         host_write_diagram: None,
         scoped_stamp,
+        scoped_inputs: None,
         selection: selection(&config),
         config,
         quiet: false,
@@ -446,13 +465,6 @@ pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::
             store.create_scratch_dir(&scope, &dir)
         }
     }
-}
-
-pub(crate) fn write_bucket_scratch(er_dir: &str, file: &str, text: &str) -> std::io::Result<()> {
-    let store = er_store::layout::store();
-    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
-    let file = er_store::RelPath::new(file).map_err(std::io::Error::other)?;
-    store.write_scratch(&scope, &file, text)
 }
 
 fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {

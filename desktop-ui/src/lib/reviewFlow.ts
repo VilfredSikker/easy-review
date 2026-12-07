@@ -1,6 +1,8 @@
 import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "$lib/pageTypes";
+import type { ReviewRoundLine } from "$lib/types";
 
 export const REVIEW_FLOW_ACTION_ID = "ai-review-flow";
+export const REVIEW_EVERYTHING_AGAIN_ACTION_ID = "ai-review-flow-full";
 export const AI_ADVANCED_GROUP = "AI · Advanced" as const;
 
 export type ReviewFlowControls = {
@@ -117,6 +119,13 @@ export function reviewFlowControls(
       : null,
     busy,
   };
+}
+
+export function canReviewEverythingAgain(
+  flow: ReviewFlowRecord | null | undefined,
+  round: ReviewRoundLine | null | undefined,
+): boolean {
+  return Boolean(round) && reviewFlowControls(flow).start;
 }
 
 export function reviewFlowStage(flow: ReviewFlowRecord): string {

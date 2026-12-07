@@ -69,7 +69,8 @@ describe("ReviewFlowAdapter", () => {
   it("sends each control keyed to the active tab and the painted bucket", async () => {
     const { flows, sent } = adapter();
     const controls: [string, Record<string, unknown>, ReviewFlowAction][] = [
-      ["start_review_flow", { scope: "current", erDir: "/a" }, { kind: "start", scope: "current" }],
+      ["start_review_flow", { scope: "current", erDir: "/a" }, { kind: "start", scope: "current", full: false }],
+      ["start_review_flow", { scope: "current", erDir: "/a", full: true }, { kind: "start", scope: "current", full: true }],
       ["confirm_review_flow", { erDir: "/b" }, { kind: "confirm" }],
       ["decline_review_flow", { erDir: "/b" }, { kind: "decline" }],
       ["rerun_review_flow", { erDir: "/b" }, { kind: "rerun" }],

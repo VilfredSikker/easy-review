@@ -43,6 +43,12 @@ pub struct AiAnnotations {
     pub arbiter_unmatched: u64,
     #[ts(type = "number")]
     pub arbiter_regraded: u64,
+    #[ts(type = "number")]
+    pub not_posted: u64,
+    #[ts(type = "number")]
+    pub recurring: u64,
+    pub round: Option<ReviewRoundLine>,
+    pub step_back: Option<StepBackCard>,
     pub file_risks: Vec<FileRisk>,
     pub resolved_findings: Vec<Finding>,
     pub dropped_findings: Vec<Finding>,
@@ -56,6 +62,53 @@ pub struct AiAnnotations {
     pub checklist: Option<Checklist>,
     pub diagrams: Vec<Diagram>,
     pub diagram_presets: Vec<DiagramPreset>,
+    pub open: OpenFindingCounts,
+    pub detached: Vec<DetachedItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DetachedItem {
+    pub kind: String,
+    pub id: String,
+    pub file: String,
+    #[ts(type = "number | null")]
+    pub original_line: Option<u64>,
+    pub reason: String,
+    #[ts(type = "number | null")]
+    pub near: Option<u64>,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ReviewRoundLine {
+    #[ts(type = "number")]
+    pub n: u64,
+    pub kind: String,
+    pub depth: String,
+    pub passed: bool,
+    #[ts(type = "number")]
+    pub blocking_open: u64,
+    #[ts(type = "number")]
+    pub not_posted: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct StepBackCard {
+    #[ts(type = "number")]
+    pub after_round: u64,
+    pub patterns: Vec<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct OpenFindingCounts {
+    #[ts(type = "number")]
+    pub must_fix: u64,
+    #[ts(type = "number")]
+    pub nits: u64,
+    #[ts(type = "number")]
+    pub pre_existing: u64,
+    pub all_answered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -71,6 +124,8 @@ pub struct Thread {
     pub side: String,
     pub source: String,
     pub stale: bool,
+    pub detached: bool,
+    pub unverified: bool,
     pub resolved: bool,
     pub root: ThreadMessage,
     pub replies: Vec<ThreadMessage>,
@@ -109,6 +164,10 @@ pub struct Finding {
     pub line: Option<u64>,
     #[ts(type = "number | null")]
     pub hunk_index: Option<u64>,
+    pub place: String,
+    #[ts(type = "number | null")]
+    pub original_line: Option<u64>,
+    pub earlier_review: bool,
     pub severity: String,
     pub confidence: String,
     pub arbiter_verdict: Option<String>,
@@ -120,11 +179,30 @@ pub struct Finding {
     pub raised_by: Vec<String>,
     pub providers: Vec<String>,
     pub security_stage: bool,
+    pub pre_existing: bool,
+    pub mark: Option<FindingMark>,
     pub title: String,
     pub message_markdown: String,
     pub promoted_to: Option<String>,
     pub thread_id: Option<String>,
     pub responses: Vec<FindingResponse>,
+    pub fix: Option<FindingFix>,
+    pub promote_body: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FindingFix {
+    pub existing_code: String,
+    pub improved_code: String,
+    pub applies: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum FindingMark {
+    Important,
+    Nit,
+    PreExisting,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -167,6 +245,14 @@ pub struct Triage {
     pub created_at: String,
     pub diff_hash: String,
     pub review_update: Option<TriageReviewUpdate>,
+    pub people_needed: PeopleNeeded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PeopleNeeded {
+    pub level: String,
+    pub reasons: Vec<String>,
+    pub paths_checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

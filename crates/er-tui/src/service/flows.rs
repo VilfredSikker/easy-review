@@ -13,7 +13,7 @@ use crate::input::keys::OverlayAction;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
-    Start { scope: String },
+    Start { scope: String, full: bool },
     Confirm(String),
     Decline(String),
     Cancel(String),
@@ -25,7 +25,7 @@ pub enum Act {
 impl Act {
     pub fn request(self) -> Option<(FlowRequest, Ask)> {
         Some(match self {
-            Self::Start { scope } => (FlowRequest::Start { scope }, Ask::Start),
+            Self::Start { scope, full } => (FlowRequest::Start { scope, full }, Ask::Start),
             Self::Confirm(er_dir) => (FlowRequest::Confirm { er_dir }, Ask::Confirm),
             Self::Decline(er_dir) => (FlowRequest::Decline { er_dir }, Ask::Decline),
             Self::Cancel(er_dir) => (FlowRequest::Cancel { er_dir }, Ask::Cancel),
@@ -40,6 +40,7 @@ pub struct FlowFacts {
     scope: String,
     live: Option<Box<LiveReviewFlow>>,
     has_diff: bool,
+    rounds_counted: bool,
 }
 
 impl FlowFacts {
@@ -49,6 +50,12 @@ impl FlowFacts {
             scope: content.tab.mode.fetch_scope().to_string(),
             live: live.cloned().map(Box::new),
             has_diff: !content.diff.files.is_empty(),
+            rounds_counted: content
+                .ai
+                .state
+                .rounds
+                .as_ref()
+                .is_some_and(|rounds| !rounds.rounds.is_empty()),
         }
     }
 }
@@ -65,6 +72,7 @@ pub fn rows(facts: &FlowFacts) -> Vec<Row> {
         let about = format!("Start review flow on the active {} diff", facts.scope);
         let act = Act::Start {
             scope: facts.scope.clone(),
+            full: false,
         };
         ("Review", about, facts.has_diff, act)
     };
@@ -145,6 +153,17 @@ pub fn rows(facts: &FlowFacts) -> Vec<Row> {
             true,
             Act::Progress(er_dir.clone()),
         ));
+    }
+    if facts.rounds_counted && !running && !awaiting && !draining {
+        let about = format!(
+            "Review every file of the active {} diff again, past the round cap",
+            facts.scope
+        );
+        let act = Act::Start {
+            scope: facts.scope.clone(),
+            full: true,
+        };
+        rows.push(("Review everything again", about, facts.has_diff, act));
     }
     if running && !draining {
         let about = "Stop the running review".into();
@@ -366,5 +385,51 @@ pub fn reconcile(host: &ServiceHost, seen: &mut HashSet<String>) {
             let buckets = vec![er_dir];
             drop(host.post(&workspace, er_service::Command::Reconcile { buckets }));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(rounds_counted: bool) -> FlowFacts {
+        FlowFacts {
+            er_dir: "/bucket".into(),
+            scope: "branch".into(),
+            live: None,
+            has_diff: true,
+            rounds_counted,
+        }
+    }
+
+    #[test]
+    fn review_everything_again_shows_once_a_round_is_counted() {
+        let labels = |facts: &FlowFacts| -> Vec<&'static str> {
+            rows(facts).into_iter().map(|row| row.0).collect()
+        };
+        assert_eq!(labels(&facts(false)), ["Review"]);
+        let counted = rows(&facts(true));
+        assert_eq!(
+            counted[0].3,
+            Act::Start {
+                scope: "branch".into(),
+                full: false
+            }
+        );
+        assert_eq!(counted[1].0, "Review everything again");
+        assert_eq!(
+            counted[1].3,
+            Act::Start {
+                scope: "branch".into(),
+                full: true
+            }
+        );
+        assert_eq!(
+            counted[1].3.clone().request().map(|(request, _)| request),
+            Some(FlowRequest::Start {
+                scope: "branch".into(),
+                full: true
+            })
+        );
     }
 }

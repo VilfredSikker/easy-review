@@ -5,7 +5,7 @@ use super::{
 };
 use anyhow::{bail, Context, Result};
 use er_core::config::ErConfig;
-use er_store::arena_runs::{list_run_ids, load_run, save_run, ArenaPaths};
+use er_store::arena_runs::{list_run_ids, load_run, reviewed_diff, save_run, ArenaPaths};
 use er_store::StoreError;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -100,7 +100,7 @@ pub fn accept_findings(
             .collect(),
     };
     let now = er_core::clock::now_rfc3339();
-    let rows = accepted_finding_rows(&run, &ids, &now);
+    let rows = accepted_finding_rows(&run, &ids, &now, &reviewed_diff(&paths, &run));
     if rows.is_empty() {
         return Ok(0);
     }

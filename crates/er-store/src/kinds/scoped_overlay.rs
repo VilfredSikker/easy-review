@@ -181,10 +181,14 @@ mod tests {
             line_start: Some(line),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: er_core::attach::Place::Original,
             suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: er_core::review::FixAnchor::NoFix,
             related_files: vec![],
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::Confirmed,
             verification_plan: String::new(),
             evidence: vec![],
@@ -193,6 +197,12 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
         }
     }
 

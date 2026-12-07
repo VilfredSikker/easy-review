@@ -8,11 +8,12 @@
 use er_core::annotations::PrivateAnnotation;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{parse_diff, DiffFile};
+use er_core::tab_identity::DiffMode;
 use er_store::{Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw, Written};
-use crate::content::ContentPatch;
+use crate::content::{ContentPatch, TabContent};
 use crate::github_posts::post::{
     execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
     GitHubPostRequest,
@@ -93,6 +94,17 @@ pub(crate) fn post_with(
     client_id: Option<String>,
     files: &[DiffFile],
 ) -> Result<PostedComment, WorkspaceError> {
+    post_pinned(deps, ctx, intent, client_id, files, None)
+}
+
+fn post_pinned(
+    deps: &WorkspaceDeps,
+    ctx: &TabContext,
+    intent: NewGitHubComment,
+    client_id: Option<String>,
+    files: &[DiffFile],
+    expected_head: Option<String>,
+) -> Result<PostedComment, WorkspaceError> {
     let diff_file = match &intent {
         NewGitHubComment::Line { file, .. } => files.iter().find(|f| f.path == *file),
         NewGitHubComment::Reply { .. } | NewGitHubComment::General { .. } => None,
@@ -122,6 +134,7 @@ pub(crate) fn post_with(
                     branch_diff_hash: ctx.branch_diff_hash.clone(),
                     diff_hash: ctx.diff_hash.clone(),
                     client_id,
+                    expected_head,
                 },
             )
             .map_err(|error| WorkspaceError::Failed(error.to_string()))?
@@ -197,6 +210,59 @@ pub(crate) fn reply_to_github_thread(
     let intent = NewGitHubComment::reply(parent_id.to_string(), body.to_string());
     let id = post(deps, ctx, intent, client_id).and_then(created_id)?;
     Ok((id, stored_comments(ctx)))
+}
+
+pub(crate) fn set_github_thread_resolved(
+    deps: &WorkspaceDeps,
+    ctx: &TabContext,
+    id: &str,
+    resolved: bool,
+) -> Written<String> {
+    let comments = comments_payload(ctx)
+        .ok_or_else(|| WorkspaceError::Failed("the comments file is missing".to_string()))?;
+    let row = comments
+        .comments
+        .iter()
+        .find(|comment| comment.id == id)
+        .ok_or_else(|| WorkspaceError::Failed(format!("Comment not found: {id}")))?;
+    let github_id = row.github_id.ok_or_else(|| {
+        WorkspaceError::Failed(
+            "This comment is not on GitHub, so its thread cannot be resolved there".to_string(),
+        )
+    })?;
+    let (owner, repo, number) = comments
+        .github
+        .as_ref()
+        .and_then(|pr| Some((pr.owner.as_str(), pr.repo.as_str(), pr.pr_number?)))
+        .ok_or_else(|| {
+            WorkspaceError::Failed(
+                "This comment's pull request is not recorded; pull comments first".to_string(),
+            )
+        })?;
+    let github = &deps.ports().github;
+    github
+        .set_review_thread_resolved(owner, repo, number, github_id, resolved)
+        .map_err(|error| {
+            let verb = if resolved { "resolve" } else { "unresolve" };
+            WorkspaceError::Failed(format!("Failed to {verb} the thread on GitHub: {error}"))
+        })?;
+    github.invalidate_comments();
+    crate::annotations::set_github_row_resolved(ctx, id, resolved)
+}
+
+pub(crate) fn resolve_thread(deps: &WorkspaceDeps, ctx: &TabContext, id: &str) -> Written<String> {
+    let posted = comments_payload(ctx).is_some_and(|comments| {
+        comments.github.is_some()
+            && comments
+                .comments
+                .iter()
+                .any(|comment| comment.id == id && comment.github_id.is_some())
+    });
+    if posted {
+        set_github_thread_resolved(deps, ctx, id, true)
+    } else {
+        crate::annotations::resolve_thread(ctx, id)
+    }
 }
 
 /// Deletes a posted comment's posted replies on GitHub, then the comment,
@@ -383,10 +449,16 @@ pub(crate) fn promote_to_comment(
 pub(crate) fn promote_finding_to_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
+    shown: Option<&TabContent>,
     finding_id: &str,
     body: Option<String>,
 ) -> Written<String> {
-    let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let mut state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    if let Some(content) = shown {
+        content
+            .attach_over(&content.diff.files, None)
+            .in_memory(&mut state);
+    }
     let review = state
         .review
         .as_ref()
@@ -401,14 +473,42 @@ pub(crate) fn promote_finding_to_comment(
                 .map(|finding| (path, finding))
         })
         .ok_or_else(|| WorkspaceError::Failed(format!("Finding not found: {finding_id}")))?;
+    let renamed = shown.is_some_and(|content| {
+        state.renamed_from.values().any(|old| old == file)
+            && !content.diff.files.iter().any(|shown| &shown.path == file)
+    });
+    if renamed {
+        return Err(WorkspaceError::Failed(format!(
+            "{file} was renamed in this diff; the finding cannot be posted to its new path yet"
+        )));
+    }
+    let unparsed = shown.is_some_and(|content| {
+        content.diff.meta.lazy
+            && content
+                .diff
+                .files
+                .iter()
+                .any(|shown| &shown.path == file && shown.hunks.is_empty() && !shown.compacted)
+    });
+    if unparsed {
+        return Err(WorkspaceError::Failed(format!(
+            "{file} is not parsed yet; open it before posting the finding"
+        )));
+    }
+    let source = (file.clone(), finding.clone());
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
-    let promoted = er_core::promote::promote_finding(file, finding, &replies, body)
-        .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
-    let posted = post(
+    let promoted =
+        er_core::promote::promote_finding(file, finding, &replies, body, suggest_view(shown))
+            .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
+    let expected_head = promoted.expected_head().map(str::to_string);
+    let files = parse_diff(&fetch_raw(deps, ctx)?);
+    let posted = post_pinned(
         deps,
         ctx,
         NewGitHubComment::from(promoted),
         Some(format!("c-promote-finding-{finding_id}")),
+        &files,
+        expected_head,
     )?;
     // The finding is removed only once GitHub holds the comment, so a failure
     // keeps it and a retry adopts the post.
@@ -429,9 +529,34 @@ pub(crate) fn promote_finding_to_comment(
     if promotions.remove(finding_id).is_some() {
         let _ = er_store::kinds::promotions::save_finding_promotions(&ctx.er_dir, &promotions);
     }
+    let promoted_at = er_core::clock::now_rfc3339();
+    if let Err(error) =
+        er_store::kinds::review_rounds::update_review_rounds(&ctx.er_dir, |rounds| {
+            er_core::review_rounds::mark_promoted(rounds, &source.0, &source.1, &promoted_at);
+        })
+    {
+        log::warn!("promote: could not mark the finding promoted in review-rounds.json: {error}");
+    }
     // The review the finding left merges several sidecars, so the actor reads
     // each reader's AI state again rather than patching one file.
     Ok((posted.id, stored_threads(ctx)))
+}
+
+pub(crate) fn suggest_view(shown: Option<&TabContent>) -> er_core::promote::SuggestView<'_> {
+    match shown {
+        Some(content) if shows_the_pr_diff(&content.tab) => {
+            er_core::promote::SuggestView::Pr(content.diff.meta.preview_head_oid.as_deref())
+        }
+        _ => er_core::promote::SuggestView::NotPr,
+    }
+}
+
+fn shows_the_pr_diff(tab: &er_core::tab_identity::ResolvedTab) -> bool {
+    match tab.mode {
+        DiffMode::PrDiff => true,
+        DiffMode::Tour => false,
+        mode => tab.identity().is_remote() && !crate::history::own_diff(mode),
+    }
 }
 
 fn remember_for_retry(deps: &WorkspaceDeps, request: GitHubPostRequest) {

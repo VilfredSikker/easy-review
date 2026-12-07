@@ -19,7 +19,7 @@ interface ReviewFlowAdapterDeps {
 function action(command: string, args: Args): ReviewFlowAction | null {
   switch (command) {
     case "start_review_flow":
-      return { kind: "start", scope: String(args.scope ?? "") };
+      return { kind: "start", scope: String(args.scope ?? ""), full: args.full === true };
     case "confirm_review_flow":
       return { kind: "confirm" };
     case "decline_review_flow":

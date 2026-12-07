@@ -320,7 +320,8 @@ fn seed(dir: &str, hash: &str, graded: bool, note: &str) {
     let row = |id: &str, file: &str, line: usize, text: &str, resolved: bool| {
         serde_json::json!({
             "id": id, "file": file, "hunk_index": usize::from(line > 20),
-            "line_start": line, "line_content": "c", "text": text, "resolved": resolved
+            "line_start": line, "line_content": format!("let changed_{0} = {0}; // edited", line - 1),
+            "text": text, "resolved": resolved
         })
     };
     let mut reply = row("q3", "src/f001.rs", 31, "Answered here", false);

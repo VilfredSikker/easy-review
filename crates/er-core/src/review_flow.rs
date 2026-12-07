@@ -3,9 +3,13 @@ use crate::triage::{TriageReview, TriageVerdictPrimary};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum FlowDepth {
     Quick,
+    #[default]
     Standard,
     Deep,
 }

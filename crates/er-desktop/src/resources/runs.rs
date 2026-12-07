@@ -36,6 +36,9 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::SendNoteToAgent { tab, note_id } => {
             crate::runs::send_note(desktop, Some(tab), note_id)
         }
+        Command::FixFindings { tab, finding_ids } => {
+            crate::runs::fix_findings(desktop, Some(tab), finding_ids)
+        }
         Command::RunPrTriage {
             project_id,
             pr_number,

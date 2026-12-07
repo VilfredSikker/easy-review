@@ -1,12 +1,13 @@
-import type { Ai, Confidence, FlatFinding, ThreadView } from "$lib/pageTypes";
+import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
 import { findingAgentLabels } from "$lib/aiReviewAgents";
-import { mergeFindingReplies } from "$lib/findingReplies";
+import { findingDrawable } from "$lib/diffAnnotations";
 import { findingsPanelView, type FindingsPanelView } from "$lib/components/rpanel/findingsPanel";
 
 export interface OverviewFindingsView extends FindingsPanelView {
   lenses: string[];
   /** Distinct providers behind the open findings (ADR 0044/0045: raisers, never the arbiter). */
   reviewerCount: number;
+  detachedCount: number;
 }
 
 /**
@@ -19,7 +20,8 @@ export function overviewFindingsView(
   ai: Pick<Ai, "findings" | "resolved_findings"> | null,
   minTrust: Confidence,
 ): OverviewFindingsView {
-  const open = ai?.findings ?? [];
+  const all = ai?.findings ?? [];
+  const open = all.filter(findingDrawable);
   const view = findingsPanelView(open, ai?.resolved_findings ?? [], {
     severity: "all",
     minTrust,
@@ -27,7 +29,7 @@ export function overviewFindingsView(
   });
   const lenses = [...new Set(open.flatMap(findingAgentLabels))];
   const providers = new Set(open.flatMap((f) => f.providers.map((p) => p.trim()).filter(Boolean)));
-  return { ...view, lenses, reviewerCount: providers.size };
+  return { ...view, lenses, reviewerCount: providers.size, detachedCount: all.length - open.length };
 }
 
 export function lensCaption(lenses: readonly string[], reviewerCount: number): string {
@@ -57,15 +59,3 @@ export function canPromote(
  * the same body the inline card's Promote opens with so both entry points
  * post the same thing.
  */
-export function promoteBody(finding: FlatFinding, thread: ThreadView | null): string {
-  const parts = [finding.message_markdown ? `${finding.title}\n\n${finding.message_markdown}` : finding.title];
-  for (const r of mergeFindingReplies(finding, thread)) {
-    if (r.body_markdown === "…thinking") continue;
-    const quoted = r.body_markdown
-      .split("\n")
-      .map((l) => `> ${l}`)
-      .join("\n");
-    parts.push(`> **${r.author}** replied:\n${quoted}`);
-  }
-  return parts.join("\n\n");
-}

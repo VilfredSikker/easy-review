@@ -150,7 +150,7 @@ pub fn apply_round3_verdicts(
     output: &super::schema::Round3Output,
     auto_accept: f32,
 ) {
-    let mut inherited: Vec<(String, Vec<String>)> = Vec::new();
+    let mut inherited: Vec<(String, Vec<String>, bool)> = Vec::new();
 
     for v in &output.verdicts {
         let Some(f) = findings.iter_mut().find(|x| x.id == v.finding_id) else {
@@ -158,9 +158,7 @@ pub fn apply_round3_verdicts(
         };
         let verdict = parse_verdict(&v.verdict, v.merged_into.as_deref());
         if let Verdict::Merged { into } = &verdict {
-            if !f.raised_by.is_empty() {
-                inherited.push((into.clone(), f.raised_by.clone()));
-            }
+            inherited.push((into.clone(), f.raised_by.clone(), f.pre_existing));
         }
         f.verdict = verdict;
         f.confidence = v.confidence;
@@ -170,10 +168,14 @@ pub fn apply_round3_verdicts(
         }
     }
 
-    for (into, raisers) in inherited {
+    for (into, raisers, pre_existing) in inherited {
         let Some(survivor) = findings.iter_mut().find(|x| x.id == into) else {
             continue;
         };
+        if raisers.is_empty() {
+            continue;
+        }
+        survivor.pre_existing &= pre_existing;
         for raiser in raisers {
             if !survivor.raised_by.contains(&raiser) {
                 survivor.raised_by.push(raiser);
@@ -245,6 +247,7 @@ mod tests {
             id: id.into(),
             file: "f.rs".into(),
             line: None,
+            hunk_index: None,
             title: "t".into(),
             body: "b".into(),
             severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
@@ -258,6 +261,7 @@ mod tests {
             evidence: vec![],
             override_: None,
             accepted_at: None,
+            pre_existing: false,
         };
         let mut findings = vec![
             finding("keep", vec!["security"]),
@@ -292,6 +296,102 @@ mod tests {
     }
 
     #[test]
+    fn an_arbiter_merge_keeps_pre_existing_only_when_both_claims_say_so() {
+        use super::super::model::ArenaFinding;
+        use super::super::schema::{Round3Output, Round3Verdict};
+
+        let finding = |id: &str, pre_existing: bool| ArenaFinding {
+            id: id.into(),
+            file: "f.rs".into(),
+            line: None,
+            hunk_index: None,
+            title: "t".into(),
+            body: "b".into(),
+            severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
+            raised_by: vec![id.to_string()],
+            verdict: Verdict::Pending,
+            confidence: 0.0,
+            rationale: String::new(),
+            rounds: vec![],
+            merge_candidates: vec![],
+            merged_children: vec![],
+            evidence: vec![],
+            override_: None,
+            accepted_at: None,
+            pre_existing,
+        };
+        let merge = |child: &str, into: &str| Round3Verdict {
+            finding_id: child.into(),
+            verdict: "merged".into(),
+            confidence: 0.9,
+            rationale: "same issue".into(),
+            merged_into: Some(into.into()),
+        };
+        let mut findings = vec![
+            finding("old", true),
+            finding("new", false),
+            finding("also-old", true),
+            finding("old-too", true),
+        ];
+        let out = Round3Output {
+            verdicts: vec![merge("new", "old"), merge("old-too", "also-old")],
+        };
+
+        apply_round3_verdicts(&mut findings, &out, 0.75);
+
+        assert!(!findings[0].pre_existing, "a raiser tied it to the change");
+        assert!(findings[2].pre_existing, "both claims called it old");
+    }
+
+    #[test]
+    fn an_arbiter_merge_of_a_child_with_no_raisers_keeps_the_survivors_flag() {
+        use super::super::model::ArenaFinding;
+        use super::super::schema::{Round3Output, Round3Verdict};
+
+        let finding = |id: &str, raised_by: Vec<String>, pre_existing: bool| ArenaFinding {
+            id: id.into(),
+            file: "f.rs".into(),
+            line: None,
+            hunk_index: None,
+            title: "t".into(),
+            body: "b".into(),
+            severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
+            raised_by,
+            verdict: Verdict::Pending,
+            confidence: 0.0,
+            rationale: String::new(),
+            rounds: vec![],
+            merge_candidates: vec![],
+            merged_children: vec![],
+            evidence: vec![],
+            override_: None,
+            accepted_at: None,
+            pre_existing,
+        };
+        let mut findings = vec![
+            finding("old", vec!["security".into()], true),
+            finding("orphan", vec![], false),
+        ];
+        let out = Round3Output {
+            verdicts: vec![Round3Verdict {
+                finding_id: "orphan".into(),
+                verdict: "merged".into(),
+                confidence: 0.9,
+                rationale: "same issue".into(),
+                merged_into: Some("old".into()),
+            }],
+        };
+
+        apply_round3_verdicts(&mut findings, &out, 0.75);
+
+        assert!(
+            findings[0].pre_existing,
+            "no raiser said the change wrote it"
+        );
+        assert_eq!(findings[0].raised_by, vec!["security".to_string()]);
+    }
+
+    #[test]
     fn tie_breaks_toward_higher_severity() {
         let votes = vec![RiskLevel::High, RiskLevel::Medium, RiskLevel::Medium];
         assert_eq!(majority_severity(&votes), RiskLevel::Medium);
@@ -308,6 +408,7 @@ mod tests {
             id: "fid".into(),
             file: "f.rs".into(),
             line: None,
+            hunk_index: None,
             title: "t".into(),
             body: "b".into(),
             severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
@@ -321,6 +422,7 @@ mod tests {
             evidence: vec![],
             override_: None,
             accepted_at: None,
+            pre_existing: false,
         }];
         let out = Round3Output {
             verdicts: vec![super::super::schema::Round3Verdict {
@@ -395,6 +497,7 @@ mod tests {
             id: "f".into(),
             file: "a.rs".into(),
             line: None,
+            hunk_index: None,
             title: "t".into(),
             body: "b".into(),
             severity_by_round: BTreeMap::from([(1, RiskLevel::High)]),
@@ -417,6 +520,7 @@ mod tests {
             evidence: vec![],
             override_: None,
             accepted_at: None,
+            pre_existing: false,
         };
 
         assert!(quorum_from_findings(std::slice::from_ref(&finding), 1)

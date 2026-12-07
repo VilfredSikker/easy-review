@@ -205,11 +205,12 @@ impl ReviewHub {
 
     /// One submit covers both cases: the service submits the draft when one
     /// exists, and otherwise posts the decision with the summary.
-    pub fn submit(&self, content: &TabContent) -> Command {
+    pub fn submit(&self, content: &TabContent, expected_head: String) -> Command {
         Command::SubmitPendingReview {
             context: content.context.clone(),
             event: self.event,
             summary: self.summary.clone(),
+            expected_head,
         }
     }
 }

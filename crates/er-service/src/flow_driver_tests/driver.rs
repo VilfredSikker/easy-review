@@ -143,7 +143,7 @@ pub(super) fn with_second_provider(config: &mut ErConfig) {
 
 /// A harness holding `config` and the view of `dirs`, in a process-wide
 /// storage root: stage workers commit through the store on their own threads.
-fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
+pub(super) fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
     let dirs = dirs(dir);
     er_store::root::with_process_test_storage_root(dir, || {
         let harness = Harness::new(Ports::cli());
@@ -580,7 +580,7 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
     });
 }
 
-fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
+pub(super) fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
     let hash = crate::config::ensure_review_inputs_from_config(
         bucket,
         &er_core::diff::filter_raw_diff_exclude_globs(RAW, &[]),
@@ -866,9 +866,17 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
         // producer's omitted default fields, so parse both sides and compare
         // their canonical form: the findings and hash must survive the
         // verifier untouched.
-        let before: er_core::review::ErReview =
+        let mut before: er_core::review::ErReview =
             serde_json::from_slice(&std::fs::read(bucket.join("review.before-arbiter")).unwrap())
                 .unwrap();
+        er_core::hash::stamp_file_hashes(&mut before.file_hashes, RAW);
+        er_core::finding_context::stamp_findings(
+            before
+                .files
+                .iter_mut()
+                .map(|(path, file)| (path, &mut file.findings)),
+            RAW,
+        );
         let stored = er_store::envelope::parse::<er_core::review::ErReview>(
             serde_json::from_slice(&std::fs::read(bucket.join("review.json")).unwrap()).unwrap(),
         );

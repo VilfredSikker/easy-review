@@ -103,6 +103,7 @@ fn launch(state: &DesktopState, dir: &Path, kind: &str, branch: &str) -> er_serv
         prepared_diff: false,
         host_write_diagram: None,
         scoped_stamp: None,
+        scoped_inputs: None,
         config,
         selection: er_service::front_end::config::AiSelection {
             provider_id,
@@ -405,8 +406,10 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
             let kinds: Vec<String> = tasks(&state).into_iter().map(|row| row.kind).collect();
             assert!(kinds.iter().any(|k| k == kind), "{kind}: {kinds:?}");
         }
-        let listed = std::fs::read_to_string(Path::new(&bucket).join("review-files.txt"));
-        assert_eq!(listed.ok().as_deref(), Some("src/f1.rs\n"));
+        assert!(
+            !Path::new(&bucket).join("review-files.txt").exists(),
+            "a scoped run narrowed the bucket instead of its staging"
+        );
         release(&state, &agent);
     });
 }
@@ -869,6 +872,57 @@ fn a_validation_starts_on_the_host() {
         assert!(sent.is_ok(), "{sent:?}");
         let kinds: Vec<String> = tasks(&state).into_iter().map(|row| row.kind).collect();
         assert!(kinds.contains(&"validate".to_string()), "{kinds:?}");
+        release(&state, &agent);
+    });
+}
+
+#[test]
+fn fix_findings_queues_a_run() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let tab = open(&state, dir.path(), "a");
+        let bucket = bucket(&state, &tab);
+        let review = serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "created_at": "2026-11-23T00:00:00Z",
+            "files": { "src/f0.rs": { "risk": "high", "findings": [
+                { "id": "f-1", "severity": "high", "title": "Leak", "line_start": 1 },
+                { "id": "f-2", "severity": "low", "title": "Name", "line_start": 2 }
+            ] } }
+        });
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            Path::new(&bucket),
+            review,
+        );
+        let reloaded = state.service.send_and_wait(
+            &crate::service::actor_key(&tab.1),
+            er_service::Command::ReloadSidecars { key: tab.0 },
+        );
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let command = Command::FixFindings {
+            tab: er_service::wire_tab_key(tab.0),
+            finding_ids: None,
+        };
+        let sent = send(&state, "fix_findings", command);
+        assert!(sent.is_ok(), "{sent:?}");
+        let row = tasks(&state)
+            .into_iter()
+            .find(|row| row.kind == er_service::runs::fix::FIX_FINDINGS_COMMAND)
+            .unwrap_or_else(|| panic!("no fix task: {:?}", tasks(&state)));
+        assert_eq!(
+            (row.er_dir.as_str(), row.status.as_str()),
+            (bucket.as_str(), "running")
+        );
+        let again = Command::FixFindings {
+            tab: er_service::wire_tab_key(tab.0),
+            finding_ids: None,
+        };
+        let refused = send(&state, "fix_findings", again).err();
+        assert!(
+            refused.is_some_and(|e| e.message.contains("already fixing findings")),
+            "a second fix waits for the first"
+        );
         release(&state, &agent);
     });
 }

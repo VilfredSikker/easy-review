@@ -64,6 +64,20 @@ fn ids(state: &AiState, file: &str) -> Vec<String> {
         .collect()
 }
 
+fn earlier(state: &AiState, file: &str) -> Vec<bool> {
+    state
+        .review
+        .as_ref()
+        .expect("a projected review")
+        .files
+        .get(file)
+        .expect("file in the review")
+        .findings
+        .iter()
+        .map(|finding| finding.earlier_review)
+        .collect()
+}
+
 fn canonical_with_unserialized_providers(
     review: Option<&ErReview>,
     effect: &ArbiterEffect,
@@ -268,7 +282,8 @@ fn case_03_experts_only() -> Value {
     let review = state.review.as_ref().expect("a synthesized review");
     assert_eq!(review.diff_hash, "H");
     assert_eq!(review.created_at, "2026-01-02T00:00:00Z");
-    assert_eq!(ids(&state, "a.rs"), ["sec-1"]);
+    assert_eq!(ids(&state, "a.rs"), ["pat-1", "sec-1"]);
+    assert_eq!(earlier(&state, "a.rs"), [true, false]);
     canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
@@ -278,9 +293,9 @@ fn case_03_experts_only() -> Value {
 }
 
 #[test]
-fn projection_experts_only_without_review() {
+fn projection_experts_only_keeps_an_earlier_expert_marked() {
     assert_golden(
-        "projection_experts_only_without_review",
+        "projection_experts_only_keeps_an_earlier_expert_marked",
         case_03_experts_only(),
         include_str!("golden/findings_projection/case_03_experts_only.json"),
     );
@@ -340,7 +355,8 @@ fn case_04_stale_generation_expert() -> Value {
     );
 
     let state = load(dir.path());
-    assert_eq!(ids(&state, "a.rs"), ["f-1", "rel-1"]);
+    assert_eq!(ids(&state, "a.rs"), ["f-1", "rel-1", "sec-1"]);
+    assert_eq!(earlier(&state, "a.rs"), [false, false, true]);
     canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
@@ -350,9 +366,9 @@ fn case_04_stale_generation_expert() -> Value {
 }
 
 #[test]
-fn projection_keeps_experts_sharing_the_stale_review_hash() {
+fn projection_keeps_same_generation_experts_and_marks_an_older_one() {
     assert_golden(
-        "projection_keeps_experts_sharing_the_stale_review_hash",
+        "projection_keeps_same_generation_experts_and_marks_an_older_one",
         case_04_stale_generation_expert(),
         include_str!("golden/findings_projection/case_04_stale_generation_expert.json"),
     );
@@ -411,7 +427,13 @@ fn case_05b_professor_stale() -> Value {
     );
 
     let state = load(dir.path());
-    assert!(state.review.is_none(), "a stale professor builds no review");
+    let review = state
+        .review
+        .as_ref()
+        .expect("an earlier professor still builds a shell");
+    assert_eq!(review.diff_hash, "H");
+    assert_eq!(ids(&state, "a.rs"), ["prof-1"]);
+    assert_eq!(earlier(&state, "a.rs"), [true]);
     canonical_with_unserialized_providers(
         state.review.as_ref(),
         &state.arbiter_effect,
@@ -421,9 +443,9 @@ fn case_05b_professor_stale() -> Value {
 }
 
 #[test]
-fn projection_professor_stale() {
+fn projection_professor_from_an_earlier_head_is_kept_and_marked() {
     assert_golden(
-        "projection_professor_stale",
+        "projection_professor_from_an_earlier_head_is_kept_and_marked",
         case_05b_professor_stale(),
         include_str!("golden/findings_projection/case_05b_professor_stale.json"),
     );
@@ -557,6 +579,8 @@ fn case_07_expert_order() -> Value {
         professor: None,
         arbiter: None,
         validation: None,
+        rounds: None,
+        dismissed: &[],
         current_diff_hash: "H",
     });
     let review = projection.review.as_ref().expect("a projected review");
@@ -627,6 +651,8 @@ fn case_08_provenance_before_the_arbiter() -> Value {
         professor: None,
         arbiter: Some(&arbiter),
         validation: None,
+        rounds: None,
+        dismissed: &[],
         current_diff_hash: "H",
     });
     let review = projection.review.as_ref().expect("a projected review");

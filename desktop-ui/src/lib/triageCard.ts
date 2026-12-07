@@ -79,13 +79,38 @@ const REACH_TONE: Record<string, PillTone> = {
   isolated: "success",
 };
 
+const PEOPLE_LABEL: Record<string, string> = {
+  none: "no person",
+  one: "1 person",
+  two: "2 people",
+};
+
+const PEOPLE_TONE: Record<string, PillTone> = {
+  none: "success",
+  one: "neutral",
+  two: "warning",
+};
+
+function peoplePill(triage: TriageView): TriagePill | null {
+  const people = triage.people_needed;
+  if (!people) return null;
+  return {
+    label: PEOPLE_LABEL[people.level] ?? "people unknown",
+    tone: PEOPLE_TONE[people.level] ?? "neutral",
+    title: ["People needed", ...people.reasons].join("\n"),
+  };
+}
+
 /**
- * The pills in reading order: how risky, how far it reaches, whether a guard
- * keeps it off, how sure the agent is, and how big the diff is. A signal the
- * triage did not record gets no pill.
+ * The pills in reading order: how many people it needs, how risky, how far it
+ * reaches, whether a guard keeps it off, how sure the agent is, and how big
+ * the diff is. A signal the triage did not record gets no pill.
  */
 export function summaryPills(triage: TriageView): TriagePill[] {
   const pills: TriagePill[] = [];
+
+  const people = peoplePill(triage);
+  if (people) pills.push(people);
 
   const reviewed = triage.review_update;
   if (reviewed) {
