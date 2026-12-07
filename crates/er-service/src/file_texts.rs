@@ -41,18 +41,21 @@ impl TextSource<'_> {
             .into_iter()
             .filter_map(|path| {
                 let file = files.iter().find(|file| file.path == path)?;
-                Some((path, self.text_of(file)))
+                Some((path, self.text_of(file)?))
             })
             .collect()
     }
 
-    fn text_of(&self, file: &DiffFile) -> KeptText {
+    fn text_of(&self, file: &DiffFile) -> Option<KeptText> {
         let key = file_text_key(&self.inputs, &file.path);
         if let Some(kept) = self.kept.get(&file.path).filter(|kept| kept.key == key) {
-            return kept.clone();
+            return Some(kept.clone());
         }
-        let text = self.ports.and_then(|ports| self.read(ports, file));
-        KeptText { key, text }
+        let ports = self.ports?;
+        Some(KeptText {
+            text: self.read(ports, file),
+            key,
+        })
     }
 
     fn read(&self, ports: &Ports, file: &DiffFile) -> Option<Arc<str>> {
@@ -71,7 +74,7 @@ impl TextSource<'_> {
         capture_file_text(&source, &file.path, Some(file.status.clone()))
             .ok()?
             .local_only(self.inputs.repo_root)?
-            .read(&*ports.git)
+            .read_local(&*ports.git)
             .ok()
             .map(Arc::from)
     }
@@ -90,20 +93,7 @@ fn wanted(
     facts: &FileFacts,
     current_hash: &str,
 ) -> BTreeSet<String> {
-    let renamed = renamed_from(files);
-    let current = |stored: &str| {
-        files
-            .iter()
-            .find(|file| file.path == stored)
-            .or_else(|| {
-                files.iter().find(|file| {
-                    renamed
-                        .get(&file.path)
-                        .is_some_and(|old| old.as_str() == stored)
-                })
-            })
-            .map(|file| file.path.clone())
-    };
+    let current = |stored: &str| current_path(files, stored);
     let plan = plan_anchor_updates(state, files, lazy, facts, current_hash);
     let private = state
         .questions
@@ -136,6 +126,21 @@ fn wanted(
         }
     }
     wanted
+}
+
+pub(crate) fn current_path<F: Borrow<DiffFile>>(files: &[F], stored: &str) -> Option<String> {
+    let renamed = renamed_from(files);
+    let files = files.iter().map(Borrow::borrow);
+    let mut current = None;
+    for file in files {
+        if file.path == stored {
+            return Some(file.path.clone());
+        }
+        if current.is_none() && renamed.get(&file.path).is_some_and(|old| old == stored) {
+            current = Some(file.path.clone());
+        }
+    }
+    current
 }
 
 fn line_gone(plan: &AnchorPlan, id: &str) -> bool {

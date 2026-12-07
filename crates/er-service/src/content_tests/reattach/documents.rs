@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use er_core::preview_key::file_preview_key;
@@ -378,7 +379,11 @@ fn reads(git: &FakeGit, github: &FakeGitHub) -> Vec<String> {
     git.calls()
         .into_iter()
         .chain(github.calls())
-        .filter(|call| call.starts_with("read_blob(") || call.starts_with("api_get_bounded("))
+        .filter(|call| {
+            ["read_blob(", "read_local_blob(", "api_get_bounded("]
+                .iter()
+                .any(|read| call.starts_with(read))
+        })
         .collect()
 }
 
@@ -456,7 +461,10 @@ fn place_document_threads_is_refused_when_the_preview_key_moved() -> anyhow::Res
 
         let refused = handle.send_and_wait_with(place(&content, "moved".to_string()), WAIT);
 
-        assert!(refused.is_err(), "{refused:?}");
+        assert!(
+            matches!(refused, Err(crate::WorkspaceError::Stale(_))),
+            "{refused:?}"
+        );
         assert_eq!(
             document_threads(&*content_of(&handle.view(), key)?),
             unverified_at(OLD_LINE)
@@ -542,7 +550,10 @@ fn pr_view_of_a_local_tab_places_a_document_anchor_from_the_local_blob() -> anyh
         let reads = reads(&git, &github);
         assert!(!reads.is_empty(), "the local blob is read");
         assert!(
-            reads.iter().all(|call| call.contains("spec=\"2222222\"")),
+            reads
+                .iter()
+                .all(|call| call.starts_with("read_local_blob(")
+                    && call.contains("spec=\"2222222\"")),
             "{reads:?}"
         );
         Ok(())
@@ -564,6 +575,158 @@ fn pr_view_of_a_local_tab_does_no_remote_read_for_a_document_anchor() -> anyhow:
             .filter(|call| call.starts_with("api_get_bounded("))
             .collect();
         assert_eq!(remote, Vec::<String>::new());
+        Ok(())
+    })
+}
+
+fn write_hidden(repo: &str) -> anyhow::Result<()> {
+    std::fs::create_dir_all(Path::new(repo).join("src"))?;
+    let mut text = "// line\n".repeat(20);
+    text.push_str("fn hidden() {}\n");
+    std::fs::write(Path::new(repo).join("src/a.rs"), text)?;
+    Ok(())
+}
+
+fn hidden_line(content: &crate::TabContent) -> Option<(u64, bool)> {
+    wire_of(content)
+        .threads
+        .iter()
+        .find(|t| t.id == "q-h")
+        .map(|t| (t.line, t.unverified))
+}
+
+fn lazy_with_hidden(repo: &str) -> anyhow::Result<(WorkspaceHandle, Arc<FakeGit>, TabKey)> {
+    write_hidden(repo)?;
+    let git = git(&lazy_raw());
+    let handle = actor_over(git.clone());
+    let key = TabKey::next();
+    load(&handle, key, repo)?;
+    let er_dir = loaded_bucket(&handle, key)?;
+    write_questions(
+        &er_dir,
+        vec![private_row("q-h", OLD_LINE, "fn hidden() {}")],
+    );
+    let mut pad = private_row("n-pad", 1, "nothing");
+    pad["file"] = json!("pad/0.rs");
+    write_notes(&er_dir, vec![pad]);
+    handle.send_and_wait_with(refresh(key), WAIT)?;
+    Ok((handle, git, key))
+}
+
+#[test]
+fn a_text_the_unported_attach_never_read_is_read_by_the_next_reload() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let (handle, git, key) = lazy_with_hidden(repo)?;
+        let content = content_of(&handle.view(), key)?;
+        let github: Arc<dyn er_github::GitHub> = Arc::new(FakeGitHub::default());
+        let git: Arc<dyn er_git::Git> = git;
+        let deps = WorkspaceDeps::new(Ports { git, github });
+        let paths = vec!["src/a.rs".to_string()];
+        let (files, _) =
+            crate::effect::parse_files(&deps, &content.tab, &content.diff, &paths, false);
+        let parsed = content.with_parsed(files, &[], content.diff.revision + 1);
+
+        let unported = parsed.reattached_at(&BTreeSet::from(["src/a.rs".to_string()]), None);
+        assert!(
+            !unported.reattachment.texts.contains_key("src/a.rs"),
+            "a text never read is not kept as a failed read"
+        );
+        let next = parsed.with_ai(unported, parsed.ai.revision + 1);
+        let reloaded = crate::effect::reload_ai(&deps, &next, true)
+            .ok_or_else(|| anyhow::anyhow!("no reload"))?;
+        let read = reloaded.reattachment.texts.get("src/a.rs");
+        assert!(read.is_some_and(|kept| kept.text.is_some()), "{read:?}");
+        let placed = next.with_ai(reloaded, next.ai.revision + 1);
+        assert_eq!(hidden_line(&placed), Some((21, false)));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_partial_parse_keeps_the_texts_of_the_other_files() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let (handle, _, key) = lazy_with_hidden(repo)?;
+        let parse = |path: &str| Command::ParseFiles {
+            key,
+            paths: vec![path.to_string()],
+            expand: false,
+        };
+        handle.send_and_wait_with(parse("src/a.rs"), WAIT)?;
+        let first = content_of(&handle.view(), key)?;
+        assert!(first.ai.reattachment.texts.contains_key("src/a.rs"));
+        assert_eq!(hidden_line(&first), Some((21, false)));
+
+        handle.send_and_wait_with(parse("pad/0.rs"), WAIT)?;
+
+        let second = content_of(&handle.view(), key)?;
+        assert!(
+            second.ai.revision > first.ai.revision,
+            "the note's file parsed"
+        );
+        assert!(second.ai.reattachment.texts.contains_key("src/a.rs"));
+        assert_eq!(hidden_line(&second), Some((21, false)));
+        Ok(())
+    })
+}
+
+#[test]
+fn place_document_threads_refuses_a_text_over_the_preview_cap() -> anyhow::Result<()> {
+    with_root(|_| {
+        let (handle, _, _) = remote_handle(&doc_raw());
+        let (key, _) = load_remote(&handle, "")?;
+        let content = content_of(&handle.view(), key)?;
+        let mut command = place(&content, preview_key_of(&content));
+        if let Command::PlaceDocumentThreads { source, .. } = &mut command {
+            *source = "x".repeat(er_github::preview_read::MAX_PREVIEW_BYTES + 1);
+        }
+
+        let refused = handle.send_and_wait_with(command, WAIT);
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(
+            document_threads(&*content_of(&handle.view(), key)?),
+            unverified_at(OLD_LINE)
+        );
+        Ok(())
+    })
+}
+
+const RENAMED_DOC_DIFF: &str = "\
+diff --git a/docs/old.md b/docs/a.md
+similarity index 90%
+rename from docs/old.md
+rename to docs/a.md
+index 1111111..2222222 100644
+--- a/docs/old.md
++++ b/docs/a.md
+@@ -1,1 +1,1 @@
+-# Old title
++# Title
+";
+
+#[test]
+fn a_document_row_under_a_renamed_files_old_path_asks_for_its_text() -> anyhow::Result<()> {
+    with_root(|_| {
+        let (handle, _, _) = remote_handle(&format!("{AFTER}{RENAMED_DOC_DIFF}"));
+        let key = TabKey::next();
+        let tab = remote_tab();
+        handle.send_and_wait_with(
+            Command::LoadTab {
+                key,
+                tab,
+                mode: None,
+            },
+            WAIT,
+        )?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        std::fs::create_dir_all(&er_dir)?;
+        let mut row = document_row("q-d", "");
+        row["file"] = json!("docs/old.md");
+        write_questions(&er_dir, vec![row]);
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert!(content.needs_document_text(DOC));
         Ok(())
     })
 }

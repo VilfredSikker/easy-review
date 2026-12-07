@@ -68,6 +68,12 @@ pub trait Git: Send + Sync {
 
     fn blob_oid(&self, root: &str, spec: &str) -> Result<String, GitError>;
     fn read_blob(&self, root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError>;
+    fn read_local_blob(
+        &self,
+        root: &str,
+        spec: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, GitError>;
     fn paths_present_at(
         &self,
         root: &str,
@@ -249,6 +255,15 @@ impl Git for CliGit {
 
     fn read_blob(&self, root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError> {
         crate::status::git_read_blob(root, spec, max_bytes)
+    }
+
+    fn read_local_blob(
+        &self,
+        root: &str,
+        spec: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, GitError> {
+        crate::status::git_read_local_blob(root, spec, max_bytes)
     }
 
     fn paths_present_at(

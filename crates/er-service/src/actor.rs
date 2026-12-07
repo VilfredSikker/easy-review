@@ -6,6 +6,7 @@
 //! The guard in [`crate::guard`] turns a port call on this thread into a
 //! panic at the call site.
 
+use er_github::preview_read::MAX_PREVIEW_BYTES;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -615,9 +616,15 @@ fn handle_command(
                 })
                 .collect();
             if shown.is_empty() {
-                let _ = reply.send(Err(WorkspaceError::Failed(
+                let _ = reply.send(Err(WorkspaceError::Stale(
                     "The document changed. Open its preview again".into(),
                 )));
+                return;
+            }
+            if source.len() > MAX_PREVIEW_BYTES {
+                let _ = reply.send(Err(WorkspaceError::Failed(format!(
+                    "{file} is over {MAX_PREVIEW_BYTES} bytes; the document was not placed"
+                ))));
                 return;
             }
             spawn_effect(tx, reply, move || {

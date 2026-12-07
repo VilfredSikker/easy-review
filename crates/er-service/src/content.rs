@@ -27,7 +27,7 @@ use er_github::gh_stack::{StackInfo, StackSource};
 use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
-use crate::file_texts::{KeptText, KeptTexts, TextSource};
+use crate::file_texts::{current_path, KeptText, KeptTexts, TextSource};
 use crate::freshness::Freshness;
 use crate::protocol::TabContext;
 use crate::tab_pr::still_reads;
@@ -165,7 +165,11 @@ impl TabContent {
             .iter()
             .flat_map(|questions| &questions.questions)
             .chain(state.notes.iter().flat_map(|notes| &notes.notes))
-            .any(|row| row.file == file && row.in_reply_to.is_none() && row.is_document_anchor());
+            .any(|row| {
+                row.in_reply_to.is_none()
+                    && row.is_document_anchor()
+                    && current_path(&self.diff.files, &row.file).as_deref() == Some(file)
+            });
         documents
             && self
                 .ai
@@ -205,7 +209,11 @@ impl TabContent {
         }
     }
 
-    fn reattached_at(&self, paths: &BTreeSet<String>, ports: Option<&Ports>) -> ReloadedAi {
+    pub(crate) fn reattached_at(
+        &self,
+        paths: &BTreeSet<String>,
+        ports: Option<&Ports>,
+    ) -> ReloadedAi {
         let files: Vec<Arc<DiffFile>> = self
             .diff
             .files
@@ -227,6 +235,9 @@ impl TabContent {
         let mut state = self.ai.state.clone();
         let mut reattachment = attach.in_memory(&mut state);
         reattachment.plan = self.ai.reattachment.plan.clone().merged(reattachment.plan);
+        let mut texts = self.ai.reattachment.texts.clone();
+        texts.extend(reattachment.texts);
+        reattachment.texts = texts;
         ReloadedAi {
             state,
             reattachment,
@@ -257,7 +268,7 @@ impl TabContent {
         }))
     }
 
-    fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
+    pub(crate) fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
         Self {
             ai: Arc::new(AiSection {
                 revision,
@@ -331,7 +342,7 @@ impl TabContent {
     /// This content with lazy files parsed. Only the parsed files get new
     /// `Arc`s; the rest are shared with the previous section. An expanded
     /// file stays expanded across the next loads.
-    fn with_parsed(
+    pub(crate) fn with_parsed(
         &self,
         parsed: Vec<(usize, DiffFile)>,
         expanded: &[String],

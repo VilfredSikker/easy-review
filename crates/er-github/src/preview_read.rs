@@ -354,11 +354,16 @@ impl FilePreviewRequest {
     }
 
     pub fn read(&self, git: &dyn er_git::Git) -> Result<String> {
-        let bytes = self.read_bytes(git, MAX_PREVIEW_BYTES)?;
-        if bytes.contains(&0) {
-            bail!("Binary document cannot be previewed");
-        }
-        String::from_utf8(bytes).context("Document is not UTF-8 text")
+        text(self.read_bytes(git, MAX_PREVIEW_BYTES)?)
+    }
+
+    pub fn read_local(&self, git: &dyn er_git::Git) -> Result<String> {
+        let bytes = match &self.source {
+            Source::Blob(root, oid) => git.read_local_blob(root, oid, MAX_PREVIEW_BYTES)?,
+            Source::Remote(..) => bail!("Document text is only on GitHub"),
+            _ => self.read_bytes(git, MAX_PREVIEW_BYTES)?,
+        };
+        text(bytes)
     }
 
     pub fn read_bytes(&self, git: &dyn er_git::Git, limit: usize) -> Result<Vec<u8>> {
@@ -430,6 +435,13 @@ impl FilePreviewRequest {
     }
 }
 
+fn text(bytes: Vec<u8>) -> Result<String> {
+    if bytes.contains(&0) {
+        bail!("Binary document cannot be previewed");
+    }
+    String::from_utf8(bytes).context("Document is not UTF-8 text")
+}
+
 #[derive(Debug, Clone)]
 pub struct ImagePreviewRequest {
     pub before: Option<FilePreviewRequest>,
@@ -463,6 +475,23 @@ mod tests {
             Some(Source::Blob(root, oid)) if root == "/repo" && oid == "e69de29"
         ));
         assert!(remote_request(None).local_only("/repo").is_none());
+    }
+
+    #[test]
+    fn a_local_read_reads_a_blob_without_a_lazy_fetch_and_never_reads_github() -> Result<()> {
+        let git = er_git::FakeGit::default().with_read_blob(Ok(b"text\n".to_vec()));
+        let local = remote_request(Some("e69de29")).local_only("/repo");
+        let local = local.context("a local blob")?;
+        assert_eq!(local.read_local(&git)?, "text\n");
+        let calls = git.calls();
+        assert!(
+            calls
+                .iter()
+                .all(|call| call.starts_with("read_local_blob(")),
+            "{calls:?}"
+        );
+        assert!(remote_request(Some("e69de29")).read_local(&git).is_err());
+        Ok(())
     }
 
     #[test]
