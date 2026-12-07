@@ -135,6 +135,47 @@ fn only_the_tour_and_its_source_share_a_diff() -> anyhow::Result<()> {
     })
 }
 
+fn pr_fetches(github: &FakeGitHub) -> usize {
+    github
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("pr_diff("))
+        .count()
+}
+
+#[test]
+fn a_checked_out_branchs_pr_tour_and_its_branch_view_each_fetch() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let git = fake();
+        let github = Arc::new(FakeGitHub::default().with_pr_diff(Ok(RAW.to_string())));
+        let handle = spawn(WorkspaceDeps::new(Ports {
+            git: git.clone(),
+            github: github.clone(),
+        }));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let branch = shown(&handle, key)?;
+        assert!(branch.tab.checkout_root.is_some());
+
+        let tour = Command::SetDiffMode {
+            key,
+            mode: DiffMode::Tour,
+            pr_number: Some(7),
+        };
+        handle.send_and_wait_with(tour, WAIT)?;
+        let toured = shown(&handle, key)?;
+        assert!(!toured.tab.tour_is_pr);
+        assert_eq!(pr_fetches(&github), 1, "the tour read the working tree");
+
+        let before = fetches(&git);
+        switch(&handle, key, DiffMode::Branch)?;
+        let back = shown(&handle, key)?;
+        assert!(fetches(&git) > before, "the branch view kept the PR diff");
+        assert!(!Arc::ptr_eq(&back.diff, &toured.diff));
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 fn run_git(dir: &str, args: &[&str]) {
     let out = Git::new("git")
@@ -203,6 +244,71 @@ fn a_switch_after_a_refresh_shows_the_refreshed_diff() -> anyhow::Result<()> {
         assert_eq!(paths(&back), ["src/a.rs", "src/b.rs"]);
         assert!(Arc::ptr_eq(&back.diff, &refreshed.diff));
         assert_eq!(back.context.diff_hash, refreshed.context.diff_hash);
+        Ok(())
+    })
+}
+
+fn cli_actor() -> WorkspaceHandle {
+    spawn(WorkspaceDeps::new(Ports {
+        git: Arc::new(er_git::CliGit),
+        github: Arc::new(FakeGitHub::default()),
+    }))
+}
+
+#[test]
+fn a_commit_without_a_refresh_is_fetched_by_the_switch() -> anyhow::Result<()> {
+    with_root(|repo| {
+        feature_repo(repo);
+        let handle = cli_actor();
+        let key = TabKey::next();
+        let tab = working_tab(repo);
+        let mode = Some(DiffMode::Branch);
+        handle.send_and_wait_with(Command::LoadTab { key, tab, mode }, WAIT)?;
+        let branch = shown(&handle, key)?;
+        assert_eq!(paths(&branch), ["src/a.rs"]);
+
+        write(repo, "src/b.rs", "new\n");
+        run_git(repo, &["add", "."]);
+        run_git(repo, &["commit", "-q", "-m", "more"]);
+        switch(&handle, key, DiffMode::Tour)?;
+        let tour = shown(&handle, key)?;
+        assert_eq!(paths(&tour), ["src/a.rs", "src/b.rs"]);
+        assert!(!Arc::ptr_eq(&tour.diff, &branch.diff));
+        Ok(())
+    })
+}
+
+fn branch_view(repo: &str) -> TabDescriptor {
+    TabDescriptor {
+        kind: TabKind::LocalBranch,
+        branch: Some("feature".to_string()),
+        ..working_tab(repo)
+    }
+}
+
+#[test]
+fn a_branch_checked_out_between_loads_is_fetched_again() -> anyhow::Result<()> {
+    with_root(|repo| {
+        feature_repo(repo);
+        run_git(repo, &["checkout", "-q", "main"]);
+        let handle = cli_actor();
+        let key = TabKey::next();
+        let tab = branch_view(repo);
+        let mode = Some(DiffMode::Branch);
+        handle.send_and_wait_with(Command::LoadTab { key, tab, mode }, WAIT)?;
+        let branch = shown(&handle, key)?;
+        assert_eq!(branch.tab.checkout_root, None);
+
+        let parent = Path::new(repo)
+            .parent()
+            .unwrap_or_else(|| panic!("no parent"));
+        let checkout = parent.join("checkout").to_string_lossy().into_owned();
+        run_git(repo, &["worktree", "add", "-q", &checkout, "feature"]);
+        write(&checkout, "src/b.rs", "new\n");
+        switch(&handle, key, DiffMode::Tour)?;
+        let tour = shown(&handle, key)?;
+        assert!(tour.tab.checkout_root.is_some());
+        assert_eq!(paths(&tour), ["src/a.rs", "src/b.rs"]);
         Ok(())
     })
 }

@@ -566,6 +566,7 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
                 committed_unpushed: false,
                 merge_active: false,
                 unresolved: 0,
+                oids: Default::default(),
             }),
             expanded: Default::default(),
             context: HashMap::new(),

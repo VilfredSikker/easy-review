@@ -12,7 +12,7 @@ use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::Git;
 use er_service::front_end::TabKey;
-use er_service::{Command, RemoteTips};
+use er_service::{refused_as_moved, Command, RemoteTips, ReplyReceiver};
 
 use crate::profile_log;
 use crate::service::actor_key;
@@ -108,12 +108,39 @@ impl Follower {
 /// whose diff changed. Never waits: the
 /// push brings the new diff and marks. Answers whether it posted.
 pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool {
+    let Some(handle) = service.started(&actor_key(tab)) else {
+        return false;
+    };
     let refresh = Command::RefreshDiff {
         key,
         force: false,
         adopt_head_oid: None,
     };
-    service.post_if_started(&actor_key(tab), refresh)
+    let first = handle.send(refresh.clone());
+    let resend = move || {
+        resend_moved(first, || handle.send(refresh.clone()), REFRESH_TRIES);
+    };
+    let _ = std::thread::Builder::new()
+        .name("er-watch-refresh".into())
+        .spawn(resend);
+    true
+}
+
+const REFRESH_TRIES: u8 = 3;
+
+pub fn resend_moved(
+    mut reply: ReplyReceiver,
+    mut send: impl FnMut() -> ReplyReceiver,
+    tries: u8,
+) -> u8 {
+    let mut resent = 0;
+    while resent < tries
+        && matches!(reply.recv(), Ok(Err(error)) if refused_as_moved(&error.to_string()))
+    {
+        reply = send();
+        resent += 1;
+    }
+    resent
 }
 
 /// What the branch-base probe asks about for the registry's active tab:

@@ -780,10 +780,8 @@ function pushUnplacedEscalations(
 
 // ADR 0050
 function findingPlacement(file: FileView, annotationIndex: AnnotationIndex, mode: string): string {
-  for (const f of annotationIndex.findingMap.values()) {
-    if (f.file === file.path) return mode === "branch" ? "fb" : "fo";
-  }
-  return "f";
+  if (!annotationIndex.findingFiles.has(file.path)) return "f";
+  return mode === "branch" ? "fb" : "fo";
 }
 
 export function getFileBlock(input: RenderModelInputs): FileBlock {
@@ -794,7 +792,7 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
   const previewKey = documentPreviewKey(file, input.previewPaths);
   const preview = previewKey !== null;
   const imageKey = imagePreviewKey(file);
-  const modelKey = `${viewMode}|${annFp}|${findingPlacement(file, annotationIndex, mode)}|${visBits(commentVisibility)}|${file.cache_key}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}`;
+  const modelKey = `${viewMode}|${annFp}|${findingPlacement(file, annotationIndex, mode)}|${visBits(commentVisibility)}|${file.cache_key}|x${file.source_index}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}`;
 
   let perFile = _blockCache.get(file.path);
   if (!perFile) {

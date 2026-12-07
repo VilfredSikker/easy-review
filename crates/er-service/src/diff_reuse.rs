@@ -2,14 +2,14 @@
 use std::sync::Arc;
 
 use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_git::Git;
 
-use crate::content::{DiffSection, TabContent};
+use crate::content::{DiffOids, DiffSection, TabContent};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DiffFetch {
     scope: &'static str,
     pr_parity: bool,
-    pairs_preview_head: bool,
     raw_is_branch_diff: bool,
     repo_root: String,
     current_branch: String,
@@ -53,21 +53,14 @@ pub(crate) fn raw_is_branch_diff(tab: &ResolvedTab) -> bool {
 
 impl DiffFetch {
     pub(crate) fn of(tab: &ResolvedTab) -> Self {
-        let id = tab.identity();
         let skips_parity = tab.checkout_root.is_some()
             && matches!(
                 tab.mode,
                 DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged
             );
-        let pairs_preview_head = tab.pr_number.is_some()
-            && (id.is_remote()
-                || tab.mode == DiffMode::PrDiff
-                || (tab.mode == DiffMode::Tour && tab.tour_is_pr)
-                || (tab.local_branch_view.is_some() && tab.checkout_root.is_none()));
         Self {
             scope: diff_scope(tab),
             pr_parity: tab.pr_number.is_some() && !skips_parity,
-            pairs_preview_head,
             raw_is_branch_diff: raw_is_branch_diff(tab),
             repo_root: tab.repo_root.clone(),
             current_branch: tab.current_branch.clone(),
@@ -78,6 +71,24 @@ impl DiffFetch {
             pr_head_ref: tab.pr_head_ref.clone(),
             checkout_root: tab.checkout_root.clone(),
         }
+    }
+}
+
+pub(crate) fn oids(git: &dyn Git, tab: &ResolvedTab) -> DiffOids {
+    let shared = matches!(
+        tab.mode,
+        DiffMode::Branch | DiffMode::PrDiff | DiffMode::Tour
+    );
+    if !shared || tab.identity().is_remote() {
+        return DiffOids::default();
+    }
+    let at = |rev: &str| git.rev_parse_verify(&tab.repo_root, rev).ok().flatten();
+    let head = (tab.local_branch_view.as_deref())
+        .or(tab.pr_head_ref.as_deref())
+        .unwrap_or("HEAD");
+    DiffOids {
+        head: at(head),
+        base: at(&tab.base_branch),
     }
 }
 

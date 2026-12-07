@@ -430,3 +430,50 @@ fn the_probe_never_reads_the_app() {
         assert!(!body.contains(app), "the probe reads {app}");
     }
 }
+
+fn answered(
+    answer: Result<er_service::Reply, er_service::WorkspaceError>,
+) -> er_service::ReplyReceiver {
+    let (tx, rx) = mpsc::channel();
+    tx.send(answer).unwrap_or_else(|e| panic!("{e}"));
+    rx
+}
+
+fn moved() -> Result<er_service::Reply, er_service::WorkspaceError> {
+    let message = "the tab changed while it loaded; refresh it again".to_string();
+    assert!(er_service::refused_as_moved(&message));
+    Err(er_service::WorkspaceError::Failed(message))
+}
+
+#[test]
+fn a_refresh_refused_as_moved_is_sent_again_until_it_lands() {
+    let mut answers = vec![
+        Ok(er_service::Reply::ReviewedChanged { changed: 0 }),
+        moved(),
+    ];
+    let resent = watcher::resend_moved(
+        answered(moved()),
+        || answered(answers.pop().unwrap_or_else(|| panic!("sent too often"))),
+        3,
+    );
+    assert_eq!(resent, 2);
+}
+
+#[test]
+fn a_refresh_stops_after_its_tries_or_another_failure() {
+    let mut sent = 0;
+    let resent = watcher::resend_moved(
+        answered(moved()),
+        || {
+            sent += 1;
+            answered(moved())
+        },
+        3,
+    );
+    assert_eq!((resent, sent), (3, 3));
+    let failed = Err(er_service::WorkspaceError::Failed("git failed".to_string()));
+    assert_eq!(
+        watcher::resend_moved(answered(failed), || panic!("resent"), 3),
+        0
+    );
+}

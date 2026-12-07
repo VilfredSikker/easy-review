@@ -480,6 +480,13 @@ pub struct DiffMeta {
     /// Conflicts while it holds.
     pub merge_active: bool,
     pub unresolved: usize,
+    pub oids: DiffOids,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiffOids {
+    pub head: Option<String>,
+    pub base: Option<String>,
 }
 
 #[derive(Debug)]

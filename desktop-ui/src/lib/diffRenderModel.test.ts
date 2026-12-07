@@ -634,6 +634,17 @@ describe("getFileBlock — geometry & invariants", () => {
     }
   });
 
+  it("a cached block takes the file's new source index", () => {
+    const stub = { path: "b.png", hunks: [], is_lazy_stub: true };
+    const alone = file({ ...stub, source_index: 0 });
+    getFileBlock(mkInputs(alone, [alone], emptyAi()));
+    const a = file({ path: "a.ts", hunks: [], source_index: 0 });
+    const b = file({ ...stub, source_index: 1 });
+    const block = getFileBlock(mkInputs(b, [a, b], emptyAi()));
+    const lazy = block.rows.find((row) => row.type === "lazy-stub");
+    expect(lazy?.type === "lazy-stub" && lazy.sourceIndex).toBe(1);
+  });
+
   it("identities are unique within the block", () => {
     const t = thread("t1", "a.ts", 1);
     const fnd = finding("f1", "a.ts", 2);

@@ -405,10 +405,13 @@ pub(crate) fn load_tab(
     };
     let branch_view = tab.local_branch_view.is_some();
     let expanded = input.expanded;
+    let oids = diff_reuse::oids(git, &tab);
     let kept = input
         .kept
         .take()
-        .filter(|kept| own.is_none() && kept.fetch == DiffFetch::of(&tab))
+        .filter(|kept| {
+            own.is_none() && kept.fetch == DiffFetch::of(&tab) && kept.diff.meta.oids == oids
+        })
         .map(|kept| kept.diff);
     let own_hash = own.as_ref().map(|_| {
         input
@@ -586,6 +589,7 @@ pub(crate) fn load_tab(
                 committed_unpushed,
                 merge_active,
                 unresolved,
+                oids,
             };
             LoadedDiff::Fresh {
                 files,
