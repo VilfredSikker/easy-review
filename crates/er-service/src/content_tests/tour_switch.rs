@@ -278,6 +278,26 @@ fn a_commit_without_a_refresh_is_fetched_by_the_switch() -> anyhow::Result<()> {
     })
 }
 
+#[test]
+fn a_base_moved_without_a_refresh_is_fetched_by_the_switch() -> anyhow::Result<()> {
+    with_root(|repo| {
+        feature_repo(repo);
+        let handle = cli_actor();
+        let key = TabKey::next();
+        let tab = working_tab(repo);
+        let mode = Some(DiffMode::Branch);
+        handle.send_and_wait_with(Command::LoadTab { key, tab, mode }, WAIT)?;
+        let branch = shown(&handle, key)?;
+        assert_eq!(paths(&branch), ["src/a.rs"]);
+
+        run_git(repo, &["branch", "-f", "main", "feature"]);
+        switch(&handle, key, DiffMode::Tour)?;
+        let tour = shown(&handle, key)?;
+        assert!(paths(&tour).is_empty(), "{:?}", paths(&tour));
+        Ok(())
+    })
+}
+
 fn branch_view(repo: &str) -> TabDescriptor {
     TabDescriptor {
         kind: TabKind::LocalBranch,
