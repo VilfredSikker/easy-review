@@ -1,7 +1,7 @@
 use super::{AiSummaryAction, HistoryAction, NormalAction, TourAction, TuiAction};
 use crate::screen::Screen;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_service::front_end::ai::PanelContent;
+use er_service::front_end::ai::{AnnotationKind, PanelContent};
 use er_service::front_end::tab_identity::DiffMode;
 
 /// Normal mode tries its key groups in a fixed order: the global keys, the
@@ -59,6 +59,16 @@ fn global(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
     Some(action.into())
 }
 
+fn on_detached_comment(screen: &Screen) -> bool {
+    screen.tab.focused_comment_id.is_some_and(|id| {
+        screen
+            .data
+            .detached
+            .iter()
+            .any(|item| item.kind != AnnotationKind::Finding && item.id == id)
+    })
+}
+
 /// A focused panel. The AI summary takes every key; the others take their
 /// navigation keys and leave the rest to the shared group.
 fn panel(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
@@ -70,16 +80,23 @@ fn panel(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
     if tab.panel == Some(PanelContent::AiSummary) {
         return Some(ai_summary(key));
     }
+    let ai = screen.data.ai;
     let has_findings = tab.panel == Some(PanelContent::FileDetail)
-        && screen
-            .data
-            .file(tab.selected_file)
-            .and_then(|f| screen.data.ai.file_review(&f.path))
-            .is_some_and(|fr| !fr.findings.is_empty());
+        && screen.data.file(tab.selected_file).is_some_and(|f| {
+            ai.file_review(&f.path)
+                .is_some_and(|fr| !fr.findings.is_empty())
+                || screen
+                    .data
+                    .detached
+                    .iter()
+                    .any(|item| crate::ui::panel::on_file(ai, item, &f.path))
+        });
     let action = match key.code {
         KeyCode::Char('j') | KeyCode::Down if has_findings => A::NavigatePanelFinding(true),
         KeyCode::Char('k') | KeyCode::Up if has_findings => A::NavigatePanelFinding(false),
-        KeyCode::Enter if tab.focused_finding_id.is_some() => A::JumpToFocusedFinding,
+        KeyCode::Enter if tab.focused_finding_id.is_some() || on_detached_comment(screen) => {
+            A::JumpToFocusedFinding
+        }
         KeyCode::Char('k') | KeyCode::Down => A::PanelLineDown,
         KeyCode::Char('j') | KeyCode::Up => A::PanelLineUp,
         KeyCode::Esc => A::UnfocusPanel,

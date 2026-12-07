@@ -1060,21 +1060,70 @@ mod ai_state_lookups {
     }
 
     #[test]
-    fn a_lost_comment_still_draws_at_its_stored_place_with_its_lost_tag() {
+    fn a_lost_comment_is_drawn_nowhere_inline_and_listed_as_detached() {
         let mut q = target_question("q1");
         q.anchor_status = "lost".to_string();
         let state = with_rows(vec![q], Vec::new(), Vec::new());
-        let drawn = state.comments_for_line(PATH, 0, 10);
-        assert_eq!(drawn.len(), 1);
-        assert_eq!(drawn[0].anchor_status(), "lost");
-        assert!(state.comment_place(&drawn[0]).is_detached());
-        assert_eq!(
-            state
-                .comments_for_hunk_or_line_range(PATH, 0, 8, 5, 8, 4)
-                .len(),
-            1
+        assert!(state.comments_for_line(PATH, 0, 10).is_empty());
+        assert!(state
+            .comments_for_hunk_or_line_range(PATH, 0, 8, 5, 8, 4)
+            .is_empty());
+        assert!(state.comments_for_hunk(PATH, 0).is_empty());
+        assert!(state.comments_for_file_unanchored(PATH).is_empty());
+        let listed = detached_items(&state);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "q1");
+        assert_eq!(listed[0].original_line, Some(10));
+    }
+
+    #[test]
+    fn hints_skip_a_detached_thread_and_put_replies_at_their_parents_place() {
+        let detached = question("d1", PATH, Some(0), Some(10));
+        let mut detached_reply = question("d1r", PATH, Some(0), Some(20));
+        detached_reply.in_reply_to = Some("d1".to_string());
+        let placed = question("p1", PATH, Some(0), Some(12));
+        let mut placed_reply = question("p1r", PATH, Some(0), Some(99));
+        placed_reply.in_reply_to = Some("p1".to_string());
+        let mut state = with_rows(
+            vec![detached, detached_reply, placed, placed_reply],
+            Vec::new(),
+            Vec::new(),
         );
-        assert_eq!(state.comments_for_hunk(PATH, 0).len(), 1);
+        state.comment_places.insert(
+            (AnnotationKind::Question, "d1".to_string()),
+            Place::detached(DetachReason::LineGone),
+        );
+        state.comment_places.insert(
+            (AnnotationKind::Question, "p1".to_string()),
+            Place::Moved {
+                hunk_index: Some(1),
+                line_start: 30,
+                line_end: None,
+            },
+        );
+        let hints: Vec<(Option<usize>, Option<usize>, String)> = state
+            .all_hints_ordered()
+            .into_iter()
+            .map(|(_, hunk, line, id, _)| (hunk, line, id))
+            .collect();
+        assert_eq!(
+            hints,
+            vec![
+                (Some(1), Some(30), "p1".to_string()),
+                (Some(1), Some(30), "p1r".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_resolved_detached_thread_still_draws_at_its_stored_place() {
+        let mut q = target_question("q1");
+        q.anchor_status = "lost".to_string();
+        q.resolved = true;
+        let state = with_rows(vec![q], Vec::new(), Vec::new());
+        assert_eq!(state.comments_for_line(PATH, 0, 10).len(), 1);
+        assert_eq!(state.all_hints_ordered().len(), 1);
+        assert!(detached_items(&state).is_empty());
     }
 
     #[test]

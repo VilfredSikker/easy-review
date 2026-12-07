@@ -25,54 +25,54 @@
 |                         │  J / K       Jump to prev / next comment                           │
 |                         │  Ctrl+J / K  Jump to prev / next AI finding                        │
 |                         │  r           Reply to focused comment                              │
-|                         │  x           Delete focused comment                                │
+|                         │  x           Delete or close focused comment                       │
 |                         └────────────────────────────────────────────────────────────────────┘
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles fb649e9299fadf1e
+|styles 901e55df905c12e6
 @@@ 02 frame j < 01
 04|                         │▶ j / k       Previous / next file                                  │
-30|styles 516d4f363c71cc32
+30|styles f83acc8f4e31597a
 @@@ 03 frame j < 01
 05|                         │▶ n / N       Next / previous hunk                                  │
-30|styles ae84ac9d3fd18152
+30|styles 6eb4de825c4f3d1a
 @@@ 04 frame k < 02
 @@@ 05 frame k < 02
 @@@ 06 frame k < 02
 @@@ 07 frame j < 03
 @@@ 08 frame j < 01
 06|                         │▶ ↑ / ↓   Line navigation                                           │
-30|styles e9f32ff44b3faf7a
+30|styles ab0b9aae901a1452
 @@@ 09 frame j < 01
 07|                         │▶ Shift+↑/↓Extend line selection                                    │
-30|styles ce84c3f0810da4fe
+30|styles 9057858f5671d5c6
 @@@ 10 frame j < 01
 08|                         │▶ h / l       Scroll left / right                                   │
-30|styles 9f026c32e19d52a6
+30|styles 7b7995960d11d75e
 @@@ 11 frame j < 01
 09|                         │▶ d / u       Scroll half page ↓ / ↑                                │
-30|styles e24979ef74b3a7c0
+30|styles 7d4e43729fd214e4
 @@@ 12 frame j < 01
 10|                         │▶ PgDn / PgUp Scroll full page ↓ / ↑                                │
-30|styles 0ccb0d64226e722e
+30|styles efd6101ea43cc3f6
 @@@ 13 frame j < 01
 11|                         │▶ Home        Reset horizontal scroll                               │
-30|styles 3d4470db55a4e6e0
+30|styles 6482f607337c6484
 @@@ 14 frame j < 01
 12|                         │▶ 1-6         Switch diff mode                                      │
-30|styles 8feda5805a306a2c
+30|styles fd18aa6a9edcaa50
 @@@ 15 frame j < 01
 14|                         │▶ Space       Toggle file reviewed                                  │
-30|styles ac35f3605992bffa
+30|styles d0ce6c6aaaad15d2
 @@@ 16 frame j < 01
 15|                         │▶ Shift+Space Show unreviewed only                                  │
-30|styles 49a7e1b12117fd88
+30|styles 709fa42e0bab111c
 @@@ 17 frame j < 01
 16|                         │▶ U           Jump to next unreviewed file                          │
-30|styles c964324b0849b5da
+30|styles 73bf3aa6d5f89332
 @@@ 18 frame j < 01
 17|                         │▶ q           Add review question (Ctrl+t → note)                   │
-30|styles af56c318179eed62
+30|styles 8a6bf4b9dacc33aa
 @@@ 19 frame k < 17
 @@@ 20 frame k < 16
 @@@ 21 frame k < 15

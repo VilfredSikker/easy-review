@@ -8,7 +8,7 @@ use er_service::front_end::ai::DispositionKind;
 pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
     let write = match asked {
         ConfirmAction::DismissFinding => return dismissal(key),
-        ConfirmAction::DeleteComment => Write::DeleteComment,
+        ConfirmAction::DeleteComment { delete, close } => return comment(key, delete, close),
         ConfirmAction::DeleteWatchedFile { .. } => Write::DeleteWatchedFile,
         ConfirmAction::Push => Write::Push,
         ConfirmAction::CleanupQuestions { .. } => Write::ClearQuestionsAndNotes,
@@ -27,6 +27,15 @@ pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
             ConfirmAction::RunAgentNotes => TuiAction::Confirm(ConfirmKey::KeepAndRunNotes),
             _ => TuiAction::Noop,
         },
+        KeyCode::Char('n') | KeyCode::Esc => TuiAction::Confirm(ConfirmKey::Cancel),
+        _ => TuiAction::Noop,
+    }
+}
+
+fn comment(key: KeyEvent, delete: bool, close: bool) -> TuiAction {
+    match key.code {
+        KeyCode::Char('y') if delete => TuiAction::Write(Write::DeleteComment),
+        KeyCode::Char('c') if close => TuiAction::Write(Write::CloseComment),
         KeyCode::Char('n') | KeyCode::Esc => TuiAction::Confirm(ConfirmKey::Cancel),
         _ => TuiAction::Noop,
     }

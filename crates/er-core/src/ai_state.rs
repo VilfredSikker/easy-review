@@ -101,6 +101,7 @@ fn split_diff_link(after: &str) -> Option<(&str, &str)> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewFocus {
+    Detached,
     Files,
     Checklist,
 }
@@ -253,7 +254,9 @@ impl AiState {
         let shown_path =
             |file: &str| -> String { shown.get(file).copied().unwrap_or(file).to_string() };
         let mut index = |comment: CommentRef<'_>, source: CommentSource, i: usize, lines: bool| {
-            let at = self.comment_placed(&comment);
+            let Some(at) = self.comment_placed(&comment) else {
+                return;
+            };
             let file = shown_path(comment.file());
             hunk_index
                 .entry((file.clone(), at.hunk_index))
@@ -523,15 +526,17 @@ impl AiState {
             .or_stored(comment.anchor_status())
     }
 
-    pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Placement {
+    pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Option<Placement> {
         let stored = Placement {
             hunk_index: comment.hunk_index(),
             line_start: comment.line_start(),
             line_end: comment.line_end(),
         };
-        self.comment_place(comment)
-            .placement(stored)
-            .unwrap_or(stored)
+        let place = self.comment_place(comment);
+        if comment.is_resolved() && place.is_detached() {
+            return Some(stored);
+        }
+        place.placement(stored)
     }
 
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
@@ -567,7 +572,9 @@ impl AiState {
         let in_old_range = |ls: usize| ls >= old_start && ls < old_start + old_count;
 
         let comment_matches_hunk = |c: &CommentRef<'_>| -> bool {
-            let at = self.comment_placed(c);
+            let Some(at) = self.comment_placed(c) else {
+                return false;
+            };
             let ls = at.line_start;
             let ols = c.old_line_start();
             if ls.is_none() && ols.is_none() {
@@ -671,7 +678,10 @@ impl AiState {
                     entries
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
-                        .filter(|c| self.comment_placed(c).hunk_index == Some(hunk_idx)),
+                        .filter(|c| {
+                            self.comment_placed(c)
+                                .is_some_and(|at| at.hunk_index == Some(hunk_idx))
+                        }),
                 );
             }
             return result;
@@ -690,7 +700,10 @@ impl AiState {
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
                         .filter(|c| {
-                            c.in_reply_to().is_none() && self.comment_placed(c).line_start.is_none()
+                            c.in_reply_to().is_none()
+                                && self
+                                    .comment_placed(c)
+                                    .is_some_and(|at| at.line_start.is_none())
                         }),
                 );
             }
@@ -703,7 +716,9 @@ impl AiState {
         let unanchored = |c: &CommentRef<'_>| {
             c.in_reply_to().is_none()
                 && self.on_path(c.file(), path)
-                && self.comment_placed(c).hunk_index.is_none()
+                && self
+                    .comment_placed(c)
+                    .is_some_and(|at| at.hunk_index.is_none())
         };
         let questions = self
             .questions
@@ -870,55 +885,50 @@ impl AiState {
             HintType,
         );
         let mut extended: Vec<ExtendedHint> = Vec::new();
-        if let Some(qs) = &self.questions {
-            for (i, q) in qs.questions.iter().enumerate() {
-                let is_reply = if q.in_reply_to.is_none() { 0 } else { 1 };
-                extended.push((
-                    q.file.clone(),
-                    q.hunk_index,
-                    q.line_start,
-                    is_reply,
-                    i,
-                    q.id.clone(),
-                    HintType::Question,
-                ));
-            }
+        let mut push = |comment: CommentRef<'_>, i: usize, hint: HintType| {
+            let parent = comment.in_reply_to().and_then(|id| self.find_comment(id));
+            let Some(at) = self.comment_placed(parent.as_ref().unwrap_or(&comment)) else {
+                return;
+            };
+            extended.push((
+                comment.file().to_string(),
+                at.hunk_index,
+                at.line_start,
+                u8::from(comment.in_reply_to().is_some()),
+                i,
+                comment.id().to_string(),
+                hint,
+            ));
+        };
+        for (i, q) in self
+            .questions
+            .iter()
+            .flat_map(|qs| &qs.questions)
+            .enumerate()
+        {
+            push(CommentRef::Question(q), i, HintType::Question);
         }
-        if let Some(ns) = &self.notes {
-            for (i, n) in ns.notes.iter().enumerate() {
-                let is_reply = if n.in_reply_to.is_none() { 0 } else { 1 };
-                extended.push((
-                    n.file.clone(),
-                    n.hunk_index,
-                    n.line_start,
-                    is_reply,
-                    i,
-                    n.id.clone(),
-                    HintType::Note,
-                ));
-            }
+        for (i, n) in self.notes.iter().flat_map(|ns| &ns.notes).enumerate() {
+            push(CommentRef::Note(n), i, HintType::Note);
         }
-        if let Some(gc) = &self.github_comments {
-            for (i, c) in gc.comments.iter().enumerate() {
-                let is_reply = if c.in_reply_to.is_none() { 0 } else { 1 };
-                extended.push((
-                    c.file.clone(),
-                    c.hunk_index,
-                    c.line_start,
-                    is_reply,
-                    i,
-                    c.id.clone(),
-                    HintType::GitHubComment,
-                ));
-            }
+        for (i, c) in self
+            .github_comments
+            .iter()
+            .flat_map(|gc| &gc.comments)
+            .enumerate()
+        {
+            push(CommentRef::GithubComment(c), i, HintType::GitHubComment);
         }
         if let Some(review) = &self.review {
             for (file_path, file_review) in &review.files {
                 for (i, finding) in file_review.findings.iter().enumerate() {
+                    let Some(at) = finding.placed() else {
+                        continue;
+                    };
                     extended.push((
                         file_path.clone(),
-                        finding.hunk_index,
-                        finding.line_start,
+                        at.hunk_index,
+                        at.line_start,
                         0,
                         i,
                         finding.id.clone(),

@@ -168,6 +168,7 @@ pub enum After {
     Synced,
     Approved,
     Deleted,
+    Closed,
     Dismissed {
         kept: bool,
     },

@@ -1286,7 +1286,7 @@
   },
   "crates/er-tui/src/service/findings.rs": {
     "comment": {
-      "count": 28
+      "count": 23
     }
   },
   "crates/er-tui/src/service/findings_tests.rs": {
@@ -1501,7 +1501,7 @@
   },
   "crates/er-tui/src/ui/diff_view.rs": {
     "comment": {
-      "count": 135
+      "count": 133
     }
   },
   "crates/er-tui/src/ui/file_tree.rs": {

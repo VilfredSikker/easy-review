@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
-use er_core::attach::{AnnotationKind, DetachReason, Place};
+use er_core::attach::{AnnotationKind, DetachReason, Place, Placement};
 use er_core::comments::CommentRef;
 use er_core::config::ErConfig;
 use er_core::file_rows::{finding_is_escalated, severity_str};
@@ -456,7 +456,11 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
         }
     };
     let place = ai.comment_place(c);
-    let at = ai.comment_placed(c);
+    let at = ai.comment_placed(c).unwrap_or(Placement {
+        hunk_index: c.hunk_index(),
+        line_start: c.line_start(),
+        line_end: c.line_end(),
+    });
     wire::Thread {
         id: row.id.to_string(),
         kind: kind.to_string(),

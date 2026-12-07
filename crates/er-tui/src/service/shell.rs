@@ -835,6 +835,7 @@ impl Shell {
                             pending.after,
                             After::Composed
                                 | After::Deleted
+                                | After::Closed
                                 | After::Dismissed { .. }
                                 | After::Posted
                                 | After::ReviewRead
@@ -1044,6 +1045,9 @@ impl Shell {
                 Err(error) if after == After::ReviewSubmit => self.review_failure(error),
                 Ok(Reply::ThreadChanged { .. }) if after == After::Deleted => {
                     self.notify("Comment deleted".into());
+                }
+                Ok(Reply::ThreadChanged { .. }) if after == After::Closed => {
+                    self.notify("Thread closed".into());
                 }
                 Ok(_) if matches!(after, After::Dismissed { .. }) => {
                     let kept = after == After::Dismissed { kept: true };
@@ -1295,6 +1299,17 @@ impl Shell {
                 if let Some(id) = state.deleting_comment.take().filter(|_| !deleting) {
                     let command = github::delete(content, id);
                     self.post(key, workspace, command, After::Deleted);
+                }
+                return;
+            }
+            TuiAction::Write(Write::CloseComment) => {
+                self.view.input_mode = Mode::Normal;
+                let closing = self.writing(key, After::Closed);
+                let state = self.view.tab_mut(key, content);
+                if let Some(id) = state.deleting_comment.take().filter(|_| !closing) {
+                    let context = content.context.clone();
+                    let command = Command::ResolveThread { context, id };
+                    self.post(key, workspace, command, After::Closed);
                 }
                 return;
             }
@@ -1624,8 +1639,13 @@ impl Shell {
                 return;
             }
             A::JumpToFocusedFinding => {
-                if let Some(notice) = findings::jump_to_focused(state, content) {
-                    self.notify(notice);
+                match findings::jump_to_focused(key, state, content) {
+                    findings::Focused::Done => {}
+                    findings::Focused::Notice(notice) => self.notify(notice),
+                    findings::Focused::Widen { command, notice } => {
+                        self.notify(notice);
+                        self.post(key, workspace, *command, After::Context { auto: false });
+                    }
                 }
                 return;
             }
@@ -1803,8 +1823,8 @@ impl Shell {
         match focus {
             threads::Focus::Nothing | threads::Focus::Editor => {}
             threads::Focus::Opened => self.view.input_mode = Mode::Comment,
-            threads::Focus::AskDelete => {
-                self.view.input_mode = Mode::Confirm(Ask::DeleteComment);
+            threads::Focus::AskDelete { delete, close } => {
+                self.view.input_mode = Mode::Confirm(Ask::DeleteComment { delete, close });
             }
             threads::Focus::Refused(message) => self.notify(message.into()),
         }

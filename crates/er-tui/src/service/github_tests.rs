@@ -436,7 +436,8 @@ fn seed_posted(shell: &mut Shell, author: &str) -> String {
     let row = |id: &str, github_id: u64, parent: Option<&str>| {
         serde_json::json!({
             "id": id, "timestamp": "2026-01-01T00:00:00Z", "file": "src/f000.rs",
-            "hunk_index": 0, "line_start": 4, "line_content": "c", "comment": "posted",
+            "hunk_index": 0, "line_start": 4, "line_content": "let changed_3 = 3; // edited",
+            "comment": "posted",
             "author": author, "source": "github", "github_id": github_id,
             "in_reply_to": parent, "side": "RIGHT"
         })

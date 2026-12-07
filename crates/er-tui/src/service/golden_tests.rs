@@ -38,7 +38,7 @@ impl Scene {
         let mut state = ai.state.clone();
         edit(&mut state);
         self.content.ai = Arc::new(er_service::AiSection {
-            revision: ai.revision,
+            revision: ai.revision + 1,
             written: ai.written,
             state,
             reattachment: Arc::clone(&ai.reattachment),
@@ -224,6 +224,7 @@ fn check(fixtures: &[Fixture]) {
                 (fixture.build)(&mut scene);
                 // The loop follows the tour each tick.
                 super::tour::follow(&mut scene.state.tour, &scene.content);
+                scene.state.detached.follow(&scene.content);
                 let drawn = draw(&scene, fixture.width, fixture.height, &mut hl);
                 crate::golden::differs(fixture.name, &drawn)
             })

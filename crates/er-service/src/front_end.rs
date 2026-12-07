@@ -34,6 +34,9 @@ pub mod ai {
         AiState, PanelContent, ReviewFocus,
     };
     pub use er_core::annotations::AI_ACTION_ELABORATE;
+    pub use er_core::attach::{
+        detached_items, AnnotationKind, DetachReason, DetachedItem, Place, Placement,
+    };
     pub use er_core::comments::{
         count_eligible_github_comments, CommentRef, CommentType, HintType,
     };

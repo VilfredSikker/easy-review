@@ -447,6 +447,7 @@ fn build_ai_panel_hints(screen: &Screen) -> Vec<Hint> {
     ];
 
     let focus_label = match tab.review_focus {
+        er_service::front_end::ai::ReviewFocus::Detached => " [Could not reattach] ",
         er_service::front_end::ai::ReviewFocus::Files => " [Files] ",
         er_service::front_end::ai::ReviewFocus::Checklist => " [Checklist] ",
     };
@@ -786,7 +787,15 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
     match &screen.chrome.input_mode {
         InputMode::Confirm(action) => {
             let prompt = match action {
-                ConfirmAction::DeleteComment { .. } => "Delete comment? (y/n)".to_string(),
+                ConfirmAction::DeleteComment { delete: true, close: true } => {
+                    "Delete comment? (y) delete (c) close (n/Esc) cancel".to_string()
+                }
+                ConfirmAction::DeleteComment { delete: true, close: false } => {
+                    "Delete comment? (y/n)".to_string()
+                }
+                ConfirmAction::DeleteComment { delete: false, .. } => {
+                    "Close comment? (c) close (n/Esc) cancel".to_string()
+                }
                 ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (n/Esc) cancel".to_string(),
                 ConfirmAction::DeleteWatchedFile { path } => {
                     format!("Delete {}? (y/n)", path)

@@ -313,8 +313,8 @@
 |]
 @@@ 30 frame J < 15
 @@@ 31 frame x < 15
-29| ⚠  Delete comment? (y/n)
-30|styles e31c68f6a7267242
+29| ⚠  Delete comment? (y) delete (c) close (n/Esc) cancel
+30|styles ad98941059c9969a
 @@@ 32 frame y < 01
 02| FILES (2)                     │  ~ src/f000.rs  +2 -2                                              ● Comment deleted
 30|styles a79c1cdf4c600258
