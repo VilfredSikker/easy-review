@@ -299,6 +299,7 @@
     } catch {
       /* ignore */
     }
+    void import("$lib/dev/log").then(({ initDevLog }) => initDevLog());
     const stopSwitchProfiler = viewSwitchProfiler.start();
     void resources.start();
     startNotices();

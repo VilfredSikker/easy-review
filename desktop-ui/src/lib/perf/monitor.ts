@@ -41,6 +41,10 @@ export function togglePerfLog(hook: PerfHook | undefined): boolean {
   return hook.enabled ? hook.disable() : hook.enable();
 }
 
+export function runPerfToggle(hook: PerfHook | undefined, onFail: (message: string) => void): void {
+  if (!togglePerfLog(hook)) onFail("Performance log could not be switched");
+}
+
 export function windowPerfHook(): PerfHook | undefined {
   return (window as unknown as { __erPerf?: PerfHook }).__erPerf;
 }

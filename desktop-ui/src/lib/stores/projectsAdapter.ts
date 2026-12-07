@@ -172,7 +172,7 @@ export class ProjectsAdapter {
     const end = profileStart("projects_derive");
     const before = this.rows.current;
     const projects = this.rows.read(held.projects, branches, (remote) => this.prs(remote), this.deps.activeTab(), now);
-    if (projects !== before) end({ projects: projects.length });
+    if (projects !== before) end?.({ projects: projects.length });
     return projects;
   }
 

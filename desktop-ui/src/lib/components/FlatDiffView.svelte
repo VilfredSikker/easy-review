@@ -351,7 +351,7 @@
     untrack(() => {
       const end = profileStart("diff_heights_prune");
       const next = pruneHeights(overlayHeights, rows);
-      end({ rows: rows.length, stored: overlayHeights.size, pruned: next ? overlayHeights.size - next.size : 0 });
+      end?.({ rows: rows.length, stored: overlayHeights.size, pruned: next ? overlayHeights.size - next.size : 0 });
       if (!next) return;
       overlayHeights = next;
       overlaySerial++;
@@ -408,10 +408,13 @@
     const end = profileStart("diff_heights_flush");
     const queued = heightQueue.size;
     const next = heightQueue.drainInto(overlayHeights, rowIdentities(crossFileModel.rows));
-    if (!next) return end({ queued });
+    if (!next) {
+      end?.({ queued });
+      return;
+    }
     overlayHeights = next;
     overlaySerial++;
-    end({ queued, stored: next.size });
+    end?.({ queued, stored: next.size });
   }
 
   function scheduleHeightFlush() {
@@ -498,7 +501,7 @@
       const h = overlayHeights.get(model.rows[i].identity) ?? model.rows[i].height;
       offsets[i + 1] = offsets[i] + h;
     }
-    end({ rows: model.rows.length, stored: overlayHeights.size });
+    end?.({ rows: model.rows.length, stored: overlayHeights.size });
     return {
       cumulativeOffsets: offsets,
       totalHeight: offsets[model.rows.length],
@@ -1866,7 +1869,7 @@
         current.push([node, rowEstimates.get(node.dataset.rowIdentity ?? "")]);
       });
       const churn = observedRows.sync(heightRo, current, epoch);
-      end({ rendered: current.length, ...churn });
+      end?.({ rendered: current.length, ...churn });
     });
   });
 

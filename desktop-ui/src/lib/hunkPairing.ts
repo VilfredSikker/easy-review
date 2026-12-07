@@ -39,7 +39,7 @@ export function unifiedPairsFor(hunk: HunkView): UnifiedPair[] {
   const end = profileStart("diff_pairing_miss");
   pairs = computeUnifiedPairs(hunk);
   unifiedByHunk.set(hunk, pairs);
-  end({ layout: "unified", lines: hunk.lines.length });
+  end?.({ layout: "unified", lines: hunk.lines.length });
   return pairs;
 }
 
@@ -49,6 +49,6 @@ export function splitRowsFor(hunk: HunkView): SplitRow[] {
   const end = profileStart("diff_pairing_miss");
   rows = splitRows(hunk.lines);
   splitByHunk.set(hunk, rows);
-  end({ layout: "split", lines: hunk.lines.length });
+  end?.({ layout: "split", lines: hunk.lines.length });
   return rows;
 }

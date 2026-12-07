@@ -31,7 +31,7 @@ const loader = new HunkLoader({
     const end = profileStart("hunk_batch");
     const { put, evicted } = cache.drain();
     const woke = signals.moved(put, evicted);
-    end({ hashes: put.length, evicted: evicted.size, woke, cached: cache.size });
+    end?.({ hashes: put.length, evicted: evicted.size, woke, cached: cache.size });
   },
   report: (e) => console.warn(`[hunks] ${e.kind}: ${e.message}`),
 });

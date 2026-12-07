@@ -83,7 +83,7 @@ class PageViewStore {
     const prev = this.last;
     const { view, changed } = rebuildView(prev, this.overlays, emptyView(tabs));
     this.last = view;
-    end({ changed: changed.length, files: view.files.length, files_kept: countKept(prev?.files, view.files) });
+    end?.({ changed: changed.length, files: view.files.length, files_kept: countKept(prev?.files, view.files) });
     return view;
   });
 

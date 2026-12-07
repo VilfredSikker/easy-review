@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import type { ObserverCtor } from "./entryObserver";
-import { startPerfMonitor, togglePerfLog, type PerfEnv, type PerfHook } from "./monitor";
+import { runPerfToggle, startPerfMonitor, togglePerfLog, type PerfEnv, type PerfHook } from "./monitor";
 import { recordMark } from "./recorder";
 import { formatTable } from "./summary";
 import { FakeFrames, FakeTarget, restoreProfileSwitch, useProfileSwitch } from "./testSupport";
@@ -62,6 +62,21 @@ describe("togglePerfLog", () => {
     expect(togglePerfLog(hook(true))).toBe(true);
     expect(togglePerfLog(undefined)).toBe(false);
     expect(calls).toEqual(["enable", "disable"]);
+  });
+});
+
+describe("runPerfToggle", () => {
+  it("toggles the hook and reports a failed switch", () => {
+    const calls: string[] = [];
+    const fake = (enabled: boolean, ok: boolean) =>
+      ({ enabled, enable: () => (calls.push("enable"), ok), disable: () => (calls.push("disable"), ok) }) as unknown as PerfHook;
+    const failures: string[] = [];
+    runPerfToggle(fake(false, true), (m) => failures.push(m));
+    runPerfToggle(fake(true, true), (m) => failures.push(m));
+    expect(calls).toEqual(["enable", "disable"]);
+    expect(failures).toEqual([]);
+    runPerfToggle(fake(false, false), (m) => failures.push(m));
+    expect(failures).toEqual(["Performance log could not be switched"]);
   });
 });
 

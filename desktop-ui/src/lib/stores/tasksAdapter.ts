@@ -174,21 +174,19 @@ export class TasksAdapter {
     for (const id of [...this.readAt.keys()]) if (!listed.has(id)) this.readAt.delete(id);
     if (!view) return;
     const painted = rows.filter((task) => onPaintedTab(task, view));
+    const due = painted.filter((task) => task.status === "running" || this.readAt.get(task.id) !== task.status);
+    const fetched = await Promise.all(due.map(async (task) => ({ task, lines: await this.log(task.id) })));
     const end = profileStart("task_logs_refresh");
     let changed = 0;
-    const due = painted.filter((task) => task.status === "running" || this.readAt.get(task.id) !== task.status);
-    await Promise.all(
-      due.map(async (task) => {
-        const lines = await this.log(task.id);
-        const held = this.deps.logs.get(task.id);
-        if (!held || !sameLog(held, lines)) {
-          this.deps.logs.set(task.id, lines);
-          changed += 1;
-        }
-        this.readAt.set(task.id, task.status);
-      }),
-    );
-    if (due.length > 0) end({ read: due.length, changed });
+    for (const { task, lines } of fetched) {
+      const held = this.deps.logs.get(task.id);
+      if (!held || !sameLog(held, lines)) {
+        this.deps.logs.set(task.id, lines);
+        changed += 1;
+      }
+      this.readAt.set(task.id, task.status);
+    }
+    if (due.length > 0) end?.({ read: due.length, changed });
   }
 
   route(command: string, args: Args = {}): Promise<void> | null {

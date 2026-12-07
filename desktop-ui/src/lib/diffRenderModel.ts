@@ -967,7 +967,7 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
     _crossFileLru.set(identity, cached);
   }
   const model = cached ?? buildCrossFileModel(input, identity);
-  end({ hit: cached !== undefined, rows: model.rows.length, files: input.files.length });
+  end?.({ hit: cached !== undefined, rows: model.rows.length, files: input.files.length });
   return model;
 }
 

@@ -91,7 +91,7 @@ $effect.root(() => {
     const end = profileStart("pr_tab_keys");
     const keys = tabsResource.prRows().flatMap(({ key, remote }): ResourceKey[] => [diffKey(key), { kind: "prs", remote }]);
     const change = untrack(() => prTabHolds.hold(keys));
-    end({ ...change });
+    end?.({ ...change });
   });
   return () => prTabHolds.releaseAll();
 });
