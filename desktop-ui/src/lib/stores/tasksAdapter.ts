@@ -4,6 +4,7 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TaskJob } from "$lib/protocol/generated/TaskJob";
 import type { ResourceClient } from "$lib/protocol/client";
 import type { AgentCommandStatus, AgentLogEntry, PageView, BackgroundTask } from "$lib/pageTypes";
+import { profileLogRateLimited } from "$lib/profileLog";
 import { viewTaskTarget } from "$lib/viewIdentity";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
@@ -117,6 +118,16 @@ interface TasksAdapterDeps {
 
 const LOG_LINES = 200;
 
+function sameLog(a: readonly AgentLogEntry[], b: readonly AgentLogEntry[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    const x = a[i];
+    const y = b[i];
+    if (x.text !== y.text || x.source !== y.source || x.command_name !== y.command_name) return false;
+  }
+  return true;
+}
+
 export class TasksAdapter {
   private readonly readAt = new Map<string, string>();
 
@@ -127,8 +138,13 @@ export class TasksAdapter {
     return held?.kind === "jobs" ? held.tasks : null;
   }
 
+  private snapshots: { rows: TaskJob[]; tasks: BackgroundTask[] } | null = null;
+
   tasks(): BackgroundTask[] | null {
-    return this.rows()?.map(asSnapshot) ?? null;
+    const rows = this.rows();
+    if (rows === null) return null;
+    if (this.snapshots?.rows !== rows) this.snapshots = { rows, tasks: rows.map(asSnapshot) };
+    return this.snapshots.tasks;
   }
 
   overlay(raw: PageView): PageView {
@@ -144,7 +160,7 @@ export class TasksAdapter {
     const log = painted.flatMap((task) => this.deps.logs.get(task.id) ?? []);
     return {
       ...raw,
-      background_tasks: rows.map(asSnapshot),
+      background_tasks: this.tasks() ?? [],
       agent_commands: commands,
       agent_log: log.slice(-LOG_LINES),
     };
@@ -158,14 +174,27 @@ export class TasksAdapter {
     for (const id of [...this.readAt.keys()]) if (!listed.has(id)) this.readAt.delete(id);
     if (!view) return;
     const painted = rows.filter((task) => onPaintedTab(task, view));
+    const started = performance.now();
+    let changed = 0;
+    const due = painted.filter((task) => task.status === "running" || this.readAt.get(task.id) !== task.status);
     await Promise.all(
-      painted
-        .filter((task) => task.status === "running" || this.readAt.get(task.id) !== task.status)
-        .map(async (task) => {
-          this.deps.logs.set(task.id, await this.log(task.id));
-          this.readAt.set(task.id, task.status);
-        }),
+      due.map(async (task) => {
+        const lines = await this.log(task.id);
+        const held = this.deps.logs.get(task.id);
+        if (!held || !sameLog(held, lines)) {
+          this.deps.logs.set(task.id, lines);
+          changed += 1;
+        }
+        this.readAt.set(task.id, task.status);
+      }),
     );
+    if (due.length > 0) {
+      profileLogRateLimited(
+        "task_logs_refresh",
+        { ms: Math.round(performance.now() - started), read: due.length, changed },
+        2,
+      );
+    }
   }
 
   route(command: string, args: Args = {}): Promise<void> | null {

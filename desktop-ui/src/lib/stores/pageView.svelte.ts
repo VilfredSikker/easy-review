@@ -1,4 +1,6 @@
 import type { Ai, PageView } from "../pageTypes";
+import { profileEnabled, profileLogRateLimited } from "../profileLog";
+import { countKept, shareUnchanged } from "./viewShare";
 
 export type ViewOverlay = (view: PageView) => PageView;
 
@@ -72,10 +74,25 @@ class PageViewStore {
   private tabs = $state<() => Pick<PageView, "tabs" | "active_tab"> | null>(() => null);
   private overlays = $state<ViewOverlay[]>([]);
   private pinned = $state<{ view: PageView | null } | null>(null);
+  private last: PageView | null = null;
   private readonly shown = $derived.by(() => {
     if (this.pinned) return this.pinned.view;
     const tabs = this.tabs();
-    return tabs && this.overlays.reduce((view, overlay) => overlay(view), emptyView(tabs));
+    if (!tabs) return (this.last = null);
+    const started = performance.now();
+    const built = this.overlays.reduce((view, overlay) => overlay(view), emptyView(tabs));
+    const prev = this.last;
+    const { view, changed } = shareUnchanged(prev, built);
+    this.last = view;
+    if (profileEnabled()) {
+      profileLogRateLimited("page_view_rebuild", {
+        ms: Math.round((performance.now() - started) * 100) / 100,
+        changed: changed.join(","),
+        files: view.files.length,
+        files_kept: countKept(prev?.files, view.files),
+      });
+    }
+    return view;
   });
 
   get current(): PageView | null {

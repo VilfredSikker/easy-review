@@ -8,7 +8,8 @@ import type { ProjectReviewSettingsPatch } from "$lib/protocol/generated/Project
 import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { BranchInfo, ProjectView, TabSummary } from "$lib/pageTypes";
-import { projectPrFields, prsKey } from "./prsAdapter";
+import { prCacheAge, projectPrFields, prsKey } from "./prsAdapter";
+import { profileLogRateLimited } from "$lib/profileLog";
 import { resourceKeyId, type ResourceStore } from "./resourceStore";
 
 export const PROJECTS_KEY: ResourceKey = { kind: "projects" };
@@ -50,6 +51,31 @@ export function branchRows(
   return { local: branches.localBranches.map(row), auto: branches.autoBranches.map(row) };
 }
 
+function projectRow(
+  project: Project,
+  held: Branches | undefined,
+  prs: Prs | undefined,
+  active: TabSummary | null,
+  nowMs: number,
+): ProjectView {
+  const isActive = isActiveProject(project, active);
+  const { local, auto } = held ? branchRows(held, active, isActive) : { local: [], auto: [] };
+  const row = { id: project.id, remote: project.remote, remote_only: project.remoteOnly };
+  return {
+    id: project.id,
+    name: project.name,
+    root_path: project.rootPath,
+    remote: project.remote,
+    remote_only: project.remoteOnly,
+    is_active: isActive,
+    local_branches: local,
+    auto_branches: auto,
+    ...projectPrFields(row, prs, nowMs),
+    auto_triage_max_diff_kb: project.autoTriageMaxDiffKb,
+    review_ignore_globs: project.reviewIgnoreGlobs,
+  };
+}
+
 export function projectsFromResource(
   wire: readonly Project[],
   branches: (project: string) => Branches | undefined,
@@ -57,25 +83,59 @@ export function projectsFromResource(
   active: TabSummary | null,
   nowMs: number,
 ): ProjectView[] {
-  return wire.map((project) => {
+  return wire.map((project) =>
+    projectRow(project, branches(project.id), project.remote ? prs(project.remote) : undefined, active, nowMs),
+  );
+}
+
+interface ProjectMemo {
+  held: Branches | undefined;
+  prs: Prs | undefined;
+  isActive: boolean;
+  activeBranch: string | null;
+  view: ProjectView;
+}
+
+function ageUnseen(view: ProjectView, age: { pr_cache_stale: boolean; pr_cache_age_ms: number | null }): boolean {
+  if (age.pr_cache_stale !== view.pr_cache_stale) return false;
+  return !age.pr_cache_stale || age.pr_cache_age_ms === view.pr_cache_age_ms;
+}
+
+export class ProjectRows {
+  private readonly memo = new WeakMap<Project, ProjectMemo>();
+  private last: ProjectView[] = [];
+
+  read(
+    wire: readonly Project[],
+    branches: (project: string) => Branches | undefined,
+    prs: (remote: string) => Prs | undefined,
+    active: TabSummary | null,
+    nowMs: number,
+  ): ProjectView[] {
+    const next = wire.map((project) => this.row(project, branches(project.id), project.remote ? prs(project.remote) : undefined, active, nowMs));
+    const same = next.length === this.last.length && next.every((view, i) => view === this.last[i]);
+    if (!same) this.last = next;
+    return this.last;
+  }
+
+  get current(): ProjectView[] {
+    return this.last;
+  }
+
+  private row(project: Project, held: Branches | undefined, prs: Prs | undefined, active: TabSummary | null, nowMs: number): ProjectView {
     const isActive = isActiveProject(project, active);
-    const held = branches(project.id);
-    const { local, auto } = held ? branchRows(held, active, isActive) : { local: [], auto: [] };
-    const row = { id: project.id, remote: project.remote, remote_only: project.remoteOnly };
-    return {
-      id: project.id,
-      name: project.name,
-      root_path: project.rootPath,
-      remote: project.remote,
-      remote_only: project.remoteOnly,
-      is_active: isActive,
-      local_branches: local,
-      auto_branches: auto,
-      ...projectPrFields(row, project.remote ? prs(project.remote) : undefined, nowMs),
-      auto_triage_max_diff_kb: project.autoTriageMaxDiffKb,
-      review_ignore_globs: project.reviewIgnoreGlobs,
-    };
-  });
+    const activeBranch = isActive ? (active?.branch ?? null) : null;
+    const memo = this.memo.get(project);
+    if (memo && memo.held === held && memo.prs === prs && memo.isActive === isActive && memo.activeBranch === activeBranch) {
+      const age = prs ? prCacheAge(memo.view, prs.fetchedAtMs, nowMs) : null;
+      if (!age || ageUnseen(memo.view, age)) return memo.view;
+      memo.view = { ...memo.view, ...age };
+      return memo.view;
+    }
+    const view = projectRow(project, held, prs, active, nowMs);
+    this.memo.set(project, { held, prs, isActive, activeBranch, view });
+    return view;
+  }
 }
 
 const ACK_FETCH_WAIT_MS = 2_000;
@@ -98,6 +158,8 @@ export class ProjectsAdapter {
     deps.store.show(PROJECTS_KEY);
   }
 
+  private readonly rows = new ProjectRows();
+
   get projects(): ProjectView[] {
     const held = this.deps.store.get(PROJECTS_KEY)?.value;
     if (held?.kind !== "projects") return [];
@@ -106,7 +168,13 @@ export class ProjectsAdapter {
       return value?.kind === "branches" ? value : undefined;
     };
     const now = (this.deps.now ?? Date.now)();
-    return projectsFromResource(held.projects, branches, (remote) => this.prs(remote), this.deps.activeTab(), now);
+    const started = performance.now();
+    const before = this.rows.current;
+    const projects = this.rows.read(held.projects, branches, (remote) => this.prs(remote), this.deps.activeTab(), now);
+    if (projects !== before) {
+      profileLogRateLimited("projects_derive", { ms: Math.round((performance.now() - started) * 100) / 100, projects: projects.length }, 4);
+    }
+    return projects;
   }
 
   get loaded(): boolean {
