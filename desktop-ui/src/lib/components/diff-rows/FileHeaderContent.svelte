@@ -4,6 +4,7 @@
   import { diffNav } from "$lib/stores/diffNav.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { fileAtPath } from "$lib/fileLookup";
   import { asErError } from "$lib/protocol/client";
   import { openSource as openFile, selectedSource } from "$lib/tabCommands";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
@@ -34,7 +35,7 @@
 
   // Read reviewed live from the snapshot, not from the baked-in row: the diff
   // render model intentionally ignores `reviewed` so toggling it is a cache hit.
-  const file = $derived(pageView.current?.files.find((f) => f.path === row.filePath) ?? null);
+  const file = $derived(fileAtPath(pageView.current?.files, row.filePath));
   const reviewed = $derived(file?.reviewed ?? false);
 
   // Both chips read the attribution the diff view requested for its window.
@@ -76,7 +77,7 @@
     // re-points it to a different file — so re-reading `row.filePath` after the
     // collapse would mark/scroll the wrong file.
     const path = row.filePath;
-    const isReviewed = pageView.current?.files.find((f) => f.path === path)?.reviewed ?? false;
+    const isReviewed = fileAtPath(pageView.current?.files, path)?.reviewed ?? false;
     try {
       if (isReviewed) {
         await app.cmd("unmark_reviewed", { path });

@@ -52,14 +52,17 @@
   } from "$lib/referenceUsages";
   import {
     applyCollapsedFiles,
-    computeUnifiedPairs,
     getCrossFileModel,
     rowLineOnSide,
     unifiedLineSide,
     type CrossFileFlatRow,
   } from "$lib/diffRenderModel";
   import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
-  import { splitRows } from "$lib/splitRows";
+  import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
+  import { filesByPath } from "$lib/fileLookup";
+  import { bindPanWheel } from "$lib/panWheel";
+  import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
+  import { elapsedMs, profileStart } from "$lib/profileTimer";
   import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, wrapColsForWidth } from "$lib/lineWrap";
   import {
     scheduleAfterPaint,
@@ -334,16 +337,31 @@
     };
   }
 
+  let heightEpoch = $state(0);
+
+  function resetOverlayHeights() {
+    overlayHeights = new Map();
+    overlaySerial++;
+    heightEpoch++;
+  }
+
   $effect(() => {
-    const validIds = new Set(crossFileModel.rows.map((r) => r.identity));
-    if (overlayHeights.size === 0) return;
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy assigned whole to the `overlayHeights` $state; reactivity comes from the assignment
-    const next = new Map<string, number>();
-    overlayHeights.forEach((v, k) => { if (validIds.has(k)) next.set(k, v); });
-    if (next.size !== overlayHeights.size) {
+    const rows = crossFileModel.rows;
+    untrack(() => {
+      const t0 = profileStart();
+      const next = pruneHeights(overlayHeights, rows);
+      if (t0 !== null) {
+        profileLog("diff_heights_prune", {
+          ms: elapsedMs(t0),
+          rows: rows.length,
+          stored: overlayHeights.size,
+          pruned: next ? overlayHeights.size - next.size : 0,
+        });
+      }
+      if (!next) return;
       overlayHeights = next;
       overlaySerial++;
-    }
+    });
   });
 
   // Word-wrap geometry changes (toggle, resize) invalidate measured heights —
@@ -357,8 +375,7 @@
     const first = _lastWrapCols === undefined;
     _lastWrapCols = cols;
     if (first) return;
-    overlayHeights = new Map();
-    overlaySerial++;
+    resetOverlayHeights();
   });
 
   // The gutter width moves every code cell and every split annotation track,
@@ -372,8 +389,7 @@
     const first = _lastGutterPx === undefined;
     _lastGutterPx = px;
     if (first) return;
-    overlayHeights = new Map();
-    overlaySerial++;
+    resetOverlayHeights();
   });
 
   // Side by side halves the width of thread and finding cards under the same
@@ -385,46 +401,42 @@
     const first = _lastSideKey === undefined;
     _lastSideKey = key;
     if (first) return;
-    overlayHeights = new Map();
-    overlaySerial++;
+    resetOverlayHeights();
   });
 
-  // Heights arrive one row at a time from the ResizeObserver, so a measurement
-  // pass calls this once per visible row — and each call copied the whole map
-  // and bumped `overlaySerial`, invalidating every derived that reads it. On a
-  // long file that was one full rebuild per row per frame.
-  //
-  // Coalesced to a single flush per frame instead. A row rendered before its
-  // flush lands uses its previous height for at most one frame; the measured
-  // overlay corrects it, which is the same drift-correction this overlay
-  // already relies on.
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- per-frame height buffer, non-reactive on purpose: flushHeights publishes it to `overlayHeights` once per frame, and making it reactive would bring back the per-row rebuild it exists to prevent
-  let pendingHeights = new Map<string, number>();
+  const heightQueue = new RowHeightQueue();
   let heightFlushQueued = false;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- the window's row estimates, read only by the ResizeObserver callback
+  const rowEstimates = new Map<string, number>();
 
   function flushHeights() {
     heightFlushQueued = false;
-    if (pendingHeights.size === 0) return;
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy assigned whole to the `overlayHeights` $state; reactivity comes from the assignment
-    const next = new Map(overlayHeights);
-    for (const [id, px] of pendingHeights) next.set(id, px);
-    pendingHeights = new Map();
+    const t0 = profileStart();
+    const queued = heightQueue.size;
+    const next = heightQueue.drainInto(overlayHeights, rowIdentities(crossFileModel.rows));
+    if (!next) return;
     overlayHeights = next;
     overlaySerial++;
+    if (t0 !== null) {
+      profileLogRateLimited("diff_heights_flush", { ms: elapsedMs(t0), queued, stored: next.size });
+    }
+  }
+
+  function scheduleHeightFlush() {
+    if (heightFlushQueued) return;
+    heightFlushQueued = true;
+    requestAnimationFrame(flushHeights);
   }
 
   function onHeightChange(identity: string, actualPx: number) {
-    if (diffSel.dragging) return;
-    // Check the pending value too: without it, a row that reports twice before
-    // the flush would queue a redundant entry (and a redundant rebuild).
-    const settled = pendingHeights.get(identity) ?? overlayHeights.get(identity);
-    if (settled === actualPx) return;
-    pendingHeights.set(identity, actualPx);
-    if (!heightFlushQueued) {
-      heightFlushQueued = true;
-      requestAnimationFrame(flushHeights);
-    }
+    const est = rowEstimates.get(identity);
+    if (heightQueue.offer(identity, actualPx, overlayHeights, est, diffSel.dragging)) scheduleHeightFlush();
   }
+
+  $effect(() => {
+    if (diffSel.dragging) return;
+    if (heightQueue.release()) scheduleHeightFlush();
+  });
 
   // The comment composer renders in flow directly below the last selected line's
   // row, so the lines being commented on stay visible and the rows after them
@@ -475,7 +487,7 @@
   );
 
   const baseGeometry = $derived.by<EffectiveGeometry>(() => {
-    overlaySerial; // reactive on overlay changes
+    void overlaySerial;
     const model = crossFileModel;
     if (model.rows.length === 0) {
       return { cumulativeOffsets: [0], totalHeight: 0, rowCount: 0 };
@@ -487,11 +499,15 @@
         rowCount: model.rows.length,
       };
     }
+    const t0 = profileStart();
     const offsets = new Array<number>(model.rows.length + 1);
     offsets[0] = 0;
     for (let i = 0; i < model.rows.length; i++) {
       const h = overlayHeights.get(model.rows[i].identity) ?? model.rows[i].height;
       offsets[i + 1] = offsets[i] + h;
+    }
+    if (t0 !== null) {
+      profileLogRateLimited("diff_geometry", { ms: elapsedMs(t0), rows: model.rows.length, stored: overlayHeights.size });
     }
     return {
       cumulativeOffsets: offsets,
@@ -655,7 +671,6 @@
   }
 
   function onDiffWheel(e: WheelEvent) {
-    if (wrapEnabled) return;
     const dx = wheelDx(e);
     if (dx === 0) return;
     if (!e.shiftKey && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
@@ -664,6 +679,8 @@
     e.preventDefault();
     bar.scrollLeft += dx;
   }
+
+  $effect(() => bindPanWheel(scrollEl, !wrapEnabled, onDiffWheel));
 
   /** Measure the rendered monospace character width (drives wrap columns and
    *  pan ranges). Re-run once webfonts finish loading. */
@@ -720,7 +737,7 @@
   const commits = $derived(snapshot?.commits ?? []);
   const markActive = $derived(markLinesActive(app.markLines, snapshot?.selected_commit_sha, tourActive));
   const commitSlotBySha = $derived(commitSlots(commits));
-  const fileByPath = $derived(new Map(files.map((f) => [f.path, f])));
+  const fileByPath = $derived(filesByPath(files));
 
   $effect(() => {
     snapshotKey;
@@ -1832,28 +1849,43 @@
   }
 
   let heightRo: ResizeObserver | null = null;
+  const observedRows = new ObservedRows<HTMLElement>();
+
+  function onRowResize(entries: ResizeObserverEntry[]) {
+    for (const entry of entries) {
+      const el = entry.target as HTMLElement;
+      const identity = el.dataset.rowIdentity;
+      if (!identity) continue;
+      const box = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+      onHeightChange(identity, Math.round(box));
+    }
+  }
+
   $effect(() => {
-    if (!scrollEl) return;
-    void vw.start;
-    void vw.end;
-    void windowedRows;
-    heightRo?.disconnect();
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const el = entry.target as HTMLElement;
-        const identity = el.dataset.rowIdentity;
-        if (!identity) continue;
-        // Border box: the space the row takes in the flow. contentRect drops
-        // padding and borders, so padded rows (file and hunk headers) read short.
-        const box = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
-        onHeightChange(identity, Math.round(box));
+    const el = scrollEl;
+    if (!el) return;
+    const rows = windowedRows;
+    const epoch = heightEpoch;
+    untrack(() => {
+      const t0 = profileStart();
+      heightRo ??= new ResizeObserver(onRowResize);
+      rowEstimates.clear();
+      for (const r of rows) rowEstimates.set(r.identity, r.height);
+      const current: [HTMLElement, number | undefined][] = [];
+      el.querySelectorAll<HTMLElement>("[data-row-identity]").forEach((node) => {
+        current.push([node, rowEstimates.get(node.dataset.rowIdentity ?? "")]);
+      });
+      const churn = observedRows.sync(heightRo, current, epoch);
+      if (t0 !== null) {
+        profileLogRateLimited("diff_row_observe", { ms: elapsedMs(t0), rendered: current.length, ...churn });
       }
     });
-    heightRo = ro;
-    scrollEl.querySelectorAll<HTMLElement>("[data-row-identity]").forEach((el) => {
-      ro.observe(el);
-    });
-    return () => heightRo?.disconnect();
+  });
+
+  $effect(() => () => {
+    heightRo?.disconnect();
+    heightRo = null;
+    observedRows.clear();
   });
 
   let devRo: ResizeObserver | null = null;
@@ -1908,44 +1940,39 @@
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) viewportHeightPx = entry.contentRect.height;
     });
-    const wheelEl = scrollEl;
-    if (wheelEl) {
-      ro.observe(wheelEl);
-      viewportHeightPx = wheelEl.clientHeight;
-      scrollTopLivePx = wheelEl.scrollTop;
-      // Svelte wheel handlers are passive — register manually so preventDefault works.
-      wheelEl.addEventListener("wheel", onDiffWheel, { passive: false });
+    const viewportEl = scrollEl;
+    if (viewportEl) {
+      ro.observe(viewportEl);
+      viewportHeightPx = viewportEl.clientHeight;
+      scrollTopLivePx = viewportEl.scrollTop;
     }
     measureCharWidth();
     void document.fonts?.ready?.then(() => measureCharWidth());
     return () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
-      wheelEl?.removeEventListener("wheel", onDiffWheel);
       ro.disconnect();
     };
   });
 
   function getUnifiedLine(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
-    _syntaxRevision;
-    const file = files.find((f) => f.path === row.filePath);
+    void _syntaxRevision;
+    const file = fileByPath.get(row.filePath);
     return file?.hunks[row.hunkIdx]?.lines[row.lineIdx] ?? null;
   }
 
   function getUnifiedPartner(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
-    _syntaxRevision;
-    const file = files.find((f) => f.path === row.filePath);
-    const hunk = file?.hunks[row.hunkIdx];
+    void _syntaxRevision;
+    const hunk = fileByPath.get(row.filePath)?.hunks[row.hunkIdx];
     if (!hunk) return null;
-    return computeUnifiedPairs(hunk)[row.lineIdx]?.partner ?? null;
+    return unifiedPairsFor(hunk)[row.lineIdx]?.partner ?? null;
   }
 
   function getSplitRow(row: Extract<CrossFileFlatRow, { type: "content-split" }>) {
-    _syntaxRevision;
-    const file = files.find((f) => f.path === row.filePath);
-    const hunk = file?.hunks[row.hunkIdx];
+    void _syntaxRevision;
+    const hunk = fileByPath.get(row.filePath)?.hunks[row.hunkIdx];
     if (!hunk) return null;
-    return splitRows(hunk.lines)[row.splitRowIdx] ?? null;
+    return splitRowsFor(hunk)[row.splitRowIdx] ?? null;
   }
 
   function getThread(threadId: string) {
@@ -1957,7 +1984,7 @@
   }
 
   function getHunkLines(filePath: string, hunkIdx: number): Line[] {
-    return files.find((f) => f.path === filePath)?.hunks[hunkIdx]?.lines ?? [];
+    return fileByPath.get(filePath)?.hunks[hunkIdx]?.lines ?? [];
   }
 </script>
 
