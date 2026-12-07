@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::people_needed::{PeopleNeededConfig, PeopleNeededRepoConfig};
 pub use crate::risk_rules::{RiskConfig, RiskRuleTable, RiskRules};
 pub use catalog::{persisted_config, remove_ai_model, remove_ai_provider, supplement_ai_hub};
 pub use desktop_settings::{
@@ -65,6 +66,8 @@ pub struct ErConfig {
     pub file_kinds: FileKindsConfig,
     #[serde(default)]
     pub inbox: InboxConfig,
+    #[serde(default, skip_serializing_if = "PeopleNeededConfig::is_empty")]
+    pub people_needed: PeopleNeededConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

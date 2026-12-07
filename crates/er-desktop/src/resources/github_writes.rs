@@ -199,7 +199,9 @@ fn annotations_moved(desktop: &DesktopState, wire: er_protocol::TabKey, key: Tab
         .iter()
         .find(|entry| entry.key == key)
         .and_then(|entry| desktop.service.tab_content(key, &entry.descriptor))
-        .map_or(0, |content| er_service::annotations_version(&content));
+        .map_or(0, |content| {
+            super::annotations::content_version(desktop, &content)
+        });
     Ack {
         changed: vec![ResourceChanged {
             key: ResourceKey::Annotations { tab: wire },

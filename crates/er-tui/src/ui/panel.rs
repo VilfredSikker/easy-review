@@ -13,6 +13,7 @@ use crate::screen::Screen;
 use er_service::front_end::ai::{
     CommentRef, CommentType, Confidence, FindingMark, PanelContent, ReviewFocus, RiskLevel,
 };
+use er_service::front_end::approval::{approval_covers_older_commit, older_approval_note};
 
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
     match bucket {
@@ -31,6 +32,15 @@ fn review_state_style(state: &str) -> (&'static str, ratatui::style::Color) {
         "DISMISSED" => ("– dismissed", styles::MUTED()),
         _ => ("○ pending", styles::DIM()),
     }
+}
+
+fn older_approval(
+    reviewer: &er_service::front_end::github::ReviewerStatus,
+    head_oid: Option<&str>,
+) -> Option<String> {
+    let commit = reviewer.commit_oid.as_deref();
+    approval_covers_older_commit(&reviewer.state, commit, head_oid)
+        .then(|| older_approval_note(commit.unwrap_or_default(), head_oid.unwrap_or_default()))
 }
 
 pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
@@ -896,7 +906,7 @@ fn render_ai_summary<'a>(
                 )]));
             }
         }
-        if let Some(line) = people_line(Some(triage), !triage_stale) {
+        if let Some(line) = people_line(Some(triage), !triage_stale, screen.data.people) {
             lines.push(line);
         }
         if let Some(line) = reach_line(&triage.reach) {
@@ -1317,6 +1327,14 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
                 ),
                 Span::styled(label, Style::default().fg(color)),
             ]));
+            if let Some(note) = older_approval(reviewer, screen.data.pr_head_oid) {
+                for wrapped in word_wrap(&note, max_w.saturating_sub(1)) {
+                    lines.push(Line::from(vec![Span::styled(
+                        format!("  {wrapped}"),
+                        Style::default().fg(styles::YELLOW()),
+                    )]));
+                }
+            }
         }
         lines.push(Line::from(""));
     }
@@ -1462,15 +1480,10 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
 fn people_line(
     triage: Option<&er_service::front_end::ai::TriageReview>,
     fresh: bool,
+    facts: er_service::front_end::people_needed::PeopleFacts<'_>,
 ) -> Option<Line<'static>> {
-    use er_service::front_end::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
-    let label = people_needed(
-        triage,
-        &PeopleNeededInputs {
-            fresh,
-            ..PeopleNeededInputs::default()
-        },
-    )?;
+    use er_service::front_end::people_needed::PeopleNeeded;
+    let label = facts.label(triage?, fresh);
     let color = match label.level {
         Some(PeopleNeeded::TwoPeople) => styles::YELLOW(),
         Some(PeopleNeeded::OnePerson) => styles::TEXT(),
@@ -1758,7 +1771,8 @@ mod tests {
     }
 
     fn people_text(triage: Option<&er_engine::ai::TriageReview>) -> Option<String> {
-        people_line(triage, true).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+        people_line(triage, true, Default::default())
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
     }
 
     #[test]

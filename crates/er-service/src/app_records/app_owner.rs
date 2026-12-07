@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use er_core::approval::approval_covers_older_commit;
 use er_core::config::InboxConfig;
 use er_protocol::{
     Branch, Branches, CheckRun, FailedCheck, GithubStatus, Inbox, InboxItem, InboxTarget, PrRow,
@@ -726,6 +727,12 @@ pub fn github_status(status: &GithubStatusRecord, me: Option<&str>) -> GithubSta
                 is_team: r.is_team,
                 requested: r.requested,
                 state: r.state.clone(),
+                commit_oid: r.commit_oid.clone(),
+                covers_older_commit: approval_covers_older_commit(
+                    r.state.as_deref().unwrap_or_default(),
+                    r.commit_oid.as_deref(),
+                    Some(&status.head_oid),
+                ),
             })
             .collect(),
     }

@@ -79,6 +79,11 @@ belong to the AI that wrote them; a person reads them and acts, and does not
 edit them.
 _Avoid_: issue, comment, annotation
 
+**Code fix**:
+The lines a finding says to replace and the lines that replace them, offered
+only while they match the code.
+_Avoid_: patch (validation's word), suggestion (the prose field), autofix
+
 **Lens**:
 Who produced a finding — an expert id, `general`, `professor`, or `arbiter`. A
 finding merged from several producers carries all of them.
@@ -155,9 +160,10 @@ _Avoid_: approved, done, checked
 
 **Stale**:
 Said of an artifact whose diff has moved since it was produced: a *finding* or
-a tour generated against a diff that no longer matches. It says nothing about
-whether an anchor can still be found; that is Detached. The stored anchor value
-`lost` and the wire field `stale` keep their names.
+a tour generated against a diff that no longer matches, or an approval whose
+commit is older than the PR head. It says nothing about whether an anchor can
+still be found; that is Detached. The stored anchor value `lost` and the wire
+field `stale` keep their names.
 _Avoid_: outdated, invalid, expired
 
 **Detached**:

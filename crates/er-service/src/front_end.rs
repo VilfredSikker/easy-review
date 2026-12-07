@@ -60,6 +60,7 @@ pub mod ai {
 }
 
 pub mod people_needed {
+    pub use crate::people_facts::PeopleFacts;
     pub use er_core::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
 }
 
@@ -81,8 +82,8 @@ pub mod config {
     pub use er_core::config::{
         config_hub_items_for_scope, resolve_effort, AiHubConfig, AiModelConfig, AiProviderConfig,
         AiSelection, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags,
-        InboxConfig, PackageConfig, RiskRuleProposal, SettingsScope, WatchedConfig,
-        RISK_RULE_PATCH_KEY,
+        InboxConfig, PackageConfig, PeopleNeededConfig, PeopleNeededRepoConfig, RiskRuleProposal,
+        SettingsScope, WatchedConfig, RISK_RULE_PATCH_KEY,
     };
     pub use er_core::file_kinds::FileKindRepoConfig;
     pub use er_core::risk_rules::RiskRules;
@@ -144,6 +145,10 @@ pub mod first_launch {
 }
 
 pub mod git;
+
+pub mod approval {
+    pub use er_core::approval::{approval_covers_older_commit, older_approval_note};
+}
 
 pub mod github;
 

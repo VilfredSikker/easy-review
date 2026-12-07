@@ -9,6 +9,7 @@ use er_core::diagram::{
     DIAGRAM_KIND_SUBSYSTEMS,
 };
 use er_core::experts::{expert_by_id, FindingCaps};
+use er_core::review::MENTORSHIP_LENS;
 use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::triage::CHANGE_FACTS_FILE;
 
@@ -55,10 +56,50 @@ pub fn expert_summary_focus(expert_id: &str) -> &'static str {
 const FINDING_GATE_RULES: &str = "**Do not flag:** naming, formatting, style, import order, file moves without logic change, comment nits.\n**Gate:** \"Does this affect correctness, security, or reliability?\" — if no, skip.";
 
 fn finding_caps_line(caps: FindingCaps) -> String {
-    format!(
+    let line = format!(
         "Max {} findings per file, max {} total",
         caps.per_file, caps.total
-    )
+    );
+    if caps.pre_existing == 0 {
+        line
+    } else {
+        format!("{line}, at most {} of them pre-existing", caps.pre_existing)
+    }
+}
+
+const PRE_EXISTING_ANCHOR_RULE: &str = "\n- The one exception: a real bug this change did not write may anchor on a context line (tagged `[h<N> L<M>]`, no `+` or `-`) inside a hunk. Set `pre_existing: true` on it, and never on a bug a `+` or `-` line introduces or makes worse. Grade it like any other finding: the flag says who wrote the bug, not how sure you are";
+
+const GIT_DEFAULT_CONTEXT_LINES: usize = 3;
+const AGENT_CAPTURE_CONTEXT_LINES: usize = 20;
+
+fn context_lines_note(prepared_diff: bool, git_diff_capture: Option<&str>) -> String {
+    if prepared_diff {
+        return format!(
+            "up to {} lines of context around each change when er read the diff from git, {GIT_DEFAULT_CONTEXT_LINES} when it came from GitHub",
+            er_core::diff::DEFAULT_CONTEXT_LINES
+        );
+    }
+    let lines = git_diff_capture.map_or(AGENT_CAPTURE_CONTEXT_LINES, captured_context_lines);
+    format!("up to {lines} lines of context around each change")
+}
+
+fn captured_context_lines(capture: &str) -> usize {
+    let Some((_, after)) = capture.split_once("git diff") else {
+        return GIT_DEFAULT_CONTEXT_LINES;
+    };
+    after
+        .split_whitespace()
+        .take_while(|token| !matches!(*token, ">" | ">>" | "|" | "&&" | "||" | ";"))
+        .filter_map(|token| {
+            token
+                .strip_prefix("--unified")
+                .map(|rest| rest.strip_prefix('=').unwrap_or(""))
+                .or_else(|| token.strip_prefix("-U"))
+        })
+        .last()
+        .map_or(GIT_DEFAULT_CONTEXT_LINES, |value| {
+            value.parse().unwrap_or(GIT_DEFAULT_CONTEXT_LINES)
+        })
 }
 #[cfg(test)]
 fn is_safe_shell_value(s: &str) -> bool {
@@ -75,10 +116,10 @@ fn annotate_diff_command(input: &str, output: &str) -> String {
     let safe_output = sanitize_for_shell(output);
     format!(
         "awk 'BEGIN{{h=-1}} \
-/^diff --git/{{h=-1;print;next}} \
-/^\\+\\+\\+/{{print;next}} \
-/^---/{{print;next}} \
-/^@@ /{{h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \\+/,\"\",s);sub(/[, ].*/,\"\",s);n=s-1;t=$0;sub(/^@@ -/,\"\",t);sub(/[, ].*/,\"\",t);o=t-1;print \"[h\" h \"] \" $0;next}} \
+/^diff --git/{{h=-1;hd=1;print;next}} \
+hd&&/^\\+\\+\\+/{{print;next}} \
+hd&&/^---/{{print;next}} \
+/^@@ /{{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \\+/,\"\",s);sub(/[, ].*/,\"\",s);n=s-1;t=$0;sub(/^@@ -/,\"\",t);sub(/[, ].*/,\"\",t);o=t-1;print \"[h\" h \"] \" $0;next}} \
 /^\\+/{{n++;printf \"[h%d L%d] %s\\n\",h,n,$0;next}} \
 /^-/{{o++;printf \"[h%d L-%d] %s\\n\",h,o,$0;next}} \
 /^ /{{o++;n++;printf \"[h%d L%d] %s\\n\",h,n,$0;next}} \
@@ -145,19 +186,25 @@ fn review_rules_preamble_with_hash(
         "Target: complete in under 3 minutes."
     };
     let caps_line = finding_caps_line(caps);
+    let context_note = context_lines_note(prepared_diff, git_diff_capture);
+    let pre_existing_rule = if caps.pre_existing == 0 {
+        ""
+    } else {
+        PRE_EXISTING_ANCHOR_RULE
+    };
     format!(
         r#"## Review rules (required)
 
 ### Diff and hash
 {hash_step}
 {annotate_step}
-3. Read `{safe_output_dir}/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags (20 lines of context per hunk).
+3. Read `{safe_output_dir}/diff-annotated` — each line has `[h<hunk> L<file_line>]` tags ({context_note}).
 
 ### Annotate and anchor
 - Findings **only** on `+` or `-` lines in the annotated diff
 - Copy `hunk_index` from `[h<N>]` and `line_start` from `[h<N> L<M>]` — **never** count or infer line numbers
 - Deleted lines are tagged `[h<N> L-<M>]` (note the minus). For a finding on a deleted line, set `line_start: null` and anchor by `hunk_index` alone — **never** write a negative `line_start`
-- Set `outside_diff: false`; drop findings you cannot anchor to a tagged line
+- Set `outside_diff: false`; drop findings you cannot anchor to a tagged line{pre_existing_rule}
 
 ### Severity (P0 / P1 / P2)
 - P0 → `high` — must fix (security, data loss, broken contract)
@@ -200,7 +247,29 @@ const fn general_review_instructions_read_analyze() -> &'static str {
 6. Set `confidence` on every finding: `confirmed`, `informational`, or `tentative` (with `verification_plan`)."#
 }
 
-const fn general_review_json_example() -> &'static str {
+const CODE_FIX_RULE: &str = "`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.";
+
+const CODE_FIX_EXAMPLE: &str = "          \"existing_code\": \"the exact text of line 42, copied from the diff\",\n          \"improved_code\": \"the replacement for line 42, with the same indentation\",\n";
+
+fn general_review_json_example(caps: FindingCaps, code_fix: bool) -> String {
+    let mut example = general_review_json_template().to_string();
+    if code_fix {
+        example = example.replace(
+            "\"suggestion\": \"What to do about it\",\n",
+            &format!("\"suggestion\": \"What to do about it\",\n{CODE_FIX_EXAMPLE}"),
+        );
+    }
+    if caps.pre_existing == 0 {
+        example
+    } else {
+        example.replace(
+            "\"outside_diff\": false,\n",
+            "\"outside_diff\": false,\n          \"pre_existing\": false,\n",
+        )
+    }
+}
+
+const fn general_review_json_template() -> &'static str {
     r#"        {{
           "id": "f-1",
           "severity": "medium",
@@ -256,7 +325,7 @@ fn general_review_outputs_section(
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
-    let example = general_review_json_example();
+    let example = general_review_json_example(FindingCaps::general(), true);
     format!(
         r#"7. Write these four files:
 
@@ -283,6 +352,8 @@ fn general_review_outputs_section(
 ```
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
+
+{CODE_FIX_RULE}
 
 ### `{safe_output_dir}/order.json`
 ```json
@@ -408,7 +479,10 @@ fn expert_review_output_section(
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
-    let example = general_review_json_example();
+    let example = general_review_json_example(
+        FindingCaps::for_expert(expert_id),
+        expert_id != MENTORSHIP_LENS,
+    );
     format!(
         r#"7. Write **only** `{safe_output_dir}/experts/{expert_id}.json`:
 
@@ -433,6 +507,7 @@ fn expert_review_output_section(
 - Finding `id` prefix: `{prefix}-` (e.g. `{prefix}-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — {summary_focus}
+- {CODE_FIX_RULE}
 - `mkdir -p {safe_output_dir}/experts` before writing"#,
         prefix = def.id_prefix,
         summary_focus = expert_summary_focus(expert_id),
@@ -565,7 +640,12 @@ pub fn build_expert_review_prompt_local_managed(
     let capture = format!(
         "mkdir -p {safe_output_dir}/experts && git diff {diff_args} > {safe_output_dir}/diff-tmp && (sha256sum {safe_output_dir}/diff-tmp 2>/dev/null || shasum -a 256 {safe_output_dir}/diff-tmp)"
     );
-    let preamble = review_rules_preamble(output_dir, false, FindingCaps::expert(), Some(&capture));
+    let preamble = review_rules_preamble(
+        output_dir,
+        false,
+        FindingCaps::for_expert(expert_id),
+        Some(&capture),
+    );
     let lens = expert_lens_instructions(expert_id);
     let output = expert_review_output_section(output_dir, expert_id, None);
     format!(
@@ -597,7 +677,7 @@ pub fn build_expert_review_prompt_prepared_diff(
     let preamble = review_rules_preamble_with_hash(
         output_dir,
         true,
-        FindingCaps::expert(),
+        FindingCaps::for_expert(expert_id),
         None,
         Some(diff_hash),
     );
@@ -1241,6 +1321,7 @@ pub fn build_triage_review_prompt_local_managed(
             per_file: 0,
             total: 2,
             is_expert: true,
+            pre_existing: 0,
         },
         Some(&capture),
     );
@@ -1275,6 +1356,7 @@ pub fn build_triage_review_prompt_prepared_diff(
             per_file: 0,
             total: 2,
             is_expert: true,
+            pre_existing: 0,
         },
         None,
         Some(diff_hash),
@@ -1389,6 +1471,7 @@ Do not create unrelated new findings in this action.
    - `resolved`: the concern no longer applies.
    - `persists`: it still applies; patch `title`, `description`, `suggestion`, `confidence` or `evidence` only when they changed.
    - `shifted`: it still applies but moved; patch `hunk_index`, `line_start`, `line_end` to the new anchor.
+   - A finding with `pre_existing: true` anchors on a context line inside a hunk by design: a context-line anchor alone is no reason to resolve or shift it.
 6. Write `{safe_output_dir}/validation.json` — do **not** write `review.json`. Shape:
    {{"version":1,"diff_hash":"{safe_hash}","review_created_at":"{safe_created_at}","created_at":"<ISO 8601 UTC>","outcomes":[{{"key":"<from the table>","file":"<from the table>","result":"resolved|persists|shifted","patch":{{}}}}]}}
    `review_created_at` is the review's `created_at` shown above; copy it. `created_at` is the current UTC time. `key` and `file` are copied from the table. `patch` is omitted or empty for `resolved`; it carries only changed fields: `title`, `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`, `hunk_index`, `line_start`, `line_end`.
@@ -1816,40 +1899,48 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
     )
 }
 
-pub fn build_arena_round1_prompt(diff_patch_path: &str, reviewer_label: &str) -> String {
-    build_arena_round1_prompt_agent(diff_patch_path, reviewer_label, None, None)
+pub fn build_arena_round1_prompt(annotated_diff_path: &str, reviewer_label: &str) -> String {
+    build_arena_round1_prompt_agent(annotated_diff_path, reviewer_label, None, None)
 }
 
+const ARENA_PRE_EXISTING_RULE: &str = "- A real bug this change did not write may anchor on a context line (no `+` or `-`) inside a hunk: report it with `\"pre_existing\": true`, and never set it on a bug a `+` or `-` line introduces or makes worse.\n";
+
 pub fn build_arena_round1_prompt_agent(
-    diff_patch_path: &str,
+    annotated_diff_path: &str,
     reviewer_label: &str,
     agent_kind: Option<&str>,
     review_md: Option<&str>,
 ) -> String {
-    let path = diff_patch_path.replace('\\', "/");
+    let path = annotated_diff_path.replace('\\', "/");
     let lens = agent_kind.map(agent_lens_block).unwrap_or_default();
+    let caps = arena_finding_caps(agent_kind);
+    let (pre_existing_field, pre_existing_rule) = if caps.pre_existing == 0 {
+        ("", "")
+    } else {
+        (r#","pre_existing":false"#, ARENA_PRE_EXISTING_RULE)
+    };
     format!(
         r#"You are reviewer "{reviewer_label}" in a multi-agent code review arena.
 {lens}
-Read the pinned diff at `{path}` (do not run git diff).
+Read the annotated diff at `{path}` (do not run git diff). Each line carries `[h<N> L<M>]` tags: `h<N>` is the hunk's index within its file and `L<M>` the new-side line number; deleted lines are tagged `L-<M>`.
 
 Respond with ONLY a single JSON object on stdout (no markdown fences), matching:
-{{"findings":[{{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}}]}}
+{{"findings":[{{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]{pre_existing_field}}}]}}
 
 Rules:
 - {gate_rules}
 - {caps_line}
 - Confidence must be a number from 0.0 to 1.0.
 - Cite evidence as `path:line` in `body`, from code you actually read.
-- Use unsigned line numbers on the new side of the diff. For deleted-line findings, omit `line`.
-- {lens_rules}
+- Copy `hunk_index` from `[h<N>]` and `line` from `L<M>`; never count lines. For a deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`.
+{pre_existing_rule}- {lens_rules}
 - Propose real issues grounded in the diff.
 - severity: high | med | low
 - If no issues: {{"findings":[]}}
 {review_md_section}"#,
         review_md_section = arena_review_md_section(review_md),
         gate_rules = arena_gate_rules(agent_kind),
-        caps_line = finding_caps_line(arena_finding_caps(agent_kind)),
+        caps_line = finding_caps_line(caps),
         lens_rules = if agent_kind == Some("professor") {
             "Professor findings are informational teaching insights, not defect reports."
         } else {
@@ -1870,15 +1961,11 @@ fn arena_review_md_section(review_md: Option<&str>) -> String {
 fn arena_finding_caps(agent_kind: Option<&str>) -> FindingCaps {
     match agent_kind {
         Some("professor") => FindingCaps::professor(),
-        Some(kind)
-            if kind
-                .strip_prefix("expert:")
-                .and_then(expert_by_id)
-                .is_some() =>
-        {
-            FindingCaps::expert()
-        }
-        _ => FindingCaps::general(),
+        Some(kind) => kind
+            .strip_prefix("expert:")
+            .and_then(expert_by_id)
+            .map_or_else(FindingCaps::general, |def| FindingCaps::for_expert(def.id)),
+        None => FindingCaps::general(),
     }
 }
 
@@ -1955,6 +2042,7 @@ Input (findings + round-2 votes):
 {findings_summary_json}
 {code_section}
 For each finding_id return: verdict (kept|escalated|merged|dropped), confidence 0..1, rationale (1-3 sentences citing reviewers), merged_into when verdict is merged.
+Never lower a finding because it is pre-existing (`pre_existing: true`): the flag says who wrote the bug, not how much it matters.
 
 Respond ONLY with JSON:
 {{"verdicts":[{{"finding_id":"...","verdict":"kept","confidence":0.82,"rationale":"...","merged_into":null}}]}}
@@ -2472,7 +2560,7 @@ mod tests {
         let digest = format!("{:x}", Sha256::digest(preamble.as_bytes()));
         assert_eq!(
             digest,
-            "cca72b3b8adb2d8ae79b4c177f314ff44e32804a631008044dca4cd4e0b1d1c8"
+            "f022bc3447d68e6b67cb00084cfb15421cd6a1159902e56aac0f0c0ea6ae5668"
         );
     }
 
@@ -2505,9 +2593,10 @@ mod tests {
         let prompt =
             build_arena_round1_prompt_agent("/tmp/diff", "reviewer", Some("general"), None);
         assert!(prompt.contains(
-            r#"{"findings":[{"file":"path","line":12,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[]}]}"#
+            r#"{"findings":[{"file":"path","line":12,"hunk_index":0,"title":"short","body":"detail","severity":"high|med|low","confidence":0.0,"tags":[],"pre_existing":false}]}"#
         ));
-        assert!(prompt.contains("deleted-line findings, omit `line`"));
+        assert!(prompt
+            .contains("deleted-line finding (tagged `L-<M>`), omit `line` and keep `hunk_index`"));
     }
 
     #[test]
@@ -2821,6 +2910,180 @@ mod tests {
         let r3 = build_arena_round3_prompt("{}", "", None);
         assert!(!r1.contains("REVIEW.md"));
         assert!(!r3.contains("REVIEW.md"));
+    }
+
+    #[test]
+    fn general_and_expert_prompts_allow_capped_pre_existing_findings() {
+        let general =
+            build_review_prompt_prepared_diff("branch", "/tmp/out", "main", "feat/x", HASH, None);
+        assert!(
+            general.contains("at most 3 of them pre-existing"),
+            "{general}"
+        );
+        assert!(general.contains("\"pre_existing\": false"), "{general}");
+        assert!(general.contains("`pre_existing: true`"), "{general}");
+        assert!(general.contains("Findings **only** on `+` or `-` lines"));
+        let local = build_review_prompt_local_managed("main", "branch", "/tmp/out");
+        assert!(local.contains("at most 3 of them pre-existing"), "{local}");
+        for lens in er_core::experts::EXPERTS
+            .iter()
+            .map(|def| def.id)
+            .filter(|id| *id != er_core::review::MENTORSHIP_LENS)
+        {
+            let expert =
+                build_expert_review_prompt_prepared_diff("branch", "/tmp/out", lens, HASH, None);
+            assert!(expert.contains("at most 1 of them pre-existing"), "{lens}");
+            assert!(expert.contains("\"pre_existing\": false"), "{lens}");
+            let arena =
+                build_arena_round1_prompt_agent("d", "r", Some(&format!("expert:{lens}")), None);
+            assert!(arena.contains("at most 1 of them pre-existing"), "{lens}");
+            assert!(arena.contains("\"pre_existing\":false"), "{lens}");
+        }
+        for kind in [None, Some("general")] {
+            let arena = build_arena_round1_prompt_agent("d", "r", kind, None);
+            assert!(arena.contains("at most 3 of them pre-existing"), "{arena}");
+            assert!(arena.contains("`\"pre_existing\": true`"), "{arena}");
+        }
+    }
+
+    #[test]
+    fn review_example_carries_existing_and_improved_code() {
+        let prompts = [
+            build_review_prompt_prepared_diff("branch", "/o", "main", "feat", HASH, None),
+            build_review_prompt_local_managed("main", "branch", "/o"),
+            build_expert_review_prompt_prepared_diff("branch", "/o", "security", HASH, None),
+            build_expert_review_prompt_local_managed("main", "branch", "/o", "performance"),
+        ];
+        for prompt in prompts {
+            assert!(prompt.contains("\"existing_code\": \""), "{prompt}");
+            assert!(prompt.contains("\"improved_code\": \""), "{prompt}");
+            assert!(prompt.contains(CODE_FIX_RULE), "{prompt}");
+            assert!(prompt.contains("at most 10 lines verbatim"), "{prompt}");
+            assert!(prompt.contains("at most 40 lines"), "{prompt}");
+        }
+        let mentorship =
+            build_expert_review_prompt_prepared_diff("branch", "/o", "mentorship", HASH, None);
+        assert!(
+            !mentorship.contains("\"existing_code\": \""),
+            "{mentorship}"
+        );
+        assert!(
+            !mentorship.contains("\"improved_code\": \""),
+            "{mentorship}"
+        );
+    }
+
+    #[test]
+    fn triage_prompt_has_no_fix_rule() {
+        for prompt in [
+            build_triage_review_prompt_prepared_diff("branch", "/o", HASH),
+            build_triage_review_prompt_local_managed("main", "branch", "/o"),
+        ] {
+            assert!(!prompt.contains("existing_code"), "{prompt}");
+            assert!(!prompt.contains("improved_code"), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn mentorship_professor_and_triage_offer_no_pre_existing() {
+        let prompts = [
+            build_expert_review_prompt_prepared_diff("branch", "/o", "mentorship", HASH, None),
+            build_expert_review_prompt_local_managed("main", "branch", "/o", "mentorship"),
+            build_professor_review_prompt_prepared_diff("branch", "/o", None, None, HASH),
+            build_professor_review_prompt_local_managed("main", "branch", "/o", None),
+            build_triage_review_prompt_prepared_diff("branch", "/o", HASH),
+            build_triage_review_prompt_local_managed("main", "branch", "/o"),
+            build_arena_round1_prompt_agent("d", "r", Some("professor"), None),
+            build_arena_round1_prompt_agent("d", "r", Some("expert:mentorship"), None),
+        ];
+        for prompt in prompts {
+            assert!(!prompt.to_lowercase().contains("pre-existing"), "{prompt}");
+            assert!(!prompt.contains("pre_existing"), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn arbiter_prompt_never_lowers_pre_existing() {
+        for diff in ["", "@@ -1 +1 @@\n-a\n+b"] {
+            let prompt = build_arena_round3_prompt("{}", diff, None);
+            assert!(
+                prompt.contains("Never lower a finding because it is pre-existing"),
+                "{prompt}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_prompt_keeps_pre_existing_findings_on_their_context_line() {
+        let prompt = build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, None, None);
+        assert!(
+            prompt.contains("A finding with `pre_existing: true` anchors on a context line"),
+            "{prompt}"
+        );
+    }
+
+    #[test]
+    fn arena_round1_reads_the_annotated_diff_and_asks_for_hunk_index() {
+        let prompt = build_arena_round1_prompt_agent("/run/diff-annotated", "r", None, None);
+        assert!(
+            prompt.contains("Read the annotated diff at `/run/diff-annotated`"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("\"hunk_index\":0"), "{prompt}");
+        assert!(
+            prompt.contains("Copy `hunk_index` from `[h<N>]`"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("pinned diff"), "{prompt}");
+    }
+
+    #[test]
+    fn captured_context_lines_reads_only_the_git_diff_flags() {
+        let cases = [
+            ("git diff main -U20 --no-color > '/o'/diff-tmp", 20),
+            ("git diff main --unified=20 --no-color > '/o'/diff-tmp", 20),
+            ("git diff main -U 20 --no-color > '/o'/diff-tmp", 3),
+            ("git diff main -U --no-color > '/o'/diff-tmp", 3),
+            ("git diff main --unified --no-color > '/o'/diff-tmp", 3),
+            ("git diff main --unified= > '/o'/diff-tmp", 3),
+            ("git diff main --no-color > '/o'/diff-tmp", 3),
+            (
+                "mkdir -p '/x/--unified=7' && git diff main > '/x/--unified=7'/diff-tmp",
+                3,
+            ),
+            (
+                "mkdir -p '/x/--unified=7' && git diff main -U12 > '/x/--unified=7'/diff-tmp",
+                12,
+            ),
+            ("gh pr diff 4 --repo o/r > '/o'/diff-tmp", 3),
+        ];
+        for (capture, lines) in cases {
+            assert_eq!(captured_context_lines(capture), lines, "{capture}");
+        }
+    }
+
+    #[test]
+    fn review_preambles_state_the_context_the_diff_really_carries() {
+        let prepared = review_rules_preamble("/o", true, FindingCaps::general(), None);
+        assert!(
+            prepared.contains(&format!(
+                "up to {} lines of context around each change when er read the diff from git, 3 when it came from GitHub",
+                er_core::diff::DEFAULT_CONTEXT_LINES
+            )),
+            "{prepared}"
+        );
+        assert!(!prepared.contains("20 lines of context"), "{prepared}");
+        let captured = review_rules_preamble("/o", false, FindingCaps::general(), None);
+        assert!(
+            captured.contains("up to 20 lines of context around each change"),
+            "{captured}"
+        );
+        let remote = build_review_prompt_remote("owner", "repo", 42, "/o");
+        assert!(
+            remote.contains("up to 3 lines of context around each change"),
+            "{remote}"
+        );
+        assert!(!remote.contains("20 lines of context"), "{remote}");
     }
 
     #[test]
