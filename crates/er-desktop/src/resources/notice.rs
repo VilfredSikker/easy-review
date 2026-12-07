@@ -39,17 +39,34 @@ fn send(desktop: &crate::state::DesktopState, notice: Notice) {
     }
 }
 
-pub fn rate_limit_message(block: er_service::front_end::github::RateBlock) -> String {
+pub fn rate_limit_message(
+    block: er_service::front_end::github::RateBlock,
+    now_secs: u64,
+) -> String {
+    if block.reset_known {
+        return format!(
+            "{} Background GitHub refreshes are paused until then.",
+            block.error()
+        );
+    }
+    let minutes = block
+        .until_epoch_secs
+        .saturating_sub(now_secs)
+        .div_ceil(60)
+        .max(1);
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
     format!(
-        "{} Background GitHub refreshes are paused until then.",
-        block.error()
+        "GitHub rate limit reached. Background GitHub refreshes are paused for about {minutes} {unit}."
     )
 }
 
 pub fn tell_rate_limits(desktop: &crate::state::DesktopState) {
     let desktop = desktop.clone();
     er_service::front_end::github::on_rate_limit(move |block| {
-        tell_error(&desktop, rate_limit_message(block));
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        tell_error(&desktop, rate_limit_message(block, now_secs));
     });
 }
 
@@ -124,24 +141,27 @@ mod tests {
     }
 
     #[test]
-    fn a_rate_limit_notice_names_the_reset_or_says_a_minute() {
-        let unknown = er_service::front_end::github::RateBlock {
-            until_epoch_secs: 1_000,
+    fn a_rate_limit_notice_names_the_reset_or_the_held_minutes() {
+        let unknown = |until_epoch_secs| er_service::front_end::github::RateBlock {
+            until_epoch_secs,
             reset_known: false,
         };
         assert_eq!(
-            rate_limit_message(unknown),
-            "GitHub rate limit reached, try again in about a minute. \
-             Background GitHub refreshes are paused until then."
+            rate_limit_message(unknown(1_060), 1_000),
+            "GitHub rate limit reached. Background GitHub refreshes are paused for about 1 minute."
+        );
+        assert_eq!(
+            rate_limit_message(unknown(1_000 + 3_900), 1_000),
+            "GitHub rate limit reached. Background GitHub refreshes are paused for about 65 minutes."
         );
         let known = er_service::front_end::github::RateBlock {
             until_epoch_secs: 1_000,
             reset_known: true,
         };
         assert!(
-            rate_limit_message(known).starts_with("GitHub rate limit reached, resets at "),
+            rate_limit_message(known, 900).starts_with("GitHub rate limit reached, resets at "),
             "{}",
-            rate_limit_message(known)
+            rate_limit_message(known, 900)
         );
     }
 

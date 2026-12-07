@@ -715,7 +715,7 @@ mod tests {
 
         assert_eq!(
             run_pr_list(&*github, "o/r", "closed", 10).err(),
-            Some("GitHub rate limit reached, try again in about a minute.".to_string())
+            Some("GitHub rate limit reached, try again later.".to_string())
         );
     }
 

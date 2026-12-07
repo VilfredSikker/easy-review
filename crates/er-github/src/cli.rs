@@ -142,7 +142,7 @@ impl CliGitHub {
             env,
         };
         let output = classify(self.runner.run(&call), include, paginated);
-        self.gate.observe(self.caller, &output);
+        self.gate.observe(reaches_api(args), &output);
         let output = output?;
         if let Some(cap) = max_stdout {
             if output.body.len() > cap {
@@ -180,6 +180,13 @@ impl CliGitHub {
     ) -> Result<String, GhError> {
         self.gh_ok(&graphql_args(query, strings, typed), None)
     }
+}
+
+fn reaches_api(args: &[String]) -> bool {
+    !matches!(
+        args.first().map(String::as_str),
+        Some("auth" | "--version" | "version" | "config" | "alias" | "completion" | "help")
+    )
 }
 
 impl GitHub for CliGitHub {
@@ -1105,7 +1112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_block_a_background_call_hits_is_heard_once() {
+    fn a_block_is_heard_once_whoever_hits_it_first() {
         let runner = Arc::new(ScriptedRunner::new());
         for _ in 0..2 {
             runner.script(
@@ -1119,9 +1126,10 @@ mod tests {
         let sink = Arc::clone(&heard);
         github.on_rate_limit(move |block| sink.lock().unwrap().push(block));
         let background = github.background_view();
-        let _ = background.repo_merge_settings("o", "r");
         let _ = github.repo_merge_settings("o", "r");
         let _ = background.repo_merge_settings("o", "r");
+        let _ = background.repo_merge_settings("o", "r");
+        let _ = github.repo_merge_settings("o", "r");
         assert_eq!(runner.calls().len(), 2);
         assert_eq!(
             *heard.lock().unwrap(),
@@ -1133,14 +1141,14 @@ mod tests {
     }
 
     #[test]
-    fn the_rate_limit_error_names_the_reset_or_a_minute() {
+    fn the_rate_limit_error_names_the_reset_or_says_later() {
         let unknown = GhError::RateLimited {
             reset_epoch_secs: None,
             message: "API rate limit already exceeded for user ID 1.".into(),
         };
         assert_eq!(
             unknown.to_string(),
-            "GitHub rate limit reached, try again in about a minute."
+            "GitHub rate limit reached, try again later."
         );
         let known = GhError::RateLimited {
             reset_epoch_secs: Some(RESET),

@@ -59,7 +59,7 @@ impl fmt::Display for GhError {
                 reset_epoch_secs, ..
             } => match reset_epoch_secs.and_then(local_clock) {
                 Some(at) => write!(f, "GitHub rate limit reached, resets at {at}."),
-                None => write!(f, "GitHub rate limit reached, try again in about a minute."),
+                None => write!(f, "GitHub rate limit reached, try again later."),
             },
             Self::Tool { stderr, .. } if stderr.trim().is_empty() => {
                 write!(f, "gh exited with an error")

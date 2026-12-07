@@ -3,11 +3,11 @@ import { formatConsoleArgs } from "./consoleFormat";
 
 describe("formatConsoleArgs", () => {
   it("writes a thrown error as its message, not an empty object", () => {
-    const error = new Error("GitHub rate limit reached, try again in about a minute.", {
+    const error = new Error("GitHub rate limit reached, try again later.", {
       cause: { kind: "refused" },
     });
     expect(formatConsoleArgs(["open_pr_review failed:", error])).toBe(
-      "open_pr_review failed: GitHub rate limit reached, try again in about a minute.",
+      "open_pr_review failed: GitHub rate limit reached, try again later.",
     );
   });
 

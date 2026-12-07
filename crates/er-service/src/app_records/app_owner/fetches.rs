@@ -187,7 +187,7 @@ impl AppOwner {
         }
     }
 
-    fn claim_status_read(&self, key: &StatusKey, now: Instant) -> bool {
+    pub(super) fn claim_status_read(&self, key: &StatusKey, now: Instant) -> bool {
         let mut attempts = lock(&self.fetches.attempts);
         let attempt = attempts.entry(key.clone()).or_insert(Attempt {
             retry_at: now,
@@ -198,12 +198,6 @@ impl AppOwner {
         }
         attempt.retry_at = now + attempt.backoff.wait();
         true
-    }
-
-    pub fn status_read_due(&self, key: &StatusKey, now: Instant) -> bool {
-        lock(&self.fetches.attempts)
-            .get(key)
-            .is_none_or(|attempt| now >= attempt.retry_at)
     }
 
     fn record_status_attempt(&self, key: &StatusKey, fetched: bool) {

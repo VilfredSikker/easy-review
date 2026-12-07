@@ -68,8 +68,9 @@ impl RateGate {
         }
     }
 
-    pub(crate) fn observe<T>(&self, caller: Caller, result: &Result<T, GhError>) {
+    pub(crate) fn observe<T>(&self, reached_api: bool, result: &Result<T, GhError>) {
         let reset = match result {
+            Ok(_) if !reached_api => return,
             Ok(_) => {
                 let mut held = lock(&self.held);
                 held.unknown_streak = 0;
@@ -121,8 +122,7 @@ impl RateGate {
             if current.is_none() {
                 held.succeeded_since = false;
             }
-            let begins_episode = current.is_none() && !soon_after;
-            (begins_episode && caller == Caller::Background).then_some(next)
+            (current.is_none() && !soon_after).then_some(next)
         };
         let listener = lock(&self.listener).clone();
         if let (Some(block), Some(listener)) = (told, listener) {
@@ -167,13 +167,13 @@ mod tests {
         gate.blocked().map(|block| block.until_epoch_secs)
     }
 
-    const BG: Caller = Caller::Background;
+    const API: bool = true;
 
     #[test]
     fn a_known_reset_blocks_background_calls_until_it_passes() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(BG, &limited(Some(1_300)));
+        gate.observe(API, &limited(Some(1_300)));
         assert_eq!(
             gate.admit(Caller::Background),
             Err(GhError::RateLimited {
@@ -190,7 +190,7 @@ mod tests {
     fn an_unknown_or_past_reset_blocks_for_a_minute_and_says_so() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(BG, &limited(Some(900)));
+        gate.observe(API, &limited(Some(900)));
         assert_eq!(
             gate.blocked(),
             Some(RateBlock {
@@ -213,7 +213,7 @@ mod tests {
     fn a_reset_far_in_the_future_holds_for_about_an_hour_at_most() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(BG, &limited(Some(1_000 + 5 * 24 * 3600)));
+        gate.observe(API, &limited(Some(1_000 + 5 * 24 * 3600)));
         assert_eq!(
             gate.blocked(),
             Some(RateBlock {
@@ -229,9 +229,9 @@ mod tests {
     fn other_errors_and_successes_leave_the_gate_open() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe::<()>(BG, &Ok(()));
+        gate.observe::<()>(API, &Ok(()));
         gate.observe::<()>(
-            BG,
+            API,
             &Err(GhError::Forbidden {
                 message: "no".into(),
             }),
@@ -243,8 +243,8 @@ mod tests {
     fn a_success_inside_a_block_does_not_clear_it() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(BG, &limited(Some(1_500)));
-        gate.observe::<()>(Caller::User, &Ok(()));
+        gate.observe(API, &limited(Some(1_500)));
+        gate.observe::<()>(API, &Ok(()));
         assert_eq!(until(&gate), Some(1_500));
     }
 
@@ -252,10 +252,10 @@ mod tests {
     fn a_later_reset_extends_the_block_and_an_earlier_one_does_not_shorten_it() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(BG, &limited(Some(1_500)));
-        gate.observe(BG, &limited(None));
+        gate.observe(API, &limited(Some(1_500)));
+        gate.observe(API, &limited(None));
         assert_eq!(until(&gate), Some(1_500));
-        gate.observe(BG, &limited(Some(2_000)));
+        gate.observe(API, &limited(Some(2_000)));
         assert_eq!(until(&gate), Some(2_000));
     }
 
@@ -265,14 +265,14 @@ mod tests {
         let gate = gate_at(&now);
         let mut lengths = Vec::new();
         for _ in 0..6 {
-            gate.observe(BG, &limited(None));
+            gate.observe(API, &limited(None));
             let end = until(&gate).unwrap_or_default();
             lengths.push(end - now.load(Ordering::SeqCst));
             now.store(end + 5, Ordering::SeqCst);
         }
         assert_eq!(lengths, [60, 120, 240, 480, 900, 900]);
-        gate.observe::<()>(BG, &Ok(()));
-        gate.observe(BG, &limited(None));
+        gate.observe::<()>(API, &Ok(()));
+        gate.observe(API, &limited(None));
         assert_eq!(until(&gate), Some(now.load(Ordering::SeqCst) + 60));
     }
 
@@ -280,47 +280,52 @@ mod tests {
     fn an_unknown_block_long_after_the_last_starts_short_again() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
-        gate.observe(BG, &limited(None));
+        gate.observe(API, &limited(None));
         now.store(1_065, Ordering::SeqCst);
-        gate.observe(BG, &limited(None));
+        gate.observe(API, &limited(None));
         assert_eq!(until(&gate), Some(1_065 + 120));
         now.store(1_185 + EPISODE_GAP_SECS + 1, Ordering::SeqCst);
-        gate.observe(BG, &limited(None));
+        gate.observe(API, &limited(None));
         assert_eq!(until(&gate), Some(1_185 + EPISODE_GAP_SECS + 1 + 60));
     }
 
     #[test]
-    fn the_listener_hears_once_per_episode_and_not_for_a_user_call() {
+    fn the_listener_hears_once_per_episode_whoever_starts_it() {
         let now = Arc::new(AtomicU64::new(1_000));
         let gate = gate_at(&now);
         let heard = hearing(&gate);
-        gate.observe(BG, &limited(Some(1_100)));
-        gate.observe(BG, &limited(Some(1_200)));
-        gate.observe(BG, &limited(None));
+        gate.observe(API, &limited(Some(1_100)));
+        gate.observe(API, &limited(Some(1_200)));
+        gate.observe(API, &limited(None));
         for _ in 0..5 {
             now.store(until(&gate).unwrap_or_default() + 30, Ordering::SeqCst);
-            gate.observe(BG, &limited(None));
+            gate.observe(API, &limited(None));
         }
-        assert_eq!(lock(&heard).len(), 1, "{:?}", lock(&heard));
+        let first = lock(&heard).clone();
+        assert_eq!(
+            first,
+            [RateBlock {
+                until_epoch_secs: 1_100,
+                reset_known: true,
+            }]
+        );
 
         let after = until(&gate).unwrap_or_default() + EPISODE_GAP_SECS + 1;
         now.store(after, Ordering::SeqCst);
-        gate.observe(Caller::User, &limited(None));
-        assert_eq!(lock(&heard).len(), 1, "a click's own toast says it");
+        gate.observe(API, &limited(None));
+        let second = lock(&heard).clone();
+        assert_eq!(second.len(), 2, "{second:?}");
+        assert_eq!(second[1].until_epoch_secs, after + UNKNOWN_RESET_SECS);
+    }
 
-        now.store(
-            until(&gate).unwrap_or_default() + EPISODE_GAP_SECS + 1,
-            Ordering::SeqCst,
-        );
-        gate.observe(BG, &limited(None));
-        let heard = lock(&heard).clone();
-        assert_eq!(heard.len(), 2, "{heard:?}");
-        assert_eq!(
-            heard[0],
-            RateBlock {
-                until_epoch_secs: 1_100,
-                reset_known: true,
-            }
-        );
+    #[test]
+    fn a_local_success_does_not_reset_the_growth() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        gate.observe(API, &limited(None));
+        now.store(1_065, Ordering::SeqCst);
+        gate.observe::<()>(!API, &Ok(()));
+        gate.observe(API, &limited(None));
+        assert_eq!(until(&gate), Some(1_065 + 120));
     }
 }

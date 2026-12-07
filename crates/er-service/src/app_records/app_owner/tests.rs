@@ -582,7 +582,7 @@ fn a_read_kick_holds_the_next_read_off_even_when_its_fetch_panics() {
             2,
             "the fetch never ended"
         );
-        assert!(!owner.status_read_due(&key, std::time::Instant::now()));
+        assert!(!owner.claim_status_read(&key, std::time::Instant::now()));
     });
 }
 
@@ -594,29 +594,29 @@ fn a_failed_status_fetch_holds_reads_off_longer_after_each_failure() {
         let github = er_github::FakeGitHub::default();
         let key = status_key(7);
         let start = std::time::Instant::now();
-        assert!(owner.status_read_due(&key, start));
+        assert!(owner.claim_status_read(&key, start));
 
         assert_eq!(
             owner.fetch_and_store_github_status(&github, "acme", "widgets", 7),
             super::StatusFetched::Failed
         );
         let after = |secs| start + std::time::Duration::from_secs(secs);
-        assert!(!owner.status_read_due(&key, after(1)));
-        assert!(!owner.status_read_due(&key, after(44)));
-        assert!(owner.status_read_due(&key, after(76)));
+        assert!(!owner.claim_status_read(&key, after(1)));
+        assert!(!owner.claim_status_read(&key, after(44)));
+        assert!(owner.claim_status_read(&key, after(76)));
 
         assert_eq!(
             owner.fetch_and_store_github_status(&github, "acme", "widgets", 7),
             super::StatusFetched::Failed
         );
-        assert!(!owner.status_read_due(&key, after(89)));
-        assert!(owner.status_read_due(&key, after(151)));
+        assert!(!owner.claim_status_read(&key, after(89)));
+        assert!(owner.claim_status_read(&key, after(151)));
 
         for _ in 0..8 {
             owner.fetch_and_store_github_status(&github, "acme", "widgets", 7);
         }
-        assert!(!owner.status_read_due(&key, after(224)));
-        assert!(owner.status_read_due(&key, after(301)));
+        assert!(!owner.claim_status_read(&key, after(224)));
+        assert!(owner.claim_status_read(&key, after(301)));
     });
 }
 
