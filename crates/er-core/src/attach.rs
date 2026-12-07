@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ai_state::AiState;
 use crate::annotations::{GithubComment, PrivateAnnotation};
 use crate::diff::{DiffFile, LineType};
+use crate::preview_key::same_blob;
 use crate::relocate::{
     relocate_comment, relocate_in_text, shifted_end, CommentAnchor, RelocationResult, Side,
     TextMatch,
@@ -110,6 +111,8 @@ pub struct FileFacts {
     pub review_stale: bool,
     pub current_hashes: Option<HashMap<String, String>>,
     pub texts: HashMap<String, String>,
+    pub blob_ids: HashMap<String, String>,
+    pub text_ids: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,9 +226,35 @@ impl<'a> DiffIndex<'a> {
     }
 }
 
+pub fn placed_path<F: Borrow<DiffFile>>(files: &[F], stored: &str) -> Option<String> {
+    DiffIndex::new(files, false)
+        .candidates(stored)
+        .into_iter()
+        .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent))
+        .map(|(_, current)| current.to_string())
+}
+
 impl FileFacts {
     fn text(&self, path: &str) -> Option<Vec<&str>> {
         self.texts.get(path).map(|text| text.lines().collect())
+    }
+
+    pub fn knows_blob(&self, path: &str, saved: Option<&str>) -> bool {
+        let current = if self.texts.contains_key(path) {
+            self.text_ids.get(path)
+        } else {
+            self.blob_ids.get(path)
+        };
+        saved
+            .zip(current)
+            .is_some_and(|(saved, current)| same_blob(saved, current))
+    }
+
+    fn text_id(&self, path: &str) -> Option<&str> {
+        self.texts
+            .contains_key(path)
+            .then(|| self.text_ids.get(path).map(String::as_str))
+            .flatten()
     }
 
     fn moved(&self, recorded: &HashMap<String, String>) -> Option<HashSet<String>> {
@@ -398,6 +427,7 @@ struct Row<'a> {
     line_end: Option<usize>,
     anchor_status: &'a str,
     relocated_at_hash: &'a str,
+    blob_id: Option<&'a str>,
     in_reply_to: Option<&'a str>,
     document: bool,
     file_level: bool,
@@ -414,6 +444,7 @@ impl<'a> Row<'a> {
             line_end: row.line_end,
             anchor_status: &row.anchor_status,
             relocated_at_hash: &row.relocated_at_hash,
+            blob_id: row.blob_id.as_deref(),
             in_reply_to: row.in_reply_to.as_deref(),
             document: row.is_document_anchor(),
             file_level: row.is_file_level(),
@@ -440,6 +471,7 @@ impl<'a> Row<'a> {
             line_end: row.line_end,
             anchor_status: &row.anchor_status,
             relocated_at_hash: &row.relocated_at_hash,
+            blob_id: None,
             in_reply_to: row.in_reply_to.as_deref(),
             document: false,
             file_level: row.hunk_index.is_none()
@@ -459,7 +491,12 @@ impl<'a> Row<'a> {
         }
     }
 
-    fn update(&self, place: Place, current_hash: &str) -> Option<AnchorUpdate> {
+    fn update(
+        &self,
+        place: Place,
+        current_hash: &str,
+        blob_id: Option<&str>,
+    ) -> Option<AnchorUpdate> {
         let (hunk_index, line_start, line_end, status) = match place {
             Place::Original => (self.hunk_index, self.line_start, self.line_end, ORIGINAL),
             Place::Moved {
@@ -474,7 +511,8 @@ impl<'a> Row<'a> {
             && self.line_start == line_start
             && self.line_end == line_end
             && self.anchor_status == status
-            && self.relocated_at_hash == current_hash;
+            && self.relocated_at_hash == current_hash
+            && self.blob_id == blob_id;
         (!unchanged).then(|| AnchorUpdate {
             hunk_index,
             line_start,
@@ -482,6 +520,7 @@ impl<'a> Row<'a> {
             anchor_status: status.to_string(),
             relocated_at_hash: current_hash.to_string(),
             stale: place.is_detached(),
+            blob_id: blob_id.map(str::to_string),
         })
     }
 }
@@ -510,17 +549,18 @@ impl Planner<'_> {
         let update = if row.file_level {
             None
         } else {
-            row.update(place, self.current_hash)
+            row.update(place, self.current_hash, None)
         };
         Some(PlannedAnchor { place, update })
     }
 
-    fn document_checked(&self, file: &str) -> bool {
+    fn document_checked(&self, file: &str) -> Option<&str> {
         self.diff
             .candidates(file)
             .into_iter()
             .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent))
-            .is_some_and(|(_, current)| self.facts.texts.contains_key(current))
+            .map(|(_, current)| current)
+            .filter(|current| self.facts.texts.contains_key(*current))
     }
 
     fn plan_document(&self, row: &Row<'_>) -> PlannedAnchor {
@@ -533,6 +573,16 @@ impl Planner<'_> {
             None => {
                 return PlannedAnchor {
                     place: Place::detached(DetachReason::FileLeftDiff),
+                    update: None,
+                };
+            }
+            Some((_, current)) if self.facts.knows_blob(current, row.blob_id) => {
+                return PlannedAnchor {
+                    place: if row.anchor_status == LOST {
+                        Place::detached(DetachReason::LineGone)
+                    } else {
+                        Place::Original
+                    },
                     update: None,
                 };
             }
@@ -562,7 +612,11 @@ impl Planner<'_> {
         };
         PlannedAnchor {
             place,
-            update: row.update(place, self.current_hash),
+            update: row.update(
+                place,
+                self.current_hash,
+                present.and_then(|(_, current)| self.facts.text_id(current)),
+            ),
         }
     }
 
@@ -591,10 +645,13 @@ impl Planner<'_> {
             let plan = match planned.get(parent) {
                 Some(parent_plan) if documents.contains(parent) => PlannedAnchor {
                     place: parent_plan.place,
-                    update: self
-                        .document_checked(row.file)
-                        .then(|| row.update(parent_plan.place, self.current_hash))
-                        .flatten(),
+                    update: self.document_checked(row.file).and_then(|current| {
+                        row.update(
+                            parent_plan.place,
+                            self.current_hash,
+                            self.facts.text_id(current),
+                        )
+                    }),
                 },
                 _ => self.plan_document(row),
             };
@@ -700,6 +757,7 @@ fn apply_to_private(
             row.line_end = update.line_end;
             row.anchor_status.clone_from(&update.anchor_status);
             row.relocated_at_hash.clone_from(&update.relocated_at_hash);
+            row.blob_id.clone_from(&update.blob_id);
         }
     }
 }

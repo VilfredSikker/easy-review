@@ -15,6 +15,7 @@ pub struct AnchorUpdate {
     pub anchor_status: String,
     pub relocated_at_hash: String,
     pub stale: bool,
+    pub blob_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -10,7 +10,7 @@ use er_store::kinds::tab_refresh::{
     write_comment_anchors, write_note_anchors, write_question_anchors,
 };
 
-use crate::file_texts::{facts_texts, KeptTexts, TextSource};
+use crate::file_texts::{facts_text_ids, facts_texts, KeptTexts, TextSource};
 use crate::history::own_diff;
 
 #[derive(Debug, Clone, Default)]
@@ -64,12 +64,14 @@ impl<F: Borrow<DiffFile>> Attach<'_, F> {
         let mut facts = FileFacts {
             review_stale: state.is_stale,
             current_hashes: self.file_hashes.clone(),
-            texts: HashMap::new(),
+            blob_ids: self.texts.named_ids(state, self.files),
+            ..FileFacts::default()
         };
         let texts = self
             .texts
             .gather(state, self.files, self.lazy, &facts, self.current_hash);
         facts.texts = facts_texts(&texts);
+        facts.text_ids = facts_text_ids(&texts);
         let how = self.owner.how(self.lazy, self.current_hash);
         Reattachment {
             plan: reattach(state, self.files, &facts, how),

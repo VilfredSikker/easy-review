@@ -96,6 +96,8 @@ pub struct PrivateAnnotation {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub ai_action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob_id: Option<String>,
 }
 
 pub const AI_ACTION_ASK: &str = "ask";
@@ -391,6 +393,7 @@ pub struct AnnotationInput<'a> {
     pub file_data: Option<&'a DiffFile>,
     pub document_anchor: Option<LineAnchor>,
     pub parent_document_anchor: Option<LineAnchor>,
+    pub blob_id: Option<String>,
     pub er_dir: &'a str,
     pub comments_dir: &'a str,
 }

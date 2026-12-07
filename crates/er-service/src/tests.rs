@@ -857,6 +857,65 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
+    const NAMED_RAW: &str = "\
+diff --git a/docs/b.md b/docs/b.md
+index 1111111..a2f0ef4 100644
+--- a/docs/b.md
++++ b/docs/b.md
+@@ -1,3 +1,3 @@
+ alpha
+-bravo-old
++bravo
+ charlie
+\\ No newline at end of file
+";
+
+    fn document_question(source: &str) -> anyhow::Result<Option<String>> {
+        let (dir, bucket) = temp_bucket()?;
+        er_store::root::with_process_test_storage_root(dir.path(), || {
+            let handle = actor(NAMED_RAW);
+            let reply = handle.send_and_wait_with(
+                Command::AddDocumentThread {
+                    context: context(&bucket, "/repo"),
+                    file: "docs/b.md".to_string(),
+                    line: 2,
+                    line_end: None,
+                    kind: AnnotationKind::Question,
+                    body: "why this line?".to_string(),
+                    source: source.to_string(),
+                },
+                Duration::from_secs(5),
+            )?;
+            let Reply::AnnotationWritten { id } = reply else {
+                anyhow::bail!("got {reply:?}");
+            };
+            let store = er_store::layout::store();
+            let scope = er_store::Scope::dir(&bucket)?;
+            let er_store::Loaded::Found(stored) =
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
+            else {
+                anyhow::bail!("questions were not written");
+            };
+            let question = stored.value.questions.into_iter().find(|q| q.id == id);
+            Ok(question.and_then(|q| q.blob_id))
+        })
+    }
+
+    #[test]
+    fn a_document_thread_saves_the_full_blob_id_of_the_previewed_text() -> anyhow::Result<()> {
+        assert_eq!(
+            document_question("alpha\nbravo\ncharlie")?.as_deref(),
+            Some("a2f0ef4db676147613f625eabf479a7067c7ee76")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_document_thread_on_text_the_diff_does_not_name_saves_no_blob_id() -> anyhow::Result<()> {
+        assert_eq!(document_question("alpha\nbravo\ncharlie\ndirty\n")?, None);
+        Ok(())
+    }
+
     #[test]
     fn update_thread_message_replaces_the_body() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;

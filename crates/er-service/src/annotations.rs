@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use er_core::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, WrittenPayload};
 use er_core::comments::CommentType;
 use er_core::diff::{parse_diff, parse_diff_headers, DiffFile};
+use er_core::status::FileStatus;
 use er_github::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
+use er_github::preview_read::diff_text_blob_id;
 use er_store::kinds::session;
 use er_store::{ArtifactStore, Loaded, Scope};
 
@@ -218,7 +220,7 @@ fn add_private(
     client_id: Option<String>,
     reply_to: Option<String>,
     finding_ref: Option<String>,
-    document_anchor: Option<LineAnchor>,
+    document: Option<DocumentText<'_>>,
     attribution: ReplyAttribution,
 ) -> Written<String> {
     if body.trim().is_empty() {
@@ -232,6 +234,11 @@ fn add_private(
     let store = er_store::layout::store();
     let hash = branch_diff_hash(ctx, &raw);
     let parent_anchor = parent_document_anchor(&store, ctx, reply_to.as_deref());
+    let deleted = file_data.is_some_and(|file| file.status == FileStatus::Deleted);
+    let blob_id = document.as_ref().and_then(|document| {
+        diff_text_blob_id(&raw, &target.file, deleted, document.source.as_bytes())
+    });
+    let document_anchor = document.map(|document| document.anchor);
     let input = AnnotationInput {
         kind,
         file: &target.file,
@@ -249,6 +256,7 @@ fn add_private(
         file_data,
         document_anchor,
         parent_document_anchor: parent_anchor,
+        blob_id,
         er_dir: &ctx.er_dir,
         comments_dir: &ctx.comments_dir,
     };
@@ -354,9 +362,14 @@ pub(crate) fn add_document_thread(
         None,
         None,
         None,
-        Some(anchor),
+        Some(DocumentText { anchor, source }),
         ReplyAttribution::default(),
     )
+}
+
+pub(crate) struct DocumentText<'a> {
+    anchor: LineAnchor,
+    source: &'a str,
 }
 
 fn thread_placement(
