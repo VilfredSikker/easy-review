@@ -8,6 +8,7 @@
 use er_core::annotations::PrivateAnnotation;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{parse_diff, DiffFile};
+use er_core::tab_identity::DiffMode;
 use er_store::{Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
@@ -93,6 +94,17 @@ pub(crate) fn post_with(
     client_id: Option<String>,
     files: &[DiffFile],
 ) -> Result<PostedComment, WorkspaceError> {
+    post_pinned(deps, ctx, intent, client_id, files, None)
+}
+
+fn post_pinned(
+    deps: &WorkspaceDeps,
+    ctx: &TabContext,
+    intent: NewGitHubComment,
+    client_id: Option<String>,
+    files: &[DiffFile],
+    expected_head: Option<String>,
+) -> Result<PostedComment, WorkspaceError> {
     let diff_file = match &intent {
         NewGitHubComment::Line { file, .. } => files.iter().find(|f| f.path == *file),
         NewGitHubComment::Reply { .. } | NewGitHubComment::General { .. } => None,
@@ -122,6 +134,7 @@ pub(crate) fn post_with(
                     branch_diff_hash: ctx.branch_diff_hash.clone(),
                     diff_hash: ctx.diff_hash.clone(),
                     client_id,
+                    expected_head,
                 },
             )
             .map_err(|error| WorkspaceError::Failed(error.to_string()))?
@@ -484,13 +497,20 @@ pub(crate) fn promote_finding_to_comment(
     }
     let source = (file.clone(), finding.clone());
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
-    let promoted = er_core::promote::promote_finding(file, finding, &replies, body)
+    let expected_head =
+        er_core::promote::suggestion_head(suggest_view(shown), finding, body.as_deref())
+            .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
+    let suggest = expected_head.is_some();
+    let promoted = er_core::promote::promote_finding(file, finding, &replies, body, suggest)
         .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
-    let posted = post(
+    let files = parse_diff(&fetch_raw(deps, ctx)?);
+    let posted = post_pinned(
         deps,
         ctx,
         NewGitHubComment::from(promoted),
         Some(format!("c-promote-finding-{finding_id}")),
+        &files,
+        expected_head,
     )?;
     // The finding is removed only once GitHub holds the comment, so a failure
     // keeps it and a retry adopts the post.
@@ -522,6 +542,17 @@ pub(crate) fn promote_finding_to_comment(
     // The review the finding left merges several sidecars, so the actor reads
     // each reader's AI state again rather than patching one file.
     Ok((posted.id, stored_threads(ctx)))
+}
+
+fn suggest_view(shown: Option<&TabContent>) -> er_core::promote::SuggestView<'_> {
+    match shown {
+        Some(content)
+            if content.tab.mode == DiffMode::PrDiff || content.tab.identity().is_remote() =>
+        {
+            er_core::promote::SuggestView::Pr(content.diff.meta.preview_head_oid.as_deref())
+        }
+        _ => er_core::promote::SuggestView::NotPr,
+    }
 }
 
 fn remember_for_retry(deps: &WorkspaceDeps, request: GitHubPostRequest) {
