@@ -516,7 +516,7 @@ impl er_store::Artifact for Widget {
         let source = format!(
             "{DEFINITION}\nfn read_it(store: &er_store::ArtifactStore) {{\n    let key = er_store::ArtifactKey::<Widget>::new(scope, ()).unwrap();\n    let _ = store.read(&key);\n}}\n"
         );
-        let diagnostics = evaluate(&scope(&[("crates/er-engine/src/a.rs", &source)]));
+        let diagnostics = evaluate(&scope(&[("crates/er-service/src/a.rs", &source)]));
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
         assert!(diagnostics[0]
             .rendered
@@ -528,7 +528,7 @@ impl er_store::Artifact for Widget {
         let source = format!(
             "{DEFINITION}\nfn register_it(registry: &mut er_store::Registry) {{\n    registry.register::<Widget>().unwrap();\n}}\n"
         );
-        let diagnostics = evaluate(&scope(&[("crates/er-engine/src/a.rs", &source)]));
+        let diagnostics = evaluate(&scope(&[("crates/er-service/src/a.rs", &source)]));
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
         assert!(diagnostics[0].rendered.contains("has no reader"));
     }
@@ -538,7 +538,7 @@ impl er_store::Artifact for Widget {
         let source = format!(
             "{DEFINITION}\nfn register_it(registry: &mut er_store::Registry) {{\n    registry.register::<Widget>().unwrap();\n}}\nfn read_it(store: &er_store::ArtifactStore) {{\n    let key = er_store::ArtifactKey::<Widget>::new(scope, ()).unwrap();\n    let _ = store.read(&key);\n}}\n"
         );
-        assert!(evaluate(&scope(&[("crates/er-engine/src/a.rs", &source)])).is_empty());
+        assert!(evaluate(&scope(&[("crates/er-service/src/a.rs", &source)])).is_empty());
     }
 
     #[test]
@@ -549,7 +549,7 @@ fn read_summary(store: &er_store::ArtifactStore) {
     let _ = store.read_text(&scope, &file);
 }
 "#;
-        let diagnostics = evaluate(&scope(&[("crates/er-engine/src/a.rs", source)]));
+        let diagnostics = evaluate(&scope(&[("crates/er-service/src/a.rs", source)]));
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
         assert!(diagnostics[0].rendered.contains("never registered"));
     }
@@ -565,7 +565,7 @@ fn read_summary(store: &er_store::ArtifactStore) {
     let _ = store.read_text(&scope, &file);
 }
 "#;
-        assert!(evaluate(&scope(&[("crates/er-engine/src/a.rs", source)])).is_empty());
+        assert!(evaluate(&scope(&[("crates/er-service/src/a.rs", source)])).is_empty());
     }
 
     #[test]
@@ -573,7 +573,7 @@ fn read_summary(store: &er_store::ArtifactStore) {
         let source = format!(
             "{DEFINITION}\nfn register_it(registry: &mut er_store::Registry) {{\n    registry.register::<Widget>().unwrap();\n}}\nfn register_text(registry: &mut er_store::Registry) {{\n    registry.register_text(\"summary\", \"summary.md\").unwrap();\n}}\nfn read_summary(store: &er_store::ArtifactStore, _named: &Widget) {{\n    let file = er_store::RelPath::new(\"summary.md\").unwrap();\n    let _ = store.read_text(&scope, &file);\n}}\n"
         );
-        let diagnostics = evaluate(&scope(&[("crates/er-engine/src/a.rs", &source)]));
+        let diagnostics = evaluate(&scope(&[("crates/er-service/src/a.rs", &source)]));
         assert!(
             diagnostics.iter().any(|diagnostic| diagnostic
                 .rendered
@@ -587,6 +587,6 @@ fn read_summary(store: &er_store::ArtifactStore) {
         let source = format!(
             "{DEFINITION}\n#[cfg(test)]\nmod tests {{\n    fn read_it(store: &er_store::ArtifactStore) {{\n        let key = er_store::ArtifactKey::<Widget>::new(scope, ()).unwrap();\n        let _ = store.read(&key);\n    }}\n}}\n"
         );
-        assert!(evaluate(&scope(&[("crates/er-engine/src/a.rs", &source)])).is_empty());
+        assert!(evaluate(&scope(&[("crates/er-service/src/a.rs", &source)])).is_empty());
     }
 }

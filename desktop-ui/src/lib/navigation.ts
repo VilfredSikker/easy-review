@@ -1,6 +1,6 @@
 /**
- * Selection moves over a tab's files and hunks, ported from the engine's
- * `crates/er-engine/src/navigation.rs` (P47.1b). The desktop holds its own
+ * Selection moves over a tab's files and hunks, ported from er-core's
+ * `crates/er-core/src/navigation.rs` (P47.1b). The desktop holds its own
  * selection (ADR 0068), so a key press moves it here and makes no IPC call;
  * `navigation.test.ts` holds both to one fixture, so they cannot drift.
  */

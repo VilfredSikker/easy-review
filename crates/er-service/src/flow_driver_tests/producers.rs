@@ -2,12 +2,12 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::review_flow::driver::{ReviewFlowHost, ReviewFlowLease};
 use er_agent::agent_run::AgentRunHandle;
-use er_engine::agent_prompt::AgentPromptRun;
-use er_engine::config::{AiSelection, ErConfig};
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{ReviewFlowHost, ReviewFlowLease};
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 
 use super::Harness;
 use crate::tasks::{self, Launch, TaskHooks, TaskHost};
@@ -92,7 +92,7 @@ fn elsewhere(bucket: &str) -> String {
 fn in_bucket(test: impl FnOnce(&str)) {
     let root = tempfile::tempdir().unwrap();
     let bucket = root.path().join("bucket").to_string_lossy().into_owned();
-    er_engine::storage::with_test_storage_root(root.path(), || test(&bucket));
+    er_store::root::with_test_storage_root(root.path(), || test(&bucket));
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn a_host_task_running_in_the_bucket_keeps_the_flows_lease() {
         let mut flows = harness.flows();
         let host = &mut flows.host;
         let scope = er_store::Scope::dir(bucket).unwrap();
-        let guard = er_engine::store_registry::store()
+        let guard = er_store::layout::store()
             .lease(&scope, Duration::ZERO, "flow-1")
             .unwrap();
         let lease = ReviewFlowLease::new(bucket.to_owned(), 1, guard.holder().clone());

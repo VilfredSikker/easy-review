@@ -2,8 +2,8 @@
   // The target structure of release/v1.0.0, from docs/plans/plan-clean-slate-architecture.md §3.1–3.3.
   // Read by er-arch-extract. A file belongs to the first part whose paths match it.
   "name": "easy-review 1.0.0",
-  "description": "Front ends send commands to er-service, which owns the state and reaches the outside through four adapters over a pure core. er-engine is being drained into them.",
-  "layers": ["Front ends", "Service", "Transitional", "Adapters", "Core"],
+  "description": "Front ends send commands to er-service, which owns the state and reaches the outside through four adapters over a pure core.",
+  "layers": ["Front ends", "Service", "Adapters", "Core"],
   "groups": [
     { "id": "desktop", "name": "desktop", "layer": "Front ends", "layers": ["UI", "Backend"],
       "description": "The main product (plan decision). One window, one subscriber." }
@@ -21,9 +21,6 @@
 
     { "id": "er-service", "layer": "Service", "paths": ["crates/er-service/**"],
       "description": "The Workspace actor, use cases and workflows." },
-    { "id": "er-engine", "layer": "Transitional", "paths": ["crates/er-engine/**"],
-      "description": "Not in the target. Its contents move to er-service, the adapters and er-core phase by phase." },
-
     { "id": "er-git", "layer": "Adapters", "paths": ["crates/er-git/**"] },
     { "id": "er-github", "layer": "Adapters", "paths": ["crates/er-github/**"] },
     { "id": "er-store", "layer": "Adapters", "paths": ["crates/er-store/**"] },

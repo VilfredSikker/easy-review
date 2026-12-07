@@ -2,7 +2,7 @@
 //! writes into the bucket's `diagrams/`. Planned here as every other run is
 //! (ADR 0074).
 
-use er_engine::ai::prompts;
+use er_agent::prompts;
 use er_protocol::ErError;
 
 use super::{admit, bucket_dir, filtered, launch, review_raw, target, RunTab};
@@ -18,13 +18,13 @@ pub struct DiagramAsk {
 
 impl DiagramAsk {
     pub fn new(kind: String, custom_prompt: Option<String>) -> Result<Self, ErError> {
-        if !er_engine::ai::is_valid_diagram_kind(&kind) {
+        if !er_core::diagram::is_valid_diagram_kind(&kind) {
             return Err(refused(format!("Unknown diagram kind: {kind}")));
         }
         let custom_prompt = custom_prompt
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty());
-        if kind == er_engine::ai::DIAGRAM_KIND_CUSTOM && custom_prompt.is_none() {
+        if kind == er_core::diagram::DIAGRAM_KIND_CUSTOM && custom_prompt.is_none() {
             return Err(refused("A custom diagram needs a prompt"));
         }
         Ok(Self {
@@ -49,8 +49,8 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
         return Err(refused("Nothing to diagram"));
     }
     let diff_hash =
-        er_engine::ai::prepared_diff::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
-    let output_file = er_engine::ai::diagram_output_file(&kind);
+        er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
+    let output_file = er_core::diagram::diagram_output_file(&kind);
     let scope_label = if content.tab.identity().tour_context_is_pr() {
         "PR diff"
     } else {
@@ -64,9 +64,9 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
         &kind,
         custom_prompt.as_deref(),
     );
-    let output_path = er_engine::ai::diagram_sidecar_path(&er_dir, &output_file)
+    let output_path = er_store::kinds::diagrams::diagram_sidecar_path(&er_dir, &output_file)
         .ok_or_else(|| refused(format!("Invalid diagram output file: {output_file}")))?;
-    let host_write = er_engine::stage_job::HostWriteDiagram {
+    let host_write = crate::agent_jobs::stage_job::HostWriteDiagram {
         output_path,
         kind: kind.clone(),
         diff_hash,
@@ -74,7 +74,7 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
     };
     let mut launch = launch(
         (run.hooks.config)(),
-        &er_engine::ai::diagram_task_kind(&kind),
+        &er_core::diagram::diagram_task_kind(&kind),
         "diagram",
         target(content, er_dir, "branch".to_string()),
         prompt,
@@ -103,7 +103,7 @@ mod tests {
             refusal("bogus", None),
             (ErErrorKind::Refused, "Unknown diagram kind: bogus".into())
         );
-        let custom = er_engine::ai::DIAGRAM_KIND_CUSTOM;
+        let custom = er_core::diagram::DIAGRAM_KIND_CUSTOM;
         assert_eq!(
             refusal(custom, Some("   ")),
             (

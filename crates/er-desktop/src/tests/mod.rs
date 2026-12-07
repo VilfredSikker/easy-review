@@ -1,3 +1,4 @@
+use er_service::test_support::er_github;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 
@@ -78,9 +79,9 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
     ));
     let watch_status = Arc::new(Mutex::new(crate::watcher::WatchStatusRecord::default()));
     let desktop = DesktopState {
-        ports: er_engine::ports::Ports::cli(),
+        ports: er_github::Ports::cli(),
         service: crate::service::test_host(
-            er_engine::ports::Ports::for_test(),
+            er_github::Ports::for_test(),
             dir.path().join("settings").join("config.toml"),
             &app_owner,
         ),
@@ -121,7 +122,7 @@ fn on_a_thread<T: Send + 'static>(
     result
 }
 
-fn active_key(state: &DesktopState) -> er_engine::TabKey {
+fn active_key(state: &DesktopState) -> er_service::front_end::TabKey {
     let active = state.service.registry().tabs_view().active;
     active.unwrap_or_else(|| panic!("no active tab"))
 }

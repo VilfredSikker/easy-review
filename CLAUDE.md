@@ -5,7 +5,7 @@
 A terminal TUI for reviewing git diffs, built for the case where an AI writes
 code faster than a person can read it. Fast, navigable, live-updating — the
 point is following AI-generated changes as they land. A Tauri/Svelte desktop app
-shares the same `er-engine` core and reviews the same sidecars.
+shares the same Rust crates and reviews the same sidecars.
 
 Binary name is `er`. Run it from any git repo.
 
@@ -45,7 +45,7 @@ citing one by number beats restating it.
 ```bash
 just install     # cargo install --path crates/er-tui → ~/.cargo/bin/er
 just run         # dev build, run from the current git repo
-just test        # er-engine, er-tui, er-git, er-github, er-store
+just test        # every crate but er-desktop and er-lint-gate
 ```
 
 Prefer `just` — it is a thin front-end over `scripts/`, which own the split
@@ -55,6 +55,8 @@ TUI's incremental cache) and the automatic cargo-gc.
 While editing, check with `cargo check -p <crate>` and run tests once it
 compiles: a full test build per edit costs minutes and gigabytes. The disk
 rules are under "`target/` hygiene" in `docs/DEVELOPMENT.md`.
+
+Parallel agents: see "Several agents in one session" in `docs/DEVELOPMENT.md`.
 
 `cargo install --path .` does **not** work: the root `Cargo.toml` is a virtual
 manifest with no package, so cargo refuses before building anything.

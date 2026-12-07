@@ -4,12 +4,13 @@
 //! status bar draw the host's bucket log and running rows. Every agent is the
 //! gated `/bin/sh` fake, which ends on its own.
 
+use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::Duration;
 
 use crossterm::event::KeyCode;
-use er_engine::ai::PanelContent;
-use er_engine::config::ErConfig;
+use er_core::ai_state::PanelContent;
+use er_service::front_end::config::ErConfig;
 use er_service::test_support::{open_gate, Agent};
 
 use super::ai_runs::Rerun;
@@ -117,7 +118,7 @@ fn each_run_row_runs_its_kind() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let extra = "\n[commands]\ntest = \"printf hi\"\n\n[packages.web]\nlint = \"printf lint\"\n";
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", extra);
         let mut shell = shell_on(&[&repo], &agent);
         let rows = [
@@ -141,7 +142,7 @@ fn each_run_row_runs_its_kind() {
         choose(&mut shell, 'a', "Generate summary");
         settle(&mut shell, |shell| told(shell, "summary already running"));
         choose(&mut shell, 'a', "Specialized review");
-        let expert = er_engine::ai::EXPERTS[0];
+        let expert = er_core::experts::EXPERTS[0];
         choose(&mut shell, ' ', expert.label);
         choose(&mut shell, 'v', "web");
         choose(&mut shell, ' ', "Run linter");
@@ -165,7 +166,7 @@ fn each_run_row_runs_its_kind() {
 fn a_rerun_clears_first_then_runs_on_its_tab() {
     let (first, second) = (fixture(1), fixture(1));
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let found = format!(
             r#"if [ -n "$(find "{}" -name review.json)" ]; then echo review-kept; else echo review-gone; fi"#,
             storage.path().display()
@@ -175,7 +176,7 @@ fn a_rerun_clears_first_then_runs_on_its_tab() {
         let asked_on = er_dir(&shell);
         let seed = || {
             std::fs::create_dir_all(&asked_on).unwrap_or_else(|e| panic!("{e}"));
-            er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
                 Path::new(&asked_on),
                 serde_json::json!({"version": 1, "diff_hash": "h", "files": {
                     "src/f000.rs": {"risk": "high", "findings": []}
@@ -227,7 +228,7 @@ fn a_rerun_clears_first_then_runs_on_its_tab() {
 fn a_questions_rerun_clears_the_answers_first() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", "");
         let mut shell = shell_on(&[&repo], &agent);
         let dir = er_dir(&shell);
@@ -236,7 +237,7 @@ fn a_questions_rerun_clears_the_answers_first() {
                 "line_start": 4, "text": id, "in_reply_to": reply, "author": author})
         };
         std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
             Path::new(&dir),
             serde_json::json!({"version": 1, "diff_hash": "h", "questions": [
                 question("q-1", None, "You"),
@@ -266,7 +267,7 @@ fn a_questions_rerun_clears_the_answers_first() {
 fn a_pick_moves_the_model_the_next_run_uses() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), r#"printf '%s\n' "$2""#, "");
         let mut shell = shell_on(&[&repo], &agent);
         choose(&mut shell, 'a', "Change agent/model");
@@ -290,7 +291,7 @@ fn the_log_panel_and_running_badge_draw_like_the_app() {
     let _golden = super::parity::guard();
     let (flag_repo, other) = (fixture(1), fixture(1));
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", "");
         let mut shell = shell_on(&[&flag_repo, &other], &agent);
         let tab = active_key(&shell);
@@ -329,7 +330,7 @@ fn the_log_panel_and_running_badge_draw_like_the_app() {
 
 fn seed_review(shell: &mut Shell, dir: &str) {
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(dir),
         serde_json::json!({"version": 1, "diff_hash": "h", "files": {
             "src/f000.rs": {"risk": "high", "findings": []}
@@ -357,7 +358,7 @@ fn told(shell: &Shell, text: &str) -> bool {
 fn a_refused_clear_starts_no_run() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", "");
         let mut shell = shell_on(&[&repo], &agent);
         let dir = er_dir(&shell);
@@ -381,13 +382,13 @@ fn a_refused_clear_starts_no_run() {
 fn an_empty_diff_keeps_its_review_on_a_rerun() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", "");
         let mut shell = shell_on(&[&repo], &agent);
         shell.handle_key(key(KeyCode::Char('2')));
         settle(&mut shell, |shell| {
             let content = shell.active_content();
-            content.is_some_and(|c| c.tab.mode == er_engine::tab_identity::DiffMode::Unstaged)
+            content.is_some_and(|c| c.tab.mode == er_core::tab_identity::DiffMode::Unstaged)
         });
         let dir = er_dir(&shell);
         seed_review(&mut shell, &dir);
@@ -410,7 +411,7 @@ fn an_empty_diff_keeps_its_review_on_a_rerun() {
 fn a_test_build_never_starts_a_real_provider_cli() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let view = shell.host().settings().view();
@@ -445,11 +446,11 @@ fn seed_rows(shell: &mut Shell, kind: &str, answered: bool) {
     let value = serde_json::json!({"version": 1, "diff_hash": "h", kind: rows});
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
     match kind {
-        "notes" => er_engine::test_support::write_sidecar_json::<er_engine::ai::ErNotes>(
+        "notes" => er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErNotes>(
             Path::new(&dir),
             value,
         ),
-        _ => er_engine::test_support::write_sidecar_json::<er_engine::ai::ErQuestions>(
+        _ => er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
             Path::new(&dir),
             value,
         ),
@@ -471,7 +472,7 @@ fn seed_rows(shell: &mut Shell, kind: &str, answered: bool) {
 fn validate_questions_and_notes_run_their_kinds() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", "");
         let mut shell = shell_on(&[&repo], &agent);
         let dir = er_dir(&shell);
@@ -497,8 +498,9 @@ fn validate_questions_and_notes_run_their_kinds() {
         assert_eq!(shell.view().input_mode, asked);
         shell.handle_key(key(KeyCode::Char('y')));
         settle(&mut shell, listed("notes"));
-        let notes =
-            er_engine::test_support::read_sidecar::<er_engine::ai::ErNotes>(Path::new(&dir));
+        let notes = er_store::sidecar_fixtures::read_sidecar::<er_core::annotations::ErNotes>(
+            Path::new(&dir),
+        );
         let replies: Vec<_> = notes
             .notes
             .iter()
@@ -510,8 +512,8 @@ fn validate_questions_and_notes_run_their_kinds() {
 }
 
 fn ignore_in(root: &str, globs: &[&str]) {
-    er_engine::projects_pins::update(|file| {
-        file.projects.push(er_engine::projects_pins::ProjectRecord {
+    er_store::kinds::projects_pins::update(|file| {
+        file.projects.push(er_core::projects_pins::ProjectRecord {
             id: "local".into(),
             name: "repo".into(),
             root_path: root.into(),
@@ -532,7 +534,7 @@ const IGNORE_DIFF: &str = "diff --git a/keep.rs b/keep.rs\n--- a/keep.rs\n+++ b/
 fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let content = shell
@@ -562,7 +564,7 @@ fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(prepared.contains("keep.rs") && !prepared.contains("ignored.rs"));
         assert_eq!(
-            er_engine::ai::prepared_diff::diff_tmp_hash(&er_dir).as_deref(),
+            er_store::kinds::prepared_inputs::diff_tmp_hash(&er_dir).as_deref(),
             Some(hash.as_str())
         );
     });
@@ -574,7 +576,7 @@ fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
 fn a_review_with_every_file_ignored_starts_nothing() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = agent_with(storage.path(), "true", "");
         let mut shell = shell_on(&[&repo], &agent);
         let root = shell
@@ -603,7 +605,7 @@ fn a_review_with_every_file_ignored_starts_nothing() {
 fn a_run_prepares_its_bucket_and_points_the_agent_there() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let told = storage.path().join("prompt");
         let body = format!(r#"printf '%s' "$1" > "{}""#, told.display());
         let agent = agent_with(storage.path(), &body, "");
@@ -646,13 +648,13 @@ fn a_run_prepares_its_bucket_and_points_the_agent_there() {
 fn a_review_run_commits_its_staged_sidecars_into_the_bucket() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let record = storage.path().join("staging-path.txt");
         let body = format!(
             r#"printf '%s' "$ER_JOB_STAGING" > "{}"; {}; {}"#,
             record.display(),
-            er_engine::test_support::STAGING_PREAMBLE,
-            er_engine::test_support::WRITE_REVIEW_SIDECARS
+            er_agent::test_support::STAGING_PREAMBLE,
+            er_agent::test_support::WRITE_REVIEW_SIDECARS
         );
         let agent = agent_with(storage.path(), &body, "");
         let mut shell = shell_on(&[&repo], &agent);
@@ -662,13 +664,13 @@ fn a_review_run_commits_its_staged_sidecars_into_the_bucket() {
         let review = Path::new(&dir).join("review.json");
         let committed = settle_within(&mut shell, Duration::from_secs(20), |_| review.exists());
         assert!(committed, "no review landed: {}", notice(&shell));
-        let stored: er_engine::ai::ErReview =
+        let stored: er_core::review::ErReview =
             serde_json::from_str(&std::fs::read_to_string(&review).unwrap_or_default())
                 .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(stored.version, 1);
         assert!(Path::new(&dir).join("order.json").is_file());
         let staging = std::fs::read_to_string(&record).unwrap_or_else(|e| panic!("{e}"));
-        let root = er_engine::storage::storage_root();
+        let root = er_store::root::storage_root();
         assert!(
             staging.starts_with(&format!("{}/staging/", root.display())),
             "{staging}"

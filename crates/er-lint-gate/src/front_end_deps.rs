@@ -66,7 +66,7 @@ pub fn findings(
         for dep in deps {
             let kind = dep["kind"].as_str();
             let name = dep["name"].as_str().unwrap_or_default();
-            if kind == Some("dev") || !members.contains(name) || ALLOWED.contains(&name) {
+            if !members.contains(name) || ALLOWED.contains(&name) {
                 continue;
             }
             let key = dep["rename"].as_str().unwrap_or(name);
@@ -84,7 +84,7 @@ pub fn findings(
                 line: line_of(&text, key),
                 message: format!(
                     "`{front_end}` has a {table} dependency{target} on `{name}`{renamed}; \
-                     reach it through `er-service` (or move it to dev-dependencies for a test)"
+                     reach it through `er-service` (a test takes its fixtures from `er_service::test_support`)"
                 ),
             });
         }
@@ -129,7 +129,7 @@ mod tests {
             package("er-mcp", json!([])),
             package("er-service", json!([])),
             package("er-protocol", json!([])),
-            package("er-engine", json!([])),
+            package("er-store", json!([])),
             package("er-git", json!([])),
         ]})
     }
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn a_normal_dependency_on_another_workspace_crate_is_flagged() {
         let found = run(json!([dep(
-            "er-engine",
+            "er-store",
             Value::Null,
             Value::Null,
             Value::Null
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn a_build_dependency_and_a_target_table_are_flagged() {
         let found = run(json!([
-            dep("er-engine", json!("build"), Value::Null, Value::Null),
+            dep("er-store", json!("build"), Value::Null, Value::Null),
             dep(
                 "er-git",
                 Value::Null,
@@ -193,12 +193,17 @@ mod tests {
     }
 
     #[test]
-    fn a_dev_dependency_is_exempt() {
-        let deps = json!([
-            dep("er-engine", json!("dev"), Value::Null, Value::Null),
+    fn a_dev_dependency_on_another_workspace_crate_is_flagged() {
+        let found = run(json!([
+            dep("er-store", json!("dev"), Value::Null, Value::Null),
             dep("er-git", json!("dev"), json!("cfg(unix)"), json!("git")),
-        ]);
-        assert!(run(deps).is_empty());
+        ]));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].message.contains("dev dependency"), "{found:?}");
+        assert!(
+            found[1].message.contains("`er-git` (as `git`)"),
+            "{found:?}"
+        );
     }
 
     #[test]
@@ -223,7 +228,7 @@ mod tests {
     #[test]
     fn a_finding_is_an_error_under_the_rule_code() {
         let diags = evaluate(&run(json!([dep(
-            "er-engine",
+            "er-store",
             Value::Null,
             Value::Null,
             Value::Null

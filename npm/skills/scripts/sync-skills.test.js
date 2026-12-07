@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { syncSkills, SKILL_DIRS, OUT_ROOT } = require("../scripts/sync-skills.js");
 
-const EXPORT_RS = path.join(__dirname, "..", "..", "..", "crates", "er-engine", "src", "review_export.rs");
+const EXPORT_RS = path.join(__dirname, "..", "..", "..", "crates", "er-core", "src", "review_export.rs");
 
 describe("sync-skills", () => {
   it("copies all ER skills with inlined shared docs", () => {

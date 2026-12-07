@@ -8,18 +8,18 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::review_flow::arena::ArenaProgressState;
+use crate::review_flow::driver::ReviewFlowInputs;
 use er_agent::jobs::{JobSink, JobSubmission, JobTicket};
 use er_core::arena::model::ArenaScope;
-use er_engine::ai::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
-use er_engine::ai::review_md::ReviewMdSource;
-use er_engine::arena::ArenaProgressState;
-use er_engine::config::{
+use er_core::config::{
     AiHubConfig, AiModelConfig, AiProviderConfig, ErConfig, ReviewModelGroups, ReviewModelRef,
 };
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::ReviewFlowInputs;
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::review_flow::{FlowState, FlowTaskStage, FlowTaskStatus};
+use er_core::review_md::ReviewMdSource;
+use er_core::task_target::BackgroundTaskTarget;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::actor::WorkspaceDeps;
@@ -57,7 +57,7 @@ fn deep_config(bucket: &str, gate: &Path) -> ErConfig {
          *triage.json*) {preamble}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{{\"primary\":\"arena\",\"experts\":[\"security\"]}}}}' \"$h\" > \"$out/triage.json\" ;;\n\
          *) i=0; while [ -d '{dir}' ] && [ ! -f '{gate}' ] && [ \"$i\" -lt 600 ]; do sleep 0.05; i=$((i+1)); done; printf '{{\"findings\":[],\"ballots\":[],\"verdicts\":[]}}' ;;\n\
          esac",
-        preamble = er_engine::test_support::STAGING_PREAMBLE,
+        preamble = er_agent::test_support::STAGING_PREAMBLE,
         gate = gate.display(),
         dir = gate.parent().unwrap_or(gate).display(),
     );
@@ -65,7 +65,7 @@ fn deep_config(bucket: &str, gate: &Path) -> ErConfig {
         command: "/bin/sh".into(),
         args: vec![
             "-c".into(),
-            er_engine::test_support::staged_script(&script, bucket),
+            er_agent::test_support::staged_script(&script, bucket),
             "fake-flow".into(),
             "{prompt}".into(),
         ],
@@ -263,7 +263,7 @@ fn run_deep_flow(dir: &Path) -> DeepRun {
 fn a_deep_flow_runs_on_the_actor_with_live_progress_and_events() {
     let _serial = er_agent::agent_slots::test_serial();
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let mut run = run_deep_flow(dir.path());
         let bucket = run.bucket.clone();
         let run_id = run.run_id.clone();
@@ -289,7 +289,7 @@ fn a_deep_flow_runs_on_the_actor_with_live_progress_and_events() {
 fn flow_acceptance_checks_the_fresh_diff_for_the_run_target() {
     let _serial = er_agent::agent_slots::test_serial();
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let run = run_deep_flow(dir.path());
         let accept = |target: BackgroundTaskTarget, diff: &str| {
             run.handle.send_and_wait_with(
@@ -353,7 +353,7 @@ fn write_record(bucket: &Path, kind: Option<&str>, outcome: Option<&str>) {
     if let Some(outcome) = outcome {
         record["outcome"] = outcome.into();
     }
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
         bucket, record,
     );
     // The prepared diff the record was planned against is still in place.
@@ -367,7 +367,7 @@ fn a_load_shows_interrupted_flows_and_starts_nothing() {
     let path = |name: &str| bucket(name).to_string_lossy().into_owned();
     let (interrupted_bucket, cancelled_bucket) = (path("interrupted"), path("cancelled"));
     let (deep_bucket, kindless_bucket) = (path("deep"), path("kindless"));
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         write_record(&bucket("interrupted"), Some("standard"), None);
         write_record(&bucket("cancelled"), Some("standard"), Some("cancelled"));
         write_record(&bucket("deep"), Some("deep"), None);
@@ -419,14 +419,14 @@ fn a_load_shows_interrupted_flows_and_starts_nothing() {
             );
         }
         assert!(view.review_flow(&cancelled_bucket).is_none());
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&cancelled_bucket).unwrap();
-        let record = er_engine::ai::workflow_record::load(&store, &scope)
+        let record = er_store::kinds::workflow_record::load(&store, &scope)
             .unwrap()
             .unwrap();
         assert_eq!(
             record.outcome,
-            Some(er_engine::ai::workflow_record::WorkflowOutcome::Cancelled),
+            Some(er_core::workflow::WorkflowOutcome::Cancelled),
             "a cancelled flow stays cancelled"
         );
         assert_eq!(*sink.submitted.lock().unwrap(), 0, "a load submits no job");
@@ -445,12 +445,12 @@ fn gated_standard_config(bucket: &str, dir: &Path) -> ErConfig {
          *review.json*) __PREAMBLE__; echo general >> '__DIR__/launches'; wait_gate; __REVIEW__ ;;\n\
          *) exit 2 ;;\n\
          esac"
-        .replace("__PREAMBLE__", er_engine::test_support::STAGING_PREAMBLE)
-        .replace("__REVIEW__", er_engine::test_support::WRITE_REVIEW_SIDECARS)
+        .replace("__PREAMBLE__", er_agent::test_support::STAGING_PREAMBLE)
+        .replace("__REVIEW__", er_agent::test_support::WRITE_REVIEW_SIDECARS)
         .replace("__DIR__", &dir.to_string_lossy());
     let mut config = deep_config(bucket, &dir.join("gate"));
     for provider in config.ai_hub.providers.values_mut() {
-        provider.args[1] = er_engine::test_support::staged_script(&script, bucket);
+        provider.args[1] = er_agent::test_support::staged_script(&script, bucket);
     }
     // One slot: the second finder waits for the first.
     config.ai_hub.max_concurrent_reviews = 1;
@@ -486,7 +486,7 @@ fn finder_status(view: &WorkspaceView, bucket: &str, lens: &str) -> Option<FlowT
 fn a_cancel_stops_a_finder_waiting_for_its_slot() {
     let _serial = er_agent::agent_slots::test_serial();
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let repo = dir.path().join("repo");
         let bucket_path = dir.path().join("bucket");
         std::fs::create_dir_all(&repo).unwrap();
@@ -538,7 +538,7 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
             finder_status(&handle.view(), &bucket, waiting) == Some(FlowTaskStatus::Cancelled)
         });
         assert!(
-            er_engine::arena::check_bucket_admission(&bucket).is_err(),
+            crate::review_flow::arena::check_bucket_admission(&bucket).is_err(),
             "the lease is held while the running finder runs"
         );
 
@@ -547,7 +547,7 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
             let view = handle.view();
             flow_state(&view, &bucket) == Some(FlowState::Cancelled)
                 && !view.review_flow(&bucket).is_some_and(|live| live.draining)
-                && er_engine::arena::check_bucket_admission(&bucket).is_ok()
+                && crate::review_flow::arena::check_bucket_admission(&bucket).is_ok()
         });
         assert_eq!(
             launches(dir.path()),
@@ -577,7 +577,7 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
 fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
     let _serial = er_agent::agent_slots::test_serial();
     let dir = tempfile::tempdir().unwrap();
-    er_engine::storage::with_process_test_storage_root(dir.path(), || {
+    er_store::root::with_process_test_storage_root(dir.path(), || {
         let repo = dir.path().join("repo");
         let bucket_path = dir.path().join("bucket");
         std::fs::create_dir_all(&repo).unwrap();
@@ -598,7 +598,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
             )
             .unwrap();
         wait_until("the flow holds its bucket", || {
-            er_engine::arena::check_bucket_admission(&bucket).is_err()
+            crate::review_flow::arena::check_bucket_admission(&bucket).is_err()
         });
         let quiet = Arc::new(ErConfig::default());
         let hooks = crate::tasks::TaskHooks {
@@ -614,7 +614,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
             view_of(&repo, &bucket).target,
             "summary",
             |_| {
-                Ok(er_engine::agent_prompt::AgentPromptRun {
+                Ok(crate::agent_jobs::agent_prompt::AgentPromptRun {
                     run: er_agent::jobs::AgentRunHandle::new(),
                     result,
                 })
@@ -630,7 +630,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
                 .is_some_and(|live| !live.flow.is_running() && live.draining)
         });
         assert!(
-            er_engine::arena::check_bucket_admission(&bucket).is_err(),
+            crate::review_flow::arena::check_bucket_admission(&bucket).is_err(),
             "the flow let its bucket go while a host task still writes"
         );
 
@@ -640,7 +640,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
                 .view()
                 .review_flow(&bucket)
                 .is_some_and(|live| live.draining)
-                && er_engine::arena::check_bucket_admission(&bucket).is_ok()
+                && crate::review_flow::arena::check_bucket_admission(&bucket).is_ok()
         });
     });
 }

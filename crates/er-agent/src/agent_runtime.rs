@@ -4,7 +4,20 @@ use crate::argv::{
     inject_codex_ignore_user_config, inject_provider_effort, ProviderFamily,
 };
 use anyhow::{Context, Result};
+use er_core::annotations::{ErGithubComments, ErNotes, ErQuestions};
+use er_core::checklist::{ErChecklist, ErOrder};
 use er_core::config::{normalize_effort, resolve_effort_for_model, AiHubConfig, ErConfig};
+use er_core::experts::ExpertReview;
+use er_core::professor::ProfessorReview;
+use er_core::review::ErReview;
+use er_core::tour::ErTour;
+use er_core::triage::TriageReview;
+use er_core::validation::ValidationReview;
+use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 pub use crate::argv::CliFamily;
 pub use crate::decode::OutputProtocol;
@@ -508,5 +521,454 @@ impl ArtifactContract {
 
     pub const fn requires_diff_hash(&self) -> bool {
         !matches!(self, Self::None | Self::Summary)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileFingerprint {
+    len: u64,
+    modified: Option<SystemTime>,
+    digest: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ArtifactBaseline {
+    contract: ArtifactContract,
+    files: BTreeMap<String, Option<FileFingerprint>>,
+}
+
+impl ArtifactBaseline {
+    pub fn capture(contract: ArtifactContract, output_dir: &str) -> Result<Self> {
+        let mut files = BTreeMap::new();
+        for relative in contract.required_paths() {
+            files.insert(
+                relative.clone(),
+                fingerprint(Path::new(output_dir).join(relative))?,
+            );
+        }
+        if contract == ArtifactContract::ValidateComments {
+            let summary = "summary.md".to_string();
+            files.insert(
+                summary.clone(),
+                fingerprint(Path::new(output_dir).join(summary))?,
+            );
+        }
+        Ok(Self { contract, files })
+    }
+
+    pub fn validate(&self, output_dir: &str) -> Result<()> {
+        if self.contract == ArtifactContract::None {
+            return Ok(());
+        }
+        let output_dir = Path::new(output_dir);
+        for relative in self.contract.required_paths() {
+            self.require_changed(output_dir, &relative)?;
+        }
+        if self.contract == ArtifactContract::ValidateComments
+            && self
+                .files
+                .get("summary.md")
+                .and_then(Option::as_ref)
+                .is_some()
+        {
+            self.require_changed(output_dir, "summary.md")?;
+        }
+
+        let expected_hash = if self.contract.requires_diff_hash() {
+            let diff_path = output_dir.join("diff-tmp");
+            let diff = std::fs::read_to_string(&diff_path).with_context(|| {
+                format!("could not read prepared diff at {}", diff_path.display())
+            })?;
+            Some(er_core::hash::compute_diff_hash(&diff))
+        } else {
+            None
+        };
+
+        match &self.contract {
+            ArtifactContract::None => {}
+            ArtifactContract::Review => {
+                validate_json_hash::<ErReview>(
+                    output_dir,
+                    "review.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_json_hash::<ErOrder>(
+                    output_dir,
+                    "order.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_json_hash::<ErChecklist>(
+                    output_dir,
+                    "checklist.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_non_empty(output_dir.join("summary.md"))?;
+            }
+            ArtifactContract::Expert { id } => validate_json_hash::<ExpertReview>(
+                output_dir,
+                &format!("experts/{id}.json"),
+                expected_hash.as_deref(),
+                |v| &v.diff_hash,
+            )?,
+            ArtifactContract::Professor => validate_json_hash::<ProfessorReview>(
+                output_dir,
+                "professor.json",
+                expected_hash.as_deref(),
+                |v| &v.diff_hash,
+            )?,
+            ArtifactContract::Triage => validate_json_hash::<TriageReview>(
+                output_dir,
+                "triage.json",
+                expected_hash.as_deref(),
+                |v| &v.diff_hash,
+            )?,
+            ArtifactContract::Tour { filename } => {
+                validate_json_hash::<ErTour>(
+                    output_dir,
+                    filename,
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+            }
+            ArtifactContract::Questions => {
+                validate_json_hash::<ErQuestions>(
+                    output_dir,
+                    "questions.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_json_hash::<ErQuestions>(
+                    output_dir,
+                    "questions.prev.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+            }
+            ArtifactContract::Notes => {
+                validate_json_hash::<ErNotes>(
+                    output_dir,
+                    "notes.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_json_hash::<ErNotes>(
+                    output_dir,
+                    "notes.prev.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+            }
+            ArtifactContract::Summary => validate_non_empty(output_dir.join("summary.md"))?,
+            ArtifactContract::ValidateReview => {
+                validate_json_hash::<ValidationReview>(
+                    output_dir,
+                    "validation.json",
+                    expected_hash.as_deref(),
+                    |v| &v.diff_hash,
+                )?;
+                validate_non_empty(output_dir.join("summary.md"))?;
+            }
+            ArtifactContract::ValidateComments => validate_json_hash::<ErGithubComments>(
+                output_dir,
+                "github-comments.json",
+                expected_hash.as_deref(),
+                |v| &v.diff_hash,
+            )?,
+        }
+        Ok(())
+    }
+
+    fn require_changed(&self, output_dir: &Path, relative: &str) -> Result<()> {
+        let path = output_dir.join(relative);
+        let after = fingerprint(&path)?.with_context(|| {
+            format!(
+                "agent exited successfully but did not write {}",
+                path.display()
+            )
+        })?;
+        if self.files.get(relative).and_then(Option::as_ref) == Some(&after) {
+            anyhow::bail!(
+                "agent exited successfully but did not update {}",
+                path.display()
+            );
+        }
+        Ok(())
+    }
+}
+
+fn fingerprint(path: impl AsRef<Path>) -> Result<Option<FileFingerprint>> {
+    let path = path.as_ref();
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("read artifact fingerprint {}", path.display()))?;
+    Ok(Some(FileFingerprint {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        digest: format!("{:x}", Sha256::digest(&bytes)),
+    }))
+}
+
+fn validate_json_hash<T: DeserializeOwned>(
+    output_dir: &Path,
+    relative: &str,
+    expected_hash: Option<&str>,
+    hash: impl FnOnce(&T) -> &str,
+) -> Result<()> {
+    let path = output_dir.join(relative);
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("read required artifact {}", path.display()))?;
+    let parsed: T = serde_json::from_str(&text)
+        .with_context(|| format!("agent wrote invalid JSON to {}", path.display()))?;
+    if let Some(expected) = expected_hash {
+        let actual = hash(&parsed);
+        if actual != expected {
+            anyhow::bail!(
+                "agent wrote stale {} (expected diff hash {}, got {})",
+                relative,
+                expected,
+                actual
+            );
+        }
+    }
+    Ok(())
+}
+
+fn validate_non_empty(path: PathBuf) -> Result<()> {
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("read required artifact {}", path.display()))?;
+    if text.trim().is_empty() {
+        anyhow::bail!("agent wrote an empty artifact to {}", path.display());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("er-agent-runtime-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_payload<T: er_core::artifact::Artifact<Slot = ()>>(
+        dir: &Path,
+        payload: serde_json::Value,
+    ) {
+        let value: T = serde_json::from_value(payload).unwrap();
+        std::fs::write(dir.join(T::FILE), serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+
+    fn write_review_contract(dir: &Path, diff_hash: &str) {
+        write_payload::<ErReview>(
+            dir,
+            serde_json::json!({"version":1,"diff_hash":diff_hash,"files":{}}),
+        );
+        write_payload::<ErOrder>(
+            dir,
+            serde_json::json!({"version":1,"diff_hash":diff_hash,"order":[],"groups":{}}),
+        );
+        write_payload::<ErChecklist>(
+            dir,
+            serde_json::json!({"version":1,"diff_hash":diff_hash,"items":[]}),
+        );
+        std::fs::write(dir.join("summary.md"), "Review summary").unwrap();
+    }
+
+    #[test]
+    fn review_contract_requires_all_fresh_artifacts() {
+        let dir = temp_dir("review-success");
+        let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n";
+        std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+        let baseline =
+            ArtifactBaseline::capture(ArtifactContract::Review, dir.to_str().unwrap()).unwrap();
+        write_review_contract(&dir, &er_core::hash::compute_diff_hash(diff));
+        baseline.validate(dir.to_str().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn review_contract_rejects_missing_unchanged_and_stale_artifacts() {
+        let missing_dir = temp_dir("review-missing");
+        std::fs::write(missing_dir.join("diff-tmp"), "diff").unwrap();
+        let missing =
+            ArtifactBaseline::capture(ArtifactContract::Review, missing_dir.to_str().unwrap())
+                .unwrap()
+                .validate(missing_dir.to_str().unwrap())
+                .unwrap_err()
+                .to_string();
+        assert!(missing.contains("did not write"), "{missing}");
+
+        let unchanged_dir = temp_dir("review-unchanged");
+        let diff = "same diff";
+        std::fs::write(unchanged_dir.join("diff-tmp"), diff).unwrap();
+        write_review_contract(&unchanged_dir, &er_core::hash::compute_diff_hash(diff));
+        let unchanged =
+            ArtifactBaseline::capture(ArtifactContract::Review, unchanged_dir.to_str().unwrap())
+                .unwrap()
+                .validate(unchanged_dir.to_str().unwrap())
+                .unwrap_err()
+                .to_string();
+        assert!(unchanged.contains("did not update"), "{unchanged}");
+
+        let stale_dir = temp_dir("review-stale");
+        std::fs::write(stale_dir.join("diff-tmp"), "new diff").unwrap();
+        let stale =
+            ArtifactBaseline::capture(ArtifactContract::Review, stale_dir.to_str().unwrap())
+                .unwrap();
+        write_review_contract(&stale_dir, "old-hash");
+        let stale_error = stale
+            .validate(stale_dir.to_str().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(stale_error.contains("stale review.json"), "{stale_error}");
+
+        let _ = std::fs::remove_dir_all(missing_dir);
+        let _ = std::fs::remove_dir_all(unchanged_dir);
+        let _ = std::fs::remove_dir_all(stale_dir);
+    }
+
+    #[test]
+    fn validate_comments_requires_existing_summary_to_change() {
+        let dir = temp_dir("validate-comments");
+        let diff = "comment diff";
+        let hash = er_core::hash::compute_diff_hash(diff);
+        std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+        std::fs::write(dir.join("summary.md"), "before").unwrap();
+        write_payload::<ErGithubComments>(
+            &dir,
+            serde_json::json!({"version":1,"diff_hash":hash,"comments":[]}),
+        );
+        let baseline =
+            ArtifactBaseline::capture(ArtifactContract::ValidateComments, dir.to_str().unwrap())
+                .unwrap();
+        write_payload::<ErGithubComments>(
+            &dir,
+            serde_json::json!({"version":1,"diff_hash":hash,"comments":[],"github":null}),
+        );
+        let error = baseline
+            .validate(dir.to_str().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("summary.md"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn validate_contract_rejects_missing_validation_json() {
+        let dir = temp_dir("validate-missing-validation");
+        let diff = "validate diff";
+        let hash = er_core::hash::compute_diff_hash(diff);
+        std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+        let baseline =
+            ArtifactBaseline::capture(ArtifactContract::ValidateReview, dir.to_str().unwrap())
+                .unwrap();
+        write_payload::<ErReview>(
+            &dir,
+            serde_json::json!({"version":1,"diff_hash":hash,"files":{}}),
+        );
+        std::fs::write(dir.join("summary.md"), "validated").unwrap();
+        let error = baseline
+            .validate(dir.to_str().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("validation.json"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn specialized_artifact_contracts_parse_and_match_diff() {
+        let diff = "specialized diff";
+        let hash = er_core::hash::compute_diff_hash(diff);
+        let cases = vec![
+            (
+                "expert",
+                ArtifactContract::Expert {
+                    id: "security".into(),
+                },
+                vec![(
+                    "experts/security.json",
+                    format!(
+                        r#"{{"version":1,"expert_id":"security","diff_hash":"{hash}","files":{{}}}}"#
+                    ),
+                )],
+            ),
+            (
+                "professor",
+                ArtifactContract::Professor,
+                vec![(
+                    "professor.json",
+                    format!(r#"{{"version":1,"diff_hash":"{hash}","files":{{}}}}"#),
+                )],
+            ),
+            (
+                "triage",
+                ArtifactContract::Triage,
+                vec![(
+                    "triage.json",
+                    format!(r#"{{"version":1,"diff_hash":"{hash}"}}"#),
+                )],
+            ),
+            (
+                "tour",
+                ArtifactContract::Tour {
+                    filename: "tour.pr.json".into(),
+                },
+                vec![(
+                    "tour.pr.json",
+                    format!(r#"{{"version":1,"diff_hash":"{hash}","pillars":[]}}"#),
+                )],
+            ),
+            (
+                "questions",
+                ArtifactContract::Questions,
+                vec![
+                    (
+                        "questions.json",
+                        format!(r#"{{"version":1,"diff_hash":"{hash}","questions":[]}}"#),
+                    ),
+                    (
+                        "questions.prev.json",
+                        format!(r#"{{"version":1,"diff_hash":"{hash}","questions":[]}}"#),
+                    ),
+                ],
+            ),
+            (
+                "validate-review",
+                ArtifactContract::ValidateReview,
+                vec![
+                    (
+                        "validation.json",
+                        format!(
+                            r#"{{"version":1,"diff_hash":"{hash}","review_created_at":"t0","outcomes":[]}}"#
+                        ),
+                    ),
+                    ("summary.md", "validated".into()),
+                ],
+            ),
+        ];
+
+        for (name, contract, files) in cases {
+            let dir = temp_dir(name);
+            std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+            let baseline = ArtifactBaseline::capture(contract, dir.to_str().unwrap()).unwrap();
+            for (relative, content) in files {
+                let path = dir.join(relative);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).unwrap();
+                }
+                std::fs::write(path, content).unwrap();
+            }
+            baseline.validate(dir.to_str().unwrap()).unwrap();
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }

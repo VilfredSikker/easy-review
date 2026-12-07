@@ -193,6 +193,24 @@ impl TriageGuard {
     }
 }
 
+pub fn triage_is_fresh(triage: &TriageReview, current_diff_hash: &str) -> bool {
+    triage.diff_hash == current_diff_hash
+}
+
+pub fn triage_task_kind() -> String {
+    TRIAGE_ID.to_string()
+}
+
+pub const fn verdict_primary_str(v: &TriageVerdictPrimary) -> &'static str {
+    match v {
+        TriageVerdictPrimary::General => "general",
+        TriageVerdictPrimary::Expert => "expert",
+        TriageVerdictPrimary::Arena => "arena",
+        TriageVerdictPrimary::Professor => "professor",
+        TriageVerdictPrimary::Skip => "skip",
+    }
+}
+
 fn lenient_reach_level<'de, D>(deserializer: D) -> Result<ReachLevel, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -224,4 +242,158 @@ where
     Ok(value
         .and_then(|v| serde_json::from_value::<TriageSensitive>(v).ok())
         .unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::RiskLevel;
+
+    #[test]
+    fn triage_without_reach_loads_as_unknown() {
+        let json = r#"{ "version": 1, "diff_hash": "abc" }"#;
+        let triage: TriageReview = serde_json::from_str(json).unwrap();
+        assert_eq!(triage.reach.level, ReachLevel::Unknown);
+        assert!(triage.reach.guard.is_none());
+    }
+
+    #[test]
+    fn reach_with_evidenced_guard_reads() {
+        let json = r#"{
+            "version": 1,
+            "diff_hash": "abc",
+            "reach": {
+                "level": "isolated",
+                "reason": "New plates service; only the router line touches existing code",
+                "touch_points": ["src/router.ts:42 — registers /plates/move"],
+                "guard": { "kind": "feature_flag", "name": "plates.move", "evidence": "src/plates/routes.ts:8" }
+            }
+        }"#;
+        let triage: TriageReview = serde_json::from_str(json).unwrap();
+        assert_eq!(triage.reach.level, ReachLevel::Isolated);
+        assert_eq!(triage.reach.touch_points.len(), 1);
+        assert!(triage.reach.guard.as_ref().unwrap().is_evidenced());
+    }
+
+    #[test]
+    fn malformed_reach_keeps_the_rest_of_the_triage() {
+        for reach in [
+            r#""broad""#,
+            r#"{ "level": "sprawling" }"#,
+            r#"{ "level": "broad", "touch_points": "src/a.rs" }"#,
+        ] {
+            let json = format!(
+                r#"{{ "version": 1, "diff_hash": "abc", "verdict": {{ "primary": "skip" }}, "reach": {reach} }}"#
+            );
+            let triage: TriageReview = serde_json::from_str(&json).unwrap();
+            assert_eq!(
+                triage.verdict.primary,
+                TriageVerdictPrimary::Skip,
+                "{reach}"
+            );
+        }
+        let json = r#"{ "version": 1, "diff_hash": "abc", "reach": { "level": "sprawling", "reason": "r" } }"#;
+        let triage: TriageReview = serde_json::from_str(json).unwrap();
+        assert_eq!(triage.reach.level, ReachLevel::Unknown);
+        assert_eq!(triage.reach.reason, "r");
+    }
+
+    #[test]
+    fn guard_without_evidence_does_not_count() {
+        let guard = TriageGuard {
+            kind: "feature_flag".into(),
+            name: "plates.move".into(),
+            evidence: " ".into(),
+        };
+        assert!(!guard.is_evidenced());
+    }
+
+    #[test]
+    fn deserialize_sample_triage_json() {
+        let json = r#"{
+            "version": 1,
+            "diff_hash": "abc123",
+            "diff_scope": "branch",
+            "created_at": "2026-01-01T00:00:00Z",
+            "first_impression": "Auth refactor touches session handling.",
+            "diff_stats": {
+                "files_changed": 12,
+                "approx_risk": "medium",
+                "domains": ["auth", "api"]
+            },
+            "verdict": {
+                "primary": "expert",
+                "experts": ["security"],
+                "rationale": "New trust boundary in middleware",
+                "confidence": "high"
+            },
+            "priority_files": [
+                { "path": "src/auth.rs", "reason": "Session validation", "risk": "high" }
+            ]
+        }"#;
+        let triage: TriageReview = serde_json::from_str(json).unwrap();
+        assert_eq!(triage.verdict.primary, TriageVerdictPrimary::Expert);
+        assert_eq!(triage.verdict.experts, vec!["security"]);
+        assert_eq!(triage.diff_stats.approx_risk, RiskLevel::Medium);
+        assert_eq!(triage.priority_files.len(), 1);
+        assert_eq!(triage.priority_files[0].risk, RiskLevel::High);
+        assert!(triage_is_fresh(&triage, "abc123"));
+        assert!(!triage_is_fresh(&triage, "other"));
+    }
+
+    #[test]
+    fn unrecognised_risk_degrades_to_info() {
+        let json = r#"{
+            "version": 1,
+            "diff_hash": "abc123",
+            "diff_stats": { "files_changed": 3, "approx_risk": "banana" },
+            "priority_files": [{ "path": "src/a.rs", "risk": "moderate" }]
+        }"#;
+        let triage: TriageReview = serde_json::from_str(json).unwrap();
+        assert_eq!(triage.diff_stats.approx_risk, RiskLevel::Info);
+        assert_eq!(triage.priority_files[0].risk, RiskLevel::Info);
+    }
+
+    #[test]
+    fn missing_risk_fields_still_load() {
+        let json = r#"{
+            "version": 1,
+            "diff_hash": "abc123",
+            "diff_stats": { "files_changed": 3 },
+            "priority_files": [{ "path": "src/a.rs" }]
+        }"#;
+        let triage: TriageReview = serde_json::from_str(json).unwrap();
+        assert_eq!(triage.diff_stats.approx_risk, RiskLevel::Info);
+        assert_eq!(triage.priority_files[0].risk, RiskLevel::Info);
+    }
+
+    #[test]
+    fn missing_null_and_malformed_sensitive_keep_verdict() {
+        for block in [
+            None,
+            Some("null"),
+            Some(r#""malformed""#),
+            Some(r#"{"reasons":"bad"}"#),
+        ] {
+            let sensitive = block
+                .map(|value| format!(r#", "sensitive": {value}"#))
+                .unwrap_or_default();
+            let json = format!(
+                r#"{{"version":1,"diff_hash":"abc","verdict":{{"primary":"skip"}}{sensitive}}}"#
+            );
+            let triage: TriageReview = serde_json::from_str(&json).unwrap();
+            assert_eq!(triage.verdict.primary, TriageVerdictPrimary::Skip);
+            assert!(!triage.sensitive.is_flagged());
+        }
+    }
+
+    #[test]
+    fn sensitive_requires_nonblank_evidence() {
+        let blank: TriageSensitive =
+            serde_json::from_str(r#"{"reasons":[{"kind":"auth","evidence":"  ","note":"guess"}]}"#)
+                .unwrap();
+        assert!(!blank.is_flagged());
+        let evidenced: TriageSensitive = serde_json::from_str(r#"{"reasons":[{"kind":"auth","evidence":"src/auth.rs:42","note":"checks permissions"}]}"#).unwrap();
+        assert!(evidenced.is_flagged());
+    }
 }

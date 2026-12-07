@@ -8,18 +8,15 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
-use er_engine::ai::tab_ai::{assemble_tab_ai, TabAiLoad};
-use er_engine::ai::{self, tab_refresh};
-use er_engine::diff_load::{self, PrRefreshInputs};
-use er_engine::paths::unresolved_root;
-use er_engine::preview_key::{capture_stamps, StampSource};
-use er_engine::session_store;
-use er_engine::store_registry;
-use er_engine::tab_identity::{
-    cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
-    tour_bucket_er_dir, DiffMode, ResolvedTab,
-};
-use er_engine::tabs_record::TabDescriptor;
+use er_core::diff_load;
+use er_core::preview_key::StampSource;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tab_refresh::{compute_stale_files, refresh_finding_staleness};
+use er_core::tabs_record::TabDescriptor;
+use er_git::diff_load::parse_lazy_file;
+use er_git::preview_stamps::capture_stamps;
+use er_github::diff_load::{fetch_pr_refresh_with, fetch_raw_with_preview_head, PrRefreshInputs};
+use er_store::kinds::session;
 
 use crate::actor::WorkspaceDeps;
 use crate::ai_extras::read_extras;
@@ -32,7 +29,13 @@ use crate::freshness::RemoteTips;
 use crate::handle::WorkspaceError;
 use crate::history::{own_diff, HistoryInput};
 use crate::protocol::{OpenTarget, TabContext};
+use crate::tab_ai::{assemble_tab_ai, TabAiLoad};
+use crate::tab_identity::{
+    cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
+    tour_bucket_er_dir, unresolved_root,
+};
 use crate::tab_pr::{load_pr, PrLoad};
+use crate::tab_refresh;
 use crate::workspace::WorkspaceTarget;
 
 pub(crate) fn resolve_target(
@@ -145,7 +148,7 @@ pub(crate) fn first_load(
     // A tab opened straight into History returns to the view it opens on.
     let history = HistoryInput {
         prev: None,
-        return_mode: er_engine::history::return_mode(
+        return_mode: er_git::history::return_mode(
             resolved.mode,
             resolved.tour_is_pr,
             resolved.identity().is_remote(),
@@ -283,19 +286,18 @@ pub(crate) fn load_tab(
     // Resolved on every load by the desktop watcher's rule, so a branch
     // checked out, or moved to another worktree, since the last load is read
     // from where it is now.
-    let watched = er_engine::checkout::watched_branch(
+    let watched = er_git::checkout::watched_branch(
         tab.identity().is_remote(),
         tab.local_branch_view.as_deref(),
         &tab.current_branch,
     );
-    tab.checkout_root = watched.and_then(|branch| {
-        er_engine::checkout::resolve_head_checkout(git, &tab.repo_root, &branch)
-    });
+    tab.checkout_root = watched
+        .and_then(|branch| er_git::checkout::resolve_head_checkout(git, &tab.repo_root, &branch));
     let mut pr_refs_fetched = input.pr_refs_fetched;
     let (mut fetched_commits, mut fetched_head) = (None, None);
     if input.fetch_pr_refs && !tab.identity().is_remote() {
         if let Some(pr_number) = tab.pr_number {
-            let fetched = diff_load::fetch_pr_refresh_with(
+            let fetched = fetch_pr_refresh_with(
                 &*ports.github,
                 git,
                 &PrRefreshInputs {
@@ -355,11 +357,11 @@ pub(crate) fn load_tab(
         .is_remote()
         .then_some(tab.remote_repo.as_deref())
         .flatten();
-    let rules_key = er_engine::storage::rules_key(git, &tab.repo_root, remote_only);
-    let risk_artifact = er_engine::config::load_risk_rules_table(&rules_key);
-    let store = store_registry::store();
+    let rules_key = er_git::slug::rules_key(git, &tab.repo_root, remote_only);
+    let risk_artifact = er_store::kinds::risk_rules::load_risk_rules_table(&rules_key);
+    let store = er_store::layout::store();
     let scope = crate::annotations::bucket_scope(&er_dir)?;
-    let mut marks = session_store::load_reviewed(&store, &scope).unwrap_or_default();
+    let mut marks = session::load_reviewed(&store, &scope).unwrap_or_default();
     let (prev_tour_stale, prev_stale_files) = input
         .prev_ai
         .as_ref()
@@ -370,7 +372,7 @@ pub(crate) fn load_tab(
         .as_ref()
         .is_some_and(|ai| ai.state.has_data() || ai.state.has_questions() || ai.state.has_tour());
     let reload = |stamp: &SidecarStamp, diff_hash: &str, branch_diff_hash: &str| {
-        let mut state = ai::load_ai_state_with_arbiter(
+        let mut state = er_store::kinds::loader::load_ai_state_with_arbiter(
             &er_dir,
             branch_diff_hash,
             id.storage_branch_scope(),
@@ -399,14 +401,8 @@ pub(crate) fn load_tab(
         && tab.local_branch_view.is_none()
         && shows_last_commit(git, &tab);
     let fetch = |scope: &str| {
-        diff_load::fetch_raw_with_preview_head(
-            &*ports.git,
-            &*ports.github,
-            &id,
-            scope,
-            committed_unpushed,
-        )
-        .map_err(|error| failed("fetch the diff", error))
+        fetch_raw_with_preview_head(&*ports.git, &*ports.github, &id, scope, committed_unpushed)
+            .map_err(|error| failed("fetch the diff", error))
     };
     let branch_view = tab.local_branch_view.is_some();
     // A branch view takes its working tree's diffs only when the branch is
@@ -477,7 +473,7 @@ pub(crate) fn load_tab(
             .map(|meta| meta.diff_hash.clone())
             .unwrap_or_default()
     } else {
-        ai::compute_diff_hash(&raw)
+        er_core::hash::compute_diff_hash(&raw)
     };
     // A tour entered from the branch view walks the branch diff itself.
     let raw_is_branch_diff = is_remote_pr
@@ -507,7 +503,9 @@ pub(crate) fn load_tab(
     };
     let branch_diff_hash = match (branch_view, branch_raw) {
         (true, _) => diff_hash.clone(),
-        (false, Some(branch)) if fetched_branch.is_some() => ai::compute_diff_hash(branch),
+        (false, Some(branch)) if fetched_branch.is_some() => {
+            er_core::hash::compute_diff_hash(branch)
+        }
         (false, Some(_)) => diff_hash.clone(),
         (false, None) => input.prev_branch_diff_hash,
     };
@@ -527,10 +525,10 @@ pub(crate) fn load_tab(
             &er_dir,
             || comments_dir.clone(),
         );
-        tab_refresh::refresh_finding_staleness(&mut state, &parsed.files, parsed.lazy);
+        refresh_finding_staleness(&mut state, &parsed.files, parsed.lazy);
         if state.is_stale {
             if let Some(branch_raw) = branch_raw {
-                tab_refresh::compute_stale_files(&mut state, branch_raw);
+                compute_stale_files(&mut state, branch_raw);
             }
         }
     }
@@ -647,7 +645,7 @@ pub(crate) fn reload_ai(
             return None;
         }
         let id = content.tab.identity();
-        let mut state = ai::load_ai_state_with_arbiter(
+        let mut state = er_store::kinds::loader::load_ai_state_with_arbiter(
             er_dir,
             &content.context.branch_diff_hash,
             id.storage_branch_scope(),
@@ -679,7 +677,7 @@ pub(crate) fn reload_ai(
 fn stamped_dirs(
     er_dir: &str,
     comments_dir: &str,
-    id: &er_engine::tab_identity::TabIdentity<'_>,
+    id: &er_core::tab_identity::TabIdentity<'_>,
     git: &dyn er_git::Git,
 ) -> Vec<String> {
     let tours = [
@@ -783,7 +781,7 @@ fn fetch_context(
     file: &mut DiffFile,
     lines: usize,
 ) -> anyhow::Result<()> {
-    er_engine::git::refetch_file_with_context(
+    er_git::refetch_file_with_context(
         file,
         git,
         &tab.repo_root,
@@ -842,7 +840,7 @@ pub(crate) fn parse_files(
                 expanded.push(file.path.clone());
                 return Some((index, file));
             }
-            let parsed = diff_load::parse_lazy_file(
+            let parsed = parse_lazy_file(
                 &*ports.git,
                 &id,
                 &mut one,
@@ -877,7 +875,7 @@ fn expand_file(
         file.adds = parsed.adds;
         file.dels = parsed.dels;
     } else {
-        er_engine::git::expand_compacted_file(
+        er_git::expand_compacted_file(
             file,
             &*deps.ports().git,
             &tab.repo_root,

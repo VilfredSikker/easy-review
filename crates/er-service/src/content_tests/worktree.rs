@@ -2,9 +2,9 @@ use std::path::Path;
 use std::process::Command as Git;
 use std::sync::Arc;
 
-use er_engine::ports::Ports;
-use er_engine::tab_identity::DiffMode;
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::tab_identity::DiffMode;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use super::{actor_over, content_of, load, with_root, working_tab, RAW, WAIT};

@@ -7,8 +7,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use er_engine::config::{ConfigFieldValue, ConfigHubFieldDto, RISK_RULE_PATCH_KEY};
-use er_engine::ports::Ports;
+use er_core::config::{ConfigFieldValue, ConfigHubFieldDto, RISK_RULE_PATCH_KEY};
+use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;
 use crate::settings::{spawn_settings, SaveSlot, SettingsCommand, SettingsHandle, SettingsReply};
@@ -18,7 +18,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 fn in_temp_storage(test: impl FnOnce(&Path) -> anyhow::Result<()>) -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let config = tempfile::tempdir()?;
-    er_engine::storage::with_process_test_storage_root(root.path(), || test(config.path()))
+    er_store::root::with_process_test_storage_root(root.path(), || test(config.path()))
 }
 
 fn actor(dir: &Path) -> SettingsHandle {
@@ -190,7 +190,7 @@ fn recover_from_a_file_broken_mid_session(
     key: &str,
     first: &str,
     repaired: &str,
-    adopted: impl Fn(&er_engine::config::ErConfig) -> String,
+    adopted: impl Fn(&er_core::config::ErConfig) -> String,
 ) -> anyhow::Result<()> {
     let handle = actor(dir);
     patch(&handle, key, text(first))?;
@@ -276,8 +276,8 @@ fn a_refused_save_leaves_the_view_as_saved() -> anyhow::Result<()> {
     })
 }
 
-fn themed(theme: &str) -> er_engine::config::ErConfig {
-    let mut config = er_engine::config::ErConfig::default();
+fn themed(theme: &str) -> er_core::config::ErConfig {
+    let mut config = er_core::config::ErConfig::default();
     config.display.theme = theme.to_string();
     config
 }
@@ -300,7 +300,7 @@ fn a_write_in_flight_during_a_rollback_reports_an_error() -> anyhow::Result<()> 
             "the dropped write must not report success"
         );
         assert!(slot.write_latest(&path, 1).is_err());
-        let (saved, error) = er_engine::config::adopt_config_from(&path);
+        let (saved, error) = crate::config::adopt_config_from(&path);
         assert!(error.is_none());
         assert_eq!(saved.display.theme, "four");
         Ok(())
@@ -332,7 +332,7 @@ fn the_load_banner_follows_the_load_and_a_refused_save() -> anyhow::Result<()> {
         assert!(patch(&handle, "display.theme", text("broken")).is_err());
         assert_eq!(
             handle.view().load_banner.as_deref(),
-            Some(er_engine::config::CONFIG_LOAD_BANNER)
+            Some(crate::config::CONFIG_LOAD_BANNER)
         );
         Ok(())
     })
@@ -344,7 +344,7 @@ fn a_refused_save_names_the_file_that_broke() -> anyhow::Result<()> {
         let path = dir.join("config.toml");
         let handle = actor(dir);
         patch(&handle, "display.theme", text("first-theme"))?;
-        std::fs::write(er_engine::config::agents_path(&path), "{")?;
+        std::fs::write(crate::config::agents_path(&path), "{")?;
         assert!(patch(&handle, "display.theme", text("broken")).is_err());
         let banner = handle.view().load_banner.clone().unwrap_or_default();
         assert_eq!(
@@ -358,25 +358,25 @@ fn a_refused_save_names_the_file_that_broke() -> anyhow::Result<()> {
 #[test]
 fn the_actor_starts_with_the_cached_models() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
-        let (config, _) = er_engine::config::adopt_config_from(&dir.join("absent.toml"));
+        let (config, _) = crate::config::adopt_config_from(&dir.join("absent.toml"));
         let (id, provider) = config
             .ai_hub
             .providers
             .iter()
             .find(|(_, provider)| !provider.models_command.is_empty())
             .ok_or_else(|| anyhow::anyhow!("no provider lists its models"))?;
-        let cache = er_engine::model_discovery::ModelCache {
+        let cache = er_core::model_discovery::ModelCache {
             version: 1,
             command: provider.models_command.clone(),
             fetched_at: String::new(),
             fetched_at_unix: 0,
-            models: vec![er_engine::model_discovery::DiscoveredModel {
+            models: vec![er_core::model_discovery::DiscoveredModel {
                 id: "cached-model".into(),
                 label: "Cached".into(),
                 effort_levels: Vec::new(),
             }],
         };
-        er_engine::model_discovery::save_cache(id, &cache)?;
+        er_store::model_discovery::save_cache(id, &cache)?;
         let handle = actor(dir);
         let view = handle.view();
         let models = &view.config.ai_hub.providers[id].models;

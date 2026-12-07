@@ -19,6 +19,7 @@ serde_json.workspace = true
 schemars.workspace = true
 
 [dev-dependencies]
+er-store = { path = ".", features = ["test-support"] }
 tempfile = "3"
 
 [lints]

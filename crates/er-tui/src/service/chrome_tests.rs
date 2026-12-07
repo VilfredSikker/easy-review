@@ -1,3 +1,4 @@
+use er_service::test_support::er_store;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -22,7 +23,7 @@ fn the_help_hub_draws_and_moves_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let codes = [
@@ -56,7 +57,7 @@ fn closing_a_tab_focuses_the_next_and_drops_its_content() {
     let repos = [fixture(1), fixture(2), fixture(3)];
     let storage = storage();
     let paths: Vec<String> = repos.iter().map(path_of).collect();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(paths.clone()), storage.path());
         settle(&mut shell, loaded);
         let mut hl = Highlighter::new();
@@ -115,7 +116,7 @@ fn the_width_keys_hold_the_apps_limits() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         shell_frame(&mut shell, &mut hl);
@@ -156,7 +157,7 @@ fn the_split_diff_focus_and_scroll_follow_the_app() {
     let storage = storage();
     let config = storage.path().join("config.toml");
     std::fs::write(&config, "[display]\nsplit_diff = true\n").unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let codes = [
@@ -201,7 +202,7 @@ fn up_and_shift_up_move_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let none = KeyModifiers::NONE;
@@ -231,7 +232,7 @@ fn the_watch_scroll_and_panel_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let codes = [
@@ -265,7 +266,7 @@ fn an_unset_verify_row_says_why_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         for code in [KeyCode::Char('v'), KeyCode::Enter] {
@@ -286,7 +287,7 @@ fn the_composer_line_scroll_and_cancel_keys_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let none = KeyModifiers::NONE;
@@ -339,7 +340,7 @@ fn one_line_fields_take_backspace_and_esc_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let typed = [
@@ -376,7 +377,7 @@ fn one_line_fields_take_backspace_and_esc_like_the_app() {
 fn every_ai_hub_row_runs_or_toggles() {
     let repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.handle_key(key(KeyCode::Char('a')));
@@ -420,7 +421,7 @@ fn the_git_hub_working_tree_rows_act_like_the_app() {
         }
     }
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         press(&mut shell, &mut hl, KeyCode::Char('2'));

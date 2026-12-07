@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, RwLock};
 
-use er_engine::annotations::WrittenPayload;
-use er_engine::preview_key::file_preview_key;
+use er_core::annotations::WrittenPayload;
+use er_core::preview_key::file_preview_key;
 
 use super::*;
 use crate::app_registry::AppRegistry;
@@ -341,8 +341,8 @@ fn a_switch_into_history_reads_the_history_bucket() -> anyhow::Result<()> {
         let branch = content_of(&handle.view(), key)?;
         let mut shown = branch.tab.clone();
         shown.mode = DiffMode::History;
-        let history_dir = er_engine::tab_identity::managed_root(&shown.identity(), &*git)
-            .unwrap_or_else(|| er_engine::paths::unresolved_root(repo, &*git))
+        let history_dir = crate::tab_identity::managed_root(&shown.identity(), &*git)
+            .unwrap_or_else(|| crate::tab_identity::unresolved_root(repo, &*git))
             .er_dir();
         assert_ne!(history_dir, branch.context.er_dir);
         write_review(&history_dir, &branch.context.branch_diff_hash);
@@ -393,9 +393,9 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
     });
     state.apply_patch(ContentPatch::Ai { key, since, ai })?;
     let stack = Box::new(crate::content::StackRead {
-        source: er_engine::gh_stack::StackSource::Checkout("/repo".into()),
+        source: er_github::gh_stack::StackSource::Checkout("/repo".into()),
         branch: "feature".into(),
-        info: er_engine::gh_stack::StackInfo::Unavailable(String::new()),
+        info: er_github::gh_stack::StackInfo::Unavailable(String::new()),
     });
     state.apply_patch(ContentPatch::Stack { key, stack })?;
     let (since, _) = state.apply_patch(loaded(Some(since)))?;
@@ -482,7 +482,7 @@ fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
 }
 
 fn write_review(er_dir: &str, diff_hash: &str) {
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(er_dir),
         serde_json::json!({
             "version": 1,

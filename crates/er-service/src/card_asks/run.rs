@@ -13,13 +13,13 @@
 
 use std::sync::Arc;
 
+use crate::tab_key::TabKey;
 use er_agent::card_job::{plan_card_ai_invocation, CardAiInvocation, CardReply, ProgressSink};
 use er_core::annotations::{AI_ACTION_ASK, AI_ACTION_ELABORATE};
-use er_engine::ai::CommentType;
-use er_engine::config::ErConfig;
-use er_engine::ports::Ports;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_core::comments::CommentType;
+use er_core::config::ErConfig;
+use er_core::tabs_record::TabDescriptor;
+use er_github::ports::Ports;
 
 use super::context::{self, content_ask_tab, AnswerTarget, AskContext};
 use super::{

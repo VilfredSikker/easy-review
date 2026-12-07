@@ -379,10 +379,10 @@ mod tests {
     #[test]
     fn a_workspace_dependency_in_the_protocol_crate_is_flagged() {
         let manifest =
-            "[dependencies]\nserde.workspace = true\ner-engine = { path = \"../er-engine\" }\n";
+            "[dependencies]\nserde.workspace = true\ner-service = { path = \"../er-service\" }\n";
         assert_eq!(
             manifest_findings(manifest, PROTOCOL_ALLOWED),
-            vec!["er-engine".to_string()]
+            vec!["er-service".to_string()]
         );
     }
 

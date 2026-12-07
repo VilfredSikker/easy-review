@@ -1,10 +1,11 @@
 //! The mode keys, the mtime sort and the base change (P71.1).
 
+use er_service::test_support::{er_core, er_store};
 use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::KeyCode;
-use er_engine::tab_identity::DiffMode;
-use er_engine::watch::WatchEvent;
+use er_core::tab_identity::DiffMode;
+use er_service::front_end::watch::WatchEvent;
 
 use super::parity::assert_frame;
 use super::shell::Shell;
@@ -80,7 +81,7 @@ fn mode_keys_and_the_mtime_sort_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = worktree_fixture(&["src/f002.rs"]);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&flag_repo)], None, storage.path());
         let mut hl = Highlighter::new();
         for code in ['j', '2', '3', '1', 'm', 'j', 'm'] {
@@ -95,7 +96,7 @@ fn the_watcher_refreshes_its_tab_and_counts_cleared_marks() {
     let repo = fixture(2);
     let storage = storage();
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path.clone()], None, storage.path());
         shell.watch_mut().on = true;
         shell.tick(Instant::now());
@@ -139,7 +140,7 @@ fn the_base_input_rediffs_the_tab_and_keeps_its_base() {
     let _golden = super::parity::guard();
     let flag_repo = worktree_fixture(&[]);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&flag_repo)], None, storage.path());
         let before = content(&shell).diff.files.len();
         shell.handle_key(key(KeyCode::Char('o')));
@@ -172,7 +173,7 @@ fn the_base_input_rediffs_the_tab_and_keeps_its_base() {
 fn target_is_every_tabs_base() {
     let (first, second) = (worktree_fixture(&[]), worktree_fixture(&[]));
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let paths = vec![path_of(&first), path_of(&second)];
         let mut shell = start(paths, Some("other"), storage.path());
         assert_eq!(shell.view().notification, None);
@@ -194,7 +195,7 @@ fn a_session_saved_in_another_view_restores_there_like_the_app() {
     let staged = ["src/f001.rs", "src/f002.rs"];
     let flag_repo = worktree_fixture(&staged);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let first = start(vec![path_of(&flag_repo)], None, storage.path());
         save_session_of(&first, |session| {
             session.diff_mode = "staged".into();
@@ -216,7 +217,7 @@ fn the_rule_tables_are_read_again_after_a_refresh() {
     let storage = storage();
     let config = "[file_kinds.\"widgetz\"]\n\"src/f001.rs\" = \"test\"\n";
     write(storage.path(), "config.toml", config);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&repo)], None, storage.path());
         let mut codes = vec![KeyCode::Char('f')];
         codes.extend("-kind:test".chars().map(KeyCode::Char));
@@ -281,7 +282,7 @@ const MOVED: &str = "the tab changed while it loaded";
 fn one_watcher_refresh_is_out_per_tab() {
     let repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&repo)], None, storage.path());
         let content = content(&shell);
         let key = shell.host().registry().tabs_view().active;
@@ -329,7 +330,7 @@ fn one_watcher_refresh_is_out_per_tab() {
 fn a_reload_refused_as_moved_is_sent_again() {
     let repo = fixture(2);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&repo)], None, storage.path());
         for _ in 0..3 {
             shell.handle_key(key(KeyCode::Char('R')));
@@ -349,7 +350,7 @@ fn a_reload_refused_as_moved_is_sent_again() {
 fn changes_refresh_the_tab_they_were_counted_on() {
     let (first, second) = (fixture(2), fixture(2));
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let paths = vec![path_of(&first), path_of(&second)];
         let mut shell = start(paths, None, storage.path());
         shell.tick(Instant::now());
@@ -401,7 +402,7 @@ fn changes_refresh_the_tab_they_were_counted_on() {
 fn a_refused_restore_switch_keeps_the_filter_and_toggles() {
     let repo = fixture(3);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&repo)], None, storage.path());
         let content = content(&shell);
         let entry = shell.host().registry().tabs_view().active_entry().cloned();
@@ -442,7 +443,7 @@ fn a_refused_restore_switch_keeps_the_filter_and_toggles() {
 fn a_moved_reload_is_resent_three_times_at_most() {
     let repo = fixture(1);
     let storage = storage();
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(vec![path_of(&repo)], None, storage.path());
         let moved = "the tab changed while it loaded; refresh it again";
         assert!(er_service::refused_as_moved(moved));

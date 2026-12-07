@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use er_engine::ports::Ports;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::{CreatedComment, FakeGitHub};
 
 use super::github_sync::{RAW, WAIT};
@@ -36,7 +36,7 @@ fn with_loaded_tab(
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo)?;
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(storage, || -> anyhow::Result<()> {
         let git: Arc<dyn er_git::Git> = Arc::new(
             FakeGit::default()
                 .with_is_merge_in_progress(false)
@@ -193,7 +193,7 @@ fn a_promoted_finding_leaves_the_review_in_the_tab() -> anyhow::Result<()> {
         .with_post_line_comment(Ok(created(88)));
     with_loaded_tab(github, |handle, key| {
         let loaded = content(handle, key)?;
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&loaded.context.er_dir),
             serde_json::json!({
                 "version": 1,

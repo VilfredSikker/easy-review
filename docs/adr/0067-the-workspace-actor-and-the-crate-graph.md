@@ -55,21 +55,22 @@ it must bound the wait — `send_and_wait`, which carries `REPLY_TIMEOUT`, or it
 own `recv_timeout`. An unbounded `recv()` would hold a worker for as long as the
 actor lives and turn a dead actor into a frozen command.
 
-**The crate graph stays headless.** `er-service` depends on `er-engine` with
-`default-features = false` and has no front end in its graph. Since the App
-left (P77), er-engine has no front-end half, so that drops only `watch` and
-`highlight`. The TUI, the desktop and MCP (ADR 0075) all run on it.
+**The crate graph stays headless.** `er-service` has no front end in its
+graph. The file watcher sits behind er-service's own `watch` feature, which is
+off by default and which only the TUI and the desktop turn on. The TUI, the
+desktop and MCP (ADR 0075) all run on it.
 
 **Front ends depend on er-service and er-protocol only.** er-tui,
 er-desktop and er-mcp name no other workspace crate in their normal or build
-dependencies. er-service re-exports the engine types they use and wraps the
-effects they run, so a new effectful engine call from a front end has to pass
-a reviewed er-service function. The engine types still reach the front ends
+dependencies, nor in their dev-dependencies. er-service re-exports the domain types
+they use and wraps the effects they run, so a new effectful call from a front end
+has to pass a reviewed er-service function. The domain types still reach the front ends
 through those re-exports (`DiffFile`, `AiState` and `PrOverviewData` stay on
 `TabContent`); the rule holds the effects, not the types. The lint gate
 checks it over cargo's own resolution: `er::front_end_deps` reads the front
-ends' manifests, with dev-dependencies exempt because a test builds its
-fixtures from the engine's `test-support` half, and `er::headless_graph`
+ends' manifests, dev-dependencies included: a test reaches the adapters'
+fixtures through `er_service::test_support`, which re-exports the crates
+behind `cfg(any(test, feature = "test-support"))`, and `er::headless_graph`
 fails when the watcher or the highlighter is reachable from er-service's
 normal dependencies, which `build-service-headless` cannot see.
 An open goes through `er_send` like every other command: its `Ack` names the
@@ -104,8 +105,8 @@ lifetime; there is no eviction yet.
 
 ## Choices that would surprise a reader
 
-- **er-core is pure.** It reads no file, spawns no process, starts no thread and depends only on an allow-list, because it is the domain and artifact contract the engine, the store and the front ends share; I/O belongs in the crates around it. The `er::core_io` gate enforces this.
+- **er-core is pure.** It reads no file, spawns no process, starts no thread and depends only on an allow-list, because it is the domain and artifact contract the store, the service and the front ends share; I/O belongs in the crates around it. The `er::core_io` gate enforces this.
 - **One wall clock.** `crates/er-core/src/clock.rs` is the one place a crate reads `SystemTime::now()` for a stored or compared timestamp, so the integer width and the pre-epoch fallback are decided once. A clock set before 1970 reads as 0: a caller cannot act on that fault, so an error would only add unhandleable paths. The `er::clock_copy` gate fails a second helper.
-- **er-agent owns the process lifecycle and nothing about what to run.** Spawning, slots and timing live there; provider resolution, prompts and artifact output stay in the engine (ADR 0098 narrows this: an agent's argv and run staging now belong to er-agent). er-agent never depends on er-engine, so the engine can re-export its modules without a cycle, and `ProviderSpec` lives in er-agent for the same reason.
+- **er-agent owns the process lifecycle and nothing about what to run.** Spawning, slots and timing live there; provider resolution, prompts and artifact output were left to the engine, which has since been deleted (ADR 0098 narrows this: an agent's argv and run staging now belong to er-agent, and ADR 0102 says where the rest went). er-agent never depended on the engine, so the engine could re-export its modules without a cycle, and `ProviderSpec` lives in er-agent for the same reason.
 - **`er::front_end_deps` reads `cargo metadata --no-deps`, not the manifests' text.** Cargo already folds `[target.*]` tables, renamed keys and `workspace = true` entries into one list, so a renamed dependency is judged by the package it names. Normal and build dependencies count in every target table. The rule has no allow list and no budget.
 - **`er::headless_graph` passes when `cargo tree -i` says the package did not match.** It asks whether `notify` (the watcher) or `syntect` (the highlighter) is reachable from er-service's normal dependencies, and "did not match any packages" is the passing answer.

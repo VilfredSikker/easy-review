@@ -1383,6 +1383,7 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::er_core;
     use std::collections::HashSet;
 
     fn finding(
@@ -1393,7 +1394,7 @@ mod tests {
         raised_by: &[&str],
         providers: &[&str],
         confidence: &str,
-    ) -> er_engine::ai::Finding {
+    ) -> er_core::review::Finding {
         serde_json::from_value(serde_json::json!({
             "id": id,
             "severity": "high",
@@ -1445,7 +1446,7 @@ mod tests {
             }))
             .unwrap(),
         );
-        ai.arbiter_graded_keys = HashSet::from([er_engine::ai::identity::finding_key(
+        ai.arbiter_graded_keys = HashSet::from([er_core::identity::finding_key(
             "src/auth.rs",
             Some(2),
             "Shared claim",
@@ -1480,13 +1481,13 @@ mod tests {
         assert_eq!(steps, ["Shared claim", "Other claim"]);
     }
 
-    fn reach_text(reach: &er_engine::ai::TriageReach) -> Option<String> {
+    fn reach_text(reach: &er_core::triage::TriageReach) -> Option<String> {
         reach_line(reach).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
     }
 
     #[test]
     fn reach_line_hidden_for_triage_without_reach() {
-        assert!(reach_text(&er_engine::ai::TriageReach::default()).is_none());
+        assert!(reach_text(&er_core::triage::TriageReach::default()).is_none());
     }
 
     #[test]
@@ -1527,13 +1528,13 @@ mod tests {
             &[],
             "dropped",
         );
-        let layers = er_engine::ai::InlineLayers::default();
-        let graded = HashSet::from([er_engine::ai::identity::finding_key(
+        let layers = er_core::review::InlineLayers::default();
+        let graded = HashSet::from([er_core::identity::finding_key(
             "src/lib.rs",
             Some(42),
             "Shared claim",
         )]);
-        let filtered: Vec<&er_engine::ai::Finding> = [&general, &security, &ordinary, &hidden]
+        let filtered: Vec<&er_core::review::Finding> = [&general, &security, &ordinary, &hidden]
             .into_iter()
             .filter(|finding| finding.passes(&layers))
             .collect();
@@ -1560,9 +1561,9 @@ mod tests {
 
     #[test]
     fn reach_line_shows_only_evidenced_guards() {
-        let mut reach = er_engine::ai::TriageReach {
-            level: er_engine::ai::ReachLevel::Isolated,
-            guard: Some(er_engine::ai::TriageGuard {
+        let mut reach = er_core::triage::TriageReach {
+            level: er_core::triage::ReachLevel::Isolated,
+            guard: Some(er_core::triage::TriageGuard {
                 kind: "feature_flag".into(),
                 name: "plates.move".into(),
                 evidence: "src/plates/routes.ts:8".into(),

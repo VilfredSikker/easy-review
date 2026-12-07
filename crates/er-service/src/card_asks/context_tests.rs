@@ -4,10 +4,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use er_engine::ports::Ports;
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::tab_identity::DiffMode;
+use er_core::tabs_record::{TabDescriptor, TabKind};
+use er_github::ports::Ports;
 
 use super::context::{content_ask_tab, finding_ask, AskTab};
 use super::run::{parsed_for_finding, AskHooks, AskedTab};
@@ -86,7 +86,7 @@ fn ports(raw: &str) -> Ports {
 
 fn with_storage(test: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         test(dir.path());
     });
 }
@@ -214,7 +214,7 @@ fn a_history_ask_on_an_unchecked_out_branch_reads_no_diff() {
         let (_, _, content) = content_tab(&ports, &descriptor, Some(DiffMode::History));
         let id = content.tab.identity();
         assert!(id.checkout_root.is_none(), "the branch has a checkout");
-        assert!(er_engine::review_flow_driver::cached_diff_matches_scope(
+        assert!(crate::review_flow::driver::cached_diff_matches_scope(
             &id, "branch"
         ));
         assert!(!content.diff.meta.branch_diff_hash.is_empty(), "no hash");
@@ -320,13 +320,13 @@ fn an_unhashed_diff_is_fetched_again() {
         );
         assert!(meta.raw.contains("+two"), "{}", meta.raw);
         let id = content.tab.identity();
-        assert!(er_engine::review_flow_driver::cached_diff_matches_scope(
+        assert!(crate::review_flow::driver::cached_diff_matches_scope(
             &id, "unstaged"
         ));
 
         std::fs::write(repo.join("tracked.rs"), "three\n").unwrap_or_else(|e| panic!("{e}"));
         let fresh =
-            er_engine::diff_load::fetch_raw(&*ports.git, &*ports.github, &id, "unstaged", false)
+            er_github::diff_load::fetch_raw(&*ports.git, &*ports.github, &id, "unstaged", false)
                 .ok();
         assert!(
             fresh.as_deref().is_some_and(|raw| raw.contains("+three")),
@@ -349,7 +349,7 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 fn write_review(bucket: &Path, raw: &str) {
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         bucket,
         serde_json::json!({
             "version": 1,

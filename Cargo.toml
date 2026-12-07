@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/er-agent", "crates/er-core", "crates/er-engine", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
+members = ["crates/er-agent", "crates/er-core", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
 
 [workspace.package]
 version = "0.6.5"
@@ -114,68 +114,67 @@ budgeted = [
 # groups that never use each other, each spanning min-group-lines or more.
 impl-cohesion = { max-groups = 1, min-group-lines = 40 }
 
-# Direct `std::fs` access in these files is an error: they read and write
-# through `er_store::ArtifactStore`. The list only grows as modules migrate.
-# A file off the list may still write directly on purpose: the store owns only
-# the sidecars it keeps, and other files are not its to write.
-sidecar-fs-deny = [
-  "crates/er-engine/src/ai/annotation_store.rs",
-  "crates/er-engine/src/ai/arbiter.rs",
-  "crates/er-engine/src/ai/promote.rs",
-  "crates/er-store/src/kinds/checklist_store.rs",
-  "crates/er-engine/src/ai/loader.rs",
-  "crates/er-engine/src/ai/diagrams.rs",
-  "crates/er-engine/src/ai/triage.rs",
-  "crates/er-engine/src/ai/professor.rs",
-  "crates/er-engine/src/ai/experts.rs",
-  "crates/er-engine/src/ai/finding_cleanup.rs",
-  "crates/er-engine/src/ai/finding_responses.rs",
-  "crates/er-engine/src/ai/validation.rs",
-  "crates/er-store/src/kinds/workflow_record.rs",
-  "crates/er-store/src/kinds/panel_run.rs",
-  "crates/er-engine/src/sidecar_upload.rs",
-  "crates/er-service/src/headless/diagram_upload.rs",
-  "crates/er-engine/src/arena/seeded.rs",
-  "crates/er-engine/src/projects_pins.rs",
-  "crates/er-engine/src/release_update.rs",
-  "crates/er-service/src/ui_annotations.rs",
-  "crates/er-service/src/app_records/projects.rs",
-  "crates/er-service/src/app_records/inbox.rs",
-  "crates/er-service/src/app_records/pr_cache.rs",
-  "crates/er-service/src/app_records/gh_status_cache.rs",
-  "crates/er-service/src/finding_writes.rs",
-  "crates/er-service/src/runs.rs",
-  "crates/er-service/src/runs/scoped.rs",
-  "crates/er-service/src/runs/diagram.rs",
-  "crates/er-service/src/app_records/auto_triage.rs",
-  "crates/er-desktop/src/tabs.rs",
-  "crates/er-git/src/snapshot.rs",
-  "crates/er-store/src/kinds/annotation_store.rs",
-  "crates/er-store/src/kinds/arbiter.rs",
-  "crates/er-store/src/kinds/experts.rs",
-  "crates/er-store/src/kinds/diagrams.rs",
-  "crates/er-store/src/kinds/professor.rs",
-  "crates/er-store/src/kinds/scoped_overlay.rs",
-  "crates/er-store/src/kinds/triage.rs",
-  "crates/er-store/src/kinds/finding_responses.rs",
-  "crates/er-store/src/kinds/finding_cleanup.rs",
-  "crates/er-store/src/kinds/loader.rs",
-  "crates/er-store/src/kinds/review_cleanup.rs",
-  "crates/er-store/src/kinds/annotation_cleanup.rs",
-  "crates/er-store/src/kinds/prepared_inputs.rs",
-  "crates/er-store/src/kinds/scoped_stamp.rs",
-  "crates/er-engine/src/ai/prepared_diff.rs",
-  "crates/er-engine/src/ai/review_md.rs",
-  "crates/er-engine/src/config/agents.rs",
-  "crates/er-engine/src/config/mod.rs",
-]
+# A direct `std::fs`, `File::` or `OpenOptions::` call is an error outside these
+# files (ADR 0115). Test code is exempt: a `#[cfg(test)]` item, and every file
+# reached only through a `#[cfg(test)] mod`. Review keeps the list from growing;
+# an entry with no findings fails as stale.
+disk-access = { allow = [
+  "crates/er-agent/src/agent_runtime.rs",
+  "crates/er-agent/src/job_staging.rs",
+  "crates/er-agent/src/test_support.rs",
+  "crates/er-desktop/src/direct/export.rs",
+  "crates/er-desktop/src/direct/os.rs",
+  "crates/er-desktop/src/direct/terminal.rs",
+  "crates/er-git/src/preview_stamps.rs",
+  "crates/er-git/src/status.rs",
+  "crates/er-github/src/preview_read.rs",
+  "crates/er-github/src/storage_slug.rs",
+  "crates/er-lint-gate/src/bin/er-comment-gate.rs",
+  "crates/er-lint-gate/src/comments.rs",
+  "crates/er-lint-gate/src/main.rs",
+  "crates/er-protocol/src/bin/protocol-gen.rs",
+  "crates/er-service/src/agent_jobs/agent_prompt.rs",
+  "crates/er-service/src/agent_jobs/job_commit.rs",
+  "crates/er-service/src/agent_jobs/shell_command.rs",
+  "crates/er-service/src/agent_jobs/stage_job.rs",
+  "crates/er-service/src/content.rs",
+  "crates/er-service/src/first_launch.rs",
+  "crates/er-service/src/headless/pr_review_feedback.rs",
+  "crates/er-service/src/headless/sidecar_summary.rs",
+  "crates/er-service/src/review_flow/arena/jobs.rs",
+  "crates/er-service/src/review_flow/arena/orchestrator.rs",
+  "crates/er-service/src/review_flow/arena/panel.rs",
+  "crates/er-service/src/test_support.rs",
+  "crates/er-service/src/uninstall.rs",
+  "crates/er-service/src/watch/mod.rs",
+  "crates/er-store/src/arena_runs.rs",
+  "crates/er-store/src/atomic.rs",
+  "crates/er-store/src/audit.rs",
+  "crates/er-store/src/config_home.rs",
+  "crates/er-store/src/kinds/promotions.rs",
+  "crates/er-store/src/kinds/ui_annotations.rs",
+  "crates/er-store/src/layout.rs",
+  "crates/er-store/src/legacy_projects.rs",
+  "crates/er-store/src/lock.rs",
+  "crates/er-store/src/model_discovery.rs",
+  "crates/er-store/src/mtime.rs",
+  "crates/er-store/src/recovery.rs",
+  "crates/er-store/src/registry.rs",
+  "crates/er-store/src/scratch.rs",
+  "crates/er-store/src/snapshot.rs",
+  "crates/er-store/src/store.rs",
+  "crates/er-store/src/tree.rs",
+  "crates/er-tui/src/dir_browse.rs",
+  "crates/er-tui/src/release_install.rs",
+  "crates/er-tui/src/update.rs",
+] }
 
 # A hand-built GitHub comment intent is an error outside these files; every
-# other module goes through `ai::promote`. The list is shrink-only: an entry
+# other module goes through `er_core::promote`. The list is shrink-only: an entry
 # with no findings fails as stale.
 comment-boundary = { allow = [
-  "crates/er-engine/src/github_post_session.rs",
-  "crates/er-engine/src/github_post.rs",
+  "crates/er-service/src/github_posts/session.rs",
+  "crates/er-service/src/github_posts/post.rs",
   "crates/er-github/src/review.rs",
 ] }
 

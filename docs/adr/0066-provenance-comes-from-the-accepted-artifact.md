@@ -44,3 +44,4 @@ accepted; the rows themselves stay visible.
 
 - Arena raiser normalisation accepts reviewer ids (deep runs) and lens ids (seeded runs), falls back to a run-wide kind only for older imported rows with no reviewer records, and ignores an unknown raiser when reviewer metadata exists, so it is never attributed to a guessed lens.
 - A finding's provider ids come from the reviewers that raised it; an arbiter endorsing a claim is not counted as another independent raiser.
+- `Finding.providers` is `skip_serializing`, so the findings-projection golden (`crates/er-store/tests/findings_projection.rs`) writes it back into each serialised row; without that, a provenance change could not fail the golden.

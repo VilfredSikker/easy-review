@@ -10,8 +10,10 @@ fn crates() -> PathBuf {
 }
 
 fn wrappers() -> Vec<String> {
-    let mut files = rust_files(&crates().join("er-github/src"));
-    files.push(crates().join("er-engine/src/github.rs"));
+    let files: Vec<PathBuf> = rust_files(&crates().join("er-github/src"))
+        .into_iter()
+        .filter(|file| !file.ends_with("er-github/src/ports.rs"))
+        .collect();
     let mut names: Vec<String> = files
         .iter()
         .flat_map(|file| functions(&code_of(&read(file))))
@@ -41,7 +43,7 @@ fn mcp_reaches_gh_and_git_only_through_its_ports() {
     let mut files = rust_files(&crates().join("er-mcp/src"));
     files.extend(rust_files(&crates().join("er-service/src/headless")));
     files.push(crates().join("er-service/src/headless.rs"));
-    files.push(crates().join("er-engine/src/sidecar_upload.rs"));
+    files.push(crates().join("er-service/src/agent_jobs/sidecar_upload.rs"));
     for file in files {
         let code = code_of(&read(&file));
         let named = |what: &str| format!("{} names {what}", file.display());
@@ -124,7 +126,7 @@ fn er_mcp_depends_on_er_service_alone() {
         .expect("er-mcp's manifest parses");
     let workspace = workspace_packages();
     assert!(
-        workspace.iter().any(|name| name == "er-engine"),
+        workspace.iter().any(|name| name == "er-git"),
         "{workspace:?}"
     );
     let named: Vec<String> = non_dev_dependency_tables(&manifest)
@@ -227,8 +229,7 @@ const WRITE_VERBS: [&str; 7] = [
 ];
 
 fn store_writers() -> Vec<String> {
-    let mut files = rust_files(&crates().join("er-store/src"));
-    files.push(crates().join("er-engine/src/ai/annotation_store.rs"));
+    let files = rust_files(&crates().join("er-store/src"));
     let mut names: Vec<String> = files
         .iter()
         .flat_map(|file| functions(&code_of(&read(file))))
