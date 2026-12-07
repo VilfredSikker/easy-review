@@ -17,7 +17,7 @@ pub fn dedupe_expert_findings(
     current_diff_hash: &str,
     review_hash: &str,
 ) -> Vec<ArenaFinding> {
-    dedupe_flow_findings_filtered(er_dir, current_diff_hash, review_hash, false, None)
+    dedupe_flow_findings_filtered(er_dir, current_diff_hash, review_hash, false, None, None)
 }
 
 pub fn dedupe_flow_findings(
@@ -32,6 +32,7 @@ pub fn dedupe_flow_findings(
         review_hash,
         include_general,
         None,
+        None,
     )
 }
 
@@ -41,18 +42,29 @@ pub(super) fn dedupe_flow_findings_filtered(
     review_hash: &str,
     include_general: bool,
     source_lenses: Option<&[String]>,
+    scope_paths: Option<&[String]>,
 ) -> Vec<ArenaFinding> {
-    let mut experts = load_expert_reviews(er_dir);
+    let (general, mut experts) = match scope_paths {
+        Some(_) => (
+            er_store::kinds::loader::load_composed_general(er_dir, current_diff_hash).0,
+            er_store::kinds::loader::load_composed_experts(er_dir, current_diff_hash),
+        ),
+        None => (
+            er_store::layout::read_found::<ErReview>(er_dir, ()),
+            load_expert_reviews(er_dir),
+        ),
+    };
     experts.sort_by(|a, b| a.expert_id.cmp(&b.expert_id));
+    let in_scope = |path: &str| scope_paths.is_none_or(|paths| paths.iter().any(|p| p == path));
 
     let mut out: Vec<ArenaFinding> = Vec::new();
     let allows = |lens: &str| source_lenses.is_none_or(|sources| sources.iter().any(|s| s == lens));
     if include_general && allows("general") {
-        out.extend(read_general_findings(
-            er_dir,
-            current_diff_hash,
-            review_hash,
-        ));
+        out.extend(
+            read_general_findings(general, current_diff_hash, review_hash)
+                .into_iter()
+                .filter(|finding| in_scope(&finding.file)),
+        );
     }
     for expert in experts {
         if !expert_hash_accepted(&expert, review_hash, current_diff_hash) {
@@ -65,6 +77,9 @@ pub(super) fn dedupe_flow_findings_filtered(
             continue;
         }
         for (path, file_review) in &expert.files {
+            if !in_scope(path) {
+                continue;
+            }
             for finding in &file_review.findings {
                 let id = finding_key(path, finding.line_start, &finding.title);
                 match out.iter_mut().find(|f| f.id == id) {
@@ -90,11 +105,11 @@ pub(super) fn dedupe_flow_findings_filtered(
 }
 
 fn read_general_findings(
-    er_dir: &str,
+    review: Option<ErReview>,
     current_diff_hash: &str,
     review_hash: &str,
 ) -> Vec<ArenaFinding> {
-    let Some(review) = er_store::layout::read_found::<ErReview>(er_dir, ()) else {
+    let Some(review) = review else {
         return Vec::new();
     };
     if review.diff_hash != current_diff_hash
@@ -597,9 +612,55 @@ mod tests {
                 "",
                 true,
                 Some(&sources),
+                None,
             );
             assert_eq!(out.len(), 1);
             assert_eq!(out[0].raised_by, vec!["general"]);
+        });
+    }
+
+    #[test]
+    fn a_changes_only_run_verifies_only_the_overlay_rows_in_its_scope() {
+        let dir = tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": "old", "created_at": "t0",
+                    "files": {
+                        "src/a.rs": {"risk": "medium", "findings": [
+                            {"id": "a", "severity": "medium", "title": "Old A", "line_start": 1}
+                        ]},
+                        "src/b.rs": {"risk": "medium", "findings": [
+                            {"id": "b", "severity": "medium", "title": "Kept B", "line_start": 2}
+                        ]}
+                    }
+                }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": HASH,
+                    "files": {"src/a.rs": {"risk": "medium", "findings": [
+                        {"id": "n", "severity": "medium", "title": "New A", "line_start": 3}
+                    ]}},
+                    "scope_paths": ["src/a.rs"],
+                    "base_diff_hash": "old", "base_created_at": "t0",
+                    "host_stamped": true
+                }),
+            );
+            let sources = vec!["general".to_string()];
+            let scope = vec!["src/a.rs".to_string()];
+            let out = dedupe_flow_findings_filtered(
+                dir.path().to_str().unwrap(),
+                HASH,
+                "",
+                true,
+                Some(&sources),
+                Some(&scope),
+            );
+            let titles: Vec<&str> = out.iter().map(|f| f.title.as_str()).collect();
+            assert_eq!(titles, ["New A"]);
         });
     }
 

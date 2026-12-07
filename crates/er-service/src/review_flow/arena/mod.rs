@@ -26,13 +26,13 @@ pub use er_store::arena_runs::{delete_run_dir, list_run_ids, load_run, save_run,
 pub use jobs::fake_arena_call_count;
 pub use model::{ARENA_ARBITER_ROUND, *};
 pub use orchestrator::{
-    build_arena_diff_preview, cross_model_arbiter, cross_provider_arbiter,
+    build_arena_diff_preview, carry_arbiter_forward, cross_model_arbiter, cross_provider_arbiter,
     default_arbiter_from_hub, effective_arena_rounds, estimate_batch_cost_usd, estimate_cost_usd,
     estimate_latency_sec, min_survivors_required, reconcile_stale_runs,
     reconcile_stale_runs_excluding, resolve_arbiter, scope_git_mode, start_arena_batch,
     start_arena_run, start_review_flow_run, start_seeded_run, AgentGroupStart,
-    ArenaBatchStartParams, ArenaDiffPreview, ArenaRunInputs, ArenaStartParams, SeededStartParams,
-    ARENA_ROUNDS_V1, DEFAULT_COST_LIMIT_USD, MIN_QUORUM,
+    ArenaBatchStartParams, ArenaDiffPreview, ArenaRunInputs, ArenaStartParams, ChangesOnlyVerdicts,
+    SeededStartParams, ARENA_ROUNDS_V1, DEFAULT_COST_LIMIT_USD, MIN_QUORUM,
 };
 pub use projections::{
     arbiter_display_label, build_arbiter_view, build_funnel, build_matrix, build_snapshot,

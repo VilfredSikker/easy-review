@@ -258,7 +258,7 @@ fn load_leaves_a_record_whose_lease_is_held_alone() {
 }
 
 mod rounds {
-    use super::super::driver::{dirs, fake_config, flow_in, interrupted_record};
+    use super::super::driver::{dirs, fake_config, flow_in, interrupted_record, view, with_script};
     use er_core::review_flow::FlowState;
     use er_core::review_rounds::{PendingRound, ReviewRound, ReviewRounds, RoundKind, StepBack};
     use er_core::workflow::StageStatus;
@@ -457,6 +457,115 @@ mod rounds {
             assert_eq!(rounds.pending, None);
             assert_eq!(rounds.step_back, Some(shown));
             assert_eq!(rounds.rounds.len(), 3);
+        });
+    }
+
+    const TWO_FILES: &str = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-a\n+a1\ndiff --git a/src/b.rs b/src/b.rs\n--- a/src/b.rs\n+++ b/src/b.rs\n@@ -1 +1 @@\n-b\n+b1\n";
+
+    fn changes_only_config(bucket: &str) -> er_core::config::ErConfig {
+        let script = er_agent::test_support::staged_script(
+            &"case \"$1\" in\n\
+             *scoped/general.json*) __PREAMBLE__; grep -q 'src/b.rs' \"$out/diff-tmp\" && exit 3; mkdir -p \"$out/scoped\"; printf '{\"version\":1,\"diff_hash\":\"%s\",\"files\":{}}' \"$h\" > \"$out/scoped/general.json\" ;;\n\
+             *triage.json*) __PREAMBLE__; printf '{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{\"primary\":\"general\",\"experts\":[]}}' \"$h\" > \"$out/triage.json\" ;;\n\
+             *review.json*) __PREAMBLE__; __REVIEW__ ;;\n\
+             *) echo \"unexpected review-flow prompt\" >&2; exit 2 ;;\n\
+             esac"
+                .replace("__PREAMBLE__", er_agent::test_support::STAGING_PREAMBLE)
+                .replace("__REVIEW__", er_agent::test_support::WRITE_REVIEW_SIDECARS),
+            bucket,
+        );
+        with_script(script)
+    }
+
+    #[test]
+    fn changes_only_flow_stamps_scoped_overlays() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let mut first = view(dirs);
+            first.raw_diff = TWO_FILES.to_string();
+            harness.set_context(&config, first.clone());
+            harness.start("branch").unwrap();
+            harness.run_until_terminal(&dirs.bucket);
+            assert_eq!(held(&dirs.bucket).rounds.len(), 1);
+            let review_json = std::path::Path::new(&dirs.bucket).join("review.json");
+            let reviewed = std::fs::read(&review_json).unwrap();
+
+            let first_hash = er_core::hash::compute_diff_hash(TWO_FILES);
+            let verdict = |file: &str, title: &str| er_core::arbiter::ArbiterVerdict {
+                id: er_core::identity::finding_key(file, Some(1), title),
+                file: file.to_string(),
+                verdict: er_core::arbiter::ArbiterRuling::Dropped,
+                confidence: None,
+                merged_into: None,
+                rationale: String::new(),
+                raised_by: Vec::new(),
+                providers: Vec::new(),
+            };
+            er_store::kinds::arbiter::write_arbiter_review(
+                &dirs.bucket,
+                &er_core::arbiter::ArbiterReview {
+                    version: 1,
+                    diff_hash: first_hash,
+                    created_at: String::new(),
+                    run_id: "run-1".to_string(),
+                    verdicts: vec![
+                        verdict("src/a.rs", "In scope"),
+                        verdict("src/b.rs", "Outside"),
+                    ],
+                },
+            )
+            .unwrap();
+
+            let mut second = first;
+            second.raw_diff = TWO_FILES.replace("+a1", "+a2");
+            let new_hash = er_core::hash::compute_diff_hash(&second.raw_diff);
+            harness.set_context(&config, second);
+            harness.start("branch").unwrap();
+            let pending = held(&dirs.bucket).pending.expect("a pending round");
+            assert_eq!(pending.kind, RoundKind::ChangesOnly);
+            harness.run_until_terminal(&dirs.bucket);
+
+            let flow = harness.flow(&dirs.bucket);
+            assert!(
+                matches!(flow.state, FlowState::Done { .. }),
+                "{:?} {:?}",
+                flow.state,
+                flow.failed_finders
+            );
+            assert!(flow.tasks.iter().all(|task| task.id != "triage"));
+            assert_eq!(flow.lenses, ["general"]);
+            let rounds = held(&dirs.bucket);
+            assert_eq!(rounds.rounds.len(), 2);
+            assert_eq!(rounds.rounds[1].kind, RoundKind::ChangesOnly);
+            assert_eq!(rounds.rounds[1].diff_hash, new_hash);
+
+            assert_eq!(std::fs::read(&review_json).unwrap(), reviewed);
+            let overlay =
+                er_store::layout::read_found::<er_core::scoped::ScopedReview>(&dirs.bucket, ())
+                    .expect("the stamped overlay");
+            assert!(overlay.host_stamped);
+            assert_eq!(overlay.scope_paths, ["src/a.rs"]);
+            assert_eq!(overlay.diff_hash, new_hash);
+            assert_eq!(
+                overlay.file_hashes.get("src/a.rs"),
+                er_core::hash::compute_per_file_hashes(&TWO_FILES.replace("+a1", "+a2"))
+                    .get("src/a.rs")
+            );
+
+            let arbiter = er_store::kinds::arbiter::load_arbiter_review(&dirs.bucket)
+                .expect("the carried arbiter");
+            assert_eq!(arbiter.diff_hash, new_hash);
+            let files: Vec<&str> = arbiter.verdicts.iter().map(|v| v.file.as_str()).collect();
+            assert_eq!(files, ["src/b.rs"]);
+
+            let state = er_store::kinds::loader::load_ai_state(&dirs.bucket, &new_hash, None);
+            assert!(!state.is_stale);
+            assert_eq!(
+                state.review.expect("the composed review").diff_hash,
+                new_hash
+            );
         });
     }
 }

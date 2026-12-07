@@ -61,7 +61,7 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     let config = (run.hooks.config)();
     let diff_hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &diff_body)?;
     let stamps = if scoped_files {
-        scope_stamps(&er_dir, &scope_paths, &reviewers)
+        scope_stamps(&er_dir, &scope_paths, &reviewers, None)
     } else {
         Default::default()
     };
@@ -153,10 +153,11 @@ fn scoped_message(started: &[String], skipped: &[String], file_count: Option<usi
 
 /// Per-lens stamps for a scoped run: the sorted selected paths, the base
 /// file's identity captured before the agent starts, and the overlay bytes.
-fn scope_stamps(
+pub(crate) fn scope_stamps(
     er_dir: &str,
     scope_paths: &[String],
     reviewer_kinds: &[String],
+    advances_to: Option<&str>,
 ) -> std::collections::HashMap<String, er_core::scoped::ScopedRunStamp> {
     use er_core::experts::ReviewerKind;
 
@@ -217,6 +218,7 @@ fn scope_stamps(
                 base_diff_hash: base.0,
                 base_created_at: base.1,
                 previous_overlay: previous_overlay(&store, &scope, &er_path.join(&overlay_path)),
+                advances_to: advances_to.map(str::to_string),
             },
         );
     }

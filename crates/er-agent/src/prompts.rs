@@ -15,8 +15,9 @@ use er_core::triage::CHANGE_FACTS_FILE;
 
 mod flows;
 pub use flows::{
-    arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, review_flow_finder_prompt,
-    review_flow_triage_prompt, FinderPromptInputs,
+    arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, changes_only_appendix,
+    review_flow_finder_prompt, review_flow_triage_prompt, ChangesOnlyFinder, ChangesOnlyPrior,
+    FinderPromptInputs, PriorFinding,
 };
 
 pub const PROFESSOR_SUMMARY_FOCUS: &str = "what this diff implements for a skilled developer: purpose, architecture, data flow, and 1–2 non-obvious mechanisms (teaching tone, not a bug list)";
@@ -253,6 +254,8 @@ const fn general_review_instructions_read_analyze() -> &'static str {
 
 const CODE_FIX_RULE: &str = "`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.";
 
+const PATTERN_RULE: &str = "`pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.";
+
 const CODE_FIX_EXAMPLE: &str = "          \"existing_code\": \"the exact text of line 42, copied from the diff\",\n          \"improved_code\": \"the replacement for line 42, with the same indentation\",\n";
 
 fn general_review_json_example(caps: FindingCaps, code_fix: bool) -> String {
@@ -284,6 +287,10 @@ const fn general_review_json_template() -> &'static str {
           "line_start": 42,
           "line_content": "the exact text of line 42, copied from the diff",
           "suggestion": "What to do about it",
+          "pattern": "unchecked index into caller input",
+          "sites": [
+            { "file": "src/api.py", "line_start": 131 }
+          ],
           "related_files": [],
           "outside_diff": false,
           "confidence": "confirmed",
@@ -303,39 +310,26 @@ const fn general_review_json_template() -> &'static str {
         }"#
 }
 
-fn scoped_output_section(output_dir: &str, overlay_path: &str) -> String {
+fn scoped_output_section(output_dir: &str, overlay_path: &str, shape: Option<&str>) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
         .replace('}', "}}");
+    let shape = shape.map_or_else(String::new, |shape| {
+        format!("\n\n```json\n{shape}\n```\n\n{PATTERN_RULE}")
+    });
     format!(
         r#"7. Write **only** `{safe_output_dir}/{overlay_path}` — the scoped overlay for the selected files.
 
-It uses the same payload shape this kind normally writes, with entries only for paths listed in `review-files.txt`; an omitted listed path clears it. The host stamps the run's scope and base identity onto it.
+It uses the same payload shape this kind normally writes, with entries only for paths listed in `review-files.txt`; an omitted listed path clears it. The host stamps the run's scope and base identity onto it.{shape}
 
 Do not write `review.json`, `order.json`, `checklist.json`, `summary.md`, `professor.json` or `experts/<id>.json`; the full review's copies stay untouched."#
     )
 }
 
-fn general_review_outputs_section(
-    output_dir: &str,
-    scope: &str,
-    base_branch: &str,
-    head_branch_hint: &str,
-    scoped_overlay: Option<&str>,
-) -> String {
-    if let Some(overlay) = scoped_overlay {
-        return scoped_output_section(output_dir, overlay);
-    }
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+fn general_review_json_block(scope: &str, base_branch: &str, head_branch_hint: &str) -> String {
     let example = general_review_json_example(FindingCaps::general(), true);
     format!(
-        r#"7. Write these four files:
-
-### `{safe_output_dir}/review.json`
-```json
-{{
+        r#"{{
   "version": 1,
   "diff_hash": "<sha256 from step 1>",
   "diff_scope": "{scope}",
@@ -352,12 +346,37 @@ fn general_review_outputs_section(
       ]
     }}
   }}
-}}
+}}"#
+    )
+}
+
+fn general_review_outputs_section(
+    output_dir: &str,
+    scope: &str,
+    base_branch: &str,
+    head_branch_hint: &str,
+    scoped_overlay: Option<&str>,
+) -> String {
+    let review_json = general_review_json_block(scope, base_branch, head_branch_hint);
+    if let Some(overlay) = scoped_overlay {
+        return scoped_output_section(output_dir, overlay, Some(&review_json));
+    }
+    let safe_output_dir = sanitize_for_shell(output_dir)
+        .replace('{', "{{")
+        .replace('}', "}}");
+    format!(
+        r#"7. Write these four files:
+
+### `{safe_output_dir}/review.json`
+```json
+{review_json}
 ```
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
 
 {CODE_FIX_RULE}
+
+{PATTERN_RULE}
 
 ### `{safe_output_dir}/order.json`
 ```json
@@ -476,22 +495,13 @@ fn expert_review_output_section(
     expert_id: &str,
     scoped_overlay: Option<&str>,
 ) -> String {
-    if let Some(overlay) = scoped_overlay {
-        return scoped_output_section(output_dir, overlay);
-    }
     let def = expert_by_id(expert_id).expect("unknown expert");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
     let example = general_review_json_example(
         FindingCaps::for_expert(expert_id),
         expert_id != MENTORSHIP_LENS,
     );
-    format!(
-        r#"7. Write **only** `{safe_output_dir}/experts/{expert_id}.json`:
-
-```json
-{{
+    let expert_json = format!(
+        r#"{{
   "version": 1,
   "expert_id": "{expert_id}",
   "diff_hash": "<sha256 from step 1>",
@@ -505,13 +515,27 @@ fn expert_review_output_section(
       ]
     }}
   }}
-}}
+}}"#,
+        summary_focus = expert_summary_focus(expert_id),
+    );
+    if let Some(overlay) = scoped_overlay {
+        return scoped_output_section(output_dir, overlay, Some(&expert_json));
+    }
+    let safe_output_dir = sanitize_for_shell(output_dir)
+        .replace('{', "{{")
+        .replace('}', "}}");
+    format!(
+        r#"7. Write **only** `{safe_output_dir}/experts/{expert_id}.json`:
+
+```json
+{expert_json}
 ```
 
 - Finding `id` prefix: `{prefix}-` (e.g. `{prefix}-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — {summary_focus}
 - {CODE_FIX_RULE}
+- {PATTERN_RULE}
 - `mkdir -p {safe_output_dir}/experts` before writing"#,
         prefix = def.id_prefix,
         summary_focus = expert_summary_focus(expert_id),
@@ -1010,7 +1034,7 @@ Write teaching insights and a `summary` in the output file — no order.json, ch
 
 fn professor_output_section(output_dir: &str, scoped_overlay: Option<&str>) -> String {
     if let Some(overlay) = scoped_overlay {
-        return scoped_output_section(output_dir, overlay);
+        return scoped_output_section(output_dir, overlay, None);
     }
     let safe_output_dir = sanitize_for_shell(output_dir)
         .replace('{', "{{")
@@ -2806,6 +2830,26 @@ mod tests {
             build_expert_review_prompt_local_managed("main", "branch", "/tmp/er-test", "testing");
         assert!(prompt.contains("test coverage"));
         assert!(prompt.contains("\"summary\""));
+    }
+
+    #[test]
+    fn review_example_asks_for_pattern_and_sites() {
+        let general = build_review_prompt_prepared_diff("branch", "/er", "main", "feat", "h", None);
+        let expert =
+            build_expert_review_prompt_prepared_diff("branch", "/er", "security", "h", None);
+        let scoped = build_review_prompt_prepared_diff(
+            "branch",
+            "/er",
+            "main",
+            "feat",
+            "h",
+            Some("scoped/general.json"),
+        );
+        for prompt in [&general, &expert, &scoped] {
+            assert!(prompt.contains("\"pattern\": \"unchecked index into caller input\""));
+            assert!(prompt.contains("\"sites\": ["));
+            assert!(prompt.contains(PATTERN_RULE));
+        }
     }
 
     #[test]

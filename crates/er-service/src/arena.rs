@@ -337,6 +337,7 @@ fn validate_findings(
         source_lenses: None,
         lens_providers: std::collections::BTreeMap::new(),
         reviewed_ref_note: None,
+        changes_only: None,
     };
     let run_id = arena::start_seeded_run(
         controls,

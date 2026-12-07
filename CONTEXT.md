@@ -224,8 +224,9 @@ _Avoid_: outcome, answer, verdict, ruling, response, resolution
 
 **Review round**:
 One counted Review of a view, from the flow's start to its end. Rounds are the
-generations a dismissed or promoted claim is kept from coming back in. See
-[`docs/adr/0107`](./docs/adr/0107-review-rounds-converge.md).
+generations a dismissed or promoted claim is kept from coming back in. After the
+first, a round re-checks only the files whose diff moved (a changes-only round).
+See [`docs/adr/0107`](./docs/adr/0107-review-rounds-converge.md).
 _Avoid_: pass, iteration, cycle, bare "round"
 
 **Step back**:

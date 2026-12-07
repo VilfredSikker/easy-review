@@ -5,7 +5,7 @@ use er_core::ai_state::AiState;
 use er_core::diagram::{
     ErDiagram, DIAGRAM_KIND_FLOWS, DIAGRAM_KIND_MENTAL_MODEL, DIAGRAM_KIND_SUBSYSTEMS,
 };
-use er_core::experts::expert_by_id;
+use er_core::experts::{expert_by_id, ExpertReview};
 use er_core::review::ErReview;
 use er_core::slug::{branch_declaration_is_real, storage_branches_match, summary_declares_branch};
 use er_core::tour::ErTour;
@@ -68,13 +68,8 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    let mut general: Option<ErReview> = None;
-    if let Some(review) = crate::layout::read_found::<ErReview>(er_dir, ()) {
-        general = Some(review);
-    }
-    if let Some(overlay) = crate::layout::read_found::<er_core::scoped::ScopedReview>(er_dir, ()) {
-        er_core::scoped::apply_scoped_review(&mut general, &overlay);
-    }
+    let (mut general, advanced_from) = load_composed_general(er_dir, current_diff_hash);
+    let stale = |hash: &str| hash != current_diff_hash && advanced_from.as_deref() != Some(hash);
 
     let validation = crate::layout::read_found::<er_core::validation::ValidationReview>(er_dir, ());
     if let (Some(general), Some(validation)) = (general.as_mut(), validation.as_ref()) {
@@ -93,7 +88,7 @@ pub fn load_ai_state_with_arbiter(
         if let Ok(crate::Loaded::Found(stored)) = super::checklist_store::load_order(&store, scope)
         {
             let order = stored.value;
-            if !state.is_stale && order.diff_hash != current_diff_hash {
+            if !state.is_stale && stale(&order.diff_hash) {
                 state.is_stale = true;
             }
             state.order = Some(order);
@@ -111,7 +106,7 @@ pub fn load_ai_state_with_arbiter(
             super::checklist_store::load_checklist(&store, scope)
         {
             let checklist = stored.value;
-            if !state.is_stale && checklist.diff_hash != current_diff_hash {
+            if !state.is_stale && stale(&checklist.diff_hash) {
                 state.is_stale = true;
             }
             state.checklist = Some(checklist);
@@ -135,10 +130,7 @@ pub fn load_ai_state_with_arbiter(
         }
     }
 
-    let mut experts = load_expert_reviews(er_dir);
-    for overlay in load_scoped_expert_overlays(er_dir) {
-        er_core::scoped::apply_scoped_expert(&mut experts, &overlay);
-    }
+    let experts = load_composed_experts(er_dir, current_diff_hash);
     let review_hash = general
         .as_ref()
         .map(|review| review.diff_hash.as_str())
@@ -159,7 +151,7 @@ pub fn load_ai_state_with_arbiter(
     }
 
     if let Some(triage) = load_triage_review(er_dir) {
-        if triage.diff_hash != current_diff_hash {
+        if stale(&triage.diff_hash) {
             state.is_stale = true;
         }
         state.triage = Some(triage);
@@ -231,6 +223,47 @@ pub fn load_ai_state_with_arbiter(
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 
     state
+}
+
+// ADR 0107
+pub fn load_composed_general(
+    er_dir: &str,
+    current_diff_hash: &str,
+) -> (Option<ErReview>, Option<String>) {
+    let mut general = crate::layout::read_found::<ErReview>(er_dir, ());
+    let Some(overlay) = crate::layout::read_found::<er_core::scoped::ScopedReview>(er_dir, ())
+    else {
+        return (general, None);
+    };
+    if !er_core::scoped::apply_scoped_review(&mut general, &overlay)
+        || overlay.diff_hash != current_diff_hash
+    {
+        return (general, None);
+    }
+    let advanced_from = general
+        .as_mut()
+        .filter(|review| review.diff_hash != current_diff_hash)
+        .map(|review| std::mem::replace(&mut review.diff_hash, current_diff_hash.to_string()));
+    (general, advanced_from)
+}
+
+// ADR 0107
+pub fn load_composed_experts(er_dir: &str, current_diff_hash: &str) -> Vec<ExpertReview> {
+    let mut experts = load_expert_reviews(er_dir);
+    for overlay in load_scoped_expert_overlays(er_dir) {
+        if !er_core::scoped::apply_scoped_expert(&mut experts, &overlay)
+            || overlay.diff_hash != current_diff_hash
+        {
+            continue;
+        }
+        if let Some(expert) = experts
+            .iter_mut()
+            .find(|expert| expert.expert_id == overlay.expert_id)
+        {
+            expert.diff_hash = current_diff_hash.to_string();
+        }
+    }
+    experts
 }
 
 fn load_scoped_expert_overlays(er_dir: &str) -> Vec<er_core::scoped::ScopedExpertReview> {
@@ -1081,6 +1114,53 @@ mod tests {
             let review = state.review.expect("a stale review still loads");
             assert_eq!(review.diff_hash, "old");
             assert_eq!(review.files["a.rs"].findings.len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_changes_only_overlay_on_the_current_diff_reads_as_up_to_date() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let row = |title: &str| json!({"id": title, "title": title, "severity": "medium", "line_start": 1});
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": "old", "created_at": "t0",
+                    "file_hashes": {"a.rs": "a0", "b.rs": "b0"},
+                    "files": {
+                        "a.rs": {"risk": "medium", "findings": [row("Old A")]},
+                        "b.rs": {"risk": "medium", "findings": [row("Kept B")]}
+                    }
+                }),
+            );
+            write_sidecar_json::<er_core::checklist::ErOrder>(
+                dir.path(),
+                json!({"version": 1, "diff_hash": "old", "order": []}),
+            );
+            let overlay = |diff_hash: &str| {
+                json!({
+                    "version": 1, "diff_hash": diff_hash,
+                    "file_hashes": {"a.rs": "a1"},
+                    "files": {"a.rs": {"risk": "medium", "findings": [row("New A")]}},
+                    "scope_paths": ["a.rs"],
+                    "base_diff_hash": "old", "base_created_at": "t0",
+                    "host_stamped": true
+                })
+            };
+            let bucket = dir.path().to_str().unwrap();
+
+            write_sidecar_json::<er_core::scoped::ScopedReview>(dir.path(), overlay("new"));
+            let state = load_ai_state(bucket, "new", None);
+            assert!(!state.is_stale);
+            let review = state.review.expect("the composed review");
+            assert_eq!(review.diff_hash, "new");
+            assert_eq!(review.files["a.rs"].findings[0].title, "New A");
+            assert_eq!(review.files["b.rs"].findings[0].title, "Kept B");
+
+            write_sidecar_json::<er_core::scoped::ScopedReview>(dir.path(), overlay("filtered"));
+            let state = load_ai_state(bucket, "new", None);
+            assert!(state.is_stale);
+            assert_eq!(state.review.expect("still loads").diff_hash, "old");
         });
     }
 

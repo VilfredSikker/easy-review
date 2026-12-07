@@ -1,7 +1,8 @@
 use super::{
-    build_arena_round1_prompt_agent, build_arena_round2_prompt, build_arena_round3_prompt,
-    build_expert_review_prompt_prepared_diff, build_review_prompt_prepared_diff,
-    build_triage_review_prompt_prepared_diff, with_reviewed_ref_note,
+    append_file_scope_if_present, build_arena_round1_prompt_agent, build_arena_round2_prompt,
+    build_arena_round3_prompt, build_expert_review_prompt_prepared_diff,
+    build_review_prompt_prepared_diff, build_triage_review_prompt_prepared_diff,
+    with_reviewed_ref_note,
 };
 
 pub fn arena_propose_prompt(
@@ -62,9 +63,28 @@ pub struct FinderPromptInputs<'a> {
     pub branch_ref: &'a str,
     pub diff_hash: &'a str,
     pub reviewed_ref_note: Option<&'a str>,
+    pub changes_only: Option<ChangesOnlyFinder<'a>>,
+}
+
+pub struct ChangesOnlyFinder<'a> {
+    pub overlay: &'a str,
+    pub prior: &'a ChangesOnlyPrior,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PriorFinding {
+    pub file: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChangesOnlyPrior {
+    pub open: Vec<PriorFinding>,
+    pub dismissed: Vec<PriorFinding>,
 }
 
 pub fn review_flow_finder_prompt(inputs: &FinderPromptInputs<'_>) -> String {
+    let overlay = inputs.changes_only.as_ref().map(|finder| finder.overlay);
     let prompt = if inputs.lens == "general" {
         build_review_prompt_prepared_diff(
             inputs.scope,
@@ -72,7 +92,7 @@ pub fn review_flow_finder_prompt(inputs: &FinderPromptInputs<'_>) -> String {
             inputs.base_branch,
             inputs.branch_ref,
             inputs.diff_hash,
-            None,
+            overlay,
         )
     } else {
         build_expert_review_prompt_prepared_diff(
@@ -80,10 +100,39 @@ pub fn review_flow_finder_prompt(inputs: &FinderPromptInputs<'_>) -> String {
             inputs.er_dir,
             inputs.lens,
             inputs.diff_hash,
-            None,
+            overlay,
         )
     };
+    let prompt = match &inputs.changes_only {
+        Some(finder) => {
+            let mut prompt = append_file_scope_if_present(prompt, inputs.er_dir, overlay);
+            prompt.push_str(&changes_only_appendix(finder.prior));
+            prompt
+        }
+        None => prompt,
+    };
     with_reviewed_ref_note(prompt, inputs.reviewed_ref_note)
+}
+
+fn prior_lines(rows: &[PriorFinding]) -> String {
+    if rows.is_empty() {
+        return "- none\n".to_string();
+    }
+    let mut lines = String::new();
+    for row in rows {
+        let title = row.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        lines.push_str(&format!("- `{}`: {title}\n", row.file));
+    }
+    lines
+}
+
+// ADR 0107
+pub fn changes_only_appendix(prior: &ChangesOnlyPrior) -> String {
+    format!(
+        "\n\n## Changes-only round\n\nAn earlier review round covered this diff. Only the files in `review-files.txt` changed since; review those and nothing else.\n\n### Still open from the earlier round\nEach of these was raised before and is still open. If the problem is still in the changed code, report it again with this exact title, word for word, so it reads as the same finding. If the change fixed it, leave it out.\n{}\n### Already answered\nThe person dismissed these. Do not raise them again, under this title or another:\n{}",
+        prior_lines(&prior.open),
+        prior_lines(&prior.dismissed),
+    )
 }
 
 #[cfg(test)]
@@ -138,6 +187,7 @@ mod tests {
             branch_ref: "feat",
             diff_hash: HASH,
             reviewed_ref_note: NOTE,
+            changes_only: None,
         };
         assert_eq!(
             review_flow_finder_prompt(&inputs("general")),
@@ -153,5 +203,50 @@ mod tests {
                 NOTE
             )
         );
+    }
+
+    fn prior() -> ChangesOnlyPrior {
+        ChangesOnlyPrior {
+            open: vec![PriorFinding {
+                file: "src/a.rs".to_string(),
+                title: "Missing  null\ncheck".to_string(),
+            }],
+            dismissed: vec![PriorFinding {
+                file: "src/b.rs".to_string(),
+                title: "Retry loop never ends".to_string(),
+            }],
+        }
+    }
+
+    #[test]
+    fn changes_only_appendix_lists_prior_titles() {
+        let appendix = changes_only_appendix(&prior());
+        assert!(appendix.contains("- `src/a.rs`: Missing null check\n"));
+        assert!(appendix.contains("exact title, word for word"));
+        let answered = appendix.split("### Already answered").nth(1).unwrap();
+        assert!(answered.contains("- `src/b.rs`: Retry loop never ends"));
+        assert!(!answered.contains("Missing null check"));
+        assert!(changes_only_appendix(&ChangesOnlyPrior::default()).contains("- none"));
+    }
+
+    #[test]
+    fn a_changes_only_finder_writes_its_overlay_and_carries_the_prior_round() {
+        let prior = prior();
+        let prompt = review_flow_finder_prompt(&FinderPromptInputs {
+            lens: "general",
+            scope: "branch",
+            er_dir: "/er",
+            base_branch: "main",
+            branch_ref: "feat",
+            diff_hash: HASH,
+            reviewed_ref_note: None,
+            changes_only: Some(ChangesOnlyFinder {
+                overlay: "scoped/general.json",
+                prior: &prior,
+            }),
+        });
+        assert!(prompt.contains("/scoped/general.json` — the scoped overlay"));
+        assert!(prompt.contains("review-files.txt"));
+        assert!(prompt.ends_with(&changes_only_appendix(&prior)));
     }
 }

@@ -89,6 +89,7 @@ pub trait ReviewFlowHost {
         prompt: String,
         config: ErConfig,
         selection: AiSelection,
+        scoped_stamp: Option<er_core::scoped::ScopedRunStamp>,
     ) -> Result<String>;
     fn register_review_flow_task(&mut self, id: String);
     fn take_review_flow_task_completion(&mut self, id: &str) -> Option<StageCompletion>;

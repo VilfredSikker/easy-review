@@ -1,12 +1,12 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{bail, Result};
 use er_core::accepted_findings::AcceptedFindings;
 use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{
-    abandon_round, last_round_start, plan_next_round, record_round, start_round, PendingRound,
-    RoundKind, RoundPlan, StepBack,
+    abandon_round, changes_only_depth, last_round_start, plan_next_round, record_round,
+    start_round, PendingRound, ReviewRounds, RoundKind, RoundPlan, StepBack,
 };
 use er_store::kinds::review_rounds::update_review_rounds;
 
@@ -15,10 +15,19 @@ use super::ReviewFlows;
 pub struct StartedRound {
     pub(super) pending: PendingRound,
     step_back: Option<StepBack>,
+    pub(super) changes_only: Option<ChangesOnlyPlan>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangesOnlyPlan {
+    pub(super) paths: Vec<String>,
+    pub(super) depth: FlowDepth,
+    pub(super) lenses: Vec<String>,
+    pub(super) prior_hash: String,
 }
 
 enum Begun {
-    Started(StartedRound),
+    Started(Box<StartedRound>),
     SteppedBack { after_round: u32 },
     NothingChanged { round: u32 },
 }
@@ -51,9 +60,16 @@ impl ReviewFlows {
                     });
                     return;
                 }
-                RoundPlan::FullByHand => RoundKind::FullByHand,
-                RoundPlan::Full | RoundPlan::ChangesOnly { .. } => RoundKind::Full,
+                RoundPlan::FullByHand => (RoundKind::FullByHand, None),
+                RoundPlan::ChangesOnly { paths } => {
+                    match changes_only_plan(er_dir, rounds, raw_diff, &file_hashes, paths) {
+                        Some(plan) => (RoundKind::ChangesOnly, Some(plan)),
+                        None => (RoundKind::Full, None),
+                    }
+                }
+                RoundPlan::Full => (RoundKind::Full, None),
             };
+            let (kind, changes_only) = kind;
             let pending = PendingRound {
                 kind,
                 diff_hash: diff_hash.to_owned(),
@@ -61,14 +77,18 @@ impl ReviewFlows {
                 started_at: now.clone(),
             };
             let step_back = start_round(rounds, pending.clone());
-            begun = Some(Begun::Started(StartedRound { pending, step_back }));
+            begun = Some(Begun::Started(Box::new(StartedRound {
+                pending,
+                step_back,
+                changes_only,
+            })));
         });
         if let Err(error) = written {
             log::warn!("review flow: could not count the review round: {error}");
             return Ok(None);
         }
         match begun {
-            Some(Begun::Started(started)) => Ok(Some(started)),
+            Some(Begun::Started(started)) => Ok(Some(*started)),
             Some(Begun::SteppedBack { after_round }) => bail!(
                 "Review stopped: the last {} review rounds, up to round {after_round}, each left an Important finding open. Step back and look at the repeated patterns, or use Review everything again",
                 er_core::review_rounds::ROUND_CAP
@@ -130,6 +150,50 @@ impl ReviewFlows {
             log::warn!("review flow: could not record the accepted review round: {error}");
         }
     }
+}
+
+// ADR 0107
+fn changes_only_plan(
+    er_dir: &str,
+    rounds: &ReviewRounds,
+    raw_diff: &str,
+    file_hashes: &BTreeMap<String, String>,
+    paths: Vec<String>,
+) -> Option<ChangesOnlyPlan> {
+    let last = rounds.last_round()?;
+    let prior_hash = last.diff_hash.clone();
+    if er_core::diff::filter_raw_diff_by_paths(raw_diff, &paths)
+        .trim()
+        .is_empty()
+    {
+        return None;
+    }
+    let triage = er_store::kinds::triage::load_triage_review(er_dir)?;
+    let (_, lenses) = er_core::review_flow::plan_for_triage(&triage)?;
+    let current: HashMap<String, String> = file_hashes.clone().into_iter().collect();
+    let (general, _) = er_store::kinds::loader::load_composed_general(er_dir, &prior_hash);
+    let experts = er_store::kinds::loader::load_composed_experts(er_dir, &prior_hash);
+    let reusable = |lens: &String| {
+        if lens == "general" {
+            general.as_ref().is_some_and(|review| {
+                review.diff_hash == prior_hash
+                    && er_core::scoped::changes_only_advances(&review.file_hashes, &paths, &current)
+            })
+        } else {
+            experts
+                .iter()
+                .any(|expert| expert.expert_id == *lens && expert.diff_hash == prior_hash)
+        }
+    };
+    if lenses.is_empty() || !lenses.iter().all(reusable) {
+        return None;
+    }
+    Some(ChangesOnlyPlan {
+        paths,
+        depth: changes_only_depth(last.depth),
+        lenses,
+        prior_hash,
+    })
 }
 
 fn projected_review(er_dir: &str, diff_hash: &str) -> (Option<ErReview>, usize) {
