@@ -25,6 +25,8 @@
   import ArenaPanelCard from "$lib/components/arena/ArenaPanelCard.svelte";
   import {
     arbiterSummary,
+    detachedFindingsLine,
+    emptyFindingsStatus,
     notPostedSummary,
     recurringSummary,
     roundSummary,
@@ -44,6 +46,7 @@
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
   import StepBackCard from "./StepBackCard.svelte";
   import DetachedSection from "./DetachedSection.svelte";
+  import { detachedCount } from "./detachedSection";
 
   interface Props {
     ai: Ai | null;
@@ -111,6 +114,8 @@
   const leadWithNoFindings = $derived(
     !!summary && showEmptyFindingsStatus(view.openCount === 0, summary),
   );
+  const detachedFindings = $derived(detachedCount(ai, "findings"));
+  const emptyStatus = $derived(emptyFindingsStatus(detachedFindings));
   let summaryOpen = $state(false);
   const summaryExpanded = $derived(summaryOpen || view.openCount === 0);
 
@@ -218,7 +223,7 @@
   </div>
 {:else}
   <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
-    <span>{view.openCount} findings across {view.fileCount} files</span>
+    <span>{view.openCount} findings across {view.fileCount} files{#if detachedFindings > 0}<span class="text-warning"> · {detachedFindingsLine(detachedFindings)}</span>{/if}</span>
     {#if openCounts}
       <span class="mono text-[11px] font-normal ml-auto {openFindingsTone(openCounts)}">{openFindingsLabel(openCounts)}</span>
     {/if}
@@ -270,7 +275,7 @@
   {#if summary}
     <div class="grid gap-1 text-[12px] text-fg-2">
       {#if leadWithNoFindings}
-        <b class="text-[12px] font-medium text-add-fg">{EMPTY_FINDINGS_STATUS}</b>
+        <b class="text-[12px] font-medium {emptyStatus.tone}">{emptyStatus.text}</b>
       {/if}
       {#if summaryExpanded}
         <div class="max-h-80 overflow-y-auto">

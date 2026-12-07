@@ -2,11 +2,8 @@
   import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { panelThreads } from "./rpanel/commentsPanel";
-  import { threadsByAuthor } from "./rpanel/commentsAuthor";
   import { commentsAuthorFilter } from "./rpanel/commentsAuthorFilter.svelte";
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
-  import { scopeToReviewer } from "./rpanel/findingsPanel";
   import { useReviewerFilterSync } from "./rpanel/reviewerFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import FindingsTab from "./rpanel/FindingsTab.svelte";
@@ -16,7 +13,8 @@
   import { useCommentAutoPull } from "./rpanel/commentAutoPull.svelte";
   import { PRIMARY_TABS, isSecondaryTab, type PrimaryRightPanelTab } from "$lib/rightPanelTabs";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
-  import { DETACHED_HEADING, detachedCount } from "./rpanel/detachedSection";
+  import { DETACHED_HEADING, detachedTabLabel } from "./rpanel/detachedSection";
+  import { panelTabCounts } from "./rpanel/tabCounts";
 
   interface Props {
     ai: Ai | null;
@@ -49,14 +47,16 @@
   // filter the diff applies), changed files, and
   // the threads the Comments tab shows (GitHub ones under the diff's filters).
   const files = $derived(pageView.current?.files);
-  const findingCount = $derived(scopeToReviewer(ai, aiReviewFilter.filter).open.length);
-  const fileCount = $derived(files?.length ?? 0);
-  const threadCount = $derived(
-    threadsByAuthor(
-      panelThreads(ai?.threads, app.commentVisibility, files),
+  const counts = $derived(
+    panelTabCounts(
+      ai,
+      aiReviewFilter.filter,
+      app.commentVisibility,
+      files,
       commentsAuthorFilter.authorFor(reviewPageTabKey(pageView.current)),
-    ).length,
+    ),
   );
+  const fileCount = $derived(files?.length ?? 0);
   const TAB_LABEL: Record<PrimaryRightPanelTab, string> = {
     findings: "Findings",
     risks: "Risks",
@@ -64,15 +64,15 @@
     diagrams: "Diagrams",
   };
   const tabDetached = $derived<Record<PrimaryRightPanelTab, number>>({
-    findings: detachedCount(ai, "findings"),
+    findings: counts.findingsDetached,
     risks: 0,
-    comments: detachedCount(ai, "comments"),
+    comments: counts.commentsDetached,
     diagrams: 0,
   });
   const tabCount = $derived<Record<PrimaryRightPanelTab, number>>({
-    findings: findingCount,
+    findings: counts.findings,
     risks: fileCount,
-    comments: threadCount,
+    comments: counts.comments,
     diagrams: ai?.diagrams.length ?? 0,
   });
 </script>
@@ -104,6 +104,7 @@
         role="tab"
         aria-selected={selected}
         onclick={() => rightPanelTab.set(tab)}
+        aria-label={[`${TAB_LABEL[tab]} ${tabCount[tab]}`, detachedTabLabel(tabDetached[tab])].filter(Boolean).join(", ")}
         class="shrink-0 whitespace-nowrap px-1.5 pt-1.5 pb-2 -mb-px text-[12.5px] font-medium border-b-2 transition-colors
           {selected ? 'text-fg border-accent' : 'text-fg-2 border-transparent hover:text-fg'}"
       >{TAB_LABEL[tab]} <span class="text-fg-3 font-normal">{tabCount[tab]}</span>{#if tabDetached[tab] > 0}

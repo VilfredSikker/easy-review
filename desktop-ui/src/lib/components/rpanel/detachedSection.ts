@@ -1,5 +1,6 @@
 import type { Ai, FlatFinding, ThreadView } from "$lib/pageTypes";
 import type { DetachedItem } from "$lib/types";
+import { threadDeleteCommand } from "$lib/annotationActions";
 
 export type DetachedTab = "findings" | "comments";
 
@@ -46,12 +47,8 @@ function isKind(kind: string): kind is DetachedKind {
 
 function commentActions(id: string, thread: ThreadView | null): DetachedAction[] {
   const close: DetachedAction = { id: "close", label: "Close", command: "resolve_thread", args: { id } };
-  if (!thread) return [close];
-  if (thread.github_id == null) {
-    return [close, { id: "delete", label: "Delete", command: "delete_thread", args: { id } }];
-  }
-  if (thread.root.kind !== "you") return [close];
-  return [close, { id: "delete", label: "Delete", command: "delete_github_comment", args: { id } }];
+  const command = thread ? threadDeleteCommand(thread) : null;
+  return command ? [close, { id: "delete", label: "Delete", command, args: { id } }] : [close];
 }
 
 export function detachedActions(kind: DetachedKind, id: string, thread: ThreadView | null): DetachedAction[] {
@@ -103,3 +100,33 @@ export function detachedCount(ai: DetachedSource | null | undefined, tab: Detach
 }
 
 export const DETACHED_HEADING = "Could not reattach";
+
+export const CONFIRM_DELETE_MS = 3000;
+
+export function deleteKey(row: Pick<DetachedRow, "kind" | "id">): string {
+  return `${row.kind}:${row.id}`;
+}
+
+export function pressDelete(armed: string | null, key: string): { armed: string | null; send: boolean } {
+  return armed === key ? { armed: null, send: true } : { armed: key, send: false };
+}
+
+export function deleteLabel(armed: string | null, key: string): string {
+  return armed === key ? "Confirm delete" : "Delete";
+}
+
+function rowSubject(row: DetachedRow): string {
+  const kind = row.kind === "finding" ? "finding" : row.kind;
+  const where = row.originalLine === null ? row.file : `${row.file}:${row.originalLine}`;
+  const author = row.thread && row.thread.root.kind !== "you" ? ` by ${row.thread.root.author}` : "";
+  const title = row.finding ? ` "${row.finding.title}"` : "";
+  return `${kind}${author}${title} on ${where}`;
+}
+
+export function actionLabel(row: DetachedRow, verb: string): string {
+  return `${verb} ${rowSubject(row)}`;
+}
+
+export function detachedTabLabel(count: number): string {
+  return count > 0 ? `${count} could not reattach` : "";
+}

@@ -52,7 +52,7 @@
 {#snippet previewThread(thread: ThreadView)}
   <div class="preview-thread">
     {#if thread.unverified}
-      <span class="may-have-moved" title="er could not read this file's text to check the line">{MAY_HAVE_MOVED}</span>
+      <span class="may-have-moved" title="er has not checked this line against the file's text yet">{MAY_HAVE_MOVED}</span>
     {/if}
     <InlineThread {thread} hunk_idx={0} />
   </div>

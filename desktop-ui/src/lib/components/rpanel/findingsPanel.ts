@@ -1,7 +1,13 @@
 import type { Confidence, FlatFinding } from "$lib/pageTypes";
 import type { OpenFindingCounts, ReviewRoundLine, StepBackCard } from "$lib/types";
 import { findingDrawable, findingPassesTrust, TRUST_RANK } from "$lib/diffAnnotations";
-import { ALL_REVIEWERS, filterByAgent, uniqueAgentLabels, type AgentFilter } from "$lib/aiReviewAgents";
+import {
+  ALL_REVIEWERS,
+  EMPTY_FINDINGS_STATUS,
+  filterByAgent,
+  uniqueAgentLabels,
+  type AgentFilter,
+} from "$lib/aiReviewAgents";
 
 export type Severity = FlatFinding["severity"];
 export type SeverityFilter = "all" | Severity;
@@ -196,4 +202,13 @@ export function openFindingsLabel(open: OpenFindingCounts): string {
   if (open.nits > 0) label += ` +${open.nits} ${open.nits === 1 ? "nit" : "nits"}`;
   if (open.pre_existing > 0) label += ` +${open.pre_existing} pre-existing`;
   return label;
+}
+
+export function detachedFindingsLine(detached: number): string | null {
+  return detached > 0 ? `${detached} could not reattach` : null;
+}
+
+export function emptyFindingsStatus(detached: number): { text: string; tone: string } {
+  if (detached === 0) return { text: EMPTY_FINDINGS_STATUS, tone: "text-add-fg" };
+  return { text: `No placed findings; ${detached} could not reattach`, tone: "text-warning" };
 }

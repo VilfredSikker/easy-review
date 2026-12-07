@@ -10,7 +10,9 @@
   import { baseName } from "$lib/shortFileName";
   import { shortAge } from "$lib/relativeTime";
   import { findingAgentLabels } from "$lib/aiReviewAgents";
-  import { findingLocation, SEVERITIES } from "$lib/components/rpanel/findingsPanel";
+  import { detachedFindingsLine, findingLocation, SEVERITIES } from "$lib/components/rpanel/findingsPanel";
+  import { rightRail } from "$lib/stores/rightRail.svelte";
+  import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import {
@@ -38,7 +40,7 @@
   const view = $derived(overviewFindingsView(ai, minTrust));
   const caption = $derived(lensCaption(view.lenses, view.reviewerCount));
   const hasReview = $derived(
-    !!ai && (ai.has_review_json || view.openCount > 0 || view.resolvedCount > 0),
+    !!ai && (ai.has_review_json || view.openCount > 0 || view.resolvedCount > 0 || view.detachedCount > 0),
   );
   const age = $derived(ai?.review_created_at ? shortAge(ai.review_created_at) : "");
 
@@ -46,6 +48,12 @@
   const SEV_BG = { high: "bg-risk-high", med: "bg-risk-med", low: "bg-risk-low" } as const;
 
   const fileLine = (f: FlatFinding) => (f.line === null ? f.file : `${f.file}:${f.line}`);
+
+  function showDetached() {
+    rightPanelTab.set("findings");
+    rightRail.expand();
+    reviewPage.show("diff");
+  }
 
   async function open(finding: FlatFinding) {
     reviewPage.show("diff");
@@ -168,9 +176,19 @@
           </div>
         </div>
       {:else}
-        <p class="m-0 px-3.5 py-3 text-[12.5px] text-fg-3">No findings in this review.</p>
+        <p class="m-0 px-3.5 py-3 text-[12.5px] text-fg-3">
+          {view.detachedCount > 0 ? "No placed findings in this review." : "No findings in this review."}
+        </p>
       {/each}
     </div>
+    {#if view.detachedCount > 0}
+      <button
+        type="button"
+        class="mt-1.5 block text-left text-[11.5px] text-warning hover:underline"
+        title="Open the Findings tab's Could not reattach section"
+        onclick={showDetached}
+      >{detachedFindingsLine(view.detachedCount)}</button>
+    {/if}
     {#if view.gatedCount > 0}
       <!-- Said out loud because a list that is quietly shorter is how people stop trusting it. -->
       <p class="m-0 mt-1.5 text-[11.5px] text-fg-3">{view.gatedCount} below the confidence gate</p>

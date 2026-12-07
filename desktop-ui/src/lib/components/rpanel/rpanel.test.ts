@@ -28,7 +28,18 @@ import {
   threadExcerpt,
   COMMENTS_KIND_KEY,
 } from "./commentsPanel";
-import { detachedCount, detachedReason, detachedRows } from "./detachedSection";
+import {
+  actionLabel,
+  deleteKey,
+  deleteLabel,
+  detachedCount,
+  detachedReason,
+  detachedRows,
+  detachedTabLabel,
+  pressDelete,
+} from "./detachedSection";
+import { panelTabCounts } from "./tabCounts";
+import { emptyFindingsStatus } from "./findingsPanel";
 import type { DetachedItem } from "$lib/types";
 import { findingPlaceTags } from "$lib/diffAnnotations";
 import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "$lib/risksPanel";
@@ -456,5 +467,58 @@ describe("Could not reattach", () => {
 
   it("finding from an earlier review carries its tag", () => {
     expect(findingPlaceTags(finding({ earlier_review: true }))).toEqual(["from an earlier review"]);
+  });
+});
+
+describe("Could not reattach: confirm, labels and counts", () => {
+  const you = { id: "r", author: "You", kind: "you" as const, timestamp: "", body_markdown: "mine" };
+  const threads = [
+    thread({ id: "q-1", kind: "question", file: "a.ts", detached: true, stale: true, root: you }),
+    thread({ id: "c-ann", kind: "comment", file: "a.ts", detached: true, stale: true, github_id: 3 }),
+  ];
+  const findings = [
+    finding({ id: "f-1", place: "detached", line: null, title: "Leak" }),
+    finding({ id: "f-2", place: "detached", line: null, title: "Race" }),
+  ];
+  const detached = [
+    item({ kind: "finding", id: "f-1", file: "a.ts" }),
+    item({ kind: "finding", id: "f-2", file: "a.ts" }),
+    item({ kind: "question", id: "q-1", file: "a.ts" }),
+    item({ kind: "comment", id: "c-ann", file: "a.ts" }),
+  ];
+  const ai = { detached, threads, findings };
+
+  it("a delete in the section asks for a second click before it is sent", () => {
+    const [row] = detachedRows(ai, "comments");
+    const key = deleteKey(row);
+    expect(deleteLabel(null, key)).toBe("Delete");
+    const first = pressDelete(null, key);
+    expect(first).toEqual({ armed: key, send: false });
+    expect(deleteLabel(first.armed, key)).toBe("Confirm delete");
+    expect(pressDelete(first.armed, key)).toEqual({ armed: null, send: true });
+    expect(pressDelete(first.armed, "note:n-9")).toEqual({ armed: "note:n-9", send: false });
+  });
+
+  it("each action's accessible label names its row", () => {
+    const [question, comment] = detachedRows(ai, "comments");
+    expect(actionLabel(question, "Close")).toBe("Close question on a.ts:12");
+    expect(actionLabel(comment, "Close")).toBe("Close comment by ann on a.ts:12");
+    const [leak] = detachedRows(ai, "findings");
+    expect(actionLabel(leak, "Dismiss")).toBe('Dismiss finding "Leak" on a.ts:12');
+  });
+
+  it("the tab's accessible name carries the count that could not reattach", () => {
+    expect(detachedTabLabel(2)).toBe("2 could not reattach");
+    expect(detachedTabLabel(0)).toBe("");
+  });
+
+  it("with every finding detached the Findings tab says so instead of No findings", () => {
+    expect(emptyFindingsStatus(2)).toEqual({ text: "No placed findings; 2 could not reattach", tone: "text-warning" });
+    expect(emptyFindingsStatus(0).text).toBe("No findings.");
+  });
+
+  it("the collapsed rail and the tabs share one count, detached included", () => {
+    const counts = panelTabCounts(ai, "all", DEFAULT_COMMENT_VISIBILITY);
+    expect(counts).toEqual({ findings: 0, findingsDetached: 2, comments: 0, commentsDetached: 2 });
   });
 });

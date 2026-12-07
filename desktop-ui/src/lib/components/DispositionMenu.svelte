@@ -6,10 +6,11 @@
 
   interface Props {
     resolved: boolean;
+    label?: string;
     onanswer: (disposition: Disposition, reason: string) => void;
   }
 
-  const { resolved, onanswer }: Props = $props();
+  const { resolved, label, onanswer }: Props = $props();
 
   let open = $state(false);
   let pos = $state({ top: 0, left: 0 });
@@ -37,6 +38,7 @@
   type="button"
   onclick={toggle}
   aria-haspopup="menu"
+  aria-label={label}
   aria-expanded={open}
   title="Answer this finding: fixed, wrong, intentional or doesn't matter"
   class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg {open ? 'bg-hover' : ''}"
