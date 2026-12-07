@@ -81,7 +81,7 @@
   },
   "crates/er-core/src/review.rs": {
     "comment": {
-      "count": 41
+      "count": 39
     }
   },
   "crates/er-core/src/risk_rules.rs": {

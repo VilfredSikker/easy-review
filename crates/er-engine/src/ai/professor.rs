@@ -27,7 +27,7 @@ mod tests {
             line_start: Some(10),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: er_core::attach::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,
@@ -46,6 +46,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 
@@ -69,7 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_prefixes_and_skips_stale() {
+    fn merge_prefixes_and_marks_an_earlier_review() {
         let hash = "abc";
         let mut review = ErReview {
             version: 1,
@@ -107,6 +108,6 @@ mod tests {
         };
         review.files.clear();
         merge_professor_into_review(&mut review, &stale, hash);
-        assert!(review.files.is_empty());
+        assert!(review.files["src/lib.rs"].findings[0].earlier_review);
     }
 }

@@ -276,7 +276,7 @@ mod tests {
             line_start: Some(1),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: er_core::attach::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,
@@ -295,6 +295,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 

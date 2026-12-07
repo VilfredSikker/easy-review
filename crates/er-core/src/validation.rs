@@ -181,7 +181,7 @@ mod tests {
             line_start: Some(line),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: crate::attach::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,
@@ -200,6 +200,7 @@ mod tests {
             pattern: String::new(),
             sites: Vec::new(),
             recurring: false,
+            earlier_review: false,
         }
     }
 

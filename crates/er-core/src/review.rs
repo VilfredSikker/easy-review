@@ -1,9 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::relocate::{relocate_comment, CommentAnchor, RelocationResult};
 use crate::artifact::Artifact;
-use crate::diff::DiffFile;
+use crate::attach::{Place, Placement};
 use crate::professor::PROFESSOR_ID;
 
 #[derive(Debug, Clone)]
@@ -286,10 +285,8 @@ pub struct Finding {
     /// findings, which cannot go stale individually.
     #[serde(default)]
     pub line_content: String,
-    /// Runtime-only: the anchored line is no longer in the diff. Recomputed on
-    /// each refresh from `line_content`; never persisted.
     #[serde(skip)]
-    pub stale: bool,
+    pub place: Place,
     #[serde(default)]
     pub suggestion: String,
     #[schemars(
@@ -367,6 +364,8 @@ pub struct Finding {
     pub sites: Vec<FindingSite>,
     #[serde(skip)]
     pub recurring: bool,
+    #[serde(skip)]
+    pub earlier_review: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -427,25 +426,12 @@ impl Finding {
         self.is_active() && self.confidence.trust_rank() <= layers.min_trust.trust_rank()
     }
 
-    pub fn refresh_stale(&mut self, diff_file: Option<&DiffFile>) {
-        if self.line_content.is_empty() || self.line_start.is_none() {
-            self.stale = false;
-            return;
-        }
-        let Some(diff_file) = diff_file else {
-            self.stale = true;
-            return;
-        };
-        let anchor = CommentAnchor {
+    pub fn placed(&self) -> Option<Placement> {
+        self.place.placement(Placement {
             hunk_index: self.hunk_index,
             line_start: self.line_start,
-            line_content: self.line_content.clone(),
-            context_before: Vec::new(),
-            context_after: Vec::new(),
-            old_line_start: None,
-            hunk_header: String::new(),
-        };
-        self.stale = matches!(relocate_comment(&anchor, diff_file), RelocationResult::Lost);
+            line_end: self.line_end,
+        })
     }
 
     pub fn raisers(&self) -> Vec<&str> {

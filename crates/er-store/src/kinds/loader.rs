@@ -910,7 +910,7 @@ mod tests {
     }
 
     #[test]
-    fn load_ai_state_merges_experts_sharing_the_stale_review_hash() {
+    fn load_ai_state_keeps_an_earlier_expert_marked_beside_the_same_generation_one() {
         let dir = tempfile::tempdir().unwrap();
         crate::root::with_test_storage_root(dir.path(), || {
             let review = serde_json::json!({
@@ -957,19 +957,100 @@ mod tests {
                 "filtered-diff hash never matches the full tab diff"
             );
             let review = state.review.expect("review loads even when stale");
-            let ids: Vec<&str> = review.files["m.sql"]
+            let ids: Vec<(&str, bool)> = review.files["m.sql"]
                 .findings
                 .iter()
-                .map(|f| f.id.as_str())
+                .map(|f| (f.id.as_str(), f.earlier_review))
                 .collect();
             assert_eq!(
                 ids,
-                vec!["rel-1"],
-                "same-generation expert merged, older one skipped"
+                vec![("rel-1", false), ("sec-1", true)],
+                "same-generation expert merged, older one kept and marked"
             );
             let summaries: Vec<&str> = state.agent_summaries.values().map(String::as_str).collect();
             assert!(summaries.contains(&"Rel summary"));
-            assert!(!summaries.contains(&"Old summary"));
+            assert!(
+                !summaries.contains(&"Old summary"),
+                "an earlier run's summary is not shown unmarked"
+            );
+        });
+    }
+
+    #[test]
+    fn an_earlier_professor_keeps_its_findings_marked_but_not_its_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            write_sidecar_json::<er_core::professor::ProfessorReview>(
+                dir.path(),
+                serde_json::json!({
+                    "version": 1,
+                    "diff_hash": "old",
+                    "summary": "Old professor summary",
+                    "files": {
+                        "a.rs": {"findings": [{"id": "1", "title": "insight", "severity": "info", "hunk_index": 0, "line_start": 1}]}
+                    }
+                }),
+            );
+            let state = load_ai_state(dir.path().to_str().unwrap(), "new", None);
+            let review = state.review.expect("earlier professor findings are kept");
+            let marks: Vec<(&str, bool)> = review.files["a.rs"]
+                .findings
+                .iter()
+                .map(|f| (f.id.as_str(), f.earlier_review))
+                .collect();
+            assert_eq!(marks, vec![("prof-1", true)]);
+            assert!(state.agent_summaries.is_empty());
+        });
+    }
+
+    #[test]
+    fn a_new_run_of_a_lens_replaces_its_earlier_findings() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let expert = |hash: &str, finding_id: &str| {
+                serde_json::json!({
+                    "version": 1,
+                    "expert_id": "security",
+                    "diff_hash": hash,
+                    "files": {
+                        "a.rs": {
+                            "findings": [{
+                                "id": finding_id,
+                                "title": finding_id,
+                                "severity": "medium",
+                                "hunk_index": 0
+                            }]
+                        }
+                    }
+                })
+            };
+            let slot = || crate::ExpertId::new("security").unwrap();
+            write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                dir.path(),
+                slot(),
+                expert("old", "1"),
+            );
+            let er_dir = dir.path().to_str().unwrap();
+            let earlier = load_ai_state(er_dir, "new", None).review.unwrap();
+            let marks: Vec<(&str, bool)> = earlier.files["a.rs"]
+                .findings
+                .iter()
+                .map(|f| (f.id.as_str(), f.earlier_review))
+                .collect();
+            assert_eq!(marks, vec![("sec-1", true)]);
+
+            write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                dir.path(),
+                slot(),
+                expert("new", "2"),
+            );
+            let rerun = load_ai_state(er_dir, "new", None).review.unwrap();
+            let marks: Vec<(&str, bool)> = rerun.files["a.rs"]
+                .findings
+                .iter()
+                .map(|f| (f.id.as_str(), f.earlier_review))
+                .collect();
+            assert_eq!(marks, vec![("sec-2", false)]);
         });
     }
 
@@ -1510,7 +1591,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_refreshes_a_stale_review_and_drops_stale_experts() {
+    fn validation_refreshes_a_stale_review_and_marks_stale_experts() {
         let dir = tempfile::tempdir().unwrap();
         crate::root::with_test_storage_root(dir.path(), || {
             let path = dir.path();
@@ -1539,14 +1620,12 @@ mod tests {
             let review = state.review.expect("a projected review");
             assert_eq!(review.diff_hash, "new", "validation refreshed the review");
             assert!(!state.is_stale);
-            assert!(
-                !review.files["src/a.rs"]
-                    .findings
-                    .iter()
-                    .any(|finding| finding.title == "Stale expert row"),
-                "an expert from the old generation must not ride along"
-            );
-            assert!(!state.agent_summaries.contains_key("Security"));
+            let earlier = review.files["src/a.rs"]
+                .findings
+                .iter()
+                .find(|finding| finding.title == "Stale expert row")
+                .expect("an expert from the old generation stays");
+            assert!(earlier.earlier_review, "and is marked as an earlier review");
         });
     }
 
