@@ -9,8 +9,7 @@ import type { Prs } from "$lib/protocol/generated/Prs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { BranchInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import { prCacheAge, projectPrFields, prsKey } from "./prsAdapter";
-import { profileLogRateLimited, profileRequested } from "$lib/profileLog";
-import { elapsedMs } from "$lib/profileTimer";
+import { profileStart } from "$lib/perf/span";
 import { holdExactly } from "./keyHolds";
 import { resourceKeyId, type ResourceStore } from "./resourceStore";
 
@@ -170,12 +169,10 @@ export class ProjectsAdapter {
       return value?.kind === "branches" ? value : undefined;
     };
     const now = (this.deps.now ?? Date.now)();
-    const started = profileRequested() ? performance.now() : null;
+    const end = profileStart("projects_derive");
     const before = this.rows.current;
     const projects = this.rows.read(held.projects, branches, (remote) => this.prs(remote), this.deps.activeTab(), now);
-    if (started !== null && projects !== before) {
-      profileLogRateLimited("projects_derive", { ms: elapsedMs(started), projects: projects.length }, 4);
-    }
+    if (projects !== before) end({ projects: projects.length });
     return projects;
   }
 

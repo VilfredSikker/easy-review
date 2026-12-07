@@ -36,6 +36,15 @@ export interface PerfHook {
   reset(): void;
 }
 
+export function togglePerfLog(hook: PerfHook | undefined): boolean {
+  if (!hook) return false;
+  return hook.enabled ? hook.disable() : hook.enable();
+}
+
+export function windowPerfHook(): PerfHook | undefined {
+  return (window as unknown as { __erPerf?: PerfHook }).__erPerf;
+}
+
 function browserEnv(): PerfEnv {
   return {
     now: () => performance.now(),

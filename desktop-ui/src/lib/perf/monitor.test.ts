@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import type { ObserverCtor } from "./entryObserver";
-import { startPerfMonitor, type PerfEnv, type PerfHook } from "./monitor";
+import { startPerfMonitor, togglePerfLog, type PerfEnv, type PerfHook } from "./monitor";
 import { recordMark } from "./recorder";
 import { formatTable } from "./summary";
 import { FakeFrames, FakeTarget, restoreProfileSwitch, useProfileSwitch } from "./testSupport";
@@ -52,6 +52,18 @@ function fakeEnv() {
     observersBuilt: () => observersBuilt,
   };
 }
+
+describe("togglePerfLog", () => {
+  it("enables a disabled hook, disables an enabled one, and ignores a missing hook", () => {
+    const calls: string[] = [];
+    const hook = (enabled: boolean) =>
+      ({ enabled, enable: () => (calls.push("enable"), true), disable: () => (calls.push("disable"), true) }) as unknown as PerfHook;
+    expect(togglePerfLog(hook(false))).toBe(true);
+    expect(togglePerfLog(hook(true))).toBe(true);
+    expect(togglePerfLog(undefined)).toBe(false);
+    expect(calls).toEqual(["enable", "disable"]);
+  });
+});
 
 describe("perf monitor", () => {
   it("does not reload when the switch cannot be stored", () => {
