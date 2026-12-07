@@ -188,33 +188,37 @@ pub(crate) fn refresh_pr_cache_for_remote(
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
     on_change: &ChangeHook,
-) -> bool {
+) -> Result<(), String> {
     let t = std::time::Instant::now();
     let result = fetch_prs_for_remote(github, remote, cache);
     let ms = t.elapsed().as_millis();
-    let success = result.is_some();
-    if let Some(ref prs) = result {
-        on_change(
-            "pr_list_fetch",
-            &[
-                ("count", prs.len().to_string()),
-                ("remote", remote.to_string()),
-                ("ms", ms.to_string()),
-            ],
-        );
-    } else {
-        log::warn!("pr_list fetch failed for {} after {}ms", remote, ms);
-    }
+    let (prs, outcome) = match result {
+        Ok(prs) => {
+            on_change(
+                "pr_list_fetch",
+                &[
+                    ("count", prs.len().to_string()),
+                    ("remote", remote.to_string()),
+                    ("ms", ms.to_string()),
+                ],
+            );
+            (Some(prs), Ok(()))
+        }
+        Err(error) => {
+            log::warn!("pr_list fetch failed for {remote} after {ms}ms: {error}");
+            (None, Err(error))
+        }
+    };
     if let Ok(mut guard) = cache.lock() {
-        merge_pr_results(&mut guard, vec![(remote.to_string(), result)]);
+        merge_pr_results(&mut guard, vec![(remote.to_string(), prs)]);
     }
-    if success {
+    if outcome.is_ok() {
         if let Ok(mut fetched_guard) = fetched_at.lock() {
             fetched_guard.insert(remote.to_string(), er_core::clock::now_epoch_ms());
         }
     }
     save_persisted_pr_cache(cache, fetched_at);
-    success
+    outcome
 }
 
 fn refreshable_remotes(file: &projects::ProjectsFile) -> Vec<String> {
@@ -232,7 +236,7 @@ pub(crate) fn refresh_pr_cache(
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
     on_change: &ChangeHook,
-) -> Vec<String> {
+) -> Vec<(String, String)> {
     let file = projects::load();
     let remotes = refreshable_remotes(&file);
 
@@ -258,24 +262,29 @@ pub(crate) fn refresh_pr_cache(
 
     let mut results: Vec<(String, Option<Vec<PrInfo>>)> = Vec::new();
     let mut refreshed_remotes: Vec<String> = Vec::new();
-    let mut failed_remotes: Vec<String> = Vec::new();
+    let mut failed_remotes: Vec<(String, String)> = Vec::new();
     for handle in handles {
         if let Ok((remote, result, ms)) = handle.join() {
-            if let Some(ref prs) = result {
-                on_change(
-                    "pr_list_fetch",
-                    &[
-                        ("count", prs.len().to_string()),
-                        ("remote", remote.clone()),
-                        ("ms", ms.to_string()),
-                    ],
-                );
-                refreshed_remotes.push(remote.clone());
-            } else {
-                log::warn!("pr_list fetch failed for {} after {}ms", remote, ms);
-                failed_remotes.push(remote.clone());
-            }
-            results.push((remote, result));
+            let prs = match result {
+                Ok(prs) => {
+                    on_change(
+                        "pr_list_fetch",
+                        &[
+                            ("count", prs.len().to_string()),
+                            ("remote", remote.clone()),
+                            ("ms", ms.to_string()),
+                        ],
+                    );
+                    refreshed_remotes.push(remote.clone());
+                    Some(prs)
+                }
+                Err(error) => {
+                    log::warn!("pr_list fetch failed for {remote} after {ms}ms: {error}");
+                    failed_remotes.push((remote.clone(), error));
+                    None
+                }
+            };
+            results.push((remote, prs));
         }
     }
 
@@ -323,7 +332,7 @@ pub fn fetch_prs_for_remote(
     github: Arc<dyn er_github::GitHub>,
     remote: &str,
     cache: &PrCacheMap,
-) -> Option<Vec<PrInfo>> {
+) -> Result<Vec<PrInfo>, String> {
     let previous: Vec<PrInfo> = cache
         .lock()
         .ok()
@@ -337,7 +346,7 @@ pub fn fetch_prs_for_remote(
         .and_then(|g| g.get(remote).copied());
     let now = er_core::clock::now_epoch_ms();
     let fetched_closed = if closed_fetch_needed(&previous, &open, last_closed, now) {
-        run_pr_list(&*github, remote, "closed", CLOSED_PR_LIMIT)
+        run_pr_list(&*github, remote, "closed", CLOSED_PR_LIMIT).ok()
     } else {
         None
     };
@@ -350,7 +359,7 @@ pub fn fetch_prs_for_remote(
         }
         None => cached_closed(previous, &open),
     };
-    Some(merge_open_and_closed(open, closed))
+    Ok(merge_open_and_closed(open, closed))
 }
 
 /// Whether the closed list must be re-fetched: never fetched, older than
@@ -408,17 +417,17 @@ fn run_pr_list(
     remote: &str,
     state: &str,
     limit: usize,
-) -> Option<Vec<PrInfo>> {
+) -> Result<Vec<PrInfo>, String> {
     let out = gh_call(|| github.pr_list_json(remote, state, limit, PR_LIST_FIELDS))?;
-    parse_pr_list(&out)
+    parse_pr_list(&out).ok_or_else(|| format!("gh pr list for {remote} answered unreadable JSON"))
 }
 
 /// One `gh` call's output. A call that panics answers None, as a failed
 /// call does, so its remote counts as failed and the inbox hears of it.
-fn gh_call(call: impl FnOnce() -> Result<Vec<u8>, er_github::GhError>) -> Option<Vec<u8>> {
+fn gh_call(call: impl FnOnce() -> Result<Vec<u8>, er_github::GhError>) -> Result<Vec<u8>, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
-        .ok()?
-        .ok()
+        .map_err(|_| "gh pr list panicked".to_string())?
+        .map_err(|error| error.to_string())
 }
 
 fn parse_pr_list(stdout: &[u8]) -> Option<Vec<PrInfo>> {
@@ -691,19 +700,23 @@ mod tests {
 
     #[test]
     fn a_gh_call_that_panics_answers_none() {
-        assert_eq!(gh_call(|| Ok(b"[]".to_vec())), Some(b"[]".to_vec()));
-        assert_eq!(gh_call(|| panic!("gh died")), None);
+        assert_eq!(gh_call(|| Ok(b"[]".to_vec())), Ok(b"[]".to_vec()));
+        assert!(gh_call(|| panic!("gh died")).is_err());
     }
 
     #[test]
-    fn run_pr_list_returns_none_when_the_handle_errors() {
+    fn run_pr_list_passes_the_handles_error_through() {
         let github = Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Err(
-            er_github::GhError::NotFound {
-                message: "nope".into(),
+            er_github::GhError::RateLimited {
+                reset_epoch_secs: None,
+                message: String::new(),
             },
         )));
 
-        assert!(run_pr_list(&*github, "o/r", "closed", 10).is_none());
+        assert_eq!(
+            run_pr_list(&*github, "o/r", "closed", 10).err(),
+            Some("GitHub rate limit reached, try again in about a minute.".to_string())
+        );
     }
 
     #[test]

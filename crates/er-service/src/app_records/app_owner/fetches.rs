@@ -8,12 +8,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use er_github::GitHub;
 
 use super::{lock, AppOwner};
 use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};
 use crate::app_records::{gh_status_cache, pr_cache, status_fetch};
+use crate::backoff::Backoff;
 
 pub type StatusKey = (String, String, u64);
 
@@ -32,10 +34,18 @@ pub(super) struct Fetches {
     /// end of a first fetch that stored nothing still reaches the page as
     /// `fetching: false`.
     clocks: Mutex<HashMap<StatusKey, u64>>,
+    attempts: Mutex<HashMap<StatusKey, Attempt>>,
     /// Where a status fetch gets its status in place of `gh`, once set.
     #[cfg(any(test, feature = "test-support"))]
     source: std::sync::OnceLock<Box<StatusSource>>,
 }
+
+struct Attempt {
+    retry_at: Instant,
+    backoff: Backoff,
+}
+
+const READ_RETRY: Backoff = Backoff::new(Duration::from_secs(30), Duration::from_mins(5));
 
 impl AppOwner {
     /// The PR cache, for readers; the owner is its one writer.
@@ -74,7 +84,7 @@ impl AppOwner {
         self: &Arc<Self>,
         github: Arc<dyn GitHub>,
         remote: Option<String>,
-        after: impl FnOnce(Vec<String>) + Send + 'static,
+        after: impl FnOnce(Vec<(String, String)>) + Send + 'static,
     ) {
         let Some(refresh) = self.begin_pr_list_refresh() else {
             return;
@@ -83,8 +93,10 @@ impl AppOwner {
         std::thread::spawn(move || {
             let failed = match &remote {
                 None => owner.refresh_prs(github),
-                Some(remote) if owner.refresh_remote_prs(github, remote) => Vec::new(),
-                Some(remote) => vec![remote.clone()],
+                Some(remote) => match owner.refresh_remote_prs(github, remote) {
+                    Ok(()) => Vec::new(),
+                    Err(error) => vec![(remote.clone(), error)],
+                },
             };
             after(failed);
             drop(refresh);
@@ -133,7 +145,13 @@ impl AppOwner {
         lock(&self.fetches.clocks).get(key).copied().unwrap_or(0)
     }
 
-    pub fn kick_github_status_refresh(self: &Arc<Self>, owner: String, repo: String, number: u64) {
+    pub fn kick_github_status_refresh(
+        self: &Arc<Self>,
+        github: Arc<dyn GitHub>,
+        owner: String,
+        repo: String,
+        number: u64,
+    ) {
         let key = (owner.clone(), repo.clone(), number);
         let Some(fetch) = self.begin_status_fetch(&key) else {
             return;
@@ -141,10 +159,44 @@ impl AppOwner {
         let this = Arc::clone(self);
         std::thread::spawn(move || {
             let _fetch = fetch;
-            if this.fetch_and_store_github_status(&owner, &repo, number) {
+            if this.fetch_and_store_github_status(&*github, &owner, &repo, number) {
                 this.save_statuses();
             }
         });
+    }
+
+    pub fn kick_status_on_read(
+        self: &Arc<Self>,
+        github: Arc<dyn GitHub>,
+        owner: String,
+        repo: String,
+        number: u64,
+    ) {
+        let key = (owner.clone(), repo.clone(), number);
+        if self.status_read_due(&key, Instant::now()) {
+            self.kick_github_status_refresh(github, owner, repo, number);
+        }
+    }
+
+    pub fn status_read_due(&self, key: &StatusKey, now: Instant) -> bool {
+        lock(&self.fetches.attempts)
+            .get(key)
+            .is_none_or(|attempt| now >= attempt.retry_at)
+    }
+
+    fn record_status_attempt(&self, key: &StatusKey, fetched: bool) {
+        let now = Instant::now();
+        let mut attempts = lock(&self.fetches.attempts);
+        let attempt = attempts.entry(key.clone()).or_insert(Attempt {
+            retry_at: now,
+            backoff: READ_RETRY,
+        });
+        if fetched {
+            attempt.backoff.succeeded();
+        } else {
+            attempt.backoff.failed();
+        }
+        attempt.retry_at = now + attempt.backoff.wait();
     }
 
     /// Fetches the status of `(owner, repo, number)` on the caller's thread,
@@ -152,12 +204,18 @@ impl AppOwner {
     /// result. A kick would skip a key whose fetch already runs and leave the
     /// card on the state from before the caller's change until the next
     /// poll; the ticket keeps that older fetch from overwriting this one.
-    pub fn refresh_status_now(self: &Arc<Self>, owner: &str, repo: &str, number: u64) {
+    pub fn refresh_status_now(
+        self: &Arc<Self>,
+        github: &dyn GitHub,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) {
         let key = (owner.to_string(), repo.to_string(), number);
         // A fetch already running ends on its own guard; this one shows only
         // when it began the fetch.
         let _fetch = self.begin_status_fetch(&key);
-        if self.fetch_and_store_github_status(owner, repo, number) {
+        if self.fetch_and_store_github_status(github, owner, repo, number) {
             self.save_statuses();
         }
         self.publish();
@@ -206,7 +264,13 @@ impl AppOwner {
     /// Fetches one PR's GitHub status and stores it under a ticket, which
     /// keeps an older fetch from overwriting a newer one, then publishes.
     /// Persisting is left to the caller. Answers whether it stored.
-    pub fn fetch_and_store_github_status(&self, owner: &str, repo: &str, number: u64) -> bool {
+    pub fn fetch_and_store_github_status(
+        &self,
+        github: &dyn GitHub,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> bool {
         let ticket = gh_status_cache::begin_fetch();
         #[cfg(any(test, feature = "test-support"))]
         let scripted = self
@@ -217,12 +281,13 @@ impl AppOwner {
         #[cfg(not(any(test, feature = "test-support")))]
         let scripted: Option<Option<GithubStatusRecord>> = None;
         let status = scripted.unwrap_or_else(|| {
-            status_fetch::fetch_github_status(owner, repo, number, self.change_hook())
+            status_fetch::fetch_github_status(github, owner, repo, number, self.change_hook())
         });
+        let key = (owner.to_string(), repo.to_string(), number);
+        self.record_status_attempt(&key, status.is_some());
         let Some(status) = status else {
             return false;
         };
-        let key = (owner.to_string(), repo.to_string(), number);
         self.store_github_status(key, ticket, status)
     }
 
@@ -246,6 +311,7 @@ impl AppOwner {
     /// pruned status leaves `pr_status` with the prune.
     pub fn prune_statuses(&self, keep: &HashSet<StatusKey>) {
         gh_status_cache::prune_gh_status_cache(&mut lock(&self.gh_status), keep);
+        lock(&self.fetches.attempts).retain(|key, _| keep.contains(key));
         self.publish();
         self.save_statuses();
     }

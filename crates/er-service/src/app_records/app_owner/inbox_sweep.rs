@@ -176,27 +176,33 @@ impl AppOwner {
 
     pub fn sweep_inbox(
         &self,
+        github: &dyn er_github::GitHub,
         prefs: &InboxConfig,
-        refresh_failed_remote: Option<String>,
+        refresh_failed: Option<(String, String)>,
     ) -> SweepBumps {
-        let bumps = self.sweep(prefs, refresh_failed_remote);
+        let bumps = self.sweep(github, prefs, refresh_failed);
         self.publish();
         bumps
     }
 
-    fn sweep(&self, prefs: &InboxConfig, refresh_failed_remote: Option<String>) -> SweepBumps {
+    fn sweep(
+        &self,
+        github: &dyn er_github::GitHub,
+        prefs: &InboxConfig,
+        refresh_failed: Option<(String, String)>,
+    ) -> SweepBumps {
         let now = er_core::clock::now_epoch_ms();
         lock(&self.inbox).last_refresh_ms = now;
         let gh_user = lock(&self.gh_user).clone();
         let Some(gh_user) = gh_user else {
-            let Some(remote) = refresh_failed_remote else {
+            let Some((remote, error)) = refresh_failed else {
                 return Vec::new();
             };
             let mut inbox = lock(&self.inbox);
             let last = inbox.refresh_error_at_ms.get(&remote).copied().unwrap_or(0);
             if now.saturating_sub(last) >= inbox::REFRESH_ERROR_TTL_MS {
                 if prefs.stores("github_refresh_failed") {
-                    let _ = inbox.add_item(refresh_failed_item(&remote, now, None));
+                    let _ = inbox.add_item(refresh_failed_item(&remote, &error, now, None));
                 }
                 inbox.refresh_error_at_ms.insert(remote, now);
             }
@@ -217,12 +223,12 @@ impl AppOwner {
         let mut ci_work: Vec<(String, String, u64, String, String, String)> = Vec::new();
         let mut inbox = lock(&self.inbox);
 
-        let should_ingest_notifications = refresh_failed_remote.is_none();
-        if let Some(remote) = refresh_failed_remote {
+        let should_ingest_notifications = refresh_failed.is_none();
+        if let Some((remote, error)) = refresh_failed {
             let last = inbox.refresh_error_at_ms.get(&remote).copied().unwrap_or(0);
             if now.saturating_sub(last) >= inbox::REFRESH_ERROR_TTL_MS {
                 let project = project_by_remote.get(&remote);
-                new_items.push(refresh_failed_item(&remote, now, project));
+                new_items.push(refresh_failed_item(&remote, &error, now, project));
                 inbox.refresh_error_at_ms.insert(remote, now);
             }
         }
@@ -300,8 +306,9 @@ impl AppOwner {
         drop(inbox);
 
         for (remote, owner, pr_number, repo_name, pr_title, head_ref) in ci_work {
-            let checks =
-                er_github::gh_pr_checks_remote(&owner, &repo_name, pr_number).unwrap_or_default();
+            let Ok(checks) = github.pr_checks_remote(&owner, &repo_name, pr_number) else {
+                continue;
+            };
             let (state_name, failing_checks) = normalize_check_state(&checks);
             let ci_key = format!("{remote}#{pr_number}");
             let mut inbox = lock(&self.inbox);
@@ -377,7 +384,13 @@ impl AppOwner {
             bumps.push("inbox_items");
         }
         if should_ingest_notifications
-            && self.ingest_github_notifications(&project_by_remote, &skip_review_prs, now, prefs)
+            && self.ingest_github_notifications(
+                github,
+                &project_by_remote,
+                &skip_review_prs,
+                now,
+                prefs,
+            )
         {
             bumps.push("inbox_notifications");
         }
@@ -386,12 +399,13 @@ impl AppOwner {
 
     fn ingest_github_notifications(
         &self,
+        github: &dyn er_github::GitHub,
         project_by_remote: &HashMap<String, ProjectRecord>,
         skip_review_prs: &HashSet<(String, u64)>,
         now: u64,
         prefs: &InboxConfig,
     ) -> bool {
-        let notes = match er_github::gh_list_participating_notifications() {
+        let notes = match github.list_participating_notifications() {
             Ok(n) => n,
             Err(e) => {
                 log::error!("[inbox] GitHub notifications unavailable: {e}");
@@ -457,13 +471,20 @@ impl AppOwner {
     }
 }
 
-fn refresh_failed_item(remote: &str, now: u64, project: Option<&ProjectRecord>) -> InboxItem {
+fn refresh_failed_item(
+    remote: &str,
+    error: &str,
+    now: u64,
+    project: Option<&ProjectRecord>,
+) -> InboxItem {
     InboxItem {
         id: format!("inbox-gh-refresh-failed-{remote}-{now}"),
         kind: "github_refresh_failed".to_string(),
         severity: "info".to_string(),
         title: format!("GitHub refresh failed for {remote}"),
-        body: "Could not refresh PR data; using stale cache.".to_string(),
+        body: format!("Could not refresh PR data; using stale cache. {error}")
+            .trim_end()
+            .to_string(),
         source: "github".to_string(),
         target: InboxTarget {
             project_id: project.map(|p| p.id.clone()),

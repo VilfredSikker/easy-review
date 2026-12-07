@@ -265,14 +265,18 @@ impl AppOwner {
         changed
     }
 
-    pub fn refresh_prs(&self, github: Arc<dyn er_github::GitHub>) -> Vec<String> {
+    pub fn refresh_prs(&self, github: Arc<dyn er_github::GitHub>) -> Vec<(String, String)> {
         let hook = self.change_hook();
         let failed = pr_cache::refresh_pr_cache(github, &self.pr_cache, &self.pr_fetched_at, hook);
         self.publish();
         failed
     }
 
-    pub fn refresh_remote_prs(&self, github: Arc<dyn er_github::GitHub>, remote: &str) -> bool {
+    pub fn refresh_remote_prs(
+        &self,
+        github: Arc<dyn er_github::GitHub>,
+        remote: &str,
+    ) -> Result<(), String> {
         let fetched = pr_cache::refresh_pr_cache_for_remote(
             github,
             remote,

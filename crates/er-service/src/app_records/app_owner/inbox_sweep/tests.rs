@@ -70,13 +70,21 @@ fn inbox_version(owner: &AppOwner) -> u64 {
 fn what_the_sweep_files_survives_a_reload() {
     let prefs = InboxConfig::default();
     in_storage(|| {
-        let bumps = owner(None).sweep_inbox(&prefs, Some("acme/a".into()));
+        let bumps = owner(None).sweep_inbox(
+            &er_github::FakeGitHub::default(),
+            &prefs,
+            Some(("acme/a".into(), "boom".into())),
+        );
         assert_eq!(bumps, ["inbox_refresh_failed"]);
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
     in_storage(|| {
         // A failed refresh takes in no GitHub notifications, so no `gh` runs.
-        let bumps = owner(Some("me")).sweep_inbox(&prefs, Some("acme/a".into()));
+        let bumps = owner(Some("me")).sweep_inbox(
+            &er_github::FakeGitHub::default(),
+            &prefs,
+            Some(("acme/a".into(), "boom".into())),
+        );
         assert_eq!(bumps, ["inbox_items"]);
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
@@ -96,7 +104,11 @@ fn the_sweep_and_the_filing_move_the_inbox_by_themselves() {
         owner.publish();
         let before = inbox_version(&owner);
 
-        owner.sweep_inbox(&InboxConfig::default(), Some("acme/a".into()));
+        owner.sweep_inbox(
+            &er_github::FakeGitHub::default(),
+            &InboxConfig::default(),
+            Some(("acme/a".into(), "boom".into())),
+        );
         let swept = inbox_version(&owner);
         assert!(swept > before, "the sweep did not move inbox");
         assert_eq!(owner.inbox().1.items.len(), 1);

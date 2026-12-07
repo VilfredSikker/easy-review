@@ -435,7 +435,7 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
         );
 
         lock(&heard).clear();
-        assert!(owner.refresh_remote_prs(github(b"[]"), "acme/a"));
+        assert_eq!(owner.refresh_remote_prs(github(b"[]"), "acme/a"), Ok(()));
         assert_eq!(*lock(&heard), ["pr_list_fetch: count remote ms"]);
     });
 }
@@ -556,12 +556,40 @@ fn a_refresh_now_shows_its_status_before_it_returns() {
         owner.publish();
         let clock = owner.status_fetch_revision(&status_key(7));
 
-        owner.refresh_status_now("acme", "widgets", 7);
+        owner.refresh_status_now(&er_github::FakeGitHub::default(), "acme", "widgets", 7);
         let (version, held) = owner.pr_status("acme/widgets", 7);
         assert!(version > 0, "the refresh moved no version");
         assert_eq!(held.status.map(|s| s.title).as_deref(), Some("Closed"));
         assert_eq!(owner.status_fetch_revision(&status_key(7)), clock + 2);
         assert!(!owner.status_fetching(&status_key(7)));
+    });
+}
+
+#[test]
+fn a_failed_status_fetch_holds_reads_off_longer_after_each_failure() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        owner.set_status_source(|_, _, _| None);
+        let github = er_github::FakeGitHub::default();
+        let key = status_key(7);
+        let start = std::time::Instant::now();
+        assert!(owner.status_read_due(&key, start));
+
+        assert!(!owner.fetch_and_store_github_status(&github, "acme", "widgets", 7));
+        let after = |secs| start + std::time::Duration::from_secs(secs);
+        assert!(!owner.status_read_due(&key, after(1)));
+        assert!(!owner.status_read_due(&key, after(44)));
+        assert!(owner.status_read_due(&key, after(76)));
+
+        assert!(!owner.fetch_and_store_github_status(&github, "acme", "widgets", 7));
+        assert!(!owner.status_read_due(&key, after(89)));
+        assert!(owner.status_read_due(&key, after(151)));
+
+        for _ in 0..8 {
+            owner.fetch_and_store_github_status(&github, "acme", "widgets", 7);
+        }
+        assert!(!owner.status_read_due(&key, after(224)));
+        assert!(owner.status_read_due(&key, after(301)));
     });
 }
 

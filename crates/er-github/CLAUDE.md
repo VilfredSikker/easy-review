@@ -20,6 +20,9 @@ a free function, so a test can answer with `FakeGitHub`.
   names, in its own change.
 - The caches live on `CliGitHub` (in `cli.rs`), one `TtlCache` per answer, each
   with its own generation counter. A failure is never stored.
+- Code that calls GitHub on a timer or sweep, or that a person did not ask
+  for, holds `GitHub::background()`. A rate limit then fails it at once,
+  without spawning `gh`, until the limit resets (ADR 0117).
 
 ## The handle
 
