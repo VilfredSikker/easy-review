@@ -146,7 +146,8 @@ pub fn valid_oid(oid: &str) -> bool {
 pub fn same_blob(saved: &str, current: &str) -> bool {
     let saved = saved.to_ascii_lowercase();
     let current = current.to_ascii_lowercase();
-    valid_oid(&saved)
+    matches!(saved.len(), 40 | 64)
+        && valid_oid(&saved)
         && valid_oid(&current)
         && saved.len().min(current.len()) >= MIN_BLOB_ID_LEN
         && (saved.starts_with(&current) || current.starts_with(&saved))
@@ -301,7 +302,11 @@ mod tests {
     #[test]
     fn a_saved_blob_id_matches_a_short_id_by_its_prefix() {
         assert!(same_blob(MOVED_BLOB, "c5c5133"));
-        assert!(same_blob("c5c5133", MOVED_BLOB));
+        assert!(
+            !same_blob("c5c5133", MOVED_BLOB),
+            "the saved side is a full id"
+        );
+        assert!(!same_blob("c5c51333dd", "c5c5133"));
         assert!(same_blob(MOVED_BLOB, "C5C51333DD"));
         assert!(same_blob(MOVED_BLOB, MOVED_BLOB));
         assert!(!same_blob(MOVED_BLOB, "c5c5134"));

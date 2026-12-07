@@ -166,3 +166,26 @@ fn an_old_row_without_the_field_round_trips_without_it() {
     let written = serde_json::to_value(&placed).unwrap();
     assert_eq!(written["blob_id"], SAVED);
 }
+
+#[test]
+fn a_text_in_hand_that_the_diff_does_not_name_is_trusted_over_the_diffs_id() {
+    let facts = FileFacts {
+        texts: HashMap::from([("README.md".to_string(), padded(5, README))]),
+        blob_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),
+        ..FileFacts::default()
+    };
+    let plan = plan_of(vec![saved_note("n1", Some(SAVED))], &facts);
+    let planned = &plan.notes["n1"];
+    assert_eq!(
+        planned.place,
+        Place::Moved {
+            hunk_index: None,
+            line_start: 12,
+            line_end: Some(13),
+        }
+    );
+    assert_eq!(
+        planned.update.as_ref().and_then(|u| u.blob_id.clone()),
+        None
+    );
+}

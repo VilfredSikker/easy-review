@@ -226,13 +226,25 @@ impl<'a> DiffIndex<'a> {
     }
 }
 
+pub fn placed_path<F: Borrow<DiffFile>>(files: &[F], stored: &str) -> Option<String> {
+    DiffIndex::new(files, false)
+        .candidates(stored)
+        .into_iter()
+        .find(|(lookup, _)| !matches!(lookup, DiffLookup::Absent))
+        .map(|(_, current)| current.to_string())
+}
+
 impl FileFacts {
     fn text(&self, path: &str) -> Option<Vec<&str>> {
         self.texts.get(path).map(|text| text.lines().collect())
     }
 
     pub fn knows_blob(&self, path: &str, saved: Option<&str>) -> bool {
-        let current = self.text_ids.get(path).or_else(|| self.blob_ids.get(path));
+        let current = if self.texts.contains_key(path) {
+            self.text_ids.get(path)
+        } else {
+            self.blob_ids.get(path)
+        };
         saved
             .zip(current)
             .is_some_and(|(saved, current)| same_blob(saved, current))

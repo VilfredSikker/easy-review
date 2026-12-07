@@ -981,7 +981,7 @@ fn a_dirty_checkout_saves_no_id_and_clears_a_stale_one() -> anyhow::Result<()> {
 #[test]
 fn a_branch_view_reads_its_checkout_and_writes_no_blob_id() -> anyhow::Result<()> {
     with_root(|repo| {
-        write_doc(repo, MOVED_TEXT)?;
+        write_doc(repo, MOVED_AGAIN_TEXT)?;
         let handle = actor_over(branch_git(&named_raw()));
         let key = TabKey::next();
         let tab = branch_tab(repo, None);
@@ -994,14 +994,15 @@ fn a_branch_view_reads_its_checkout_and_writes_no_blob_id() -> anyhow::Result<()
             WAIT,
         )?;
         let er_dir = loaded_bucket(&handle, key)?;
-        write_saved_rows(&er_dir, "", None);
+        write_saved_rows(&er_dir, "", Some(MOVED_BLOB));
         let written = sidecar_bytes(&er_dir)?;
 
         handle.send_and_wait_with(refresh(key), WAIT)?;
 
         assert_eq!(
             document_threads(&*content_of(&handle.view(), key)?),
-            placed_at(NEW_LINE)
+            placed_at(NEW_LINE + 2),
+            "the edited checkout is read, not the committed blob's id"
         );
         assert_eq!(sidecar_bytes(&er_dir)?, written);
         Ok(())
@@ -1023,7 +1024,7 @@ fn remote_tab_places_a_row_whose_blob_id_the_diff_names_with_no_read() -> anyhow
         )?;
         let er_dir = loaded_bucket(&handle, key)?;
         std::fs::create_dir_all(&er_dir)?;
-        write_saved_rows(&er_dir, "", Some("c5c51333dd"));
+        write_saved_rows(&er_dir, "", Some(MOVED_BLOB));
         handle.send_and_wait_with(refresh(key), WAIT)?;
 
         let content = content_of(&handle.view(), key)?;
@@ -1048,6 +1049,34 @@ fn a_handed_text_that_the_diff_names_is_saved_with_its_blob_id() -> anyhow::Resu
             document_threads(&*content_of(&handle.view(), key)?),
             placed_at(NEW_LINE)
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_lost_row_whose_blob_id_matches_stays_detached_and_its_reply_reads_nothing(
+) -> anyhow::Result<()> {
+    with_root(|repo| {
+        let (handle, git, github) = pr_view_reading(MOVED_TEXT);
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let to_pr = Command::SetDiffMode {
+            key,
+            mode: DiffMode::PrDiff,
+            pr_number: Some(9),
+        };
+        handle.send_and_wait_with(to_pr, WAIT)?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        write_saved_rows(&er_dir, "lost", Some(MOVED_BLOB));
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(
+            detached_reasons(&content),
+            [("q-d".to_string(), "line_gone".to_string())]
+        );
+        assert_eq!(reads(&git, &github), Vec::<String>::new());
         Ok(())
     })
 }

@@ -5,7 +5,8 @@ use std::sync::Arc;
 use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
 use er_core::attach::{
-    attach_findings, plan_anchor_updates, renamed_from, AnchorPlan, DetachReason, FileFacts, Place,
+    attach_findings, placed_path, plan_anchor_updates, renamed_from, AnchorPlan, DetachReason,
+    FileFacts, Place,
 };
 use er_core::diff::DiffFile;
 use er_core::preview_key::{file_text_key, supports_preview, PreviewKeyInputs};
@@ -57,7 +58,7 @@ impl TextSource<'_> {
     ) -> HashMap<String, String> {
         let files: Vec<&DiffFile> = files.iter().map(Borrow::borrow).collect();
         document_rows(state)
-            .filter_map(|row| current_path(&files, &row.file))
+            .filter_map(|row| placed_path(&files, &row.file))
             .filter_map(|path| {
                 let file = files.iter().find(|file| file.path == path)?;
                 let id = named_blob_id(
@@ -173,7 +174,8 @@ fn wanted(
         .chain(state.notes.iter().flat_map(|notes| &notes.notes));
     let known: HashSet<&str> = document_rows(state)
         .filter(|row| {
-            current(&row.file).is_some_and(|path| facts.knows_blob(&path, row.blob_id.as_deref()))
+            placed_path(files, &row.file)
+                .is_some_and(|path| facts.knows_blob(&path, row.blob_id.as_deref()))
         })
         .map(|row| row.id.as_str())
         .collect();
