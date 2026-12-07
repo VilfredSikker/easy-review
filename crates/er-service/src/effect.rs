@@ -11,7 +11,7 @@ use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_core::diff_load;
 use er_core::preview_key::StampSource;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
-use er_core::tab_refresh::{compute_stale_files, refresh_finding_staleness};
+use er_core::tab_refresh::{check_finding_fixes, compute_stale_files, refresh_finding_staleness};
 use er_core::tabs_record::TabDescriptor;
 use er_git::diff_load::parse_lazy_file;
 use er_git::preview_stamps::capture_stamps;
@@ -532,6 +532,12 @@ pub(crate) fn load_tab(
             }
         }
     }
+    check_finding_fixes(
+        &mut state,
+        &parsed.files,
+        parsed.lazy,
+        !branch_view && !own_view,
+    );
 
     let (cleared, marks_seq) = if input.auto_unmark && !own_view {
         clear_moved_marks(
@@ -660,6 +666,12 @@ pub(crate) fn reload_ai(
         };
         let prev = &content.ai.state;
         assemble_tab_ai(&mut state, &load, prev.tour_stale, prev.stale_files.clone());
+        let diff = &content.diff;
+        let reattaches = content.tab.local_branch_view.is_none() && !own_diff(content.tab.mode);
+        if reattaches {
+            refresh_finding_staleness(&mut state, &diff.files, diff.meta.lazy);
+        }
+        check_finding_fixes(&mut state, &diff.files, diff.meta.lazy, reattaches);
         let comments_dir = &content.context.comments_dir;
         let extras = read_extras(&content.tab, load.git, er_dir, comments_dir);
         Some((state, extras))
