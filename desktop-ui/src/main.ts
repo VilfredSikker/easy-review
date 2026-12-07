@@ -4,6 +4,7 @@ import { app } from "$lib/stores/app.svelte";
 // Installs the sidebar reads before the first mount reads them.
 import "$lib/stores/projectsResource.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
+import { startPerfMonitor } from "$lib/perf/monitor";
 
 attachConsole().catch(() => {});
 
@@ -55,5 +56,7 @@ import "./app.css";
 
 const target = document.getElementById("app");
 if (!target) throw new Error("index.html is missing the #app mount point");
+
+startPerfMonitor({ context: () => ({ main_view: app.mainView, diff_view: app.diffViewMode }) });
 
 mount(App, { target });
