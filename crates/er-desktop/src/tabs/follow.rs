@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::browser_registry::BrowserRegistry;
 use crate::view_state::ViewStateHandle;
 use er_service::front_end::Ports;
 use er_service::front_end::TabKey;
@@ -44,17 +45,43 @@ fn apply_browser(view_state: &ViewStateHandle, view: &TabsView) {
     }
 }
 
-/// Drops the view state of every tab the registry no longer lists.
-pub fn prune(view_state: &ViewStateHandle, registry: &AppRegistry) {
-    let live: Vec<TabKey> = registry
+fn live_keys(registry: &AppRegistry) -> Vec<TabKey> {
+    registry
         .tabs_view()
         .tabs
         .iter()
         .map(|tab| tab.key)
-        .collect();
+        .collect()
+}
+
+/// Drops the view state of every tab the registry no longer lists.
+pub fn prune(view_state: &ViewStateHandle, registry: &AppRegistry) {
+    let live = live_keys(registry);
     if let Ok(mut view) = view_state.lock() {
         view.retain_tabs(&live);
     }
+}
+
+pub fn close_browsers(browsers: &BrowserRegistry, live: &[TabKey], close: &dyn Fn(TabKey, &str)) {
+    for key in browsers.keys() {
+        if live.contains(&key) {
+            continue;
+        }
+        if let Some(entry) = browsers.remove(key) {
+            close(key, &entry.label);
+        }
+    }
+}
+
+pub fn follow_browsers(
+    service: &Arc<ServiceHost>,
+    browsers: BrowserRegistry,
+    close: impl Fn(TabKey, &str) + Send + 'static,
+) {
+    let registry = Arc::clone(service.registry());
+    follow_tabs(service.registry(), move || {
+        close_browsers(&browsers, &live_keys(&registry), &close);
+    });
 }
 
 /// From now on, after each tab-list change: the view state drops the tabs
@@ -108,4 +135,52 @@ pub fn restore(
         let _ = registry.send(AppCommand::CloseTab { key: *key });
     }
     apply_browser(view_state, &registry.tabs_view());
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+    use crate::browser_registry::webview_label;
+
+    fn closed_by(browsers: &BrowserRegistry, live: &[TabKey]) -> Vec<(TabKey, String)> {
+        let closed = RefCell::new(Vec::new());
+        close_browsers(browsers, live, &|key, label| {
+            closed.borrow_mut().push((key, label.to_string()));
+        });
+        closed.into_inner()
+    }
+
+    #[test]
+    fn a_closed_keys_child_closes_and_the_others_stay() {
+        let browsers = BrowserRegistry::default();
+        let keys = [TabKey::next(), TabKey::next(), TabKey::next()];
+        for key in keys {
+            browsers.entry(key);
+        }
+        let label = browsers.entry(keys[1]).label;
+
+        let closed = closed_by(&browsers, &[keys[2], keys[0]]);
+
+        assert_eq!(closed, vec![(keys[1], label)]);
+        assert_eq!(browsers.tab_for_label(&webview_label(keys[1])), None);
+        let mut kept = browsers.keys();
+        kept.sort();
+        assert_eq!(kept, vec![keys[0], keys[2]]);
+    }
+
+    #[test]
+    fn a_reorder_closes_nothing() {
+        let browsers = BrowserRegistry::default();
+        let keys = [TabKey::next(), TabKey::next(), TabKey::next()];
+        for key in keys {
+            browsers.bump(key);
+        }
+
+        let closed = closed_by(&browsers, &[keys[2], keys[0], keys[1]]);
+
+        assert!(closed.is_empty(), "{closed:?}");
+        assert_eq!(browsers.keys().len(), 3);
+    }
 }

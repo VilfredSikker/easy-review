@@ -15,7 +15,7 @@ mod follow;
 mod load;
 #[cfg(test)]
 pub(crate) use follow::follow_tabs;
-pub use follow::{follow_service, prune, restore};
+pub use follow::{follow_browsers, follow_service, prune, restore};
 pub use load::{load_active, spawn_warmer, warm};
 
 /// The keys a tab's browser state is saved under. The engine keeps them in the

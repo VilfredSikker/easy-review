@@ -21,6 +21,7 @@
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
   import type { UiDomContext } from "$lib/pageTypes";
+  import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
   import type { AnnotationSubmission } from "./AnnotationComposer.svelte";
   import {
@@ -38,14 +39,14 @@
   } from "$lib/stores/keyboard";
   import { overlay } from "$lib/stores/overlay.svelte";
 
-  const activeTabIdx = $derived(tabsResource.active);
+  const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
 
   let urlInput = $state(browser.url);
   /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
   let urlBarFocused = $state(false);
-  let lastUrlSyncTab = $state(-1);
+  let lastUrlSyncTab = $state<TabKey | null | undefined>(undefined);
   let lastSnapUrl = $state(browser.url);
   /** Native child webview pane (transparent hole in the main UI). */
   let browserPaneEl = $state<HTMLDivElement | null>(null);
@@ -63,25 +64,27 @@
   let pendingNavigationUrl = $state<string | null>(null);
 
   async function syncPaneBounds() {
-    if (!browserPaneEl || !nativeWebviewVisible || useProxyFallback) return;
+    const tab = activeTab;
+    if (!browserPaneEl || !nativeWebviewVisible || useProxyFallback || tab === null) return;
     const rect = browserPaneEl.getBoundingClientRect();
     paneWidth = rect.width;
     paneHeight = rect.height;
     if (rect.width < 1 || rect.height < 1) return;
     try {
-      await browserSetBounds(rect.left, rect.top, rect.width, rect.height, activeTabIdx);
+      await browserSetBounds(rect.left, rect.top, rect.width, rect.height, tab);
     } catch {
       // Native webview not available in web preview / tests.
     }
   }
 
   async function openNativeBrowser(url: string) {
-    if (!url.trim() || url === BLANK_BROWSER_URL) return;
+    const tab = activeTab;
+    if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return;
     useProxyFallback = false;
     paneLoading = true;
     markWaitingForReadiness();
     try {
-      await browserEnsure(url, activeTabIdx);
+      await browserEnsure(url, tab);
       await syncPaneBounds();
     } catch (err) {
       console.warn("[er] native review browser unavailable, using proxy fallback", err);
@@ -91,7 +94,8 @@
   }
 
   async function navigateBrowser(url: string) {
-    if (!url.trim() || url === BLANK_BROWSER_URL) return;
+    const tab = activeTab;
+    if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return;
     paneLoading = true;
     markWaitingForReadiness();
     if (useProxyFallback) {
@@ -100,7 +104,7 @@
     }
     try {
       // browser_ensure creates the child webview if navigate runs before initial open finishes
-      await browserEnsure(url, activeTabIdx);
+      await browserEnsure(url, tab);
       await syncPaneBounds();
     } catch (err) {
       console.warn("[er] native review browser navigation failed, using proxy fallback", err);
@@ -124,7 +128,7 @@
   $effect(() => {
     if (!nativeWebviewVisible) {
       if (!showBrowserPane) prefillDone = false;
-      void browserHide(activeTabIdx);
+      void browserHide(activeTab ?? undefined);
       return;
     }
     if (prefillDone) return;
@@ -184,7 +188,7 @@
   let readinessContextKey = $state<string | null>(null);
 
   function annotationReadinessKey(): string {
-    return `${activeTabIdx}|${browser.url}|${browser.annotateMode}`;
+    return `${activeTab}|${browser.url}|${browser.annotateMode}`;
   }
 
   function clearHoverState() {
@@ -217,8 +221,10 @@
       }
       return;
     }
+    const tab = activeTab;
+    if (tab === null) return;
     try {
-      await browserSendToPage(payload, activeTabIdx);
+      await browserSendToPage(payload, tab);
     } catch (err) {
       console.warn("[er] browserSendToPage failed", err);
     }
@@ -328,8 +334,10 @@
     if (!showBrowserPane) return;
     const active = browser.annotateMode;
     if (pageHandlesAnnotate) {
+      const tab = activeTab;
+      if (tab === null) return;
       try {
-        await browserSetAnnotateMode(active, activeTabIdx);
+        await browserSetAnnotateMode(active, tab);
       } catch (err) {
         console.warn("[er] browserSetAnnotateMode failed", err);
       }
@@ -365,8 +373,10 @@
       }
       return;
     }
+    const tab = activeTab;
+    if (tab === null) return;
     try {
-      await browserReload(activeTabIdx);
+      await browserReload(tab);
     } catch (err) {
       console.warn("[er] browser reload failed, re-navigating", err);
       await navigateBrowser(url);
@@ -684,7 +694,7 @@
   // Sync URL bar from tab state when switching tabs or when committed URL changes
   // (Go, in-page navigation) — never while the user is typing (snapshot polls).
   $effect(() => {
-    const tab = activeTabIdx;
+    const tab = activeTab;
     const snapUrl = browser.url;
     if (tab !== lastUrlSyncTab) {
       lastUrlSyncTab = tab;
@@ -759,7 +769,7 @@
   // Single debounced path for poll/resize-driven pin sync (avoids triple IPC per snapshot).
   $effect(() => {
     if (!showBrowserPane) return;
-    void activeTabIdx;
+    void activeTab;
     void pageHandlesAnnotate;
     void browser.url;
     void browser.showAnnotationTooltips;
@@ -781,12 +791,12 @@
 
   $effect(() => {
     void nativeWebviewVisible;
-    void activeTabIdx;
+    void activeTab;
     void syncPaneBounds();
   });
 
   $effect(() => {
-    void activeTabIdx;
+    void activeTab;
     void browser.url;
     if (showBrowserPane) void syncAnnotateModeToPage();
   });
