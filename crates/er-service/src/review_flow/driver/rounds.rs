@@ -171,18 +171,31 @@ fn changes_only_plan(
     let triage = er_store::kinds::triage::load_triage_review(er_dir)?;
     let (_, lenses) = er_core::review_flow::plan_for_triage(&triage)?;
     let current: HashMap<String, String> = file_hashes.clone().into_iter().collect();
+    let reviewed: HashMap<String, String> = last.file_hashes.clone().into_iter().collect();
     let (general, _) = er_store::kinds::loader::load_composed_general(er_dir, &prior_hash);
     let experts = er_store::kinds::loader::load_composed_experts(er_dir, &prior_hash);
     let reusable = |lens: &String| {
         if lens == "general" {
             general.as_ref().is_some_and(|review| {
                 review.diff_hash == prior_hash
-                    && er_core::scoped::changes_only_advances(&review.file_hashes, &paths, &current)
+                    && er_core::scoped::base_survives_outside_scope(
+                        &review.file_hashes,
+                        review.files.keys(),
+                        &paths,
+                        &current,
+                    )
             })
         } else {
-            experts
-                .iter()
-                .any(|expert| expert.expert_id == *lens && expert.diff_hash == prior_hash)
+            experts.iter().any(|expert| {
+                expert.expert_id == *lens
+                    && expert.diff_hash == prior_hash
+                    && er_core::scoped::base_survives_outside_scope(
+                        &reviewed,
+                        expert.files.keys(),
+                        &paths,
+                        &current,
+                    )
+            })
         }
     };
     if lenses.is_empty() || !lenses.iter().all(reusable) {

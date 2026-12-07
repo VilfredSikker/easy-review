@@ -1315,6 +1315,60 @@ mod tests {
     }
 
     #[test]
+    fn a_base_file_key_with_no_hash_blocks_the_advance() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let bucket = dir.path().to_str().unwrap();
+            let row = |title: &str| json!({"id": title, "title": title, "severity": "medium", "line_start": 1});
+            write_sidecar_json::<ReviewRounds>(
+                dir.path(),
+                json!({"rounds": [{"n": 2, "diff_hash": "new", "file_hashes": {"a.rs": "a1"}}]}),
+            );
+            write_sidecar_json::<er_core::checklist::ErOrder>(
+                dir.path(),
+                json!({"version": 1, "diff_hash": "old", "order": []}),
+            );
+            write_sidecar_json::<er_core::scoped::ScopedReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": "new",
+                    "file_hashes": {"a.rs": "a1"},
+                    "files": {"a.rs": {"risk": "medium", "findings": [row("New A")]}},
+                    "scope_paths": ["a.rs"],
+                    "base_diff_hash": "old", "base_created_at": "t0",
+                    "host_stamped": true
+                }),
+            );
+            let review = |files: serde_json::Value| {
+                json!({
+                    "version": 1, "diff_hash": "old", "created_at": "t0",
+                    "file_hashes": {"a.rs": "a0"}, "files": files
+                })
+            };
+
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                review(json!({
+                    "a.rs": {"risk": "medium", "findings": [row("Old A")]},
+                    "notes.md": {"risk": "low", "findings": [row("Not in the diff")]}
+                })),
+            );
+            let state = load_ai_state(bucket, "new", None);
+            assert!(
+                state.is_stale,
+                "a row for a file outside the diff read as fresh"
+            );
+            assert_eq!(state.review.expect("still loads").diff_hash, "old");
+
+            write_sidecar_json::<ErReview>(
+                dir.path(),
+                review(json!({"a.rs": {"risk": "medium", "findings": [row("Old A")]}})),
+            );
+            assert!(!load_ai_state(bucket, "new", None).is_stale);
+        });
+    }
+
+    #[test]
     fn a_review_json_with_an_unknown_version_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
         crate::root::with_test_storage_root(dir.path(), || {

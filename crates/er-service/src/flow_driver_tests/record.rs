@@ -691,6 +691,26 @@ mod rounds {
     }
 
     #[test]
+    fn a_review_row_outside_the_diff_falls_back_to_full() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            edit_review(&dirs.bucket, |review| {
+                let row =
+                    serde_json::from_value(serde_json::json!({"risk": "low", "findings": []}))
+                        .unwrap();
+                review.files.insert("notes.md".to_string(), row);
+            });
+
+            start_again(harness, &config, first, &TWO_FILES.replace("+a1", "+a2"));
+
+            assert_full_round(harness, dirs);
+        });
+    }
+
+    #[test]
     fn an_unscoped_hash_mismatch_falls_back_to_full() {
         let _serial = er_agent::agent_slots::test_serial();
         let dir = tempfile::tempdir().unwrap();

@@ -144,8 +144,11 @@ diff. The owner approved it with the freshness computed by the host.
   changes-only. Every lens must have reviewed the last round's diff, and the
   general review's hashes for the files outside the scope must still match the
   current diff. A lens set without the general review rests on the rounds'
-  `file_hashes`, which chose the moved files. Otherwise, or when the moved
-  files have no diff left, the round runs in full. A resumed flow is never
+  `file_hashes`, which chose the moved files. The planner applies the
+  loader's file-by-file check below, so a round runs changes-only only when
+  the loader will advance it; a planner looser than the loader would leave the
+  view stale with nothing left to review. Otherwise, or when the moved files
+  have no diff left, the round runs in full. A resumed flow is never
   changes-only: its stamped diff no longer matches, so it starts a new round.
 - **The finders are told what is still open and what was answered.** The prompt
   lists the earlier round's open findings in the moved files, asking for the

@@ -107,6 +107,9 @@ impl StageJob {
             config,
             selection,
         } = request;
+        if scoped_inputs.is_some() && staging.is_none() {
+            anyhow::bail!("{command_name}: a scoped run has no staging for its narrowed diff");
+        }
         let rules_key = er_git::slug::rules_key(&**git, &target.repo_root, None);
         let (
             agent_cmd,
@@ -1008,6 +1011,35 @@ mod tests {
             ),
             ("summary.md", "summary\n".to_string()),
         ]
+    }
+
+    #[test]
+    fn a_scoped_job_without_staging_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let config = claude_config();
+            let inputs = er_core::prepared_diff::ScopedInputs::new(DIFF, &["a.rs".to_string()]);
+            let refused = StageJob::prepare(
+                StageJobRequest {
+                    kind: "review",
+                    command_name: "review",
+                    target: &target,
+                    execution_root: None,
+                    prompt: String::new(),
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    scoped_inputs: Some(Arc::new(inputs)),
+                    staging: None,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &er_github::ports::Ports::for_test().git,
+                &er_github::ports::Ports::for_test().github,
+            );
+            assert!(refused.is_err(), "a scoped job ran on the full diff");
+        });
     }
 
     #[test]
