@@ -6,6 +6,7 @@ use crate::cache::TtlCache;
 use crate::classify::{classify, GhOutput};
 use crate::error::GhError;
 use crate::gate::{Caller, Clock, RateBlock, RateGate};
+use crate::ledger::{Ledger, RateSample, UsageReport};
 use crate::pending_review::PendingReview;
 use crate::review::ReviewBatchEntry;
 use crate::runner::{GhCall, GhRunner};
@@ -51,6 +52,8 @@ pub struct CliGitHub {
     runner: Arc<dyn GhRunner>,
     caches: Arc<Caches>,
     gate: Arc<RateGate>,
+    ledger: Arc<Ledger>,
+    clock: Arc<Clock>,
     caller: Caller,
 }
 
@@ -63,7 +66,9 @@ impl CliGitHub {
         Self {
             runner,
             caches: Arc::new(Caches::new()),
-            gate: Arc::new(RateGate::new(clock)),
+            gate: Arc::new(RateGate::new(Arc::clone(&clock))),
+            ledger: Arc::new(Ledger::default()),
+            clock,
             caller: Caller::User,
         }
     }
@@ -74,6 +79,8 @@ impl CliGitHub {
             runner: Arc::clone(&self.runner),
             caches: Arc::clone(&self.caches),
             gate: Arc::clone(&self.gate),
+            ledger: Arc::clone(&self.ledger),
+            clock: Arc::clone(&self.clock),
             caller: Caller::Background,
         }
     }
@@ -84,6 +91,40 @@ impl CliGitHub {
 
     pub fn on_rate_limit(&self, listener: impl Fn(RateBlock) + Send + Sync + 'static) {
         self.gate.listen(Arc::new(listener));
+    }
+
+    pub fn set_call_log(&self, on: bool) {
+        self.ledger.set_call_log(on);
+    }
+
+    pub fn usage_report(&self) -> UsageReport {
+        self.ledger.report((self.clock)())
+    }
+
+    pub fn usage_top(&self, n: usize) -> String {
+        self.ledger.top(n)
+    }
+
+    pub fn usage_minute(&self) -> Option<String> {
+        let now = (self.clock)();
+        if !self.ledger.minute_due(now) {
+            return None;
+        }
+        let sample = self.sample_rate_limit(now);
+        self.ledger.close_minute(now, sample)
+    }
+
+    fn sample_rate_limit(&self, now: u64) -> Option<RateSample> {
+        let args = ["api".to_string(), "rate_limit".to_string()];
+        let call = GhCall {
+            args: &args,
+            dir: None,
+            timeout: er_git::proc::GH_TIMEOUT,
+            max_stdout: None,
+            env: &[],
+        };
+        let output = classify(self.runner.run(&call), false, false).ok()?;
+        RateSample::parse(now, &output.body)
     }
 
     pub(crate) fn cache(&self) -> &Caches {
@@ -127,7 +168,14 @@ impl CliGitHub {
         env: &[(&str, &str)],
         timeout: std::time::Duration,
     ) -> Result<GhOutput, GhError> {
-        self.gate.admit(self.caller)?;
+        if let Err(held) = self.gate.admit(self.caller) {
+            let line = self
+                .ledger
+                .record_held((self.clock)(), args, self.caller, &held);
+            log_call(line);
+            return Err(held);
+        }
+        let started = std::time::Instant::now();
         let include = args.first().is_some_and(|arg| arg == "api");
         let paginated = args.iter().any(|arg| arg == "--paginate");
         let mut final_args = args.to_vec();
@@ -142,6 +190,11 @@ impl CliGitHub {
             env,
         };
         let output = classify(self.runner.run(&call), include, paginated);
+        let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let line = self
+            .ledger
+            .record_result((self.clock)(), args, self.caller, &output, elapsed);
+        log_call(line);
         self.gate.observe(reaches_api(args), &output);
         let output = output?;
         if let Some(cap) = max_stdout {
@@ -179,6 +232,12 @@ impl CliGitHub {
         typed: &[(&str, &str)],
     ) -> Result<String, GhError> {
         self.gh_ok(&graphql_args(query, strings, typed), None)
+    }
+}
+
+fn log_call(line: Option<String>) {
+    if let Some(line) = line {
+        log::info!(target: "er.github", "{line}");
     }
 }
 
@@ -1137,6 +1196,62 @@ mod tests {
                 until_epoch_secs: RESET,
                 reset_known: true,
             }]
+        );
+    }
+
+    #[test]
+    fn every_call_reaches_the_ledger_and_the_minute_sample_skips_the_gate() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            graphql_rate_limited(),
+        );
+        runner.script(
+            &["gh", "api", "rate_limit"],
+            Ok(ScriptedRunner::output(
+                0,
+                r#"{"resources":{"graphql":{"limit":5000,"used":5000,"remaining":0,"reset":1793976383},
+                   "core":{"limit":5000,"used":92,"remaining":4908,"reset":1793977000}}}"#,
+                "",
+            )),
+        );
+        let now = Arc::new(AtomicU64::new(RESET - 600));
+        let github = at(&now, &runner);
+        let background = github.background_view();
+        assert!(background.repo_merge_settings("acme", "widgets").is_err());
+        assert!(background.repo_merge_settings("acme", "widgets").is_err());
+        assert_eq!(github.usage_minute(), None);
+        now.store(RESET - 500, Ordering::SeqCst);
+        let line = github.usage_minute().unwrap_or_default();
+        assert!(line.contains("2 calls"), "{line}");
+        assert!(line.contains("held 1"), "{line}");
+        assert!(line.contains("graphql 5000/5000"), "{line}");
+        assert_eq!(runner.calls().len(), 2);
+        assert_eq!(github.usage_minute(), None);
+
+        let report = github.usage_report();
+        let calls: Vec<_> = report
+            .recent_calls
+            .iter()
+            .map(|call| (call.caller, call.outcome))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                ("background", crate::Outcome::RateLimited),
+                ("background", crate::Outcome::Held)
+            ]
+        );
+        assert_eq!(report.recent_calls[0].rate.reset, Some(RESET));
+        assert!(report.recent_calls[0]
+            .shape
+            .starts_with("api graphql -f query=repository"));
+        assert_eq!(report.rate_limit_samples.len(), 1);
+        assert_eq!(report.rate_limit_samples[0].calls_since_last, 1);
+        assert!(github.usage_top(3).contains("x2 [background]"));
+        assert_eq!(
+            github.rate_limited().map(|b| b.until_epoch_secs),
+            Some(RESET)
         );
     }
 

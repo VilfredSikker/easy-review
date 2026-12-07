@@ -14,6 +14,7 @@ mod fake;
 mod gate;
 pub mod gh_stack;
 pub mod history;
+mod ledger;
 mod lookup;
 mod overview;
 pub mod pending_review;
@@ -46,6 +47,9 @@ pub use diff::*;
 pub use error::GhError;
 pub use fake::FakeGitHub;
 pub use gate::{Clock, RateBlock, UNKNOWN_RESET_SECS};
+pub use ledger::{
+    Bucket, CallRecord, Outcome, RateHeaders, RateSample, ShapeTally, Tally, UsageReport,
+};
 pub use lookup::*;
 pub use overview::*;
 pub use pending_review::{

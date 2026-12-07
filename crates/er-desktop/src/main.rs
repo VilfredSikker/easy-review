@@ -576,6 +576,7 @@ fn main() {
     }
 
     er_desktop::comment_tick::spawn(state.clone());
+    er_desktop::direct::github_usage::spawn_minute_summary();
 
     // Spawn background GitHub comment sync. Three-phase design so network I/O
     // never holds the app mutex:
@@ -912,6 +913,8 @@ fn main() {
             er_desktop::direct::os::reveal_er_folder,
             er_desktop::direct::os::reveal_path,
             er_desktop::direct::dev_log::dev_log_filter,
+            er_desktop::direct::github_usage::github_usage_report,
+            er_desktop::direct::github_usage::set_github_call_log,
             er_desktop::direct::line_commits::line_commits,
             er_desktop::direct::export::export_review,
             er_desktop::direct::export::export_review_to_file,

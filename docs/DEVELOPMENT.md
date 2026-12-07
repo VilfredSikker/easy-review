@@ -135,6 +135,8 @@ Rust logs `er-desktop kind=…` to stderr; the webview logs `[er-profile]` to de
 2. Run `copy(__erPerf.json())` and send the result: per-kind count, total, max and p95 over the last 60 s, and the last 50 stalls with the profile marks, last input and view around each.
 3. Without the inspector, send the `[er-perf]` lines from `~/Library/Logs/com.reshape.easy-review/` (a summary every 30 s, plus rate-limited stalls); with `ER_LOG` set they reach the file only if it includes `app`.
 
+**GitHub usage report (any build):** the app counts every `gh` call in memory, by command shape and caller (background or user), with the rate-limit headers `gh api` returns. To send it, run "Copy GitHub usage" from the command palette and paste the JSON: the top shapes this hour and last, a per-minute `gh api rate_limit` sample, and the last 200 calls. Shapes carry no titles, bodies or tokens; owner, repo, PR numbers, shas and branch names are placeholders. Each minute with calls also writes a `[er-github] gh usage:` line to `~/Library/Logs/com.reshape.easy-review/`, and the rate-limit notice's log line lists the top shapes. For one line per call in that file, run "Turn on GitHub call log" from the palette; it stays on across restarts until turned off. To measure one call's GraphQL cost, compare `gh api rate_limit --jq .resources.graphql.used` before and after running it. ADR 0118.
+
 Wrap hot code in `profileSpan(kind, fn)` or `profileStart(kind)` (`desktop-ui/src/lib/perf/span.ts`) to add it to the summary.
 
 ### `desktop-ui` (frontend only)

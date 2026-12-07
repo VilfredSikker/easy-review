@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::thread::{self, ScopedJoinHandle};
+use std::time::{Duration, Instant};
 
 use crate::app_records::remote_pr_open_cache::{
     claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
@@ -289,7 +290,16 @@ pub struct AppRegistry {
     /// Never persisted: remote opens are rare and freshness matters more.
     remote: RemotePrOpenCache,
     remote_in_flight: RemotePrOpenInFlight,
+    failed: Mutex<HashMap<PrefetchKey, Instant>>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum PrefetchKey {
+    Local(String, u64, String, String),
+    Remote(String, String, u64),
+}
+
+const PREFETCH_RETRY: Duration = Duration::from_mins(5);
 
 impl AppRegistry {
     pub fn new(ports: Ports) -> Self {
@@ -305,6 +315,7 @@ impl AppRegistry {
             pr_open_save: Mutex::new(()),
             remote: Arc::default(),
             remote_in_flight: Arc::default(),
+            failed: Mutex::new(HashMap::new()),
         }
     }
 
@@ -476,7 +487,16 @@ impl AppRegistry {
             .get(&key)
             .is_some_and(|entry| entry.freshness == freshness);
         let claim = (key.project_id.clone(), key.pr_number);
-        if fresh || !lock(&self.pr_open_in_flight).insert(claim.clone()) {
+        let attempt = PrefetchKey::Local(
+            key.project_id.clone(),
+            key.pr_number,
+            freshness.head_oid.clone(),
+            freshness.updated_at.clone(),
+        );
+        if fresh
+            || self.failed_recently(&attempt)
+            || !lock(&self.pr_open_in_flight).insert(claim.clone())
+        {
             return;
         }
         let (registry, release) = (Arc::clone(self), claim.clone());
@@ -493,8 +513,9 @@ impl AppRegistry {
                         Some(commits),
                     );
                     registry.save_pr_open();
+                    registry.forget_failure(&attempt);
                 }
-                Err(error) => registry.report(&error),
+                Err(error) => registry.failed(attempt, &error),
             }
             lock(&registry.pr_open_in_flight).remove(&claim);
         });
@@ -504,7 +525,9 @@ impl AppRegistry {
     }
 
     fn prefetch_remote(self: &Arc<Self>, owner: String, repo: String, number: u64) {
+        let attempt = PrefetchKey::Remote(owner.clone(), repo.clone(), number);
         if get_remote_pr_open_entry(&self.remote, &owner, &repo, number).is_some()
+            || self.failed_recently(&attempt)
             || !claim_remote_pr_open(&self.remote_in_flight, &owner, &repo, number)
         {
             return;
@@ -515,14 +538,30 @@ impl AppRegistry {
             match fetch_remote(&registry.ports.background(), &owner, &repo, number) {
                 Ok(entry) => {
                     insert_remote_pr_open_entry(&registry.remote, &owner, &repo, number, entry);
+                    registry.forget_failure(&attempt);
                 }
-                Err(error) => registry.report(&error),
+                Err(error) => registry.failed(attempt, &error),
             }
             release_remote_pr_open(&registry.remote_in_flight, &owner, &repo, number);
         });
         if spawned.is_err() {
             release_remote_pr_open(&self.remote_in_flight, &claim_owner, &claim_repo, number);
         }
+    }
+
+    fn failed_recently(&self, attempt: &PrefetchKey) -> bool {
+        let mut failed = lock(&self.failed);
+        failed.retain(|_, at| at.elapsed() < PREFETCH_RETRY);
+        failed.contains_key(attempt)
+    }
+
+    fn forget_failure(&self, attempt: &PrefetchKey) {
+        lock(&self.failed).remove(attempt);
+    }
+
+    fn failed(&self, attempt: PrefetchKey, error: &WorkspaceError) {
+        lock(&self.failed).insert(attempt, Instant::now());
+        self.report(error);
     }
 
     fn report(&self, error: &WorkspaceError) {
@@ -752,3 +791,7 @@ impl AppRegistry {
             })
     }
 }
+
+#[cfg(test)]
+#[path = "app_registry_prefetch_tests.rs"]
+mod prefetch_tests;

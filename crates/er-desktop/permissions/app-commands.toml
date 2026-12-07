@@ -35,4 +35,6 @@ commands.allow = [
   "browser_set_annotate_mode",
   "browser_reload",
   "dev_log_filter",
+  "github_usage_report",
+  "set_github_call_log",
 ]
