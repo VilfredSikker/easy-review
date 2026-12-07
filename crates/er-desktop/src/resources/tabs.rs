@@ -153,10 +153,12 @@ fn refused(message: String) -> ErError {
     }
 }
 
-fn active_tab(desktop: &DesktopState) -> Result<(TabKey, usize), ErError> {
-    let view = desktop.service.registry().tabs_view();
-    view.active
-        .and_then(|key| Some((key, view.tabs.iter().position(|tab| tab.key == key)?)))
+fn active_tab(desktop: &DesktopState) -> Result<TabKey, ErError> {
+    desktop
+        .service
+        .registry()
+        .tabs_view()
+        .active
         .ok_or_else(|| ErError {
             kind: ErErrorKind::NotFound,
             message: "no tab is open".into(),
@@ -171,14 +173,14 @@ pub fn update_browser(
     update: BrowserUpdate,
     navigate: bool,
 ) -> Result<Ack, ErError> {
-    let (key, idx) = active_tab(desktop)?;
+    let key = active_tab(desktop)?;
     let (show, sync_annotate) = webview_step(&update, navigate);
     let version = write_browser(desktop, key, |browser| browser.apply(update))?;
     if show {
-        webviews.show(&desktop.view, key, idx).map_err(refused)?;
+        webviews.show(&desktop.view, key).map_err(refused)?;
     } else if let Some(sync_annotate) = sync_annotate {
         webviews
-            .sync_chrome(&desktop.view, key, idx, sync_annotate)
+            .sync_chrome(&desktop.view, key, sync_annotate)
             .map_err(refused)?;
     }
     Ok(view_moved(key, version))
@@ -189,11 +191,11 @@ pub fn cycle_browser_layout(
     desktop: &DesktopState,
     webviews: &dyn TabWebviews,
 ) -> Result<Ack, ErError> {
-    let (key, idx) = active_tab(desktop)?;
+    let key = active_tab(desktop)?;
     let version = write_browser(desktop, key, |browser| {
         browser.layout = browser.layout.cycle();
     })?;
-    webviews.show(&desktop.view, key, idx).map_err(refused)?;
+    webviews.show(&desktop.view, key).map_err(refused)?;
     Ok(view_moved(key, version))
 }
 

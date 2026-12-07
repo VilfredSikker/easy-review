@@ -1,49 +1,48 @@
-//! Per-tab native child webviews for the review browser (`review-browser-{n}` labels).
+//! Per-tab native child webviews for the review browser.
 //!
 //! Loads real `http://localhost` URLs so WKWebView handles auth redirects and cookies.
 //! The main window webview stays on top with a transparent browser pane; annotation
 //! UI receives messages via `browser://message` events.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
+use er_service::resolve_tab_key;
 
+use crate::browser_registry::{webview_label, BrowserRegistry};
+use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl};
 
 use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 
-pub const REVIEW_BROWSER_LABEL_PREFIX: &str = "review-browser";
-
-pub fn webview_label(tab_idx: usize) -> String {
-    format!("{REVIEW_BROWSER_LABEL_PREFIX}-{tab_idx}")
-}
-
 #[derive(Default)]
 pub struct BrowserWebviewState {
-    /// tab_idx → child webview has been created
-    created: Mutex<HashMap<usize, bool>>,
-    active_tab: Mutex<usize>,
-    /// Per-tab annotate flag (mirrors the view state; used on page load before any lock).
-    annotate_by_tab: Mutex<HashMap<usize, bool>>,
+    annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
 }
 
 impl BrowserWebviewState {
-    pub fn set_tab_annotate_mode(&self, tab_idx: usize, active: bool) {
+    pub fn set_tab_annotate_mode(&self, key: TabKey, active: bool) {
         if let Ok(mut m) = self.annotate_by_tab.lock() {
-            m.insert(tab_idx, active);
+            m.insert(key, active);
         }
     }
 
-    pub fn tab_annotate_mode(&self, tab_idx: usize) -> bool {
+    pub fn tab_annotate_mode(&self, key: TabKey) -> bool {
         self.annotate_by_tab
             .lock()
             .ok()
-            .and_then(|m| m.get(&tab_idx).copied())
+            .and_then(|m| m.get(&key).copied())
             .unwrap_or(false)
+    }
+
+    pub fn forget(&self, key: TabKey) {
+        if let Ok(mut m) = self.annotate_by_tab.lock() {
+            m.remove(&key);
+        }
     }
 }
 
@@ -52,8 +51,8 @@ fn main_tauri_window(app: &AppHandle) -> Result<tauri::Window, String> {
         .ok_or_else(|| "main window not found".to_string())
 }
 
-fn tab_webview(app: &AppHandle, tab_idx: usize) -> Option<tauri::Webview> {
-    app.get_webview(&webview_label(tab_idx))
+fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
+    app.get_webview(&webview_label(key))
 }
 
 fn parse_nav_url(url: &str) -> Result<Url, String> {
@@ -143,12 +142,12 @@ fn on_review_page_loaded(
     app: &AppHandle,
     wv: &tauri::Webview,
     browser_state: &BrowserWebviewState,
-    tab_idx: usize,
+    key: TabKey,
 ) {
     if inject_frame_script(wv).is_err() {
         return;
     }
-    let active = browser_state.tab_annotate_mode(tab_idx);
+    let active = browser_state.tab_annotate_mode(key);
     let _ = sync_annotate_mode_to_page(wv, active);
     // Frame script reports __er_ready via IPC; emit from host too so the UI
     // becomes ready even when invoke is slow or the page is still settling.
@@ -160,18 +159,17 @@ fn on_review_page_loaded(
 
 fn ensure_tab_webview(
     app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    tab_idx: usize,
+    browsers: &BrowserRegistry,
+    key: TabKey,
     url: &str,
 ) -> Result<(tauri::Webview, bool), String> {
-    if let Some(wv) = tab_webview(app, tab_idx) {
+    if let Some(wv) = tab_webview(app, key) {
         return Ok((wv, false));
     }
 
     let parsed = parse_nav_url(url)?;
     let window = main_tauri_window(app)?;
-    let label = webview_label(tab_idx);
-    let tab_idx_capture = tab_idx;
+    let label = browsers.entry(key).label;
     let app_for_load = app.clone();
 
     let builder = WebviewBuilder::new(label, WebviewUrl::External(parsed))
@@ -182,7 +180,7 @@ fn ensure_tab_webview(
                 return;
             }
             if let Some(state) = app_for_load.try_state::<BrowserWebviewState>() {
-                on_review_page_loaded(&app_for_load, &wv, &state, tab_idx_capture);
+                on_review_page_loaded(&app_for_load, &wv, &state, key);
             }
         });
 
@@ -194,18 +192,15 @@ fn ensure_tab_webview(
         )
         .map_err(|e| e.to_string())?;
 
-    browser_state
-        .created
-        .lock()
-        .map_err(|e| e.to_string())?
-        .insert(tab_idx, true);
+    browsers.bump(key);
     Ok((wv, true))
 }
 
 fn finish_browser_navigate(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
-    tab_idx: usize,
+    browsers: &BrowserRegistry,
+    key: TabKey,
     wv: &tauri::Webview,
     url: &str,
     newly_created: bool,
@@ -219,8 +214,8 @@ fn finish_browser_navigate(
             wv.navigate(parsed).map_err(|e| e.to_string())?;
         }
     }
-    show_tab_webview(app, browser_state, tab_idx)?;
-    let active = browser_state.tab_annotate_mode(tab_idx);
+    show_tab_webview(app, browsers, key)?;
+    let active = browser_state.tab_annotate_mode(key);
     sync_annotate_mode_to_page(wv, active)?;
     Ok(())
 }
@@ -245,50 +240,45 @@ pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> (bool, Option<boo
     (false, sync)
 }
 
-/// Drives a tab's review webview after its browser state changed. The
-/// webviews stay keyed by the tab's position; the state by its key.
 pub trait TabWebviews {
-    /// Hides the others and shows the tab's page when its layout is visible.
-    fn show(&self, view: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String>;
-    /// Annotate, tooltips and split ratio, without a reload.
+    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String>;
     fn sync_chrome(
         &self,
         view: &ViewStateHandle,
         key: TabKey,
-        tab_idx: usize,
         sync_annotate: bool,
     ) -> Result<(), String>;
 }
 
 impl TabWebviews for AppHandle {
-    fn show(&self, view: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String> {
+    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), String> {
         let browser_state = self.state::<BrowserWebviewState>();
-        on_tab_selected(self, &browser_state, view, key, tab_idx)
+        let browsers = self.state::<BrowserRegistry>();
+        on_tab_selected(self, &browser_state, &browsers, view, key)
     }
 
     fn sync_chrome(
         &self,
         view: &ViewStateHandle,
         key: TabKey,
-        tab_idx: usize,
         sync_annotate: bool,
     ) -> Result<(), String> {
         let browser_state = self.state::<BrowserWebviewState>();
-        sync_tab_browser_chrome(self, &browser_state, view, key, tab_idx, sync_annotate)
+        let browsers = self.state::<BrowserRegistry>();
+        sync_tab_browser_chrome(self, &browser_state, &browsers, view, key, sync_annotate)
     }
 }
 
-/// No window to drive: every step is done at once.
 #[cfg(test)]
 pub struct NoWebviews;
 
 #[cfg(test)]
 impl TabWebviews for NoWebviews {
-    fn show(&self, _: &ViewStateHandle, _: TabKey, _: usize) -> Result<(), String> {
+    fn show(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), String> {
         Ok(())
     }
 
-    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: usize, _: bool) -> Result<(), String> {
+    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: bool) -> Result<(), String> {
         Ok(())
     }
 }
@@ -297,24 +287,23 @@ impl TabWebviews for NoWebviews {
 pub fn sync_tab_browser_chrome(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
+    browsers: &BrowserRegistry,
     view: &ViewStateHandle,
     key: TabKey,
-    tab_idx: usize,
     sync_annotate: bool,
 ) -> Result<(), String> {
-    *browser_state.active_tab.lock().map_err(|e| e.to_string())? = tab_idx;
     let browser = tab_browser(view, key)?;
     if browser.layout == BrowserLayout::Hidden {
         return Ok(());
     }
-    browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
+    browser_state.set_tab_annotate_mode(key, browser.annotate_mode);
     let url = browser.url.trim();
     if url.is_empty() || url == "about:blank" {
         return Ok(());
     }
-    show_tab_webview(app, browser_state, tab_idx)?;
+    show_tab_webview(app, browsers, key)?;
     if sync_annotate {
-        if let Some(wv) = tab_webview(app, tab_idx) {
+        if let Some(wv) = tab_webview(app, key) {
             sync_annotate_mode_to_page(&wv, browser.annotate_mode)?;
         }
     }
@@ -335,73 +324,61 @@ fn refocus_main_window(app: &AppHandle) {
     }
 }
 
-pub fn hide_all_webviews(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-) -> Result<(), String> {
-    let created = browser_state.created.lock().map_err(|e| e.to_string())?;
-    for idx in created.keys() {
-        if let Some(wv) = tab_webview(app, *idx) {
+pub fn hide_all_webviews(app: &AppHandle, browsers: &BrowserRegistry) {
+    for key in browsers.keys() {
+        if let Some(wv) = tab_webview(app, key) {
             park_tab_webview(&wv);
         }
     }
     refocus_main_window(app);
-    Ok(())
 }
 
-/// Close every per-tab review webview (e.g. after tab close/reorder).
-pub fn reset_all_tab_webviews(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-) -> Result<(), String> {
-    let indices: Vec<usize> = browser_state
-        .created
-        .lock()
-        .map_err(|e| e.to_string())?
-        .keys()
-        .copied()
-        .collect();
-    for idx in indices {
-        destroy_tab_webview(app, idx)?;
+pub fn reset_all_tab_webviews(app: &AppHandle, browsers: &BrowserRegistry) {
+    for key in browsers.keys() {
+        destroy_tab_webview(app, key);
     }
-    browser_state
-        .created
-        .lock()
-        .map_err(|e| e.to_string())?
-        .clear();
-    Ok(())
 }
 
 pub fn show_tab_webview(
     app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    tab_idx: usize,
+    browsers: &BrowserRegistry,
+    key: TabKey,
 ) -> Result<(), String> {
-    hide_all_webviews(app, browser_state)?;
-    if let Some(wv) = tab_webview(app, tab_idx) {
+    hide_all_webviews(app, browsers);
+    if let Some(wv) = tab_webview(app, key) {
         wv.show().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-pub fn destroy_tab_webview(app: &AppHandle, tab_idx: usize) -> Result<(), String> {
-    let label = webview_label(tab_idx);
-    if let Some(wv) = app.get_webview(&label) {
+pub fn destroy_tab_webview(app: &AppHandle, key: TabKey) {
+    if let Some(wv) = tab_webview(app, key) {
         let _ = wv.close();
     }
-    Ok(())
 }
 
-/// After tab switch or layout change: hide others, show active tab's webview when visible.
+pub fn child_closer(app: Arc<Mutex<Option<AppHandle>>>) -> impl Fn(TabKey, &str) + Send + 'static {
+    move |key, label| {
+        let Some(app) = app.lock().ok().and_then(|handle| handle.clone()) else {
+            return;
+        };
+        if let Some(state) = app.try_state::<BrowserWebviewState>() {
+            state.forget(key);
+        }
+        if let Some(wv) = app.get_webview(label) {
+            let _ = wv.close();
+        }
+    }
+}
+
 pub fn on_tab_selected(
     app: &AppHandle,
     browser_state: &BrowserWebviewState,
+    browsers: &BrowserRegistry,
     view: &ViewStateHandle,
     key: TabKey,
-    tab_idx: usize,
 ) -> Result<(), String> {
-    *browser_state.active_tab.lock().map_err(|e| e.to_string())? = tab_idx;
-    hide_all_webviews(app, browser_state)?;
+    hide_all_webviews(app, browsers);
     let browser = tab_browser(view, key)?;
     if browser.layout == BrowserLayout::Hidden {
         return Ok(());
@@ -410,9 +387,9 @@ pub fn on_tab_selected(
     if url.is_empty() || url == "about:blank" {
         return Ok(());
     }
-    browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
-    let (wv, newly_created) = ensure_tab_webview(app, browser_state, tab_idx, url)?;
-    finish_browser_navigate(app, browser_state, tab_idx, &wv, url, newly_created)
+    browser_state.set_tab_annotate_mode(key, browser.annotate_mode);
+    let (wv, newly_created) = ensure_tab_webview(app, browsers, key, url)?;
+    finish_browser_navigate(app, browser_state, browsers, key, &wv, url, newly_created)
 }
 
 fn failed(message: impl std::fmt::Display) -> ErError {
@@ -422,22 +399,52 @@ fn failed(message: impl std::fmt::Display) -> ErError {
     }
 }
 
-/// Create or show a tab's review browser child webview and navigate to `url`.
+pub(crate) fn tab_key(desktop: &DesktopState, tab: er_protocol::TabKey) -> Result<TabKey, ErError> {
+    resolve_tab_key(&desktop.service.registry().tabs_view(), tab)
+}
+
+pub(crate) fn still_open(
+    desktop: &DesktopState,
+    browsers: &BrowserRegistry,
+    browser_state: &BrowserWebviewState,
+    key: TabKey,
+    tab: er_protocol::TabKey,
+    destroy: impl FnOnce(TabKey),
+) -> Result<TabKey, ErError> {
+    tab_key(desktop, tab).inspect_err(|_| {
+        destroy(key);
+        browsers.remove(key);
+        browser_state.forget(key);
+    })
+}
+
+fn open_tab_page(
+    app: &AppHandle,
+    desktop: &DesktopState,
+    browser_state: &BrowserWebviewState,
+    browsers: &BrowserRegistry,
+    url: &str,
+    tab: er_protocol::TabKey,
+) -> Result<(), ErError> {
+    let key = tab_key(desktop, tab)?;
+    let (wv, newly_created) = ensure_tab_webview(app, browsers, key, url).map_err(failed)?;
+    still_open(desktop, browsers, browser_state, key, tab, |key| {
+        destroy_tab_webview(app, key);
+    })?;
+    finish_browser_navigate(app, browser_state, browsers, key, &wv, url, newly_created)
+        .map_err(failed)
+}
+
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_ensure(
     app: AppHandle,
+    desktop: State<'_, DesktopState>,
     browser_state: State<'_, BrowserWebviewState>,
+    browsers: State<'_, BrowserRegistry>,
     url: String,
-    tabIdx: Option<usize>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let (wv, newly_created) =
-        ensure_tab_webview(&app, &browser_state, idx, &url).map_err(failed)?;
-    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created).map_err(failed)
+    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab)
 }
 
 /// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
@@ -445,52 +452,42 @@ pub fn browser_ensure(
 #[tauri::command]
 pub fn browser_suspend_for_overlay(
     app: AppHandle,
-    browser_state: State<'_, BrowserWebviewState>,
+    browsers: State<'_, BrowserRegistry>,
 ) -> Result<(), ErError> {
-    reset_all_tab_webviews(&app, &browser_state).map_err(failed)?;
+    reset_all_tab_webviews(&app, &browsers);
     refocus_main_window(&app);
     Ok(())
 }
 
-/// Hide one tab's webview, or all when `tabIdx` is None.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_hide(
     app: AppHandle,
-    tabIdx: Option<usize>,
-    browser_state: State<'_, BrowserWebviewState>,
+    desktop: State<'_, DesktopState>,
+    browsers: State<'_, BrowserRegistry>,
+    tab: Option<er_protocol::TabKey>,
 ) -> Result<(), ErError> {
-    if let Some(idx) = tabIdx {
-        if let Some(wv) = tab_webview(&app, idx) {
-            park_tab_webview(&wv);
-        }
-        refocus_main_window(&app);
-    } else {
-        hide_all_webviews(&app, &browser_state).map_err(failed)?;
+    let Some(tab) = tab else {
+        hide_all_webviews(&app, &browsers);
+        return Ok(());
+    };
+    if let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) {
+        park_tab_webview(&wv);
     }
+    refocus_main_window(&app);
     Ok(())
 }
 
-/// Position and size a tab's review browser (logical pixels, relative to the main window).
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_set_bounds(
     app: AppHandle,
-    tabIdx: Option<usize>,
+    desktop: State<'_, DesktopState>,
+    tab: er_protocol::TabKey,
     x: f64,
     y: f64,
     width: f64,
     height: f64,
-    browser_state: State<'_, BrowserWebviewState>,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let Some(wv) = tab_webview(&app, idx) else {
+    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
     wv.set_position(LogicalPosition::new(x, y))
@@ -500,39 +497,29 @@ pub fn browser_set_bounds(
     Ok(())
 }
 
-/// Navigate a tab's review browser to a real HTTP(S) URL.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_navigate(
     app: AppHandle,
+    desktop: State<'_, DesktopState>,
     browser_state: State<'_, BrowserWebviewState>,
+    browsers: State<'_, BrowserRegistry>,
     url: String,
-    tabIdx: Option<usize>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let (wv, newly_created) =
-        ensure_tab_webview(&app, &browser_state, idx, &url).map_err(failed)?;
-    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created).map_err(failed)
+    open_tab_page(&app, &desktop, &browser_state, &browsers, &url, tab)
 }
 
-/// Enable or disable in-page annotation listeners for a tab's webview.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_set_annotate_mode(
     app: AppHandle,
-    active: bool,
-    tabIdx: Option<usize>,
+    desktop: State<'_, DesktopState>,
     browser_state: State<'_, BrowserWebviewState>,
+    active: bool,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    browser_state.set_tab_annotate_mode(idx, active);
-    let Some(wv) = tab_webview(&app, idx) else {
+    let key = tab_key(&desktop, tab)?;
+    browser_state.set_tab_annotate_mode(key, active);
+    let Some(wv) = tab_webview(&app, key) else {
         return Ok(());
     };
     sync_annotate_mode_to_page(&wv, active).map_err(failed)
@@ -544,38 +531,26 @@ pub fn browser_host_message(app: AppHandle, payload: serde_json::Value) -> Resul
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
 }
 
-/// Reload the current page in a tab's review browser.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_reload(
     app: AppHandle,
-    tabIdx: Option<usize>,
-    browser_state: State<'_, BrowserWebviewState>,
+    desktop: State<'_, DesktopState>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let Some(wv) = tab_webview(&app, idx) else {
+    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
     wv.reload().map_err(failed)
 }
 
-/// Deliver a host message to a tab's review browser page.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_send_to_page(
     app: AppHandle,
+    desktop: State<'_, DesktopState>,
     payload: serde_json::Value,
-    tabIdx: Option<usize>,
-    browser_state: State<'_, BrowserWebviewState>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let Some(wv) = tab_webview(&app, idx) else {
+    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
     post_message_to_webview(&wv, &payload).map_err(failed)
@@ -614,8 +589,9 @@ mod tests {
     }
 
     #[test]
-    fn webview_label_includes_tab_index() {
-        assert_eq!(webview_label(3), "review-browser-3");
+    fn the_webview_label_is_built_from_the_tab_key() {
+        let key = TabKey::next();
+        assert_eq!(webview_label(key), format!("review-browser-{}", key.get()));
     }
 
     #[test]

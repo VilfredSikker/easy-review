@@ -10,6 +10,7 @@ use er_service::front_end::TabKey;
 use er_service::wire_tab_key;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
+use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::TabWebviews;
 use crate::resources::content_routes;
 use crate::resources::send::{apply, Effects};
@@ -100,29 +101,23 @@ pub(super) fn register_project(root: &str) {
 
 #[derive(Default)]
 struct Webviews {
-    steps: Mutex<Vec<(&'static str, TabKey, usize)>>,
+    steps: Mutex<Vec<(&'static str, TabKey)>>,
 }
 
 impl TabWebviews for Webviews {
-    fn show(&self, _: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String> {
+    fn show(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), String> {
         self.steps
             .lock()
             .map_err(|e| e.to_string())?
-            .push(("show", key, tab_idx));
+            .push(("show", key));
         Ok(())
     }
 
-    fn sync_chrome(
-        &self,
-        _: &ViewStateHandle,
-        key: TabKey,
-        tab_idx: usize,
-        _: bool,
-    ) -> Result<(), String> {
+    fn sync_chrome(&self, _: &ViewStateHandle, key: TabKey, _: bool) -> Result<(), String> {
         self.steps
             .lock()
             .map_err(|e| e.to_string())?
-            .push(("sync", key, tab_idx));
+            .push(("sync", key));
         Ok(())
     }
 }
@@ -368,7 +363,7 @@ fn the_browser_commands_write_the_registry_active_tab() {
         }
 
         let steps = webviews.steps.lock().map(|s| s.clone()).unwrap_or_default();
-        assert_eq!(steps, vec![("show", active, 1)]);
+        assert_eq!(steps, vec![("show", active)]);
     });
 }
 
@@ -405,7 +400,7 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
             }]
         );
         let steps = webviews.steps.lock().map(|s| s.clone()).unwrap_or_default();
-        assert_eq!(steps, vec![("show", active, 1)]);
+        assert_eq!(steps, vec![("show", active)]);
     });
 }
 
@@ -527,5 +522,126 @@ fn the_open_target_reports_its_median() {
         samples.sort_unstable();
         let median = samples[samples.len() / 2];
         println!("open target: median {median:?}, answer {bytes} bytes");
+    });
+}
+
+fn tabs_json(dir: &ReviewFlowTestDir) -> Vec<u8> {
+    fn find(path: &std::path::Path) -> Option<std::path::PathBuf> {
+        if path.file_name().is_some_and(|name| name == "tabs.json") {
+            return Some(path.to_path_buf());
+        }
+        std::fs::read_dir(path)
+            .ok()?
+            .flatten()
+            .find_map(|entry| find(&entry.path()))
+    }
+    let path = find(&dir.path().join("storage")).unwrap_or_else(|| panic!("no tabs.json"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn a_close_closes_only_its_browser_and_a_reorder_closes_none() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, closed) = two_tabs(&state, dir);
+        let tab = content_routes::working_tab(dir_in(dir, "three"));
+        let opened = on_a_thread(&state, "open", move |state| {
+            content_routes::open(state, tab, false)
+        });
+        assert!(opened.is_ok(), "{opened:?}");
+        let third = state.service.registry().tabs_view().tabs[2].key;
+        let browsers = BrowserRegistry::default();
+        for key in [first, closed, third] {
+            browsers.bump(key);
+        }
+        let closed_label = browsers.entry(closed).label;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        crate::tabs::follow_browsers(&state.service, browsers.clone(), move |key, label| {
+            if let Ok(mut seen) = record.lock() {
+                seen.push((key, label.to_string()));
+            }
+        });
+
+        let reorder = Command::ReorderTabs {
+            key: wire(first),
+            to_idx: 2,
+        };
+        send_tab_command(&state, reorder);
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let deadline = Instant::now() + WAIT;
+        while seen.lock().map(|seen| seen.is_empty()).unwrap_or(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let seen = seen.lock().map(|seen| seen.clone()).unwrap_or_default();
+        assert_eq!(seen, vec![(closed, closed_label)]);
+        let mut kept = browsers.keys();
+        kept.sort();
+        assert_eq!(kept, vec![first, third]);
+        let saved = tabs_json(dir);
+        for key in [first, third] {
+            browsers.bump(key);
+        }
+        assert_eq!(tabs_json(dir), saved);
+        let text = String::from_utf8_lossy(&saved);
+        assert!(!text.contains("review-browser"), "{text}");
+        assert!(!text.contains("generation"), "{text}");
+    });
+}
+
+#[test]
+fn a_browser_tab_key_resolves_only_while_its_tab_is_open() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (inactive, closed) = two_tabs(&state, dir);
+        assert_eq!(
+            crate::browser_webview::tab_key(&state, wire(inactive)).ok(),
+            Some(inactive)
+        );
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let gone = crate::browser_webview::tab_key(&state, wire(closed));
+        assert_eq!(gone.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+    });
+}
+
+#[test]
+fn a_page_opened_for_a_tab_that_closed_meanwhile_is_torn_down() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (open, closed) = two_tabs(&state, dir);
+        let browsers = BrowserRegistry::default();
+        let browser_state = crate::browser_webview::BrowserWebviewState::default();
+        for key in [open, closed] {
+            browsers.bump(key);
+            browser_state.set_tab_annotate_mode(key, true);
+        }
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+
+        let destroyed = Mutex::new(Vec::new());
+        let destroy = |key| destroyed.lock().unwrap().push(key);
+        let kept = crate::browser_webview::still_open(
+            &state,
+            &browsers,
+            &browser_state,
+            open,
+            wire(open),
+            destroy,
+        );
+        assert_eq!(kept.ok(), Some(open));
+        let refused = crate::browser_webview::still_open(
+            &state,
+            &browsers,
+            &browser_state,
+            closed,
+            wire(closed),
+            destroy,
+        );
+
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+        assert_eq!(*destroyed.lock().unwrap(), vec![closed]);
+        assert_eq!(browsers.keys(), vec![open]);
+        assert!(!browser_state.tab_annotate_mode(closed));
+        assert!(browser_state.tab_annotate_mode(open));
     });
 }
