@@ -131,6 +131,13 @@ fn a_stored_status_moves_pr_status_at_the_next_publish() {
         let held = held.status.unwrap_or_else(|| panic!("no status"));
         let mut snapshot = serde_json::to_value(&stored).unwrap_or_else(|e| panic!("{e}"));
         snapshot["is_authored_by_me"] = serde_json::Value::Bool(true);
+        for reviewer in snapshot["reviewers"]
+            .as_array_mut()
+            .unwrap_or_else(|| panic!("no reviewers"))
+        {
+            reviewer["commit_oid"] = serde_json::Value::Null;
+            reviewer["covers_older_commit"] = serde_json::Value::Bool(false);
+        }
         assert_eq!(
             serde_json::to_value(&held).unwrap_or_else(|e| panic!("{e}")),
             snapshot
