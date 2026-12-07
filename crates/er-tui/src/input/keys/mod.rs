@@ -215,6 +215,7 @@ pub enum ConfirmKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
     DeleteComment,
+    CloseComment,
     DismissFinding(DispositionKind),
     Push,
     ClearQuestionsAndNotes,
@@ -759,7 +760,6 @@ mod tests {
         assert_table("comment", &screen, &[&comment]);
 
         for (asked, write, keep) in [
-            (view::ConfirmAction::DeleteComment, "DeleteComment", None),
             (
                 view::ConfirmAction::DeleteWatchedFile { path: "a.env" },
                 "DeleteWatchedFile",
@@ -804,6 +804,28 @@ mod tests {
                 table.push_str(&format!("*k => Confirm({keep})"));
             }
             assert_table(write, &screen, &[&table]);
+        }
+
+        for (delete, close, table) in [
+            (
+                true,
+                true,
+                "*y => Write(DeleteComment)\n*c => Write(CloseComment)\n*n *Esc => Confirm(Cancel)",
+            ),
+            (
+                true,
+                false,
+                "*y => Write(DeleteComment)\n*n *Esc => Confirm(Cancel)",
+            ),
+            (
+                false,
+                true,
+                "*c => Write(CloseComment)\n*n *Esc => Confirm(Cancel)",
+            ),
+        ] {
+            let asked = view::ConfirmAction::DeleteComment { delete, close };
+            screen.chrome.input_mode = InputMode::Confirm(asked);
+            assert_table("DeleteComment", &screen, &[table]);
         }
 
         screen.chrome.input_mode = InputMode::Confirm(view::ConfirmAction::DismissFinding);

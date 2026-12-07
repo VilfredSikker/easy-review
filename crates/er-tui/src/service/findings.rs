@@ -10,14 +10,18 @@
 
 use std::collections::HashSet;
 
-use er_service::front_end::ai::{AiState, DispositionKind, ReviewFocus};
-use er_service::front_end::git::DiffFile;
+use er_service::front_end::ai::{
+    detached_items, AiState, AnnotationKind, DetachedItem, DispositionKind, Place, ReviewFocus,
+};
+use er_service::front_end::git::{DiffFile, DEFAULT_CONTEXT_LINES};
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 use tui_textarea::TextArea;
 
 use super::threads::Focus;
 use super::tui_view::{is_stub, TabViewState};
 use crate::input::keys::AiSummaryAction;
+use crate::ui::panel::{on_file, reason_label};
 
 /// Ctrl+j/k: moves the focus to the next or previous finding in the diff's
 /// files that pass the Gate, wrapping, and selects its file and line.
@@ -127,12 +131,63 @@ pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
     }
 }
 
+#[derive(Default)]
+pub struct DetachedRows {
+    built_for: Option<(u64, usize)>,
+    pub items: Vec<DetachedItem>,
+}
+
+impl DetachedRows {
+    pub fn follow(&mut self, content: &TabContent) {
+        let section = (
+            content.ai.revision,
+            std::sync::Arc::as_ptr(&content.ai).addr(),
+        );
+        if self.built_for == Some(section) {
+            return;
+        }
+        self.built_for = Some(section);
+        self.items = detached_items(&content.ai.state);
+    }
+}
+
+fn focus_item(state: &mut TabViewState, kind: AnnotationKind, id: &str) {
+    if kind == AnnotationKind::Finding {
+        state.focused_finding_id = Some(id.to_string());
+        state.focused_comment_id = None;
+    } else {
+        state.focused_comment_id = Some(id.to_string());
+        state.focused_finding_id = None;
+    }
+}
+
+fn focus_detached_row(state: &mut TabViewState) {
+    if state.review_focus != ReviewFocus::Detached {
+        return;
+    }
+    if let Some(item) = state.detached.items.get(state.review_cursor) {
+        let (kind, id) = (item.kind, item.id.clone());
+        focus_item(state, kind, &id);
+    }
+}
+
 pub fn follow(state: &mut TabViewState, content: &TabContent) {
+    state.detached.follow(content);
+    if state.panel_focus && state.panel == Some(er_service::front_end::ai::PanelContent::AiSummary)
+    {
+        focus_detached_row(state);
+    }
     let revision = content.ai.revision;
     if state.findings_followed == Some(revision) {
         return;
     }
     state.findings_followed = Some(revision);
+    if state.detached.items.is_empty() && state.review_focus == ReviewFocus::Detached {
+        state.review_focus = ReviewFocus::Files;
+        state.review_cursor = 0;
+    } else if !state.detached.items.is_empty() && !content.ai.state.has_data() {
+        state.review_focus = ReviewFocus::Detached;
+    }
     let ai = &content.ai.state;
     let present = |id: &String| {
         ai.review.as_ref().is_some_and(|review| {
@@ -145,72 +200,158 @@ pub fn follow(state: &mut TabViewState, content: &TabContent) {
     if !state.focused_finding_id.as_ref().is_some_and(present) {
         state.focused_finding_id = None;
     }
-    let count = item_count(ai, state.review_focus);
+    let count = item_count(state, ai);
     state.review_cursor = state.review_cursor.min(count.saturating_sub(1));
 }
 
-/// The File panel's j/k: the next or previous finding of the selected file,
-/// wrapping, among the rows the panel draws.
 pub fn step_panel(state: &mut TabViewState, content: &TabContent, forward: bool) {
     let Some(file) = content.diff.files.get(state.selected_file) else {
         return;
     };
-    let drawn = crate::ui::panel::drawn_file_findings(&content.ai.state, &state.layers, &file.path);
+    state.detached.follow(content);
+    let ai = &content.ai.state;
+    let drawn: Vec<(AnnotationKind, String)> = state
+        .detached
+        .items
+        .iter()
+        .filter(|item| on_file(ai, item, &file.path))
+        .map(|item| (item.kind, item.id.clone()))
+        .chain(
+            crate::ui::panel::drawn_file_findings(ai, &state.layers, &file.path)
+                .into_iter()
+                .map(|finding| (AnnotationKind::Finding, finding.id.clone())),
+        )
+        .collect();
     let Some(last) = drawn.len().checked_sub(1) else {
         return;
     };
-    let at = state
-        .focused_finding_id
-        .as_ref()
-        .and_then(|id| drawn.iter().position(|finding| &finding.id == id));
+    let at = drawn.iter().position(|(kind, id)| {
+        let focused = if *kind == AnnotationKind::Finding {
+            &state.focused_finding_id
+        } else {
+            &state.focused_comment_id
+        };
+        focused.as_ref() == Some(id)
+    });
     let next = match (at, forward) {
         (Some(at), true) if at < last => at + 1,
         (Some(_) | None, true) => 0,
         (Some(at), false) => at.checked_sub(1).unwrap_or(last),
         (None, false) => last,
     };
-    state.focused_finding_id = Some(drawn[next].id.clone());
+    let (kind, id) = &drawn[next];
+    focus_item(state, *kind, id);
 }
 
-/// The File panel's Enter: the diff goes to the focused finding's line in
-/// the selected file and the panel lets go. Answers the notice for a line the diff
-/// does not hold.
-pub fn jump_to_focused(state: &mut TabViewState, content: &TabContent) -> Option<String> {
-    let id = state.focused_finding_id.as_deref()?;
-    let file = content.diff.files.get(state.selected_file)?;
+pub enum Focused {
+    Done,
+    Notice(String),
+    Widen {
+        command: Box<Command>,
+        notice: String,
+    },
+}
+
+fn outside_notice(line: Option<usize>) -> String {
+    let line = line.map_or_else(|| "?".to_string(), |line| line.to_string());
+    format!("Line {line} is outside the diff — open in editor to view")
+}
+
+pub fn jump_to_focused(key: TabKey, state: &mut TabViewState, content: &TabContent) -> Focused {
+    let Some(id) = state.focused_finding_id.as_deref() else {
+        return Focused::Done;
+    };
+    let Some(file) = content.diff.files.get(state.selected_file) else {
+        return Focused::Done;
+    };
     let finding = content
         .ai
         .state
-        .file_review(&file.path)?
-        .findings
-        .iter()
-        .find(|finding| finding.id == id)?;
-    let (hunk, start) = (finding.hunk_index, finding.line_start);
-    let hunk_ok = hunk.is_none_or(|hunk| hunk < file.hunks.len());
-    let line_ok = start.is_none_or(|start| {
-        file.hunks
-            .iter()
-            .any(|hunk| hunk.lines.iter().any(|line| line.new_num == Some(start)))
-    });
+        .file_review(&file.path)
+        .and_then(|review| review.findings.iter().find(|finding| finding.id == id));
+    let Some(finding) = finding else {
+        return Focused::Done;
+    };
     state.panel_focus = false;
-    if !hunk_ok || !line_ok {
-        let line = start.map_or_else(|| "?".to_string(), |start| start.to_string());
-        return Some(format!(
-            "Line {line} is outside the diff — open in editor to view"
-        ));
-    }
-    if let Some(hunk) = hunk {
-        state.current_hunk = hunk;
-        state.current_line = None;
-    }
-    if let Some(lines) = file.hunks.get(hunk.unwrap_or(0)).map(|hunk| &hunk.lines) {
-        state.current_line = match start {
-            Some(start) => lines.iter().position(|line| line.new_num == Some(start)),
-            None => Some(lines.len().saturating_sub(1)),
+    let at = match finding.place {
+        Place::Detached { reason } => {
+            return Focused::Notice(format!(
+                "Could not reattach: {} — x to resolve or dismiss",
+                reason_label(reason)
+            ))
+        }
+        Place::OutsideHunks { line_start } => return widen(key, state, content, file, line_start),
+        _ => finding.placed(),
+    };
+    let (hunk, start) = at.map_or((None, None), |at| (at.hunk_index, at.line_start));
+    let found = start.and_then(|start| {
+        let holds = |idx: &usize| {
+            file.hunks[*idx]
+                .lines
+                .iter()
+                .position(|line| line.new_num == Some(start))
+                .map(|line| (*idx, line))
         };
+        hunk.filter(|hunk| *hunk < file.hunks.len())
+            .and_then(|hunk| holds(&hunk))
+            .or_else(|| (0..file.hunks.len()).find_map(|idx| holds(&idx)))
+    });
+    match (start, found, hunk) {
+        (Some(_), Some((hunk, line)), _) => {
+            state.current_hunk = hunk;
+            state.current_line = Some(line);
+        }
+        (None, _, Some(hunk)) if hunk < file.hunks.len() => {
+            state.current_hunk = hunk;
+            state.current_line = Some(file.hunks[hunk].lines.len().saturating_sub(1));
+        }
+        (None, _, None) => {
+            state.current_line = file
+                .hunks
+                .first()
+                .map(|hunk| hunk.lines.len().saturating_sub(1));
+        }
+        _ => return Focused::Notice(outside_notice(start)),
     }
     state.scroll_to_cursor(Some(file));
-    None
+    Focused::Done
+}
+
+fn widen(
+    key: TabKey,
+    state: &mut TabViewState,
+    content: &TabContent,
+    file: &DiffFile,
+    line: usize,
+) -> Focused {
+    if content.tab.identity().is_remote() {
+        return Focused::Notice(outside_notice(Some(line)));
+    }
+    let distance = file
+        .hunks
+        .iter()
+        .map(|hunk| {
+            let end = hunk.new_start + hunk.new_count.saturating_sub(1);
+            hunk.new_start
+                .saturating_sub(line)
+                .max(line.saturating_sub(end))
+        })
+        .min();
+    let Some(distance) = distance else {
+        return Focused::Notice(outside_notice(Some(line)));
+    };
+    let shown = state
+        .context_sent
+        .get(&file.path)
+        .or_else(|| content.diff.context.get(&file.path))
+        .copied()
+        .unwrap_or(DEFAULT_CONTEXT_LINES);
+    let lines = distance.max(shown + 1);
+    let command = super::context::widen(key, state, &file.path, lines);
+    Focused::Widen {
+        command: Box::new(command),
+        notice: format!("Line {line} is outside the hunks — showing {lines} lines of context"),
+    }
 }
 
 pub enum Summary {
@@ -235,24 +376,38 @@ pub fn summary_key(
     action: AiSummaryAction,
 ) -> Summary {
     let ai = &content.ai.state;
+    state.detached.follow(content);
     match action {
         AiSummaryAction::Next => {
-            if state.review_cursor + 1 < item_count(ai, state.review_focus) {
+            if state.review_cursor + 1 < item_count(state, ai) {
                 state.review_cursor += 1;
             }
+            focus_detached_row(state);
         }
-        AiSummaryAction::Prev => state.review_cursor = state.review_cursor.saturating_sub(1),
+        AiSummaryAction::Prev => {
+            state.review_cursor = state.review_cursor.saturating_sub(1);
+            focus_detached_row(state);
+        }
         AiSummaryAction::ToggleFocus => {
+            let detached = !state.detached.items.is_empty();
+            if state.review_focus == ReviewFocus::Detached {
+                state.focused_finding_id = None;
+                state.focused_comment_id = None;
+            }
             state.review_focus = match state.review_focus {
+                ReviewFocus::Detached => ReviewFocus::Files,
                 ReviewFocus::Files => ReviewFocus::Checklist,
+                ReviewFocus::Checklist if detached => ReviewFocus::Detached,
                 ReviewFocus::Checklist => ReviewFocus::Files,
             };
             state.review_cursor = 0;
-            let (files, checklist) = section_offsets(ai);
+            let (files, checklist) = section_offsets(ai, state.detached.items.len());
             state.panel_scroll = match state.review_focus {
+                ReviewFocus::Detached => 0,
                 ReviewFocus::Files => files,
                 ReviewFocus::Checklist => checklist,
             };
+            focus_detached_row(state);
         }
         AiSummaryAction::ToggleChecklistItem => {
             if state.review_focus != ReviewFocus::Checklist {
@@ -305,8 +460,9 @@ pub const fn disposition_label(kind: DispositionKind) -> &'static str {
     }
 }
 
-fn item_count(ai: &AiState, focus: ReviewFocus) -> usize {
-    match focus {
+fn item_count(state: &TabViewState, ai: &AiState) -> usize {
+    match state.review_focus {
+        ReviewFocus::Detached => state.detached.items.len(),
         ReviewFocus::Files => ai.review_file_count(),
         ReviewFocus::Checklist => ai.review_checklist_count(),
     }
@@ -314,9 +470,10 @@ fn item_count(ai: &AiState, focus: ReviewFocus) -> usize {
 
 /// Where the AI Summary panel's files and checklist sections start,
 /// estimated from what the panel draws.
-fn section_offsets(ai: &AiState) -> (u16, u16) {
+fn section_offsets(ai: &AiState, detached: usize) -> (u16, u16) {
+    let section = if detached == 0 { 0 } else { 3 + 3 * detached };
     // The tab bar and rule, then the summary's header and a blank.
-    let mut line: usize = 4;
+    let mut line: usize = 4 + section;
     match &ai.summary {
         Some(summary) => {
             for text in summary.lines() {
@@ -350,7 +507,11 @@ fn section_offsets(ai: &AiState) -> (u16, u16) {
 /// focuses its first anchored finding among the findings the Gate shows.
 fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
     let ai = &content.ai.state;
+    if state.review_focus == ReviewFocus::Detached {
+        return jump_to_detached_file(state, content);
+    }
     let path = match state.review_focus {
+        ReviewFocus::Detached => None,
         ReviewFocus::Files => ai.review_file_at(state.review_cursor),
         ReviewFocus::Checklist => ai.checklist_file_at(state.review_cursor),
     };
@@ -383,6 +544,33 @@ fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
         state.scroll_on_parse = true;
     } else {
         state.scroll_to_cursor(Some(file));
+    }
+    Summary::Jumped {
+        index,
+        notice: format!("Jumped to: {path}"),
+    }
+}
+
+fn jump_to_detached_file(state: &mut TabViewState, content: &TabContent) -> Summary {
+    let Some(item) = state.detached.items.get(state.review_cursor) else {
+        return Summary::Done;
+    };
+    let ai = &content.ai.state;
+    let files = &content.diff.files;
+    let Some(index) = files.iter().position(|file| on_file(ai, item, &file.path)) else {
+        return Summary::Notice(format!("File not in diff: {}", item.file));
+    };
+    let (kind, id) = (item.kind, item.id.clone());
+    focus_item(state, kind, &id);
+    state.selected_file = index;
+    state.current_hunk = 0;
+    state.current_line = None;
+    state.diff_scroll = 0;
+    state.h_scroll = 0;
+    state.panel = Some(er_service::front_end::ai::PanelContent::FileDetail);
+    let path = files[index].path.clone();
+    if is_stub(&files[index]) {
+        state.scroll_on_parse = true;
     }
     Summary::Jumped {
         index,

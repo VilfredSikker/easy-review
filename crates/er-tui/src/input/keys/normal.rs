@@ -70,12 +70,17 @@ fn panel(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
     if tab.panel == Some(PanelContent::AiSummary) {
         return Some(ai_summary(key));
     }
+    let ai = screen.data.ai;
     let has_findings = tab.panel == Some(PanelContent::FileDetail)
-        && screen
-            .data
-            .file(tab.selected_file)
-            .and_then(|f| screen.data.ai.file_review(&f.path))
-            .is_some_and(|fr| !fr.findings.is_empty());
+        && screen.data.file(tab.selected_file).is_some_and(|f| {
+            ai.file_review(&f.path)
+                .is_some_and(|fr| !fr.findings.is_empty())
+                || screen
+                    .data
+                    .detached
+                    .iter()
+                    .any(|item| crate::ui::panel::on_file(ai, item, &f.path))
+        });
     let action = match key.code {
         KeyCode::Char('j') | KeyCode::Down if has_findings => A::NavigatePanelFinding(true),
         KeyCode::Char('k') | KeyCode::Up if has_findings => A::NavigatePanelFinding(false),

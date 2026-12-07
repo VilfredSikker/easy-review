@@ -19,6 +19,10 @@ fn send(key: TabKey, state: &mut TabViewState, path: &str, lines: usize) -> Comm
     Command::SetFileContext { key, path, lines }
 }
 
+pub fn widen(key: TabKey, state: &mut TabViewState, path: &str, lines: usize) -> Command {
+    send(key, state, path, lines)
+}
+
 /// `+` or `-` on the selected file, with its guards: the command to
 /// send, none, or why there is none.
 pub fn step(

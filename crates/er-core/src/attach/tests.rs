@@ -929,21 +929,20 @@ mod ai_state_lookups {
     }
 
     #[test]
-    fn a_lost_comment_still_draws_at_its_stored_place_with_its_lost_tag() {
+    fn a_lost_comment_is_drawn_nowhere_inline_and_listed_as_detached() {
         let mut q = target_question("q1");
         q.anchor_status = "lost".to_string();
         let state = with_rows(vec![q], Vec::new(), Vec::new());
-        let drawn = state.comments_for_line(PATH, 0, 10);
-        assert_eq!(drawn.len(), 1);
-        assert_eq!(drawn[0].anchor_status(), "lost");
-        assert!(state.comment_place(&drawn[0]).is_detached());
-        assert_eq!(
-            state
-                .comments_for_hunk_or_line_range(PATH, 0, 8, 5, 8, 4)
-                .len(),
-            1
-        );
-        assert_eq!(state.comments_for_hunk(PATH, 0).len(), 1);
+        assert!(state.comments_for_line(PATH, 0, 10).is_empty());
+        assert!(state
+            .comments_for_hunk_or_line_range(PATH, 0, 8, 5, 8, 4)
+            .is_empty());
+        assert!(state.comments_for_hunk(PATH, 0).is_empty());
+        assert!(state.comments_for_file_unanchored(PATH).is_empty());
+        let listed = detached_items(&state);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "q1");
+        assert_eq!(listed[0].original_line, Some(10));
     }
 
     #[test]

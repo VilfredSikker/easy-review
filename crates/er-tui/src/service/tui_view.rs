@@ -223,7 +223,7 @@ pub enum Ask {
     Push,
     DeleteWatchedFile,
     ApprovePr,
-    DeleteComment,
+    DeleteComment { delete: bool, close: bool },
     DismissFinding,
     RemoveReviewComment,
     CleanupQuestions { count: usize },
@@ -309,6 +309,7 @@ pub struct TabViewState {
     pub focused_finding_id: Option<String>,
     pub review_focus: ReviewFocus,
     pub review_cursor: usize,
+    pub detached: super::findings::DetachedRows,
     pub findings_followed: Option<u64>,
     pub place_on_parse: Option<usize>,
     /// The AI revision the Gate last followed; a new one sets it again
@@ -362,6 +363,7 @@ impl Default for TabViewState {
             focused_finding_id: None,
             review_focus: ReviewFocus::Files,
             review_cursor: 0,
+            detached: super::findings::DetachedRows::default(),
             findings_followed: None,
             place_on_parse: None,
             gate_followed: None,
@@ -807,8 +809,8 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 },
                 Mode::Confirm(Ask::Push) => InputMode::Confirm(ConfirmAction::Push),
                 Mode::Confirm(Ask::ApprovePr) => InputMode::Confirm(ConfirmAction::ApprovePR),
-                Mode::Confirm(Ask::DeleteComment) => {
-                    InputMode::Confirm(ConfirmAction::DeleteComment)
+                Mode::Confirm(Ask::DeleteComment { delete, close }) => {
+                    InputMode::Confirm(ConfirmAction::DeleteComment { delete, close })
                 }
                 Mode::Confirm(Ask::DismissFinding) => {
                     InputMode::Confirm(ConfirmAction::DismissFinding)
@@ -926,6 +928,7 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             pr_head_oid: content.pr.head_oid.as_deref(),
             people: er_service::front_end::people_needed::PeopleFacts::of(content, frame.config),
             ai: &content.ai.state,
+            detached: &state.detached.items,
             reviewed_count: frame.reviewed_count,
             filtered_reviewed_count: state.filtered_reviewed_count(content),
             history: super::history::view(&state.history, content, &state.search_query),

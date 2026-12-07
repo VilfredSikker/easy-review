@@ -5,7 +5,7 @@ pub mod view;
 pub mod watched;
 
 use er_service::front_end::ai::{
-    AiState, CommentType, InlineLayers, OpenFindings, PanelContent, ReviewFocus,
+    AiState, CommentType, DetachedItem, InlineLayers, OpenFindings, PanelContent, ReviewFocus,
 };
 use er_service::front_end::config::ErConfig;
 use er_service::front_end::git::{CommitInfo, DiffFile, ProdDiffStats, WatchedFile};
@@ -144,6 +144,7 @@ pub struct SectionData<'a> {
     /// The published AI section's state: the threads, their order and counts
     /// come from its engine methods.
     pub ai: &'a AiState,
+    pub detached: &'a [DetachedItem],
     /// Reviewed and total files, from the reviewed builder.
     pub reviewed_count: (usize, usize),
     /// The same among the files the filter keeps; `None` with no filter.
@@ -181,6 +182,7 @@ mod tests {
             pr_head_oid: None,
             people: Default::default(),
             ai: &scene.content.ai.state,
+            detached: &[],
             reviewed_count: (1, 2),
             filtered_reviewed_count: None,
             history: None,
@@ -215,6 +217,7 @@ mod tests {
             pr_head_oid: None,
             people: Default::default(),
             ai: &scene.content.ai.state,
+            detached: &[],
             reviewed_count: (0, 0),
             filtered_reviewed_count: None,
             history: None,
@@ -264,6 +267,7 @@ mod tests {
             pr_head_oid: Some(&head),
             people: Default::default(),
             ai: &scene.content.ai.state,
+            detached: &[],
             reviewed_count: (0, 0),
             filtered_reviewed_count: None,
             history: None,

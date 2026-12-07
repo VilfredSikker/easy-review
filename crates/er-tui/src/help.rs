@@ -26,7 +26,7 @@ pub const ROWS: [(&str, &str, bool); 63] = [
     ("J / K", "Jump to prev / next comment", false),
     ("Ctrl+J / K", "Jump to prev / next AI finding", false),
     ("r", "Reply to focused comment", false),
-    ("x", "Delete focused comment", false),
+    ("x", "Delete or close focused comment", false),
     ("x", "Dismiss or fix focused AI finding", false),
     ("e", "Edit own comment / open in editor", false),
     (

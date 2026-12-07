@@ -11,7 +11,8 @@ use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
 use crate::screen::Screen;
 use er_service::front_end::ai::{
-    CommentRef, CommentType, Confidence, FindingMark, PanelContent, ReviewFocus, RiskLevel,
+    AiState, AnnotationKind, CommentRef, CommentType, Confidence, DetachReason, DetachedItem,
+    FindingMark, PanelContent, Place, ReviewFocus, RiskLevel,
 };
 use er_service::front_end::approval::{approval_covers_older_commit, older_approval_note};
 
@@ -57,7 +58,7 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
     let ai = screen.data.ai;
     let mut lines: Vec<Line> = Vec::new();
 
-    let has_ai = ai.has_data();
+    let has_ai = ai.has_data() || !screen.data.detached.is_empty();
     let has_pr = screen.data.pr.is_some();
 
     let file_style = if content == PanelContent::FileDetail {
@@ -185,6 +186,31 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
 
+    let detached: Vec<&DetachedItem> = screen
+        .data
+        .detached
+        .iter()
+        .filter(|item| on_file(ai, item, path))
+        .collect();
+    if !detached.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" Could not reattach ({})", detached.len()),
+            Style::default()
+                .fg(styles::LOST_INDICATOR())
+                .add_modifier(Modifier::BOLD),
+        )]));
+        let width = area.width.saturating_sub(3) as usize;
+        for item in detached {
+            let focused = match item.kind {
+                AnnotationKind::Finding => tab.focused_finding_id,
+                _ => tab.focused_comment_id,
+            };
+            let selected = focused == Some(item.id.as_str());
+            lines.extend(detached_row(item, selected, false, width));
+        }
+        lines.push(Line::from(""));
+    }
+
     // AI file risk (assessment metadata — distinct from line-anchored findings below)
     if tab.layers.show_ai_findings {
         if let Some(fr) = ai.file_review(path) {
@@ -309,15 +335,13 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         // Notes get a distinct bullet so they read apart from questions/comments.
         let bullet = if is_note { "▪" } else { "◆" };
 
-        let target = comment
-            .hunk_index()
-            .map(|hi| {
-                comment
-                    .line_start()
-                    .map(|l| format!("h{}:L{}", hi + 1, l))
-                    .unwrap_or_else(|| format!("h{}", hi + 1))
-            })
-            .unwrap_or_else(|| "file".to_string());
+        let at = ai.comment_placed(comment);
+        let target = match at.map_or((None, None), |at| (at.hunk_index, at.line_start)) {
+            (Some(hi), Some(l)) => format!("h{}:L{}", hi + 1, l),
+            (Some(hi), None) => format!("h{}", hi + 1),
+            (None, Some(l)) => format!("L{l}"),
+            (None, None) => "file".to_string(),
+        };
 
         let author = comment.author();
 
@@ -333,6 +357,13 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         if comment.is_stale() {
             header_spans.push(Span::styled(
                 "  ⚠ stale",
+                Style::default().fg(styles::STALE()),
+            ));
+        }
+
+        if ai.comment_place(comment) == Place::Unverified {
+            header_spans.push(Span::styled(
+                "  may have moved",
                 Style::default().fg(styles::STALE()),
             ));
         }
@@ -542,7 +573,7 @@ fn file_finding_rows<'a>(
 ) -> FindingGroups<'a> {
     let passing = sorted_file_findings(fr)
         .into_iter()
-        .filter(|f| f.passes(layers));
+        .filter(|f| f.passes(layers) && !f.place.is_detached());
     let visible = project_file_findings(path, passing, &ai.arbiter_graded_keys);
     FindingGroups::of(&visible)
 }
@@ -622,6 +653,11 @@ fn finding_title_text(finding: &er_service::front_end::ai::Finding) -> String {
         .map(|mark| format!("[{}]", mark.label()))
         .into_iter()
         .chain((!tag.is_empty()).then(|| format!("[{tag}]")))
+        .chain(
+            finding
+                .earlier_review
+                .then(|| "[from an earlier review]".to_string()),
+        )
         .chain(std::iter::once(finding.title.clone()))
         .collect::<Vec<_>>()
         .join(" ")
@@ -874,12 +910,13 @@ fn push_finding(
         }
     }
 
-    if finding.hunk_index.is_some() || finding.line_start.is_some() {
+    let (hunk_index, line_start) = finding
+        .placed()
+        .map_or((None, None), |at| (at.hunk_index, at.line_start));
+    if hunk_index.is_some() || line_start.is_some() {
         let diff_hunks = screen.data.file(tab.selected_file).map(|f| &f.hunks);
-        let hunk_exists = finding
-            .hunk_index
-            .is_none_or(|h| diff_hunks.is_some_and(|hs| h < hs.len()));
-        let line_in_diff = finding.line_start.is_none_or(|ls| {
+        let hunk_exists = hunk_index.is_none_or(|h| diff_hunks.is_some_and(|hs| h < hs.len()));
+        let line_in_diff = line_start.is_none_or(|ls| {
             diff_hunks.is_some_and(|hs| {
                 hs.iter()
                     .any(|hunk| hunk.lines.iter().any(|l| l.new_num == Some(ls)))
@@ -887,7 +924,7 @@ fn push_finding(
         });
         let in_diff = hunk_exists && line_in_diff;
 
-        let (loc, loc_style) = match (finding.hunk_index, finding.line_start) {
+        let (loc, loc_style) = match (hunk_index, line_start) {
             (Some(h), Some(l)) if in_diff => (
                 format!("   hunk {}, line {}", h + 1, l),
                 Style::default().fg(styles::DIM()).bg(bg),
@@ -904,13 +941,24 @@ fn push_finding(
                 "   outside diff".to_string(),
                 Style::default().fg(styles::MUTED()).bg(bg),
             ),
-            (None, Some(l)) => (
+            (None, Some(l)) if in_diff => (
                 format!("   line {}", l),
                 Style::default().fg(styles::DIM()).bg(bg),
             ),
+            (None, Some(l)) => (
+                format!("   line {} (outside diff)", l),
+                Style::default().fg(styles::MUTED()).bg(bg),
+            ),
             (None, None) => unreachable!(),
         };
-        lines.push(Line::from(vec![Span::styled(loc, loc_style)]));
+        let mut spans = vec![Span::styled(loc, loc_style)];
+        if finding.place == Place::Unverified {
+            spans.push(Span::styled(
+                " · may have moved",
+                Style::default().fg(styles::STALE()).bg(bg),
+            ));
+        }
+        lines.push(Line::from(spans));
     }
 
     if finding.resolved && !finding.resolved_note.is_empty() {
@@ -933,6 +981,10 @@ fn render_ai_summary<'a>(
     ai: &'a er_service::front_end::ai::AiState,
 ) {
     let tab = &screen.tab;
+    push_detached_section(lines, area, screen);
+    if !ai.has_data() && !screen.data.detached.is_empty() {
+        return;
+    }
     let ai_stale = ai.is_stale;
     let stale_tag = if ai_stale { " [stale]" } else { "" };
 
@@ -1199,6 +1251,110 @@ fn render_ai_summary<'a>(
             Style::default().fg(styles::MUTED()),
         )]));
     }
+}
+
+pub fn on_file(ai: &AiState, item: &DetachedItem, path: &str) -> bool {
+    item.file == path || ai.renamed_from.get(path) == Some(&item.file)
+}
+
+pub fn reason_label(reason: DetachReason) -> String {
+    match reason {
+        DetachReason::FileLeftDiff => "file left the diff".to_string(),
+        DetachReason::LineGone => "line gone".to_string(),
+        DetachReason::Ambiguous { near: Some(near) } => format!("ambiguous, near line {near}"),
+        DetachReason::Ambiguous { near: None } => "ambiguous".to_string(),
+        DetachReason::HunkGone => "hunk gone".to_string(),
+    }
+}
+
+const fn kind_label(kind: AnnotationKind) -> &'static str {
+    match kind {
+        AnnotationKind::Finding => "finding",
+        AnnotationKind::Question => "question",
+        AnnotationKind::Note => "note",
+        AnnotationKind::Comment => "comment",
+    }
+}
+
+fn push_detached_section(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen) {
+    let detached = screen.data.detached;
+    if detached.is_empty() {
+        return;
+    }
+    let tab = &screen.tab;
+    let focused = tab.review_focus == ReviewFocus::Detached;
+    let header_style = if focused {
+        Style::default()
+            .fg(styles::BRIGHT())
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(styles::LOST_INDICATOR())
+    };
+    lines.push(Line::from(vec![Span::styled(
+        format!(" ─── Could not reattach ({}) ───", detached.len()),
+        header_style,
+    )]));
+    lines.push(Line::from(""));
+    let width = area.width.saturating_sub(3) as usize;
+    for (idx, item) in detached.iter().enumerate() {
+        let selected = focused && idx == tab.review_cursor;
+        lines.extend(detached_row(item, selected, true, width));
+    }
+    lines.push(Line::from(""));
+}
+
+fn detached_row(
+    item: &DetachedItem,
+    selected: bool,
+    with_file: bool,
+    width: usize,
+) -> [Line<'static>; 3] {
+    let bg = if selected {
+        styles::LINE_CURSOR_BG()
+    } else {
+        styles::SURFACE()
+    };
+    let prefix = if selected { "▸" } else { " " };
+    let line = item.original_line.map(|line| line.to_string());
+    let place = match (with_file, line) {
+        (true, Some(line)) => format!(
+            "{}:{line}",
+            shorten_path(&item.file, width.saturating_sub(24))
+        ),
+        (true, None) => shorten_path(&item.file, width.saturating_sub(20)),
+        (false, Some(line)) => format!("line {line}"),
+        (false, None) => "file".to_string(),
+    };
+    let head = Line::from(vec![
+        Span::styled(
+            format!("{prefix} {} ", kind_label(item.kind)),
+            Style::default()
+                .fg(styles::LOST_INDICATOR())
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(place, Style::default().fg(styles::BRIGHT()).bg(bg)),
+    ]);
+    let reason = Line::from(vec![Span::styled(
+        format!(
+            "   {}",
+            clip(&reason_label(item.reason), width.saturating_sub(3))
+        ),
+        Style::default().fg(styles::DIM()).bg(bg),
+    )]);
+    let title = Line::from(vec![Span::styled(
+        format!("   {}", clip(&item.title, width.saturating_sub(3))),
+        Style::default().fg(styles::TEXT()).bg(bg),
+    )]);
+    [head, reason, title]
+}
+
+fn clip(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
+    format!("{kept}…")
 }
 
 fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Screen<'a>) {
