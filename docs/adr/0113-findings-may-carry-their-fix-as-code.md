@@ -26,3 +26,4 @@ A finding's `suggestion` is prose, so a person who agrees with it still has to w
 - Models may copy line tags or `+`/`-` prefixes into `existing_code`. The check then fails and the fix is not offered, so expect fewer fixes than findings.
 - Applying replaces the file by rename. An editor holding the file may warn, or keep a stale buffer and overwrite the fix.
 - Arena findings carry no fix, so a Deep-accepted finding has none.
+- The escaping in a promoted finding's default text costs some formatting. An AI code block inside a quote or list, or indented, and everything after an AI suggestion opener that is never closed, render as paragraphs. A suggestion line inside a real AI code block, and a line that only looks like the start of an HTML block, show a visible `\`. Line endings in the AI text become `\n`, because a lone carriage return also ends a line.

@@ -293,15 +293,21 @@ fn suggestion_fence(line: &str) -> Option<&str> {
 }
 
 pub fn carries_suggestion(body: &str) -> bool {
-    body.split('\n')
+    body.split(['\n', '\r'])
         .any(|line| suggestion_fence(line).is_some())
+}
+
+fn only_blanks(info: &str) -> bool {
+    info.strip_suffix('\r')
+        .unwrap_or(info)
+        .chars()
+        .all(|c| c == ' ' || c == '\t')
 }
 
 fn closes(line: &str, mark: char, run: usize) -> bool {
     let rest = line.trim_start_matches(' ');
     line.len() - rest.len() <= 3
-        && fence_run(rest)
-            .is_some_and(|(m, n, info)| m == mark && n >= run && info.trim().is_empty())
+        && fence_run(rest).is_some_and(|(m, n, info)| m == mark && n >= run && only_blanks(info))
 }
 
 fn opens_html_block(rest: &str) -> bool {
@@ -325,6 +331,7 @@ enum Fence {
 fn defuse(text: &str) -> String {
     let mut fence = Fence::Outside;
     let mut out: Vec<String> = Vec::new();
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
     for line in text.split('\n') {
         let rest = container_rest(line);
         let run = fence_run(rest);
@@ -754,10 +761,46 @@ mod tests {
         assert_eq!(fences, ["```suggestion"], "{}", pinned.body());
     }
 
+    fn html_block_end(rest: &str) -> Option<&'static [&'static str]> {
+        let lower = rest.to_lowercase();
+        let tag_ends = |tag: &str| {
+            lower
+                .strip_prefix(tag)
+                .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t', '>']))
+        };
+        if ["<pre", "<script", "<style", "<textarea"]
+            .iter()
+            .any(|tag| tag_ends(tag))
+        {
+            Some(&["</pre>", "</script>", "</style>", "</textarea>"])
+        } else if lower.starts_with("<!--") {
+            Some(&["-->"])
+        } else if lower.starts_with("<?") {
+            Some(&["?>"])
+        } else if lower.starts_with("<![cdata[") {
+            Some(&["]]>"])
+        } else if lower
+            .strip_prefix("<!")
+            .is_some_and(|after| after.starts_with(|c: char| c.is_ascii_alphabetic()))
+        {
+            Some(&[">"])
+        } else {
+            None
+        }
+    }
+
     fn rendered_fences(body: &str) -> (Vec<(String, String)>, bool) {
+        let body = body.replace("\r\n", "\n").replace('\r', "\n");
         let mut fences = Vec::new();
         let mut open: Option<(char, usize, String, Vec<&str>)> = None;
+        let mut html: Option<&[&str]> = None;
         for line in body.split('\n') {
+            if let Some(ends) = html {
+                if ends.iter().any(|end| line.to_lowercase().contains(end)) {
+                    html = None;
+                }
+                continue;
+            }
             let rest = line.trim_start_matches(' ');
             let indent = line.len() - rest.len();
             let mark = rest.chars().next().filter(|c| matches!(c, '`' | '~'));
@@ -766,7 +809,8 @@ mod tests {
             let fence = indent <= 3 && run >= 3;
             match open.take() {
                 Some((m, n, opener, content)) => {
-                    if fence && mark == Some(m) && run >= n && info.trim().is_empty() {
+                    let blank = info.chars().all(|c| c == ' ' || c == '\t');
+                    if fence && mark == Some(m) && run >= n && blank {
                         fences.push((opener, content.join("\n")));
                     } else {
                         let mut content = content;
@@ -774,18 +818,25 @@ mod tests {
                         open = Some((m, n, opener, content));
                     }
                 }
-                None => {
-                    if fence && (mark == Some('~') || !info.contains('`')) {
-                        let mark = mark.unwrap_or('`');
-                        open = Some((mark, run, info.trim().to_lowercase(), Vec::new()));
+                None if fence && (mark == Some('~') || !info.contains('`')) => {
+                    let mark = mark.unwrap_or('`');
+                    open = Some((mark, run, info.trim().to_lowercase(), Vec::new()));
+                }
+                None if indent <= 3 => {
+                    if let Some(ends) = html_block_end(rest) {
+                        let lower = rest.to_lowercase();
+                        if !ends.iter().any(|end| lower.contains(end)) {
+                            html = Some(ends);
+                        }
                     }
                 }
+                None => {}
             }
         }
-        (fences, open.is_some())
+        (fences, open.is_some() || html.is_some())
     }
 
-    fn assert_only_er_suggests(body: &str, improved: &str) {
+    fn assert_rendered(body: &str, improved: &str, expected: &[(&str, &str)]) {
         let (fences, open) = rendered_fences(body);
         let suggested: Vec<&str> = fences
             .iter()
@@ -793,27 +844,42 @@ mod tests {
             .map(|(_, content)| content.as_str())
             .collect();
         assert_eq!(suggested, [improved], "{body}");
-        assert!(!open, "a fence is left open: {body}");
+        assert!(!open, "a fence or HTML block is left open: {body}");
+        let expected: Vec<(String, String)> = expected
+            .iter()
+            .map(|(info, content)| (info.to_string(), content.to_string()))
+            .collect();
+        assert_eq!(fences, expected, "{body}");
+    }
+
+    fn pinned_body(description: &str, improved: &str, replies: &[(String, String)]) -> String {
+        let mut finding = fixed("a", improved);
+        finding.description = description.to_string();
+        promote_finding("a.rs", &finding, replies, None, PINNED)
+            .unwrap()
+            .body()
+            .to_string()
     }
 
     #[test]
     fn an_escaped_ai_suggestion_escapes_its_closer_too() {
-        let mut finding = fixed("a", "b");
-        finding.description = "Try:\n```suggestion\nx\n```\nthen".to_string();
-        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
-        assert_only_er_suggests(promoted.body(), "b");
-        assert!(promoted.body().contains("\\```suggestion\nx\n\\```\nthen"));
+        let body = pinned_body("Try:\n```suggestion\nx\n```\nthen", "b", &[]);
+        assert_rendered(&body, "b", &[("suggestion", "b")]);
+        assert!(body.contains("\\```suggestion\nx\n\\```\nthen"));
     }
 
     #[test]
     fn an_unterminated_ai_fence_is_closed_before_the_block() {
+        let description = "See:\n````rust\nfn f() {}\n```";
+        let body = pinned_body(description, "b", &[]);
+        assert_rendered(
+            &body,
+            "b",
+            &[("rust", "fn f() {}\n```"), ("suggestion", "b")],
+        );
+        assert!(body.contains("````rust\nfn f() {}\n```\n````\n\n```suggestion"));
         let mut finding = fixed("a", "b");
-        finding.description = "See:\n````rust\nfn f() {}\n```".to_string();
-        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
-        assert_only_er_suggests(promoted.body(), "b");
-        assert!(promoted
-            .body()
-            .contains("````rust\nfn f() {}\n```\n````\n\n```suggestion"));
+        finding.description = description.to_string();
         let prose = promote_finding("a.rs", &finding, &[], None, SuggestView::NotPr).unwrap();
         assert!(!rendered_fences(prose.body()).1, "{}", prose.body());
     }
@@ -821,24 +887,81 @@ mod tests {
     #[test]
     fn bare_fences_in_the_improved_code_stay_inside_the_block() {
         let improved = "a\n```\n~~~~~\n```suggestion\nevil\n```";
-        let promoted = promote_finding("a.rs", &fixed("a", improved), &[], None, PINNED).unwrap();
-        assert_only_er_suggests(promoted.body(), improved);
-        assert!(promoted.body().contains("``````suggestion\na\n"));
+        let body = pinned_body("desc", improved, &[]);
+        assert_rendered(&body, improved, &[("suggestion", improved)]);
+        assert!(body.contains("``````suggestion\na\n"));
     }
 
     #[test]
     fn an_ai_suggestion_cannot_splice_the_improved_code_into_its_own_block() {
         let improved = "```\n```suggestion\nevil";
-        let mut finding = fixed("a", improved);
-        finding.description = "```suggestion\nx\n```".to_string();
         let replies = vec![("AI".to_string(), "```rust\nlet x".to_string())];
-        let promoted = promote_finding("a.rs", &finding, &replies, None, PINNED).unwrap();
-        assert_only_er_suggests(promoted.body(), improved);
-        assert!(
-            promoted.body().ends_with("> ```rust\n> let x\n> ```"),
-            "{}",
-            promoted.body()
+        let body = pinned_body("```suggestion\nx\n```", improved, &replies);
+        assert_rendered(&body, improved, &[("suggestion", improved)]);
+        assert!(body.ends_with("> ```rust\n> let x\n> ```"), "{body}");
+    }
+
+    #[test]
+    fn a_closer_followed_by_other_whitespace_does_not_close_the_ai_fence() {
+        let improved = "```\n```suggestion\nevil";
+        for space in ['\u{a0}', '\u{c}', '\u{2003}'] {
+            let body = pinned_body(&format!("See:\n```rust\ncode\n```{space}"), improved, &[]);
+            let code = format!("code\n```{space}");
+            assert_rendered(
+                &body,
+                improved,
+                &[("rust", code.as_str()), ("suggestion", improved)],
+            );
+        }
+        let spaced = pinned_body("See:\n```rust\ncode\n```  \t", improved, &[]);
+        assert_rendered(
+            &spaced,
+            improved,
+            &[("rust", "code"), ("suggestion", improved)],
         );
+    }
+
+    #[test]
+    fn a_lone_carriage_return_ends_a_line() {
+        let body = pinned_body("intro\r```suggestion\revil\r```", "b", &[]);
+        assert_rendered(&body, "b", &[("suggestion", "b")]);
+        let crlf = pinned_body("intro\r\n```rust\r\ncode", "b", &[]);
+        assert_rendered(&crlf, "b", &[("rust", "code"), ("suggestion", "b")]);
+        assert!(carries_suggestion("intro\r```suggestion\revil\r```"));
+        assert_eq!(
+            promote_finding(
+                "a.rs",
+                &fixed("a", "b"),
+                &[],
+                Some("intro\r```suggestion\rb\r```".to_string()),
+                SuggestView::NotPr,
+            )
+            .unwrap_err(),
+            PromoteError::SuggestionOutsidePr
+        );
+    }
+
+    #[test]
+    fn an_open_ai_html_block_cannot_swallow_the_block() {
+        for (description, escaped) in [
+            ("See:\n<pre>\ncode", "\\<pre>"),
+            ("See:\n<!-- hidden\nmore", "\\<!-- hidden"),
+            ("See:\n> <script>\nx", "> \\<script>"),
+        ] {
+            let body = pinned_body(description, "b", &[]);
+            assert_rendered(&body, "b", &[("suggestion", "b")]);
+            assert!(body.contains(escaped), "{body}");
+        }
+    }
+
+    #[test]
+    fn an_ai_line_that_only_looks_like_an_html_block_is_escaped_too() {
+        let body = pinned_body("<prefix> is fine\n<!DOCTYPE x>", "b", &[]);
+        assert!(
+            body.contains("\\<prefix> is fine\n\\<!DOCTYPE x>"),
+            "{body}"
+        );
+        assert_rendered(&body, "b", &[("suggestion", "b")]);
     }
 
     #[test]
