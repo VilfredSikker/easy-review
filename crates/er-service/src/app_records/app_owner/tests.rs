@@ -587,3 +587,58 @@ fn a_status_fetch_moves_only_its_own_revision() {
         assert_eq!(owner.status_fetched().len(), 2);
     });
 }
+
+#[test]
+fn a_stored_status_carries_its_template_gaps_to_the_wire() {
+    let mut record = status_of(7, "Widgets");
+    record.body_gaps = vec!["The Problem".into(), "How we fix".into()];
+    assert_eq!(
+        super::github_status(&record, None).body_gaps,
+        vec!["The Problem", "How we fix"]
+    );
+}
+
+fn reviewer(
+    name: &str,
+    state: Option<&str>,
+    commit: Option<&str>,
+) -> crate::app_records::sidebar::GhReviewerSummary {
+    crate::app_records::sidebar::GhReviewerSummary {
+        reviewer: name.into(),
+        is_team: false,
+        requested: false,
+        state: state.map(Into::into),
+        commit_oid: commit.map(Into::into),
+    }
+}
+
+#[test]
+fn github_status_marks_an_approval_on_an_older_commit() {
+    let head = "def5678".repeat(5);
+    let old = "abc1234".repeat(5);
+    let mut record = status_of(7, "Widgets");
+    record.head_oid = head.clone();
+    record.reviewers = vec![
+        reviewer("bob", Some("APPROVED"), Some(&old)),
+        reviewer("carol", Some("APPROVED"), Some(&head)),
+        reviewer("dan", Some("DISMISSED"), Some(&old)),
+        reviewer("erin", Some("APPROVED"), None),
+        reviewer("fay", None, None),
+    ];
+    let wire = super::github_status(&record, None).reviewers;
+    let marked: Vec<(&str, bool)> = wire
+        .iter()
+        .map(|r| (r.reviewer.as_str(), r.covers_older_commit))
+        .collect();
+    assert_eq!(
+        marked,
+        vec![
+            ("bob", true),
+            ("carol", false),
+            ("dan", false),
+            ("erin", false),
+            ("fay", false),
+        ]
+    );
+    assert_eq!(wire[0].commit_oid.as_deref(), Some(old.as_str()));
+}

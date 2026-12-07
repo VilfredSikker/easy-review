@@ -52,9 +52,68 @@ impl AcceptedFindings {
     }
 }
 
+impl AcceptedFindings {
+    pub fn remove_ids(&mut self, ids: &[String]) -> bool {
+        let before = self.findings.len();
+        self.findings.retain(|row| !ids.contains(&row.finding.id));
+        self.findings.len() < before
+    }
+
+    pub fn set_resolved(&mut self, id: &str, resolved: bool, resolved_at: &str) -> bool {
+        let mut found = false;
+        for row in self.findings.iter_mut().filter(|row| row.finding.id == id) {
+            found = true;
+            row.finding.set_resolution(resolved, resolved_at);
+        }
+        found
+    }
+}
+
 impl Artifact for AcceptedFindings {
     const KIND: &'static str = "accepted-findings";
     const VERSION: u32 = 1;
     const FILE: &'static str = "accepted-findings.json";
     type Slot = ();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(ids: &[&str]) -> AcceptedFindings {
+        let mut accepted = AcceptedFindings::empty();
+        accepted.extend(ids.iter().map(|id| {
+            serde_json::from_value(serde_json::json!({
+                "file": "a.rs", "run_finding_id": id, "run_id": "r", "run_diff_hash": "h",
+                "accepted_at": "now", "finding": {"id": id, "severity": "low", "title": "t"},
+            }))
+            .unwrap()
+        }));
+        accepted
+    }
+
+    #[test]
+    fn remove_ids_drops_only_the_named_rows() {
+        let mut accepted = rows(&["a", "b", "c"]);
+        assert!(accepted.remove_ids(&["a".to_string(), "c".to_string()]));
+        assert!(!accepted.remove_ids(&["z".to_string()]));
+        let left: Vec<_> = accepted
+            .findings
+            .iter()
+            .map(|row| row.finding.id.as_str())
+            .collect();
+        assert_eq!(left, ["b"]);
+    }
+
+    #[test]
+    fn set_resolved_moves_only_the_status_fields() {
+        let mut accepted = rows(&["a"]);
+        assert!(accepted.set_resolved("a", true, "then"));
+        assert!(accepted.findings[0].finding.resolved);
+        assert_eq!(accepted.findings[0].finding.resolved_at, "then");
+        assert!(accepted.set_resolved("a", false, "later"));
+        assert!(!accepted.findings[0].finding.resolved);
+        assert!(accepted.findings[0].finding.resolved_at.is_empty());
+        assert!(!accepted.set_resolved("z", true, "then"));
+    }
 }

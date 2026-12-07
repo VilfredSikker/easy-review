@@ -23,4 +23,6 @@ pub struct CiCheck {
 pub struct ReviewerStatus {
     pub login: String,
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_oid: Option<String>,
 }

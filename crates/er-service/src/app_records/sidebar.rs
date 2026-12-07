@@ -94,6 +94,23 @@ impl From<er_github::CheckRun> for CheckSummary {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FailedCheckSummary {
+    pub name: String,
+    pub summary: String,
+    pub url: Option<String>,
+}
+
+impl From<er_github::FailedCheck> for FailedCheckSummary {
+    fn from(c: er_github::FailedCheck) -> Self {
+        Self {
+            name: c.name,
+            summary: c.summary,
+            url: c.url,
+        }
+    }
+}
+
 /// One person (or team) on the PR's reviewer list: a pending request, a
 /// submitted review, or both. Folded by `er_github::pr_reviewers`.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -105,6 +122,8 @@ pub struct GhReviewerSummary {
     /// The review that counts for them (`APPROVED`, `CHANGES_REQUESTED`,
     /// `DISMISSED`, `COMMENTED`); `None` until they review.
     pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_oid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -133,6 +152,10 @@ pub struct GithubStatusRecord {
     pub is_draft: bool,
     pub title: String,
     pub body: String,
+    #[serde(default)]
+    pub body_gaps: Vec<String>,
+    #[serde(default)]
+    pub failed_checks: Vec<FailedCheckSummary>,
     pub author: String,
     pub head_ref: String,
     pub base_ref: String,

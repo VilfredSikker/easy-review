@@ -116,6 +116,7 @@ pub struct Launch {
     pub prepared_diff: bool,
     pub host_write_diagram: Option<HostWriteDiagram>,
     pub scoped_stamp: Option<ScopedRunStamp>,
+    pub scoped_inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
     pub config: Arc<ErConfig>,
     pub selection: AiSelection,
     /// The caller tells the person once for a run of several tasks, so the
@@ -370,7 +371,8 @@ pub(crate) fn hold_agent(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    hold(host, hooks, target, name, true, launch)
+    let conflicts = crate::runs::note::tree_conflicts(name);
+    hold(host, hooks, target, name, conflicts, true, launch)
 }
 
 /// [`hold_agent`] past the bucket's admission, so a test can put a host
@@ -383,7 +385,8 @@ pub(crate) fn hold_agent_unadmitted(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    hold(host, hooks, target, name, false, launch)
+    let conflicts = crate::runs::note::tree_conflicts(name);
+    hold(host, hooks, target, name, conflicts, false, launch)
 }
 
 fn hold(
@@ -391,6 +394,7 @@ fn hold(
     hooks: &TaskHooks,
     target: BackgroundTaskTarget,
     name: &str,
+    conflicts: &[&str],
     admitted: bool,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
@@ -409,6 +413,14 @@ fn hold(
             "{name} already running for {}",
             target.display_label()
         ));
+    }
+    let editing = tasks.iter().find(|task| {
+        task.target.er_dir == target.er_dir
+            && task.run.is_some()
+            && conflicts.contains(&task.row.kind.as_str())
+    });
+    if let Some(task) = editing {
+        return Err(crate::runs::note::tree_busy_message(&task.row.kind));
     }
     let (lines_tx, lines) = std::sync::mpsc::channel();
     let started = launch(lines_tx).map_err(|e| e.to_string())?;
@@ -537,6 +549,7 @@ fn launch(
             prepared_diff: launch.prepared_diff,
             host_write_diagram: launch.host_write_diagram,
             scoped_stamp: launch.scoped_stamp,
+            scoped_inputs: launch.scoped_inputs,
             staging,
             config: &launch.config,
             selection: &launch.selection,
@@ -600,7 +613,7 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
             "review".to_string()
         };
         let (status, error, message) = match result {
-            Ok(()) => ("done", None, format!("{what} completed ({label})")),
+            Ok(()) => ("done", None, completed(&what, &label)),
             Err(error) => (
                 "failed",
                 Some(error.clone()),
@@ -624,6 +637,14 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
         target: &target,
         agent,
     });
+}
+
+pub(crate) fn completed(what: &str, label: &str) -> String {
+    if what == crate::runs::fix::FIX_FINDINGS_COMMAND {
+        format!("{what} completed ({label}): run Validate to close what it fixed")
+    } else {
+        format!("{what} completed ({label})")
+    }
 }
 
 pub fn poll(host: &TaskHost, hooks: &TaskHooks) {

@@ -5,50 +5,39 @@ use std::collections::HashMap;
 use crate::{default_handle, CliGitHub, GhError};
 pub use er_core::pr_overview::{CiCheck, PrOverviewData, ReviewerStatus};
 
-fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
-    let mut reviewer_map: HashMap<String, String> = HashMap::new();
+pub(crate) fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
+    let mut reviewer_map: HashMap<String, ReviewerStatus> = HashMap::new();
     for r in reviews_arr {
         if let Some(login) = r["author"]["login"].as_str() {
             let state = r["state"].as_str().unwrap_or("PENDING").to_string();
             if let Some(existing) = reviewer_map.get(login) {
-                if (existing == "APPROVED" || existing == "CHANGES_REQUESTED")
+                if (existing.state == "APPROVED" || existing.state == "CHANGES_REQUESTED")
                     && state == "COMMENTED"
                 {
                     continue;
                 }
             }
-            reviewer_map.insert(login.to_string(), state);
+            reviewer_map.insert(
+                login.to_string(),
+                ReviewerStatus {
+                    login: login.to_string(),
+                    state,
+                    commit_oid: review_commit_oid(r),
+                },
+            );
         }
     }
-    reviewer_map
-        .into_iter()
-        .map(|(login, state)| ReviewerStatus { login, state })
-        .collect()
+    reviewer_map.into_values().collect()
+}
+
+fn review_commit_oid(review: &serde_json::Value) -> Option<String> {
+    non_empty_str(&review["commit"]["oid"])
 }
 
 impl CliGitHub {
     pub(crate) fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         self.run_gh_args(&["pr", "edit", "--body", body], Some(repo_root))
             .map(|_| ())
-    }
-
-    pub(crate) fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError> {
-        let mut args = vec![
-            "pr".to_string(),
-            "review".to_string(),
-            "--approve".to_string(),
-        ];
-        if let (Some(slug), Some(n)) = (remote_repo, pr_number) {
-            args.push("--repo".to_string());
-            args.push(slug.to_string());
-            args.push(n.to_string());
-        }
-        self.run_gh(&args, Some(repo_root), None).map(|_| ())
     }
 }
 
@@ -297,6 +286,7 @@ pub struct PrReviewer {
     pub is_team: bool,
     pub requested: bool,
     pub state: Option<String>,
+    pub commit_oid: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -313,6 +303,7 @@ pub struct PrReview {
     pub state: String,
     pub body: String,
     pub submitted_at: String,
+    pub commit_oid: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -395,6 +386,7 @@ pub fn pr_reviewers(
             is_team: r.is_team,
             requested: true,
             state: None,
+            commit_oid: None,
         })
         .collect();
     let mut ordered: Vec<&PrReview> = reviews
@@ -415,14 +407,16 @@ pub fn pr_reviewers(
                     is_team: false,
                     requested: false,
                     state: None,
+                    commit_oid: None,
                 });
                 out.len() - 1
             }
         };
-        let slot = &mut out[idx].state;
+        let slot = &mut out[idx];
         let decisive = review.state != "COMMENTED";
-        if decisive || slot.is_none() {
-            *slot = Some(review.state.clone());
+        if decisive || slot.state.is_none() {
+            slot.state = Some(review.state.clone());
+            slot.commit_oid = review.commit_oid.clone();
         }
     }
     out
@@ -456,6 +450,7 @@ pub fn parse_pr_reviews(json: &str) -> Result<Vec<PrReview>> {
             state: r["state"].as_str().unwrap_or("").to_string(),
             body: r["body"].as_str().unwrap_or("").to_string(),
             submitted_at: r["submittedAt"].as_str().unwrap_or("").to_string(),
+            commit_oid: review_commit_oid(&r),
         })
         .collect())
 }
@@ -592,18 +587,12 @@ pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
         .map_err(|error| with_prefix("Failed to update PR body", error))
 }
 
-pub fn gh_pr_approve(
-    repo_root: &str,
-    remote_repo: Option<&str>,
-    pr_number: Option<u64>,
-) -> Result<()> {
-    default_handle()
-        .approve(repo_root, remote_repo, pr_number)
-        .map_err(|error| with_prefix("gh pr approve failed", error))
+pub fn check_run_is_failing(check: &CheckRun) -> bool {
+    conclusion_is_failing(&check.conclusion)
 }
 
-pub fn check_run_is_failing(check: &CheckRun) -> bool {
-    let conclusion = check.conclusion.to_ascii_lowercase();
+pub(crate) fn conclusion_is_failing(conclusion: &str) -> bool {
+    let conclusion = conclusion.to_ascii_lowercase();
     matches!(
         conclusion.as_str(),
         "failure"

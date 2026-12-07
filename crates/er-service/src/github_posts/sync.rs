@@ -142,13 +142,17 @@ pub fn rebuild_comment_store(
             github_id: Some(gh.id),
             author: gh.user.login.clone(),
             outdated,
-            stale: outdated,
+            stale: false,
             context_before: anchor_ctx_before,
             context_after: anchor_ctx_after,
             old_line_start: anchor_old_line,
             hunk_header: anchor_hunk_header,
             anchor_status: "original".to_string(),
-            relocated_at_hash: ctx.anchor_hash.clone(),
+            relocated_at_hash: if outdated {
+                String::new()
+            } else {
+                ctx.anchor_hash.clone()
+            },
             finding_ref: None,
             side: gh.side.clone().unwrap_or_else(|| "RIGHT".to_string()),
         });
@@ -869,6 +873,45 @@ mod tests {
         assert_eq!(matching.len(), 1, "exactly one gh-42 entry");
         assert_eq!(matching[0].id, "gh-42");
         assert_eq!(gc.comments.len(), 1, "the pushed local copy is not kept");
+    }
+
+    #[test]
+    fn sync_does_not_seed_stale_from_outdated() {
+        let ctx = comment_sync_context(std::sync::Arc::new(er_github::FakeGitHub::default()));
+        let gc = er_core::annotations::ErGithubComments {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            github: None,
+            comments: Vec::new(),
+        };
+        let listed = |id: u64| -> er_github::GitHubComment {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "body": "text",
+                "path": "src/a.rs",
+                "line": 2,
+                "user": { "login": "viewer" },
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z",
+                "diff_hunk": null
+            }))
+            .unwrap()
+        };
+        let threads = std::collections::HashMap::from([(
+            7,
+            ReviewThreadState {
+                resolved: false,
+                outdated: true,
+            },
+        )]);
+        let gc = rebuild_comment_store(&ctx, gc, &[listed(7), listed(8)], &threads);
+        let outdated = &gc.comments[0];
+        assert!(outdated.outdated, "GitHub's flag is stored as sent");
+        assert!(!outdated.stale);
+        assert_eq!(outdated.relocated_at_hash, "", "the next read places it");
+        let current = &gc.comments[1];
+        assert!(!current.outdated && !current.stale);
+        assert_eq!(current.relocated_at_hash, "hash");
     }
 
     fn comment_sync_context(github: std::sync::Arc<dyn er_github::GitHub>) -> CommentSyncContext {

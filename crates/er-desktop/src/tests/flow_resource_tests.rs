@@ -103,7 +103,15 @@ fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<(), ErErro
     super::on_a_thread(state, "flow start", move |state| {
         let wire = er_service::wire_tab_key(tab);
         let tab = crate::arena_service::tab(state, Some(wire))?;
-        flow_service::run(state, &tab, er_dir, Control::Start("branch".into()))
+        flow_service::run(
+            state,
+            &tab,
+            er_dir,
+            Control::Start {
+                scope: "branch".into(),
+                full: false,
+            },
+        )
     })
 }
 

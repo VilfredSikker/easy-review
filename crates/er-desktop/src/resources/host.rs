@@ -303,6 +303,13 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             write_inbox(desktop, |owner| owner.clear_read_inbox_items(&ids))?;
         }
         Command::RefreshNotifications => refresh_prs(desktop, None)?,
+        Command::RefreshPrStatus {
+            owner,
+            repo,
+            number,
+        } => desktop
+            .app_owner
+            .kick_github_status_refresh(owner, repo, number),
         Command::TestNativeNotification => {
             crate::native_notify::show_test_notification(desktop).map_err(|message| ErError {
                 kind: ErErrorKind::Refused,
@@ -367,12 +374,14 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::UpdateThreadMessage { .. }
         | Command::DeleteThread { .. }
         | Command::ResolveThread { .. }
+        | Command::DeleteGithubComment { .. }
         | Command::PromoteToNote { .. }
         | Command::PromoteToComment { .. }
         | Command::PromoteFindingToComment { .. }
         | Command::ReplyToFinding { .. }
         | Command::DismissFinding { .. }
         | Command::SetFindingResolved { .. }
+        | Command::ApplyFindingFix { .. }
         | Command::RemoveFindingThread { .. }
         | Command::UpdateFindingResponse { .. }
         | Command::DeleteFindingResponse { .. }
@@ -403,6 +412,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunScopedReview { .. }
         | Command::RunValidate { .. }
         | Command::SendNoteToAgent { .. }
+        | Command::FixFindings { .. }
         | Command::RunPrTriage { .. }
         | Command::RunBranchTriage { .. }
         | Command::CancelQueuedTask { .. }
@@ -719,7 +729,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
             .filter_map(|entry| {
                 let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
                 let version = er_service::ui_annotations_version(&content);
-                let annotations = er_service::annotations_version(&content);
+                let annotations = super::annotations::content_version(desktop, &content);
                 Some([
                     (Watched::UiAnnotations(entry.key), version),
                     (Watched::Annotations(entry.key), annotations),

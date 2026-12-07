@@ -1,5 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import type { Command } from "$lib/protocol/generated/Command";
+import type { Disposition } from "$lib/protocol/generated/Disposition";
 import type { LineTarget } from "$lib/protocol/generated/LineTarget";
 import type { PaintedView } from "$lib/protocol/generated/PaintedView";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -62,11 +63,13 @@ const ROUTED: ReadonlySet<string> = new Set([
   "update_thread_message",
   "delete_thread",
   "resolve_thread",
+  "delete_github_comment",
   "promote_to_note",
   "promote_to_comment",
   "promote_finding_to_comment",
   "reply_to_finding",
   "dismiss_finding",
+  "apply_finding_fix",
   "resolve_finding",
   "unresolve_finding",
   "remove_finding_thread",
@@ -84,6 +87,12 @@ const ROUTED: ReadonlySet<string> = new Set([
 
 function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+const DISPOSITIONS: readonly Disposition[] = ["fixed", "wrong", "intentional", "does_not_matter"];
+
+function disposition(value: unknown): Disposition | null {
+  return DISPOSITIONS.find((kind) => kind === value) ?? null;
 }
 
 function num(value: unknown): number | null {
@@ -237,6 +246,8 @@ export function annotationWrite(
       return { command: { kind: "delete_thread", tab, view, id } };
     case "resolve_thread":
       return { command: { kind: "resolve_thread", tab, view, id } };
+    case "delete_github_comment":
+      return { command: { kind: "delete_github_comment", tab, view, id } };
     case "promote_to_note":
       return promoteToNote(a, tab, view, ai);
     case "promote_to_comment":
@@ -257,8 +268,13 @@ function findingWrite(command: string, a: Args, tab: TabKey, view: PaintedView):
   const findingId = text(pick(a, "findingId", "finding_id")) ?? "";
   const responseId = text(pick(a, "responseId", "response_id")) ?? "";
   switch (command) {
-    case "dismiss_finding":
-      return { command: { kind: "dismiss_finding", tab, view, findingId } };
+    case "dismiss_finding": {
+      const answer = disposition(a.disposition);
+      const reason = text(a.reason)?.trim() || null;
+      return answer === null ? null : { command: { kind: "dismiss_finding", tab, view, findingId, disposition: answer, reason } };
+    }
+    case "apply_finding_fix":
+      return { command: { kind: "apply_finding_fix", tab, view, findingId } };
     case "resolve_finding":
     case "unresolve_finding":
       return { command: { kind: "set_finding_resolved", tab, view, findingId, resolved: command === "resolve_finding" } };

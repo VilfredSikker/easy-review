@@ -14,6 +14,7 @@ use super::job_staging::JobStaging;
 use er_agent::argv::{CliFamily, ProviderFamily};
 use er_agent::jobs::{JobLimits, JobSink, JobSubmission};
 use er_core::config::{AiSelection, ErConfig};
+use er_core::prepared_diff::ScopedInputs;
 use er_core::scoped::ScopedRunStamp;
 use er_core::task_target::BackgroundTaskTarget;
 
@@ -52,6 +53,7 @@ pub struct StageJobRequest<'a> {
     pub prepared_diff: bool,
     pub host_write_diagram: Option<HostWriteDiagram>,
     pub scoped_stamp: Option<ScopedRunStamp>,
+    pub scoped_inputs: Option<Arc<ScopedInputs>>,
     pub staging: Option<Arc<JobStaging>>,
     pub config: &'a ErConfig,
     pub selection: &'a AiSelection,
@@ -69,6 +71,7 @@ pub struct StageJob {
     prepared_diff: bool,
     host_write_diagram: Option<HostWriteDiagram>,
     scoped_stamp: Option<ScopedRunStamp>,
+    scoped_inputs: Option<Arc<ScopedInputs>>,
     staging: Option<Arc<JobStaging>>,
     agent_cmd: String,
     config_args: Vec<String>,
@@ -99,10 +102,14 @@ impl StageJob {
             prepared_diff,
             host_write_diagram,
             scoped_stamp,
+            scoped_inputs,
             staging,
             config,
             selection,
         } = request;
+        if scoped_inputs.is_some() && staging.is_none() {
+            anyhow::bail!("{command_name}: a scoped run has no staging for its narrowed diff");
+        }
         let rules_key = er_git::slug::rules_key(&**git, &target.repo_root, None);
         let (
             agent_cmd,
@@ -244,6 +251,7 @@ impl StageJob {
             prepared_diff,
             host_write_diagram,
             scoped_stamp,
+            scoped_inputs,
             staging,
             agent_cmd,
             config_args,
@@ -287,6 +295,7 @@ impl StageJob {
             prepared_diff,
             host_write_diagram,
             scoped_stamp,
+            scoped_inputs,
             staging,
             agent_cmd,
             config_args,
@@ -397,6 +406,11 @@ impl StageJob {
                 staging
                     .stage_inputs(&er_dir)
                     .with_context(|| format!("{command_name}: failed to stage its inputs"))?;
+                if let Some(inputs) = scoped_inputs.as_deref() {
+                    staging
+                        .stage_scoped_inputs(inputs)
+                        .with_context(|| format!("{command_name}: failed to stage its scope"))?;
+                }
                 super::job_commit::capture_baseline(&kind, scoped_stamp.is_some(), &staging.path())?
             }
             None => None,
@@ -1000,6 +1014,35 @@ mod tests {
     }
 
     #[test]
+    fn a_scoped_job_without_staging_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let config = claude_config();
+            let inputs = er_core::prepared_diff::ScopedInputs::new(DIFF, &["a.rs".to_string()]);
+            let refused = StageJob::prepare(
+                StageJobRequest {
+                    kind: "review",
+                    command_name: "review",
+                    target: &target,
+                    execution_root: None,
+                    prompt: String::new(),
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    scoped_inputs: Some(Arc::new(inputs)),
+                    staging: None,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &er_github::ports::Ports::for_test().git,
+                &er_github::ports::Ports::for_test().github,
+            );
+            assert!(refused.is_err(), "a scoped job ran on the full diff");
+        });
+    }
+
+    #[test]
     fn a_stage_job_runs_through_the_sink_and_commits_without_the_app() {
         let tmp = tempfile::tempdir().unwrap();
         let (bucket, target) = bucket(tmp.path());
@@ -1022,6 +1065,7 @@ mod tests {
                     prepared_diff: true,
                     host_write_diagram: None,
                     scoped_stamp: None,
+                    scoped_inputs: None,
                     staging,
                     config: &config,
                     selection: &AiSelection::default(),
@@ -1088,6 +1132,7 @@ mod tests {
                         custom_prompt: None,
                     }),
                     scoped_stamp: None,
+                    scoped_inputs: None,
                     staging: None,
                     config: &config,
                     selection: &AiSelection::default(),
@@ -1141,6 +1186,7 @@ mod tests {
                     prepared_diff: true,
                     host_write_diagram: None,
                     scoped_stamp: None,
+                    scoped_inputs: None,
                     staging: None,
                     config: &config,
                     selection: &AiSelection::default(),
@@ -1335,6 +1381,7 @@ mod tests {
                     prepared_diff: false,
                     host_write_diagram: None,
                     scoped_stamp: None,
+                    scoped_inputs: None,
                     staging: None,
                     config: &config,
                     selection: &AiSelection::default(),

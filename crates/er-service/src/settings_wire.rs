@@ -189,6 +189,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::ClearReadInboxItems
         | wire::Command::ClearInboxItems { .. }
         | wire::Command::RefreshNotifications
+        | wire::Command::RefreshPrStatus { .. }
         | wire::Command::TestNativeNotification
         | wire::Command::OpenInboxItem { .. }
         | wire::Command::PrefetchInboxItem { .. }
@@ -229,12 +230,14 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::UpdateThreadMessage { .. }
         | wire::Command::DeleteThread { .. }
         | wire::Command::ResolveThread { .. }
+        | wire::Command::DeleteGithubComment { .. }
         | wire::Command::PromoteToNote { .. }
         | wire::Command::PromoteToComment { .. }
         | wire::Command::PromoteFindingToComment { .. }
         | wire::Command::ReplyToFinding { .. }
         | wire::Command::DismissFinding { .. }
         | wire::Command::SetFindingResolved { .. }
+        | wire::Command::ApplyFindingFix { .. }
         | wire::Command::RemoveFindingThread { .. }
         | wire::Command::UpdateFindingResponse { .. }
         | wire::Command::DeleteFindingResponse { .. }
@@ -265,6 +268,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::RunScopedReview { .. }
         | wire::Command::RunValidate { .. }
         | wire::Command::SendNoteToAgent { .. }
+        | wire::Command::FixFindings { .. }
         | wire::Command::RunPrTriage { .. }
         | wire::Command::RunBranchTriage { .. }
         | wire::Command::CancelQueuedTask { .. }

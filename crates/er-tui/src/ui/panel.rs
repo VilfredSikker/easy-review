@@ -11,8 +11,10 @@ use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
 use crate::screen::Screen;
 use er_service::front_end::ai::{
-    CommentRef, CommentType, Confidence, PanelContent, ReviewFocus, RiskLevel,
+    AiState, AnnotationKind, CommentRef, CommentType, Confidence, DetachReason, DetachedItem,
+    FindingMark, PanelContent, Place, ReviewFocus, RiskLevel,
 };
+use er_service::front_end::approval::{approval_covers_older_commit, older_approval_note};
 
 fn check_icon(bucket: Option<&str>) -> (&'static str, ratatui::style::Color) {
     match bucket {
@@ -33,6 +35,15 @@ fn review_state_style(state: &str) -> (&'static str, ratatui::style::Color) {
     }
 }
 
+fn older_approval(
+    reviewer: &er_service::front_end::github::ReviewerStatus,
+    head_oid: Option<&str>,
+) -> Option<String> {
+    let commit = reviewer.commit_oid.as_deref();
+    approval_covers_older_commit(&reviewer.state, commit, head_oid)
+        .then(|| older_approval_note(commit.unwrap_or_default(), head_oid.unwrap_or_default()))
+}
+
 pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
     let panel_content = match &screen.tab.panel {
         Some(c) => *c,
@@ -47,7 +58,7 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
     let ai = screen.data.ai;
     let mut lines: Vec<Line> = Vec::new();
 
-    let has_ai = ai.has_data();
+    let has_ai = ai.has_data() || !screen.data.detached.is_empty();
     let has_pr = screen.data.pr.is_some();
 
     let file_style = if content == PanelContent::FileDetail {
@@ -172,7 +183,33 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             path_style,
         )]));
     }
+    push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
+
+    let detached: Vec<&DetachedItem> = screen
+        .data
+        .detached
+        .iter()
+        .filter(|item| on_file(ai, item, path))
+        .collect();
+    if !detached.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" Could not reattach ({})", detached.len()),
+            Style::default()
+                .fg(styles::LOST_INDICATOR())
+                .add_modifier(Modifier::BOLD),
+        )]));
+        let width = area.width.saturating_sub(3) as usize;
+        for item in detached {
+            let focused = match item.kind {
+                AnnotationKind::Finding => tab.focused_finding_id,
+                _ => tab.focused_comment_id,
+            };
+            let selected = focused == Some(item.id.as_str());
+            lines.extend(detached_row(item, selected, false, width));
+        }
+        lines.push(Line::from(""));
+    }
 
     // AI file risk (assessment metadata — distinct from line-anchored findings below)
     if tab.layers.show_ai_findings {
@@ -298,16 +335,15 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         // Notes get a distinct bullet so they read apart from questions/comments.
         let bullet = if is_note { "▪" } else { "◆" };
 
-        let target = comment
-            .hunk_index()
-            .map(|hi| {
-                comment
-                    .line_start()
-                    .map(|l| format!("h{}:L{}", hi + 1, l))
-                    .unwrap_or_else(|| format!("h{}", hi + 1))
-            })
-            .unwrap_or_else(|| "file".to_string());
+        let at = ai.comment_placed(comment);
+        let target = match at.map_or((None, None), |at| (at.hunk_index, at.line_start)) {
+            (Some(hi), Some(l)) => format!("h{}:L{}", hi + 1, l),
+            (Some(hi), None) => format!("h{}", hi + 1),
+            (None, Some(l)) => format!("L{l}"),
+            (None, None) => "file".to_string(),
+        };
 
+        let unplaced = comment.anchor_status() == "lost" || ai.comment_place(comment).is_detached();
         let author = comment.author();
 
         let mut header_spans = vec![
@@ -316,12 +352,26 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
                 author.to_string(),
                 Style::default().fg(accent).add_modifier(Modifier::BOLD),
             ),
-            Span::styled(format!("  {}", target), Style::default().fg(styles::DIM())),
+            if unplaced {
+                Span::styled(
+                    "  ? could not reattach",
+                    Style::default().fg(styles::LOST_INDICATOR()),
+                )
+            } else {
+                Span::styled(format!("  {}", target), Style::default().fg(styles::DIM()))
+            },
         ];
 
         if comment.is_stale() {
             header_spans.push(Span::styled(
                 "  ⚠ stale",
+                Style::default().fg(styles::STALE()),
+            ));
+        }
+
+        if ai.comment_place(comment) == Place::Unverified {
+            header_spans.push(Span::styled(
+                "  may have moved",
                 Style::default().fg(styles::STALE()),
             ));
         }
@@ -402,7 +452,7 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
         .iter()
         .filter(|f| f.passes(tab.layers))
         .count();
-    let (security, ordinary) = file_finding_rows(ai, tab.layers, path, fr);
+    let groups = file_finding_rows(ai, tab.layers, path, fr);
     let resolved_count = sorted_findings.iter().filter(|f| f.resolved).count();
     let dropped_count = sorted_findings
         .iter()
@@ -411,13 +461,12 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
     let below_gate = sorted_findings
         .len()
         .saturating_sub(passing + resolved_count + dropped_count);
-    let mut header = format!(" Findings ({})", security.len() + ordinary.len());
-    if below_gate > 0 {
-        header.push_str(&format!(" · {} below gate", below_gate));
-    }
-    if resolved_count > 0 {
-        header.push_str(&format!(" · {} resolved", resolved_count));
-    }
+    let header = findings_header(
+        groups.len(),
+        groups.pre_existing_count(),
+        below_gate,
+        resolved_count,
+    );
     lines.push(Line::from(vec![Span::styled(
         header,
         Style::default()
@@ -426,6 +475,11 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
     )]));
     push_arbiter_effect(lines, screen, &fr.findings);
     lines.push(Line::from(""));
+    let FindingGroups {
+        security,
+        own,
+        pre_existing,
+    } = groups;
     let has_security = !security.is_empty();
     if !security.is_empty() {
         lines.push(Line::from(vec![Span::styled(
@@ -438,19 +492,47 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
             push_finding(lines, screen, finding, file_stale, max_w);
         }
     }
-    if !ordinary.is_empty() {
+    if !own.is_empty() {
         if has_security {
             lines.push(Line::from(vec![Span::styled(
-                format!(" Findings ({})", ordinary.len()),
+                format!(" Findings ({})", own.len()),
                 Style::default()
                     .fg(styles::PURPLE())
                     .add_modifier(Modifier::BOLD),
             )]));
         }
-        for finding in ordinary {
+        for finding in own {
             push_finding(lines, screen, finding, file_stale, max_w);
         }
     }
+    if !pre_existing.is_empty() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" Pre-existing ({})", pre_existing.len()),
+            Style::default().fg(styles::DIM()),
+        )]));
+        for finding in pre_existing {
+            push_finding(lines, screen, finding, file_stale, max_w);
+        }
+    }
+}
+
+fn findings_header(
+    visible: usize,
+    pre_existing: usize,
+    below_gate: usize,
+    resolved: usize,
+) -> String {
+    let mut header = format!(" Findings ({visible})");
+    if pre_existing > 0 {
+        header.push_str(&format!(" · {pre_existing} pre-existing"));
+    }
+    if below_gate > 0 {
+        header.push_str(&format!(" · {below_gate} below gate"));
+    }
+    if resolved > 0 {
+        header.push_str(&format!(" · {resolved} resolved"));
+    }
+    header
 }
 
 /// A file's findings in the File panel's order: resolved last, then by how
@@ -480,9 +562,6 @@ fn sorted_file_findings(
     sorted_findings
 }
 
-/// The findings the File panel draws for `path`, top to bottom: the rows
-/// that pass the Gate, with duplicates collapsed and security first. The
-/// panel's j/k steps through this list.
 pub fn drawn_file_findings<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     layers: &er_service::front_end::ai::InlineLayers,
@@ -491,31 +570,55 @@ pub fn drawn_file_findings<'a>(
     let Some(fr) = ai.file_review(path).filter(|_| layers.show_ai_findings) else {
         return Vec::new();
     };
-    let (security, ordinary) = file_finding_rows(ai, layers, path, fr);
-    security.into_iter().chain(ordinary).collect()
+    file_finding_rows(ai, layers, path, fr).drawn()
 }
 
-/// The File panel's finding rows for `path`, as the security group and the
-/// rest: the findings that pass the Gate, in the panel's order, with
-/// duplicates collapsed. The renderer draws these, and the panel's j/k steps
-/// through them.
 fn file_finding_rows<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     layers: &er_service::front_end::ai::InlineLayers,
     path: &'a str,
     fr: &'a er_service::front_end::ai::ErFileReview,
-) -> FindingRows<'a> {
+) -> FindingGroups<'a> {
     let passing = sorted_file_findings(fr)
         .into_iter()
-        .filter(|f| f.passes(layers));
+        .filter(|f| f.passes(layers) && !f.place.is_detached());
     let visible = project_file_findings(path, passing, &ai.arbiter_graded_keys);
-    security_first(&visible)
+    FindingGroups::of(&visible)
 }
 
-type FindingRows<'a> = (
-    Vec<&'a er_service::front_end::ai::Finding>,
-    Vec<&'a er_service::front_end::ai::Finding>,
-);
+struct FindingGroups<'a> {
+    security: Vec<&'a er_service::front_end::ai::Finding>,
+    own: Vec<&'a er_service::front_end::ai::Finding>,
+    pre_existing: Vec<&'a er_service::front_end::ai::Finding>,
+}
+
+impl<'a> FindingGroups<'a> {
+    fn of(findings: &[&'a er_service::front_end::ai::Finding]) -> Self {
+        let (security, rest) = security_first(findings);
+        let (pre_existing, own) = rest.into_iter().partition(|finding| finding.pre_existing);
+        Self {
+            security,
+            own,
+            pre_existing,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.security.len() + self.own.len() + self.pre_existing.len()
+    }
+
+    fn pre_existing_count(&self) -> usize {
+        self.security.iter().filter(|f| f.pre_existing).count() + self.pre_existing.len()
+    }
+
+    fn drawn(self) -> Vec<&'a er_service::front_end::ai::Finding> {
+        self.security
+            .into_iter()
+            .chain(self.own)
+            .chain(self.pre_existing)
+            .collect()
+    }
+}
 
 fn project_file_findings<'a>(
     path: &'a str,
@@ -541,6 +644,31 @@ fn security_first<'a>(
         .iter()
         .copied()
         .partition(|finding| finding.is_security_stage())
+}
+
+pub fn finding_mark_style(mark: FindingMark, severity: Style) -> Style {
+    match mark {
+        FindingMark::Important => severity,
+        FindingMark::Nit => severity.fg(styles::DIM()),
+        FindingMark::PreExisting => severity.fg(styles::PURPLE()),
+    }
+}
+
+fn finding_title_text(finding: &er_service::front_end::ai::Finding) -> String {
+    let tag = finding_display_tag(finding);
+    finding
+        .mark()
+        .map(|mark| format!("[{}]", mark.label()))
+        .into_iter()
+        .chain((!tag.is_empty()).then(|| format!("[{tag}]")))
+        .chain(
+            finding
+                .earlier_review
+                .then(|| "[from an earlier review]".to_string()),
+        )
+        .chain(std::iter::once(finding.title.clone()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn finding_display_tag(finding: &er_service::front_end::ai::Finding) -> String {
@@ -583,6 +711,15 @@ fn push_arbiter_effect(
             format!(" {} by arbiter", parts.join(", ")),
             Style::default().fg(styles::DIM()),
         )]));
+    }
+    let not_posted = not_posted_line(ai.repeat_effect);
+    if let Some(line) = &not_posted {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" {line}"),
+            Style::default().fg(styles::DIM()),
+        )]));
+    }
+    if !parts.is_empty() || not_posted.is_some() {
         // The claims the arbiter removed, on request. The count is
         // the signal; the rows are what you read when it surprises
         // you, and without them a drop is indistinguishable from a
@@ -619,6 +756,78 @@ fn push_arbiter_effect(
             Style::default().fg(styles::YELLOW()),
         )]));
     }
+}
+
+fn push_review_rounds(
+    lines: &mut Vec<Line<'_>>,
+    rounds: Option<&er_service::front_end::ai::ReviewRounds>,
+) {
+    let Some(rounds) = rounds else {
+        return;
+    };
+    if let Some(round) = rounds.last_round() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" {}", round_line(round)),
+            Style::default().fg(styles::DIM()),
+        )]));
+    }
+    if let Some(step_back) = &rounds.step_back {
+        for (index, text) in step_back_block(step_back).into_iter().enumerate() {
+            let style = if index == 0 {
+                Style::default()
+                    .fg(styles::YELLOW())
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(styles::YELLOW())
+            };
+            lines.push(Line::from(vec![Span::styled(format!(" {text}"), style)]));
+        }
+    }
+}
+
+fn round_line(round: &er_service::front_end::ai::ReviewRound) -> String {
+    let mut parts = vec![format!("Round {}", round.n), round.kind.label().to_string()];
+    parts.push(if round.passed {
+        "passed".to_string()
+    } else {
+        format!("{} important open", round.blocking_open)
+    });
+    if round.not_posted > 0 {
+        parts.push(format!("{} found and not posted", round.not_posted));
+    }
+    parts.join(" · ")
+}
+
+fn step_back_block(step_back: &er_service::front_end::ai::StepBack) -> Vec<String> {
+    let mut block = vec![
+        "Step back".to_string(),
+        format!(
+            "Review stopped after round {}: each of the last rounds left an Important finding open.",
+            step_back.after_round
+        ),
+    ];
+    if !step_back.patterns.is_empty() {
+        block.push("Patterns that keep coming back:".to_string());
+        block.extend(
+            step_back
+                .patterns
+                .iter()
+                .map(|pattern| format!("  · {pattern}")),
+        );
+    }
+    block.push("Fix the pattern at its root, or use Review everything again.".to_string());
+    block
+}
+
+fn not_posted_line(effect: er_service::front_end::ai::RepeatEffect) -> Option<String> {
+    let mut parts = Vec::new();
+    if effect.not_posted > 0 {
+        parts.push(format!("{} found and not posted", effect.not_posted));
+    }
+    if effect.recurring > 0 {
+        parts.push(format!("{} recurring", effect.recurring));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 fn push_finding(
@@ -672,23 +881,35 @@ fn push_finding(
             ),
         }
     };
-    let tag = finding_display_tag(finding);
-    let title_text = if tag.is_empty() {
-        finding.title.clone()
-    } else {
-        format!("[{tag}] {}", finding.title)
-    };
-    let title_lines = word_wrap(&title_text, max_w);
+    let mark_style = finding.mark().map(|mark| {
+        let style = if finding.resolved || file_stale {
+            sev_style
+        } else {
+            finding_mark_style(mark, sev_style)
+        };
+        (format!("[{}]", mark.label()), style)
+    });
+    let title_lines = word_wrap(&finding_title_text(finding), max_w);
     for (i, wrapped) in title_lines.iter().enumerate() {
         if i == 0 {
-            lines.push(Line::from(vec![
+            let mut spans = vec![
                 Span::styled(
                     format!("{}{} ", prefix, finding.severity.symbol()),
                     sev_style,
                 ),
                 Span::styled(conf_glyph, conf_style),
-                Span::styled(wrapped.clone(), sev_style),
-            ]));
+            ];
+            match mark_style
+                .as_ref()
+                .and_then(|(mark, style)| Some((wrapped.strip_prefix(mark.as_str())?, mark, style)))
+            {
+                Some((rest, mark, style)) => {
+                    spans.push(Span::styled(mark.clone(), *style));
+                    spans.push(Span::styled(rest.to_string(), sev_style));
+                }
+                None => spans.push(Span::styled(wrapped.clone(), sev_style)),
+            }
+            lines.push(Line::from(spans));
         } else {
             lines.push(Line::from(vec![Span::styled(
                 format!("     {}", wrapped),
@@ -697,12 +918,13 @@ fn push_finding(
         }
     }
 
-    if finding.hunk_index.is_some() || finding.line_start.is_some() {
+    let (hunk_index, line_start) = finding
+        .placed()
+        .map_or((None, None), |at| (at.hunk_index, at.line_start));
+    if hunk_index.is_some() || line_start.is_some() {
         let diff_hunks = screen.data.file(tab.selected_file).map(|f| &f.hunks);
-        let hunk_exists = finding
-            .hunk_index
-            .is_none_or(|h| diff_hunks.is_some_and(|hs| h < hs.len()));
-        let line_in_diff = finding.line_start.is_none_or(|ls| {
+        let hunk_exists = hunk_index.is_none_or(|h| diff_hunks.is_some_and(|hs| h < hs.len()));
+        let line_in_diff = line_start.is_none_or(|ls| {
             diff_hunks.is_some_and(|hs| {
                 hs.iter()
                     .any(|hunk| hunk.lines.iter().any(|l| l.new_num == Some(ls)))
@@ -710,7 +932,7 @@ fn push_finding(
         });
         let in_diff = hunk_exists && line_in_diff;
 
-        let (loc, loc_style) = match (finding.hunk_index, finding.line_start) {
+        let (loc, loc_style) = match (hunk_index, line_start) {
             (Some(h), Some(l)) if in_diff => (
                 format!("   hunk {}, line {}", h + 1, l),
                 Style::default().fg(styles::DIM()).bg(bg),
@@ -727,13 +949,24 @@ fn push_finding(
                 "   outside diff".to_string(),
                 Style::default().fg(styles::MUTED()).bg(bg),
             ),
-            (None, Some(l)) => (
+            (None, Some(l)) if in_diff => (
                 format!("   line {}", l),
                 Style::default().fg(styles::DIM()).bg(bg),
             ),
+            (None, Some(l)) => (
+                format!("   line {} (outside diff)", l),
+                Style::default().fg(styles::MUTED()).bg(bg),
+            ),
             (None, None) => unreachable!(),
         };
-        lines.push(Line::from(vec![Span::styled(loc, loc_style)]));
+        let mut spans = vec![Span::styled(loc, loc_style)];
+        if finding.place == Place::Unverified {
+            spans.push(Span::styled(
+                " · may have moved",
+                Style::default().fg(styles::STALE()).bg(bg),
+            ));
+        }
+        lines.push(Line::from(spans));
     }
 
     if finding.resolved && !finding.resolved_note.is_empty() {
@@ -756,6 +989,10 @@ fn render_ai_summary<'a>(
     ai: &'a er_service::front_end::ai::AiState,
 ) {
     let tab = &screen.tab;
+    push_detached_section(lines, area, screen);
+    if !ai.has_data() && !screen.data.detached.is_empty() {
+        return;
+    }
     let ai_stale = ai.is_stale;
     let stale_tag = if ai_stale { " [stale]" } else { "" };
 
@@ -765,6 +1002,7 @@ fn render_ai_summary<'a>(
             .fg(styles::PURPLE())
             .add_modifier(Modifier::BOLD),
     )]));
+    push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
 
     if let Some(ref triage) = ai.triage {
@@ -790,6 +1028,9 @@ fn render_ai_summary<'a>(
                     Style::default().fg(styles::TEXT()),
                 )]));
             }
+        }
+        if let Some(line) = people_line(Some(triage), !triage_stale, screen.data.people) {
+            lines.push(line);
         }
         if let Some(line) = reach_line(&triage.reach) {
             lines.push(line);
@@ -1020,6 +1261,110 @@ fn render_ai_summary<'a>(
     }
 }
 
+pub fn on_file(ai: &AiState, item: &DetachedItem, path: &str) -> bool {
+    item.file == path || ai.renamed_from.get(path) == Some(&item.file)
+}
+
+pub fn reason_label(reason: DetachReason) -> String {
+    match reason {
+        DetachReason::FileLeftDiff => "file left the diff".to_string(),
+        DetachReason::LineGone => "line gone".to_string(),
+        DetachReason::Ambiguous { near: Some(near) } => format!("ambiguous, near line {near}"),
+        DetachReason::Ambiguous { near: None } => "ambiguous".to_string(),
+        DetachReason::HunkGone => "hunk gone".to_string(),
+    }
+}
+
+const fn kind_label(kind: AnnotationKind) -> &'static str {
+    match kind {
+        AnnotationKind::Finding => "finding",
+        AnnotationKind::Question => "question",
+        AnnotationKind::Note => "note",
+        AnnotationKind::Comment => "comment",
+    }
+}
+
+fn push_detached_section(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen) {
+    let detached = screen.data.detached;
+    if detached.is_empty() {
+        return;
+    }
+    let tab = &screen.tab;
+    let focused = tab.review_focus == ReviewFocus::Detached;
+    let header_style = if focused {
+        Style::default()
+            .fg(styles::BRIGHT())
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(styles::LOST_INDICATOR())
+    };
+    lines.push(Line::from(vec![Span::styled(
+        format!(" ─── Could not reattach ({}) ───", detached.len()),
+        header_style,
+    )]));
+    lines.push(Line::from(""));
+    let width = area.width.saturating_sub(3) as usize;
+    for (idx, item) in detached.iter().enumerate() {
+        let selected = focused && idx == tab.review_cursor;
+        lines.extend(detached_row(item, selected, true, width));
+    }
+    lines.push(Line::from(""));
+}
+
+fn detached_row(
+    item: &DetachedItem,
+    selected: bool,
+    with_file: bool,
+    width: usize,
+) -> [Line<'static>; 3] {
+    let bg = if selected {
+        styles::LINE_CURSOR_BG()
+    } else {
+        styles::SURFACE()
+    };
+    let prefix = if selected { "▸" } else { " " };
+    let line = item.original_line.map(|line| line.to_string());
+    let place = match (with_file, line) {
+        (true, Some(line)) => format!(
+            "{}:{line}",
+            shorten_path(&item.file, width.saturating_sub(24))
+        ),
+        (true, None) => shorten_path(&item.file, width.saturating_sub(20)),
+        (false, Some(line)) => format!("line {line}"),
+        (false, None) => "file".to_string(),
+    };
+    let head = Line::from(vec![
+        Span::styled(
+            format!("{prefix} {} ", kind_label(item.kind)),
+            Style::default()
+                .fg(styles::LOST_INDICATOR())
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(place, Style::default().fg(styles::BRIGHT()).bg(bg)),
+    ]);
+    let reason = Line::from(vec![Span::styled(
+        format!(
+            "   {}",
+            clip(&reason_label(item.reason), width.saturating_sub(3))
+        ),
+        Style::default().fg(styles::DIM()).bg(bg),
+    )]);
+    let title = Line::from(vec![Span::styled(
+        format!("   {}", clip(&item.title, width.saturating_sub(3))),
+        Style::default().fg(styles::TEXT()).bg(bg),
+    )]);
+    [head, reason, title]
+}
+
+fn clip(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
+    format!("{kept}…")
+}
+
 fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Screen<'a>) {
     let ai = screen.data.ai;
     lines.push(Line::from(vec![Span::styled(
@@ -1209,6 +1554,14 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
                 ),
                 Span::styled(label, Style::default().fg(color)),
             ]));
+            if let Some(note) = older_approval(reviewer, screen.data.pr_head_oid) {
+                for wrapped in word_wrap(&note, max_w.saturating_sub(1)) {
+                    lines.push(Line::from(vec![Span::styled(
+                        format!("  {wrapped}"),
+                        Style::default().fg(styles::YELLOW()),
+                    )]));
+                }
+            }
         }
         lines.push(Line::from(""));
     }
@@ -1351,6 +1704,39 @@ fn render_agent_log<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &Screen<'
     }
 }
 
+fn people_line(
+    triage: Option<&er_service::front_end::ai::TriageReview>,
+    fresh: bool,
+    facts: er_service::front_end::people_needed::PeopleFacts<'_>,
+) -> Option<Line<'static>> {
+    use er_service::front_end::people_needed::PeopleNeeded;
+    let label = facts.label(triage?, fresh);
+    let color = match label.level {
+        Some(PeopleNeeded::TwoPeople) => styles::YELLOW(),
+        Some(PeopleNeeded::OnePerson) => styles::TEXT(),
+        Some(PeopleNeeded::NoPerson) => styles::GREEN(),
+        None => styles::DIM(),
+    };
+    let mut spans = vec![
+        Span::styled(" People: ", Style::default().fg(styles::BORDER())),
+        Span::styled(
+            label.level.map_or("unknown", PeopleNeeded::label),
+            Style::default().fg(color),
+        ),
+    ];
+    if let Some(first) = label.reasons.first() {
+        let more = match label.reasons.len().saturating_sub(1) {
+            0 => String::new(),
+            n => format!(" (+{n})"),
+        };
+        spans.push(Span::styled(
+            format!(" · {first}{more}"),
+            Style::default().fg(styles::DIM()),
+        ));
+    }
+    Some(Line::from(spans))
+}
+
 /// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
 /// nothing for triage from before reach existed. An unevidenced guard claim
 /// is left off, same as on the desktop.
@@ -1385,6 +1771,91 @@ mod tests {
     use super::*;
     use er_service::test_support::er_core;
     use std::collections::HashSet;
+
+    #[test]
+    fn the_round_line_and_step_back_show_without_findings_in_the_selected_file() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let mut ai = scene.content.ai.state.clone();
+        ai.review = None;
+        ai.rounds = Some(
+            serde_json::from_value(serde_json::json!({
+                "rounds": [{"n": 3, "kind": "full", "started_at": "t", "blocking_open": 1}],
+                "step_back": {"after_round": 3, "patterns": ["unchecked index"]}
+            }))
+            .unwrap(),
+        );
+        scene.ai(|state| *state = ai);
+        for panel in [PanelContent::FileDetail, PanelContent::AiSummary] {
+            scene.state.panel = Some(panel);
+            let screen = crate::service::golden_tests::screen_of(&scene);
+            let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+            terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+            let drawn: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .chunks(100)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
+                .collect();
+            assert!(
+                drawn.contains("Round 3 · full · 1 important open"),
+                "{panel:?}: {drawn}"
+            );
+            assert!(drawn.contains("Step back"), "{panel:?}: {drawn}");
+            assert!(drawn.contains("· unchecked index"), "{panel:?}: {drawn}");
+        }
+    }
+
+    #[test]
+    fn round_line_shows_kind_and_not_posted() {
+        use er_service::front_end::ai::ReviewRound;
+        let mut round: ReviewRound = serde_json::from_value(serde_json::json!({
+            "n": 2, "kind": "full_by_hand", "blocking_open": 1, "not_posted": 3
+        }))
+        .unwrap();
+        assert_eq!(
+            round_line(&round),
+            "Round 2 · full, by hand · 1 important open · 3 found and not posted"
+        );
+        round.passed = true;
+        round.not_posted = 0;
+        round.n = 3;
+        assert_eq!(round_line(&round), "Round 3 · full, by hand · passed");
+    }
+
+    #[test]
+    fn step_back_block_lists_patterns() {
+        let block = step_back_block(&er_service::front_end::ai::StepBack {
+            created_at: "2026-12-04T00:00:00Z".to_string(),
+            after_round: 3,
+            patterns: vec!["unchecked index".to_string(), "leaked handle".to_string()],
+        });
+        assert_eq!(block[0], "Step back");
+        assert!(block[1].contains("after round 3"));
+        assert!(block.contains(&"  · unchecked index".to_string()));
+        assert!(block.contains(&"  · leaked handle".to_string()));
+        assert!(block
+            .last()
+            .is_some_and(|line| line.contains("Review everything again")));
+    }
+
+    #[test]
+    fn not_posted_line_counts_hidden_and_recurring_findings() {
+        let line = |not_posted, recurring| {
+            not_posted_line(er_service::front_end::ai::RepeatEffect {
+                not_posted,
+                recurring,
+            })
+        };
+        assert_eq!(line(0, 0), None);
+        assert_eq!(line(3, 0).as_deref(), Some("3 found and not posted"));
+        assert_eq!(
+            line(2, 1).as_deref(),
+            Some("2 found and not posted, 1 recurring")
+        );
+        assert_eq!(line(0, 1).as_deref(), Some("1 recurring"));
+    }
 
     fn finding(
         id: &str,
@@ -1481,8 +1952,153 @@ mod tests {
         assert_eq!(steps, ["Shared claim", "Other claim"]);
     }
 
+    #[test]
+    fn drawn_file_findings_draws_pre_existing_last() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let row = |id: &str, title: &str, line: usize, security: bool, pre_existing: bool| {
+            let raised_by = if security {
+                vec!["security"]
+            } else {
+                vec!["general"]
+            };
+            serde_json::json!({
+                "id": id, "severity": "high", "lens": raised_by[0], "category": "correctness",
+                "title": title, "hunk_index": 0, "line_start": line,
+                "raised_by": raised_by, "confidence": "confirmed",
+                "pre_existing": pre_existing
+            })
+        };
+        let findings = [
+            row("old-row", "Old claim", 1, false, true),
+            row("own-row", "Own claim", 2, false, false),
+            row("old-security-row", "Old security claim", 3, true, true),
+        ];
+        let mut ai = scene.content.ai.state.clone();
+        ai.review = Some(
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "diff_hash": "hash",
+                "files": {"src/auth.rs": {"risk": "high", "findings": findings}}
+            }))
+            .unwrap(),
+        );
+        scene.ai(|state| *state = ai);
+        scene.state.panel = Some(PanelContent::FileDetail);
+        let screen = crate::service::golden_tests::screen_of(&scene);
+        let mut terminal = Terminal::new(TestBackend::new(80, 40)).unwrap();
+        terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+        let rows: Vec<String> = terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect();
+        let titles = ["Old security claim", "Own claim", "Old claim"];
+        let drawn: Vec<&str> = rows
+            .iter()
+            .filter_map(|row| titles.into_iter().find(|title| row.contains(title)))
+            .collect();
+        let ai = &scene.content.ai.state;
+        let steps: Vec<&str> = drawn_file_findings(ai, &scene.state.layers, "src/auth.rs")
+            .iter()
+            .map(|finding| finding.title.as_str())
+            .collect();
+        assert_eq!(drawn, steps);
+        assert_eq!(steps, titles);
+        let text = rows.join("\n");
+        assert!(text.contains("Findings (3) · 2 pre-existing"), "{text}");
+        assert!(text.contains(" Pre-existing (1)"), "{text}");
+        let marked = rows
+            .iter()
+            .filter(|row| row.contains("[Pre-existing]"))
+            .count();
+        assert_eq!(marked, 2, "the security row keeps its marker:\n{text}");
+    }
+
+    fn titled(value: serde_json::Value) -> er_service::front_end::ai::Finding {
+        let mut row = serde_json::json!({"id": "f", "severity": "high", "title": "Null deref"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        serde_json::from_value(row).unwrap()
+    }
+
+    #[test]
+    fn finding_title_text_starts_with_the_mark() {
+        let important = titled(serde_json::json!({"lens": "security", "category": "correctness"}));
+        assert_eq!(
+            finding_title_text(&important),
+            "[Important] [security · correctness] Null deref"
+        );
+        let old = titled(serde_json::json!({"lens": "security", "pre_existing": true}));
+        assert_eq!(
+            finding_title_text(&old),
+            "[Pre-existing] [security] Null deref"
+        );
+    }
+
+    #[test]
+    fn finding_title_text_without_lens_tag() {
+        let nit = titled(serde_json::json!({"lens": "general", "severity": "info"}));
+        assert_eq!(finding_title_text(&nit), "[Nit] Null deref");
+        let insight = titled(serde_json::json!({"lens": "professor", "category": "professor"}));
+        assert_eq!(finding_title_text(&insight), "[professor] Null deref");
+    }
+
+    #[test]
+    fn findings_header_counts_pre_existing_apart() {
+        assert_eq!(
+            findings_header(3, 2, 1, 0),
+            " Findings (3) · 2 pre-existing · 1 below gate"
+        );
+    }
+
+    #[test]
+    fn findings_header_unchanged_without_pre_existing() {
+        assert_eq!(
+            findings_header(3, 0, 1, 2),
+            " Findings (3) · 1 below gate · 2 resolved"
+        );
+    }
+
     fn reach_text(reach: &er_core::triage::TriageReach) -> Option<String> {
         reach_line(reach).map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+    }
+
+    fn people_text(triage: Option<&er_core::triage::TriageReview>) -> Option<String> {
+        people_line(triage, true, Default::default())
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+    }
+
+    #[test]
+    fn people_line_hidden_without_triage() {
+        assert!(people_text(None).is_none());
+    }
+
+    #[test]
+    fn people_line_names_the_first_reason() {
+        let triage: er_core::triage::TriageReview = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "diff_stats": {"approx_risk": "low"},
+            "reach": {"level": "isolated"},
+        }))
+        .unwrap();
+        assert_eq!(
+            people_text(Some(&triage)).unwrap(),
+            " People: 1 person · low risk, isolated reach (+1)"
+        );
+        let info: er_core::triage::TriageReview = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "diff_stats": {"approx_risk": "info"},
+        }))
+        .unwrap();
+        assert_eq!(
+            people_text(Some(&info)).unwrap(),
+            " People: unknown · triage gave no risk"
+        );
     }
 
     #[test]

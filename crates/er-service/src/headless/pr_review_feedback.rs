@@ -21,12 +21,18 @@ pub struct PrFindingItem {
     pub title: String,
     pub description: String,
     pub suggestion: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub improved_code: Option<String>,
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
     pub line_end: Option<usize>,
     pub confidence: String,
     pub resolved: bool,
     pub outside_diff: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
     pub responses: Vec<er_core::review::AiResponse>,
     /// `review`, `professor`, or `expert:<id>`.
     pub source: String,
@@ -156,12 +162,15 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
         title: f.title.clone(),
         description: f.description.clone(),
         suggestion: f.suggestion.clone(),
+        existing_code: f.existing_code.clone(),
+        improved_code: f.improved_code.clone(),
         hunk_index: f.hunk_index,
         line_start: f.line_start,
         line_end: f.line_end,
         confidence: format!("{:?}", f.confidence).to_ascii_lowercase(),
         resolved: f.resolved,
         outside_diff: f.outside_diff,
+        pre_existing: f.pre_existing,
         responses: f.responses.clone(),
         source: finding_source(&f.lens),
     }
@@ -503,6 +512,7 @@ fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<Priv
         promoted_to: None,
         finding_ref: place.finding_ref.clone(),
         ai_action: place.ai_action.clone(),
+        blob_id: None,
     })
 }
 
@@ -732,6 +742,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 
@@ -808,10 +819,14 @@ mod tests {
                 line_start: None,
                 line_end: None,
                 line_content: String::new(),
-                stale: false,
+                place: er_core::attach::Place::Original,
                 suggestion: String::new(),
+                existing_code: None,
+                improved_code: None,
+                fix_anchor: er_core::review::FixAnchor::NoFix,
                 related_files: vec![],
                 outside_diff: false,
+                pre_existing: false,
                 confidence: Confidence::default(),
                 verification_plan: String::new(),
                 evidence: vec![],
@@ -820,6 +835,12 @@ mod tests {
                 resolved_note: String::new(),
                 resolved_at: String::new(),
                 promoted_to: None,
+                pattern: String::new(),
+                sites: Vec::new(),
+                recurring: false,
+                earlier_review: false,
+                context_before: Vec::new(),
+                context_after: Vec::new(),
             };
             let review = ErReview {
                 version: 1,
@@ -847,6 +868,58 @@ mod tests {
             assert_eq!(feedback.findings.len(), 1);
             assert_eq!(feedback.findings[0].responses[0].text, "Confirmed.");
         });
+    }
+
+    #[test]
+    fn feedback_carries_the_pre_existing_flag_and_omits_it_when_false() {
+        let finding = |pre_existing: bool| -> Finding {
+            serde_json::from_value(serde_json::json!({
+                "id": "f1",
+                "severity": "high",
+                "title": "Bug",
+                "pre_existing": pre_existing,
+            }))
+            .unwrap()
+        };
+
+        let flagged = finding_to_item("a.rs", &finding(true));
+        assert!(flagged.pre_existing);
+        let json = serde_json::to_value(&flagged).unwrap();
+        assert_eq!(json["pre_existing"], serde_json::Value::Bool(true));
+
+        let plain = finding_to_item("a.rs", &finding(false));
+        assert!(!plain.pre_existing);
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("pre_existing").is_none(), "{json}");
+    }
+
+    #[test]
+    fn feedback_carries_fix_fields_and_omits_them_when_none() {
+        let fixed: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f1",
+            "severity": "high",
+            "title": "Bug",
+            "line_start": 4,
+            "existing_code": "let a = b[i];",
+            "improved_code": "let a = b.get(i);",
+        }))
+        .unwrap();
+        let item = finding_to_item("a.rs", &fixed);
+        assert_eq!(item.existing_code.as_deref(), Some("let a = b[i];"));
+        assert_eq!(item.improved_code.as_deref(), Some("let a = b.get(i);"));
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["existing_code"], "let a = b[i];");
+        assert_eq!(json["improved_code"], "let a = b.get(i);");
+
+        let plain: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f2",
+            "severity": "low",
+            "title": "Nit",
+        }))
+        .unwrap();
+        let json = serde_json::to_value(finding_to_item("a.rs", &plain)).unwrap();
+        assert!(json.get("existing_code").is_none(), "{json}");
+        assert!(json.get("improved_code").is_none(), "{json}");
     }
 
     #[test]

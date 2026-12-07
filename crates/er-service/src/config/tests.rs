@@ -804,3 +804,33 @@ fn overrides_survive_a_config_save_round_trip() {
     assert_eq!(table.classify("src/api/schema/a.ts"), FileKind::Generated);
     assert_eq!(table.classify("lib/x.gen.ts"), FileKind::Generated);
 }
+
+#[test]
+fn a_config_without_people_needed_loads_and_saves_without_the_section() {
+    let config: ErConfig = toml::from_str("[display]\ntheme = \"slate\"\n").unwrap();
+    assert!(config.people_needed.is_empty());
+    let saved = config_toml_string(&config).unwrap();
+    assert!(!saved.contains("people_needed"), "{saved}");
+}
+
+#[test]
+fn people_needed_rules_survive_a_save_and_a_wrong_type_costs_one_entry() {
+    let text = "[people_needed.er]\ntrusted_authors = [\"alice\", 7]\n\n[people_needed.er.always_human]\n\"db/**\" = \"two\"\n\"ci/**\" = 3\n\n[people_needed.broken]\ntrusted_authors = \"alice\"\n\n[people_needed.flat]\n\n[display]\ntheme = \"slate\"\n";
+    let config: ErConfig = toml::from_str(text).unwrap();
+    assert_eq!(config.display.theme, "slate");
+    let er = config.people_needed.repo("er").unwrap();
+    assert_eq!(er.trusted_authors, ["alice"]);
+    assert_eq!(er.always_human.len(), 1);
+    assert_eq!(er.always_human["db/**"], "two");
+    assert!(config
+        .people_needed
+        .repo("broken")
+        .unwrap()
+        .trusted_authors
+        .is_empty());
+
+    let saved = config_toml_string(&config).unwrap();
+    let reloaded: ErConfig = toml::from_str(&saved).unwrap();
+    assert_eq!(reloaded.people_needed, config.people_needed);
+    assert_eq!(config_toml_string(&reloaded).unwrap(), saved);
+}

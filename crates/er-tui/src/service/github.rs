@@ -185,10 +185,11 @@ pub fn known_after_refusal(message: &str) -> Option<PrKnown> {
     (message == NO_PR_FOR_COMMENT).then_some(PrKnown::Absent)
 }
 
-pub fn approve(content: &TabContent) -> Command {
+pub fn approve(content: &TabContent, expected_head: String) -> Command {
     Command::SubmitGithubPrDecision {
         context: content.context.clone(),
         event: ReviewEvent::Approve,
         summary: String::new(),
+        expected_head,
     }
 }

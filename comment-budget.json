@@ -81,7 +81,7 @@
   },
   "crates/er-core/src/review.rs": {
     "comment": {
-      "count": 46
+      "count": 39
     }
   },
   "crates/er-core/src/risk_rules.rs": {
@@ -701,7 +701,7 @@
   },
   "crates/er-service/src/arena.rs": {
     "comment": {
-      "count": 18
+      "count": 16
     }
   },
   "crates/er-service/src/ask_context.rs": {
@@ -791,12 +791,12 @@
   },
   "crates/er-service/src/effect.rs": {
     "comment": {
-      "count": 83
+      "count": 81
     }
   },
   "crates/er-service/src/finding_writes.rs": {
     "comment": {
-      "count": 16
+      "count": 11
     }
   },
   "crates/er-service/src/flow_driver_tests/driver.rs": {
@@ -971,7 +971,7 @@
   },
   "crates/er-service/src/protocol.rs": {
     "comment": {
-      "count": 169
+      "count": 167
     }
   },
   "crates/er-service/src/review_json.rs": {
@@ -1286,7 +1286,7 @@
   },
   "crates/er-tui/src/service/findings.rs": {
     "comment": {
-      "count": 28
+      "count": 23
     }
   },
   "crates/er-tui/src/service/findings_tests.rs": {
@@ -1501,7 +1501,7 @@
   },
   "crates/er-tui/src/ui/diff_view.rs": {
     "comment": {
-      "count": 135
+      "count": 133
     }
   },
   "crates/er-tui/src/ui/file_tree.rs": {
@@ -1526,7 +1526,7 @@
   },
   "crates/er-tui/src/ui/panel.rs": {
     "comment": {
-      "count": 47
+      "count": 40
     }
   },
   "crates/er-tui/src/ui/settings.rs": {

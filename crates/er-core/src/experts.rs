@@ -1,5 +1,5 @@
 use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX, PROFESSOR_LABEL};
-use super::review::{ErReview, Finding, GENERAL_LENS};
+use super::review::{ErReview, Finding, GENERAL_LENS, MENTORSHIP_LENS};
 use super::triage::{TRIAGE_ID, TRIAGE_LABEL};
 use crate::artifact::Artifact;
 use crate::slot::ExpertId;
@@ -10,6 +10,7 @@ pub struct FindingCaps {
     pub per_file: u32,
     pub total: u32,
     pub is_expert: bool,
+    pub pre_existing: u32,
 }
 
 impl FindingCaps {
@@ -18,6 +19,7 @@ impl FindingCaps {
             per_file: 4,
             total: 15,
             is_expert: false,
+            pre_existing: 3,
         }
     }
 
@@ -26,6 +28,22 @@ impl FindingCaps {
             per_file: 2,
             total: 10,
             is_expert: true,
+            pre_existing: 1,
+        }
+    }
+
+    pub const fn mentorship() -> Self {
+        Self {
+            pre_existing: 0,
+            ..Self::expert()
+        }
+    }
+
+    pub fn for_expert(expert_id: &str) -> Self {
+        if expert_id == MENTORSHIP_LENS {
+            Self::mentorship()
+        } else {
+            Self::expert()
         }
     }
 
@@ -34,6 +52,7 @@ impl FindingCaps {
             per_file: 3,
             total: 12,
             is_expert: true,
+            pre_existing: 0,
         }
     }
 }
@@ -98,7 +117,7 @@ pub const EXPERTS: &[ExpertDef] = &[
         id_prefix: "simp",
     },
     ExpertDef {
-        id: "mentorship",
+        id: MENTORSHIP_LENS,
         label: "Mentorship",
         description: "Exemplary patterns and quality worth fostering on the team",
         skill_name: "er-review-mentorship",
@@ -286,6 +305,28 @@ mod tests {
     use crate::review::{Confidence, ErFileReview, RiskLevel};
 
     #[test]
+    fn pre_existing_caps_are_three_general_one_per_lens_and_none_for_teaching() {
+        assert_eq!(FindingCaps::general().pre_existing, 3);
+        for def in EXPERTS.iter().filter(|def| def.id != MENTORSHIP_LENS) {
+            assert_eq!(
+                FindingCaps::for_expert(def.id).pre_existing,
+                1,
+                "{}",
+                def.id
+            );
+        }
+        assert_eq!(FindingCaps::for_expert(MENTORSHIP_LENS).pre_existing, 0);
+        assert_eq!(FindingCaps::professor().pre_existing, 0);
+        assert_eq!(
+            FindingCaps::mentorship(),
+            FindingCaps {
+                pre_existing: 0,
+                ..FindingCaps::expert()
+            }
+        );
+    }
+
+    #[test]
     fn agent_label_maps_general_expert_professor() {
         assert_eq!(agent_label_for_id("security"), "Security");
         assert_eq!(agent_label_for_id("professor"), "Professor");
@@ -315,10 +356,14 @@ mod tests {
             line_start: Some(1),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: crate::attach::Place::Original,
             suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: crate::review::FixAnchor::NoFix,
             related_files: vec![],
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::Confirmed,
             verification_plan: String::new(),
             evidence: vec![],
@@ -327,6 +372,12 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
         }
     }
 

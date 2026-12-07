@@ -25,9 +25,12 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::PostGithubLineComment { tab, target, body } => {
             post_line_comment(desktop, tab, target, &body)
         }
-        Command::SubmitGithubPrDecision { tab, mode, summary } => {
-            submit_decision(desktop, tab, &mode, &summary)
-        }
+        Command::SubmitGithubPrDecision {
+            tab,
+            mode,
+            summary,
+            expected_head,
+        } => submit_decision(desktop, tab, &mode, &summary, expected_head),
         Command::AddPendingReviewComment { tab, target, body } => {
             add_pending(desktop, tab, target, &body)
         }
@@ -39,9 +42,12 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         })
         .map_err(plain)
         .map(|_| Ack::default()),
-        Command::SubmitPendingReview { tab, mode, summary } => {
-            submit_pending(desktop, tab, &mode, summary)
-        }
+        Command::SubmitPendingReview {
+            tab,
+            mode,
+            summary,
+            expected_head,
+        } => submit_pending(desktop, tab, &mode, summary, expected_head),
         Command::RunGithubPrAction { tab, pr, action } => run_pr_action(desktop, tab, pr, &action),
         other => return Routed::Other(other),
     };
@@ -193,7 +199,9 @@ fn annotations_moved(desktop: &DesktopState, wire: er_protocol::TabKey, key: Tab
         .iter()
         .find(|entry| entry.key == key)
         .and_then(|entry| desktop.service.tab_content(key, &entry.descriptor))
-        .map_or(0, |content| er_service::annotations_version(&content));
+        .map_or(0, |content| {
+            super::annotations::content_version(desktop, &content)
+        });
     Ack {
         changed: vec![ResourceChanged {
             key: ResourceKey::Annotations { tab: wire },
@@ -247,6 +255,7 @@ fn submit_decision(
     wire: er_protocol::TabKey,
     mode: &str,
     summary: &str,
+    expected_head: String,
 ) -> Result<Ack, ErError> {
     let event = event(mode)?;
     let summary = summary.trim().to_string();
@@ -262,6 +271,7 @@ fn submit_decision(
             context,
             event,
             summary,
+            expected_head,
         }
     })
     .map_err(|sent| worded(sent, er_service::review_write_message))?;
@@ -298,6 +308,7 @@ fn submit_pending(
     wire: er_protocol::TabKey,
     mode: &str,
     summary: String,
+    expected_head: String,
 ) -> Result<Ack, ErError> {
     let event = event(mode)?;
     let (reply, _) = send(desktop, wire, |context| {
@@ -305,6 +316,7 @@ fn submit_pending(
             context,
             event,
             summary,
+            expected_head,
         }
     })
     .map_err(|sent| worded(sent, er_service::review_write_message))?;

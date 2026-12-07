@@ -388,8 +388,10 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
     let (since, _) = state.apply_patch(loaded(None))?;
     let ai = Box::new(ReloadedAi {
         state: AiState::default(),
+        reattachment: Default::default(),
         stamp: SidecarStamp::default(),
         extras: Default::default(),
+        diff_revision: 0,
     });
     state.apply_patch(ContentPatch::Ai { key, since, ai })?;
     let stack = Box::new(crate::content::StackRead {
@@ -590,4 +592,38 @@ fn sidecars_move_when_newer_created_deleted_or_rearbitrated() {
     assert!(stamp(None, None).moved_to(&loaded), "created");
     assert!(loaded.moved_to(&stamp(None, None)), "deleted");
     assert!(loaded.moved_to(&stamp(at(10), Some(b"x"))), "rearbitrated");
+}
+
+#[test]
+fn history_draws_a_question_it_cannot_place_unverified_and_never_stamps_it() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(views_git());
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        send(&handle, set_mode(key, DiffMode::History))?;
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        let path = Path::new(&er_dir);
+        std::fs::create_dir_all(path)?;
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
+            path,
+            serde_json::json!({ "version": 1, "diff_hash": "old", "questions": [{
+                "id": "q-1", "file": "src/a.rs", "hunk_index": 0, "line_start": 2,
+                "line_content": "b-new", "text": "q", "relocated_at_hash": "old" }] }),
+        );
+        let written = std::fs::read(path.join("questions.json"))?;
+
+        send(&handle, refresh(key))?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(content.tab.mode, DiffMode::History);
+        let ai = crate::annotations_resource(&content, &er_core::config::ErConfig::default()).ai;
+        assert!(ai.detached.is_empty(), "{:?}", ai.detached);
+        let thread = ai.threads.iter().find(|t| t.id == "q-1");
+        assert_eq!(
+            thread.map(|t| (t.unverified, t.detached)),
+            Some((true, false))
+        );
+        assert_eq!(std::fs::read(path.join("questions.json"))?, written);
+        Ok(())
+    })
 }

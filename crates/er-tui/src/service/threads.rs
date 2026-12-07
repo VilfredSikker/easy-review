@@ -56,7 +56,7 @@ pub fn start(
 pub enum Focus {
     Nothing,
     Opened,
-    AskDelete,
+    AskDelete { delete: bool, close: bool },
     Editor,
     Refused(&'static str),
 }
@@ -122,11 +122,15 @@ pub fn start_edit(state: &mut TabViewState, content: &TabContent) -> Focus {
 
 pub fn ask_delete(state: &mut TabViewState, content: &TabContent) -> Focus {
     match focused(state, content) {
-        Ok(comment) if comment.can_delete() => {
+        Ok(comment) => {
+            let delete = comment.can_delete();
+            let close = comment.can_close();
+            if !delete && !close {
+                return Focus::Nothing;
+            }
             state.deleting_comment = Some(comment.id().to_string());
-            Focus::AskDelete
+            Focus::AskDelete { delete, close }
         }
-        Ok(_) => Focus::Nothing,
         Err(focus) => focus,
     }
 }

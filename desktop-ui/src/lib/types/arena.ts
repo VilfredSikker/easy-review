@@ -127,6 +127,7 @@ export interface ArenaFinding {
   evidence?: EvidenceItem[];
   override?: HumanOverride;
   accepted_at?: string;
+  pre_existing?: boolean;
 }
 
 export interface CostEstimate {

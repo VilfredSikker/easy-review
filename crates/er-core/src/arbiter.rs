@@ -207,6 +207,28 @@ const fn confidence_name(confidence: Confidence) -> &'static str {
     }
 }
 
+// ADR 0107
+pub fn carry_verdicts(
+    next: &mut ArbiterReview,
+    prior: Option<&ArbiterReview>,
+    prior_hash: &str,
+    scope_paths: &[String],
+) {
+    let Some(prior) = prior.filter(|prior| prior.diff_hash == prior_hash) else {
+        return;
+    };
+    let scope: HashSet<&str> = scope_paths.iter().map(String::as_str).collect();
+    let judged: HashSet<String> = next.verdicts.iter().map(|v| v.id.clone()).collect();
+    next.verdicts.extend(
+        prior
+            .verdicts
+            .iter()
+            .filter(|verdict| !scope.contains(verdict.file.as_str()))
+            .filter(|verdict| !judged.contains(&verdict.id))
+            .cloned(),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,5 +592,27 @@ mod tests {
             twice.files["src/a.rs"].findings[0].responses.len(),
             "the second pass sees an already-graded finding and adds nothing"
         );
+    }
+
+    #[test]
+    fn a_changes_only_arbiter_keeps_earlier_verdicts_outside_its_scope() {
+        let outside = ArbiterVerdict {
+            id: finding_key("src/b.rs", Some(3), "Outside"),
+            file: "src/b.rs".to_string(),
+            ..verdict(ArbiterRuling::Dropped, None)
+        };
+        let inside = verdict(ArbiterRuling::Kept, None);
+        let prior = arbiter("old", vec![inside.clone(), outside.clone()]);
+        let scope = vec!["src/a.rs".to_string()];
+
+        let mut next = arbiter("new", vec![]);
+        carry_verdicts(&mut next, Some(&prior), "old", &scope);
+        assert_eq!(next.diff_hash, "new");
+        let ids: Vec<&str> = next.verdicts.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(ids, [outside.id.as_str()]);
+
+        let mut from_another_generation = arbiter("new", vec![]);
+        carry_verdicts(&mut from_another_generation, Some(&prior), "older", &scope);
+        assert!(from_another_generation.verdicts.is_empty());
     }
 }

@@ -6,6 +6,7 @@ use crate::review_flow::arena::{
 use anyhow::{bail, Context, Result};
 use er_core::review_flow::{FlowState, ReviewFlow};
 use er_core::task_target::BackgroundTaskTarget;
+use er_store::arena_runs::reviewed_diff;
 use er_store::kinds::accepted_findings::record_accepted;
 use er_store::{ArtifactKey, ArtifactSnapshot, ArtifactStore, Loaded, RelPath, Scope};
 use serde::{Deserialize, Serialize};
@@ -237,7 +238,7 @@ impl ReviewFlows {
         }
 
         let now = er_core::clock::now_rfc3339();
-        let rows = accepted_finding_rows(&run, &finding_ids, &now);
+        let rows = accepted_finding_rows(&run, &finding_ids, &now, &reviewed_diff(&paths, &run));
         if rows.is_empty() {
             bail!("Selection contains a missing, dropped, or already accepted finding");
         }
@@ -294,6 +295,7 @@ impl ReviewFlows {
                 *awaiting_accept = remaining;
             }
         }
+        Self::rerecord_review_round(er_dir, &run.diff_hash);
         self.bump_review_flow_revision();
         host.notify(&format!("Accepted {} finding(s) into Review", rows.len()));
         Ok(rows.len())

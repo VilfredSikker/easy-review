@@ -18,12 +18,17 @@ fn created(id: u64) -> CreatedComment {
     }
 }
 
-fn decision(event: ReviewEvent) -> Command {
+fn decision_at(event: ReviewEvent, expected_head: &str) -> Command {
     Command::SubmitGithubPrDecision {
         context: pr_tab("/unused"),
         event,
         summary: " fine ".to_string(),
+        expected_head: expected_head.to_string(),
     }
+}
+
+fn decision(event: ReviewEvent) -> Command {
+    decision_at(event, "abc123")
 }
 
 #[test]
@@ -147,11 +152,96 @@ fn approving_your_own_pr_decision_is_refused() {
 }
 
 #[test]
+fn a_decision_is_posted_at_the_reviewed_commit() {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_submit_review_remote(Ok(())),
+    );
+    let reply = actor(&github).send_and_wait_with(decision(ReviewEvent::Comment), WAIT);
+    assert_eq!(reply, Ok(Reply::ReviewSubmitted { pr: acme_7() }));
+    let posted = calls_named(&github, &["submit_review_remote"]);
+    assert_eq!(posted, ["submit_review_remote"]);
+    let call = github
+        .calls()
+        .into_iter()
+        .find(|call| call.starts_with("submit_review_remote("))
+        .unwrap_or_default();
+    assert!(call.contains("commit_id=\"abc123\""), "{call}");
+}
+
+#[test]
+fn a_decision_posts_the_trimmed_reviewed_commit() {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_submit_review_remote(Ok(())),
+    );
+    let reply =
+        actor(&github).send_and_wait_with(decision_at(ReviewEvent::Comment, " abc123\n"), WAIT);
+    assert_eq!(reply, Ok(Reply::ReviewSubmitted { pr: acme_7() }));
+    let call = github
+        .calls()
+        .into_iter()
+        .find(|call| call.starts_with("submit_review_remote("))
+        .unwrap_or_default();
+    assert!(call.contains("commit_id=\"abc123\""), "{call}");
+}
+
+#[test]
+fn a_decision_is_refused_once_the_pr_head_moved() {
+    for event in [
+        ReviewEvent::Approve,
+        ReviewEvent::Comment,
+        ReviewEvent::RequestChanges,
+    ] {
+        let github = Arc::new(
+            FakeGitHub::default()
+                .with_viewer_login(Ok("you".to_string()))
+                .with_overview_remote(Ok(Some(overview("someone"))))
+                .with_pr_head_oid(Ok("def4567890".to_string()))
+                .with_submit_review_remote(Ok(())),
+        );
+        let reply = actor(&github).send_and_wait_with(decision(event), WAIT);
+        let message = reply
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            message.contains("head moved from abc123 to def4567"),
+            "{event:?}: {message}"
+        );
+        assert!(
+            calls_named(&github, &["submit_review_remote"]).is_empty(),
+            "{event:?}: a review was posted on a moved head: {:?}",
+            github.calls()
+        );
+    }
+}
+
+#[test]
+fn a_decision_with_no_reviewed_commit_is_refused() {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_submit_review_remote(Ok(())),
+    );
+    let reply = actor(&github).send_and_wait_with(decision_at(ReviewEvent::Comment, " "), WAIT);
+    let refused = WorkspaceError::Failed(crate::NO_REVIEWED_HEAD.to_string());
+    assert_eq!(reply, Err(refused));
+    assert!(calls_named(&github, &["submit_review_remote"]).is_empty());
+}
+
+#[test]
 fn a_decision_error_crosses_the_service_typed() {
     let refused = GhError::Unprocessable {
         message: "Validation Failed".to_string(),
     };
-    let github = Arc::new(FakeGitHub::default().with_submit_review_remote(Err(refused.clone())));
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_submit_review_remote(Err(refused.clone())),
+    );
     let reply = actor(&github).send_and_wait_with(decision(ReviewEvent::RequestChanges), WAIT);
     assert_eq!(reply, Err(WorkspaceError::Github(refused)));
 }

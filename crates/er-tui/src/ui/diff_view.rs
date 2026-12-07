@@ -12,7 +12,7 @@ use crate::screen::view::SplitSide;
 use crate::screen::watched::{SnapshotDiff, WatchedContent, LARGE_FILE_BYTES};
 use crate::screen::{Screen, TabView};
 use er_service::front_end::ai::AiState;
-use er_service::front_end::ai::{CommentRef, CommentType, Finding, RiskLevel};
+use er_service::front_end::ai::{CommentRef, CommentType, Finding, Place, RiskLevel};
 use er_service::front_end::config::ErConfig;
 use er_service::front_end::git::{DiffFile, DiffHunk, DiffLine, LineType};
 use er_service::front_end::tab_identity::DiffMode;
@@ -139,17 +139,31 @@ fn comments_for_hunk_resolved<'a>(
     ai.comments_for_diff_hunk(path, hunk_idx, hunk)
 }
 
-fn hunk_level_comments<'a>(anchors: &'a [CommentRef<'a>]) -> Vec<&'a CommentRef<'a>> {
+fn hunk_level_comments<'a>(ai: &AiState, anchors: &'a [CommentRef<'a>]) -> Vec<&'a CommentRef<'a>> {
     anchors
         .iter()
-        .filter(|c| c.in_reply_to().is_none() && c.line_start().is_none())
+        .filter(|c| {
+            c.in_reply_to().is_none()
+                && ai
+                    .comment_placed(c)
+                    .is_some_and(|at| at.line_start.is_none())
+        })
         .collect()
 }
 
-fn line_comments_at<'a>(anchors: &'a [CommentRef<'a>], line_num: usize) -> Vec<&'a CommentRef<'a>> {
+fn line_comments_at<'a>(
+    ai: &AiState,
+    anchors: &'a [CommentRef<'a>],
+    line_num: usize,
+) -> Vec<&'a CommentRef<'a>> {
     anchors
         .iter()
-        .filter(|c| c.in_reply_to().is_none() && c.line_start() == Some(line_num))
+        .filter(|c| {
+            c.in_reply_to().is_none()
+                && ai
+                    .comment_placed(c)
+                    .is_some_and(|at| at.line_start == Some(line_num))
+        })
         .collect()
 }
 
@@ -329,7 +343,9 @@ impl BlockEmitter<'_> {
     ) {
         self.push(lines, logical_line, |l, focus| {
             let focused = focus && self.comment_focused(comment.id());
-            render_comment_lines(l, comment, self.width, inline, focused);
+            let place = self.ai.comment_place(comment);
+            let line = self.ai.comment_placed(comment).and_then(|at| at.line_start);
+            render_comment_lines(l, comment, (line, place), self.width, (inline, focused));
         });
         for reply in &self.ai.replies_to(comment.id()) {
             self.push(lines, logical_line, |l, focus| {
@@ -582,7 +598,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
         logical_line += 1;
 
         {
-            for comment in hunk_level_comments(&hunk_anchors) {
+            for comment in hunk_level_comments(ai, &hunk_anchors) {
                 if !comment_layer_visible(tab, comment) {
                     continue;
                 }
@@ -709,7 +725,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
                 if !should_render_inline_line_comment(diff_line, hunk, line_num) {
                     continue;
                 }
-                for comment in line_comments_at(&hunk_anchors, line_num) {
+                for comment in line_comments_at(ai, &hunk_anchors, line_num) {
                     if !comment_layer_visible(tab, comment) {
                         continue;
                     }
@@ -768,73 +784,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
             }
         }
         logical_line += 1;
-    }
-
-    // ── Orphaned lost comments (hunk_index exceeded file hunk count) ──
-    // Render after the last hunk so they don't disappear entirely
-    {
-        let num_hunks = file.hunks.len();
-        let orphaned: Vec<CommentRef> = {
-            let mut v = Vec::new();
-            if let Some(qs) = &ai.questions {
-                for q in &qs.questions {
-                    if q.file == file.path
-                        && q.anchor_status == "lost"
-                        && q.hunk_index.is_some_and(|hi| hi >= num_hunks)
-                        && tab.layers.show_questions
-                        && !(tab.layers.hide_resolved && q.resolved)
-                    {
-                        v.push(CommentRef::Question(q));
-                    }
-                }
-            }
-            if let Some(ns) = &ai.notes {
-                for n in &ns.notes {
-                    if n.file == file.path
-                        && n.anchor_status == "lost"
-                        && n.hunk_index.is_some_and(|hi| hi >= num_hunks)
-                        && tab.layers.show_questions
-                        && !(tab.layers.hide_resolved && n.resolved)
-                    {
-                        v.push(CommentRef::Note(n));
-                    }
-                }
-            }
-            if let Some(gc) = &ai.github_comments {
-                for c in &gc.comments {
-                    if c.file == file.path
-                        && c.anchor_status == "lost"
-                        && c.in_reply_to.is_none()
-                        && c.hunk_index.is_some_and(|hi| hi >= num_hunks)
-                        && tab.layers.show_github_comments
-                        && !(tab.layers.hide_resolved && c.resolved)
-                    {
-                        v.push(CommentRef::GithubComment(c));
-                    }
-                }
-            }
-            v
-        };
-        if !orphaned.is_empty() {
-            if logical_line >= render_start && logical_line < render_end {
-                lines.push(Line::from(Span::styled(
-                    "  -- comments from deleted hunks --",
-                    ratatui::style::Style::default().fg(styles::MUTED()),
-                )));
-            }
-            logical_line += 1;
-
-            for comment in &orphaned {
-                let is_focused = tab.focused_comment_id == Some(comment.id());
-                let pre_len = lines.len();
-                render_comment_lines(&mut lines, comment, area.width, false, is_focused);
-                let comment_line_count = lines.len() - pre_len;
-                if logical_line < render_start || logical_line >= render_end {
-                    lines.truncate(pre_len);
-                }
-                logical_line += comment_line_count;
-            }
-        }
     }
 
     let block = Block::default()
@@ -1153,7 +1102,7 @@ fn render_split_side(
 
         // Hunk-level comments — New side renders, Old side pads with blanks.
         {
-            for comment in hunk_level_comments(&hunk_anchors) {
+            for comment in hunk_level_comments(ai, &hunk_anchors) {
                 if !comment_layer_visible(tab, comment) {
                     continue;
                 }
@@ -1276,7 +1225,7 @@ fn render_split_side(
                     .or_else(|| row.left.as_ref().and_then(|c| c.line.old_num)),
             };
             if let Some(line_num) = comment_line_num {
-                for comment in line_comments_at(&hunk_anchors, line_num) {
+                for comment in line_comments_at(ai, &hunk_anchors, line_num) {
                     if !comment_layer_visible(tab, comment) {
                         continue;
                     }
@@ -2320,16 +2269,17 @@ fn render_compacted(f: &mut Frame, area: Rect, file: &er_service::front_end::git
 fn render_comment_lines(
     lines: &mut Vec<Line<'_>>,
     comment: &CommentRef,
+    (line, place): (Option<usize>, Place),
     width: u16,
-    inline: bool,
-    focused: bool,
+    (inline, focused): (bool, bool),
 ) {
+    let unverified = place == Place::Unverified;
     let ctype = comment.comment_type();
     let is_question = ctype == CommentType::Question;
     let is_note = ctype == CommentType::Note;
     let is_stale = comment.is_stale();
     let anchor = comment.anchor_status();
-    let is_lost = anchor == "lost";
+    let is_lost = anchor == "lost" || place.is_detached();
 
     let bg = if focused {
         styles::COMMENT_FOCUS_BG()
@@ -2357,7 +2307,7 @@ fn render_comment_lines(
     let author = comment.author();
 
     if inline {
-        let line_label = if let Some(ln) = comment.line_start() {
+        let line_label = if let Some(ln) = line {
             format!("  \u{256d}\u{2500} {} R{}  ", icon, ln)
         } else {
             format!("  \u{256d}\u{2500} {}  ", icon)
@@ -2406,7 +2356,7 @@ fn render_comment_lines(
                 ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
             ));
         }
-        if anchor == "relocated" {
+        if anchor == "relocated" && !is_lost {
             author_spans.push(Span::styled(
                 "  \u{21aa} moved",
                 ratatui::style::Style::default()
@@ -2415,7 +2365,7 @@ fn render_comment_lines(
             ));
         } else if is_lost {
             author_spans.push(Span::styled(
-                "  ? lost",
+                "  ? could not reattach",
                 ratatui::style::Style::default()
                     .fg(styles::LOST_INDICATOR())
                     .bg(bg),
@@ -2424,6 +2374,12 @@ fn render_comment_lines(
         if is_stale {
             author_spans.push(Span::styled(
                 "  \u{26a0} stale",
+                ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
+            ));
+        }
+        if unverified {
+            author_spans.push(Span::styled(
+                "  may have moved",
                 ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
             ));
         }
@@ -2518,7 +2474,7 @@ fn render_comment_lines(
         ));
     }
 
-    if anchor == "relocated" {
+    if anchor == "relocated" && !is_lost {
         header_spans.push(Span::styled(
             "  \u{21aa} moved",
             ratatui::style::Style::default()
@@ -2527,7 +2483,7 @@ fn render_comment_lines(
         ));
     } else if is_lost {
         header_spans.push(Span::styled(
-            "  ? lost",
+            "  ? could not reattach",
             ratatui::style::Style::default()
                 .fg(styles::LOST_INDICATOR())
                 .bg(bg),
@@ -2537,6 +2493,20 @@ fn render_comment_lines(
     if is_stale {
         header_spans.push(Span::styled(
             "  \u{26a0} stale",
+            ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
+        ));
+    }
+
+    if let Some(line) = line {
+        header_spans.push(Span::styled(
+            format!("  L{line}"),
+            ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
+        ));
+    }
+
+    if unverified {
+        header_spans.push(Span::styled(
+            "  may have moved",
             ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
         ));
     }
@@ -2694,22 +2664,43 @@ fn render_finding_banner(
     };
 
     let stale_tag = if file_stale { " [stale]" } else { "" };
+    let place_tags: String = [
+        (finding.place == Place::Unverified, " [may have moved]"),
+        (
+            finding.outside_diff || matches!(finding.place, Place::OutsideHunks { .. }),
+            " [outside diff]",
+        ),
+        (finding.earlier_review, " [from an earlier review]"),
+    ]
+    .into_iter()
+    .filter_map(|(shown, tag)| shown.then_some(tag))
+    .collect();
 
     let mut title_spans = vec![Span::styled(
         format!("  {} ", finding.severity.symbol()),
         severity_style,
     )];
+    let mark = finding.mark();
+    if let Some(mark) = mark {
+        let style = if file_stale {
+            severity_style
+        } else {
+            super::panel::finding_mark_style(mark, severity_style)
+        };
+        title_spans.push(Span::styled(format!("[{}]", mark.label()), style.bg(bg)));
+    }
     // A finding can carry neither a lens worth naming nor a defect kind, and an
     // empty `[]` reads as a rendering fault.
     let tag = finding.lens_category_tag();
     if !tag.is_empty() {
+        let gap = if mark.is_some() { " " } else { "" };
         title_spans.push(Span::styled(
-            format!("[{tag}]"),
+            format!("{gap}[{tag}]"),
             ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
         ));
     }
     title_spans.push(Span::styled(
-        format!(" {}{}", finding.title, stale_tag),
+        format!(" {}{}{}", finding.title, stale_tag, place_tags),
         ratatui::style::Style::default().fg(styles::ORANGE()).bg(bg),
     ));
     if focused {
@@ -2763,6 +2754,64 @@ fn render_finding_banner(
             Line::from(vec![Span::styled(
                 format!("    \u{2192} {}", truncated),
                 ratatui::style::Style::default().fg(styles::GREEN()).bg(bg),
+            )])
+            .style(ratatui::style::Style::default().bg(bg)),
+        );
+    }
+
+    render_fix_lines(lines, finding, width, bg);
+}
+
+const FIX_PREVIEW_LINES: usize = 10;
+
+fn render_fix_lines(
+    lines: &mut Vec<Line<'_>>,
+    finding: &Finding,
+    width: u16,
+    bg: ratatui::style::Color,
+) {
+    let Some((existing, improved)) = er_service::finding_fix::matching_fix(finding) else {
+        return;
+    };
+    let code = |text: &str| -> Vec<String> {
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        text.split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+            .collect()
+    };
+    let max_len = usize::from(width.saturating_sub(8));
+    let clip = |line: &str| {
+        if line.chars().count() > max_len {
+            let kept: String = line.chars().take(max_len.saturating_sub(1)).collect();
+            format!("{kept}\u{2026}")
+        } else {
+            line.to_string()
+        }
+    };
+    let row = |sign: &str, line: &str, style: ratatui::style::Style| {
+        Line::from(vec![
+            Span::styled("    ", ratatui::style::Style::default().bg(bg)),
+            Span::styled(format!("{sign} {}", clip(line)), style),
+        ])
+        .style(ratatui::style::Style::default().bg(bg))
+    };
+    for line in code(existing) {
+        lines.push(row("-", &line, styles::del_style()));
+    }
+    let added = if improved.is_empty() {
+        Vec::new()
+    } else {
+        code(improved)
+    };
+    for line in added.iter().take(FIX_PREVIEW_LINES) {
+        lines.push(row("+", line, styles::add_style()));
+    }
+    let more = added.len().saturating_sub(FIX_PREVIEW_LINES);
+    if more > 0 {
+        lines.push(
+            Line::from(vec![Span::styled(
+                format!("    \u{2026} {more} more lines"),
+                ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
             )])
             .style(ratatui::style::Style::default().bg(bg)),
         );
@@ -3445,6 +3494,59 @@ mod build_split_rows_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixed(improved: &str, anchor: er_service::front_end::ai::FixAnchor) -> Finding {
+        let mut finding: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f", "severity": "medium", "title": "Index can panic",
+            "suggestion": "Use get", "line_start": 4,
+            "existing_code": "let a = b[i];\nlet c = a;", "improved_code": improved
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        finding.fix_anchor = anchor;
+        finding
+    }
+
+    fn banner(finding: &Finding) -> Vec<Line<'static>> {
+        let mut lines = Vec::new();
+        render_finding_banner(&mut lines, finding, 80, false, false);
+        lines
+    }
+
+    fn text(lines: &[Line<'_>]) -> Vec<String> {
+        lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn banner_draws_the_fix_lines() {
+        use er_service::front_end::ai::FixAnchor;
+        let lines = banner(&fixed("let a = b.get(i);\n", FixAnchor::Matches));
+        assert_eq!(
+            text(&lines)[2..],
+            [
+                "    - let a = b[i];",
+                "    - let c = a;",
+                "    + let a = b.get(i);",
+            ]
+        );
+        assert_eq!(lines[2].spans[1].style, styles::del_style());
+        assert_eq!(lines[4].spans[1].style, styles::add_style());
+
+        let long = (0..12)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let drawn = text(&banner(&fixed(&long, FixAnchor::Matches)));
+        assert_eq!(drawn.len(), 2 + 2 + 10 + 1);
+        assert_eq!(drawn[13], "    + line 9");
+        assert_eq!(drawn[14], "    \u{2026} 2 more lines");
+
+        let deleted = text(&banner(&fixed("", FixAnchor::Matches)));
+        assert_eq!(deleted.len(), 4);
+
+        for anchor in [FixAnchor::Mismatch, FixAnchor::Unchecked, FixAnchor::NoFix] {
+            assert_eq!(banner(&fixed("x", anchor)).len(), 2, "{anchor:?}");
+        }
+    }
 
     #[test]
     fn format_size_bytes_range() {

@@ -177,7 +177,7 @@ impl Panel {
         let note = self.ctx.reviewed_ref_note.as_deref();
         match round {
             Round::Propose => arena_propose_prompt(
-                &self.ctx.patch_path,
+                &self.ctx.paths.diff_annotated().display().to_string(),
                 &reviewer.name,
                 reviewer.agent_kind.as_deref(),
                 review_md,
@@ -605,6 +605,34 @@ mod tests {
     }
 
     #[test]
+    fn round_one_reads_the_annotated_diff_and_cross_rounds_the_patch() {
+        let _env = ArenaEnv::take();
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = bucket(dir.path());
+        let config = config("true", vec![], &["m1"]);
+        let harness = harness(&bucket, &config, "run-annotated");
+        let paths = ArenaPaths::for_run(&bucket, "run-annotated");
+        let annotated = paths.diff_annotated().display().to_string();
+        let patch = paths.diff_patch().display().to_string();
+
+        let propose = harness.panel.prompt(&Round::Propose, &reviewer("r1"), None);
+        let cross = harness.panel.prompt(
+            &Round::Cross {
+                round: 2,
+                findings: "[]".into(),
+            },
+            &reviewer("r1"),
+            None,
+        );
+
+        assert!(
+            propose.contains(&format!("annotated diff at `{annotated}`")),
+            "{propose}"
+        );
+        assert!(cross.contains(&format!("Diff: `{patch}`")), "{cross}");
+    }
+
+    #[test]
     fn panel_never_writes_review_json() {
         let _env = ArenaEnv::take();
         let dir = tempfile::tempdir().unwrap();
@@ -655,6 +683,7 @@ mod tests {
             id: id.into(),
             file: "a.rs".into(),
             line: None,
+            hunk_index: None,
             title: id.into(),
             body: "b".into(),
             severity_by_round: BTreeMap::new(),
@@ -682,6 +711,7 @@ mod tests {
             evidence: vec![],
             override_: None,
             accepted_at: None,
+            pre_existing: false,
         }
     }
 
