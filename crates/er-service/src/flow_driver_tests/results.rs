@@ -769,5 +769,6 @@ fn acceptance_replaces_the_deep_round() {
         assert_eq!(round.blocking_open, 1);
         assert!(!round.passed);
         assert_eq!(round.patterns, ["Kept finding"]);
+        assert_eq!(rounds.rounds_to_pass, None, "the round no longer passes");
     });
 }

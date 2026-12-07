@@ -413,4 +413,48 @@ mod rounds {
             assert_eq!(rounds.pending, Some(pending));
         });
     }
+
+    #[test]
+    fn a_cancelled_flow_leaves_no_pending_round() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = fake_config(&dirs(dir.path()).bucket, "general", &[]);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            harness.start("branch").unwrap();
+            assert!(held(&dirs.bucket).pending.is_some());
+
+            assert!(harness.cancel(&dirs.bucket));
+            harness.run_until_terminal(&dirs.bucket);
+            harness.drain(&dirs.bucket);
+
+            let rounds = held(&dirs.bucket);
+            assert_eq!(rounds.pending, None);
+            assert!(rounds.rounds.is_empty());
+        });
+    }
+
+    #[test]
+    fn a_start_that_fails_after_planning_clears_pending_and_keeps_the_step_back() {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = fake_config(&dirs(dir.path()).bucket, "general", &[]);
+        flow_in(dir.path(), &config, |harness, dirs| {
+            three_failing_rounds(&dirs.bucket);
+            assert!(harness.start("branch").is_err());
+            let shown = held(&dirs.bucket).step_back.expect("the step-back item");
+            std::fs::write(
+                std::path::Path::new(&dirs.bucket).join("flow-backups"),
+                "not a directory",
+            )
+            .unwrap();
+
+            let failed = harness.start_full("branch").unwrap_err();
+
+            assert!(format!("{failed:#}").contains("archive"), "{failed:#}");
+            let rounds = held(&dirs.bucket);
+            assert_eq!(rounds.pending, None);
+            assert_eq!(rounds.step_back, Some(shown));
+            assert_eq!(rounds.rounds.len(), 3);
+        });
+    }
 }

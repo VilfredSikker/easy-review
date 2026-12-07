@@ -5,15 +5,20 @@ use er_core::accepted_findings::AcceptedFindings;
 use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{
-    last_round_start, plan_next_round, record_round, start_round, PendingRound, RoundKind,
-    RoundPlan,
+    abandon_round, last_round_start, plan_next_round, record_round, start_round, PendingRound,
+    RoundKind, RoundPlan, StepBack,
 };
 use er_store::kinds::review_rounds::update_review_rounds;
 
 use super::ReviewFlows;
 
+pub struct StartedRound {
+    pub(super) pending: PendingRound,
+    step_back: Option<StepBack>,
+}
+
 enum Begun {
-    Started(PendingRound),
+    Started(StartedRound),
     SteppedBack { after_round: u32 },
     NothingChanged { round: u32 },
 }
@@ -24,7 +29,7 @@ impl ReviewFlows {
         raw_diff: &str,
         diff_hash: &str,
         by_hand: bool,
-    ) -> Result<Option<PendingRound>> {
+    ) -> Result<Option<StartedRound>> {
         let file_hashes: BTreeMap<String, String> =
             er_core::hash::compute_per_file_hashes(raw_diff)
                 .into_iter()
@@ -55,15 +60,15 @@ impl ReviewFlows {
                 file_hashes: file_hashes.clone(),
                 started_at: now.clone(),
             };
-            start_round(rounds, pending.clone());
-            begun = Some(Begun::Started(pending));
+            let step_back = start_round(rounds, pending.clone());
+            begun = Some(Begun::Started(StartedRound { pending, step_back }));
         });
         if let Err(error) = written {
             log::warn!("review flow: could not count the review round: {error}");
             return Ok(None);
         }
         match begun {
-            Some(Begun::Started(pending)) => Ok(Some(pending)),
+            Some(Begun::Started(started)) => Ok(Some(started)),
             Some(Begun::SteppedBack { after_round }) => bail!(
                 "Review stopped: the last {} review rounds, up to round {after_round}, each left an Important finding open. Step back and look at the repeated patterns, or use Review everything again",
                 er_core::review_rounds::ROUND_CAP
@@ -72,6 +77,18 @@ impl ReviewFlows {
                 "Nothing changed since review round {round}; use Review everything again to review it anyway"
             ),
             None => Ok(None),
+        }
+    }
+
+    pub(super) fn abandon_review_round(er_dir: &str, started: Option<&StartedRound>) {
+        let Some(started) = started else {
+            return;
+        };
+        let written = update_review_rounds(er_dir, |rounds| {
+            abandon_round(rounds, &started.pending, started.step_back.clone());
+        });
+        if let Err(error) = written {
+            log::warn!("review flow: could not clear the unfinished review round: {error}");
         }
     }
 

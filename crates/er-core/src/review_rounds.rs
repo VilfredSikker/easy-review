@@ -346,9 +346,23 @@ pub fn plan_next_round(
     }
 }
 
-pub fn start_round(rounds: &mut ReviewRounds, pending: PendingRound) {
-    rounds.step_back = None;
+pub fn start_round(rounds: &mut ReviewRounds, pending: PendingRound) -> Option<StepBack> {
     rounds.pending = Some(pending);
+    rounds.step_back.take()
+}
+
+pub fn abandon_round(
+    rounds: &mut ReviewRounds,
+    pending: &PendingRound,
+    step_back: Option<StepBack>,
+) {
+    if rounds.pending.as_ref() != Some(pending) {
+        return;
+    }
+    rounds.pending = None;
+    if rounds.step_back.is_none() {
+        rounds.step_back = step_back;
+    }
 }
 
 pub fn last_round_start(rounds: &ReviewRounds) -> Option<(PendingRound, FlowDepth)> {
@@ -482,9 +496,11 @@ pub fn record_round(
     } else {
         rounds.rounds.push(round);
     }
-    if passed && rounds.rounds_to_pass.is_none() {
-        rounds.rounds_to_pass = Some(n);
-    }
+    rounds.rounds_to_pass = rounds
+        .rounds
+        .iter()
+        .find(|round| round.passed)
+        .map(|round| round.n);
     if rounds.pending.as_ref() == Some(start) {
         rounds.pending = None;
     }
@@ -1314,5 +1330,87 @@ mod tests {
         ] {
             assert!(!text.contains(absent), "{absent} in {text}");
         }
+    }
+
+    #[test]
+    fn rounds_to_pass_follows_a_round_that_is_recorded_again() {
+        let mut held = ReviewRounds::default();
+        let start = pending(RoundKind::Full, "h1", "2026-12-01T00:00:00Z");
+        start_round(&mut held, start.clone());
+        record_round(&mut held, &start, FlowDepth::Deep, None, 0, "t1");
+        assert_eq!(held.rounds_to_pass, Some(1));
+        record_round(
+            &mut held,
+            &start,
+            FlowDepth::Deep,
+            Some(&review(vec![finding("accepted", 1)])),
+            0,
+            "t2",
+        );
+        assert!(!held.rounds[0].passed);
+        assert_eq!(held.rounds_to_pass, None);
+        recorded(&mut held, "h2", "2026-12-02T00:00:00Z", vec![]);
+        assert_eq!(held.rounds_to_pass, Some(2));
+    }
+
+    #[test]
+    fn a_recurring_key_stays_recurring_while_it_keeps_being_raised() {
+        let mut held = ReviewRounds::default();
+        let key = no_repeat_key("src/a.rs", "claim");
+        recorded(
+            &mut held,
+            "h1",
+            "2026-12-01T00:00:00Z",
+            vec![finding("claim", 1)],
+        );
+        recorded(&mut held, "h2", "2026-12-02T00:00:00Z", vec![]);
+        recorded(
+            &mut held,
+            "h3",
+            "2026-12-03T00:00:00Z",
+            vec![finding("claim", 1)],
+        );
+        assert!(held.ledger[&key].recurring);
+        recorded(
+            &mut held,
+            "h4",
+            "2026-12-04T00:00:00Z",
+            vec![finding("claim", 1)],
+        );
+        assert_eq!(held.ledger[&key].state, LedgerState::Raised);
+        assert!(held.ledger[&key].recurring, "recurring is sticky");
+    }
+
+    #[test]
+    fn abandoning_a_round_clears_pending_and_restores_the_step_back() {
+        let mut held = failed_rounds(3);
+        let shown = StepBack {
+            created_at: "earlier".to_string(),
+            after_round: 3,
+            patterns: vec!["unchecked index".to_string()],
+        };
+        held.step_back = Some(shown.clone());
+        let start = pending(RoundKind::FullByHand, "h9", "2026-12-09T00:00:00Z");
+        let prior = start_round(&mut held, start.clone());
+        assert_eq!(prior, Some(shown.clone()));
+        assert_eq!(held.step_back, None);
+
+        abandon_round(&mut held, &start, prior);
+
+        assert_eq!(held.pending, None);
+        assert_eq!(held.step_back, Some(shown));
+        assert_eq!(held.rounds.len(), 3);
+    }
+
+    #[test]
+    fn abandoning_leaves_a_later_start_alone() {
+        let mut held = ReviewRounds::default();
+        let first = pending(RoundKind::Full, "h1", "2026-12-01T00:00:00Z");
+        start_round(&mut held, first.clone());
+        let second = pending(RoundKind::Full, "h1", "2026-12-02T00:00:00Z");
+        start_round(&mut held, second.clone());
+        abandon_round(&mut held, &first, Some(StepBack::default()));
+        assert_eq!(held.pending, Some(second));
+        assert_eq!(held.step_back, None);
     }
 }

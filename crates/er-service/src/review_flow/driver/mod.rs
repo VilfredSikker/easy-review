@@ -72,7 +72,7 @@ pub struct ReviewFlowContext {
     arena_progress_round: u32,
     professor_follow_up_suggested: bool,
     draining: bool,
-    round: Option<er_core::review_rounds::PendingRound>,
+    round: Option<rounds::StartedRound>,
 }
 
 #[derive(Default)]
@@ -300,12 +300,14 @@ impl ReviewFlows {
         };
 
         let Some(holder) = host.workflow_holder(&target.er_dir) else {
+            Self::abandon_review_round(&target.er_dir, round.as_ref());
             let _ = host.release_review_flow_lease(&lease);
             bail!("review flow lease is missing its holder");
         };
         if let Err(error) =
             Self::create_workflow_record(&target.er_dir, None, &diff_hash, &[], None, holder)
         {
+            Self::abandon_review_round(&target.er_dir, round.as_ref());
             let _ = host.release_review_flow_lease(&lease);
             return Err(error).context("write the workflow record");
         }
@@ -315,6 +317,7 @@ impl ReviewFlows {
         let backup = match archive_flow_output(Path::new(&target.er_dir), &archive_key, &producer) {
             Ok(backup) => backup,
             Err(error) => {
+                Self::abandon_review_round(&target.er_dir, round.as_ref());
                 let _ = host.release_review_flow_lease(&lease);
                 return Err(error).context("archive prior triage output");
             }
@@ -337,6 +340,7 @@ impl ReviewFlows {
             Ok(id) => id,
             Err(error) => {
                 let _ = backup.restore();
+                Self::abandon_review_round(&target.er_dir, round.as_ref());
                 let _ = host.release_review_flow_lease(&lease);
                 return Err(error).context("enqueue review triage");
             }
@@ -780,10 +784,12 @@ impl ReviewFlows {
             if let Some(outcome) = outcome {
                 Self::finish_workflow_record(key, outcome);
             }
-            if outcome == Some(er_store::kinds::workflow_record::WorkflowOutcome::Complete) {
-                if let Some(start) = context.round.take() {
+            if let (Some(outcome), Some(started)) = (outcome, context.round.take()) {
+                if outcome == er_store::kinds::workflow_record::WorkflowOutcome::Complete {
                     let depth = self.flows.get(key).and_then(|flow| flow.depth);
-                    Self::record_review_round(key, &start, depth);
+                    Self::record_review_round(key, &started.pending, depth);
+                } else {
+                    Self::abandon_review_round(key, Some(&started));
                 }
             }
         }

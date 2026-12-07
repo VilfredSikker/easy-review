@@ -172,6 +172,7 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             path_style,
         )]));
     }
+    push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
 
     // AI file risk (assessment metadata — distinct from line-anchored findings below)
@@ -637,7 +638,6 @@ fn push_arbiter_effect(
 ) {
     let tab = &screen.tab;
     let ai = screen.data.ai;
-    push_review_rounds(lines, ai.rounds.as_ref());
     // A filter that hides things without saying so is how people
     // stop trusting it, so the arbiter's rulings are counted here
     // rather than the list just being shorter.
@@ -932,6 +932,7 @@ fn render_ai_summary<'a>(
             .fg(styles::PURPLE())
             .add_modifier(Modifier::BOLD),
     )]));
+    push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
 
     if let Some(ref triage) = ai.triage {
@@ -1592,6 +1593,41 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn the_round_line_and_step_back_show_without_findings_in_the_selected_file() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let mut ai = scene.content.ai.state.clone();
+        ai.review = None;
+        ai.rounds = Some(
+            serde_json::from_value(serde_json::json!({
+                "rounds": [{"n": 3, "kind": "full", "started_at": "t", "blocking_open": 1}],
+                "step_back": {"after_round": 3, "patterns": ["unchecked index"]}
+            }))
+            .unwrap(),
+        );
+        scene.ai(|state| *state = ai);
+        for panel in [PanelContent::FileDetail, PanelContent::AiSummary] {
+            scene.state.panel = Some(panel);
+            let screen = crate::service::golden_tests::screen_of(&scene);
+            let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+            terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+            let drawn: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .chunks(100)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
+                .collect();
+            assert!(
+                drawn.contains("Round 3 · full · 1 important open"),
+                "{panel:?}: {drawn}"
+            );
+            assert!(drawn.contains("Step back"), "{panel:?}: {drawn}");
+            assert!(drawn.contains("· unchecked index"), "{panel:?}: {drawn}");
+        }
+    }
 
     #[test]
     fn round_line_shows_kind_and_not_posted() {
