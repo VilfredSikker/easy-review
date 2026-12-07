@@ -389,7 +389,20 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
                 deletable: true,
             })
             .collect(),
+        fix: crate::finding_fix::matching_fix(f).map(|(existing, improved)| wire::FindingFix {
+            existing_code: existing.to_string(),
+            improved_code: improved.to_string(),
+            applies: crate::finding_fix::fix_applies(content),
+        }),
+        promote_body: promote_body(content, path, f),
     }
+}
+
+fn promote_body(content: &TabContent, path: &str, f: &Finding) -> Option<String> {
+    let replies = er_core::ai_state::collect_finding_promote_replies(&content.ai.state, &f.id);
+    let view = crate::github_comments::suggest_view(Some(content));
+    let promoted = er_core::promote::promote_finding(path, f, &replies, None, view).ok()?;
+    Some(promoted.body().to_string())
 }
 
 /// Riskiest file first, then by path.

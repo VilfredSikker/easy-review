@@ -9,6 +9,7 @@ pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
     let write = match asked {
         ConfirmAction::DismissFinding => return dismissal(key),
         ConfirmAction::DeleteComment { delete, close } => return comment(key, delete, close),
+        ConfirmAction::ApplyFix { .. } => Write::ApplyFix,
         ConfirmAction::DeleteWatchedFile { .. } => Write::DeleteWatchedFile,
         ConfirmAction::Push => Write::Push,
         ConfirmAction::CleanupQuestions { .. } => Write::ClearQuestionsAndNotes,

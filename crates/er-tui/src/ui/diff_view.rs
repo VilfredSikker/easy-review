@@ -2758,6 +2758,64 @@ fn render_finding_banner(
             .style(ratatui::style::Style::default().bg(bg)),
         );
     }
+
+    render_fix_lines(lines, finding, width, bg);
+}
+
+const FIX_PREVIEW_LINES: usize = 10;
+
+fn render_fix_lines(
+    lines: &mut Vec<Line<'_>>,
+    finding: &Finding,
+    width: u16,
+    bg: ratatui::style::Color,
+) {
+    let Some((existing, improved)) = er_service::finding_fix::matching_fix(finding) else {
+        return;
+    };
+    let code = |text: &str| -> Vec<String> {
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        text.split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+            .collect()
+    };
+    let max_len = usize::from(width.saturating_sub(8));
+    let clip = |line: &str| {
+        if line.chars().count() > max_len {
+            let kept: String = line.chars().take(max_len.saturating_sub(1)).collect();
+            format!("{kept}\u{2026}")
+        } else {
+            line.to_string()
+        }
+    };
+    let row = |sign: &str, line: &str, style: ratatui::style::Style| {
+        Line::from(vec![
+            Span::styled("    ", ratatui::style::Style::default().bg(bg)),
+            Span::styled(format!("{sign} {}", clip(line)), style),
+        ])
+        .style(ratatui::style::Style::default().bg(bg))
+    };
+    for line in code(existing) {
+        lines.push(row("-", &line, styles::del_style()));
+    }
+    let added = if improved.is_empty() {
+        Vec::new()
+    } else {
+        code(improved)
+    };
+    for line in added.iter().take(FIX_PREVIEW_LINES) {
+        lines.push(row("+", line, styles::add_style()));
+    }
+    let more = added.len().saturating_sub(FIX_PREVIEW_LINES);
+    if more > 0 {
+        lines.push(
+            Line::from(vec![Span::styled(
+                format!("    \u{2026} {more} more lines"),
+                ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
+            )])
+            .style(ratatui::style::Style::default().bg(bg)),
+        );
+    }
 }
 
 fn render_empty(f: &mut Frame, area: Rect) {
@@ -3436,6 +3494,59 @@ mod build_split_rows_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixed(improved: &str, anchor: er_service::front_end::ai::FixAnchor) -> Finding {
+        let mut finding: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f", "severity": "medium", "title": "Index can panic",
+            "suggestion": "Use get", "line_start": 4,
+            "existing_code": "let a = b[i];\nlet c = a;", "improved_code": improved
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        finding.fix_anchor = anchor;
+        finding
+    }
+
+    fn banner(finding: &Finding) -> Vec<Line<'static>> {
+        let mut lines = Vec::new();
+        render_finding_banner(&mut lines, finding, 80, false, false);
+        lines
+    }
+
+    fn text(lines: &[Line<'_>]) -> Vec<String> {
+        lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn banner_draws_the_fix_lines() {
+        use er_service::front_end::ai::FixAnchor;
+        let lines = banner(&fixed("let a = b.get(i);\n", FixAnchor::Matches));
+        assert_eq!(
+            text(&lines)[2..],
+            [
+                "    - let a = b[i];",
+                "    - let c = a;",
+                "    + let a = b.get(i);",
+            ]
+        );
+        assert_eq!(lines[2].spans[1].style, styles::del_style());
+        assert_eq!(lines[4].spans[1].style, styles::add_style());
+
+        let long = (0..12)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let drawn = text(&banner(&fixed(&long, FixAnchor::Matches)));
+        assert_eq!(drawn.len(), 2 + 2 + 10 + 1);
+        assert_eq!(drawn[13], "    + line 9");
+        assert_eq!(drawn[14], "    \u{2026} 2 more lines");
+
+        let deleted = text(&banner(&fixed("", FixAnchor::Matches)));
+        assert_eq!(deleted.len(), 4);
+
+        for anchor in [FixAnchor::Mismatch, FixAnchor::Unchecked, FixAnchor::NoFix] {
+            assert_eq!(banner(&fixed("x", anchor)).len(), 2, "{anchor:?}");
+        }
+    }
 
     #[test]
     fn format_size_bytes_range() {

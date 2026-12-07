@@ -56,7 +56,7 @@ pub fn send_note(run: &RunTab<'_>, ask: NoteAsk) -> Result<(), ErError> {
 /// A plain local tab is the main checkout, even on a detached HEAD whose
 /// branch resolves no checkout. A PR or branch view is one only where its
 /// branch is checked out.
-pub(super) fn checked_out(content: &crate::content::TabContent) -> Option<&str> {
+pub(crate) fn checked_out(content: &crate::content::TabContent) -> Option<&str> {
     let resolved = &content.tab;
     if resolved.pr_number.is_some() || resolved.local_branch_view.is_some() {
         resolved.checkout_root.as_deref()
@@ -83,7 +83,7 @@ pub(crate) fn tree_busy_message(kind: &str) -> String {
     }
 }
 
-pub(super) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<String> {
+pub(crate) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<String> {
     TREE_EDITORS
         .into_iter()
         .find(|kind| {
@@ -163,7 +163,7 @@ Finish with a short markdown summary: the files you changed and what changed in 
     )
 }
 
-pub(super) fn send_note_blocked(
+pub(crate) fn send_note_blocked(
     action: &str,
     is_remote: bool,
     checked_out: Option<&str>,

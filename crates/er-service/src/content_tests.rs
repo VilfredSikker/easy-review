@@ -19,6 +19,7 @@ use crate::{spawn, WorkspaceHandle};
 
 mod branch_pr;
 mod context;
+mod finding_fix;
 mod fix_anchors;
 mod gaps;
 mod hunks;

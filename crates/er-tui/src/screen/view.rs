@@ -51,6 +51,7 @@ pub enum InputMode<'a> {
 pub enum ConfirmAction<'a> {
     DeleteComment { delete: bool, close: bool },
     DismissFinding,
+    ApplyFix { file: &'a str, line: usize },
     DeleteWatchedFile { path: &'a str },
     Push,
     CleanupQuestions { count: usize },

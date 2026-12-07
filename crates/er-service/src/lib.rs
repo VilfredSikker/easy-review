@@ -30,6 +30,7 @@ pub mod dev_log;
 mod diff_resource;
 mod effect;
 mod file_texts;
+pub mod finding_fix;
 mod finding_writes;
 mod first_launch;
 mod flow_view;

@@ -217,6 +217,29 @@ fn each_finding_checklist_and_artifact_write_answers() {
 }
 
 #[test]
+fn apply_finding_fix_routes_to_the_service_check() {
+    with_tab(|state, (key, tab)| {
+        seed(state, key, &tab);
+        let apply = Command::ApplyFindingFix {
+            tab: er_service::wire_tab_key(key),
+            view: view(state, key),
+            finding_id: "f-1".into(),
+        };
+
+        let refused = send(state, "apply_finding_fix", apply);
+
+        let error = refused.err();
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|e| e.message.contains("does not match")),
+            "{error:?}"
+        );
+        assert_eq!(finding_ids(&annotations(state, key).1).0, ["f-1"]);
+    });
+}
+
+#[test]
 fn a_finding_resolve_moves_the_annotations_once_across_the_next_tick() {
     with_tab(|state, (key, tab)| {
         seed(state, key, &tab);

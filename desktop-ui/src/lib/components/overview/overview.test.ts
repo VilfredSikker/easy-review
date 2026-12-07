@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PageView, FlatFinding, OtherBucketView } from "$lib/pageTypes";
-import { canPromote, confidenceWord, lensCaption, overviewFindingsView, promoteBody } from "./findingsList";
+import { canPromote, confidenceWord, lensCaption, overviewFindingsView } from "./findingsList";
 import { emptyBucketCopy } from "./emptyBucket";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
@@ -73,18 +73,6 @@ describe("finding row", () => {
     expect(canPromote({ resolved: false, promoted_to: null }, false)).toBe(false);
     expect(canPromote({ resolved: true, promoted_to: null }, true)).toBe(false);
     expect(canPromote({ resolved: false, promoted_to: "123" }, true)).toBe(false);
-  });
-
-  it("quotes replies under the finding in the promote body", () => {
-    const f = finding({
-      title: "Title",
-      message_markdown: "Body",
-      responses: [
-        { id: "r1", author: "AI", kind: "ai", timestamp: "2026-10-30T09:00:00Z", body_markdown: "line1\nline2", origin: "finding_response", editable: false, deletable: true },
-        { id: "r2", author: "AI", kind: "ai", timestamp: "2026-10-30T09:01:00Z", body_markdown: "…thinking", origin: "finding_response", editable: false, deletable: true },
-      ],
-    });
-    expect(promoteBody(f, null)).toBe("Title\n\nBody\n\n> **AI** replied:\n> line1\n> line2");
   });
 });
 

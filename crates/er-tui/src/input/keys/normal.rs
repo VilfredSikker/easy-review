@@ -42,6 +42,9 @@ fn global(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
         KeyCode::Char('x') if plain && tab.mode == DiffMode::Hidden => A::AskDeleteWatchedFile,
         KeyCode::Char('x') if plain && tab.focused_comment_id.is_some() => A::AskDeleteComment,
         KeyCode::Char('x') if plain && tab.focused_finding_id.is_some() => A::AskDismissFinding,
+        KeyCode::Char('I') if tab.focused_finding_id.is_some() && tab.focused_fix.is_some() => {
+            A::AskApplyFix
+        }
         KeyCode::Char('r') => A::Reply,
         KeyCode::Char('z') if plain => A::AskClearQuestions,
         KeyCode::Char('Z') => A::AskClearReviews,

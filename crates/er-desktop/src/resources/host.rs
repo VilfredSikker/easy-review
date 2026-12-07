@@ -381,6 +381,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::ReplyToFinding { .. }
         | Command::DismissFinding { .. }
         | Command::SetFindingResolved { .. }
+        | Command::ApplyFindingFix { .. }
         | Command::RemoveFindingThread { .. }
         | Command::UpdateFindingResponse { .. }
         | Command::DeleteFindingResponse { .. }

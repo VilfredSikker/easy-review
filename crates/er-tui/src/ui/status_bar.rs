@@ -500,6 +500,9 @@ fn build_history_hints(screen: &Screen) -> Vec<Hint> {
         } else if tab.focused_finding_id.is_some() {
             hints.push(Hint::new("r", " reply "));
             hints.push(Hint::new("x", " dismiss "));
+            if tab.focused_fix.is_some() {
+                hints.push(Hint::new("I", " apply fix "));
+            }
         }
     }
 
@@ -598,6 +601,9 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
             } else if tab.focused_finding_id.is_some() {
                 hints.push(Hint::new("r", " reply "));
                 hints.push(Hint::new("x", " dismiss "));
+                if tab.focused_fix.is_some() {
+                    hints.push(Hint::new("I", " apply fix "));
+                }
             }
         }
 
@@ -648,6 +654,9 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
             } else if tab.focused_finding_id.is_some() {
                 hints.push(Hint::new("r", " reply "));
                 hints.push(Hint::new("x", " dismiss "));
+                if tab.focused_fix.is_some() {
+                    hints.push(Hint::new("I", " apply fix "));
+                }
             }
         }
 
@@ -797,6 +806,9 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
                     "Close comment? (c) close (n/Esc) cancel".to_string()
                 }
                 ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (n/Esc) cancel".to_string(),
+                ConfirmAction::ApplyFix { file, line } => {
+                    format!("apply fix to {file}:{line}  y apply  Esc cancel")
+                }
                 ConfirmAction::DeleteWatchedFile { path } => {
                     format!("Delete {}? (y/n)", path)
                 }

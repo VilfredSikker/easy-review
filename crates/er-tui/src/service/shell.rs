@@ -837,6 +837,7 @@ impl Shell {
                                 | After::Deleted
                                 | After::Closed
                                 | After::Dismissed { .. }
+                                | After::FixApplied
                                 | After::Posted
                                 | After::ReviewRead
                                 | After::ReviewEdit
@@ -1048,6 +1049,9 @@ impl Shell {
                 }
                 Ok(Reply::ThreadChanged { .. }) if after == After::Closed => {
                     self.notify("Thread closed".into());
+                }
+                Ok(_) if after == After::FixApplied => {
+                    self.notify("Fix applied; the finding is marked fixed".into());
                 }
                 Ok(_) if matches!(after, After::Dismissed { .. }) => {
                     let kept = after == After::Dismissed { kept: true };
@@ -1292,6 +1296,7 @@ impl Shell {
             TuiAction::Write(Write::DismissFinding(disposition)) => {
                 return self.dismiss(key, workspace, content, disposition, None);
             }
+            TuiAction::Write(Write::ApplyFix) => return self.apply_fix(key, workspace, content),
             TuiAction::Write(Write::DeleteComment) => {
                 self.view.input_mode = Mode::Normal;
                 let deleting = self.writing(key, After::Deleted);
@@ -1358,6 +1363,9 @@ impl Shell {
                 return;
             }
             TuiAction::Confirm(ConfirmKey::Cancel) => {
+                if self.view.input_mode == Mode::Confirm(Ask::ApplyFix) {
+                    self.view.tab_mut(key, content).applying_fix = None;
+                }
                 if self.view.input_mode == Mode::Confirm(Ask::RemoveReviewComment) {
                     self.view.overlay = Some(Overlay::Review);
                 }
@@ -1565,6 +1573,16 @@ impl Shell {
                 if let Some(id) = state.focused_finding_id.clone() {
                     state.dismissing_finding = Some(id);
                     self.view.input_mode = Mode::Confirm(Ask::DismissFinding);
+                }
+                return;
+            }
+            A::AskApplyFix => {
+                let Some(id) = state.focused_finding_id.clone() else {
+                    return;
+                };
+                if let Some((path, line)) = er_service::finding_fix::applicable_fix(content, &id) {
+                    state.applying_fix = Some((id, path.to_string(), line));
+                    self.view.input_mode = Mode::Confirm(Ask::ApplyFix);
                 }
                 return;
             }
@@ -2271,6 +2289,19 @@ impl Shell {
             };
             let kept = disposition.keeps_finding();
             self.post(key, workspace, command, After::Dismissed { kept });
+        }
+    }
+
+    fn apply_fix(&mut self, key: TabKey, workspace: &str, content: &TabContent) {
+        self.view.input_mode = Mode::Normal;
+        let rows = self.host.tasks().rows();
+        let state = self.view.tab_mut(key, content);
+        let Some((finding_id, _, _)) = state.applying_fix.take() else {
+            return;
+        };
+        match er_service::finding_fix::apply_command(content, &rows, finding_id) {
+            Ok(command) => self.post(key, workspace, command, After::FixApplied),
+            Err(refused) => self.notify(refused),
         }
     }
 

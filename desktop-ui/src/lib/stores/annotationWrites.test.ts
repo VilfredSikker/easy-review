@@ -130,6 +130,23 @@ describe("the annotation writes", () => {
     expect(sent.find((c) => c.kind === "dismiss_finding")).toMatchObject({ disposition: "wrong", reason: "not reachable" });
   });
 
+  it("map apply_finding_fix to its command, keyed to the painted view, painting nothing", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("apply_finding_fix", { findingId: "f-1" });
+    expect(writes.paints()).toEqual([]);
+    await settle();
+    await done;
+    expect(sent).toEqual([{ kind: "apply_finding_fix", tab: TAB, view: VIEW, findingId: "f-1" }]);
+  });
+
+  it("send an unedited promote body as null so the service builds it", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("promote_finding_to_comment", { findingId: "f-1", body: null });
+    await settle();
+    await done;
+    expect(sent[0]).toMatchObject({ kind: "promote_finding_to_comment", findingId: "f-1", body: null });
+  });
+
   it("send a dismiss with no reason as null and refuse one with no disposition", async () => {
     const { sent, writes, settle } = harness(ai([], [finding(null)]));
     const done = writes.route("dismiss_finding", { findingId: "f-1", disposition: "does_not_matter", reason: "   " });

@@ -45,11 +45,12 @@ const STORE: [&str; 29] = [
     "remove_backup_dir",
 ];
 
-const GIT: [&str; 14] = [
+const GIT: [&str; 15] = [
     "stage_file",
     "unstage_file",
     "stage_all",
     "delete_watched_file",
+    "replace_worktree_lines",
     "fetch_pr_head",
     "fetch_base_branch_ref",
     "fetch_pr_base_ref",

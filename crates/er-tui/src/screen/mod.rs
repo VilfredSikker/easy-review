@@ -63,6 +63,7 @@ pub struct TabView<'a> {
     pub selected_file: usize,
     pub focused_comment_id: Option<&'a str>,
     pub focused_finding_id: Option<&'a str>,
+    pub focused_fix: Option<(&'a str, usize)>,
     pub filter_expr: &'a str,
     pub search_query: &'a str,
     pub show_unreviewed_only: bool,
