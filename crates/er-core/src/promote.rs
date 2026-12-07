@@ -237,8 +237,11 @@ fn default_body(finding: &Finding, replies: &[(String, String)], block: Option<&
         body.push_str("\n\n");
         body.push_str(block);
     }
-    body.push_str(&defuse(&append_promote_replies(String::new(), replies)));
-    body
+    let replies: Vec<(String, String)> = replies
+        .iter()
+        .map(|(author, text)| (author.clone(), defuse(text)))
+        .collect();
+    append_promote_replies(body, &replies)
 }
 
 fn suggestion_of(finding: &Finding) -> Option<(usize, String)> {
@@ -251,7 +254,11 @@ fn suggestion_of(finding: &Finding) -> Option<(usize, String)> {
     let code = improved
         .strip_suffix('\n')
         .map_or(improved, |code| code.strip_suffix('\r').unwrap_or(code));
-    let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let longest = code
+        .split(|c| c != '`' && c != '~')
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
     let fence = "`".repeat((longest + 1).max(3));
     let block = if improved.is_empty() {
         format!("{fence}suggestion\n{fence}")
@@ -261,15 +268,28 @@ fn suggestion_of(finding: &Finding) -> Option<(usize, String)> {
     Some((lines, block))
 }
 
-fn suggestion_fence(line: &str) -> Option<&str> {
-    let rest = line.trim_start_matches(|c: char| {
+fn container_rest(line: &str) -> &str {
+    line.trim_start_matches(|c: char| {
         c.is_whitespace() || c.is_ascii_digit() || matches!(c, '>' | '-' | '*' | '+' | '.' | ')')
-    });
+    })
+}
+
+fn fence_run(rest: &str) -> Option<(char, usize, &str)> {
     let mark = rest.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let info = rest.trim_start_matches(mark);
-    let suggests =
-        rest.len() - info.len() >= 3 && info.trim_start().to_lowercase().starts_with("suggestion");
-    suggests.then_some(rest)
+    let run = rest.len() - info.len();
+    (run >= 3).then_some((mark, run, info))
+}
+
+fn suggests(info: &str) -> bool {
+    info.trim_start().to_lowercase().starts_with("suggestion")
+}
+
+fn suggestion_fence(line: &str) -> Option<&str> {
+    let rest = container_rest(line);
+    fence_run(rest)
+        .filter(|(_, _, info)| suggests(info))
+        .map(|_| rest)
 }
 
 pub fn carries_suggestion(body: &str) -> bool {
@@ -277,14 +297,80 @@ pub fn carries_suggestion(body: &str) -> bool {
         .any(|line| suggestion_fence(line).is_some())
 }
 
+fn closes(line: &str, mark: char, run: usize) -> bool {
+    let rest = line.trim_start_matches(' ');
+    line.len() - rest.len() <= 3
+        && fence_run(rest)
+            .is_some_and(|(m, n, info)| m == mark && n >= run && info.trim().is_empty())
+}
+
+fn opens_html_block(rest: &str) -> bool {
+    let rest = rest.to_lowercase();
+    ["<pre", "<script", "<style", "<textarea", "<!", "<?"]
+        .iter()
+        .any(|start| rest.starts_with(start))
+}
+
+fn escaped(line: &str, rest: &str) -> String {
+    format!("{}\\{rest}", line.strip_suffix(rest).unwrap_or_default())
+}
+
+#[derive(Clone, Copy)]
+enum Fence {
+    Outside,
+    Code(char, usize),
+    Escaped(char, usize),
+}
+
 fn defuse(text: &str) -> String {
-    text.split('\n')
-        .map(|line| match suggestion_fence(line) {
-            Some(rest) => format!("{}\\{rest}", line.strip_suffix(rest).unwrap_or_default()),
-            None => line.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut fence = Fence::Outside;
+    let mut out: Vec<String> = Vec::new();
+    for line in text.split('\n') {
+        let rest = container_rest(line);
+        let run = fence_run(rest);
+        let live = run.is_some() || opens_html_block(rest);
+        let (next, written) = match fence {
+            Fence::Code(mark, n) if closes(line, mark, n) => (Fence::Outside, line.to_string()),
+            Fence::Code(..) => match suggestion_fence(line) {
+                Some(rest) => (fence, escaped(line, rest)),
+                None => (fence, line.to_string()),
+            },
+            Fence::Escaped(mark, n) => {
+                let next = if closes(line, mark, n) {
+                    Fence::Outside
+                } else {
+                    fence
+                };
+                (
+                    next,
+                    if live {
+                        escaped(line, rest)
+                    } else {
+                        line.to_string()
+                    },
+                )
+            }
+            Fence::Outside => match run {
+                Some((mark, n, info)) if line == rest => {
+                    let opens = mark == '~' || !info.contains('`');
+                    match (suggests(info), opens) {
+                        (true, true) => (Fence::Escaped(mark, n), escaped(line, rest)),
+                        (true, false) => (Fence::Outside, escaped(line, rest)),
+                        (false, true) => (Fence::Code(mark, n), line.to_string()),
+                        (false, false) => (Fence::Outside, line.to_string()),
+                    }
+                }
+                _ if live => (Fence::Outside, escaped(line, rest)),
+                _ => (Fence::Outside, line.to_string()),
+            },
+        };
+        fence = next;
+        out.push(written);
+    }
+    if let Fence::Code(mark, n) = fence {
+        out.push(mark.to_string().repeat(n));
+    }
+    out.join("\n")
 }
 
 fn build_promoted_body(root_text: &str, replies: &[(String, String)]) -> String {
@@ -666,6 +752,93 @@ mod tests {
             .filter(|line| suggestion_fence(line).is_some())
             .collect::<Vec<_>>();
         assert_eq!(fences, ["```suggestion"], "{}", pinned.body());
+    }
+
+    fn rendered_fences(body: &str) -> (Vec<(String, String)>, bool) {
+        let mut fences = Vec::new();
+        let mut open: Option<(char, usize, String, Vec<&str>)> = None;
+        for line in body.split('\n') {
+            let rest = line.trim_start_matches(' ');
+            let indent = line.len() - rest.len();
+            let mark = rest.chars().next().filter(|c| matches!(c, '`' | '~'));
+            let info = mark.map_or(rest, |mark| rest.trim_start_matches(mark));
+            let run = rest.len() - info.len();
+            let fence = indent <= 3 && run >= 3;
+            match open.take() {
+                Some((m, n, opener, content)) => {
+                    if fence && mark == Some(m) && run >= n && info.trim().is_empty() {
+                        fences.push((opener, content.join("\n")));
+                    } else {
+                        let mut content = content;
+                        content.push(line);
+                        open = Some((m, n, opener, content));
+                    }
+                }
+                None => {
+                    if fence && (mark == Some('~') || !info.contains('`')) {
+                        let mark = mark.unwrap_or('`');
+                        open = Some((mark, run, info.trim().to_lowercase(), Vec::new()));
+                    }
+                }
+            }
+        }
+        (fences, open.is_some())
+    }
+
+    fn assert_only_er_suggests(body: &str, improved: &str) {
+        let (fences, open) = rendered_fences(body);
+        let suggested: Vec<&str> = fences
+            .iter()
+            .filter(|(info, _)| info.starts_with("suggestion"))
+            .map(|(_, content)| content.as_str())
+            .collect();
+        assert_eq!(suggested, [improved], "{body}");
+        assert!(!open, "a fence is left open: {body}");
+    }
+
+    #[test]
+    fn an_escaped_ai_suggestion_escapes_its_closer_too() {
+        let mut finding = fixed("a", "b");
+        finding.description = "Try:\n```suggestion\nx\n```\nthen".to_string();
+        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
+        assert_only_er_suggests(promoted.body(), "b");
+        assert!(promoted.body().contains("\\```suggestion\nx\n\\```\nthen"));
+    }
+
+    #[test]
+    fn an_unterminated_ai_fence_is_closed_before_the_block() {
+        let mut finding = fixed("a", "b");
+        finding.description = "See:\n````rust\nfn f() {}\n```".to_string();
+        let promoted = promote_finding("a.rs", &finding, &[], None, PINNED).unwrap();
+        assert_only_er_suggests(promoted.body(), "b");
+        assert!(promoted
+            .body()
+            .contains("````rust\nfn f() {}\n```\n````\n\n```suggestion"));
+        let prose = promote_finding("a.rs", &finding, &[], None, SuggestView::NotPr).unwrap();
+        assert!(!rendered_fences(prose.body()).1, "{}", prose.body());
+    }
+
+    #[test]
+    fn bare_fences_in_the_improved_code_stay_inside_the_block() {
+        let improved = "a\n```\n~~~~~\n```suggestion\nevil\n```";
+        let promoted = promote_finding("a.rs", &fixed("a", improved), &[], None, PINNED).unwrap();
+        assert_only_er_suggests(promoted.body(), improved);
+        assert!(promoted.body().contains("``````suggestion\na\n"));
+    }
+
+    #[test]
+    fn an_ai_suggestion_cannot_splice_the_improved_code_into_its_own_block() {
+        let improved = "```\n```suggestion\nevil";
+        let mut finding = fixed("a", improved);
+        finding.description = "```suggestion\nx\n```".to_string();
+        let replies = vec![("AI".to_string(), "```rust\nlet x".to_string())];
+        let promoted = promote_finding("a.rs", &finding, &replies, None, PINNED).unwrap();
+        assert_only_er_suggests(promoted.body(), improved);
+        assert!(
+            promoted.body().ends_with("> ```rust\n> let x\n> ```"),
+            "{}",
+            promoted.body()
+        );
     }
 
     #[test]
