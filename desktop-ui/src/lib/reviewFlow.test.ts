@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_FLOW_ACTION_ID, canRunAdvancedFollowUp, reviewFlowControls, reviewFlowEstimate, reviewFlowProgressView, reviewFlowStage } from "./reviewFlow";
+import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_EVERYTHING_AGAIN_ACTION_ID, REVIEW_FLOW_ACTION_ID, canRunAdvancedFollowUp, canReviewEverythingAgain, reviewFlowControls, reviewFlowEstimate, reviewFlowProgressView, reviewFlowStage } from "./reviewFlow";
 import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "./pageTypes";
 
 const flow = (state: ReviewFlowRecord["state"], extra: Partial<ReviewFlowRecord> = {}): ReviewFlowRecord => ({
@@ -52,6 +52,15 @@ describe("review flow controls", () => {
     expect(AI_GROUP_ORDER).toEqual(["AI", "AI · Advanced"]);
     expect(AI_MENU_ACTION_ORDER).toEqual(["ai-review-flow", "ai-triage", "ai-advanced"]);
     expect(AI_ADVANCED_GROUP).toBe("AI · Advanced");
+  });
+
+  it("offers Review everything again once a round is counted and nothing runs", () => {
+    expect(REVIEW_EVERYTHING_AGAIN_ACTION_ID).toBe("ai-review-flow-full");
+    const round = { n: 3, kind: "full", depth: "standard", passed: false, blocking_open: 1, not_posted: 0 };
+    expect(canReviewEverythingAgain(null, round)).toBe(true);
+    expect(canReviewEverythingAgain(null, null)).toBe(false);
+    expect(canReviewEverythingAgain(flow("finding"), round)).toBe(false);
+    expect(canReviewEverythingAgain(flow("done"), round)).toBe(true);
   });
 
   it("starts when idle and disables start while active or draining", () => {

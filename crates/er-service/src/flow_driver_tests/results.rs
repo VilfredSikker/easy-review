@@ -734,3 +734,41 @@ fn run_save_failure_restores_a_previous_accepted_findings_artifact_byte_for_byte
         assert!(load_run(&paths).unwrap().accepted_finding_ids.is_empty());
     });
 }
+
+#[test]
+fn acceptance_replaces_the_deep_round() {
+    use er_core::review_rounds::{ReviewRound, RoundKind};
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+    with_fixture(|fixture| {
+        let hash = load_run(&fixture.paths()).unwrap().diff_hash;
+        let recorded = ReviewRound {
+            n: 1,
+            kind: RoundKind::Full,
+            depth: er_core::review_flow::FlowDepth::Deep,
+            diff_hash: hash.clone(),
+            started_at: "2026-10-23T00:00:00Z".to_string(),
+            finished_at: "2026-10-23T00:01:00Z".to_string(),
+            passed: true,
+            ..ReviewRound::default()
+        };
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds.push(recorded.clone());
+            rounds.rounds_to_pass = Some(1);
+        })
+        .unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds.len(), 1, "acceptance replaces the round");
+        let round = &rounds.rounds[0];
+        assert_eq!(round.n, 1);
+        assert_eq!(round.depth, er_core::review_flow::FlowDepth::Deep);
+        assert_eq!(round.started_at, recorded.started_at);
+        assert_ne!(round.finished_at, recorded.finished_at);
+        assert_eq!(round.blocking_open, 1);
+        assert!(!round.passed);
+        assert_eq!(round.patterns, ["Kept finding"]);
+        assert_eq!(rounds.rounds_to_pass, None, "the round no longer passes");
+    });
+}

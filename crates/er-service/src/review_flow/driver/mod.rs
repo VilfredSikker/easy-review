@@ -4,6 +4,7 @@ mod output;
 mod progress;
 mod record;
 mod results;
+mod rounds;
 mod standard;
 mod view;
 
@@ -71,6 +72,7 @@ pub struct ReviewFlowContext {
     arena_progress_round: u32,
     professor_follow_up_suggested: bool,
     draining: bool,
+    round: Option<rounds::StartedRound>,
 }
 
 #[derive(Default)]
@@ -83,7 +85,15 @@ pub struct ReviewFlows {
 
 impl ReviewFlows {
     pub fn start_review_flow(&mut self, host: &mut dyn ReviewFlowHost, scope: &str) -> Result<()> {
-        self.start_review_flow_inner(host, scope, None)
+        self.start_review_flow_inner(host, scope, None, false)
+    }
+
+    pub fn start_full_review_flow(
+        &mut self,
+        host: &mut dyn ReviewFlowHost,
+        scope: &str,
+    ) -> Result<()> {
+        self.start_review_flow_inner(host, scope, None, true)
     }
 
     pub fn rerun_review_flow(&mut self, host: &mut dyn ReviewFlowHost, er_dir: &str) -> Result<()> {
@@ -96,7 +106,9 @@ impl ReviewFlows {
         }
         let current = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir).unwrap_or_default();
         match rerun_plan(&record, &current) {
-            Some(plan) => self.start_review_flow_inner(host, "branch", Some((&record, &plan))),
+            Some(plan) => {
+                self.start_review_flow_inner(host, "branch", Some((&record, &plan)), false)
+            }
             None => self.start_review_flow(host, "branch"),
         }
     }
@@ -109,6 +121,7 @@ impl ReviewFlows {
             &er_store::kinds::workflow_record::WorkflowRecord,
             &er_store::kinds::workflow_record::ResumePlan,
         )>,
+        by_hand: bool,
     ) -> Result<()> {
         let ReviewFlowInputs {
             target,
@@ -243,6 +256,7 @@ impl ReviewFlows {
                 arena_progress_round: 0,
                 professor_follow_up_suggested: false,
                 draining: false,
+                round: None,
             };
             for lens in &record_lenses {
                 if !rerun_lenses.contains(lens) {
@@ -277,13 +291,23 @@ impl ReviewFlows {
             return Ok(());
         }
 
+        let round = match Self::begin_review_round(&target.er_dir, &raw_diff, &diff_hash, by_hand) {
+            Ok(round) => round,
+            Err(error) => {
+                let _ = host.release_review_flow_lease(&lease);
+                return Err(error);
+            }
+        };
+
         let Some(holder) = host.workflow_holder(&target.er_dir) else {
+            Self::abandon_review_round(&target.er_dir, round.as_ref());
             let _ = host.release_review_flow_lease(&lease);
             bail!("review flow lease is missing its holder");
         };
         if let Err(error) =
             Self::create_workflow_record(&target.er_dir, None, &diff_hash, &[], None, holder)
         {
+            Self::abandon_review_round(&target.er_dir, round.as_ref());
             let _ = host.release_review_flow_lease(&lease);
             return Err(error).context("write the workflow record");
         }
@@ -293,6 +317,7 @@ impl ReviewFlows {
         let backup = match archive_flow_output(Path::new(&target.er_dir), &archive_key, &producer) {
             Ok(backup) => backup,
             Err(error) => {
+                Self::abandon_review_round(&target.er_dir, round.as_ref());
                 let _ = host.release_review_flow_lease(&lease);
                 return Err(error).context("archive prior triage output");
             }
@@ -315,6 +340,7 @@ impl ReviewFlows {
             Ok(id) => id,
             Err(error) => {
                 let _ = backup.restore();
+                Self::abandon_review_round(&target.er_dir, round.as_ref());
                 let _ = host.release_review_flow_lease(&lease);
                 return Err(error).context("enqueue review triage");
             }
@@ -376,6 +402,7 @@ impl ReviewFlows {
                 arena_progress_round: 0,
                 professor_follow_up_suggested: false,
                 draining: false,
+                round,
             },
         );
         if let Some(flow) = self.flows.get(&key) {
@@ -756,6 +783,14 @@ impl ReviewFlows {
             };
             if let Some(outcome) = outcome {
                 Self::finish_workflow_record(key, outcome);
+            }
+            if let (Some(outcome), Some(started)) = (outcome, context.round.take()) {
+                if outcome == er_store::kinds::workflow_record::WorkflowOutcome::Complete {
+                    let depth = self.flows.get(key).and_then(|flow| flow.depth);
+                    Self::record_review_round(key, &started.pending, depth);
+                } else {
+                    Self::abandon_review_round(key, Some(&started));
+                }
             }
         }
         let has_producers = Self::flow_context_has_producers(host, &context);
@@ -1415,6 +1450,7 @@ mod tests {
             arena_progress_round: 0,
             professor_follow_up_suggested: false,
             draining: false,
+            round: None,
         };
         (context, guard)
     }

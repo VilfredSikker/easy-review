@@ -141,7 +141,7 @@ pub(super) fn with_second_provider(config: &mut ErConfig) {
 
 /// A harness holding `config` and the view of `dirs`, in a process-wide
 /// storage root: stage workers commit through the store on their own threads.
-fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
+pub(super) fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
     let dirs = dirs(dir);
     er_engine::storage::with_process_test_storage_root(dir, || {
         let harness = Harness::new(Ports::cli());
@@ -584,7 +584,7 @@ fn provider_admission_fails_before_preparing_or_leasing_bucket() {
     });
 }
 
-fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
+pub(super) fn interrupted_record(bucket: &str, finder: StageStatus, verifier: StageStatus) {
     let hash = crate::config::ensure_review_inputs_from_config(
         bucket,
         &er_core::diff::filter_raw_diff_exclude_globs(RAW, &[]),

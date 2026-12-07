@@ -182,6 +182,7 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             path_style,
         )]));
     }
+    push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
 
     // AI file risk (assessment metadata — distinct from line-anchored findings below)
@@ -713,6 +714,67 @@ fn push_arbiter_effect(
     }
 }
 
+fn push_review_rounds(
+    lines: &mut Vec<Line<'_>>,
+    rounds: Option<&er_service::front_end::ai::ReviewRounds>,
+) {
+    let Some(rounds) = rounds else {
+        return;
+    };
+    if let Some(round) = rounds.last_round() {
+        lines.push(Line::from(vec![Span::styled(
+            format!(" {}", round_line(round)),
+            Style::default().fg(styles::DIM()),
+        )]));
+    }
+    if let Some(step_back) = &rounds.step_back {
+        for (index, text) in step_back_block(step_back).into_iter().enumerate() {
+            let style = if index == 0 {
+                Style::default()
+                    .fg(styles::YELLOW())
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(styles::YELLOW())
+            };
+            lines.push(Line::from(vec![Span::styled(format!(" {text}"), style)]));
+        }
+    }
+}
+
+fn round_line(round: &er_service::front_end::ai::ReviewRound) -> String {
+    let mut parts = vec![format!("Round {}", round.n), round.kind.label().to_string()];
+    parts.push(if round.passed {
+        "passed".to_string()
+    } else {
+        format!("{} important open", round.blocking_open)
+    });
+    if round.not_posted > 0 {
+        parts.push(format!("{} found and not posted", round.not_posted));
+    }
+    parts.join(" · ")
+}
+
+fn step_back_block(step_back: &er_service::front_end::ai::StepBack) -> Vec<String> {
+    let mut block = vec![
+        "Step back".to_string(),
+        format!(
+            "Review stopped after round {}: each of the last rounds left an Important finding open.",
+            step_back.after_round
+        ),
+    ];
+    if !step_back.patterns.is_empty() {
+        block.push("Patterns that keep coming back:".to_string());
+        block.extend(
+            step_back
+                .patterns
+                .iter()
+                .map(|pattern| format!("  · {pattern}")),
+        );
+    }
+    block.push("Fix the pattern at its root, or use Review everything again.".to_string());
+    block
+}
+
 fn not_posted_line(effect: er_service::front_end::ai::RepeatEffect) -> Option<String> {
     let mut parts = Vec::new();
     if effect.not_posted > 0 {
@@ -880,6 +942,7 @@ fn render_ai_summary<'a>(
             .fg(styles::PURPLE())
             .add_modifier(Modifier::BOLD),
     )]));
+    push_review_rounds(lines, ai.rounds.as_ref());
     lines.push(Line::from(""));
 
     if let Some(ref triage) = ai.triage {
@@ -1543,6 +1606,74 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn the_round_line_and_step_back_show_without_findings_in_the_selected_file() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let mut ai = scene.content.ai.state.clone();
+        ai.review = None;
+        ai.rounds = Some(
+            serde_json::from_value(serde_json::json!({
+                "rounds": [{"n": 3, "kind": "full", "started_at": "t", "blocking_open": 1}],
+                "step_back": {"after_round": 3, "patterns": ["unchecked index"]}
+            }))
+            .unwrap(),
+        );
+        scene.ai(|state| *state = ai);
+        for panel in [PanelContent::FileDetail, PanelContent::AiSummary] {
+            scene.state.panel = Some(panel);
+            let screen = crate::service::golden_tests::screen_of(&scene);
+            let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+            terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+            let drawn: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .chunks(100)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
+                .collect();
+            assert!(
+                drawn.contains("Round 3 · full · 1 important open"),
+                "{panel:?}: {drawn}"
+            );
+            assert!(drawn.contains("Step back"), "{panel:?}: {drawn}");
+            assert!(drawn.contains("· unchecked index"), "{panel:?}: {drawn}");
+        }
+    }
+
+    #[test]
+    fn round_line_shows_kind_and_not_posted() {
+        use er_service::front_end::ai::ReviewRound;
+        let mut round: ReviewRound = serde_json::from_value(serde_json::json!({
+            "n": 2, "kind": "full_by_hand", "blocking_open": 1, "not_posted": 3
+        }))
+        .unwrap();
+        assert_eq!(
+            round_line(&round),
+            "Round 2 · full, by hand · 1 important open · 3 found and not posted"
+        );
+        round.passed = true;
+        round.not_posted = 0;
+        round.n = 3;
+        assert_eq!(round_line(&round), "Round 3 · full, by hand · passed");
+    }
+
+    #[test]
+    fn step_back_block_lists_patterns() {
+        let block = step_back_block(&er_service::front_end::ai::StepBack {
+            created_at: "2026-12-04T00:00:00Z".to_string(),
+            after_round: 3,
+            patterns: vec!["unchecked index".to_string(), "leaked handle".to_string()],
+        });
+        assert_eq!(block[0], "Step back");
+        assert!(block[1].contains("after round 3"));
+        assert!(block.contains(&"  · unchecked index".to_string()));
+        assert!(block.contains(&"  · leaked handle".to_string()));
+        assert!(block
+            .last()
+            .is_some_and(|line| line.contains("Review everything again")));
+    }
 
     #[test]
     fn not_posted_line_counts_hidden_and_recurring_findings() {

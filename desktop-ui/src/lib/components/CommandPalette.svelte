@@ -20,7 +20,7 @@
   } from "$lib/arena/effort";
   import { isPaletteSearchFocused, paletteQuickActionKey } from "$lib/commandPaletteKeys";
   import { keybindIndex, paletteKeyIntent, providerDescription, validateDescription, type PaletteKeyIntent } from "$lib/commandPaletteModel";
-  import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_FLOW_ACTION_ID, reviewFlowControls, reviewFlowEstimate, reviewFlowStage } from "$lib/reviewFlow";
+  import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_EVERYTHING_AGAIN_ACTION_ID, REVIEW_FLOW_ACTION_ID, canReviewEverythingAgain, reviewFlowControls, reviewFlowEstimate, reviewFlowStage } from "$lib/reviewFlow";
   import { actionsMenu, filesMenu, navigateMenu, prMenu, viewMenu, type CommandItem, type PaletteRunners } from "$lib/commandPaletteMenus";
   import { RUN_FLASH_MS, fileDir, groupByMenu, isRowKey, isSingleKey, paletteFooterContext, paletteGlyph, palettePlaceholder } from "$lib/commandPaletteView";
   import { resolveContextTitle } from "$lib/contextIdentity";
@@ -225,6 +225,9 @@
     const visibleItems = items.filter((item) => !advancedIds.has(item.id));
     const triageItem = visibleItems.find((item) => item.id === AI_MENU_ACTION_ORDER[1]);
     const result: CommandItem[] = [flowAction];
+    if (reviewScope && canReviewEverythingAgain(flow, flowSnapshot?.ai.round)) {
+      result.push(reviewEverythingAgainItem(reviewScope, flowSnapshot));
+    }
     if (controls.decline) result.push(declineReviewFlowItem(flowSnapshot));
     if (triageItem) result.push(triageItem);
     result.push(advancedMenuItem(advancedItems));
@@ -260,6 +263,19 @@
         const command = controls.confirm ? "confirm_review_flow" : "start_review_flow";
         const args = controls.confirm ? { erDir } : { scope: reviewScope, erDir };
         void dismissAndRun(() => app.cmd(command, args));
+      },
+    };
+  }
+
+  function reviewEverythingAgainItem(reviewScope: ReviewScope, flowSnapshot: PageView | null): CommandItem {
+    return {
+      id: REVIEW_EVERYTHING_AGAIN_ACTION_ID,
+      label: "Review everything again",
+      description: "Review every file of this diff again, past the round cap",
+      group: AI_GROUP_ORDER[0],
+      run: () => {
+        const erDir = flowSnapshot?.review_bucket_er_dir;
+        if (erDir) void dismissAndRun(() => app.cmd("start_review_flow", { scope: reviewScope, erDir, full: true }));
       },
     };
   }

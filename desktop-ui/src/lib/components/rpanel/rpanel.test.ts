@@ -5,6 +5,8 @@ import {
   arbiterSummary,
   notPostedSummary,
   recurringSummary,
+  roundSummary,
+  stepBackView,
   clip,
   findingLens,
   findingLocation,
@@ -208,6 +210,24 @@ describe("findingsPanelView", () => {
     expect(notPostedSummary({ not_posted: 0 })).toBeNull();
     expect(recurringSummary({ recurring: 1 })).toBe("1 recurring");
     expect(recurringSummary({ recurring: 0 })).toBeNull();
+  });
+
+  it("reads the latest review round as one line", () => {
+    const round = { n: 2, kind: "full_by_hand", depth: "standard", passed: false, blocking_open: 1, not_posted: 3 };
+    expect(roundSummary(round)).toBe("Round 2 · full, by hand · 1 important open · 3 found and not posted");
+    expect(roundSummary({ ...round, n: 3, kind: "changes_only", passed: true, not_posted: 0 })).toBe(
+      "Round 3 · changes only · passed",
+    );
+    expect(roundSummary(null)).toBeNull();
+    expect(roundSummary(undefined)).toBeNull();
+  });
+
+  it("lists the step-back card's repeated patterns", () => {
+    const view = stepBackView({ after_round: 3, patterns: ["unchecked index", "leaked handle"], created_at: "t" });
+    expect(view.title).toBe("Step back");
+    expect(view.body).toContain("after round 3");
+    expect(view.patterns).toEqual(["unchecked index", "leaked handle"]);
+    expect(view.action).toBe("Review everything again");
   });
 });
 

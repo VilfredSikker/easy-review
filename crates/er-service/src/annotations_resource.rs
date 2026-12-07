@@ -51,6 +51,35 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
+fn snake_case<T: serde::Serialize>(value: T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn round_line(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire::ReviewRoundLine> {
+    rounds.last_round().map(|round| wire::ReviewRoundLine {
+        n: u64::from(round.n),
+        kind: snake_case(round.kind),
+        depth: snake_case(round.depth),
+        passed: round.passed,
+        blocking_open: u64::from(round.blocking_open),
+        not_posted: u64::from(round.not_posted),
+    })
+}
+
+fn step_back_card(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire::StepBackCard> {
+    rounds
+        .step_back
+        .as_ref()
+        .map(|step_back| wire::StepBackCard {
+            after_round: u64::from(step_back.after_round),
+            patterns: step_back.patterns.clone(),
+            created_at: step_back.created_at.clone(),
+        })
+}
+
 fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnnotations {
     let ai = &content.ai.state;
     let branch_diff_hash = content.context.branch_diff_hash.as_str();
@@ -113,6 +142,8 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
         arbiter_regraded: count(ai.arbiter_effect.regraded),
         not_posted: count(ai.repeat_effect.not_posted),
         recurring: count(ai.repeat_effect.recurring),
+        round: ai.rounds.as_ref().and_then(round_line),
+        step_back: ai.rounds.as_ref().and_then(step_back_card),
         file_risks,
         resolved_findings,
         dropped_findings,

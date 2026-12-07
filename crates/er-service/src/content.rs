@@ -439,10 +439,11 @@ pub struct SidecarStamp {
 /// accept answers no patch, so the tick reads `accepted-findings.json` into
 /// the AI section; the arena's run files stay out, so a run's progress moves
 /// nothing.
-const STAMPED_BESIDE: [&str; 3] = [
+const STAMPED_BESIDE: [&str; 4] = [
     "arbiter.json",
     "finding-promotions.json",
     "accepted-findings.json",
+    "review-rounds.json",
 ];
 
 impl SidecarStamp {

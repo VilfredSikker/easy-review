@@ -116,7 +116,10 @@ fn control(
 #[derive(Debug, PartialEq, Eq)]
 pub enum Control {
     /// `scope` as the page names it: `current`, `pr` or a git scope.
-    Start(String),
+    Start {
+        scope: String,
+        full: bool,
+    },
     Confirm,
     Decline,
     /// A re-run reviews the branch view, as the driver's resume does.
@@ -132,12 +135,13 @@ pub fn run(
     control: Control,
 ) -> Result<(), ErError> {
     let command = match control {
-        Control::Start(scope) => {
+        Control::Start { scope, full } => {
             let scope = er_service::runs::resolve_review_scope_in(&scope, tab.content.tab.mode)
                 .map_err(failed)?;
             FlowCommand::Start {
                 context: context(desktop, tab, Some(&scope)),
                 scope,
+                full,
             }
         }
         Control::Confirm => FlowCommand::Confirm {

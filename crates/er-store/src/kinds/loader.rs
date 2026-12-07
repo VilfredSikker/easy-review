@@ -226,6 +226,7 @@ pub fn load_ai_state_with_arbiter(
     state.arbiter_verdicts = projection.arbiter_verdicts;
     state.validation_effect = projection.validation_effect;
     state.repeat_effect = projection.repeat_effect;
+    state.rounds = rounds;
 
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 

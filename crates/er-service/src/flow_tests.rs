@@ -202,6 +202,7 @@ fn run_deep_flow(dir: &Path) -> DeepRun {
             Command::Flow(FlowCommand::Start {
                 context: context(&config, view_of(&repo, &bucket)),
                 scope: "branch".into(),
+                full: false,
             }),
             DEADLINE,
         )
@@ -501,6 +502,7 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
                 Command::Flow(FlowCommand::Start {
                     context: context(&config, view_of(&repo, &bucket)),
                     scope: "branch".into(),
+                    full: false,
                 }),
                 DEADLINE,
             )
@@ -593,6 +595,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
                 Command::Flow(FlowCommand::Start {
                     context: context(&config, view_of(&repo, &bucket)),
                     scope: "branch".into(),
+                    full: false,
                 }),
                 DEADLINE,
             )

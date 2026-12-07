@@ -47,6 +47,8 @@ pub struct AiAnnotations {
     pub not_posted: u64,
     #[ts(type = "number")]
     pub recurring: u64,
+    pub round: Option<ReviewRoundLine>,
+    pub step_back: Option<StepBackCard>,
     pub file_risks: Vec<FileRisk>,
     pub resolved_findings: Vec<Finding>,
     pub dropped_findings: Vec<Finding>,
@@ -61,6 +63,27 @@ pub struct AiAnnotations {
     pub diagrams: Vec<Diagram>,
     pub diagram_presets: Vec<DiagramPreset>,
     pub open: OpenFindingCounts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ReviewRoundLine {
+    #[ts(type = "number")]
+    pub n: u64,
+    pub kind: String,
+    pub depth: String,
+    pub passed: bool,
+    #[ts(type = "number")]
+    pub blocking_open: u64,
+    #[ts(type = "number")]
+    pub not_posted: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct StepBackCard {
+    #[ts(type = "number")]
+    pub after_round: u64,
+    pub patterns: Vec<String>,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

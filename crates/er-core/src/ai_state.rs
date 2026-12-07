@@ -155,6 +155,7 @@ pub struct AiState {
     pub arbiter_verdicts: HashMap<String, (crate::arbiter::ArbiterRuling, String)>,
     pub validation_effect: crate::validation::ValidationEffect,
     pub repeat_effect: crate::review_rounds::RepeatEffect,
+    pub rounds: Option<crate::review_rounds::ReviewRounds>,
     comment_index: OnceLock<CommentIndexData>,
 }
 
@@ -180,6 +181,7 @@ impl Default for AiState {
             arbiter_verdicts: HashMap::new(),
             validation_effect: crate::validation::ValidationEffect::default(),
             repeat_effect: crate::review_rounds::RepeatEffect::default(),
+            rounds: None,
             comment_index: OnceLock::new(),
         }
     }
@@ -207,6 +209,7 @@ impl Clone for AiState {
             arbiter_verdicts: self.arbiter_verdicts.clone(),
             validation_effect: self.validation_effect,
             repeat_effect: self.repeat_effect,
+            rounds: self.rounds.clone(),
             comment_index: OnceLock::new(),
         }
     }

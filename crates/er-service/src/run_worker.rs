@@ -38,6 +38,7 @@ pub enum FlowRequest {
     /// `scope` resolved as a review resolves it on the tab's view.
     Start {
         scope: String,
+        full: bool,
     },
     Confirm {
         er_dir: String,
@@ -237,11 +238,12 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
     } = inputs;
     let context = |scope| flow_context(ports, content, Arc::clone(config), scope);
     Ok(match request {
-        FlowRequest::Start { scope } => {
+        FlowRequest::Start { scope, full } => {
             let scope = runs::review_scope(content, &scope)?;
             FlowCommand::Start {
                 context: context(Some(&scope)),
                 scope,
+                full,
             }
         }
         FlowRequest::Confirm { er_dir } => FlowCommand::Confirm {

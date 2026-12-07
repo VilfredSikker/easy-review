@@ -69,6 +69,12 @@ impl Harness {
         flows.start_review_flow(host, scope)
     }
 
+    pub(super) fn start_full(&self, scope: &str) -> Result<()> {
+        let mut guard = self.flows();
+        let Flows { flows, host } = &mut *guard;
+        flows.start_full_review_flow(host, scope)
+    }
+
     pub(super) fn confirm(&self, er_dir: &str) -> Result<()> {
         let mut guard = self.flows();
         let Flows { flows, host } = &mut *guard;

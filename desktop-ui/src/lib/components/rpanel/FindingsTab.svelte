@@ -27,6 +27,7 @@
     arbiterSummary,
     notPostedSummary,
     recurringSummary,
+    roundSummary,
     findingLens,
     findingLocation,
     findingsPanelView,
@@ -41,6 +42,7 @@
   import { rightPanelFilters } from "./panelFilters.svelte";
   import PanelActions from "./PanelActions.svelte";
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
+  import StepBackCard from "./StepBackCard.svelte";
 
   interface Props {
     ai: Ai | null;
@@ -81,6 +83,7 @@
   const arbiterLine = $derived(ai ? arbiterSummary(ai) : null);
   const notPostedLine = $derived(ai ? notPostedSummary(ai) : null);
   const recurringLine = $derived(ai ? recurringSummary(ai) : null);
+  const roundLine = $derived(roundSummary(ai?.round));
   const droppedFindings = $derived(ai?.dropped_findings ?? []);
   let showDropped = $state(false);
   let expandedFindingId = $state<string | null>(null);
@@ -226,6 +229,10 @@
     {/if}
   </div>
 
+  {#if ai?.step_back}
+    <StepBackCard card={ai.step_back} />
+  {/if}
+
   {#if flowActive}
     <ReviewFlowStrip />
   {/if}
@@ -335,8 +342,11 @@
     {/if}
   </div>
 
-  {#if view.gatedCount > 0 || arbiterLine || notPostedLine || recurringLine || (ai?.arbiter_unmatched ?? 0) > 0}
+  {#if view.gatedCount > 0 || roundLine || arbiterLine || notPostedLine || recurringLine || (ai?.arbiter_unmatched ?? 0) > 0}
     <div class="grid gap-0.5 text-[11px] text-fg-3 -mt-1.5">
+      {#if roundLine}
+        <span data-testid="review-round-line">{roundLine}</span>
+      {/if}
       {#if view.gatedCount > 0}
         <span>{view.gatedCount} below the confidence gate</span>
       {/if}
