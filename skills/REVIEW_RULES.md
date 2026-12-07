@@ -34,9 +34,17 @@ Severity mapping (from REVIEW_PHILOSOPHY):
 
 **Gate:** "Does this affect correctness, security, or reliability?" — if no, skip.
 
+- Do not speculate that a change might break other code unless you can identify the specific affected code path.
+- Do not flag intentional design choices or stylistic preferences unless they introduce a clear defect.
+- No findings for missing docstrings, type hints, comments or unused imports.
+- For clear bugs and security issues, be thorough. Do not skip a genuine problem just because the trigger scenario is narrow.
+- Repo rules: flag a violation only when a rule there explicitly covers the changed code; name the rule and its source file in the issue. Never invent rules.
+
 ## Confidence and verification
 
 - `confidence`: `confirmed` | `informational` | `tentative`
+- Rubric: 0.9 = verified from code you read; 0.75 = very likely, resting only on reasonable assumptions about code you did not read; 0.5 = plausible but unverified; below 0.5 = do not report it.
+- `confirmed` is the 0.9 or 0.75 band; `tentative` is the 0.5 band and needs `verification_plan`; below that, do not report. `informational` keeps its meaning.
 - `verification_plan` required for `tentative`
 - `evidence`: cite files/ranges you read
 - Budget: ~10 reads per finding (no global session cap); short-circuit obvious issues
