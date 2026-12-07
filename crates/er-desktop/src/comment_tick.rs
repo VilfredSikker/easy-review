@@ -20,10 +20,19 @@ pub type Ticked = (
 pub fn spawn(state: crate::state::DesktopState) {
     std::thread::spawn(move || {
         let mut synced = Synced::new();
+        let mut backoff = er_service::backoff::Backoff::new(
+            std::time::Duration::from_secs(45),
+            std::time::Duration::from_mins(5),
+        );
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(45));
-            if let Some((_, Err(e))) = tick(&state, &mut synced) {
-                log::error!("github comment sync failed: {e}");
+            std::thread::sleep(backoff.wait());
+            match tick(&state, &mut synced) {
+                Some((_, Err(e))) => {
+                    log::error!("github comment sync failed: {e}");
+                    backoff.failed();
+                }
+                Some((_, Ok(_))) => backoff.succeeded(),
+                None => {}
             }
         }
     });

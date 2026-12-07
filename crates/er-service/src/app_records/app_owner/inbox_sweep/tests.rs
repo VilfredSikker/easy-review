@@ -70,13 +70,21 @@ fn inbox_version(owner: &AppOwner) -> u64 {
 fn what_the_sweep_files_survives_a_reload() {
     let prefs = InboxConfig::default();
     in_storage(|| {
-        let bumps = owner(None).sweep_inbox(&prefs, Some("acme/a".into()));
+        let bumps = owner(None).sweep_inbox(
+            &er_github::FakeGitHub::default(),
+            &prefs,
+            Some(("acme/a".into(), "boom".into())),
+        );
         assert_eq!(bumps, ["inbox_refresh_failed"]);
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
     in_storage(|| {
         // A failed refresh takes in no GitHub notifications, so no `gh` runs.
-        let bumps = owner(Some("me")).sweep_inbox(&prefs, Some("acme/a".into()));
+        let bumps = owner(Some("me")).sweep_inbox(
+            &er_github::FakeGitHub::default(),
+            &prefs,
+            Some(("acme/a".into(), "boom".into())),
+        );
         assert_eq!(bumps, ["inbox_items"]);
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
@@ -96,7 +104,11 @@ fn the_sweep_and_the_filing_move_the_inbox_by_themselves() {
         owner.publish();
         let before = inbox_version(&owner);
 
-        owner.sweep_inbox(&InboxConfig::default(), Some("acme/a".into()));
+        owner.sweep_inbox(
+            &er_github::FakeGitHub::default(),
+            &InboxConfig::default(),
+            Some(("acme/a".into(), "boom".into())),
+        );
         let swept = inbox_version(&owner);
         assert!(swept > before, "the sweep did not move inbox");
         assert_eq!(owner.inbox().1.items.len(), 1);
@@ -212,5 +224,44 @@ fn flush_pending_respects_passed_prefs() {
 
         owner.flush_notifications(&InboxConfig::default());
         assert_eq!(shown.load(Ordering::SeqCst), 1);
+    });
+}
+
+fn my_open_pr() -> crate::app_records::sidebar::PrInfo {
+    serde_json::from_value(serde_json::json!({
+        "number": 7, "title": "T", "head_ref": "f", "state": "OPEN",
+        "is_draft": false, "author": "me",
+    }))
+    .unwrap()
+}
+
+fn checks_calls_over_two_sweeps(error: er_github::GhError) -> usize {
+    let github = er_github::FakeGitHub::default().with_pr_checks_remote(Err(error));
+    let owner = owner(Some("me"));
+    owner.cache_pr("acme/a", my_open_pr());
+    let prefs = InboxConfig::default();
+    owner.sweep_inbox(&github, &prefs, None);
+    owner.sweep_inbox(&github, &prefs, None);
+    github
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("pr_checks_remote"))
+        .count()
+}
+
+#[test]
+fn a_checks_failure_waits_out_the_ci_ttl_and_a_rate_limit_does_not() {
+    in_storage(|| {
+        let failed = er_github::GhError::NotFound {
+            message: "gone".into(),
+        };
+        assert_eq!(checks_calls_over_two_sweeps(failed), 1);
+    });
+    in_storage(|| {
+        let limited = er_github::GhError::RateLimited {
+            reset_epoch_secs: None,
+            message: String::new(),
+        };
+        assert_eq!(checks_calls_over_two_sweeps(limited), 2);
     });
 }

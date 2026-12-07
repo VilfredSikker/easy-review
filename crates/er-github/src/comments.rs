@@ -82,7 +82,7 @@ impl CliGitHub {
         pr: u64,
         repo_root: &str,
     ) -> Result<Vec<GitHubComment>, GhError> {
-        let path = format!("repos/{owner}/{repo}/pulls/{pr}/comments");
+        let path = format!("repos/{owner}/{repo}/pulls/{pr}/comments?per_page=100");
         let output = self.run_gh_args(&["api", &path, "--paginate"], Some(repo_root))?;
         let stdout = String::from_utf8_lossy(&output.body);
         parse_paginated(&stdout).map_err(GhError::from)
@@ -250,7 +250,7 @@ impl CliGitHub {
         pr: u64,
         repo_root: Option<&str>,
     ) -> Result<Vec<IssueComment>, GhError> {
-        let path = format!("repos/{owner}/{repo}/issues/{pr}/comments");
+        let path = format!("repos/{owner}/{repo}/issues/{pr}/comments?per_page=100");
         let output = self.run_gh_args(&["api", &path, "--paginate"], repo_root)?;
         parse_paginated(&String::from_utf8_lossy(&output.body)).map_err(GhError::from)
     }
@@ -322,7 +322,7 @@ impl CliGitHub {
         repo: &str,
         pr: u64,
     ) -> Result<Vec<GitHubComment>, GhError> {
-        let path = format!("repos/{owner}/{repo}/pulls/{pr}/comments");
+        let path = format!("repos/{owner}/{repo}/pulls/{pr}/comments?per_page=100");
         let output = self.run_gh_args(&["api", &path, "--paginate"], None)?;
         parse_paginated(&String::from_utf8_lossy(&output.body)).map_err(GhError::from)
     }

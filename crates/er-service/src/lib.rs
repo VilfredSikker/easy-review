@@ -23,6 +23,7 @@ pub mod app_records;
 mod app_registry;
 pub mod arena;
 mod ask_context;
+pub mod backoff;
 pub mod card_asks;
 pub mod config;
 mod content;

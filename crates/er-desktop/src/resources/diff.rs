@@ -423,9 +423,10 @@ fn kick_meta_refresh(desktop: &DesktopState, root: String) {
 
 fn refresh_status_after_sync(desktop: &DesktopState, key: Option<(String, String, u64)>) {
     if let Some((owner, repo, number)) = key {
+        let github = Arc::clone(&desktop.ports.github);
         desktop
             .app_owner
-            .kick_github_status_refresh(owner, repo, number);
+            .kick_github_status_refresh(github, owner, repo, number);
     }
 }
 
