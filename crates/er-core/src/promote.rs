@@ -287,11 +287,7 @@ fn suggests(info: &str) -> bool {
 
 fn allowed_info(info: &str) -> bool {
     let word = info.split_whitespace().next().unwrap_or_default();
-    word.is_empty()
-        || (word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '#' | '.' | '-'))
-            && !word.to_lowercase().starts_with("suggestion"))
+    !info.contains(['&', '\\']) && !word.to_ascii_lowercase().starts_with("suggestion")
 }
 
 fn unsafe_runs(line: &str) -> Vec<(usize, usize)> {
@@ -316,14 +312,22 @@ fn unsafe_runs(line: &str) -> Vec<(usize, usize)> {
     runs
 }
 
+fn pre_tags(line: &str) -> Vec<usize> {
+    line.to_ascii_lowercase()
+        .match_indices("<pre")
+        .map(|(at, _)| at)
+        .collect()
+}
+
 fn guard(line: &str) -> Option<String> {
     let runs = unsafe_runs(line);
-    if runs.is_empty() {
+    let pres = pre_tags(line);
+    if runs.is_empty() && pres.is_empty() {
         return None;
     }
     let mut out = String::with_capacity(line.len() + 8);
     for (at, c) in line.char_indices() {
-        if runs.iter().any(|(start, end)| (*start..*end).contains(&at)) {
+        if pres.contains(&at) || runs.iter().any(|(start, end)| (*start..*end).contains(&at)) {
             out.push('\\');
         }
         out.push(c);
@@ -331,9 +335,36 @@ fn guard(line: &str) -> Option<String> {
     Some(out)
 }
 
+fn escaped_at(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or_default();
+    (before.len() - before.trim_end_matches('\\').len()) % 2 == 1
+}
+
+fn pre_suggests(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    let live = |text: &str| {
+        text.match_indices("<pre")
+            .filter(|(at, _)| !escaped_at(text, *at))
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    let in_tag = live(&lower).into_iter().any(|at| {
+        lower
+            .get(at..)
+            .and_then(|tag| tag.split('>').next())
+            .is_some_and(|tag| tag.contains("suggestion"))
+    });
+    in_tag
+        || lower
+            .split(['\n', '\r'])
+            .any(|line| !live(line).is_empty() && line.contains("suggestion"))
+}
+
 pub fn carries_suggestion(body: &str) -> bool {
-    body.split(['\n', '\r'])
-        .any(|line| !unsafe_runs(line).is_empty())
+    pre_suggests(body)
+        || body
+            .split(['\n', '\r'])
+            .any(|line| !unsafe_runs(line).is_empty())
 }
 
 fn only_blanks(info: &str) -> bool {
@@ -1114,6 +1145,8 @@ mod tests {
             "> [^1]: ~~~suggestion\n> evil",
             "```SuGgEsTiOn\nevil",
             "text ```suggestion inline",
+            "```ts &#115;uggestion\nevil",
+            "<pre lang=\"suggestion\">evil</pre>",
         ];
         for text in texts {
             let replies = vec![("AI".to_string(), text.to_string())];
@@ -1125,6 +1158,71 @@ mod tests {
                 .body()
                 .to_string();
             assert_block_leads(&body, improved);
+        }
+    }
+
+    const ORDINARY: &str = "See:\n```ts:src/a.ts\nlet a = 1;\n```\n\n```{r}\nx <- 1\n```\n\n```js title=\"a.js\"\nf()\n```\n\nor call ```f(x)``` inline";
+
+    #[test]
+    fn ordinary_fences_stay_live_and_ask_for_nothing() {
+        let body = pinned_body(ORDINARY, "b", &[]);
+        assert!(
+            body.ends_with(&format!("Null deref\n\n{ORDINARY}")),
+            "{body}"
+        );
+        assert_rendered(
+            &body,
+            "b",
+            &[
+                ("suggestion", "b"),
+                ("ts:src/a.ts", "let a = 1;"),
+                ("{r}", "x <- 1"),
+                ("js title=\"a.js\"", "f()"),
+            ],
+        );
+        assert!(!carries_suggestion(ORDINARY));
+        let mut finding = fixed("a", "b");
+        finding.description = ORDINARY.to_string();
+        let prose = promote_finding(
+            "a.rs",
+            &finding,
+            &[],
+            Some(ORDINARY.to_string()),
+            SuggestView::NotPr,
+        )
+        .unwrap();
+        assert_eq!(prose.body(), ORDINARY);
+        assert_eq!((prose.line_end(), prose.expected_head()), (None, None));
+        let default = promote_finding("a.rs", &finding, &[], None, SuggestView::NotPr).unwrap();
+        assert_eq!(default.body(), format!("Null deref\n\n{ORDINARY}"));
+    }
+
+    #[test]
+    fn a_pre_tag_naming_suggestion_is_escaped_in_ai_text_and_asks_in_a_typed_body() {
+        for text in [
+            "<pre lang=\"suggestion\">evil</pre>",
+            "see <PRE lang='suggestion'>evil</PRE>",
+        ] {
+            let body = pinned_body(text, "b", &[("AI".to_string(), text.to_string())]);
+            assert_block_leads(&body, "b");
+            let tail = body.split_once("\n\n").map_or("", |(_, tail)| tail);
+            let lower = tail.to_ascii_lowercase();
+            assert_eq!(
+                lower.matches("<pre").count(),
+                lower.matches("\\<pre").count(),
+                "{body}"
+            );
+            assert_eq!(
+                promote_finding(
+                    "a.rs",
+                    &fixed("a", "b"),
+                    &[],
+                    Some(text.to_string()),
+                    SuggestView::NotPr
+                )
+                .unwrap_err(),
+                PromoteError::SuggestionOutsidePr
+            );
         }
     }
 
@@ -1153,7 +1251,10 @@ mod tests {
             "> [^1]: ```suggestion",
             "\\```suggestion",
             "x ```suggestion",
-            "```{r}",
+            "<pre lang=\"suggestion\">evil</pre>",
+            "x <PRE lang='suggestion'>",
+            "<pre\nlang=\"suggestion\">evil</pre>",
+            "```rust &amp;",
         ] {
             assert!(carries_suggestion(body), "{body:?}");
         }
@@ -1166,6 +1267,12 @@ mod tests {
             "use a suggestion block",
             "``suggestion",
             "\\`\\`\\`suggestion",
+            "```ts:src/a.ts",
+            "```{r}",
+            "```js title=\"a.js\"",
+            "call ```f(x)``` inline",
+            "\\<pre lang=\"suggestion\">",
+            "<pre>plain</pre>",
         ] {
             assert!(!carries_suggestion(body), "{body:?}");
         }
