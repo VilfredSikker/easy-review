@@ -4,13 +4,7 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
   import { browser, pageKey } from "$lib/stores/browser.svelte";
-  import {
-    annotationMatchesPage,
-    BLANK_BROWSER_URL,
-    fromProxyUrl,
-    sameBrowserUrl,
-    toProxyUrl,
-  } from "$lib/stores/browserUrl";
+  import { annotationMatchesPage, BLANK_BROWSER_URL } from "$lib/stores/browserUrl";
   import {
     browserEnsure,
     browserHide,
@@ -21,7 +15,8 @@
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
-  import { asErError, isInvalid, isNotFound } from "$lib/protocol/client";
+  import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
+  import { openExternalUrl } from "$lib/openExternalUrl";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
@@ -55,19 +50,14 @@
   let paneWidth = $state(0);
   let paneHeight = $state(0);
 
-  /** Fallback iframe through `erp://` when native webview is unavailable. */
-  let useProxyFallback = $state(false);
-  let iframeEl = $state<HTMLIFrameElement | null>(null);
-  let iframeSrc = $state(toProxyUrl(browser.url));
-
   let paneLoading = $state(false);
-  let prefillDone = $state(false);
-  /** While set, ignore stale `__er_location` from the page we are leaving. */
-  let pendingNavigationUrl = $state<string | null>(null);
+  let openedTab = $state<TabKey | null>(null);
+  let failure = $state<PaneFailure | null>(null);
+  const shownFailure = $derived(failureFor(failure, activeTab));
 
   async function syncPaneBounds() {
     const tab = activeTab;
-    if (!browserPaneEl || !nativeWebviewVisible || useProxyFallback || tab === null) return;
+    if (!browserPaneEl || !nativeWebviewVisible || tab === null) return;
     const rect = browserPaneEl.getBoundingClientRect();
     paneWidth = rect.width;
     paneHeight = rect.height;
@@ -79,28 +69,31 @@
     }
   }
 
-  async function openNativeBrowser(url: string) {
-    const tab = activeTab;
-    if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return;
-    useProxyFallback = false;
+  function settle(tab: TabKey, err: unknown, url: string, navigate: boolean) {
+    paneLoading = false;
+    const outcome = paneOutcome(err, tab, url, navigate);
+    if (outcome.kind === "invalid") {
+      app.showToast("error", outcome.message);
+    } else if (outcome.kind === "failed") {
+      console.warn("[er] review browser failed", err);
+      failure = outcome.failure;
+      browserHide(tab).catch(() => {});
+    }
+  }
+
+  function cleared(tab: TabKey) {
+    if (failure?.tab === tab) failure = null;
+  }
+
+  async function openNativeBrowser(url: string, tab: TabKey) {
     paneLoading = true;
     markWaitingForReadiness();
     try {
       await browserEnsure(url, tab);
+      cleared(tab);
       await syncPaneBounds();
     } catch (err) {
-      if (isNotFound(err)) {
-        paneLoading = false;
-        return;
-      }
-      if (isInvalid(err)) {
-        paneLoading = false;
-        app.showToast("error", asErError(err).message);
-        return;
-      }
-      console.warn("[er] native review browser unavailable, using proxy fallback", err);
-      useProxyFallback = true;
-      iframeSrc = toProxyUrl(url);
+      settle(tab, err, url, false);
     }
   }
 
@@ -108,64 +101,49 @@
     if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return false;
     paneLoading = true;
     markWaitingForReadiness();
-    if (useProxyFallback) {
-      iframeSrc = toProxyUrl(url);
-      return true;
-    }
     try {
       await browserNavigate(url, tab);
+      cleared(tab);
       await syncPaneBounds();
       return true;
     } catch (err) {
-      if (isNotFound(err)) {
-        paneLoading = false;
-        return false;
-      }
-      if (isInvalid(err)) {
-        paneLoading = false;
-        app.showToast("error", asErError(err).message);
-        return false;
-      }
-      console.warn("[er] native review browser navigation failed, using proxy fallback", err);
-      useProxyFallback = true;
-      iframeSrc = toProxyUrl(url);
-      return true;
+      settle(tab, err, url, true);
+      return false;
     }
   }
 
-  $effect(() => {
-    if (!showBrowserPane || !prefillDone) return;
-    const next = browser.url;
-    if (!next.trim() || next === BLANK_BROWSER_URL) return;
-    if (!useProxyFallback) return;
-    const proxied = toProxyUrl(next);
-    if (!sameBrowserUrl(fromProxyUrl(iframeSrc), fromProxyUrl(proxied))) {
-      paneLoading = true;
-      iframeSrc = proxied;
+  async function retry() {
+    const shown = shownFailure;
+    if (!shown) return;
+    failure = null;
+    if (shown.navigate) {
+      await navigateBrowser(shown.url, shown.tab);
+    } else {
+      openedTab = null;
     }
-  });
+  }
+
+  function openShownFailureExternally() {
+    if (shownFailure) void openExternalUrl(shownFailure.url);
+  }
 
   $effect(() => {
-    if (!nativeWebviewVisible) {
-      if (!showBrowserPane) prefillDone = false;
-      browserHide(activeTab ?? undefined).catch(() => {});
+    const tab = activeTab;
+    const url = browser.url;
+    const step = paneStep(nativeWebviewVisible, tab, openedTab, url);
+    if (step === "hide") {
+      openedTab = null;
+      browserHide(tab ?? undefined).catch(() => {});
       return;
     }
-    if (prefillDone) return;
-    const url = browser.url.trim();
-    let cancelled = false;
-    void (async () => {
-      if (url && url !== BLANK_BROWSER_URL) {
-        await openNativeBrowser(url);
-      } else {
-        urlInput = "";
-        await browserHide();
-      }
-      if (!cancelled) prefillDone = true;
-    })();
-    return () => {
-      cancelled = true;
-    };
+    if (step === "none" || tab === null) return;
+    openedTab = tab;
+    if (step === "open") {
+      void openNativeBrowser(url.trim(), tab);
+    } else {
+      urlInput = "";
+      browserHide().catch(() => {});
+    }
   });
 
   let loadingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -188,7 +166,6 @@
   } | null>(null);
 
   let livePinRect = $state<{ left: number; top: number; width: number; height: number } | null>(null);
-  let allPinRects = $state<Record<string, { left: number; top: number; width: number; height: number } | null>>({});
 
   type AnnotationReadiness = "waiting" | "ready" | "unsupported";
   let annotationReadiness = $state<AnnotationReadiness>("waiting");
@@ -197,9 +174,6 @@
     unsupported: "text-error bg-error/15",
     waiting: "text-warning bg-warning/15",
   };
-
-  /** Native child webview sits above the Svelte overlay — page script handles pointer. */
-  const pageHandlesAnnotate = $derived(!useProxyFallback);
 
   let composerOpenInPage = $state(false);
 
@@ -233,14 +207,6 @@
   }
 
   async function sendToPage(payload: Record<string, unknown>): Promise<void> {
-    if (useProxyFallback && iframeEl?.contentWindow) {
-      try {
-        iframeEl.contentWindow.postMessage(payload, "*");
-      } catch {
-        // ignored
-      }
-      return;
-    }
     const tab = activeTab;
     if (tab === null) return;
     try {
@@ -257,7 +223,6 @@
   async function clearInPageAnnotationUi() {
     closePageComposer();
     clearHoverState();
-    allPinRects = {};
     if (!showBrowserPane) return;
     await sendToPage({ __er_clear_pins: true });
     await sendToPage({ __er_sync_pins: true, items: [] });
@@ -270,10 +235,6 @@
   function syncPinsToPage() {
     if (composerOpenInPage) return;
     if (!showBrowserPane || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) {
-      void sendToPage({ __er_clear_pins: true });
-      return;
-    }
-    if (!pageHandlesAnnotate) {
       void sendToPage({ __er_clear_pins: true });
       return;
     }
@@ -311,7 +272,6 @@
     elementContext: string | null,
     selector: string | null = null,
   ) {
-    if (!pageHandlesAnnotate) return;
     void sendToPage({
       __er_show_popover: true,
       box: bbox,
@@ -352,36 +312,21 @@
 
   async function syncAnnotateModeToPage() {
     if (!showBrowserPane) return;
-    const active = browser.annotateMode;
-    if (pageHandlesAnnotate) {
-      const tab = activeTab;
-      if (tab === null) return;
-      try {
-        await browserSetAnnotateMode(active, tab);
-      } catch (err) {
-        console.warn("[er] browserSetAnnotateMode failed", err);
-      }
-      return;
+    const tab = activeTab;
+    if (tab === null) return;
+    try {
+      await browserSetAnnotateMode(browser.annotateMode, tab);
+    } catch (err) {
+      console.warn("[er] browserSetAnnotateMode failed", err);
     }
-    await sendToPage({ __er_set_annotate_mode: active });
   }
 
   async function go() {
     const tab = browserView.tab;
     const target = urlInput.trim();
     if (!target || target === BLANK_BROWSER_URL || tab === null) return;
-    paneLoading = true;
-    markWaitingForReadiness();
-    pendingNavigationUrl = target;
-    try {
-      if (!(await navigateBrowser(target, tab))) {
-        pendingNavigationUrl = null;
-        return;
-      }
-      await browser.setUrl(target, {}, tab);
-    } catch {
-      pendingNavigationUrl = null;
-    }
+    if (!(await navigateBrowser(target, tab))) return;
+    await browser.setUrl(target, {}, tab);
   }
 
   async function refresh() {
@@ -389,14 +334,6 @@
     if (!url || url === BLANK_BROWSER_URL) return;
     paneLoading = true;
     markWaitingForReadiness();
-    if (useProxyFallback) {
-      try {
-        iframeEl?.contentWindow?.location.reload();
-      } catch {
-        iframeSrc = toProxyUrl(url);
-      }
-      return;
-    }
     const tab = activeTab;
     if (tab === null) return;
     try {
@@ -408,18 +345,10 @@
   }
 
   function applyPageLocation(href: string) {
-    const real = fromProxyUrl(href);
-    if (real === "about:blank") return;
-    const pending = pendingNavigationUrl;
-    if (pending && !sameBrowserUrl(real, pending)) {
-      return;
-    }
-    if (pending && sameBrowserUrl(real, pending)) {
-      pendingNavigationUrl = null;
-    }
-    urlInput = real;
-    if (real !== browser.url) {
-      void browser.setUrl(real);
+    if (href === BLANK_BROWSER_URL) return;
+    urlInput = href;
+    if (href !== browser.url) {
+      void browser.setUrl(href);
     }
   }
 
@@ -475,30 +404,12 @@
     syncPinsToPage();
   }
 
-  function queryAllAnnotationRects() {
-    const anns = (pageView.current?.ui_annotations ?? []).filter(
-      (a) => annotationMatchesPage(a.url, browser.url) && a.selector,
-    );
-    allPinRects = {};
-    for (const a of anns) {
-      void sendToPage({ __er_query_rect: true, id: a.id, selector: a.selector });
-    }
-  }
-
   function onPaneReady() {
     paneLoading = false;
     clearHoverState();
     void syncPaneBounds();
     requestReanchor();
-    if (pageHandlesAnnotate) {
-      syncPinsToPage();
-    } else {
-      queryAllAnnotationRects();
-    }
-  }
-
-  function onIframeLoad() {
-    onPaneReady();
+    syncPinsToPage();
   }
 
   function requestReanchor() {
@@ -562,12 +473,8 @@
 
   function onQueryRectResult(data: Record<string, unknown>): boolean {
     if (!data.__er_query_rect_result) return false;
-    const id = stringField(data, "id");
-    const parsedRect = objectField<PageRect>(data, "rect");
-    if (id === "__pin__") {
-      livePinRect = parsedRect;
-    } else if (id) {
-      allPinRects = { ...allPinRects, [id]: parsedRect };
+    if (stringField(data, "id") === "__pin__") {
+      livePinRect = objectField<PageRect>(data, "rect");
     }
     return true;
   }
@@ -672,7 +579,7 @@
   let unlistenBrowser: (() => void) | null = null;
 
   $effect(() => {
-    if (composerOpenInPage && pageHandlesAnnotate) {
+    if (composerOpenInPage) {
       registerBrowserAnnotationComposerDismiss(() => {
         closePageComposer();
         clearHoverState();
@@ -749,13 +656,11 @@
           markWaitingForReadiness();
         }
       }
-      queryAllAnnotationRects();
       syncAnnotateModeToPage();
     }
   });
 
   $effect(() => {
-    if (!pageHandlesAnnotate) return;
     const p = browser.pendingIframeClick;
     if (!p || !browser.annotateMode || composerOpenInPage) return;
     const hovered = hoveredEl;
@@ -785,26 +690,16 @@
     clearHoverState();
   });
 
-  $effect(() => {
-    void useProxyFallback;
-    syncAnnotateModeToPage();
-  });
-
   // Single debounced path for poll/resize-driven pin sync (avoids triple IPC per snapshot).
   $effect(() => {
     if (!showBrowserPane) return;
     void activeTab;
-    void pageHandlesAnnotate;
     void browser.url;
     void browser.showAnnotationTooltips;
     void pageView.current?.ui_annotations?.length;
     void paneWidth;
     void paneHeight;
-    if (pageHandlesAnnotate) {
-      scheduleSyncPins();
-    } else {
-      queryAllAnnotationRects();
-    }
+    scheduleSyncPins();
     return () => {
       if (syncPinsTimer !== null) {
         clearTimeout(syncPinsTimer);
@@ -914,7 +809,34 @@
     bind:this={browserPaneEl}
     class="relative flex-1 overflow-hidden bg-transparent pointer-events-none"
   >
-    {#if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
+    {#if shownFailure}
+      <div
+        class="absolute inset-0 z-20 flex items-center justify-center bg-bg pointer-events-auto"
+        role="alert"
+      >
+        <div class="flex max-w-[28rem] flex-col gap-2 px-4 text-xs">
+          <span class="text-error">This page could not open in the review browser.</span>
+          <span class="mono break-all text-fg-2">{shownFailure.url}</span>
+          <span class="text-muted break-words">{shownFailure.message}</span>
+          <div class="flex gap-1.5 pt-1">
+            <button
+              type="button"
+              class="px-2 py-1 rounded bg-hover hover:opacity-80"
+              onclick={() => void retry()}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              class="px-2 py-1 rounded hover:bg-hover text-muted hover:text-fg"
+              onclick={openShownFailureExternally}
+            >
+              Open in browser
+            </button>
+          </div>
+        </div>
+      </div>
+    {:else if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
       <div
         class="absolute inset-0 z-10 flex items-center justify-center bg-surface/80 text-sm text-muted pointer-events-none"
         aria-live="polite"
@@ -929,30 +851,16 @@
         role="status"
       >
         Annotations need the embedded browser — reload this page or restart Easy Review.
-        {#if useProxyFallback}
-          <span class="block mt-1 text-warning/80">Using proxy fallback; native webview unavailable.</span>
-        {/if}
       </div>
-    {/if}
-
-    {#if useProxyFallback}
-      <iframe
-        bind:this={iframeEl}
-        src={iframeSrc}
-        title="Embedded browser (proxy)"
-        class="absolute inset-0 w-full h-full border-0 bg-white pointer-events-auto"
-        onload={onIframeLoad}
-      ></iframe>
     {/if}
 
     <div class="absolute inset-0 z-30 pointer-events-none">
       <AnnotationOverlay
         width={paneWidth}
         height={paneHeight}
-        {pageHandlesAnnotate}
+        pageHandlesAnnotate
         {hoveredEl}
         {livePinRect}
-        {allPinRects}
         {onHoverPin}
         {queryHoverAt}
         onPointerLeave={clearHoverState}

@@ -237,6 +237,10 @@ fn parse_github_slug(remote: &str) -> Option<String> {
     er_service::front_end::github::RepoSlug::parse_github_com(remote).map(|slug| slug.to_string())
 }
 
+pub(crate) fn macos_system_version_plist() -> Option<String> {
+    std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").ok()
+}
+
 #[tauri::command]
 pub fn open_url_in_browser(url: String) -> Result<(), ErError> {
     crate::os_launch::open_external_url(&url).map_err(failed)
