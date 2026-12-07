@@ -241,19 +241,33 @@ impl Ledger {
     ) -> Option<String> {
         let mut state = lock(&self.state);
         let hour = at / HOUR_SECS;
-        if hour != state.hour {
+        if hour > state.hour {
             let ended = std::mem::take(&mut state.counts);
-            state.previous = (!ended.is_empty()).then_some((state.hour * HOUR_SECS, ended));
+            state.previous = (hour == state.hour + 1 && !ended.is_empty())
+                .then_some((state.hour * HOUR_SECS, ended));
             state.hour = hour;
         }
         if state.minute.is_empty() {
             state.minute_started_at = at;
         }
-        state
-            .counts
-            .entry((shape.clone(), caller))
-            .or_default()
-            .add(outcome, ms);
+        let start = hour * HOUR_SECS;
+        let hourly = if hour == state.hour {
+            Some(&mut state.counts)
+        } else if hour + 1 == state.hour {
+            match &mut state.previous {
+                Some((at, counts)) if *at == start => Some(counts),
+                Some(_) => None,
+                previous @ None => Some(&mut previous.insert((start, Counts::new())).1),
+            }
+        } else {
+            None
+        };
+        if let Some(counts) = hourly {
+            counts
+                .entry((shape.clone(), caller))
+                .or_default()
+                .add(outcome, ms);
+        }
         state
             .minute
             .entry((shape.clone(), caller))
@@ -283,6 +297,10 @@ impl Ledger {
         !state.minute.is_empty() && now.saturating_sub(state.minute_started_at) >= MINUTE_SECS
     }
 
+    pub(crate) fn spawned_since_sample(&self) -> bool {
+        lock(&self.state).since_sample > 0
+    }
+
     pub(crate) fn close_minute(&self, now: u64, sample: Option<RateSample>) -> Option<String> {
         let mut state = lock(&self.state);
         if state.minute.is_empty() {
@@ -310,27 +328,40 @@ impl Ledger {
         ))
     }
 
-    pub(crate) fn top(&self, n: usize) -> String {
+    pub(crate) fn top(&self, now: u64, n: usize) -> String {
         let state = lock(&self.state);
-        top_line(&state.counts, n)
+        let (current, _) = hours(&state, now);
+        current.map_or_else(|| "none".to_string(), |counts| top_line(counts, n))
     }
 
     pub(crate) fn report(&self, now: u64) -> UsageReport {
         let state = lock(&self.state);
         let skip = state.ring.len().saturating_sub(REPORTED_CALLS);
+        let (current, previous) = hours(&state, now);
         UsageReport {
             generated_at: now,
-            hour_started_at: state.hour * HOUR_SECS,
-            top_shapes: sorted(&state.counts),
-            previous_hour_started_at: state.previous.as_ref().map(|(at, _)| *at),
-            previous_hour_top_shapes: state
-                .previous
-                .as_ref()
+            hour_started_at: (now / HOUR_SECS).max(state.hour) * HOUR_SECS,
+            top_shapes: current.map(sorted).unwrap_or_default(),
+            previous_hour_started_at: previous.map(|(at, _)| at),
+            previous_hour_top_shapes: previous
                 .map(|(_, counts)| sorted(counts))
                 .unwrap_or_default(),
             rate_limit_samples: state.samples.iter().cloned().collect(),
             recent_calls: state.ring.iter().skip(skip).cloned().collect(),
         }
+    }
+}
+
+fn hours(state: &State, now: u64) -> (Option<&Counts>, Option<(u64, &Counts)>) {
+    let hour = now / HOUR_SECS;
+    let previous = state.previous.as_ref().map(|(at, counts)| (*at, counts));
+    if hour <= state.hour {
+        (Some(&state.counts), previous)
+    } else if hour == state.hour + 1 {
+        let ended = (!state.counts.is_empty()).then_some((state.hour * HOUR_SECS, &state.counts));
+        (None, ended)
+    } else {
+        (None, None)
     }
 }
 
@@ -462,7 +493,9 @@ const BOOLEAN_FLAGS: &[&str] = &[
     "--hostname-only",
 ];
 
-const KEPT_VALUE_FLAGS: &[&str] = &["--json", "--state", "--limit", "-X", "--method", "-H"];
+const KEPT_VALUE_FLAGS: &[&str] = &["--json", "--state", "--limit", "-X", "--method"];
+
+const HEADER_FLAGS: &[&str] = &["-H", "--header"];
 
 const FIELD_FLAGS: &[&str] = &["-f", "-F", "--field", "--raw-field"];
 
@@ -506,6 +539,14 @@ fn flag_shape(flag: &str, value: Option<&str>) -> String {
     };
     if KEPT_VALUE_FLAGS.contains(&flag) {
         return format!("{flag} {value}");
+    }
+    if HEADER_FLAGS.contains(&flag) {
+        let name = value.split_once(':').map_or(value, |(name, _)| name).trim();
+        return if name.eq_ignore_ascii_case("accept") {
+            format!("{flag} {value}")
+        } else {
+            format!("{flag} {name}:<v>")
+        };
     }
     if FIELD_FLAGS.contains(&flag) {
         return match value.split_once('=') {
@@ -859,6 +900,76 @@ mod tests {
         assert_eq!(report.top_shapes[0].shape, "pr view");
         assert_eq!(report.previous_hour_started_at, Some(3_600));
         assert_eq!(report.previous_hour_top_shapes[0].shape, "pr list");
+    }
+
+    #[test]
+    fn a_call_that_finishes_out_of_order_counts_in_its_own_hour() {
+        let ledger = Ledger::default();
+        record(&ledger, 3_700, "pr list", Caller::Background, Outcome::Ok);
+        record(&ledger, 7_300, "pr view", Caller::User, Outcome::Ok);
+        record(&ledger, 7_199, "pr checks", Caller::Background, Outcome::Ok);
+        record(&ledger, 100, "pr diff", Caller::User, Outcome::Ok);
+        record(&ledger, 7_310, "pr view", Caller::User, Outcome::Ok);
+        let report = ledger.report(7_320);
+        assert_eq!(report.hour_started_at, 7_200);
+        let current: Vec<_> = report
+            .top_shapes
+            .iter()
+            .map(|row| (row.shape.as_str(), row.tally.count))
+            .collect();
+        assert_eq!(current, [("pr view", 2)]);
+        assert_eq!(report.previous_hour_started_at, Some(3_600));
+        let previous: Vec<_> = report
+            .previous_hour_top_shapes
+            .iter()
+            .map(|row| row.shape.as_str())
+            .collect();
+        assert_eq!(previous, ["pr checks", "pr list"]);
+        assert_eq!(report.recent_calls.len(), 5);
+    }
+
+    #[test]
+    fn an_idle_hour_does_not_pass_old_counts_off_as_this_hour() {
+        let ledger = Ledger::default();
+        record(&ledger, 3_700, "pr list", Caller::Background, Outcome::Ok);
+        assert!(ledger.top(3_800, 3).contains("pr list x1"));
+
+        let next = ledger.report(7_300);
+        assert_eq!(next.hour_started_at, 7_200);
+        assert!(next.top_shapes.is_empty());
+        assert_eq!(next.previous_hour_started_at, Some(3_600));
+        assert_eq!(next.previous_hour_top_shapes[0].shape, "pr list");
+        assert_eq!(ledger.top(7_300, 3), "none");
+
+        let later = ledger.report(11_000);
+        assert_eq!(later.hour_started_at, 10_800);
+        assert!(later.top_shapes.is_empty());
+        assert_eq!(later.previous_hour_started_at, None);
+        assert!(later.previous_hour_top_shapes.is_empty());
+        assert_eq!(ledger.top(11_000, 3), "none");
+
+        record(&ledger, 11_000, "pr view", Caller::User, Outcome::Ok);
+        let rolled = ledger.report(11_001);
+        assert_eq!(rolled.top_shapes[0].shape, "pr view");
+        assert_eq!(rolled.previous_hour_started_at, None);
+    }
+
+    #[test]
+    fn a_header_keeps_its_name_and_only_accept_keeps_its_value() {
+        let shaped = shape(&args(&[
+            "api",
+            "-H",
+            "Authorization: token secret",
+            "-H",
+            "Accept: application/vnd.github.v3.diff",
+            "--header=X-Custom: private",
+            "user",
+        ]));
+        assert_eq!(
+            shaped,
+            "api -H Authorization:<v> -H Accept: application/vnd.github.v3.diff --header X-Custom:<v> user"
+        );
+        assert!(!shaped.contains("secret") && !shaped.contains("private"));
     }
 
     #[test]

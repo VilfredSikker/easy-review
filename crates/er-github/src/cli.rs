@@ -102,7 +102,7 @@ impl CliGitHub {
     }
 
     pub fn usage_top(&self, n: usize) -> String {
-        self.ledger.top(n)
+        self.ledger.top((self.clock)(), n)
     }
 
     pub fn usage_minute(&self) -> Option<String> {
@@ -110,7 +110,11 @@ impl CliGitHub {
         if !self.ledger.minute_due(now) {
             return None;
         }
-        let sample = self.sample_rate_limit(now);
+        let sample = if self.gate.blocked().is_none() && self.ledger.spawned_since_sample() {
+            self.sample_rate_limit(now)
+        } else {
+            None
+        };
         self.ledger.close_minute(now, sample)
     }
 
@@ -1200,7 +1204,7 @@ mod tests {
     }
 
     #[test]
-    fn every_call_reaches_the_ledger_and_the_minute_sample_skips_the_gate() {
+    fn every_call_reaches_the_ledger_and_the_minute_sample_waits_for_the_gate() {
         let runner = Arc::new(ScriptedRunner::new());
         runner.script(
             &["gh", "api", "--include", "graphql"],
@@ -1225,8 +1229,8 @@ mod tests {
         let line = github.usage_minute().unwrap_or_default();
         assert!(line.contains("2 calls"), "{line}");
         assert!(line.contains("held 1"), "{line}");
-        assert!(line.contains("graphql 5000/5000"), "{line}");
-        assert_eq!(runner.calls().len(), 2);
+        assert!(!line.contains("graphql 5000/5000"), "{line}");
+        assert_eq!(runner.calls().len(), 1);
         assert_eq!(github.usage_minute(), None);
 
         let report = github.usage_report();
@@ -1246,13 +1250,38 @@ mod tests {
         assert!(report.recent_calls[0]
             .shape
             .starts_with("api graphql -f query=repository"));
-        assert_eq!(report.rate_limit_samples.len(), 1);
-        assert_eq!(report.rate_limit_samples[0].calls_since_last, 1);
+        assert!(report.rate_limit_samples.is_empty());
         assert!(github.usage_top(3).contains("x2 [background]"));
         assert_eq!(
             github.rate_limited().map(|b| b.until_epoch_secs),
             Some(RESET)
         );
+
+        runner.script(
+            &["gh", "pr", "merge"],
+            Ok(ScriptedRunner::output(0, "", "")),
+        );
+        now.store(RESET + 10, Ordering::SeqCst);
+        github
+            .run_pr_action(
+                "o",
+                "r",
+                7,
+                &PrAction::Merge {
+                    method: MergeMethod::Squash,
+                    auto: false,
+                    admin: false,
+                    head_oid: "abc".into(),
+                },
+            )
+            .unwrap();
+        now.store(RESET + 80, Ordering::SeqCst);
+        let line = github.usage_minute().unwrap_or_default();
+        assert!(line.contains("graphql 5000/5000"), "{line}");
+        assert_eq!(runner.calls().len(), 3);
+        let samples = github.usage_report().rate_limit_samples;
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].calls_since_last, 2);
     }
 
     #[test]
