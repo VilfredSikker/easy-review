@@ -305,8 +305,8 @@ fn finding_anchor(finding: &Finding) -> CommentAnchor {
         line_end: finding.line_end,
         side: Side::New,
         line_content: finding.line_content.clone(),
-        context_before: Vec::new(),
-        context_after: Vec::new(),
+        context_before: finding.context_before.clone(),
+        context_after: finding.context_after.clone(),
         old_line_start: None,
         hunk_header: String::new(),
     }

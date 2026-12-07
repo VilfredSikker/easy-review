@@ -285,6 +285,12 @@ pub struct Finding {
     /// findings, which cannot go stale individually.
     #[serde(default)]
     pub line_content: String,
+    #[schemars(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_before: Vec<String>,
+    #[schemars(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_after: Vec<String>,
     #[serde(skip)]
     pub place: Place,
     #[serde(default)]

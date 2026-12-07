@@ -117,6 +117,13 @@ pub fn load_historical_run(paths: &ArenaPaths) -> Result<Option<ArenaRun>> {
     }
 }
 
+pub fn reviewed_diff(paths: &ArenaPaths, run: &ArenaRun) -> String {
+    std::fs::read_to_string(paths.diff_patch())
+        .ok()
+        .filter(|patch| er_core::hash::compute_diff_hash(patch) == run.diff_hash)
+        .unwrap_or_default()
+}
+
 pub fn save_diff_patch(paths: &ArenaPaths, patch: &str) -> Result<()> {
     paths.ensure_dirs()?;
     write_atomic(&paths.diff_patch(), patch.as_bytes())?;

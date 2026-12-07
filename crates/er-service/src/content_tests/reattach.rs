@@ -241,6 +241,62 @@ fn stale_sync_with_adopted_head_reattaches_every_kind() -> anyhow::Result<()> {
     })
 }
 
+const BEFORE: &str = "\
+diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,4 +1,4 @@
+ fn one() {}
+ fn two() {}
+-let old = 0;
++let anchored = 1;
+ fn tail() {}
+";
+
+fn accept_from_a_run_on_the_old_head(er_dir: &Path) -> anyhow::Result<()> {
+    let run: er_core::arena::model::ArenaRun = serde_json::from_value(json!({
+        "id": "run-1", "branch_ref": "feature", "base_branch": "main", "scope": "branch",
+        "diff_hash": er_core::hash::compute_diff_hash(BEFORE),
+        "created_at": "now", "status": "complete", "reviewers": [],
+        "findings": [{
+            "id": "f1", "file": "src/a.rs", "line": OLD_LINE, "hunk_index": 0,
+            "title": "deep", "body": "body", "severity_by_round": { "1": "high" },
+            "raised_by": [], "verdict": "kept", "confidence": 0.9,
+            "rationale": "supported", "rounds": []
+        }],
+        "cost_estimate": { "tokens_in": 0, "tokens_out": 0, "usd": 0.0 },
+        "config": {
+            "reviewers": [], "rounds": 1,
+            "arbiter": { "provider_id": "arbiter", "model_id": "model" },
+            "auto_accept_threshold": 0.75, "scope": "branch"
+        }
+    }))?;
+    let paths = er_store::arena_runs::ArenaPaths::for_run(er_dir, "run-1");
+    er_store::arena_runs::save_run(&paths, &run)?;
+    er_store::arena_runs::save_diff_patch(&paths, BEFORE)?;
+    let accepted = crate::review_flow::arena::accept_findings(er_dir, "run-1", None, |_| false)?;
+    assert_eq!(accepted, 1);
+    Ok(())
+}
+
+#[test]
+fn a_deep_accepted_row_stamped_at_acceptance_follows_the_head() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(git(AFTER));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        accept_from_a_run_on_the_old_head(&er_dir)?;
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let ai = wire_of(&*content_of(&handle.view(), key)?);
+        assert_eq!(finding_lines(&ai), [moved("arena-run-1-f1")]);
+        assert!(ai.detached.is_empty(), "{:?}", ai.detached);
+        Ok(())
+    })
+}
+
 fn sidecar_bytes(er_dir: &Path) -> anyhow::Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut files = Vec::new();
     for entry in walk(er_dir)? {

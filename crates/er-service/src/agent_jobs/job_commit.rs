@@ -150,9 +150,11 @@ pub fn commit_contract(
                 |v| &v.diff_hash,
             )?;
             let summary = read_non_empty(staging, "summary.md")?;
-            er_core::hash::stamp_file_hashes(
-                &mut review.file_hashes,
-                staged_diff.as_deref().unwrap_or_default(),
+            let diff = staged_diff.as_deref().unwrap_or_default();
+            er_core::hash::stamp_file_hashes(&mut review.file_hashes, diff);
+            er_core::finding_context::stamp_findings(
+                review.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
+                diff,
             );
             written.push(write_artifact(store, &guard, scope.clone(), (), &review)?);
             written.push(write_artifact(store, &guard, scope.clone(), (), &order)?);
@@ -166,24 +168,35 @@ pub fn commit_contract(
             written.push(write_summary(store, &guard, &summary)?);
         }
         ArtifactContract::Expert { id } => {
-            let expert = read_checked::<er_core::experts::ExpertReview>(
+            let mut expert = read_checked::<er_core::experts::ExpertReview>(
                 staging,
                 &format!("experts/{id}.json"),
                 expected_hash.as_deref(),
                 |v| v.version,
                 |v| &v.diff_hash,
             )?;
+            er_core::finding_context::stamp_findings(
+                expert.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
+                staged_diff.as_deref().unwrap_or_default(),
+            );
             let slot = er_store::ExpertId::new(&id).map_err(|error| anyhow::anyhow!("{error}"))?;
             written.push(write_artifact(store, &guard, scope.clone(), slot, &expert)?);
         }
         ArtifactContract::Professor => {
-            let professor = read_checked::<er_core::professor::ProfessorReview>(
+            let mut professor = read_checked::<er_core::professor::ProfessorReview>(
                 staging,
                 "professor.json",
                 expected_hash.as_deref(),
                 |v| v.version,
                 |v| &v.diff_hash,
             )?;
+            er_core::finding_context::stamp_findings(
+                professor
+                    .files
+                    .iter_mut()
+                    .map(|(p, f)| (p, &mut f.findings)),
+                staged_diff.as_deref().unwrap_or_default(),
+            );
             written.push(write_artifact(
                 store,
                 &guard,
@@ -366,21 +379,33 @@ fn commit_staged_overlay(
                 serde_json::from_str(&text).context("invalid scoped review overlay")?;
             check_scoped_hash(&value, &diff_hash, "review")?;
             er_core::hash::stamp_file_hashes(&mut value.file_hashes, &diff);
+            er_core::finding_context::stamp_findings(
+                value.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
+                &diff,
+            );
             write_artifact(store, &guard, scope, (), &value)?
         }
         "professor" => {
-            let value: er_core::scoped::ScopedProfessorReview =
+            let mut value: er_core::scoped::ScopedProfessorReview =
                 serde_json::from_str(&text).context("invalid scoped professor overlay")?;
             check_scoped_hash(&value, &diff_hash, "professor")?;
+            er_core::finding_context::stamp_findings(
+                value.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
+                &diff,
+            );
             write_artifact(store, &guard, scope, (), &value)?
         }
         _ => {
             let id = command_name
                 .strip_prefix("expert-")
                 .context("scoped overlay for an unknown command")?;
-            let value: er_core::scoped::ScopedExpertReview =
+            let mut value: er_core::scoped::ScopedExpertReview =
                 serde_json::from_str(&text).context("invalid scoped expert overlay")?;
             check_scoped_hash(&value, &diff_hash, "expert")?;
+            er_core::finding_context::stamp_findings(
+                value.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
+                &diff,
+            );
             let slot = er_store::ExpertId::new(id).map_err(|error| anyhow::anyhow!("{error}"))?;
             write_artifact(store, &guard, scope, slot, &value)?
         }
@@ -581,6 +606,153 @@ mod tests {
                 expected.insert(path.clone(), full_hashes[path].clone());
             }
             assert_eq!(overlay.file_hashes, expected);
+        });
+    }
+
+    const HUNK_DIFF: &str = "\
+diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,6 +1,7 @@
+ fn one() {
+ let a = 1;
+ let b = 2;
++    return None;
+ let c = 3;
+ let d = 4;
+ }
+";
+
+    fn unstamped_files() -> serde_json::Value {
+        serde_json::json!({ "src/a.rs": { "risk": "medium", "findings": [{
+            "id": "f1", "severity": "medium", "title": "claim",
+            "hunk_index": 0, "line_start": 4
+        }] } })
+    }
+
+    fn assert_stamped(findings: &[er_core::review::Finding]) {
+        let finding = &findings[0];
+        assert_eq!(finding.line_content, "    return None;");
+        assert_eq!(
+            finding.context_before,
+            ["fn one() {", "let a = 1;", "let b = 2;"]
+        );
+        assert_eq!(finding.context_after, ["let c = 3;", "let d = 4;", "}"]);
+    }
+
+    fn staged_with(
+        name: &str,
+        value: serde_json::Value,
+    ) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("bucket");
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::create_dir_all(staging.join("experts")).unwrap();
+        std::fs::create_dir_all(staging.join("scoped")).unwrap();
+        std::fs::write(staging.join("diff-tmp"), HUNK_DIFF).unwrap();
+        std::fs::write(staging.join(name), value.to_string()).unwrap();
+        (tmp, bucket, staging)
+    }
+
+    fn commit(contract: ArtifactContract, staging: &std::path::Path, bucket: &std::path::Path) {
+        commit_contract(
+            contract,
+            &staging.to_string_lossy(),
+            &bucket.to_string_lossy(),
+            None,
+            &er_store::layout::store(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn review_commit_stamps_finding_context_from_the_staged_diff() {
+        let hash = er_core::hash::compute_diff_hash(HUNK_DIFF);
+        let (tmp, bucket, staging) = staged_with(
+            "review.json",
+            serde_json::json!({ "version": 1, "diff_hash": hash, "files": unstamped_files() }),
+        );
+        let write = |name: &str, value: serde_json::Value| {
+            std::fs::write(staging.join(name), value.to_string()).unwrap();
+        };
+        write(
+            "order.json",
+            serde_json::json!({ "version": 1, "diff_hash": hash, "order": [] }),
+        );
+        write(
+            "checklist.json",
+            serde_json::json!({ "version": 1, "diff_hash": hash, "items": [] }),
+        );
+        std::fs::write(staging.join("summary.md"), "# Summary\n").unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit(ArtifactContract::Review, &staging, &bucket);
+            let review: er_core::review::ErReview = stored(&bucket);
+            assert_stamped(&review.files["src/a.rs"].findings);
+        });
+    }
+
+    #[test]
+    fn expert_and_professor_commits_stamp_finding_context() {
+        let hash = er_core::hash::compute_diff_hash(HUNK_DIFF);
+        let (tmp, bucket, staging) = staged_with(
+            "experts/security.json",
+            serde_json::json!({ "version": 1, "expert_id": "security", "diff_hash": hash,
+                "files": unstamped_files() }),
+        );
+        std::fs::write(
+            staging.join("professor.json"),
+            serde_json::json!({ "version": 1, "diff_hash": hash, "files": unstamped_files() })
+                .to_string(),
+        )
+        .unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit(
+                ArtifactContract::Expert {
+                    id: "security".to_string(),
+                },
+                &staging,
+                &bucket,
+            );
+            commit(ArtifactContract::Professor, &staging, &bucket);
+            let key = ArtifactKey::<er_core::experts::ExpertReview>::new(
+                Scope::dir(bucket.to_str().unwrap()).unwrap(),
+                er_store::ExpertId::new("security").unwrap(),
+            )
+            .unwrap();
+            let er_store::Loaded::Found(expert) = er_store::layout::store().read(&key).unwrap()
+            else {
+                panic!("expected the expert review");
+            };
+            assert_stamped(&expert.value.files["src/a.rs"].findings);
+            let professor: er_core::professor::ProfessorReview = stored(&bucket);
+            assert_stamped(&professor.files["src/a.rs"].findings);
+        });
+    }
+
+    #[test]
+    fn scoped_review_commit_stamps_finding_context() {
+        let (tmp, bucket, staging) = staged_with(
+            "scoped/general.json",
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": er_core::hash::compute_diff_hash(HUNK_DIFF),
+                "files": unstamped_files(),
+            }),
+        );
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            commit_staged_scoped(
+                "review",
+                &staging.to_string_lossy(),
+                &bucket.to_string_lossy(),
+                &er_store::layout::store(),
+            )
+            .unwrap();
+            let overlay: er_core::scoped::ScopedReview = stored(&bucket);
+            assert_stamped(&overlay.files["src/a.rs"].findings);
         });
     }
 
