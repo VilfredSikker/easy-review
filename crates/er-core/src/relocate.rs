@@ -157,19 +157,19 @@ pub fn relocate_comment(anchor: &CommentAnchor, diff_file: &DiffFile) -> Relocat
     };
 
     let candidates = exact_candidates(anchor, diff_file);
-    if let Some(&(hunk_idx, line)) =
-        candidates
-            .iter()
-            .find(|(_, line)| *line == target_line)
-            .or(match candidates.as_slice() {
-                [only] => Some(only),
-                _ => None,
-            })
-    {
-        return moved_to(anchor, hunk_idx, line);
+    if let [(hunk_idx, line)] = candidates.as_slice() {
+        return moved_to(anchor, *hunk_idx, *line);
     }
 
-    if let Some((hunk_idx, line)) = pass2_scored(anchor, diff_file) {
+    let stored = candidates
+        .iter()
+        .find(|(_, line)| *line == target_line)
+        .copied();
+    let singled_out = match pass2_scored(anchor, diff_file).as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    };
+    if let Some((hunk_idx, line)) = singled_out.or(stored) {
         return moved_to(anchor, hunk_idx, line);
     }
 
@@ -203,10 +203,12 @@ fn exact_candidates(anchor: &CommentAnchor, diff_file: &DiffFile) -> Vec<(usize,
         .collect()
 }
 
-fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<(usize, usize)> {
-    let target_line = anchor.line_start?;
+fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Vec<(usize, usize)> {
+    let Some(target_line) = anchor.line_start else {
+        return Vec::new();
+    };
     let mut best_score = 2i32;
-    let mut best: Option<(usize, usize)> = None;
+    let mut best: Vec<(usize, usize)> = Vec::new();
 
     for (hunk_idx, hunk) in diff_file.hunks.iter().enumerate() {
         for (line_idx, dl) in hunk.lines.iter().enumerate() {
@@ -250,7 +252,10 @@ fn pass2_scored(anchor: &CommentAnchor, diff_file: &DiffFile) -> Option<(usize, 
 
             if score > best_score {
                 best_score = score;
-                best = Some((hunk_idx, line_num));
+                best.clear();
+            }
+            if score == best_score {
+                best.push((hunk_idx, line_num));
             }
         }
     }
@@ -731,6 +736,113 @@ mod tests {
         assert_eq!(
             relocate_comment(&a, &file),
             RelocationResult::Ambiguous { near: 31 }
+        );
+    }
+
+    fn five_lines_inserted_above_a_closing_brace() -> DiffFile {
+        make_file(vec![make_hunk(
+            "@@ -1,7 +1,12 @@",
+            vec![
+                ctx_line("fn x() {", 1, 1),
+                ctx_line("    x1();", 2, 2),
+                ctx_line("}", 3, 3),
+                add_line("fn y() {", 4),
+                add_line("    y1();", 5),
+                add_line("}", 6),
+                add_line("fn z() {", 7),
+                add_line("}", 8),
+                ctx_line("fn f() {", 4, 9),
+                ctx_line("    f1();", 5, 10),
+                ctx_line("}", 6, 11),
+                ctx_line("fn g() {", 7, 12),
+            ],
+        )])
+    }
+
+    #[test]
+    fn context_moves_a_repeated_line_off_its_stored_number() {
+        let file = five_lines_inserted_above_a_closing_brace();
+        let mut a = anchor(
+            Some(6),
+            "}",
+            vec!["fn f() {", "    f1();"],
+            vec!["fn g() {"],
+        );
+        a.old_line_start = Some(6);
+        assert_eq!(
+            relocate_comment(&a, &file),
+            RelocationResult::Relocated {
+                new_hunk_index: 0,
+                new_line_start: 11,
+                new_line_end: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_repeated_line_keeps_its_stored_number_when_context_singles_out_nothing() {
+        let file = five_lines_inserted_above_a_closing_brace();
+        let bare = anchor(Some(6), "}", vec![], vec![]);
+        assert_eq!(relocate_comment(&bare, &file), RelocationResult::Unchanged);
+
+        let tied = make_file(vec![make_hunk(
+            "@@ -1,6 +1,6 @@",
+            vec![
+                ctx_line("    f1();", 1, 1),
+                ctx_line("}", 2, 2),
+                ctx_line("fn g() {", 3, 3),
+                ctx_line("    f1();", 4, 4),
+                ctx_line("}", 5, 5),
+                ctx_line("fn g() {", 6, 6),
+            ],
+        )]);
+        let a = anchor(Some(5), "}", vec!["    f1();"], vec!["fn g() {"]);
+        assert_eq!(relocate_comment(&a, &tied), RelocationResult::Unchanged);
+    }
+
+    #[test]
+    fn context_is_consulted_before_a_repeated_line_is_called_ambiguous() {
+        let file = five_lines_inserted_above_a_closing_brace();
+        let scored = anchor(
+            Some(40),
+            "}",
+            vec!["fn f() {", "    f1();"],
+            vec!["fn g() {"],
+        );
+        assert_eq!(
+            relocate_comment(&scored, &file),
+            RelocationResult::Relocated {
+                new_hunk_index: 0,
+                new_line_start: 11,
+                new_line_end: None,
+            }
+        );
+
+        let edited = make_file(vec![make_hunk(
+            "@@ -1,6 +1,6 @@",
+            vec![
+                ctx_line("fn a() {", 1, 1),
+                ctx_line("}", 2, 2),
+                ctx_line("fn f() {", 3, 3),
+                ctx_line("    f1();", 4, 4),
+                add_line("};", 5),
+                ctx_line("fn g() {", 6, 6),
+                ctx_line("}", 7, 7),
+            ],
+        )]);
+        let fuzzy = anchor(
+            Some(40),
+            "}",
+            vec!["fn f() {", "    f1();"],
+            vec!["fn g() {"],
+        );
+        assert_eq!(
+            relocate_comment(&fuzzy, &edited),
+            RelocationResult::Relocated {
+                new_hunk_index: 0,
+                new_line_start: 5,
+                new_line_end: None,
+            }
         );
     }
 

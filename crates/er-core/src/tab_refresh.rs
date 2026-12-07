@@ -1,9 +1,10 @@
 use crate::ai_state::AiState;
+use crate::annotations::PrivateAnnotation;
 use crate::attach::{
     apply_anchor_plan, attach_findings, plan_anchor_updates, renamed_from, FileFacts, PlannedAnchor,
 };
 use crate::diff::DiffFile;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnchorUpdate {
@@ -38,7 +39,13 @@ pub fn relocate_all_comments(
     current_hash: &str,
 ) -> RelocatedAnchors {
     state.renamed_from = renamed_from(files);
-    let plan = plan_anchor_updates(state, files, lazy, &FileFacts::default(), current_hash);
+    let mut plan = plan_anchor_updates(state, files, lazy, &FileFacts::default(), current_hash);
+    if let Some(questions) = &state.questions {
+        keep_document_rows(&mut plan.questions, &questions.questions);
+    }
+    if let Some(notes) = &state.notes {
+        keep_document_rows(&mut plan.notes, &notes.notes);
+    }
     apply_anchor_plan(state, &plan);
     let questions = updates(&plan.questions);
     let notes = updates(&plan.notes);
@@ -50,6 +57,24 @@ pub fn relocate_all_comments(
         questions,
         notes,
         comments,
+    }
+}
+
+fn keep_document_rows(plan: &mut HashMap<String, PlannedAnchor>, rows: &[PrivateAnnotation]) {
+    let documents: HashSet<&str> = rows
+        .iter()
+        .filter(|row| row.in_reply_to.is_none() && row.is_document_anchor())
+        .map(|row| row.id.as_str())
+        .collect();
+    for row in rows {
+        let document = documents.contains(row.id.as_str())
+            || row
+                .in_reply_to
+                .as_deref()
+                .is_some_and(|parent| documents.contains(parent));
+        if let (true, Some(planned)) = (document, plan.get_mut(&row.id)) {
+            planned.update = None;
+        }
     }
 }
 
@@ -224,6 +249,27 @@ diff --git a/src/b.rs b/src/b.rs
         let kept = &state.questions.as_ref().unwrap().questions[0];
         assert_eq!(kept.anchor_status, "original");
         assert_eq!(kept.relocated_at_hash, "");
+    }
+
+    #[test]
+    fn without_file_text_a_document_row_and_its_reply_are_never_written() {
+        let mut document = question("q1", "README.md", None);
+        document.line_start = Some(7);
+        document.anchor_status = "lost".to_string();
+        let mut reply = question("q2", "README.md", None);
+        reply.line_start = Some(7);
+        reply.in_reply_to = Some("q1".to_string());
+        let mut state = state_with_questions(vec![document, reply]);
+
+        let moved = relocate_all_comments(&mut state, &[], false, "new");
+
+        assert!(!moved.questions_changed);
+        assert!(moved.questions.is_empty());
+        let rows = &state.questions.as_ref().unwrap().questions;
+        assert_eq!(rows[0].anchor_status, "lost");
+        assert_eq!(rows[1].anchor_status, "original");
+        assert!(rows.iter().all(|row| row.relocated_at_hash.is_empty()));
+        assert!(rows.iter().all(|row| row.hunk_index.is_none()));
     }
 
     #[test]

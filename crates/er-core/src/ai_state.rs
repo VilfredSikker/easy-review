@@ -250,9 +250,7 @@ impl AiState {
         let shown_path =
             |file: &str| -> String { shown.get(file).copied().unwrap_or(file).to_string() };
         let mut index = |comment: CommentRef<'_>, source: CommentSource, i: usize, lines: bool| {
-            let Some(at) = self.comment_placed(&comment) else {
-                return;
-            };
+            let at = self.comment_placed(&comment);
             let file = shown_path(comment.file());
             hunk_index
                 .entry((file.clone(), at.hunk_index))
@@ -522,12 +520,15 @@ impl AiState {
             .or_stored(comment.anchor_status())
     }
 
-    pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Option<Placement> {
-        self.comment_place(comment).placement(Placement {
+    pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Placement {
+        let stored = Placement {
             hunk_index: comment.hunk_index(),
             line_start: comment.line_start(),
             line_end: comment.line_end(),
-        })
+        };
+        self.comment_place(comment)
+            .placement(stored)
+            .unwrap_or(stored)
     }
 
     pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
@@ -563,9 +564,7 @@ impl AiState {
         let in_old_range = |ls: usize| ls >= old_start && ls < old_start + old_count;
 
         let comment_matches_hunk = |c: &CommentRef<'_>| -> bool {
-            let Some(at) = self.comment_placed(c) else {
-                return false;
-            };
+            let at = self.comment_placed(c);
             let ls = at.line_start;
             let ols = c.old_line_start();
             if ls.is_none() && ols.is_none() {
@@ -669,10 +668,7 @@ impl AiState {
                     entries
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
-                        .filter(|c| {
-                            self.comment_placed(c)
-                                .is_some_and(|at| at.hunk_index == Some(hunk_idx))
-                        }),
+                        .filter(|c| self.comment_placed(c).hunk_index == Some(hunk_idx)),
                 );
             }
             return result;
@@ -691,10 +687,7 @@ impl AiState {
                         .iter()
                         .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
                         .filter(|c| {
-                            c.in_reply_to().is_none()
-                                && self
-                                    .comment_placed(c)
-                                    .is_some_and(|at| at.line_start.is_none())
+                            c.in_reply_to().is_none() && self.comment_placed(c).line_start.is_none()
                         }),
                 );
             }
@@ -707,9 +700,7 @@ impl AiState {
         let unanchored = |c: &CommentRef<'_>| {
             c.in_reply_to().is_none()
                 && self.on_path(c.file(), path)
-                && self
-                    .comment_placed(c)
-                    .is_some_and(|at| at.hunk_index.is_none())
+                && self.comment_placed(c).hunk_index.is_none()
         };
         let questions = self
             .questions

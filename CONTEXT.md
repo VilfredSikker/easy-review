@@ -141,9 +141,9 @@ _Avoid_: PR comment, review comment, thread
 
 **Document anchor**:
 Where a question or note made from the desktop Preview sits when its line is
-outside the diff: a line of the whole file, with no hunk. It follows edits to
-the file's text, never the hunks, and is Detached when its line is edited away
-or repeats with nothing to single it out. It never gains a hunk. See ADRs 0041
+outside the diff: a line of the whole file, with no hunk. It will follow edits
+to the file's text, never the hunks, and be Detached when its line is edited
+away or repeats with nothing to single it out. It never gains a hunk. See ADRs 0041
 and 0114.
 _Avoid_: preview comment, off-diff comment
 

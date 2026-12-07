@@ -139,7 +139,14 @@ pub fn load_ai_state_with_arbiter(
     for overlay in load_scoped_expert_overlays(er_dir) {
         er_core::scoped::apply_scoped_expert(&mut experts, &overlay);
     }
+    let review_hash = general
+        .as_ref()
+        .map(|review| review.diff_hash.as_str())
+        .unwrap_or("");
     for expert in &experts {
+        if !er_core::experts::expert_hash_accepted(expert, review_hash, current_diff_hash) {
+            continue;
+        }
         let summary = expert.summary.trim();
         if summary.is_empty() {
             continue;
@@ -166,7 +173,7 @@ pub fn load_ai_state_with_arbiter(
     }
     if let Some(prof) = professor.as_ref() {
         let summary = prof.summary.trim();
-        if !summary.is_empty() {
+        if prof.diff_hash == current_diff_hash && !summary.is_empty() {
             state.agent_summaries.insert(
                 er_core::professor::PROFESSOR_LABEL.to_string(),
                 summary.to_string(),
@@ -961,7 +968,37 @@ mod tests {
             );
             let summaries: Vec<&str> = state.agent_summaries.values().map(String::as_str).collect();
             assert!(summaries.contains(&"Rel summary"));
-            assert!(summaries.contains(&"Old summary"));
+            assert!(
+                !summaries.contains(&"Old summary"),
+                "an earlier run's summary is not shown unmarked"
+            );
+        });
+    }
+
+    #[test]
+    fn an_earlier_professor_keeps_its_findings_marked_but_not_its_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            write_sidecar_json::<er_core::professor::ProfessorReview>(
+                dir.path(),
+                serde_json::json!({
+                    "version": 1,
+                    "diff_hash": "old",
+                    "summary": "Old professor summary",
+                    "files": {
+                        "a.rs": {"findings": [{"id": "1", "title": "insight", "severity": "info", "hunk_index": 0, "line_start": 1}]}
+                    }
+                }),
+            );
+            let state = load_ai_state(dir.path().to_str().unwrap(), "new", None);
+            let review = state.review.expect("earlier professor findings are kept");
+            let marks: Vec<(&str, bool)> = review.files["a.rs"]
+                .findings
+                .iter()
+                .map(|f| (f.id.as_str(), f.earlier_review))
+                .collect();
+            assert_eq!(marks, vec![("prof-1", true)]);
+            assert!(state.agent_summaries.is_empty());
         });
     }
 
