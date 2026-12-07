@@ -27,6 +27,7 @@ mod reattach;
 mod review_json;
 mod reviewed;
 mod stamps;
+mod suggestions;
 mod worktree;
 mod worktrees;
 
