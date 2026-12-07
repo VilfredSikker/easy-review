@@ -6,15 +6,18 @@
 use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
+use er_core::attach::{AnnotationKind, DetachReason, Place, Placement};
 use er_core::comments::CommentRef;
+use er_core::config::ErConfig;
 use er_core::file_rows::{finding_is_escalated, severity_str};
-use er_core::review::{Finding, RiskLevel};
+use er_core::review::{Finding, FindingMark, RiskLevel};
 use er_core::tab_identity::DiffMode;
 use er_core::tour::ErTour;
 use er_protocol as wire;
 
 use crate::ai_extras::OtherBucketFacts;
 use crate::content::TabContent;
+use crate::people_facts::PeopleFacts;
 
 /// The version `annotations(tab)` answers at: the newest revision of the sections it
 /// reads. The pillar progress reads the reviewed marks and the tour's scope reads the
@@ -24,14 +27,15 @@ pub fn annotations_version(content: &TabContent) -> u64 {
         .ai
         .revision
         .max(content.reviewed.revision)
+        .max(content.pr.revision)
         .max(content.mode_revision)
 }
 
-pub fn annotations_resource(content: &TabContent) -> wire::Annotations {
+pub fn annotations_resource(content: &TabContent, config: &ErConfig) -> wire::Annotations {
     let ai = &content.ai.state;
     let shown_tour = ai.tour.as_ref();
     wire::Annotations {
-        ai: ai_annotations(content),
+        ai: ai_annotations(content, PeopleFacts::of(content, config)),
         tour: tour_resource(content),
         other_bucket: content.ai.extras.other_bucket.as_ref().map(|facts| {
             let hashes = [
@@ -48,7 +52,36 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
+fn snake_case<T: serde::Serialize>(value: T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn round_line(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire::ReviewRoundLine> {
+    rounds.last_round().map(|round| wire::ReviewRoundLine {
+        n: u64::from(round.n),
+        kind: snake_case(round.kind),
+        depth: snake_case(round.depth),
+        passed: round.passed,
+        blocking_open: u64::from(round.blocking_open),
+        not_posted: u64::from(round.not_posted),
+    })
+}
+
+fn step_back_card(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire::StepBackCard> {
+    rounds
+        .step_back
+        .as_ref()
+        .map(|step_back| wire::StepBackCard {
+            after_round: u64::from(step_back.after_round),
+            patterns: step_back.patterns.clone(),
+            created_at: step_back.created_at.clone(),
+        })
+}
+
+fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnnotations {
     let ai = &content.ai.state;
     let branch_diff_hash = content.context.branch_diff_hash.as_str();
     let (active, resolved, dropped) = projected_findings(ai);
@@ -79,7 +112,7 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
     let file_risks = ai.review.as_ref().map(file_risks).unwrap_or_default();
     let triage = ai.triage.as_ref().map(|t| {
         let review = ai.review.as_ref();
-        let mut triage = triage(t, branch_diff_hash);
+        let mut triage = triage(t, branch_diff_hash, people);
         triage.review_update = triage_review_update(
             review.is_some_and(|r| r.diff_hash == branch_diff_hash),
             review.map_or("", |r| r.created_at.as_str()),
@@ -108,6 +141,10 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
         arbiter_merged: count(ai.arbiter_effect.merged),
         arbiter_unmatched: count(ai.arbiter_effect.unmatched),
         arbiter_regraded: count(ai.arbiter_effect.regraded),
+        not_posted: count(ai.repeat_effect.not_posted),
+        recurring: count(ai.repeat_effect.recurring),
+        round: ai.rounds.as_ref().and_then(round_line),
+        step_back: ai.rounds.as_ref().and_then(step_back_card),
         file_risks,
         resolved_findings,
         dropped_findings,
@@ -162,7 +199,48 @@ fn ai_annotations(content: &TabContent) -> wire::AiAnnotations {
                 description: p.description,
             })
             .collect(),
+        open: open_findings::open_counts(ai),
+        detached: detached(ai),
     }
+}
+
+const fn place_name(place: &Place) -> &'static str {
+    match place {
+        Place::Original => "original",
+        Place::Moved { .. } => "moved",
+        Place::OutsideHunks { .. } => "outside_hunks",
+        Place::Unverified => "unverified",
+        Place::Detached { .. } => "detached",
+    }
+}
+
+fn detached(ai: &AiState) -> Vec<wire::DetachedItem> {
+    er_core::attach::detached_items(ai)
+        .into_iter()
+        .map(|item| {
+            let (reason, near) = match item.reason {
+                DetachReason::FileLeftDiff => ("file_left_diff", None),
+                DetachReason::LineGone => ("line_gone", None),
+                DetachReason::Ambiguous { near } => ("ambiguous", near),
+                DetachReason::HunkGone => ("hunk_gone", None),
+            };
+            wire::DetachedItem {
+                kind: match item.kind {
+                    AnnotationKind::Finding => "finding",
+                    AnnotationKind::Question => "question",
+                    AnnotationKind::Note => "note",
+                    AnnotationKind::Comment => "comment",
+                }
+                .to_string(),
+                id: item.id,
+                file: item.file,
+                original_line: item.original_line.map(count),
+                reason: reason.to_string(),
+                near: near.map(count),
+                title: item.title,
+            }
+        })
+        .collect()
 }
 
 fn stale_reason(ai: &AiState, branch_diff_hash: &str) -> Option<String> {
@@ -213,6 +291,14 @@ fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     )
 }
 
+const fn finding_mark(mark: FindingMark) -> wire::FindingMark {
+    match mark {
+        FindingMark::Important => wire::FindingMark::Important,
+        FindingMark::Nit => wire::FindingMark::Nit,
+        FindingMark::PreExisting => wire::FindingMark::PreExisting,
+    }
+}
+
 fn confidence(c: er_core::review::Confidence) -> &'static str {
     match c {
         er_core::review::Confidence::Confirmed => "confirmed",
@@ -243,11 +329,15 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         f.line_start,
         &f.title,
     ));
+    let at = f.placed();
     wire::Finding {
         id: f.id.clone(),
         file: path.to_string(),
-        line: f.line_start.map(count),
-        hunk_index: f.hunk_index.map(count),
+        line: at.and_then(|at| at.line_start).map(count),
+        hunk_index: at.and_then(|at| at.hunk_index).map(count),
+        place: place_name(&f.place).to_string(),
+        original_line: f.line_start.map(count),
+        earlier_review: f.earlier_review,
         severity: severity_str(f.severity).to_string(),
         confidence: confidence(f.confidence).to_string(),
         arbiter_verdict: arbiter.map(|(verdict, _)| {
@@ -268,6 +358,8 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
         raised_by: f.named_raisers().iter().map(|s| s.to_string()).collect(),
         providers: f.providers.clone(),
         security_stage: f.is_security_stage(),
+        pre_existing: f.pre_existing,
+        mark: f.mark().map(finding_mark),
         title: f.title.clone(),
         message_markdown: f.description.clone(),
         promoted_to: content
@@ -297,7 +389,20 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
                 deletable: true,
             })
             .collect(),
+        fix: crate::finding_fix::matching_fix(f).map(|(existing, improved)| wire::FindingFix {
+            existing_code: existing.to_string(),
+            improved_code: improved.to_string(),
+            applies: crate::finding_fix::fix_applies(content),
+        }),
+        promote_body: promote_body(content, path, f),
     }
+}
+
+fn promote_body(content: &TabContent, path: &str, f: &Finding) -> Option<String> {
+    let replies = er_core::ai_state::collect_finding_promote_replies(&content.ai.state, &f.id);
+    let view = crate::github_comments::suggest_view(Some(content));
+    let promoted = er_core::promote::promote_finding(path, f, &replies, None, view).ok()?;
+    Some(promoted.body().to_string())
 }
 
 /// Riskiest file first, then by path.
@@ -350,11 +455,8 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
             let row = Root {
                 id: &g.id,
                 file: &g.file,
-                line_start: g.line_start,
-                line_end: g.line_end,
                 side: &g.side,
                 source: g.source.clone(),
-                stale: g.stale || g.outdated,
                 resolved: g.resolved,
                 author: &g.author,
                 author_kind: if you { "you" } else { "human" },
@@ -366,15 +468,23 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
             ("comment", row)
         }
     };
+    let place = ai.comment_place(c);
+    let at = ai.comment_placed(c).unwrap_or(Placement {
+        hunk_index: c.hunk_index(),
+        line_start: c.line_start(),
+        line_end: c.line_end(),
+    });
     wire::Thread {
         id: row.id.to_string(),
         kind: kind.to_string(),
         file: row.file.to_string(),
-        line: count(row.line_start.unwrap_or(0)),
-        line_end: row.line_end.map(count),
+        line: count(at.line_start.unwrap_or(0)),
+        line_end: at.line_end.map(count),
         side: row.side.to_string(),
         source: row.source,
-        stale: row.stale,
+        stale: place.is_detached(),
+        detached: place.is_detached(),
+        unverified: place == Place::Unverified,
         resolved: row.resolved,
         root: wire::ThreadMessage {
             id: row.id.to_string(),
@@ -391,7 +501,7 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
         replies: replies(ai, row.id),
         promoted_to: row.promoted_to,
         github_id: row.github_id,
-        hunk_index: c.hunk_index().map(count),
+        hunk_index: at.hunk_index.map(count),
         old_line: c.old_line_start().map(count),
     }
 }
@@ -399,11 +509,8 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
 struct Root<'a> {
     id: &'a str,
     file: &'a str,
-    line_start: Option<usize>,
-    line_end: Option<usize>,
     side: &'a str,
     source: String,
-    stale: bool,
     resolved: bool,
     author: &'a str,
     author_kind: &'static str,
@@ -418,11 +525,8 @@ impl<'a> Root<'a> {
         Self {
             id: &q.id,
             file: &q.file,
-            line_start: q.line_start,
-            line_end: q.line_end,
             side: &q.side,
             source: "local".to_string(),
-            stale: q.stale,
             resolved: q.resolved,
             author: &q.author,
             author_kind: "you",
@@ -496,9 +600,14 @@ fn message(
     }
 }
 
-fn triage(t: &er_core::triage::TriageReview, branch_diff_hash: &str) -> wire::Triage {
+fn triage(
+    t: &er_core::triage::TriageReview,
+    branch_diff_hash: &str,
+    people: PeopleFacts<'_>,
+) -> wire::Triage {
+    let fresh = er_core::triage::triage_is_fresh(t, branch_diff_hash);
     wire::Triage {
-        fresh: er_core::triage::triage_is_fresh(t, branch_diff_hash),
+        fresh,
         first_impression: t.first_impression.clone(),
         verdict_primary: er_core::triage::verdict_primary_str(&t.verdict.primary).to_string(),
         experts: t.verdict.experts.clone(),
@@ -542,6 +651,20 @@ fn triage(t: &er_core::triage::TriageReview, branch_diff_hash: &str) -> wire::Tr
         created_at: t.created_at.clone(),
         diff_hash: t.diff_hash.clone(),
         review_update: None,
+        people_needed: people_needed(t, fresh, people),
+    }
+}
+
+fn people_needed(
+    t: &er_core::triage::TriageReview,
+    fresh: bool,
+    people: PeopleFacts<'_>,
+) -> wire::PeopleNeeded {
+    let label = people.label(t, fresh);
+    wire::PeopleNeeded {
+        level: label.level_str().to_string(),
+        paths_checked: label.paths_checked,
+        reasons: label.reasons,
     }
 }
 
@@ -778,6 +901,10 @@ fn other_bucket(
         same_diff,
     }
 }
+
+mod open_findings;
+pub use open_findings::open_findings;
+pub(crate) use open_findings::open_must_fix;
 
 #[cfg(test)]
 mod tests;

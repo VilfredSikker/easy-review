@@ -4,7 +4,9 @@
 pub mod view;
 pub mod watched;
 
-use er_service::front_end::ai::{AiState, CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::ai::{
+    AiState, CommentType, DetachedItem, InlineLayers, OpenFindings, PanelContent, ReviewFocus,
+};
 use er_service::front_end::config::ErConfig;
 use er_service::front_end::git::{CommitInfo, DiffFile, ProdDiffStats, WatchedFile};
 use er_service::front_end::github::PrOverviewData;
@@ -48,6 +50,7 @@ pub struct TabView<'a> {
     pub merge_active: bool,
     pub unresolved_count: usize,
     pub committed_unpushed: bool,
+    pub open_findings: Option<(OpenFindings, bool)>,
     pub sort_by_mtime: bool,
     pub modes: Vec<DiffMode>,
     pub line_stats: ProdDiffStats,
@@ -60,6 +63,7 @@ pub struct TabView<'a> {
     pub selected_file: usize,
     pub focused_comment_id: Option<&'a str>,
     pub focused_finding_id: Option<&'a str>,
+    pub focused_fix: Option<(&'a str, usize)>,
     pub filter_expr: &'a str,
     pub search_query: &'a str,
     pub show_unreviewed_only: bool,
@@ -136,9 +140,12 @@ pub struct SectionData<'a> {
     pub files: &'a [std::sync::Arc<DiffFile>],
     pub reviewed: &'a HashMap<String, String>,
     pub pr: Option<&'a PrOverviewData>,
+    pub pr_head_oid: Option<&'a str>,
+    pub people: er_service::front_end::people_needed::PeopleFacts<'a>,
     /// The published AI section's state: the threads, their order and counts
     /// come from its engine methods.
     pub ai: &'a AiState,
+    pub detached: &'a [DetachedItem],
     /// Reviewed and total files, from the reviewed builder.
     pub reviewed_count: (usize, usize),
     /// The same among the files the filter keeps; `None` with no filter.
@@ -173,7 +180,10 @@ mod tests {
             files: &files,
             reviewed: &reviewed,
             pr: None,
+            pr_head_oid: None,
+            people: Default::default(),
             ai: &scene.content.ai.state,
+            detached: &[],
             reviewed_count: (1, 2),
             filtered_reviewed_count: None,
             history: None,
@@ -205,7 +215,10 @@ mod tests {
             files: &files,
             reviewed: &reviewed,
             pr: None,
+            pr_head_oid: None,
+            people: Default::default(),
             ai: &scene.content.ai.state,
+            detached: &[],
             reviewed_count: (0, 0),
             filtered_reviewed_count: None,
             history: None,
@@ -226,5 +239,58 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect();
         assert!(drawn.contains("audience early"), "{drawn}");
+    }
+
+    #[test]
+    fn reviewers_mark_an_approval_on_an_older_commit() {
+        let head = "def5678".repeat(5);
+        let old = "abc1234".repeat(5);
+        let mut scene = crate::service::golden_tests::section_scene();
+        scene.state.panel = Some(PanelContent::PrOverview);
+        let overview: PrOverviewData = serde_json::from_value(serde_json::json!({
+            "number": 7, "title": "Validate the token audience", "body": "",
+            "state": "OPEN", "author": "octo", "url": "", "base_branch": "main",
+            "head_branch": "feature", "checks": [],
+            "reviewers": [
+                {"login": "hubot", "state": "APPROVED", "commit_oid": old},
+                {"login": "mona", "state": "APPROVED", "commit_oid": head},
+                {"login": "nell", "state": "DISMISSED", "commit_oid": old}
+            ]
+        }))
+        .unwrap();
+        let files = scene.content.diff.files.clone();
+        let reviewed = std::collections::HashMap::new();
+        let mut screen = crate::service::golden_tests::screen_of(&scene);
+        screen.data = SectionData {
+            files: &files,
+            reviewed: &reviewed,
+            pr: Some(&overview),
+            pr_head_oid: Some(&head),
+            people: Default::default(),
+            ai: &scene.content.ai.state,
+            detached: &[],
+            reviewed_count: (0, 0),
+            filtered_reviewed_count: None,
+            history: None,
+            tour: None,
+            agent_log: &[],
+            running_commands: Vec::new(),
+        };
+        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        let mut hl = crate::ui::highlight::Highlighter::new();
+        terminal
+            .draw(|f| crate::ui::draw(f, &screen, &mut hl))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<String> = buffer
+            .content
+            .chunks(buffer.area.width as usize)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect();
+        let notes = rows
+            .iter()
+            .filter(|row| row.contains("approved abc1234 · PR now at def5678"))
+            .count();
+        assert_eq!(notes, 1, "{rows:#?}");
     }
 }

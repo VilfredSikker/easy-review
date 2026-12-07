@@ -157,7 +157,8 @@ fn the_relay_hands_on_only_the_sections_that_moved() {
         let moved = bursts.recv_timeout(WAIT).expect("no burst after the write");
         let reviewed = content(&state, &tabs[1]).reviewed.revision;
         let diff = resources::diff::published_version(&state, active, &tabs[1].1);
-        let annotations = er_service::annotations_version(&content(&state, &tabs[1]));
+        let annotations =
+            resources::annotations::content_version(&state, &content(&state, &tabs[1]));
         let entry = er_service::TabEntry {
             key: active,
             descriptor: tabs[1].1.clone(),

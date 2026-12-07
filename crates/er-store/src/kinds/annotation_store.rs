@@ -161,6 +161,7 @@ pub fn write_annotation(
                 promoted_to: None,
                 finding_ref: input.finding_ref.clone(),
                 ai_action: input.attribution.ai_action.clone(),
+                blob_id: input.document_anchor.as_ref().and(input.blob_id.clone()),
             };
             let scope = Scope::dir(input.er_dir)?;
             match input.kind {
@@ -292,6 +293,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 
@@ -549,6 +551,7 @@ diff --git a/src/a.rs b/src/a.rs
             file_data: files.first(),
             document_anchor: None,
             parent_document_anchor: None,
+            blob_id: None,
             er_dir: dir,
             comments_dir: dir,
         }

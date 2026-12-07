@@ -155,6 +155,10 @@ impl CommentRef<'_> {
         }
     }
 
+    pub const fn can_close(&self) -> bool {
+        self.can_reply() && !self.is_resolved()
+    }
+
     pub fn can_delete(&self) -> bool {
         match self {
             CommentRef::Question(_) | CommentRef::Note(_) => true,
@@ -203,6 +207,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 

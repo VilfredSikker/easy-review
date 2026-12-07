@@ -49,6 +49,7 @@ fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<Ack, ErErr
         er_dir,
         action: ReviewFlowAction::Start {
             scope: "current".into(),
+            full: false,
         },
     };
     send(state, "flow start", command)
@@ -157,8 +158,22 @@ fn each_flow_action_names_its_own_control() {
         (
             ReviewFlowAction::Start {
                 scope: "current".into(),
+                full: false,
             },
-            Step::Control(Control::Start("current".into())),
+            Step::Control(Control::Start {
+                scope: "current".into(),
+                full: false,
+            }),
+        ),
+        (
+            ReviewFlowAction::Start {
+                scope: "current".into(),
+                full: true,
+            },
+            Step::Control(Control::Start {
+                scope: "current".into(),
+                full: true,
+            }),
         ),
         (ReviewFlowAction::Confirm, Step::Control(Control::Confirm)),
         (ReviewFlowAction::Decline, Step::Control(Control::Decline)),
@@ -269,6 +284,7 @@ fn a_deep_flow_run_is_read_on_er_fetch_from_another_tab_and_accepted_on_er_send(
 
         let started = control(ReviewFlowAction::Start {
             scope: "current".into(),
+            full: false,
         });
         assert!(started.is_ok(), "{started:?}");
         flow_until(

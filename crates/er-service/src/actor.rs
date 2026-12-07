@@ -6,6 +6,7 @@
 //! The guard in [`crate::guard`] turns a port call on this thread into a
 //! panic at the call site.
 
+use er_github::preview_read::MAX_PREVIEW_BYTES;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -597,6 +598,48 @@ fn handle_command(
                 .map(|(id, patch)| Effected::patched(Reply::AnnotationWritten { id }, patch))
             });
         }
+        Command::PlaceDocumentThreads {
+            context,
+            file,
+            preview_key,
+            source,
+        } => {
+            if !context_matches(state, &context) {
+                return refuse_stale(reply);
+            }
+            let shown: Vec<_> = crate::sidecar_reload::readers(state, &context.er_dir)
+                .into_iter()
+                .filter(|content| {
+                    content.context.diff_hash == context.diff_hash
+                        && content.context.comments_dir == context.comments_dir
+                        && content.shows_document(&file, &preview_key)
+                })
+                .collect();
+            if shown.is_empty() {
+                let _ = reply.send(Err(WorkspaceError::Stale(
+                    "The document changed. Open its preview again".into(),
+                )));
+                return;
+            }
+            if source.len() > MAX_PREVIEW_BYTES {
+                let _ = reply.send(Err(WorkspaceError::Failed(format!(
+                    "{file} is over {MAX_PREVIEW_BYTES} bytes; the document was not placed"
+                ))));
+                return;
+            }
+            spawn_effect(tx, reply, move || {
+                let patches: Vec<_> = shown
+                    .iter()
+                    .map(|content| content.placing_document(&file, &source))
+                    .collect();
+                Ok(Effected::patched(
+                    Reply::DocumentThreadsPlaced {
+                        tabs: patches.len(),
+                    },
+                    ContentPatch::Several(patches),
+                ))
+            });
+        }
         Command::ReplyToThread {
             context,
             parent_id,
@@ -647,8 +690,23 @@ fn handle_command(
             if !context_matches(state, &context) {
                 return refuse_stale(reply);
             }
+            let deps = deps.clone();
             spawn_effect(tx, reply, move || {
-                crate::annotations::resolve_thread(&context, &id)
+                crate::github_comments::resolve_thread(&deps, &context, &id)
+                    .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
+            });
+        }
+        Command::SetGithubThreadResolved {
+            context,
+            id,
+            resolved,
+        } => {
+            if !context_matches(state, &context) {
+                return refuse_stale(reply);
+            }
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                crate::github_comments::set_github_thread_resolved(&deps, &context, &id, resolved)
                     .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
             });
         }
@@ -717,9 +775,28 @@ fn handle_command(
         Command::DismissFinding {
             context,
             finding_id,
+            disposition,
+            reason,
         } => spawn_ai_write(deps, state, tx, reply, context, move |context| {
-            crate::finding_writes::dismiss_finding(context, &finding_id)
+            crate::finding_writes::dismiss_finding(
+                context,
+                &finding_id,
+                disposition,
+                reason.as_deref(),
+            )
         }),
+        Command::ApplyFindingFix {
+            context,
+            finding_id,
+            edit,
+        } => {
+            let tasks = deps.tasks().cloned();
+            spawn_ai_write(deps, state, tx, reply, context, move |context| {
+                crate::finding_fix::apply(context, &finding_id, &edit, || {
+                    tasks.map(|tasks| tasks.rows()).unwrap_or_default()
+                })
+            });
+        }
         Command::SetFindingResolved {
             context,
             finding_id,
@@ -909,9 +986,14 @@ fn handle_command(
             let deps = deps.clone();
             let readers = crate::sidecar_reload::readers(state, &context.er_dir);
             spawn_effect(tx, reply, move || {
+                let shown = readers.iter().find(|content| {
+                    content.context.diff_hash == context.diff_hash
+                        && content.context.comments_dir == context.comments_dir
+                });
                 crate::github_comments::promote_finding_to_comment(
                     &deps,
                     &context,
+                    shown.map(|content| &**content),
                     &finding_id,
                     body,
                 )
@@ -950,9 +1032,10 @@ fn handle_command(
             context,
             event,
             summary,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pending_review::submit(deps, context, event, &summary)
+                crate::pending_review::submit(deps, context, event, &summary, &expected_head)
             });
         }
         Command::PostGithubPrComment {
@@ -977,9 +1060,10 @@ fn handle_command(
             context,
             event,
             summary,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pr_posts::submit_decision(deps, context, event, &summary)
+                crate::pr_posts::submit_decision(deps, context, event, &summary, &expected_head)
             });
         }
         Command::RunGithubPrAction { pr, action, cached } => {
@@ -1223,6 +1307,7 @@ fn handle_command(
                 let (files, expanded) =
                     crate::effect::parse_files(&deps, &content.tab, &content.diff, &paths, expand);
                 let parsed = files.len();
+                let ai = content.parsed_ai(&files, deps.ports());
                 Ok(Effected::patched(
                     Reply::FilesParsed { key, parsed },
                     ContentPatch::Parsed {
@@ -1230,6 +1315,7 @@ fn handle_command(
                         since: content.diff.revision,
                         files,
                         expanded,
+                        ai,
                     },
                 ))
             });

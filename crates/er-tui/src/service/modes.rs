@@ -1,6 +1,7 @@
 //! The mode keys, `R`, the mtime sort and the base change (P71.1);
 //! History, Conflicts and Hidden through the same keys (P71.2).
 
+use er_service::front_end::ai::MAX_DISPOSITION_REASON_CHARS;
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
@@ -164,6 +165,14 @@ pub fn base_key(text: &mut String, edit: Edit) -> BaseStep {
             BaseStep::Stay
         }
         Edit::Left | Edit::Right => BaseStep::Stay,
+    }
+}
+
+pub fn reason_key(text: &mut String, edit: Edit) -> BaseStep {
+    match edit {
+        Edit::Submit => BaseStep::Send(std::mem::take(text).trim().to_string()),
+        Edit::Insert(_) if text.chars().count() >= MAX_DISPOSITION_REASON_CHARS => BaseStep::Stay,
+        _ => base_key(text, edit),
     }
 }
 

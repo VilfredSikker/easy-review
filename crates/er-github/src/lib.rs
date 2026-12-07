@@ -1,6 +1,7 @@
 pub mod actions;
 mod cache;
 mod checkout;
+mod checks;
 pub mod classify;
 mod cli;
 mod comments;
@@ -27,6 +28,7 @@ pub mod storage_slug;
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod threads;
 pub mod types;
 
 pub use actions::{
@@ -34,6 +36,7 @@ pub use actions::{
     cached_viewer_can_bypass, gh_pr_in_merge_queue, MergeMethod, PrAction, RepoMergeSettings,
 };
 pub use checkout::*;
+pub use checks::{gh_failed_checks, parse_failed_check_runs, FailedCheck};
 pub use classify::{classify, is_unknown_command, split_pages, GhHeaders, GhOutput};
 pub use cli::{Caches, CliGitHub};
 pub use comments::*;
@@ -130,6 +133,7 @@ pub trait GitHub: Send + Sync {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError>;
@@ -142,16 +146,22 @@ pub trait GitHub: Send + Sync {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError>;
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the review inputs travel together and match the wrapper's signature"
+    )]
     fn submit_review_remote(
         &self,
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
@@ -292,13 +302,15 @@ pub trait GitHub: Send + Sync {
         comment_id: u64,
         repo_root: &str,
     ) -> Result<(), GhError>;
-    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
-    fn approve(
+    fn set_review_thread_resolved(
         &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
     ) -> Result<(), GhError>;
+    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
     fn fetch_pr_comment_bundle(
         &self,
         owner: &str,

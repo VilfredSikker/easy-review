@@ -1010,6 +1010,154 @@ pub fn delete_watched_file(repo_root: &str, rel_path: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct LineEdit<'a> {
+    pub line_start: usize,
+    pub before: &'a [String],
+    pub expected: &'a str,
+    pub after: &'a [String],
+    pub replacement: &'a str,
+}
+
+pub fn replace_worktree_lines(repo_root: &str, rel_path: &str, edit: &LineEdit<'_>) -> Result<()> {
+    let path = join_within(repo_root, rel_path)?;
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        anyhow::bail!("Fix path names no file: {rel_path}");
+    };
+    let root = std::fs::canonicalize(repo_root)?;
+    let parent = std::fs::canonicalize(parent)?;
+    if !parent.starts_with(&root) {
+        anyhow::bail!("Fix path escapes its root: {rel_path}");
+    }
+    let file = parent.join(name);
+    let meta = std::fs::symlink_metadata(&file)?;
+    if !meta.file_type().is_file() {
+        anyhow::bail!("{rel_path} is not a regular file");
+    }
+    let text = String::from_utf8(std::fs::read(&file)?)
+        .map_err(|_| anyhow::anyhow!("{rel_path} is not valid UTF-8"))?;
+    let line_start = edit.line_start;
+    let rewritten = replaced_text(&text, edit)
+        .ok_or_else(|| anyhow::anyhow!("The code at line {line_start} changed; run Validate"))?;
+    let (tmp, handle) = create_sibling(&file)?;
+    let written = write_durably(handle, &meta.permissions(), rewritten.as_bytes())
+        .and_then(|()| std::fs::rename(&tmp, &file))
+        .and_then(|()| sync_dir(&parent));
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+fn write_durably(
+    mut handle: std::fs::File,
+    permissions: &std::fs::Permissions,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    use std::io::Write;
+    handle.set_permissions(permissions.clone())?;
+    handle.write_all(bytes)?;
+    handle.sync_all()
+}
+
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
+fn code_lines(code: &str) -> Vec<&str> {
+    let code = code.strip_suffix('\n').unwrap_or(code);
+    code.split('\n').map(line_body).collect()
+}
+
+fn lines_match(lines: &[&str], at: usize, wanted: &[&str]) -> bool {
+    let Some(end) = at.checked_add(wanted.len()) else {
+        return false;
+    };
+    lines.get(at..end).is_some_and(|held| {
+        held.iter()
+            .map(|line| line_body(line))
+            .eq(wanted.iter().copied())
+    })
+}
+
+fn replaced_text(text: &str, edit: &LineEdit<'_>) -> Option<String> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let wanted = code_lines(edit.expected);
+    let first = edit.line_start.checked_sub(1)?;
+    let end = first.checked_add(wanted.len())?;
+    let before: Vec<&str> = edit.before.iter().map(String::as_str).collect();
+    let after: Vec<&str> = edit.after.iter().map(String::as_str).collect();
+    if !lines_match(&lines, first, &wanted)
+        || !lines_match(&lines, first.checked_sub(before.len())?, &before)
+        || !lines_match(&lines, end, &after)
+    {
+        return None;
+    }
+    let replaced = &lines[first..end];
+    let ending = replaced
+        .iter()
+        .chain(&lines)
+        .find_map(|line| {
+            line.strip_suffix('\n')
+                .map(|rest| if rest.ends_with('\r') { "\r\n" } else { "\n" })
+        })
+        .unwrap_or("\n");
+    let terminated = replaced.last().is_some_and(|line| line.ends_with('\n'));
+    let new_lines = if edit.replacement.is_empty() {
+        Vec::new()
+    } else {
+        code_lines(edit.replacement)
+    };
+    let mut out: String = lines[..first].concat();
+    for (index, line) in new_lines.iter().enumerate() {
+        out.push_str(line);
+        if terminated || index + 1 < new_lines.len() {
+            out.push_str(ending);
+        }
+    }
+    out.push_str(&lines[end..].concat());
+    Some(out)
+}
+
+fn line_body(line: &str) -> &str {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    line.strip_suffix('\r').unwrap_or(line)
+}
+
+static NEXT_SIBLING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn sibling_name(file: &Path, nth: u64) -> std::path::PathBuf {
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("fix");
+    file.with_file_name(format!(".{name}.er-fix.{}.{nth}", std::process::id()))
+}
+
+fn create_sibling(file: &Path) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+    let mut tries = 0;
+    loop {
+        let nth = NEXT_SIBLING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = sibling_name(file, nth);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(handle) => return Ok((tmp, handle)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && tries < 16 => {
+                tries += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 pub(crate) fn git_blob_oid(root: &str, spec: &str) -> Result<String, GitError> {
     let output = crate::proc::run_with_bounded_stdout(
         Command::new("git")
@@ -1031,10 +1179,29 @@ pub(crate) fn git_blob_oid(root: &str, spec: &str) -> Result<String, GitError> {
 }
 
 pub(crate) fn git_read_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError> {
+    read_blob_with(blob_command(root, spec, false), max_bytes)
+}
+
+pub(crate) fn git_read_local_blob(
+    root: &str,
+    spec: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>, GitError> {
+    read_blob_with(blob_command(root, spec, true), max_bytes)
+}
+
+fn blob_command(root: &str, spec: &str, local: bool) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(root).args(["cat-file", "blob", spec]);
+    if local {
+        command.env("GIT_NO_LAZY_FETCH", "1");
+    }
+    command
+}
+
+fn read_blob_with(mut command: Command, max_bytes: usize) -> Result<Vec<u8>, GitError> {
     let output = crate::proc::run_with_bounded_stdout(
-        Command::new("git")
-            .current_dir(root)
-            .args(["cat-file", "blob", spec]),
+        &mut command,
         std::time::Duration::from_secs(5),
         max_bytes,
     )
@@ -1295,6 +1462,195 @@ pub(crate) fn git_branch_merged(root: &str, base: &str) -> Result<String, GitErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn checkout(files: &[(&str, &str)]) -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (path, text) in files {
+            let full = dir.path().join(path);
+            std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
+            std::fs::write(full, text).expect("write");
+        }
+        let root = dir.path().to_string_lossy().into_owned();
+        (dir, root)
+    }
+
+    fn read(root: &str, path: &str) -> String {
+        std::fs::read_to_string(Path::new(root).join(path)).expect("read")
+    }
+
+    fn bare<'a>(line_start: usize, expected: &'a str, replacement: &'a str) -> LineEdit<'a> {
+        LineEdit {
+            line_start,
+            before: &[],
+            expected,
+            after: &[],
+            replacement,
+        }
+    }
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn replace_worktree_lines_refuses_a_shifted_repeated_block() {
+        let shifted = "fn z() {\n}\nfn a() {\n};\nfn b() {\n}\n";
+        let (_dir, root) = checkout(&[("a.rs", shifted)]);
+        let (before, after) = (lines(&["fn a() {"]), lines(&["fn b() {", "}"]));
+        let edit = LineEdit {
+            line_start: 2,
+            before: &before,
+            expected: "}",
+            after: &after,
+            replacement: "} // a",
+        };
+        let refused = replace_worktree_lines(&root, "a.rs", &edit).unwrap_err();
+        assert!(refused.to_string().contains("line 2 changed"), "{refused}");
+        assert_eq!(read(&root, "a.rs"), shifted);
+
+        let held = "fn a() {\n}\nfn b() {\n}\n";
+        let (_dir, root) = checkout(&[("a.rs", held)]);
+        replace_worktree_lines(&root, "a.rs", &edit).expect("applied");
+        assert_eq!(read(&root, "a.rs"), "fn a() {\n} // a\nfn b() {\n}\n");
+    }
+
+    #[test]
+    fn replace_worktree_lines_refuses_when_trailing_context_moved() {
+        let (_dir, root) = checkout(&[("a.rs", "one\ntwo\nthree\n")]);
+        let after = lines(&["four"]);
+        let edit = LineEdit {
+            after: &after,
+            ..bare(2, "two", "TWO")
+        };
+        assert!(replace_worktree_lines(&root, "a.rs", &edit).is_err());
+        let before = lines(&["zero", "one"]);
+        let edit = LineEdit {
+            before: &before,
+            ..bare(2, "two", "TWO")
+        };
+        assert!(replace_worktree_lines(&root, "a.rs", &edit).is_err());
+        assert_eq!(read(&root, "a.rs"), "one\ntwo\nthree\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_worktree_lines_never_writes_through_a_planted_temp_symlink() {
+        let (outer, _) = checkout(&[("victim.txt", "keep\n"), ("repo/a.rs", "one\n")]);
+        let root = outer.path().join("repo");
+        let victim = outer.path().join("victim.txt");
+        let next = NEXT_SIBLING.load(std::sync::atomic::Ordering::Relaxed);
+        for nth in next..next + 64 {
+            std::os::unix::fs::symlink(&victim, sibling_name(&root.join("a.rs"), nth))
+                .expect("plant");
+        }
+        let root = root.to_string_lossy().into_owned();
+
+        let result = replace_worktree_lines(&root, "a.rs", &bare(1, "one", "two"));
+
+        assert_eq!(std::fs::read_to_string(&victim).expect("victim"), "keep\n");
+        match result {
+            Ok(()) => assert_eq!(read(&root, "a.rs"), "two\n"),
+            Err(_) => assert_eq!(read(&root, "a.rs"), "one\n"),
+        }
+    }
+
+    #[test]
+    fn replace_worktree_lines_replaces_the_anchored_lines() {
+        let (_dir, root) = checkout(&[("src/a.rs", "one\ntwo\nthree\nfour\n")]);
+        replace_worktree_lines(
+            &root,
+            "src/a.rs",
+            &bare(2, "two\nthree", "TWO\nTHREE\nMORE\n"),
+        )
+        .expect("applied");
+        assert_eq!(read(&root, "src/a.rs"), "one\nTWO\nTHREE\nMORE\nfour\n");
+    }
+
+    #[test]
+    fn replace_worktree_lines_refuses_a_path_outside_the_root() {
+        let (outer, _) = checkout(&[("secret.rs", "one\n"), ("repo/a.rs", "one\n")]);
+        let root = outer.path().join("repo").to_string_lossy().into_owned();
+        for path in ["../secret.rs", "/etc/hosts"] {
+            assert!(replace_worktree_lines(&root, path, &bare(1, "one", "two")).is_err());
+        }
+        assert_eq!(read(&outer.path().to_string_lossy(), "secret.rs"), "one\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_worktree_lines_refuses_through_a_symlinked_dir() {
+        let (outer, _) = checkout(&[("elsewhere/a.rs", "one\n"), ("repo/keep.rs", "x\n")]);
+        let root = outer.path().join("repo");
+        std::os::unix::fs::symlink(outer.path().join("elsewhere"), root.join("linked"))
+            .expect("symlink");
+        std::os::unix::fs::symlink(outer.path().join("elsewhere/a.rs"), root.join("file.rs"))
+            .expect("symlink");
+        let root = root.to_string_lossy().into_owned();
+        let refused = replace_worktree_lines(&root, "linked/a.rs", &bare(1, "one", "two"));
+        assert!(refused.is_err(), "{refused:?}");
+        let refused = replace_worktree_lines(&root, "file.rs", &bare(1, "one", "two"));
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(
+            read(&outer.path().to_string_lossy(), "elsewhere/a.rs"),
+            "one\n"
+        );
+    }
+
+    #[test]
+    fn replace_worktree_lines_with_empty_replacement_deletes() {
+        let (_dir, root) = checkout(&[("a.rs", "one\ntwo\nthree\n"), ("b.rs", "one\ntwo")]);
+        replace_worktree_lines(&root, "a.rs", &bare(2, "two\n", "")).expect("deleted");
+        assert_eq!(read(&root, "a.rs"), "one\nthree\n");
+        replace_worktree_lines(&root, "b.rs", &bare(2, "two", "")).expect("deleted");
+        assert_eq!(read(&root, "b.rs"), "one\n");
+    }
+
+    #[test]
+    fn replace_worktree_lines_refuses_on_drift_and_writes_nothing() {
+        let (_dir, root) = checkout(&[("a.rs", "one\ntwo\nthree\n")]);
+        let drift = replace_worktree_lines(&root, "a.rs", &bare(2, "three", "x")).unwrap_err();
+        assert!(drift.to_string().contains("line 2 changed"), "{drift}");
+        let past = replace_worktree_lines(&root, "a.rs", &bare(3, "three\nfour", "x")).unwrap_err();
+        assert!(past.to_string().contains("line 3 changed"), "{past}");
+        assert_eq!(read(&root, "a.rs"), "one\ntwo\nthree\n");
+        let names: Vec<_> = std::fs::read_dir(&root)
+            .expect("dir")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+    }
+
+    #[test]
+    fn replace_worktree_lines_keeps_crlf_and_the_last_line_unterminated() {
+        let (_dir, root) = checkout(&[("a.rs", "one\r\ntwo\r\nthree")]);
+        replace_worktree_lines(&root, "a.rs", &bare(2, "two\nthree", "TWO\nTHREE"))
+            .expect("applied");
+        assert_eq!(read(&root, "a.rs"), "one\r\nTWO\r\nTHREE");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_worktree_lines_keeps_the_file_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, root) = checkout(&[("run.sh", "echo one\n")]);
+        let path = Path::new(&root).join("run.sh");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        replace_worktree_lines(&root, "run.sh", &bare(1, "echo one", "echo two")).expect("applied");
+        let mode = std::fs::metadata(&path).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+        assert_eq!(read(&root, "run.sh"), "echo two\n");
+    }
+
+    #[test]
+    fn a_local_blob_read_never_fetches_from_a_promisor_remote() {
+        let lazy = |command: &Command| {
+            command
+                .get_envs()
+                .any(|(key, value)| key == "GIT_NO_LAZY_FETCH" && value == Some("1".as_ref()))
+        };
+        assert!(lazy(&blob_command("/repo", "abc", true)));
+        assert!(!lazy(&blob_command("/repo", "abc", false)));
+    }
 
     #[test]
     fn file_status_symbol_added() {

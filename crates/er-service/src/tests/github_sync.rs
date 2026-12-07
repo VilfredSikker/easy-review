@@ -372,6 +372,7 @@ fn a_fake_backed_pending_review_post_round_trips() -> anyhow::Result<()> {
             .with_pending_review(Ok(pending()))
             .with_pending_review_add_comment(Ok(()))
             .with_pending_review_remove_comment(Ok(()))
+            .with_pr_head_oid(Ok("abc123".to_string()))
             .with_pending_review_submit(Ok(1)),
     );
     let handle = actor(&github);
@@ -400,6 +401,7 @@ fn a_fake_backed_pending_review_post_round_trips() -> anyhow::Result<()> {
         context: tab,
         event: ReviewEvent::Comment,
         summary: "  looks good ".to_string(),
+        expected_head: "abc123".to_string(),
     };
     assert_eq!(
         handle.send_and_wait_with(submit, WAIT)?,
@@ -438,6 +440,7 @@ fn approving_your_own_pr_is_refused_before_the_submit() -> anyhow::Result<()> {
             context: pr_tab("/unused"),
             event: ReviewEvent::Approve,
             summary: String::new(),
+            expected_head: "abc123".to_string(),
         },
         WAIT,
     );
@@ -460,16 +463,74 @@ fn a_github_error_crosses_the_service_typed() -> anyhow::Result<()> {
     let refused = GhError::Unprocessable {
         message: "Validation Failed".to_string(),
     };
-    let github = Arc::new(FakeGitHub::default().with_pending_review_submit(Err(refused.clone())));
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_pending_review_submit(Err(refused.clone())),
+    );
     let handle = actor(&github);
     let reply = handle.send_and_wait_with(
         Command::SubmitPendingReview {
             context: pr_tab("/unused"),
             event: ReviewEvent::RequestChanges,
             summary: "please fix".to_string(),
+            expected_head: "abc123".to_string(),
         },
         WAIT,
     );
     assert_eq!(reply, Err(WorkspaceError::Github(refused)));
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_is_refused_once_the_pr_head_moved() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("def4567890".to_string()))
+            .with_pending_review_submit(Ok(1)),
+    );
+    let reply = actor(&github).send_and_wait_with(
+        Command::SubmitPendingReview {
+            context: pr_tab("/unused"),
+            event: ReviewEvent::Comment,
+            summary: "fine".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    );
+    let message = reply
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        message.contains("head moved from abc123 to def4567"),
+        "{message}"
+    );
+    assert!(
+        calls_named(&github, &["pending_review_submit"]).is_empty(),
+        "the review was submitted on a moved head: {:?}",
+        github.calls()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_is_submitted_at_the_reviewed_commit() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_pending_review_submit(Ok(1)),
+    );
+    actor(&github).send_and_wait_with(
+        Command::SubmitPendingReview {
+            context: pr_tab("/unused"),
+            event: ReviewEvent::Comment,
+            summary: "fine".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    )?;
+    let calls = github.calls().join("\n");
+    assert!(calls.contains("expected_head=\"abc123\""), "{calls}");
     Ok(())
 }

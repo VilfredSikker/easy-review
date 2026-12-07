@@ -12,6 +12,7 @@ use er_core::arena::voting::{
 use er_core::config::ErConfig;
 use er_core::flow_providers::FlowProvider;
 use er_core::hash::compute_diff_hash;
+use er_core::prepared_diff::{hunks_for_findings, HunkTarget};
 use er_store::arena_runs::{
     load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
 };
@@ -616,6 +617,33 @@ pub struct SeededStartParams {
     pub source_lenses: Option<Vec<String>>,
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
     pub reviewed_ref_note: Option<String>,
+    pub changes_only: Option<ChangesOnlyVerdicts>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangesOnlyVerdicts {
+    pub scope_paths: Vec<String>,
+    pub prior_hash: String,
+}
+
+// ADR 0107
+pub fn carry_arbiter_forward(
+    er_dir: &str,
+    mut next: er_core::arbiter::ArbiterReview,
+    carry: &ChangesOnlyVerdicts,
+) -> Result<()> {
+    let prior = er_store::kinds::arbiter::load_arbiter_review(er_dir);
+    let judged = next.verdicts.len();
+    er_core::arbiter::carry_verdicts(
+        &mut next,
+        prior.as_ref(),
+        &carry.prior_hash,
+        &carry.scope_paths,
+    );
+    if judged == 0 && next.verdicts.is_empty() {
+        return Ok(());
+    }
+    er_store::kinds::arbiter::write_arbiter_review(er_dir, &next)
 }
 
 pub fn start_seeded_run(
@@ -633,6 +661,10 @@ pub fn start_seeded_run(
             &params.review_hash,
             params.include_general,
             Some(source_lenses),
+            params
+                .changes_only
+                .as_ref()
+                .map(|carry| carry.scope_paths.as_slice()),
         ),
         None if params.include_general => super::seeded::dedupe_flow_findings(
             &params.er_dir,
@@ -693,6 +725,7 @@ pub fn start_seeded_run(
     let er_dir = params.er_dir.clone();
     let diff_hash = params.diff_hash.clone();
     let reviewed_ref_note = params.reviewed_ref_note;
+    let changes_only = params.changes_only;
     let workflow_for_error = workflow.clone();
 
     let started = start_arena_supervisor(controls, Arc::clone(&control), move |control| {
@@ -720,7 +753,11 @@ pub fn start_seeded_run(
             Ok(ArbiterOutcome::Judged) => {
                 let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
                 // ADR 0035
-                if let Err(e) = er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter) {
+                let written = match changes_only.as_ref() {
+                    Some(carry) => carry_arbiter_forward(&er_dir, arbiter, carry),
+                    None => er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter),
+                };
+                if let Err(e) = written {
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
                 }
                 run.status = RunStatus::Complete;
@@ -967,7 +1004,6 @@ pub(super) struct Round1ParallelOutcome {
 )]
 pub(super) fn run_round1_parallel(
     ctx: &SupervisorCtx<'_>,
-    patch_path: &str,
     reviewers: &[Reviewer],
     effort: Option<&str>,
 ) -> Result<Round1ParallelOutcome> {
@@ -984,7 +1020,7 @@ pub(super) fn run_round1_parallel(
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
     let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
-    let patch_path = patch_path.to_string();
+    let annotated_path = paths.diff_annotated().display().to_string();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();
     let cancel = control.cancel_flag();
     let limits = super::jobs::arena_limits(&config);
@@ -1011,7 +1047,7 @@ pub(super) fn run_round1_parallel(
         let effort = effort.clone();
         let repo_root = repo_root.clone();
         let reviewed_ref_note = reviewed_ref_note.clone();
-        let patch_path = patch_path.clone();
+        let annotated_path = annotated_path.clone();
         let review_md = review_md.clone();
         let paths = paths.clone();
         let storage_dir = storage_dir.clone();
@@ -1030,7 +1066,7 @@ pub(super) fn run_round1_parallel(
                 return;
             };
             let prompt = arena_propose_prompt(
-                &patch_path,
+                &annotated_path,
                 &reviewer.name,
                 reviewer.agent_kind.as_deref(),
                 review_md.as_deref(),
@@ -1315,7 +1351,7 @@ fn run_supervisor(
         .then(|| super::panel::Panel::new(ctx, patch_path, run_effort.as_deref()));
     let round1 = match &panel {
         Some(panel) => panel.round1(&reviewers)?,
-        None => run_round1_parallel(ctx, patch_path, &reviewers, run_effort.as_deref())?,
+        None => run_round1_parallel(ctx, &reviewers, run_effort.as_deref())?,
     };
     er_agent::agent_timing::emit(
         "arena_round",
@@ -1536,12 +1572,16 @@ fn run_arbiter(
     let summary = json!({ "findings": run.findings });
     let anchored = std::fs::read_to_string(paths.diff_patch())
         .map(|raw| {
-            let targets: Vec<(String, Option<usize>)> = run
+            let targets: Vec<HunkTarget> = run
                 .findings
                 .iter()
-                .map(|f| (f.file.clone(), f.line))
+                .map(|f| HunkTarget {
+                    path: f.file.clone(),
+                    line: f.line,
+                    hunk: f.hunk_index,
+                })
                 .collect();
-            er_core::prepared_diff::hunks_for_findings(&raw, &targets)
+            hunks_for_findings(&raw, &targets)
         })
         .unwrap_or_default();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();

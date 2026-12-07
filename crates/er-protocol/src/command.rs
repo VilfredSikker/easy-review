@@ -9,6 +9,15 @@ use crate::{
     TabKey,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Disposition {
+    Fixed,
+    Wrong,
+    Intentional,
+    DoesNotMatter,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
@@ -193,6 +202,12 @@ pub enum Command {
         ids: Vec<String>,
     },
     RefreshNotifications,
+    RefreshPrStatus {
+        owner: String,
+        repo: String,
+        #[ts(type = "number")]
+        number: u64,
+    },
     TestNativeNotification,
     OpenInboxItem {
         id: String,
@@ -311,6 +326,11 @@ pub enum Command {
         view: PaintedView,
         id: String,
     },
+    DeleteGithubComment {
+        tab: TabKey,
+        view: PaintedView,
+        id: String,
+    },
     PromoteToNote {
         tab: TabKey,
         view: PaintedView,
@@ -340,12 +360,19 @@ pub enum Command {
         tab: TabKey,
         view: PaintedView,
         finding_id: String,
+        disposition: Disposition,
+        reason: Option<String>,
     },
     SetFindingResolved {
         tab: TabKey,
         view: PaintedView,
         finding_id: String,
         resolved: bool,
+    },
+    ApplyFindingFix {
+        tab: TabKey,
+        view: PaintedView,
+        finding_id: String,
     },
     RemoveFindingThread {
         tab: TabKey,
@@ -499,6 +526,10 @@ pub enum Command {
         tab: TabKey,
         note_id: String,
     },
+    FixFindings {
+        tab: TabKey,
+        finding_ids: Option<Vec<String>>,
+    },
     RunPrTriage {
         project_id: String,
         #[ts(type = "number")]
@@ -546,6 +577,7 @@ pub enum Command {
         tab: TabKey,
         mode: String,
         summary: String,
+        expected_head: String,
     },
     AddPendingReviewComment {
         tab: TabKey,
@@ -560,6 +592,7 @@ pub enum Command {
         tab: TabKey,
         mode: String,
         summary: String,
+        expected_head: String,
     },
     RunGithubPrAction {
         tab: TabKey,
@@ -582,6 +615,8 @@ pub enum Command {
 pub enum ReviewFlowAction {
     Start {
         scope: String,
+        #[serde(default)]
+        full: bool,
     },
     Confirm,
     Decline,

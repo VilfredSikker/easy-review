@@ -434,13 +434,18 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
             } else {
                 ""
             };
+            let pre_existing = if f.pre_existing {
+                " [pre-existing]"
+            } else {
+                ""
+            };
             let header_path = if f.line_start.is_some() {
                 format!("`{file}:{line_label}`", file = first_file_of_finding(f))
             } else {
                 "File-level finding".to_string()
             };
             out.push_str(&format!(
-                "### {header_path} — AI finding ({badges}){outside}{resolved}\n"
+                "### {header_path} — AI finding ({badges}){pre_existing}{outside}{resolved}\n"
             ));
             if !f.title.is_empty() {
                 out.push_str(&format!("**{}**\n\n", f.title));
@@ -599,6 +604,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 
@@ -816,10 +822,14 @@ mod tests {
                     line_start: Some(5),
                     line_end: None,
                     line_content: String::new(),
-                    stale: false,
+                    place: crate::attach::Place::Original,
                     suggestion: String::new(),
+                    existing_code: None,
+                    improved_code: None,
+                    fix_anchor: crate::review::FixAnchor::NoFix,
                     related_files: Vec::new(),
                     outside_diff: false,
+                    pre_existing: false,
                     confidence: Confidence::Confirmed,
                     verification_plan: String::new(),
                     evidence: Vec::new(),
@@ -828,6 +838,12 @@ mod tests {
                     resolved_note: String::new(),
                     resolved_at: String::new(),
                     promoted_to: None,
+                    pattern: String::new(),
+                    sites: Vec::new(),
+                    recurring: false,
+                    earlier_review: false,
+                    context_before: Vec::new(),
+                    context_after: Vec::new(),
                 }],
             },
         );
@@ -982,10 +998,14 @@ mod tests {
                         line_start: Some(5),
                         line_end: None,
                         line_content: String::new(),
-                        stale: false,
+                        place: crate::attach::Place::Original,
                         suggestion: String::new(),
+                        existing_code: None,
+                        improved_code: None,
+                        fix_anchor: crate::review::FixAnchor::NoFix,
                         related_files: Vec::new(),
                         outside_diff: false,
+                        pre_existing: false,
                         confidence: Confidence::Confirmed,
                         verification_plan: String::new(),
                         evidence: Vec::new(),
@@ -994,6 +1014,12 @@ mod tests {
                         resolved_note: String::new(),
                         resolved_at: String::new(),
                         promoted_to: None,
+                        pattern: String::new(),
+                        sites: Vec::new(),
+                        recurring: false,
+                        earlier_review: false,
+                        context_before: Vec::new(),
+                        context_after: Vec::new(),
                     },
                     Finding {
                         id: "f-drop".into(),
@@ -1008,10 +1034,14 @@ mod tests {
                         line_start: Some(6),
                         line_end: None,
                         line_content: String::new(),
-                        stale: false,
+                        place: crate::attach::Place::Original,
                         suggestion: String::new(),
+                        existing_code: None,
+                        improved_code: None,
+                        fix_anchor: crate::review::FixAnchor::NoFix,
                         related_files: Vec::new(),
                         outside_diff: false,
+                        pre_existing: false,
                         confidence: Confidence::Confirmed,
                         verification_plan: String::new(),
                         evidence: Vec::new(),
@@ -1020,6 +1050,12 @@ mod tests {
                         resolved_note: String::new(),
                         resolved_at: String::new(),
                         promoted_to: None,
+                        pattern: String::new(),
+                        sites: Vec::new(),
+                        recurring: false,
+                        earlier_review: false,
+                        context_before: Vec::new(),
+                        context_after: Vec::new(),
                     },
                 ],
             },
@@ -1042,6 +1078,62 @@ mod tests {
         let out = render_markdown(&tab, &opts);
         assert!(out.contains("Keep finding"));
         assert!(!out.contains("Drop finding"), "unlisted finding dropped");
+    }
+
+    #[test]
+    fn pre_existing_badge_in_export() {
+        let finding = |id: &str, title: &str, pre_existing: bool| -> Finding {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "severity": "medium",
+                "title": title,
+                "hunk_index": 0,
+                "line_start": 5,
+                "confidence": "confirmed",
+                "pre_existing": pre_existing,
+            }))
+            .unwrap()
+        };
+        let mut ai = AiState::default();
+        let mut files = HashMap::new();
+        files.insert(
+            "src/x.rs".to_string(),
+            ErFileReview {
+                risk: RiskLevel::Low,
+                risk_reason: String::new(),
+                summary: String::new(),
+                findings: vec![
+                    finding("f-old", "Old bug", true),
+                    finding("f-new", "New bug", false),
+                ],
+            },
+        );
+        ai.review = Some(ErReview {
+            version: 1,
+            diff_hash: String::new(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files,
+            file_hashes: HashMap::new(),
+        });
+        let out = render_markdown(&tab_with_ai(ai), &ExportOpts::default());
+        let header_of = |title: &str| {
+            let lines: Vec<&str> = out.lines().collect();
+            let at = lines
+                .iter()
+                .position(|l| l.contains(title))
+                .unwrap_or_else(|| panic!("{title} missing:\n{out}"));
+            lines[..at]
+                .iter()
+                .rev()
+                .find(|l| l.starts_with("### "))
+                .copied()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(header_of("Old bug").contains("[pre-existing]"), "{out}");
+        assert!(!header_of("New bug").contains("[pre-existing]"), "{out}");
     }
 
     #[test]

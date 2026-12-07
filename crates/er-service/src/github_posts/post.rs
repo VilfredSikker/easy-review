@@ -35,6 +35,7 @@ pub struct GitHubPostRequest {
     pub pr: PrPostTarget,
     pub target: GitHubPostTarget,
     pub body: String,
+    pub expected_head: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -466,6 +467,15 @@ impl GitHubCommentPoster for GhCommentPoster {
                         }
                     }
                 };
+                if request
+                    .expected_head
+                    .as_ref()
+                    .is_some_and(|expected| *expected != commit_id)
+                {
+                    return GitHubPostOutcome::NotPosted {
+                        error: er_core::promote::SUGGESTION_HEAD_MOVED.to_string(),
+                    };
+                }
                 let comment = github::NewLineComment {
                     path,
                     line_start: *line_start,
@@ -623,6 +633,7 @@ mod tests {
                 side: "RIGHT".into(),
             },
             body: "hi".into(),
+            expected_head: None,
         };
 
         assert_eq!(

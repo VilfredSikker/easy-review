@@ -16,7 +16,7 @@ use crate::github_posts::post::PrPostTarget;
 use crate::github_posts::session::NewGitHubComment;
 use crate::github_sync::{pr_target, Fetched};
 use crate::handle::WorkspaceError;
-use crate::pending_review::refuse_own_pr;
+use crate::pending_review::{refuse_moved_head, refuse_own_pr};
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 
 fn pr_ref(pr: &PrPostTarget) -> PrRef {
@@ -108,18 +108,38 @@ pub(crate) fn submit_decision(
     context: TabContext,
     event: ReviewEvent,
     summary: &str,
+    expected_head: &str,
 ) -> Result<Fetched, WorkspaceError> {
+    let expected_head = expected_head.trim();
     let pr = pr_target(deps, &context)?;
     if event == ReviewEvent::Approve {
         refuse_own_pr(deps, &context, &pr)?;
     }
+    refuse_moved_head(deps, &context, &pr, expected_head)?;
     let github = &deps.ports().github;
     let (event, summary) = (event.as_str(), summary.trim());
     if context.is_remote {
-        github.submit_review_remote(&pr.owner, &pr.repo, pr.number, &[], event, summary)?;
+        github.submit_review_remote(
+            &pr.owner,
+            &pr.repo,
+            pr.number,
+            expected_head,
+            &[],
+            event,
+            summary,
+        )?;
     } else {
         let root = context.repo_root.as_str();
-        github.submit_review(&pr.owner, &pr.repo, pr.number, &[], root, event, summary)?;
+        github.submit_review(
+            &pr.owner,
+            &pr.repo,
+            pr.number,
+            expected_head,
+            &[],
+            root,
+            event,
+            summary,
+        )?;
     }
     // A review's summary is in what the next pull returns.
     github.invalidate_comments();

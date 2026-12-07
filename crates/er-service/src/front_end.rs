@@ -34,12 +34,21 @@ pub mod ai {
         AiState, PanelContent, ReviewFocus,
     };
     pub use er_core::annotations::AI_ACTION_ELABORATE;
+    pub use er_core::attach::{
+        detached_items, AnnotationKind, DetachReason, DetachedItem, Place, Placement,
+    };
     pub use er_core::comments::{
         count_eligible_github_comments, CommentRef, CommentType, HintType,
     };
+    pub use er_core::dispositions::{DispositionKind, MAX_DISPOSITION_REASON_CHARS};
     pub use er_core::experts::list_ai_reviewers;
     pub use er_core::experts::EXPERTS;
-    pub use er_core::review::{Confidence, ErFileReview, Finding, InlineLayers, RiskLevel};
+    pub use er_core::open_findings::OpenFindings;
+    pub use er_core::review::{
+        Confidence, ErFileReview, Finding, FindingMark, FixAnchor, InlineLayers, RiskLevel,
+    };
+    pub use er_core::review_rounds::{RepeatEffect, ReviewRound, ReviewRounds, StepBack};
+    pub use er_core::triage::TriageReview;
     pub use er_core::triage::{triage_is_fresh, verdict_primary_str};
     pub use er_core::triage::{ReachLevel, TriageReach};
     pub use er_store::kinds::ui_annotations::UiAnnotation;
@@ -51,6 +60,11 @@ pub mod ai {
     pub mod review_flow {
         pub use er_core::review_flow::{FlowDepth, FlowState, FlowTaskProgress, ReviewFlow};
     }
+}
+
+pub mod people_needed {
+    pub use crate::people_facts::PeopleFacts;
+    pub use er_core::people_needed::{people_needed, PeopleNeeded, PeopleNeededInputs};
 }
 
 pub mod arena {
@@ -71,8 +85,8 @@ pub mod config {
     pub use er_core::config::{
         config_hub_items_for_scope, resolve_effort, AiHubConfig, AiModelConfig, AiProviderConfig,
         AiSelection, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig, FeatureFlags,
-        InboxConfig, PackageConfig, RiskRuleProposal, SettingsScope, WatchedConfig,
-        RISK_RULE_PATCH_KEY,
+        InboxConfig, PackageConfig, PeopleNeededConfig, PeopleNeededRepoConfig, RiskRuleProposal,
+        SettingsScope, WatchedConfig, RISK_RULE_PATCH_KEY,
     };
     pub use er_core::file_kinds::FileKindRepoConfig;
     pub use er_core::risk_rules::RiskRules;
@@ -134,6 +148,10 @@ pub mod first_launch {
 }
 
 pub mod git;
+
+pub mod approval {
+    pub use er_core::approval::{approval_covers_older_commit, older_approval_note};
+}
 
 pub mod github;
 

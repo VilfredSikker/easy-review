@@ -89,6 +89,12 @@ pub enum Command {
         body: String,
         source: String,
     },
+    PlaceDocumentThreads {
+        context: TabContext,
+        file: String,
+        preview_key: String,
+        source: String,
+    },
     ReplyToThread {
         context: TabContext,
         parent_id: String,
@@ -126,16 +132,21 @@ pub enum Command {
         ai_assist: bool,
         client_id: Option<String>,
     },
-    /// Remove a finding from the review, with the threads linked to it and
-    /// its promotion entry.
     DismissFinding {
         context: TabContext,
         finding_id: String,
+        disposition: er_core::dispositions::DispositionKind,
+        reason: Option<String>,
     },
     SetFindingResolved {
         context: TabContext,
         finding_id: String,
         resolved: bool,
+    },
+    ApplyFindingFix {
+        context: TabContext,
+        finding_id: String,
+        edit: crate::finding_fix::FixEdit,
     },
     /// Delete the threads linked to a finding; the finding stays.
     RemoveFindingThread {
@@ -237,6 +248,11 @@ pub enum Command {
         body: String,
         client_id: Option<String>,
     },
+    SetGithubThreadResolved {
+        context: TabContext,
+        id: String,
+        resolved: bool,
+    },
     /// Delete a posted comment and its posted replies on GitHub, then their
     /// local rows. A refused delete keeps every row.
     DeleteGithubComment {
@@ -283,6 +299,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
 
     /// Post a PR-wide comment. A resend with the same `client_id` finds the
@@ -303,6 +320,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
     /// Run one of the PR card's branch actions on `pr`. `cached` is the
     /// status the card showed, which a branch delete or restore reads the
@@ -511,6 +529,7 @@ pub enum FlowCommand {
     Start {
         context: FlowContext,
         scope: String,
+        full: bool,
     },
     Rerun {
         context: FlowContext,
@@ -773,6 +792,9 @@ pub enum Reply {
     /// A finding, checklist or review write landed, and the tabs that read
     /// the bucket hold its AI state.
     AiWritten,
+    DocumentThreadsPlaced {
+        tabs: usize,
+    },
     JobStarted {
         job: JobId,
     },

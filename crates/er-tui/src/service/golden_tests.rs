@@ -38,9 +38,10 @@ impl Scene {
         let mut state = ai.state.clone();
         edit(&mut state);
         self.content.ai = Arc::new(er_service::AiSection {
-            revision: ai.revision,
+            revision: ai.revision + 1,
             written: ai.written,
             state,
+            reattachment: Arc::clone(&ai.reattachment),
             stamp: ai.stamp.clone(),
             extras: ai.extras.clone(),
         });
@@ -223,6 +224,7 @@ fn check(fixtures: &[Fixture]) {
                 (fixture.build)(&mut scene);
                 // The loop follows the tour each tick.
                 super::tour::follow(&mut scene.state.tour, &scene.content);
+                scene.state.detached.follow(&scene.content);
                 let drawn = draw(&scene, fixture.width, fixture.height, &mut hl);
                 crate::golden::differs(fixture.name, &drawn)
             })
@@ -663,6 +665,11 @@ const CHROME: &[Fixture] = &[
         scene.view.input_mode = Mode::BaseBranch;
         scene.view.base_input = "develop".into();
     }),
+    fixture_of("input_dismiss_reason", 100, 10, |scene| {
+        scene.view.input_mode =
+            Mode::DismissReason(er_service::front_end::ai::DispositionKind::Intentional);
+        scene.view.base_input = "guarded upstream".into();
+    }),
 ];
 
 fn open_ai_hub(scene: &mut Scene) {
@@ -709,4 +716,48 @@ fn the_flag_path_draws_the_panes_goldens() {
 #[test]
 fn the_flag_path_draws_the_chrome_goldens() {
     check(CHROME);
+}
+
+#[test]
+fn the_screen_carries_the_tabs_people_needed_rules() {
+    use er_service::front_end::config::{PeopleNeededConfig, PeopleNeededRepoConfig};
+    let mut scene = section_scene();
+    let triage: er_service::front_end::ai::TriageReview =
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h",
+            "diff_stats": { "approx_risk": "low" },
+            "reach": { "level": "isolated" },
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let key = scene.content.diff.meta.rules_key.clone();
+    scene.config.people_needed = PeopleNeededConfig {
+        repos: [(
+            key,
+            PeopleNeededRepoConfig {
+                trusted_authors: vec!["hubot".to_string()],
+                always_human: Default::default(),
+            },
+        )]
+        .into(),
+    };
+    let pr = &scene.content.pr;
+    scene.content.pr = Arc::new(er_service::PrSection {
+        revision: pr.revision,
+        pr_number: Some(7),
+        overview: Some(
+            serde_json::from_value(serde_json::json!({
+                "number": 7, "title": "t", "body": "", "state": "OPEN", "author": "hubot",
+                "url": "", "base_branch": "main", "head_branch": "feature",
+                "checks": [], "reviewers": []
+            }))
+            .unwrap_or_else(|e| panic!("{e}")),
+        ),
+        commits: Vec::new(),
+        head_oid: None,
+        stack: None,
+        branch: None,
+    });
+    let screen = screen_of(&scene);
+    let label = screen.data.people.label(&triage, true);
+    assert_eq!(label.level_str(), "none", "{label:?}");
 }

@@ -28,6 +28,8 @@ pub fn registry() -> Registry {
 }
 
 pub fn register_app_kinds(registry: &mut Registry) -> Result<(), er_store::StoreError> {
+    registry.register::<er_core::dispositions::FindingDispositions>()?;
+    registry.register::<er_core::review_rounds::ReviewRounds>()?;
     registry.register::<er_core::projects_pins::ProjectsFile>()?;
     registry.register::<er_core::release_update::CheckCache>()?;
     registry.register::<er_core::tabs_record::TabsFile>()?;
@@ -88,6 +90,8 @@ pub fn expected_kinds() -> &'static [(&'static str, &'static str)] {
         ("panel-run.json", "panel-run"),
         ("risk-rules.json", "risk-rules"),
         ("accepted-findings.json", "accepted-findings"),
+        ("finding-dispositions.json", "finding-dispositions"),
+        ("review-rounds.json", "review-rounds"),
         ("summary.md", "summary"),
         ("projects.json", "projects"),
         ("update-check.json", "update-check"),

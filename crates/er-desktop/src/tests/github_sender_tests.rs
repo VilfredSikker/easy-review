@@ -265,3 +265,46 @@ fn an_edit_of_a_posted_comment_reaches_github_first() {
         );
     });
 }
+
+#[test]
+fn a_delete_of_a_posted_comment_reaches_github() {
+    with_pr_tab(|state, key, github| {
+        let tabs = state.service.registry().tabs_view();
+        let entry = tabs.tabs.iter().find(|entry| entry.key == key);
+        let tab = entry.map(|entry| entry.descriptor.clone());
+        let tab = tab.unwrap_or_else(|| panic!("no tab"));
+        let content = state.service.tab_content(key, &tab);
+        let dir = content.map(|c| c.context.comments_dir.clone());
+        let dir = dir.unwrap_or_else(|| panic!("not loaded"));
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            std::path::Path::new(&dir),
+            serde_json::json!({
+                "version": 1, "diff_hash": "older",
+                "github": {"pr_number": 7, "owner": "acme", "repo": "widgets"},
+                "comments": [{
+                    "id": "gh-12", "file": "src/f0.rs", "hunk_index": 0, "line_start": 1,
+                    "comment": "posted", "author": "You", "source": "github", "github_id": 12
+                }]
+            }),
+        );
+        let reload = er_service::Command::ReloadSidecars { key };
+        let reloaded = state
+            .service
+            .send_and_wait(&crate::service::actor_key(&tab), reload);
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let delete = Command::DeleteGithubComment {
+            tab: er_service::wire_tab_key(key),
+            view: view(state, key),
+            id: "gh-12".into(),
+        };
+
+        let _ = send(state, "delete", delete);
+
+        let deletes = github.calls();
+        let deletes: Vec<_> = deletes
+            .iter()
+            .filter(|call| call.starts_with("delete_comment("))
+            .collect();
+        assert_eq!(deletes.len(), 1, "{deletes:?}");
+    });
+}

@@ -155,6 +155,7 @@ pub struct PostBegin<'a> {
     pub branch_diff_hash: String,
     pub diff_hash: String,
     pub client_id: String,
+    pub expected_head: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -324,6 +325,7 @@ impl PostSession {
                 pr: input.pr,
                 target,
                 body,
+                expected_head: input.expected_head,
             },
             pending,
             tab: input.ctx,

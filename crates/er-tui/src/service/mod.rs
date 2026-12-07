@@ -61,6 +61,8 @@ mod filter_tests;
 #[cfg(test)]
 mod findings_tests;
 #[cfg(test)]
+mod fix_tests;
+#[cfg(test)]
 mod flows_tests;
 #[cfg(test)]
 mod github_tests;

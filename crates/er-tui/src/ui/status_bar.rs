@@ -8,7 +8,7 @@ use ratatui::{
 use super::styles;
 use crate::screen::view::{ConfirmAction, InputMode};
 use crate::screen::Screen;
-use er_service::front_end::ai::PanelContent;
+use er_service::front_end::ai::{OpenFindings, PanelContent};
 use er_service::front_end::tab_identity::DiffMode;
 
 fn spans_width(spans: &[Span]) -> usize {
@@ -37,6 +37,22 @@ fn line_stat_spans(stats: &er_service::front_end::git::ProdDiffStats) -> Vec<Spa
         spans.push(Span::styled(format!(" -{}", code.deletions), del));
     }
     spans
+}
+
+pub fn open_findings_label(open: &OpenFindings, all_answered: bool) -> String {
+    if all_answered {
+        return "✓ answered".to_string();
+    }
+    let mut label = format!("{} open", open.must_fix);
+    match open.nits {
+        0 => {}
+        1 => label.push_str(" +1 nit"),
+        n => label.push_str(&format!(" +{n} nits")),
+    }
+    if open.pre_existing > 0 {
+        label.push_str(&format!(" +{} pre-existing", open.pre_existing));
+    }
+    label
 }
 
 pub const fn top_bar_height(screen: &Screen, _width: u16) -> u16 {
@@ -280,6 +296,20 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         }
         right.push(Span::raw("  "));
     }
+    if let Some((open, all_answered)) = tab.open_findings {
+        let style = if all_answered {
+            ratatui::style::Style::default().fg(styles::GREEN())
+        } else if open.must_fix > 0 {
+            styles::risk_medium()
+        } else {
+            ratatui::style::Style::default().fg(styles::DIM())
+        };
+        right.push(Span::styled(
+            open_findings_label(&open, all_answered),
+            style,
+        ));
+        right.push(Span::raw("  "));
+    }
     if screen.chrome.config.ai_hub.has_presets() {
         right.push(Span::styled(
             format!(" {} ", screen.chrome.ai_selection_label),
@@ -417,6 +447,7 @@ fn build_ai_panel_hints(screen: &Screen) -> Vec<Hint> {
     ];
 
     let focus_label = match tab.review_focus {
+        er_service::front_end::ai::ReviewFocus::Detached => " [Could not reattach] ",
         er_service::front_end::ai::ReviewFocus::Files => " [Files] ",
         er_service::front_end::ai::ReviewFocus::Checklist => " [Checklist] ",
     };
@@ -468,6 +499,10 @@ fn build_history_hints(screen: &Screen) -> Vec<Hint> {
             }
         } else if tab.focused_finding_id.is_some() {
             hints.push(Hint::new("r", " reply "));
+            hints.push(Hint::new("x", " dismiss "));
+            if tab.focused_fix.is_some() {
+                hints.push(Hint::new("I", " apply fix "));
+            }
         }
     }
 
@@ -565,6 +600,10 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
                 }
             } else if tab.focused_finding_id.is_some() {
                 hints.push(Hint::new("r", " reply "));
+                hints.push(Hint::new("x", " dismiss "));
+                if tab.focused_fix.is_some() {
+                    hints.push(Hint::new("I", " apply fix "));
+                }
             }
         }
 
@@ -614,6 +653,10 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
                 }
             } else if tab.focused_finding_id.is_some() {
                 hints.push(Hint::new("r", " reply "));
+                hints.push(Hint::new("x", " dismiss "));
+                if tab.focused_fix.is_some() {
+                    hints.push(Hint::new("I", " apply fix "));
+                }
             }
         }
 
@@ -736,6 +779,7 @@ pub fn bottom_bar_height(screen: &Screen, width: u16) -> u16 {
         | InputMode::Commit
         | InputMode::RemoteUrl
         | InputMode::BaseBranch
+        | InputMode::DismissReason { .. }
         | InputMode::ReviewSummary => 1,
         InputMode::Normal => {
             let hints = build_hints(screen);
@@ -752,7 +796,19 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
     match &screen.chrome.input_mode {
         InputMode::Confirm(action) => {
             let prompt = match action {
-                ConfirmAction::DeleteComment { .. } => "Delete comment? (y/n)".to_string(),
+                ConfirmAction::DeleteComment { delete: true, close: true } => {
+                    "Delete comment? (y) delete (c) close (n/Esc) cancel".to_string()
+                }
+                ConfirmAction::DeleteComment { delete: true, close: false } => {
+                    "Delete comment? (y/n)".to_string()
+                }
+                ConfirmAction::DeleteComment { delete: false, .. } => {
+                    "Close comment? (c) close (n/Esc) cancel".to_string()
+                }
+                ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (n/Esc) cancel".to_string(),
+                ConfirmAction::ApplyFix { file, line } => {
+                    format!("apply fix to {file}:{line}  y apply  Esc cancel")
+                }
                 ConfirmAction::DeleteWatchedFile { path } => {
                     format!("Delete {}? (y/n)", path)
                 }
@@ -987,6 +1043,40 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
             let bar = Paragraph::new(Line::from(spans)).style(panel_bg);
             f.render_widget(bar, area);
         }
+        InputMode::DismissReason { kind_label } => {
+            let spans = vec![
+                Span::styled(
+                    format!(" dismiss: {kind_label} "),
+                    ratatui::style::Style::default()
+                        .fg(styles::BG())
+                        .bg(styles::PURPLE())
+                        .add_modifier(ratatui::style::Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!(" {} ", screen.chrome.remote_url_input),
+                    ratatui::style::Style::default().fg(styles::TEXT()),
+                ),
+                Span::styled("█", ratatui::style::Style::default().fg(styles::PURPLE())),
+                Span::styled("  ", ratatui::style::Style::default()),
+                Span::styled(
+                    "reason (optional)",
+                    ratatui::style::Style::default().fg(styles::DIM()),
+                ),
+                Span::styled("  ", ratatui::style::Style::default()),
+                Span::styled("Enter", styles::key_hint_style()),
+                Span::styled(
+                    " dismiss  ",
+                    ratatui::style::Style::default().fg(styles::DIM()),
+                ),
+                Span::styled("Esc", styles::key_hint_style()),
+                Span::styled(
+                    " cancel",
+                    ratatui::style::Style::default().fg(styles::DIM()),
+                ),
+            ];
+            let bar = Paragraph::new(Line::from(spans)).style(panel_bg);
+            f.render_widget(bar, area);
+        }
         InputMode::Search => {
             let spans = vec![
                 Span::styled(" /", styles::key_hint_style()),
@@ -1127,6 +1217,24 @@ mod tests {
     fn spans_width_correct_counting() {
         let spans = vec![Span::raw("hello"), Span::raw(" "), Span::raw("world")];
         assert_eq!(spans_width(&spans), 11);
+    }
+
+    #[test]
+    fn open_findings_label_cases() {
+        let open = |must_fix, nits, pre_existing| OpenFindings {
+            must_fix,
+            nits,
+            pre_existing,
+        };
+        assert_eq!(open_findings_label(&open(0, 0, 0), true), "✓ answered");
+        assert_eq!(open_findings_label(&open(2, 0, 0), false), "2 open");
+        assert_eq!(open_findings_label(&open(2, 1, 0), false), "2 open +1 nit");
+        assert_eq!(open_findings_label(&open(0, 3, 0), false), "0 open +3 nits");
+        assert_eq!(
+            open_findings_label(&open(1, 2, 1), false),
+            "1 open +2 nits +1 pre-existing"
+        );
+        assert_eq!(open_findings_label(&open(0, 0, 0), false), "0 open");
     }
 
     #[test]

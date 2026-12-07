@@ -54,9 +54,7 @@ pub fn merge_professor_into_review(
     professor: &ProfessorReview,
     current_diff_hash: &str,
 ) {
-    if professor.diff_hash != current_diff_hash {
-        return;
-    }
+    let earlier = professor.diff_hash != current_diff_hash;
     for (path, pfr) in &professor.files {
         let entry = review
             .files
@@ -73,6 +71,7 @@ pub fn merge_professor_into_review(
             if finding.raised_by.is_empty() {
                 finding.raised_by = vec![PROFESSOR_ID.to_string()];
             }
+            finding.earlier_review = earlier;
             entry.findings.push(finding);
         }
     }
@@ -101,10 +100,14 @@ mod tests {
             line_start: Some(10),
             line_end: None,
             line_content: String::new(),
-            stale: false,
+            place: crate::attach::Place::Original,
             suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: crate::review::FixAnchor::NoFix,
             related_files: vec![],
             outside_diff: false,
+            pre_existing: false,
             confidence: Confidence::Informational,
             verification_plan: String::new(),
             evidence: vec![],
@@ -113,6 +116,12 @@ mod tests {
             resolved_note: String::new(),
             resolved_at: String::new(),
             promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
         }
     }
 
@@ -134,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_prefixes_and_skips_stale() {
+    fn merge_prefixes_and_marks_an_earlier_review() {
         let hash = "abc";
         let mut review = ErReview {
             version: 1,
@@ -170,6 +179,6 @@ mod tests {
         };
         review.files.clear();
         merge_professor_into_review(&mut review, &stale, hash);
-        assert!(review.files.is_empty());
+        assert!(review.files["src/lib.rs"].findings[0].earlier_review);
     }
 }

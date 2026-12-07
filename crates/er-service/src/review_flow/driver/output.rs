@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use er_core::experts::{expert_by_id, ExpertReview};
 use er_core::review::ErReview;
+use er_core::scoped::{ScopedExpertReview, ScopedReview};
 use er_core::triage::TriageReview;
 
 const BACKUP_DIR: &str = "flow-backups";
@@ -16,6 +17,8 @@ pub(super) enum FlowProducer {
     Triage,
     General,
     Expert(String),
+    ScopedGeneral,
+    ScopedExpert(String),
 }
 
 impl FlowProducer {
@@ -28,6 +31,15 @@ impl FlowProducer {
                     bail!("unknown review-flow expert id: {id}");
                 }
                 Ok(PathBuf::from("experts").join(format!("{id}.json")))
+            }
+            Self::ScopedGeneral => Ok(PathBuf::from("scoped").join("general.json")),
+            Self::ScopedExpert(id) => {
+                if expert_by_id(id).is_none() {
+                    bail!("unknown review-flow expert id: {id}");
+                }
+                Ok(PathBuf::from("scoped")
+                    .join("experts")
+                    .join(format!("{id}.json")))
             }
         }
     }
@@ -43,6 +55,14 @@ impl FlowProducer {
                 let slot = ExpertId::new(id)?;
                 OutputKey::Expert(ArtifactKey::new(scope.clone(), slot)?)
             }
+            Self::ScopedGeneral => OutputKey::ScopedGeneral(ArtifactKey::new(scope.clone(), ())?),
+            Self::ScopedExpert(id) => {
+                if expert_by_id(id).is_none() {
+                    bail!("unknown review-flow expert id: {id}");
+                }
+                let slot = ExpertId::new(id)?;
+                OutputKey::ScopedExpert(ArtifactKey::new(scope.clone(), slot)?)
+            }
         })
     }
 }
@@ -51,6 +71,8 @@ enum OutputKey {
     Triage(ArtifactKey<TriageReview>),
     General(ArtifactKey<ErReview>),
     Expert(ArtifactKey<ExpertReview>),
+    ScopedGeneral(ArtifactKey<ScopedReview>),
+    ScopedExpert(ArtifactKey<ScopedExpertReview>),
 }
 
 struct OutputState {
@@ -144,6 +166,8 @@ fn check_output_path(store: &ArtifactStore, key: &OutputKey) -> Result<()> {
         OutputKey::Triage(key) => Ok(store.check_artifact_path(key)?),
         OutputKey::General(key) => Ok(store.check_artifact_path(key)?),
         OutputKey::Expert(key) => Ok(store.check_artifact_path(key)?),
+        OutputKey::ScopedGeneral(key) => Ok(store.check_artifact_path(key)?),
+        OutputKey::ScopedExpert(key) => Ok(store.check_artifact_path(key)?),
     }
 }
 
@@ -156,6 +180,8 @@ fn archive_output(
         OutputKey::Triage(key) => store.archive_to_dir(key, backup_dir)?,
         OutputKey::General(key) => store.archive_to_dir(key, backup_dir)?,
         OutputKey::Expert(key) => store.archive_to_dir(key, backup_dir)?,
+        OutputKey::ScopedGeneral(key) => store.archive_to_dir(key, backup_dir)?,
+        OutputKey::ScopedExpert(key) => store.archive_to_dir(key, backup_dir)?,
     })
 }
 
@@ -191,6 +217,25 @@ pub(super) fn validate_flow_output(
             }
             output.diff_hash
         }
+        OutputKey::ScopedGeneral(key) => {
+            let output = read_output::<ScopedReview>(&store, key)
+                .with_context(|| format!("read flow output {}", destination.display()))?;
+            if !output.host_stamped {
+                bail!("scoped flow output was not stamped by the host");
+            }
+            output.diff_hash
+        }
+        OutputKey::ScopedExpert(key) => {
+            let output = read_output::<ScopedExpertReview>(&store, key)
+                .with_context(|| format!("read flow output {}", destination.display()))?;
+            if !output.host_stamped || output.expert_id != key.slot().as_str() {
+                bail!(
+                    "scoped expert output was not stamped for {}",
+                    key.slot().as_str()
+                );
+            }
+            output.diff_hash
+        }
     };
     if actual_hash != diff_hash {
         bail!("flow output diff hash mismatch: expected {diff_hash}, got {actual_hash}");
@@ -216,6 +261,12 @@ fn output_state(store: &ArtifactStore, key: &OutputKey) -> Result<OutputState> {
         OutputKey::General(key) => inspect(store, key, |_| true),
         OutputKey::Expert(key) => inspect(store, key, |value: &ExpertReview| {
             value.expert_id == key.slot().as_str()
+        }),
+        OutputKey::ScopedGeneral(key) => {
+            inspect(store, key, |value: &ScopedReview| value.host_stamped)
+        }
+        OutputKey::ScopedExpert(key) => inspect(store, key, |value: &ScopedExpertReview| {
+            value.host_stamped && value.expert_id == key.slot().as_str()
         }),
     }
 }

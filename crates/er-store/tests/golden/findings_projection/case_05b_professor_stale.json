@@ -8,5 +8,47 @@
   },
   "arbiter_graded_keys": [],
   "arbiter_verdicts": [],
-  "review": null
+  "review": {
+    "base_branch": "",
+    "created_at": "2020-01-01T00:00:00Z",
+    "diff_hash": "H",
+    "file_hashes": {},
+    "files": {
+      "a.rs": {
+        "findings": [
+          {
+            "category": "",
+            "confidence": "tentative",
+            "description": "",
+            "evidence": [],
+            "hunk_index": 0,
+            "id": "prof-1",
+            "lens": "professor",
+            "line_content": "",
+            "line_end": null,
+            "line_start": 1,
+            "outside_diff": false,
+            "providers": [],
+            "raised_by": [
+              "professor"
+            ],
+            "related_files": [],
+            "resolved": false,
+            "resolved_at": "",
+            "resolved_note": "",
+            "responses": [],
+            "severity": "info",
+            "suggestion": "",
+            "title": "insight",
+            "verification_plan": ""
+          }
+        ],
+        "risk": "info",
+        "risk_reason": "",
+        "summary": ""
+      }
+    },
+    "head_branch": "",
+    "version": 1
+  }
 }

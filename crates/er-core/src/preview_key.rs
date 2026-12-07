@@ -58,6 +58,7 @@ pub struct StampSource<'a> {
     pub revision: Option<&'a str>,
 }
 
+#[derive(Clone, Copy)]
 pub struct PreviewKeyInputs<'a> {
     pub repo_root: &'a str,
     pub remote_repo: Option<&'a str>,
@@ -109,6 +110,10 @@ pub fn file_preview_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
     if !has_preview(path) {
         return String::new();
     }
+    file_text_key(inputs, path)
+}
+
+pub fn file_text_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
     let history = inputs.history();
     fingerprint((
         inputs.repo_root,
@@ -130,6 +135,47 @@ pub fn file_preview_key(inputs: &PreviewKeyInputs<'_>, path: &str) -> String {
             inputs.mtimes.get(path)
         },
     ))
+}
+
+pub const MIN_BLOB_ID_LEN: usize = 7;
+
+pub fn valid_oid(oid: &str) -> bool {
+    !oid.is_empty() && oid.bytes().all(|b| b.is_ascii_hexdigit()) && !oid.bytes().all(|b| b == b'0')
+}
+
+pub fn same_blob(saved: &str, current: &str) -> bool {
+    let saved = saved.to_ascii_lowercase();
+    let current = current.to_ascii_lowercase();
+    matches!(saved.len(), 40 | 64)
+        && valid_oid(&saved)
+        && valid_oid(&current)
+        && saved.len().min(current.len()) >= MIN_BLOB_ID_LEN
+        && (saved.starts_with(&current) || current.starts_with(&saved))
+}
+
+pub fn blob_id_of(bytes: &[u8], expected: &str) -> Option<String> {
+    use sha1::Digest;
+    if !valid_oid(expected) {
+        return None;
+    }
+    let expected = expected.to_ascii_lowercase();
+    let header = format!("blob {}\0", bytes.len());
+    let sha1 = {
+        let mut hasher = sha1::Sha1::new();
+        hasher.update(&header);
+        hasher.update(bytes);
+        format!("{:x}", hasher.finalize())
+    };
+    if sha1.starts_with(&expected) {
+        return Some(sha1);
+    }
+    let sha256 = {
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(&header);
+        hasher.update(bytes);
+        format!("{:x}", hasher.finalize())
+    };
+    sha256.starts_with(&expected).then_some(sha256)
 }
 
 #[cfg(test)]
@@ -218,6 +264,67 @@ mod tests {
             preview_context_key(&inputs(Some(RAW), "a")),
             preview_context_key(&inputs(None, "b"))
         );
+    }
+
+    #[test]
+    fn a_text_key_keys_every_path_and_equals_the_preview_key_of_a_document() {
+        let headers = parse_diff_headers(RAW);
+        let no_mtimes: HashMap<String, SystemTime> = HashMap::new();
+        let no_blobs: HashMap<String, String> = HashMap::new();
+        let inputs = PreviewKeyInputs {
+            repo_root: "/repo",
+            remote_repo: None,
+            mode: DiffMode::Branch,
+            checkout_root: None,
+            preview_head_oid: None,
+            history_commit: None,
+            raw: Some(RAW),
+            diff_hash: "a",
+            headers: &headers,
+            mtimes: &no_mtimes,
+            blob_ids: &no_blobs,
+        };
+        assert_eq!(
+            file_text_key(&inputs, "docs/a.md"),
+            file_preview_key(&inputs, "docs/a.md")
+        );
+        assert!(!file_text_key(&inputs, "src/a.rs").is_empty());
+        assert_ne!(
+            file_text_key(&inputs, "src/a.rs"),
+            file_text_key(&inputs, "src/b.rs")
+        );
+    }
+
+    const MOVED_TEXT: &[u8] =
+        b"# Title\nadded 1\nadded 2\nadded 3\nadded 4\nadded 5\nintro\nthe anchored sentence\noutro\n";
+    const MOVED_BLOB: &str = "c5c51333dd61fa192211ca0cb991306cfa11bf13";
+
+    #[test]
+    fn a_saved_blob_id_matches_a_short_id_by_its_prefix() {
+        assert!(same_blob(MOVED_BLOB, "c5c5133"));
+        assert!(
+            !same_blob("c5c5133", MOVED_BLOB),
+            "the saved side is a full id"
+        );
+        assert!(!same_blob("c5c51333dd", "c5c5133"));
+        assert!(same_blob(MOVED_BLOB, "C5C51333DD"));
+        assert!(same_blob(MOVED_BLOB, MOVED_BLOB));
+        assert!(!same_blob(MOVED_BLOB, "c5c5134"));
+        assert!(!same_blob(MOVED_BLOB, "c5c513"), "shorter than seven");
+        assert!(!same_blob("not-hex-at-all", "not-hex"));
+        assert!(!same_blob("0000000000", "0000000"));
+        assert!(!same_blob("", MOVED_BLOB));
+    }
+
+    #[test]
+    fn a_text_gets_its_full_blob_id_only_when_it_is_the_named_blob() {
+        assert_eq!(
+            blob_id_of(MOVED_TEXT, "c5c5133").as_deref(),
+            Some(MOVED_BLOB)
+        );
+        assert_eq!(blob_id_of(MOVED_TEXT, "2222222"), None);
+        assert_eq!(blob_id_of(MOVED_TEXT, "zzzzzzz"), None);
+        assert_eq!(blob_id_of(MOVED_TEXT, ""), None);
     }
 
     #[test]

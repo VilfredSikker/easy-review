@@ -857,6 +857,65 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
+    const NAMED_RAW: &str = "\
+diff --git a/docs/b.md b/docs/b.md
+index 1111111..a2f0ef4 100644
+--- a/docs/b.md
++++ b/docs/b.md
+@@ -1,3 +1,3 @@
+ alpha
+-bravo-old
++bravo
+ charlie
+\\ No newline at end of file
+";
+
+    fn document_question(source: &str) -> anyhow::Result<Option<String>> {
+        let (dir, bucket) = temp_bucket()?;
+        er_store::root::with_process_test_storage_root(dir.path(), || {
+            let handle = actor(NAMED_RAW);
+            let reply = handle.send_and_wait_with(
+                Command::AddDocumentThread {
+                    context: context(&bucket, "/repo"),
+                    file: "docs/b.md".to_string(),
+                    line: 2,
+                    line_end: None,
+                    kind: AnnotationKind::Question,
+                    body: "why this line?".to_string(),
+                    source: source.to_string(),
+                },
+                Duration::from_secs(5),
+            )?;
+            let Reply::AnnotationWritten { id } = reply else {
+                anyhow::bail!("got {reply:?}");
+            };
+            let store = er_store::layout::store();
+            let scope = er_store::Scope::dir(&bucket)?;
+            let er_store::Loaded::Found(stored) =
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
+            else {
+                anyhow::bail!("questions were not written");
+            };
+            let question = stored.value.questions.into_iter().find(|q| q.id == id);
+            Ok(question.and_then(|q| q.blob_id))
+        })
+    }
+
+    #[test]
+    fn a_document_thread_saves_the_full_blob_id_of_the_previewed_text() -> anyhow::Result<()> {
+        assert_eq!(
+            document_question("alpha\nbravo\ncharlie")?.as_deref(),
+            Some("a2f0ef4db676147613f625eabf479a7067c7ee76")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_document_thread_on_text_the_diff_does_not_name_saves_no_blob_id() -> anyhow::Result<()> {
+        assert_eq!(document_question("alpha\nbravo\ncharlie\ndirty\n")?, None);
+        Ok(())
+    }
+
     #[test]
     fn update_thread_message_replaces_the_body() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
@@ -1383,6 +1442,44 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
+    #[test]
+    fn promote_marks_review_rounds_promoted() -> anyhow::Result<()> {
+        let (dir, bucket) = temp_bucket()?;
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            &dir.path().join("bucket"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": "diff-hash",
+                "files": { "src/b.rs": { "risk": "low", "findings": [{
+                    "id": "f-1", "severity": "low", "title": "A defect",
+                    "hunk_index": 0, "line_start": 2, "pattern": "unchecked input"
+                }] } }
+            }),
+        );
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let handle = posting_actor(RAW, scripted_line_post(89));
+            handle.send_and_wait_with(
+                Command::PromoteFindingToComment {
+                    context: pr_context(&bucket),
+                    finding_id: "f-1".to_string(),
+                    body: None,
+                },
+                Duration::from_secs(5),
+            )?;
+
+            let rounds = er_store::kinds::review_rounds::load_review_rounds(&bucket)
+                .ok_or_else(|| anyhow::anyhow!("no review-rounds.json"))?;
+            let entry = rounds
+                .ledger
+                .get(&er_core::identity::no_repeat_key("src/b.rs", "A defect"))
+                .ok_or_else(|| anyhow::anyhow!("the promoted key is not in the ledger"))?;
+            assert_eq!(entry.state, er_core::review_rounds::LedgerState::Promoted);
+            assert_eq!(entry.pattern, "unchecked input");
+            assert_eq!(entry.round, 0);
+            Ok(())
+        })
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_promote_whose_source_removal_failed_adopts_the_post_on_retry() -> anyhow::Result<()> {
@@ -1458,3 +1555,4 @@ mod comment_patches;
 mod github_sync;
 mod pr_posts;
 mod reviewed_writes;
+mod thread_resolve;

@@ -29,6 +29,8 @@ mod content;
 pub mod dev_log;
 mod diff_resource;
 mod effect;
+mod file_texts;
+pub mod finding_fix;
 mod finding_writes;
 mod first_launch;
 mod flow_view;
@@ -49,6 +51,7 @@ mod jobs;
 mod model_discovery;
 mod os_launch;
 mod pending_review;
+mod people_facts;
 pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
@@ -82,7 +85,9 @@ mod worktree;
 pub use actor::{spawn, WorkspaceDeps};
 pub use ai_extras::{AiExtras, OtherBucketFacts};
 pub use ai_labels::{ai_labels, AiLabels};
-pub use annotations_resource::{annotations_resource, annotations_version, tour_resource};
+pub use annotations_resource::{
+    annotations_resource, annotations_version, open_findings, tour_resource,
+};
 pub use app_registry::{
     live_tab_row, resolve_tab_key, same_pr, tabs_resource, wire_tab_key, AppCommand, AppRegistry,
     CachedPr, TabEntry, TabsView,
@@ -107,7 +112,8 @@ pub use handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
 pub use host::{ReplyReceiver, ServiceHost};
 pub use hunks::{file_hunks, read_hunks, HunkRead};
 pub use job_rows::{job_rows, run_status, JobRows};
-pub use pending_review::{read_pending_review, OWN_PR_APPROVAL_REFUSED};
+pub use pending_review::{read_pending_review, NO_REVIEWED_HEAD, OWN_PR_APPROVAL_REFUSED};
+pub use people_facts::PeopleFacts;
 pub use pr_posts::{review_write_message, with_review_hints};
 pub use pr_resource::{pr_resource, pr_version};
 pub use protocol::{
@@ -123,6 +129,7 @@ pub use run_worker::{catching_panics, FlowRequest, RunReceiver, RunRequest};
 pub use settings::{spawn_settings, SettingsCommand, SettingsHandle, SettingsReply, SettingsView};
 pub use settings_wire::{risk_resource, settings_command, settings_resource};
 pub use tab_pr::stack_source_of;
+pub use tab_refresh::Reattachment;
 pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
 pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};

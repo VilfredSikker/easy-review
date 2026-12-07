@@ -19,11 +19,15 @@ use crate::{spawn, WorkspaceHandle};
 
 mod branch_pr;
 mod context;
+mod finding_fix;
+mod fix_anchors;
 mod gaps;
 mod hunks;
+mod reattach;
 mod review_json;
 mod reviewed;
 mod stamps;
+mod suggestions;
 mod worktree;
 mod worktrees;
 
@@ -568,6 +572,7 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
         marks: HashMap::new(),
         file_hashes: HashMap::new(),
         ai: AiState::default(),
+        reattachment: Default::default(),
         ai_stamp: Default::default(),
         ai_extras: Default::default(),
         pr: Default::default(),
@@ -617,6 +622,7 @@ fn a_patch_from_before_the_tab_moved_is_refused_with_nothing_moved() -> anyhow::
                 since: started_at,
                 files: Vec::new(),
                 expanded: Vec::new(),
+                ai: Box::new(crate::content::ParsedAi { since: 0, ai: None }),
             },
         ),
     ] {

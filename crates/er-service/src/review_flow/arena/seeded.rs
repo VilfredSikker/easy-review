@@ -17,7 +17,7 @@ pub fn dedupe_expert_findings(
     current_diff_hash: &str,
     review_hash: &str,
 ) -> Vec<ArenaFinding> {
-    dedupe_flow_findings_filtered(er_dir, current_diff_hash, review_hash, false, None)
+    dedupe_flow_findings_filtered(er_dir, current_diff_hash, review_hash, false, None, None)
 }
 
 pub fn dedupe_flow_findings(
@@ -32,6 +32,7 @@ pub fn dedupe_flow_findings(
         review_hash,
         include_general,
         None,
+        None,
     )
 }
 
@@ -41,18 +42,29 @@ pub(super) fn dedupe_flow_findings_filtered(
     review_hash: &str,
     include_general: bool,
     source_lenses: Option<&[String]>,
+    scope_paths: Option<&[String]>,
 ) -> Vec<ArenaFinding> {
-    let mut experts = load_expert_reviews(er_dir);
+    let (general, mut experts) = match scope_paths {
+        Some(_) => (
+            er_store::kinds::loader::load_composed_general(er_dir, current_diff_hash).0,
+            er_store::kinds::loader::load_composed_experts(er_dir, current_diff_hash),
+        ),
+        None => (
+            er_store::layout::read_found::<ErReview>(er_dir, ()),
+            load_expert_reviews(er_dir),
+        ),
+    };
     experts.sort_by(|a, b| a.expert_id.cmp(&b.expert_id));
+    let in_scope = |path: &str| scope_paths.is_none_or(|paths| paths.iter().any(|p| p == path));
 
     let mut out: Vec<ArenaFinding> = Vec::new();
     let allows = |lens: &str| source_lenses.is_none_or(|sources| sources.iter().any(|s| s == lens));
     if include_general && allows("general") {
-        out.extend(read_general_findings(
-            er_dir,
-            current_diff_hash,
-            review_hash,
-        ));
+        out.extend(
+            read_general_findings(general, current_diff_hash, review_hash)
+                .into_iter()
+                .filter(|finding| in_scope(&finding.file)),
+        );
     }
     for expert in experts {
         if !expert_hash_accepted(&expert, review_hash, current_diff_hash) {
@@ -65,6 +77,9 @@ pub(super) fn dedupe_flow_findings_filtered(
             continue;
         }
         for (path, file_review) in &expert.files {
+            if !in_scope(path) {
+                continue;
+            }
             for finding in &file_review.findings {
                 let id = finding_key(path, finding.line_start, &finding.title);
                 match out.iter_mut().find(|f| f.id == id) {
@@ -72,6 +87,7 @@ pub(super) fn dedupe_flow_findings_filtered(
                         if !existing.raised_by.iter().any(|r| r == def.id) {
                             existing.raised_by.push(def.id.to_string());
                         }
+                        existing.pre_existing &= finding.pre_existing;
                         raise_severity(existing, 1, finding.severity);
                     }
                     None => out.push(from_expert_finding(path, finding, def.id, id)),
@@ -89,11 +105,11 @@ pub(super) fn dedupe_flow_findings_filtered(
 }
 
 fn read_general_findings(
-    er_dir: &str,
+    review: Option<ErReview>,
     current_diff_hash: &str,
     review_hash: &str,
 ) -> Vec<ArenaFinding> {
-    let Some(review) = er_store::layout::read_found::<ErReview>(er_dir, ()) else {
+    let Some(review) = review else {
         return Vec::new();
     };
     if review.diff_hash != current_diff_hash
@@ -219,6 +235,7 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         id,
         file: path.to_string(),
         line: finding.line_start,
+        hunk_index: finding.hunk_index,
         title: finding.title.clone(),
         body: finding.description.clone(),
         severity_by_round,
@@ -240,6 +257,7 @@ fn from_expert_finding(path: &str, finding: &Finding, lens: &str, id: String) ->
         evidence: finding.evidence.clone(),
         override_: None,
         accepted_at: None,
+        pre_existing: finding.pre_existing,
     }
 }
 
@@ -316,6 +334,7 @@ fn collapse_one(mut group: Vec<ArenaFinding>) -> ArenaFinding {
         for (round, severity) in &child.severity_by_round {
             raise_severity(&mut survivor, *round, *severity);
         }
+        survivor.pre_existing &= child.pre_existing;
         survivor.merged_children.push(child);
     }
 
@@ -388,6 +407,130 @@ mod tests {
                 }}
             }),
         );
+    }
+
+    #[test]
+    fn from_expert_finding_carries_hunk_index() {
+        let finding: Finding = serde_json::from_value(json!({
+            "id": "security-1",
+            "severity": "high",
+            "title": "removed bounds check",
+            "description": "the deleted guard let an index through",
+            "line_start": null,
+            "hunk_index": 1,
+        }))
+        .unwrap();
+
+        let seeded = from_expert_finding("src/a.rs", &finding, "security", "id".into());
+
+        assert_eq!(seeded.line, None);
+        assert_eq!(seeded.hunk_index, Some(1));
+    }
+
+    fn expert_claim(id: &str, pre_existing: bool) -> Finding {
+        serde_json::from_value(json!({
+            "id": id,
+            "severity": "high",
+            "title": "unchecked input",
+            "description": "the old parser trusts the length",
+            "line_start": 4,
+            "pre_existing": pre_existing,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn from_expert_finding_carries_pre_existing() {
+        let old = from_expert_finding(
+            "src/a.rs",
+            &expert_claim("s-1", true),
+            "security",
+            "a".into(),
+        );
+        let new = from_expert_finding(
+            "src/a.rs",
+            &expert_claim("s-2", false),
+            "security",
+            "b".into(),
+        );
+
+        assert!(old.pre_existing);
+        assert!(!new.pre_existing);
+    }
+
+    #[test]
+    fn collapse_keeps_pre_existing_only_when_all_members_agree() {
+        let member = |id: &str, lens: &str, pre_existing: bool, partner: &str| {
+            let mut finding =
+                from_expert_finding("src/a.rs", &expert_claim(id, pre_existing), lens, id.into());
+            finding.merge_candidates = vec![partner.to_string()];
+            finding
+        };
+
+        let out = collapse_groups(vec![
+            member("old-a", "security", true, "old-b"),
+            member("old-b", "reliability", true, "old-a"),
+            member("mixed-a", "security", true, "mixed-b"),
+            member("mixed-b", "reliability", false, "mixed-a"),
+        ]);
+
+        let flag = |id: &str| out.iter().find(|f| f.id == id).map(|f| f.pre_existing);
+        assert_eq!(out.len(), 2);
+        assert_eq!(flag("old-a"), Some(true), "every member called it old");
+        assert_eq!(
+            flag("mixed-a"),
+            Some(false),
+            "one member tied it to the change"
+        );
+    }
+
+    #[test]
+    fn exact_duplicates_keep_pre_existing_only_when_every_raiser_says_so() {
+        let dir = tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            for (expert_id, pre_existing) in [("security", true), ("reliability", false)] {
+                er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                    dir.path(),
+                    er_store::ExpertId::new(expert_id).unwrap(),
+                    json!({
+                        "version": 1,
+                        "expert_id": expert_id,
+                        "diff_hash": HASH,
+                        "files": { "src/a.rs": { "findings": [
+                            {
+                                "id": format!("{expert_id}-1"), "severity": "high",
+                                "title": "unchecked input", "description": "body",
+                                "line_start": 4, "pre_existing": pre_existing
+                            },
+                            {
+                                "id": format!("{expert_id}-2"), "severity": "high",
+                                "title": "stale cache entry", "description": "body",
+                                "line_start": 400, "pre_existing": true
+                            }
+                        ] } },
+                    }),
+                );
+            }
+
+            let out = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
+
+            let flag = |title: &str| {
+                out.iter()
+                    .find(|f| f.title == title)
+                    .map(|f| (f.raised_by.len(), f.pre_existing))
+            };
+            assert_eq!(out.len(), 2);
+            assert_eq!(
+                flag("unchecked input"),
+                Some((2, false)),
+                "one raiser tied it to the change"
+            );
+            assert_eq!(
+                flag("stale cache entry"),
+                Some((2, true)),
+                "every raiser called it old"
+            );
+        });
     }
 
     #[test]
@@ -469,9 +612,60 @@ mod tests {
                 "",
                 true,
                 Some(&sources),
+                None,
             );
             assert_eq!(out.len(), 1);
             assert_eq!(out[0].raised_by, vec!["general"]);
+        });
+    }
+
+    #[test]
+    fn a_changes_only_run_verifies_only_the_overlay_rows_in_its_scope() {
+        let dir = tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": "old", "created_at": "t0",
+                    "file_hashes": {"src/a.rs": "a0", "src/b.rs": "b0"},
+                    "files": {
+                        "src/a.rs": {"risk": "medium", "findings": [
+                            {"id": "a", "severity": "medium", "title": "Old A", "line_start": 1}
+                        ]},
+                        "src/b.rs": {"risk": "medium", "findings": [
+                            {"id": "b", "severity": "medium", "title": "Kept B", "line_start": 2}
+                        ]}
+                    }
+                }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+                dir.path(),
+                json!({
+                    "version": 1, "diff_hash": HASH,
+                    "files": {"src/a.rs": {"risk": "medium", "findings": [
+                        {"id": "n", "severity": "medium", "title": "New A", "line_start": 3}
+                    ]}},
+                    "scope_paths": ["src/a.rs"],
+                    "base_diff_hash": "old", "base_created_at": "t0",
+                    "host_stamped": true
+                }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review_rounds::ReviewRounds>(
+                dir.path(),
+                json!({"pending": {"diff_hash": HASH, "file_hashes": {"src/a.rs": "a1", "src/b.rs": "b0"}}}),
+            );
+            let sources = vec!["general".to_string()];
+            let scope = vec!["src/a.rs".to_string()];
+            let out = dedupe_flow_findings_filtered(
+                dir.path().to_str().unwrap(),
+                HASH,
+                "",
+                true,
+                Some(&sources),
+                Some(&scope),
+            );
+            let titles: Vec<&str> = out.iter().map(|f| f.title.as_str()).collect();
+            assert_eq!(titles, ["New A"]);
         });
     }
 
