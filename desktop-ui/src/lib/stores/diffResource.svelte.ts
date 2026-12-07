@@ -1,10 +1,14 @@
+import { untrack } from "svelte";
 import { asErError, resourceClient } from "$lib/protocol/client";
+import { profileLogRateLimited, profileRequested } from "$lib/profileLog";
+import { elapsedMs } from "$lib/profileTimer";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { FileView } from "$lib/pageTypes";
 import { diffPreview } from "./diffPreview.svelte";
 import { imagePreview } from "./imagePreview.svelte";
+import { KeyHolds } from "./keyHolds";
 import { annotationsResource } from "./annotationsResource.svelte";
 import { app } from "./app.svelte";
 import { DiffAdapter, diffKey, prListRow, type PrHead } from "./diffAdapter";
@@ -62,6 +66,8 @@ export async function readDiffPaths(): Promise<string[]> {
   return (await readOnce({ kind: "diff_paths", tab }, "diff_paths")).paths;
 }
 
+const prTabHolds = new KeyHolds((key) => resources.show(key));
+
 function showDiff(key: TabKey | null): (() => void) | undefined {
   return key === null ? undefined : resources.show(diffKey(key));
 }
@@ -83,12 +89,10 @@ imagePreview.route((path, context) => {
 $effect.root(() => {
   $effect(() => showDiff(tabsResource.activeKey));
   $effect(() => {
-    const releases = tabsResource.prRows().flatMap(({ key, remote }) => [
-      resources.show(diffKey(key)),
-      resources.show({ kind: "prs", remote }),
-    ]);
-    return () => {
-      for (const release of releases) release();
-    };
+    const started = profileRequested() ? performance.now() : null;
+    const keys = tabsResource.prRows().flatMap(({ key, remote }): ResourceKey[] => [diffKey(key), { kind: "prs", remote }]);
+    const change = untrack(() => prTabHolds.hold(keys));
+    if (started !== null) profileLogRateLimited("pr_tab_keys", { ms: elapsedMs(started), ...change }, 4);
   });
+  return () => prTabHolds.releaseAll();
 });
