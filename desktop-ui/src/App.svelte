@@ -299,13 +299,7 @@
     } catch {
       /* ignore */
     }
-    let stopSwitchProfiler: (() => void) | null = null;
-    let unmounted = false;
-    void import("$lib/dev/log")
-      .then(({ initDevLog }) => initDevLog())
-      .then(() => {
-        if (!unmounted) stopSwitchProfiler = viewSwitchProfiler.start();
-      });
+    const stopSwitchProfiler = viewSwitchProfiler.start();
     void resources.start();
     startNotices();
     const cleanupKeyboard = initKeyboard();
@@ -315,8 +309,7 @@
     return () => {
       cleanupKeyboard();
       cleanupLinkGuard();
-      unmounted = true;
-      stopSwitchProfiler?.();
+      stopSwitchProfiler();
       resources.stop();
       stopNotices();
       unlistenArena();

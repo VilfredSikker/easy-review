@@ -62,7 +62,8 @@
   import { filesByPath } from "$lib/fileLookup";
   import { bindPanWheel } from "$lib/panWheel";
   import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
-  import { elapsedMs, profileStart } from "$lib/profileTimer";
+  import { bindDragEnd } from "$lib/dragEnd";
+  import { profileStart } from "$lib/perf/span";
   import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, wrapColsForWidth } from "$lib/lineWrap";
   import {
     scheduleAfterPaint,
@@ -348,16 +349,9 @@
   $effect(() => {
     const rows = crossFileModel.rows;
     untrack(() => {
-      const t0 = profileStart();
+      const end = profileStart("diff_heights_prune");
       const next = pruneHeights(overlayHeights, rows);
-      if (t0 !== null) {
-        profileLog("diff_heights_prune", {
-          ms: elapsedMs(t0),
-          rows: rows.length,
-          stored: overlayHeights.size,
-          pruned: next ? overlayHeights.size - next.size : 0,
-        });
-      }
+      end({ rows: rows.length, stored: overlayHeights.size, pruned: next ? overlayHeights.size - next.size : 0 });
       if (!next) return;
       overlayHeights = next;
       overlaySerial++;
@@ -411,15 +405,13 @@
 
   function flushHeights() {
     heightFlushQueued = false;
-    const t0 = profileStart();
+    const end = profileStart("diff_heights_flush");
     const queued = heightQueue.size;
     const next = heightQueue.drainInto(overlayHeights, rowIdentities(crossFileModel.rows));
-    if (!next) return;
+    if (!next) return end({ queued });
     overlayHeights = next;
     overlaySerial++;
-    if (t0 !== null) {
-      profileLogRateLimited("diff_heights_flush", { ms: elapsedMs(t0), queued, stored: next.size });
-    }
+    end({ queued, stored: next.size });
   }
 
   function scheduleHeightFlush() {
@@ -499,16 +491,14 @@
         rowCount: model.rows.length,
       };
     }
-    const t0 = profileStart();
+    const end = profileStart("diff_geometry");
     const offsets = new Array<number>(model.rows.length + 1);
     offsets[0] = 0;
     for (let i = 0; i < model.rows.length; i++) {
       const h = overlayHeights.get(model.rows[i].identity) ?? model.rows[i].height;
       offsets[i + 1] = offsets[i] + h;
     }
-    if (t0 !== null) {
-      profileLogRateLimited("diff_geometry", { ms: elapsedMs(t0), rows: model.rows.length, stored: overlayHeights.size });
-    }
+    end({ rows: model.rows.length, stored: overlayHeights.size });
     return {
       cumulativeOffsets: offsets,
       totalHeight: offsets[model.rows.length],
@@ -1867,7 +1857,7 @@
     const rows = windowedRows;
     const epoch = heightEpoch;
     untrack(() => {
-      const t0 = profileStart();
+      const end = profileStart("diff_row_observe");
       heightRo ??= new ResizeObserver(onRowResize);
       rowEstimates.clear();
       for (const r of rows) rowEstimates.set(r.identity, r.height);
@@ -1876,9 +1866,7 @@
         current.push([node, rowEstimates.get(node.dataset.rowIdentity ?? "")]);
       });
       const churn = observedRows.sync(heightRo, current, epoch);
-      if (t0 !== null) {
-        profileLogRateLimited("diff_row_observe", { ms: elapsedMs(t0), rendered: current.length, ...churn });
-      }
+      end({ rendered: current.length, ...churn });
     });
   });
 
@@ -1935,7 +1923,7 @@
       diffSel.finish();
     };
     window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    const unbindDragEnd = bindDragEnd(window, onUp);
 
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) viewportHeightPx = entry.contentRect.height;
@@ -1950,7 +1938,7 @@
     void document.fonts?.ready?.then(() => measureCharWidth());
     return () => {
       window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      unbindDragEnd();
       ro.disconnect();
     };
   });

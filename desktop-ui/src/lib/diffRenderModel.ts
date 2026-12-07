@@ -4,8 +4,7 @@ import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadView } from
 import { imagePreviewKey, isImagePreview } from "$lib/imagePreview";
 import type { PillarHeaderSpec } from "$lib/tourModel";
 import type { SplitRow } from "$lib/splitRows";
-import { profileLogRateLimited } from "$lib/profileLog";
-import { elapsedMs, profileStart } from "$lib/profileTimer";
+import { profileStart } from "$lib/perf/span";
 
 export { computeUnifiedPairs, type UnifiedPair };
 import {
@@ -960,7 +959,7 @@ function emptyCrossFileModel(identity: string): CrossFileModel {
 }
 
 export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
-  const t0 = profileStart();
+  const end = profileStart("diff_model");
   const identity = crossFileIdentity(input);
   const cached = _crossFileLru.get(identity);
   if (cached) {
@@ -968,14 +967,7 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
     _crossFileLru.set(identity, cached);
   }
   const model = cached ?? buildCrossFileModel(input, identity);
-  if (t0 !== null) {
-    profileLogRateLimited("diff_model", {
-      hit: cached !== undefined,
-      ms: elapsedMs(t0),
-      rows: model.rows.length,
-      files: input.files.length,
-    });
-  }
+  end({ hit: cached !== undefined, rows: model.rows.length, files: input.files.length });
   return model;
 }
 

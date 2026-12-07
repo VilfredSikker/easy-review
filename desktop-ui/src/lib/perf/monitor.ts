@@ -28,8 +28,8 @@ export interface PerfEnv {
 
 export interface PerfHook {
   enabled: boolean;
-  enable(): void;
-  disable(): void;
+  enable(): boolean;
+  disable(): boolean;
   dump(): PerfDump | { enabled: false };
   json(): string;
   print(): void;
@@ -73,9 +73,10 @@ function printSummary(env: PerfEnv, observers: string[], toFile: boolean): void 
 
 function installHook(env: PerfEnv, enabled: boolean, observers: () => string[]): PerfHook {
   const toggle = (on: boolean) => {
-    setProfileSwitch(on);
+    if (!setProfileSwitch(on)) return false;
     refreshProfileSwitch();
     env.reload();
+    return true;
   };
   const dump = () => (enabled ? buildDump(env.now(), observers()) : ({ enabled: false } as const));
   const hook: PerfHook = {

@@ -54,6 +54,28 @@ function fakeEnv() {
 }
 
 describe("perf monitor", () => {
+  it("does not reload when the switch cannot be stored", () => {
+    useProfileSwitch(null);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error("denied");
+        },
+      },
+    });
+    const f = fakeEnv();
+    let reloads = 0;
+    f.env.reload = () => {
+      reloads += 1;
+    };
+    startPerfMonitor({}, f.env)();
+    expect(f.hook().enable()).toBe(false);
+    expect(f.hook().disable()).toBe(false);
+    expect(reloads).toBe(0);
+  });
+
   it("registers nothing when the profiler is off", () => {
     useProfileSwitch(null);
     const f = fakeEnv();

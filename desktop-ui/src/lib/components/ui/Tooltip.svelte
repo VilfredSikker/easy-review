@@ -98,6 +98,9 @@
   .tip-host {
     display: inline-flex;
   }
+  .tip-host :global(:disabled) {
+    pointer-events: none;
+  }
   .tip {
     display: none;
     position: fixed;
