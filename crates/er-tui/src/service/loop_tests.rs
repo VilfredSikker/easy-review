@@ -520,3 +520,18 @@ fn a_key_notice_replaces_a_held_refusal_at_once() {
         assert_ne!(shown(&shell), "tour completed (feature)");
     });
 }
+
+#[test]
+fn a_watched_refresh_reads_github_on_the_background_handle_and_a_key_refresh_does_not() {
+    use super::startup::Refresh;
+    let key = TabKey::next();
+    let background = |why: Refresh| match why.diff(key) {
+        Command::RefreshDiff {
+            background, force, ..
+        } => (background, force),
+        _ => panic!("not a diff refresh"),
+    };
+    assert_eq!(background(Refresh::Watched { files: 3 }), (true, false));
+    assert_eq!(background(Refresh::Key), (false, false));
+    assert_eq!(background(Refresh::Sort), (false, false));
+}

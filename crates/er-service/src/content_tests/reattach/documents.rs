@@ -481,6 +481,7 @@ fn a_head_move_after_a_handed_text_asks_for_the_text_again() -> anyhow::Result<(
             key,
             force: true,
             adopt_head_oid: Some("h2".to_string()),
+            background: false,
         };
         handle.send_and_wait_with(sync, WAIT)?;
         let moved = content_of(&handle.view(), key)?;

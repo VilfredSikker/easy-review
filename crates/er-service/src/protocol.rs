@@ -347,6 +347,7 @@ pub enum Command {
         key: TabKey,
         force: bool,
         adopt_head_oid: Option<String>,
+        background: bool,
     },
     /// What the desktop's probes read from origin for a loaded tab: its
     /// base's tip and its PR's head. Measured against the tab off the actor;

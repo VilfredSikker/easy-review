@@ -348,6 +348,7 @@ fn failing_check_names_that_could_not_be_read_are_read_on_the_next_sweep() {
             .with_pr_check_rollups(Ok(vec![(7, Some("FAILURE".into()))]))
             .with_pr_checks_remote(Err(er_github::GhError::RateLimited {
                 reset_epoch_secs: None,
+                kind: er_github::RateKind::Exhausted,
                 message: String::new(),
             }));
         let owner = owner(Some("me"));
@@ -406,6 +407,7 @@ fn a_checks_failure_waits_out_the_ci_ttl_and_a_rate_limit_does_not() {
     in_storage(|| {
         let limited = er_github::GhError::RateLimited {
             reset_epoch_secs: None,
+            kind: er_github::RateKind::Exhausted,
             message: String::new(),
         };
         assert_eq!(checks_calls_over_two_sweeps(limited), 2);

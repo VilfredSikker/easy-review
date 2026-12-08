@@ -187,6 +187,7 @@ pub(crate) fn first_load(
         committed_unpushed: false,
         kept: None,
         warmed: None,
+        background: false,
     })
 }
 
@@ -224,6 +225,7 @@ pub(crate) struct LoadInput {
     pub committed_unpushed: bool,
     pub kept: Option<KeptDiff>,
     pub warmed: Option<(String, Option<String>)>,
+    pub background: bool,
 }
 
 fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
@@ -289,7 +291,11 @@ pub(crate) fn load_tab(
     deps: &WorkspaceDeps,
     mut input: LoadInput,
 ) -> Result<LoadedTab, WorkspaceError> {
-    let ports = deps.ports();
+    let ports = if input.background {
+        deps.ports().background()
+    } else {
+        deps.ports().clone()
+    };
     let git = &*ports.git;
     let mut tab = input.tab;
     if input.recheck_branch && tab.remote_repo.is_none() && tab.local_branch_view.is_none() {
@@ -627,7 +633,7 @@ pub(crate) fn load_tab(
             inputs: preview_inputs(&tab, meta, history.as_deref()),
             tab: &tab,
             kept: &kept_texts,
-            ports: Some(ports),
+            ports: Some(&ports),
         },
     }
     .writing_back(&mut state, &er_dir, &comments_dir);

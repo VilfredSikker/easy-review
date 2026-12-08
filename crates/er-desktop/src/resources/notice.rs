@@ -55,9 +55,11 @@ pub fn rate_limit_message(
         .div_ceil(60)
         .max(1);
     let unit = if minutes == 1 { "minute" } else { "minutes" };
-    format!(
-        "GitHub rate limit reached. Background GitHub refreshes are paused for about {minutes} {unit}."
-    )
+    let why = match block.kind {
+        er_service::front_end::github::RateKind::SlowDown => "GitHub asked er to slow down.",
+        _ => "GitHub rate limit reached.",
+    };
+    format!("{why} Background GitHub refreshes are paused for about {minutes} {unit}.")
 }
 
 pub fn tell_rate_limits(desktop: &crate::state::DesktopState) {
@@ -150,6 +152,7 @@ mod tests {
         let unknown = |until_epoch_secs| er_service::front_end::github::RateBlock {
             until_epoch_secs,
             reset_known: false,
+            kind: er_service::front_end::github::RateKind::Exhausted,
         };
         assert_eq!(
             rate_limit_message(unknown(1_060), 1_000),
@@ -162,11 +165,31 @@ mod tests {
         let known = er_service::front_end::github::RateBlock {
             until_epoch_secs: 1_000,
             reset_known: true,
+            kind: er_service::front_end::github::RateKind::Exhausted,
         };
         assert!(
             rate_limit_message(known, 900).starts_with("GitHub rate limit reached, resets at "),
             "{}",
             rate_limit_message(known, 900)
+        );
+    }
+
+    #[test]
+    fn a_slow_down_notice_says_github_asked_and_gives_the_retry_time() {
+        let slow = |until_epoch_secs, reset_known| er_service::front_end::github::RateBlock {
+            until_epoch_secs,
+            reset_known,
+            kind: er_service::front_end::github::RateKind::SlowDown,
+        };
+        let known = rate_limit_message(slow(1_030, true), 1_000);
+        assert!(
+            known.starts_with("GitHub asked er to slow down, try again after ")
+                && known.ends_with(" Background GitHub refreshes are paused until then."),
+            "{known}"
+        );
+        assert_eq!(
+            rate_limit_message(slow(1_120, false), 1_000),
+            "GitHub asked er to slow down. Background GitHub refreshes are paused for about 2 minutes."
         );
     }
 

@@ -99,6 +99,7 @@ pub(crate) fn refresh(key: TabKey) -> Command {
         key,
         force: false,
         adopt_head_oid: None,
+        background: false,
     }
 }
 
@@ -275,6 +276,7 @@ fn a_tab_command_for_a_key_never_loaded_is_refused_before_any_effect() -> anyhow
                 key: TabKey::next(),
                 force: false,
                 adopt_head_oid: None,
+                background: false,
             },
             Command::SetDiffMode {
                 key: TabKey::next(),

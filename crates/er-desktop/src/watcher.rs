@@ -115,6 +115,7 @@ pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool 
         key,
         force: false,
         adopt_head_oid: None,
+        background: true,
     };
     let send: SendRefresh = Arc::new(move || handle.send(refresh.clone()));
     if REFRESHES.post(key, send) {

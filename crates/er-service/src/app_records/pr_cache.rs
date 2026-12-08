@@ -604,6 +604,7 @@ mod tests {
         let github = Arc::new(er_github::FakeGitHub::default().with_pr_list_summaries(Err(
             er_github::GhError::RateLimited {
                 reset_epoch_secs: None,
+                kind: er_github::RateKind::Exhausted,
                 message: String::new(),
             },
         )));

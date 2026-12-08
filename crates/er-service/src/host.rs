@@ -322,6 +322,7 @@ impl ServiceHost {
                                 key: entry.key,
                                 force: false,
                                 adopt_head_oid: None,
+                                background: true,
                             });
                         }
                     },

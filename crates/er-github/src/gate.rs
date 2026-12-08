@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::error::GhError;
+use crate::error::{GhError, RateKind};
 
 pub type Clock = dyn Fn() -> u64 + Send + Sync;
 
@@ -15,12 +15,14 @@ pub const EPISODE_GAP_SECS: u64 = 10 * 60;
 pub struct RateBlock {
     pub until_epoch_secs: u64,
     pub reset_known: bool,
+    pub kind: RateKind,
 }
 
 impl RateBlock {
     pub fn error(&self) -> GhError {
         GhError::RateLimited {
             reset_epoch_secs: self.reset_known.then_some(self.until_epoch_secs),
+            kind: self.kind,
             message: String::new(),
         }
     }
@@ -78,7 +80,7 @@ impl RateGate {
     }
 
     pub(crate) fn observe<T>(&self, reached_api: bool, result: &Result<T, GhError>) {
-        let reset = match result {
+        let (reset, kind) = match result {
             Ok(_) if !reached_api => return,
             Ok(_) => {
                 let mut held = lock(&self.held);
@@ -87,8 +89,14 @@ impl RateGate {
                 return;
             }
             Err(GhError::RateLimited {
-                reset_epoch_secs, ..
-            }) => *reset_epoch_secs,
+                kind: RateKind::OverBudget,
+                ..
+            }) => return,
+            Err(GhError::RateLimited {
+                reset_epoch_secs,
+                kind,
+                ..
+            }) => (*reset_epoch_secs, *kind),
             Err(_) => return,
         };
         let now = (self.clock)();
@@ -104,6 +112,7 @@ impl RateGate {
                     RateBlock {
                         until_epoch_secs: reset.min(longest),
                         reset_known: reset <= longest,
+                        kind,
                     }
                 }
                 _ => {
@@ -120,6 +129,7 @@ impl RateGate {
                     RateBlock {
                         until_epoch_secs: now.saturating_add(secs),
                         reset_known: false,
+                        kind,
                     }
                 }
             };
@@ -131,7 +141,10 @@ impl RateGate {
             if current.is_none() {
                 held.succeeded_since = false;
             }
-            (current.is_none() && !soon_after).then_some(next)
+            let episode = current.or(ended.filter(|_| soon_after));
+            episode
+                .is_none_or(|block| block.kind != next.kind)
+                .then_some(next)
         };
         let listener = lock(&self.listener).clone();
         if let (Some(block), Some(listener)) = (told, listener) {
@@ -161,7 +174,16 @@ mod tests {
     fn limited(reset: Option<u64>) -> Result<(), GhError> {
         Err(GhError::RateLimited {
             reset_epoch_secs: reset,
+            kind: RateKind::Exhausted,
             message: "API rate limit exceeded".into(),
+        })
+    }
+
+    fn slowed(retry_at: Option<u64>) -> Result<(), GhError> {
+        Err(GhError::RateLimited {
+            reset_epoch_secs: retry_at,
+            kind: RateKind::SlowDown,
+            message: "You have exceeded a secondary rate limit".into(),
         })
     }
 
@@ -187,6 +209,7 @@ mod tests {
             gate.admit(Caller::Background),
             Err(GhError::RateLimited {
                 reset_epoch_secs: Some(1_300),
+                kind: RateKind::Exhausted,
                 message: String::new(),
             })
         );
@@ -205,12 +228,14 @@ mod tests {
             Some(RateBlock {
                 until_epoch_secs: 1_000 + UNKNOWN_RESET_SECS,
                 reset_known: false,
+                kind: RateKind::Exhausted,
             })
         );
         assert_eq!(
             gate.admit(Caller::Background),
             Err(GhError::RateLimited {
                 reset_epoch_secs: None,
+                kind: RateKind::Exhausted,
                 message: String::new(),
             })
         );
@@ -228,6 +253,7 @@ mod tests {
             Some(RateBlock {
                 until_epoch_secs: 1_000 + LONGEST_HOLD_SECS,
                 reset_known: false,
+                kind: RateKind::Exhausted,
             })
         );
         now.store(1_000 + LONGEST_HOLD_SECS, Ordering::SeqCst);
@@ -316,6 +342,7 @@ mod tests {
             [RateBlock {
                 until_epoch_secs: 1_100,
                 reset_known: true,
+                kind: RateKind::Exhausted,
             }]
         );
 
@@ -336,5 +363,55 @@ mod tests {
         gate.observe::<()>(!API, &Ok(()));
         gate.observe(API, &limited(None));
         assert_eq!(until(&gate), Some(1_065 + 120));
+    }
+
+    #[test]
+    fn a_slow_down_holds_for_its_retry_after_and_is_heard_apart() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        let heard = hearing(&gate);
+        gate.observe(API, &slowed(Some(1_030)));
+        assert_eq!(
+            gate.blocked(),
+            Some(RateBlock {
+                until_epoch_secs: 1_030,
+                reset_known: true,
+                kind: RateKind::SlowDown,
+            })
+        );
+        gate.observe(API, &slowed(Some(1_020)));
+        gate.observe(API, &limited(Some(4_000)));
+        assert_eq!(until(&gate), Some(4_000));
+        let told: Vec<RateKind> = lock(&heard).iter().map(|block| block.kind).collect();
+        assert_eq!(told, [RateKind::SlowDown, RateKind::Exhausted]);
+    }
+
+    #[test]
+    fn a_slow_down_with_no_retry_after_waits_a_minute_and_grows() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        let mut lengths = Vec::new();
+        for _ in 0..3 {
+            gate.observe(API, &slowed(None));
+            let end = until(&gate).unwrap_or_default();
+            lengths.push(end - now.load(Ordering::SeqCst));
+            now.store(end + 5, Ordering::SeqCst);
+        }
+        assert_eq!(lengths, [60, 120, 240]);
+    }
+
+    #[test]
+    fn an_over_budget_answer_never_blocks() {
+        let now = Arc::new(AtomicU64::new(1_000));
+        let gate = gate_at(&now);
+        gate.observe::<()>(
+            API,
+            &Err(GhError::RateLimited {
+                reset_epoch_secs: Some(1_003),
+                kind: RateKind::OverBudget,
+                message: String::new(),
+            }),
+        );
+        assert_eq!(gate.blocked(), None);
     }
 }

@@ -914,6 +914,7 @@ impl Shell {
                             key,
                             force: true,
                             adopt_head_oid: None,
+                            background: false,
                         },
                     );
                     self.pending.push(Pending {
@@ -2084,12 +2085,7 @@ impl Shell {
         }
         let state = self.view.tab_mut(key, content);
         state.refresh_follow = Some(Follow::of(state, content));
-        let command = Command::RefreshDiff {
-            key,
-            force: false,
-            adopt_head_oid: None,
-        };
-        self.post(key, workspace, command, After::Refreshed(why));
+        self.post(key, workspace, why.diff(key), After::Refreshed(why));
     }
 
     fn reloaded(&mut self, key: TabKey, workspace: &str, after: After, cleared: usize) {
@@ -2483,6 +2479,7 @@ impl Shell {
                 key,
                 force: true,
                 adopt_head_oid: None,
+                background: false,
             }),
             Some(content) => self
                 .branch_prs

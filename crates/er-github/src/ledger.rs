@@ -849,6 +849,7 @@ mod tests {
         ledger.set_call_log(false);
         let held = GhError::RateLimited {
             reset_epoch_secs: Some(9),
+            kind: crate::RateKind::Exhausted,
             message: String::new(),
         };
         assert_eq!(

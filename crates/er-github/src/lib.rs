@@ -1,4 +1,5 @@
 pub mod actions;
+mod burst;
 mod cache;
 mod checkout;
 mod checks;
@@ -41,6 +42,7 @@ pub use actions::{
     cached_base_has_merge_queue, cached_remote_branch_exists, cached_repo_merge_settings,
     cached_viewer_can_bypass, gh_pr_in_merge_queue, MergeMethod, PrAction, RepoMergeSettings,
 };
+pub use burst::{BURST_CALLS, BURST_REFILL_SECS};
 pub use checkout::*;
 pub use checks::{
     gh_failed_checks, parse_check_rollups, parse_failed_check_runs, CheckRollup, FailedCheck,
@@ -50,7 +52,7 @@ pub use cli::{Caches, CliGitHub};
 pub use comments::*;
 pub use commits::*;
 pub use diff::*;
-pub use error::GhError;
+pub use error::{GhError, RateKind};
 pub use fake::FakeGitHub;
 pub use gate::{Clock, RateBlock, UNKNOWN_RESET_SECS};
 pub use ledger::{

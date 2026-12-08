@@ -4,6 +4,8 @@ _Area: git-github._
 
 _Amends ADR 0026._
 
+_Amended by ADR 0122: the hold uses the reset of the bucket that ran out, a secondary limit is held for its retry-after, background calls are capped per process, and watched refreshes, the TUI's included, use the background handle._
+
 The desktop kept calling `gh` through a GitHub rate limit, and the user's token ran out of budget for the hour. Its timers retried every 30 to 45 seconds after a failure, and a `pr_status` read with no stored status started a fetch whose end moved the PR's version, so the page read again and the read started the next fetch, back to back. Now the one runner in `crates/er-github/src/cli.rs` records a block when any call answers `RateLimited`: until the reset time GitHub sent, or for a guessed time when it sent none. Until then a background call fails at once with a `RateLimited` error and spawns no `gh`. A call the user asked for still runs.
 
 ## Choices that would surprise a reader

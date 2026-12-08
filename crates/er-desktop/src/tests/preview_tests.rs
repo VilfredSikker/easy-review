@@ -282,6 +282,7 @@ fn an_image_preview_refuses_a_view_that_moved_while_it_read() {
                     key,
                     force: false,
                     adopt_head_oid: None,
+                    background: false,
                 };
                 let refreshed = service.send_and_wait(&actor_key(&tab), refresh);
                 assert!(refreshed.is_ok(), "{refreshed:?}");
