@@ -390,9 +390,9 @@ describe("panel toggles", () => {
     expect(press({ key: "\\" }).calls).toEqual(["togglePanel:tree"]);
   });
 
-  it("] steps to the next pillar in the Tour; Cmd+] still toggles the panel there", () => {
+  it("] and [ toggle the panels in the Tour too, never stepping pillars", () => {
     state.inTour = true;
-    expect(press({ key: "]" })).toEqual({ calls: ["diffNav.scrollToNextPillar"], prevented: true });
+    expect(press({ key: "]" })).toEqual({ calls: ["rightRail.toggle"], prevented: true });
     expect(press({ key: "]", metaKey: true }).calls).toEqual(["rightRail.toggle"]);
     expect(press({ key: "[" }).calls).toEqual(["togglePanel:left"]);
   });

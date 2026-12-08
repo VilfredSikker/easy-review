@@ -92,10 +92,7 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (e.key === "]" || e.code === "BracketRight") {
-    // The Tour gives bare `]` to the next pillar, as its rail footer says;
-    // Cmd+] still reaches the right panel there.
-    if (!e.metaKey && !e.ctrlKey && reviewPage.current === "tour") diffNav.scrollToNextPillar();
-    else rightRail.toggle();
+    rightRail.toggle();
     e.preventDefault();
     return true;
   }
