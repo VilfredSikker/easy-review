@@ -209,7 +209,11 @@ fn the_comment_tick_syncs_the_active_pr() {
     with_pr_tab(|state, _, github| {
         let before = github.calls().len();
         let ticked = on_a_thread(state, "the comment tick", |state| {
-            crate::comment_tick::tick(state, &mut Default::default())
+            crate::comment_tick::tick(
+                state,
+                &mut Default::default(),
+                crate::cadence::TODAY.comments,
+            )
         });
         let (pr, _) = ticked.unwrap_or_else(|| panic!("the tick skipped"));
         assert_eq!(pr, ("acme".into(), "widgets".into(), 7));

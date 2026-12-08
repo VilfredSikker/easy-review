@@ -14,6 +14,7 @@ pub mod browser_nav;
 pub mod browser_proxy;
 pub mod browser_registry;
 pub mod browser_webview;
+pub mod cadence;
 pub mod comment_tick;
 pub mod dev_log;
 pub mod direct;

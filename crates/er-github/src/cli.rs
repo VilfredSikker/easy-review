@@ -110,6 +110,10 @@ impl CliGitHub {
         self.ledger.top((self.clock)(), n)
     }
 
+    pub fn graphql_left(&self) -> Option<crate::Bucket> {
+        self.ledger.graphql_left((self.clock)())
+    }
+
     pub fn usage_minute(&self) -> Option<String> {
         let now = (self.clock)();
         if !self.ledger.minute_due(now) {

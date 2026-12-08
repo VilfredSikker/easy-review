@@ -41,7 +41,7 @@ pub fn launch_root(registry: &er_service::AppRegistry, fallback: Option<&str>) -
         .unwrap_or_default()
 }
 
-/// The active tab's PR as `(owner/repo, number)` for the 30s head probe.
+/// The active tab's PR as `(owner/repo, number)` for the head probe.
 /// None when the tab shows no PR or its origin cannot be resolved, which skips
 /// this tick. The registry's active tab names it, so no lock skips one.
 pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
@@ -134,4 +134,44 @@ pub fn sweep_inbox(
     for reason in owner.sweep_inbox(github, prefs, refresh_failed) {
         crate::profile_log::bump_desktop_revision(desktop_revision, reason);
     }
+}
+
+pub fn active_pr(state: &DesktopState) -> Option<crate::cadence::ActivePr> {
+    use er_service::front_end::tabs_record::TabKind;
+    let view = state.service.registry().tabs_view();
+    let tab = &view.active_entry()?.descriptor;
+    tab.pr_number?;
+    let slug = match (&tab.kind, &tab.pr_owner, &tab.pr_repo) {
+        (TabKind::RemotePr, Some(owner), Some(repo)) => Some(format!("{owner}/{repo}")),
+        _ => None,
+    };
+    Some(crate::cadence::ActivePr {
+        remote: slug.and_then(|slug| project_remote(&slug)),
+    })
+}
+
+fn project_remote(slug: &str) -> Option<String> {
+    use er_service::app_records::projects;
+    let wanted = projects::normalize_remote_slug(slug);
+    projects::load()
+        .projects
+        .into_iter()
+        .filter_map(|project| project.remote)
+        .find(|remote| projects::normalize_remote_slug(remote) == wanted)
+}
+
+pub fn list_age(
+    fetched_at: &er_service::app_records::pr_cache::PrCacheFetchedAtMap,
+    remote: &str,
+) -> Option<Duration> {
+    use er_service::app_records::projects::normalize_remote_slug;
+    let wanted = normalize_remote_slug(remote);
+    let at = fetched_at
+        .lock()
+        .ok()?
+        .iter()
+        .find(|(key, _)| normalize_remote_slug(key) == wanted)
+        .map(|(_, at)| *at)?;
+    let now = er_service::clock::now_epoch_ms();
+    Some(Duration::from_millis(now.saturating_sub(at)))
 }

@@ -234,6 +234,17 @@ fn window_state_restore_flags() -> tauri_plugin_window_state::StateFlags {
 /// Whether the pr-head-probe loop should SKIP the `gh` subprocess this tick: it
 /// already probed this PR less than `ttl` ago (the throttle), regardless of
 /// whether the OID changed. Pure so the throttle is unit-testable.
+fn cadence_window(window: &tauri::Window, focused: bool) -> er_desktop::cadence::Window {
+    let hidden = window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true);
+    if hidden {
+        er_desktop::cadence::Window::Hidden
+    } else if focused {
+        er_desktop::cadence::Window::Focused
+    } else {
+        er_desktop::cadence::Window::Unfocused
+    }
+}
+
 fn probe_recently_done(
     last_probe: Option<&std::time::Instant>,
     now: std::time::Instant,
@@ -431,17 +442,6 @@ fn main() {
         }
     }
 
-    // The 30s `gh_status` loop below now sleeps before its first iteration (to
-    // avoid a startup gh burst), so a cold-restored active PR tab shows its
-    // disk-cached status until that first tick (~30s) — an intentional tradeoff
-    // to keep launch gh-free. We deliberately don't kick a refresh here; an
-    // explicit tab open/switch/close still refreshes via `kick_active_gh_status`
-    // (itself 10s-gated, sharing dedup state through `gh_status_in_flight`).
-
-    // Diff refresh is manual for both remote-PR and local-PR tabs. Nothing
-    // auto-swaps the live diff; the 30s PR-head probe (above, "pr_head_probe")
-    // is what lights the stale pill telling the user to Sync.
-
     // Background base-branch staleness probe on a 60s cadence. The ONLY new
     // network cost for branch ("Local Diff") freshness. It reads its target
     // from the registry, runs `git ls-remote origin <base>` with no lock held
@@ -453,59 +453,37 @@ fn main() {
         Arc::clone(&pr_cache),
     );
 
-    // Background PR-head staleness probe on a 30s cadence. Detection only —
-    // lights the "PR head updated on origin" pill fast (vs the 10-min pr_cache
-    // sweep) for BOTH remote and local-PR tabs. The actual diff swap stays
-    // manual (Sync button). Three phases, so no lock is held across `gh`:
-    //   Phase 1 (brief lock) — read the active tab's identity; bail unless it's
-    //                          a PR tab (remote_repo set OR pr_number set).
-    //   Phase 2 (no lock)    — `gh pr view <n> --repo <owner/repo> --json
-    //                          headRefOid --jq .headRefOid`. ANY failure no-ops
-    //                          (preserves the "don't guess" stale-pill rule).
-    //   Phase 3 (brief lock) — the owner's `patch_pr_head_oid` updates the
-    //                          single cache entry in place and publishes;
-    //                          bump the revision ONLY when it actually
-    //                          changed. Does NOT persist to disk (the next
-    //                          10-min sweep persists) so 30s is cheap.
-    // The target comes from the registry's tabs.
+    // ADR 0127
     {
         let probe_state = state.clone();
         let probe_rev = Arc::clone(&desktop_revision);
         let probe_github = ports.github.background();
         std::thread::spawn(move || {
-            // (slug, pr_number) -> when we last actually probed. Throttles the
-            // gh subprocess to once per 60s per PR even though the loop ticks
-            // every 30s. Refreshed on EVERY successful probe, not only when the
-            // OID changed — recording it conditionally would make the throttle a
-            // no-op after the first window, since `elapsed()` would keep growing
-            // against a frozen Instant and never re-arm.
+            let signals = er_desktop::cadence::shared();
+            let mut regains = signals.regains();
             let mut probe_throttle: HashMap<(String, u64), std::time::Instant> = HashMap::new();
-            let mut backoff = Backoff::new(
-                std::time::Duration::from_secs(30),
-                std::time::Duration::from_mins(5),
-            );
+            let mut backoff =
+                Backoff::new(er_desktop::cadence::TICK, std::time::Duration::from_mins(5));
             loop {
-                std::thread::sleep(backoff.wait());
+                signals.sleep(&mut regains, backoff.wait(), backoff.failures() == 0);
+                let Some(cadence) = signals.current() else {
+                    continue;
+                };
 
-                // Phase 1: brief lock — capture the active PR tab's identity.
                 let Some((slug, pr_number)) =
                     er_desktop::app_owner::startup::pr_head_probe_target(&probe_state)
                 else {
                     continue;
                 };
 
-                // Throttle: skip the gh subprocess if this PR was probed
-                // within the last 60s, regardless of whether the OID changed
-                // last time.
                 if probe_recently_done(
                     probe_throttle.get(&(slug.clone(), pr_number)),
                     std::time::Instant::now(),
-                    std::time::Duration::from_secs(60),
+                    cadence.head_probe,
                 ) {
                     continue;
                 }
 
-                // Phase 2: no lock — ask gh for the PR's latest head oid.
                 let Some((owner, repo)) = slug.split_once('/') else {
                     continue;
                 };
@@ -519,12 +497,10 @@ fn main() {
                 };
                 backoff.succeeded();
 
-                // Phase 3: brief lock — patch the cache entry; bump only on change.
                 let changed = probe_state
                     .app_owner
                     .patch_pr_head_oid(&slug, pr_number, &oid);
 
-                // Re-arm the 60s throttle window on every successful probe.
                 probe_throttle.insert((slug.clone(), pr_number), std::time::Instant::now());
 
                 if changed {
@@ -534,51 +510,43 @@ fn main() {
         });
     }
 
-    // Spawn background GitHub-status refresh: every 30s, identify the active
-    // tab's PR identity (briefly locking app), then shell out to gh and update
-    // the cache. NEVER holds the app mutex while running gh.
-    // Shares the owner's in-flight set with kick_github_status_refresh to avoid
-    // duplicate concurrent fetches when a branch switch fires during this loop.
     {
         let loop_state = state.clone();
         let fetches = Arc::clone(&app_owner);
         let status_github = ports.github.background();
-        let mut backoff = Backoff::new(
-            std::time::Duration::from_secs(30),
-            std::time::Duration::from_mins(5),
-        );
-        std::thread::spawn(move || loop {
-            // Sleep FIRST: kills the startup burst — a sleep at the bottom
-            // lets the loop fire immediately on launch.
-            std::thread::sleep(backoff.wait());
+        let mut backoff =
+            Backoff::new(er_desktop::cadence::TICK, std::time::Duration::from_mins(5));
+        std::thread::spawn(move || {
+            let signals = er_desktop::cadence::shared();
+            let mut regains = signals.regains();
+            loop {
+                signals.sleep(&mut regains, backoff.wait(), backoff.failures() == 0);
+                let Some(cadence) = signals.current() else {
+                    continue;
+                };
 
-            // The registry's active tab.
-            let key = er_desktop::status_loop::pick(&loop_state);
-            // Snapshot identity in a short critical section.
-            // Lock released. Skip the fetch entirely when the cached snapshot
-            // for this key is still fresh (<90s old) — most ticks on an idle
-            // PR now do nothing at all.
-            let key = key.filter(|(owner, repo, number)| {
-                let last_updated = fetches
-                    .status(&(owner.clone(), repo.clone(), *number))
-                    .and_then(|snap| snap.last_updated);
-                !gh_status_cache::status_is_fresh(
-                    last_updated.as_deref(),
-                    er_service::clock::now_epoch_secs(),
-                    90,
-                )
-            });
-            // Register in-flight and shell out — skip if already fetching.
-            let Some(key) = key else {
-                continue;
-            };
-            let Some(_fetch) = fetches.begin_status_fetch(&key) else {
-                continue;
-            };
-            let (owner, repo, number) = &key;
-            match fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
-                StatusFetched::Failed => backoff.failed(),
-                StatusFetched::Stored | StatusFetched::Superseded => backoff.succeeded(),
+                let key = er_desktop::status_loop::pick(&loop_state);
+                let key = key.filter(|(owner, repo, number)| {
+                    let last_updated = fetches
+                        .status(&(owner.clone(), repo.clone(), *number))
+                        .and_then(|snap| snap.last_updated);
+                    !gh_status_cache::status_is_fresh(
+                        last_updated.as_deref(),
+                        er_service::clock::now_epoch_secs(),
+                        cadence.status.as_secs(),
+                    )
+                });
+                let Some(key) = key else {
+                    continue;
+                };
+                let Some(_fetch) = fetches.begin_status_fetch(&key) else {
+                    continue;
+                };
+                let (owner, repo, number) = &key;
+                match fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
+                    StatusFetched::Failed => backoff.failed(),
+                    StatusFetched::Stored | StatusFetched::Superseded => backoff.succeeded(),
+                }
             }
         });
     }
@@ -612,8 +580,6 @@ fn main() {
         }
     });
 
-    // Global notifications refresh across ALL configured project remotes.
-    // Startup fetch + conservative 10-minute cadence (not high-frequency polling).
     let bg_fetched_at = Arc::clone(&pr_cache_fetched_at);
     let bg_owner = Arc::clone(&app_owner);
     let bg_desktop_rev = Arc::clone(&desktop_revision);
@@ -654,13 +620,13 @@ fn main() {
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_refresh");
         };
 
-        // Startup: fetch the active project's remote first so its sidebar PR
-        // list lights up quickly. The full multi-remote sweep follows.
-        if let Some(active_remote) = pr_cache::active_project_remote() {
-            let refresh = bg_owner.begin_pr_list_refresh();
-            let fetched = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &active_remote);
+        let refresh_one = |remote: String, reason: &'static str| {
+            let Some(refresh) = bg_owner.begin_pr_list_refresh() else {
+                return false;
+            };
+            let fetched = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &remote);
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            let failed = fetched.err().map(|error| (active_remote, error));
+            let failed = fetched.err().map(|error| (remote, error));
             er_desktop::app_owner::startup::sweep_inbox(
                 &bg_owner,
                 &*bg_github,
@@ -669,7 +635,12 @@ fn main() {
                 failed,
             );
             drop(refresh);
-            profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_active_remote");
+            profile_log::bump_desktop_revision(&bg_desktop_rev, reason);
+            true
+        };
+
+        if let Some(active_remote) = pr_cache::active_project_remote() {
+            refresh_one(active_remote, "pr_cache_active_remote");
         }
 
         // Full sweep across all remotes — skip when persisted cache is still fresh.
@@ -679,10 +650,44 @@ fn main() {
             log::info!("pr_list: skipping startup full sweep (cache still fresh)");
         }
 
-        // Conservative cadence: every 10 minutes.
+        // ADR 0127
+        let signals = er_desktop::cadence::shared();
+        let mut regains = signals.regains();
+        let mut last_full = Some(std::time::Instant::now());
+        let mut fast_tried: HashMap<String, std::time::Instant> = HashMap::new();
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(600));
-            run_refresh();
+            let regained = signals.sleep(&mut regains, er_desktop::cadence::TICK, true);
+            let Some(cadence) = signals.current() else {
+                continue;
+            };
+            let now = std::time::Instant::now();
+            if er_desktop::cadence::due(
+                er_desktop::cadence::since(last_full, now),
+                cadence.lists,
+                false,
+                &cadence,
+            ) {
+                run_refresh();
+                last_full = Some(std::time::Instant::now());
+                continue;
+            }
+            let target = er_desktop::cadence::fast_list_target(
+                &cadence,
+                er_desktop::app_owner::startup::active_pr(&bg_state),
+                pr_cache::active_project_remote(),
+            );
+            let Some(remote) = target else {
+                continue;
+            };
+            let age = er_desktop::cadence::youngest([
+                er_desktop::app_owner::startup::list_age(&bg_fetched_at, &remote),
+                er_desktop::cadence::since(fast_tried.get(&remote).copied(), now),
+            ]);
+            if er_desktop::cadence::due(age, cadence.active_list, regained, &cadence)
+                && refresh_one(remote.clone(), "pr_cache_active_remote")
+            {
+                fast_tried.insert(remote, std::time::Instant::now());
+            }
         }
     });
 
@@ -788,8 +793,15 @@ fn main() {
                 // that cache is lost and the window reopens at the last *cleanly*
                 // saved geometry. Persist eagerly here (throttled to one write per
                 // 400ms) so the last position+size survive rebuilds and crashes.
+                tauri::WindowEvent::Focused(focused) => {
+                    er_desktop::cadence::shared().set_window(cadence_window(window, *focused));
+                }
                 tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
                     use tauri_plugin_window_state::AppHandleExt;
+                    if matches!(event, tauri::WindowEvent::Resized(_)) {
+                        let focused = window.is_focused().unwrap_or(false);
+                        er_desktop::cadence::shared().set_window(cadence_window(window, focused));
+                    }
                     if !window_ready_event.load(std::sync::atomic::Ordering::Acquire) {
                         return;
                     }

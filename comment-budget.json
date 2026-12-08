@@ -206,7 +206,7 @@
   },
   "crates/er-desktop/src/main.rs": {
     "comment": {
-      "count": 171
+      "count": 116
     }
   },
   "crates/er-desktop/src/main_webview_policy.rs": {
