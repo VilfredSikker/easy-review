@@ -321,8 +321,11 @@ impl AppOwner {
         ticket: u64,
         status: GithubStatusRecord,
     ) -> bool {
+        let me = lock(&self.gh_user).clone();
+        let facts = pr_cache::ListedFacts::of(&status, me.as_deref());
         let stored = gh_status_cache::store_fetched(&self.gh_status, key, ticket, status);
         if stored {
+            pr_cache::patch_listed_facts(&self.pr_cache, &self.pr_fetched_at, &facts);
             self.publish();
         }
         stored

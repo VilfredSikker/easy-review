@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::projects;
-use crate::app_records::sidebar::PrInfo;
+use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};
 use anyhow::Result;
 use er_store::{Artifact, Loaded};
 
@@ -122,6 +122,90 @@ pub(crate) fn patch_pr_head_oid(
     }
     pr.head_oid = head_oid.to_string();
     true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ListedFacts {
+    slug: String,
+    number: u64,
+    state: String,
+    review_decision: Option<String>,
+    my_review: Option<(String, String)>,
+}
+
+impl ListedFacts {
+    pub(crate) fn of(status: &GithubStatusRecord, me: Option<&str>) -> Self {
+        let my_review = me.and_then(|login| {
+            status
+                .reviewers
+                .iter()
+                .find(|r| !r.is_team && r.reviewer.eq_ignore_ascii_case(login))
+                .and_then(|r| r.state.clone())
+                .map(|state| (login.to_string(), state))
+        });
+        Self {
+            slug: projects::normalize_remote_slug(&format!("{}/{}", status.owner, status.repo)),
+            number: status.number,
+            state: status.state.clone(),
+            review_decision: status.review_decision.clone(),
+            my_review,
+        }
+    }
+}
+
+// ADR 0125
+pub(crate) fn patch_listed_facts(
+    cache: &PrCacheMap,
+    fetched_at: &PrCacheFetchedAtMap,
+    facts: &ListedFacts,
+) -> bool {
+    let changed = {
+        let Ok(mut cache) = cache.lock() else {
+            return false;
+        };
+        let rows = cache
+            .iter_mut()
+            .filter(|(remote, _)| projects::normalize_remote_slug(remote) == facts.slug)
+            .flat_map(|(_, prs)| prs.iter_mut())
+            .filter(|pr| pr.number == facts.number);
+        let mut changed = false;
+        for pr in rows {
+            changed |= patch_row(pr, facts);
+        }
+        changed
+    };
+    if changed {
+        save_persisted_pr_cache(cache, fetched_at);
+    }
+    changed
+}
+
+fn patch_row(pr: &mut PrInfo, facts: &ListedFacts) -> bool {
+    let before = (
+        pr.state.clone(),
+        pr.review_decision.clone(),
+        pr.latest_reviewer_states.clone(),
+        pr.approved_by_me,
+    );
+    if !facts.state.is_empty() {
+        pr.state.clone_from(&facts.state);
+    }
+    pr.review_decision.clone_from(&facts.review_decision);
+    if let Some((login, state)) = &facts.my_review {
+        let states = &mut pr.latest_reviewer_states;
+        match states.iter().position(|(reviewer, _)| reviewer == login) {
+            Some(at) => states[at].1.clone_from(state),
+            None => states.push((login.clone(), state.clone())),
+        }
+        pr.approved_by_me = state == "APPROVED";
+    }
+    before
+        != (
+            pr.state.clone(),
+            pr.review_decision.clone(),
+            pr.latest_reviewer_states.clone(),
+            pr.approved_by_me,
+        )
 }
 
 pub(crate) fn cache_pr(
