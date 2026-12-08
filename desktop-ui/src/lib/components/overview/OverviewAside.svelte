@@ -98,7 +98,7 @@
   >{initials(name)}</span>
 {/snippet}
 
-<aside class="grid content-start gap-6 min-w-0" aria-label="Pull request details" data-testid="overview-aside">
+<aside class="grid grid-cols-[minmax(0,1fr)] content-start gap-6 min-w-0" aria-label="Pull request details" data-testid="overview-aside">
   {#if github && status}
     <OverviewSection name="aside-status" title="Status">
       <h3 class={h3}>Status</h3>
@@ -148,7 +148,7 @@
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>
-      <div class="grid gap-3">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-3">
         <BranchCard
           branch={identity.branch}
           base={identity.base}

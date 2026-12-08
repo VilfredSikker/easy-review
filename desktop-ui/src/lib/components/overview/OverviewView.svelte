@@ -70,7 +70,7 @@
       max-[880px]:grid-cols-[minmax(0,1fr)] max-[880px]:gap-8 max-[880px]:px-4 max-[880px]:pb-10 max-[880px]:pt-5"
   >
     <div class="min-w-0">
-      <h1 class="m-0 mb-2 text-[24px] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
+      <h1 class="m-0 mb-2 min-w-0 text-[24px] [overflow-wrap:anywhere] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
         {header.title}{#if header.prNumber != null}<span class="ml-2 font-normal text-fg-3">#{header.prNumber}</span>{/if}
       </h1>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-fg-2">
