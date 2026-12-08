@@ -6,9 +6,14 @@
     ready: boolean;
     onConfirm: () => void;
     onCancel: () => void;
+    onPointerMoved: () => void;
   }
 
-  const { target, ready, onConfirm, onCancel }: Props = $props();
+  const { target, ready, onConfirm, onCancel, onPointerMoved }: Props = $props();
+
+  function onPointerMove(e: PointerEvent) {
+    if (e.movementX !== 0 || e.movementY !== 0) onPointerMoved();
+  }
 </script>
 
 <div
@@ -16,6 +21,7 @@
   role="group"
   aria-label="Confirm annotation delete"
   data-testid="browser-pin-delete-confirm"
+  onpointermove={onPointerMove}
 >
   <span class="rounded-full bg-accent text-on-accent text-[10px] w-5 h-5 inline-flex items-center justify-center font-bold shrink-0">{target.index}</span>
   <span class="shrink-0 text-fg">Delete this annotation?</span>

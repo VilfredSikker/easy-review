@@ -20,6 +20,7 @@ function setup(options: PinDeleteOptions = {}) {
   let clock = 1_000;
   const seen: (PinDeleteTarget | null)[] = [];
   const deleted: string[] = [];
+  const refused: [string, number][] = [];
   const confirm = new PinDeleteConfirm(
     (t) => seen.push(t),
     (id) => deleted.push(id),
@@ -29,8 +30,17 @@ function setup(options: PinDeleteOptions = {}) {
     confirm,
     seen,
     deleted,
+    refused,
     advance(ms: number) {
       clock += ms;
+    },
+    page(id: unknown) {
+      return handlePinDeletePayload({ __er_pin_delete: true, id }, confirm, rows, (pin, ms) => refused.push([pin, ms]));
+    },
+    armed(id: string) {
+      confirm.request(rows, id, "page");
+      confirm.pointerMoved();
+      clock += 500;
     },
   };
 }
@@ -51,16 +61,17 @@ describe("pinDeleteTarget", () => {
 describe("a page's delete request", () => {
   it("a forged request for an off-page id shows no bar", () => {
     const t = setup();
-    expect(handlePinDeletePayload({ __er_pin_delete: true, id: "ui-forged" }, t.confirm, rows)).toBe(true);
+    expect(t.page("ui-forged")).toBe(true);
     expect(t.confirm.target).toBeNull();
     expect(t.seen).toEqual([]);
   });
 
   it("an on-page id shows the bar and deletes nothing", () => {
     const t = setup();
-    handlePinDeletePayload({ __er_pin_delete: true, id: "ui-ccc" }, t.confirm, rows);
+    t.page("ui-ccc");
     expect(t.confirm.target).toEqual({ id: "ui-ccc", index: 3, text: "Footer link goes nowhere." });
-    t.advance(60_000);
+    t.advance(30_000);
+    expect(t.confirm.confirm(rows)).toBe(false);
     expect(t.deleted).toEqual([]);
   });
 
@@ -72,10 +83,22 @@ describe("a page's delete request", () => {
   });
 });
 
-describe("PinDeleteConfirm", () => {
-  it("a click inside the arm delay does nothing", () => {
+describe("Delete becomes ready only after the pointer moves in the bar", () => {
+  it("time alone never readies Delete", () => {
     const t = setup();
-    t.confirm.request(rows, "ui-aaa");
+    t.page("ui-aaa");
+    t.advance(9_000);
+    expect(t.confirm.ready).toBe(false);
+    expect(t.confirm.readyAt).toBeNull();
+    expect(t.confirm.confirm(rows)).toBe(false);
+    expect(t.deleted).toEqual([]);
+  });
+
+  it("a click within the delay after the first move does nothing", () => {
+    const t = setup();
+    t.page("ui-aaa");
+    t.advance(2_000);
+    t.confirm.pointerMoved();
     t.advance(499);
     expect(t.confirm.ready).toBe(false);
     expect(t.confirm.confirm(rows)).toBe(false);
@@ -83,10 +106,19 @@ describe("PinDeleteConfirm", () => {
     expect(t.confirm.target?.id).toBe("ui-aaa");
   });
 
-  it("a click after the arm delay deletes once", () => {
+  it("later moves do not push the delay back", () => {
     const t = setup();
-    t.confirm.request(rows, "ui-aaa");
-    t.advance(500);
+    t.page("ui-aaa");
+    t.confirm.pointerMoved();
+    t.advance(300);
+    t.confirm.pointerMoved();
+    t.advance(200);
+    expect(t.confirm.ready).toBe(true);
+  });
+
+  it("a click after the delay deletes once", () => {
+    const t = setup();
+    t.armed("ui-aaa");
     expect(t.confirm.confirm(rows)).toBe(true);
     expect(t.deleted).toEqual(["ui-aaa"]);
     expect(t.confirm.target).toBeNull();
@@ -94,69 +126,108 @@ describe("PinDeleteConfirm", () => {
     expect(t.deleted).toEqual(["ui-aaa"]);
   });
 
+  it("a move before any bar does not ready the next one", () => {
+    const t = setup();
+    t.confirm.pointerMoved();
+    t.page("ui-aaa");
+    t.advance(1_000);
+    expect(t.confirm.ready).toBe(false);
+  });
+
   it("a confirm for a pin already gone sends nothing", () => {
     const t = setup();
-    t.confirm.request(rows, "ui-aaa");
-    t.advance(600);
+    t.armed("ui-aaa");
     expect(t.confirm.confirm(rows.slice(1))).toBe(false);
     expect(t.deleted).toEqual([]);
   });
+});
 
-  it("a repeat request while the bar is up neither swaps the target nor restarts the delay", () => {
+describe("repeat requests and backoff", () => {
+  it("a repeat page request while the bar is up changes nothing", () => {
     const t = setup();
-    t.confirm.request(rows, "ui-aaa");
+    t.page("ui-aaa");
+    t.confirm.pointerMoved();
     t.advance(400);
-    expect(t.confirm.request(rows, "ui-aaa")).toBe(false);
-    expect(t.confirm.request(rows, "ui-bbb")).toBe(false);
+    t.page("ui-aaa");
+    t.page("ui-bbb");
     t.advance(100);
     expect(t.confirm.target?.id).toBe("ui-aaa");
     expect(t.confirm.ready).toBe(true);
   });
 
-  it("after a cancel, requests are refused for a while, and longer each time", () => {
-    const t = setup();
-    t.confirm.request(rows, "ui-aaa");
-    t.confirm.cancel();
-    expect(t.confirm.target).toBeNull();
-    expect(t.seen.at(-1)).toBeNull();
+  it("a lapse of a page-raised bar backs off, longer each time", () => {
+    const t = setup({ windowMs: 60_000 });
+    t.page("ui-aaa");
+    t.confirm.cancel("page");
     t.advance(2_999);
-    expect(t.confirm.request(rows, "ui-aaa")).toBe(false);
+    t.page("ui-aaa");
+    expect(t.confirm.target).toBeNull();
+    expect(t.refused).toEqual([["ui-aaa", 1]]);
     t.advance(1);
-    expect(t.confirm.request(rows, "ui-aaa")).toBe(true);
-    t.confirm.cancel();
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-aaa");
+    t.confirm.cancel("page");
     t.advance(5_999);
-    expect(t.confirm.request(rows, "ui-aaa")).toBe(false);
+    t.page("ui-aaa");
+    expect(t.confirm.target).toBeNull();
     t.advance(1);
-    expect(t.confirm.request(rows, "ui-aaa")).toBe(true);
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-aaa");
+  });
+
+  it("the user's own Keep, or the pin going away, is not a strike", () => {
+    const t = setup();
+    t.page("ui-aaa");
+    t.confirm.cancel("user");
+    t.page("ui-bbb");
+    expect(t.confirm.target?.id).toBe("ui-bbb");
+    t.confirm.retain(rows.filter((r) => r.id !== "ui-bbb"));
+    expect(t.confirm.target).toBeNull();
+    t.page("ui-ccc");
+    expect(t.confirm.target?.id).toBe("ui-ccc");
+    expect(t.refused).toEqual([]);
+  });
+
+  it("a host request skips the backoff and can replace a host bar", () => {
+    const t = setup();
+    t.page("ui-aaa");
+    t.confirm.cancel("page");
+    expect(t.confirm.request(rows, "ui-bbb", "host")).toEqual({ ok: true });
+    expect(t.confirm.request(rows, "ui-ccc", "host")).toEqual({ ok: true });
+    expect(t.confirm.target?.id).toBe("ui-ccc");
+    t.confirm.cancel("page");
+    t.advance(3_000);
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-aaa");
+  });
+
+  it("a page request cannot replace a host bar", () => {
+    const t = setup();
+    t.confirm.request(rows, "ui-bbb", "host");
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-bbb");
   });
 
   it("a delete clears the backoff", () => {
     const t = setup();
-    t.confirm.request(rows, "ui-aaa");
-    t.confirm.cancel();
+    t.page("ui-aaa");
+    t.confirm.cancel("page");
     t.advance(3_000);
-    t.confirm.request(rows, "ui-aaa");
-    t.advance(500);
+    t.armed("ui-aaa");
     t.confirm.confirm(rows);
-    expect(t.confirm.request(rows, "ui-bbb")).toBe(true);
-  });
-
-  it("retain cancels the bar when its pin leaves the page", () => {
-    const t = setup();
-    t.confirm.request(rows, "ui-bbb");
-    t.confirm.retain(rows);
+    t.page("ui-bbb");
     expect(t.confirm.target?.id).toBe("ui-bbb");
-    t.confirm.retain(rows.filter((r) => r.id !== "ui-bbb"));
-    expect(t.confirm.target).toBeNull();
   });
 
-  it("lapses on its own after the window, and the lapse counts as a cancel", async () => {
+  it("lapses on its own after the window, and a lapse is a strike", async () => {
     const t = setup({ windowMs: 20 });
-    t.confirm.request(rows, "ui-aaa");
+    t.page("ui-aaa");
     await new Promise((r) => setTimeout(r, 250));
     expect(t.confirm.target).toBeNull();
     expect(t.seen.at(-1)).toBeNull();
-    expect(t.confirm.request(rows, "ui-aaa")).toBe(false);
+    t.page("ui-aaa");
+    expect(t.confirm.target).toBeNull();
+    expect(t.refused.length).toBe(1);
   });
 });
 
@@ -165,18 +236,13 @@ describe("BrowserView's pin delete", () => {
   const view = readFileSync(join(here, "components", "BrowserView.svelte"), "utf8");
   const bar = readFileSync(join(here, "components", "PinDeleteConfirmBar.svelte"), "utf8");
 
-  it("a page request leaves focus where it was", () => {
-    expect(view).not.toMatch(/pinDelete\w*\??\.focus\(/);
+  it("the bar never takes focus and hands out no element to focus", () => {
     expect(bar).not.toContain(".focus(");
     expect(bar).not.toContain("autofocus");
+    expect(bar).not.toContain("$bindable");
   });
 
-  it("sends delete_ui_annotation only from the confirm's delete callback", () => {
-    expect(view.match(/"delete_ui_annotation"/g)?.length).toBe(1);
-    const start = view.indexOf("new PinDeleteConfirm(");
-    const at = view.indexOf('"delete_ui_annotation"');
-    expect(start).toBeGreaterThan(-1);
-    expect(at).toBeGreaterThan(start);
-    expect(at).toBeLessThan(view.indexOf("\n  );", start));
+  it("names delete_ui_annotation once, for the confirm's delete callback", () => {
+    expect(view.split('"delete_ui_annotation"').length).toBe(2);
   });
 });

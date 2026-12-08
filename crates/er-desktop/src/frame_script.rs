@@ -709,7 +709,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     popoverEl.appendChild(p);
     layer.appendChild(popoverEl);
     applyOverlayPosition(popoverEl,clampOverlayPosition(s,popoverEl,POPOVER_EST_W,POPOVER_EST_H));
-    popoverTimer=setTimeout(hidePopover,8000);
+    popoverTimer=setTimeout(hidePopover,opts.ms>0?Math.min(opts.ms,8000):8000);
   }
 
   var composerEl=null;

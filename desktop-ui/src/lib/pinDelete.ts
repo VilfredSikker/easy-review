@@ -12,6 +12,15 @@ export interface PinDeleteTarget {
   text: string;
 }
 
+export type PinDeleteSource = "page" | "host";
+
+export type PinDeleteEnd = "user" | "page" | "gone";
+
+export type PinDeleteAsk =
+  | { ok: true }
+  | { ok: false; reason: "busy" | "unknown" }
+  | { ok: false; reason: "backoff"; retryInMs: number };
+
 export interface PinDeleteOptions {
   windowMs?: number;
   armDelayMs?: number;
@@ -33,7 +42,8 @@ export function pinDeleteTarget(rows: readonly PinRow[], id: unknown): PinDelete
 
 export class PinDeleteConfirm {
   private pending: PinDeleteTarget | null = null;
-  private armedAt = 0;
+  private source: PinDeleteSource = "page";
+  private pointerAt: number | null = null;
   private refuseUntil = 0;
   private strikes = 0;
   private readonly gate: ConfirmGate;
@@ -50,7 +60,7 @@ export class PinDeleteConfirm {
     this.cooldownMs = options.cooldownMs ?? PIN_DELETE_COOLDOWN_MS;
     this.now = options.now ?? Date.now;
     this.gate = new ConfirmGate(options.windowMs ?? PIN_DELETE_WINDOW_MS, (armed) => {
-      if (!armed) this.dismiss();
+      if (!armed) this.end("page");
     });
   }
 
@@ -58,19 +68,32 @@ export class PinDeleteConfirm {
     return this.pending;
   }
 
-  get ready(): boolean {
-    return this.pending !== null && this.now() - this.armedAt >= this.armDelayMs;
+  get readyAt(): number | null {
+    if (this.pending === null || this.pointerAt === null) return null;
+    return this.pointerAt + this.armDelayMs;
   }
 
-  request(rows: readonly PinRow[], id: unknown): boolean {
-    if (this.pending !== null) return false;
-    if (this.now() < this.refuseUntil) return false;
+  get ready(): boolean {
+    const at = this.readyAt;
+    return at !== null && this.now() >= at;
+  }
+
+  request(rows: readonly PinRow[], id: unknown, source: PinDeleteSource = "page"): PinDeleteAsk {
+    if (this.pending !== null && (source === "page" || this.source === "page")) return { ok: false, reason: "busy" };
     const target = pinDeleteTarget(rows, id);
-    if (target === null) return false;
-    this.armedAt = this.now();
+    if (target === null) return { ok: false, reason: "unknown" };
+    if (source === "page" && this.now() < this.refuseUntil) {
+      return { ok: false, reason: "backoff", retryInMs: this.refuseUntil - this.now() };
+    }
+    this.source = source;
+    this.pointerAt = null;
     this.gate.arm();
     this.set(target);
-    return true;
+    return { ok: true };
+  }
+
+  pointerMoved() {
+    if (this.pending !== null && this.pointerAt === null) this.pointerAt = this.now();
   }
 
   confirm(rows: readonly PinRow[]): boolean {
@@ -79,31 +102,35 @@ export class PinDeleteConfirm {
     this.set(null);
     this.gate.reset();
     this.strikes = 0;
+    this.refuseUntil = 0;
     if (!rows.some((row) => row.id === pending.id)) return false;
     this.onDelete(pending.id);
     return true;
   }
 
-  cancel() {
+  cancel(why: PinDeleteEnd) {
+    this.end(why);
     this.gate.reset();
-    this.dismiss();
   }
 
   retain(rows: readonly PinRow[]) {
     const pending = this.pending;
-    if (pending !== null && !rows.some((row) => row.id === pending.id)) this.cancel();
+    if (pending !== null && !rows.some((row) => row.id === pending.id)) this.cancel("gone");
   }
 
-  private dismiss() {
+  private end(why: PinDeleteEnd) {
     if (this.pending === null) return;
-    this.strikes = Math.min(this.strikes + 1, MAX_STRIKES);
-    this.refuseUntil = this.now() + this.cooldownMs * 2 ** (this.strikes - 1);
+    if (why === "page" && this.source === "page") {
+      this.strikes = Math.min(this.strikes + 1, MAX_STRIKES);
+      this.refuseUntil = this.now() + this.cooldownMs * 2 ** (this.strikes - 1);
+    }
     this.set(null);
   }
 
   private set(target: PinDeleteTarget | null) {
     if (this.pending === target) return;
     this.pending = target;
+    if (target === null) this.pointerAt = null;
     this.onChange(target);
   }
 }
@@ -112,8 +139,10 @@ export function handlePinDeletePayload(
   data: Record<string, unknown>,
   confirm: PinDeleteConfirm,
   rows: readonly PinRow[],
+  onRefused: (id: string, retryInMs: number) => void = () => {},
 ): boolean {
   if (data.__er_pin_delete !== true) return false;
-  confirm.request(rows, data.id);
+  const ask = confirm.request(rows, data.id, "page");
+  if (!ask.ok && ask.reason === "backoff") onRefused(data.id as string, ask.retryInMs);
   return true;
 }
