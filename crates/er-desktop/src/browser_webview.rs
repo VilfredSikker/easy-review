@@ -658,6 +658,15 @@ mod tests {
     }
 
     #[test]
+    fn a_page_can_only_ask_for_a_pin_delete() {
+        assert!(FRAME_SCRIPT.contains("reportToHost({__er_pin_delete:true,id:id})"));
+        assert!(!FRAME_SCRIPT.contains("delete_ui_annotation"));
+        assert!(!FRAME_SCRIPT.contains("er_send"));
+        let ask = serde_json::json!({ "__er_pin_delete": true, "id": "ui-made-up" });
+        assert_eq!(relayed_payload(ask.clone()), Some(ask));
+    }
+
+    #[test]
     fn browser_webview_uses_the_view_state() {
         let (first, second) = (TabKey::next(), TabKey::next());
         let view = ViewStateHandle::default();

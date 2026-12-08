@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -7,6 +7,7 @@
   import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
   import { ConfirmGate } from "$lib/confirmGate";
+  import { PinDeleteConfirm, type PinDeleteTarget } from "$lib/pinDelete";
   import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
@@ -28,6 +29,7 @@
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
+  import PinDeleteConfirmBar from "./PinDeleteConfirmBar.svelte";
   import type { AnnotationSubmission } from "./AnnotationComposer.svelte";
   import {
     composerSubmission,
@@ -48,6 +50,9 @@
   let clearAllArmed = $state(false);
   const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
   const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
+  let pinDeleteTarget = $state<PinDeleteTarget | null>(null);
+  let pinDeleteBtn = $state<HTMLButtonElement | null>(null);
+  const pinDelete = new PinDeleteConfirm((t) => (pinDeleteTarget = t));
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
@@ -68,6 +73,8 @@
     ).length,
   );
   const pageHasAnnotations = $derived(pageAnnotationCount > 0);
+  const pagePins = () =>
+    (pageView.current?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url));
   const copyable = (a: { stale?: boolean }) => !(exportOptions.prefs.onlyUnresolved && a.stale);
   const copyablePageCount = $derived(
     (pageView.current?.ui_annotations ?? []).filter(
@@ -97,6 +104,27 @@
   function resetPendingClear() {
     clearPageGate.reset();
     clearAllGate.reset();
+    pinDelete.cancel();
+  }
+
+  function requestPinDelete(id: unknown) {
+    if (!pinDelete.request(pagePins(), id)) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) void tick().then(() => pinDeleteBtn?.focus());
+  }
+
+  function confirmPinDelete() {
+    const id = pinDelete.confirm(pagePins());
+    if (id === null) return;
+    if (browser.highlightPinId === id) browser.highlightPinId = null;
+    if (browser.scrollToId === id) browser.scrollToId = null;
+    void app.cmd("delete_ui_annotation", { id }).then(() => syncPinsToPage());
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (pinDeleteTarget === null || e.key !== "Escape") return;
+    e.preventDefault();
+    pinDelete.cancel();
   }
 
   $effect(() => {
@@ -575,6 +603,7 @@
         if (browser.layout === "fullscreen") void browser.setLayout("hidden");
         return true;
       case "dismiss-overlay":
+        pinDelete.cancel();
         dismissBrowserAnnotationComposerNow();
         return true;
       default:
@@ -605,6 +634,7 @@
     onPageShortcut,
     (data) => {
       if (data.__er_annotate_off !== true) return false;
+      pinDelete.cancel();
       void browser.setAnnotateMode(false);
       return true;
     },
@@ -639,6 +669,11 @@
       return true;
     },
     onReanchorResult,
+    (data) => {
+      if (data.__er_pin_delete !== true) return false;
+      requestPinDelete(data.id);
+      return true;
+    },
     (data) => {
       if (data.__er_annotate && browser.annotateMode) {
         browser.pendingIframeClick = iframeClick(data);
@@ -830,12 +865,22 @@
   });
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 <div
   class="flex flex-col h-full w-full bg-bg border-l border-hairline"
   role="region"
   aria-label="Browser view"
 >
-  <div class="flex items-center gap-1 px-2 py-1.5 border-b border-hairline shrink-0" data-testid="browser-toolbar">
+  <div class="relative flex items-center gap-1 px-2 py-1.5 border-b border-hairline shrink-0" data-testid="browser-toolbar">
+    {#if pinDeleteTarget}
+      <PinDeleteConfirmBar
+        target={pinDeleteTarget}
+        bind:deleteButton={pinDeleteBtn}
+        onConfirm={confirmPinDelete}
+        onCancel={() => pinDelete.cancel()}
+      />
+    {/if}
     <button
       type="button"
       class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
@@ -1039,6 +1084,7 @@
         {onHoverPin}
         {queryHoverAt}
         onPointerLeave={clearHoverState}
+        onDeletePin={requestPinDelete}
         getIframeRect={() => browserPaneEl?.getBoundingClientRect() ?? null}
         onSubmit={submitAnnotation}
       />
