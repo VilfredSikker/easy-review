@@ -153,7 +153,7 @@ impl ListedFacts {
     }
 }
 
-// ADR 0125
+// ADR 0126
 pub(crate) fn patch_listed_facts(
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
