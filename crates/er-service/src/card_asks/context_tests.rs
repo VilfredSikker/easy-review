@@ -594,14 +594,24 @@ fn a_diff_without_index_lines_or_too_many_files_confirms_nothing() {
         confirmed(&pr, &pr.head, &short),
         pr_head(true, &pr.head, HeadOnDisk::InRepository)
     );
-    let mut many = full.clone();
-    for n in 0..200 {
-        many.push_str(&format!(
-            "diff --git a/gen/f{n}.rs b/gen/f{n}.rs\ndeleted file mode 100644\nindex 1111111..0000000\n"
-        ));
-    }
+    let deploy = er_core::diff::filter_raw_diff_by_paths(&full, &["deploy.yml".to_string()]);
+    assert!(deploy.contains("index "), "{deploy}");
+    let with_copies = |copies: usize| {
+        let mut raw = full.clone();
+        if !raw.ends_with('\n') {
+            raw.push('\n');
+        }
+        for _ in 0..copies {
+            raw.push_str(&deploy);
+        }
+        raw
+    };
     assert_eq!(
-        confirmed(&pr, &pr.head, &many),
+        confirmed(&pr, &pr.head, &with_copies(198)),
+        pr_head(false, &pr.head, HeadOnDisk::InRepository)
+    );
+    assert_eq!(
+        confirmed(&pr, &pr.head, &with_copies(199)),
         pr_head(true, &pr.head, HeadOnDisk::InRepository)
     );
 }
@@ -870,4 +880,28 @@ fn a_branch_checked_out_in_a_worktree_is_asked_there() {
         assert_eq!(tab.shown_root, repo);
         assert_eq!(tab.current_branch, moved.tab.current_branch);
     });
+}
+
+#[test]
+fn a_quoted_deleted_path_confirms_nothing() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let pr = pr_fixture(dir.path(), "pr-topic");
+    let mut raw = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    assert_eq!(
+        confirmed(&pr, &pr.head, &raw),
+        pr_head(false, &pr.head, HeadOnDisk::InRepository)
+    );
+    raw.push_str(
+        "\ndiff --git \"a/docs/r\\303\\251sum\\303\\251.md\" \"b/docs/r\\303\\251sum\\303\\251.md\"\n\
+         deleted file mode 100644\n\
+         index 1234567..0000000\n\
+         --- \"a/docs/r\\303\\251sum\\303\\251.md\"\n\
+         +++ /dev/null\n\
+         @@ -1 +0,0 @@\n\
+         -old\n",
+    );
+    assert_eq!(
+        confirmed(&pr, &pr.head, &raw),
+        pr_head(true, &pr.head, HeadOnDisk::InRepository)
+    );
 }

@@ -99,6 +99,12 @@ fn new_blobs_of(raw: &str) -> Option<Vec<(String, Option<String>)>> {
                 .saturating_add(header.byte_length)
                 .min(raw.len());
             let section = raw.get(header.byte_offset..end)?;
+            let quoted = section.lines().next().is_none_or(|line| line.contains('"'))
+                || header.path.contains('"')
+                || header.path.starts_with("diff --git");
+            if quoted {
+                return None;
+            }
             let line = section
                 .lines()
                 .take_while(|line| !line.starts_with("@@"))
