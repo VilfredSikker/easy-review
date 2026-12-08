@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::actions::{PrAction, RepoMergeSettings};
 use crate::burst::{BurstGuard, Refusal, BURST_CALLS, BURST_REFILL_SECS};
 use crate::cache::TtlCache;
-use crate::classify::{classify, GhOutput};
+use crate::classify::{classify, classify_at, GhOutput};
 use crate::error::{GhError, RateKind};
 use crate::gate::{Caller, Clock, RateBlock, RateGate};
 use crate::ledger::{Ledger, RateSample, UsageReport};
@@ -202,14 +202,15 @@ impl CliGitHub {
             max_stdout,
             env,
         };
-        let output = self.resolve_reset(classify(self.runner.run(&call), include, paginated));
+        let output = classify_at(self.runner.run(&call), include, paginated, (self.clock)());
+        let output = self.resolve_reset(output);
         let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let line = self
             .ledger
             .record_result((self.clock)(), args, self.caller, &output, elapsed);
         log_call(line);
         self.gate.observe(reaches_api(args), &output);
-        let output = output?;
+        let output = output.map_err(|error| self.named_hold(error))?;
         if let Some(cap) = max_stdout {
             if output.body.len() > cap {
                 return Err(GhError::TooLarge {
@@ -267,10 +268,11 @@ impl CliGitHub {
                 log::info!(target: "er.github", "rate limit: the {name} budget is spent until {reset}");
                 known(Some(reset))
             }
+            Spent::None if reset_epoch_secs.is_some() => known(reset_epoch_secs),
             Spent::None => {
                 log::info!(
                     target: "er.github",
-                    "rate limit answered with budget left in every bucket; treating it as a slow-down"
+                    "rate limit with no reset and budget left in every bucket; treating it as a slow-down"
                 );
                 GhError::RateLimited {
                     reset_epoch_secs: None,
@@ -280,6 +282,25 @@ impl CliGitHub {
             }
             Spent::Unread => known(reset_epoch_secs),
         })
+    }
+
+    fn named_hold(&self, error: GhError) -> GhError {
+        match error {
+            GhError::RateLimited {
+                reset_epoch_secs: None,
+                kind: RateKind::SlowDown,
+                message,
+            } => GhError::RateLimited {
+                reset_epoch_secs: self
+                    .gate
+                    .blocked()
+                    .filter(|block| block.kind == RateKind::SlowDown)
+                    .map(|block| block.until_epoch_secs),
+                kind: RateKind::SlowDown,
+                message,
+            },
+            error => error,
+        }
     }
 
     pub(crate) fn run_detached(&self, args: &[String], dir: Option<&str>) -> std::io::Result<()> {
@@ -1512,13 +1533,14 @@ mod tests {
         let now = Arc::new(AtomicU64::new(CORE_RESET - 600));
         let github = at(&now, &runner);
         let error = github.background_view().pr_checks_remote("o", "r", 7);
+        let held_until = CORE_RESET - 600 + crate::UNKNOWN_RESET_SECS;
         assert!(matches!(
             error,
             Err(GhError::RateLimited {
-                reset_epoch_secs: None,
+                reset_epoch_secs: Some(until),
                 kind: RateKind::SlowDown,
                 ..
-            })
+            }) if until == held_until
         ));
         assert_eq!(
             github.rate_limited(),
@@ -1526,6 +1548,30 @@ mod tests {
                 until_epoch_secs: CORE_RESET - 600 + crate::UNKNOWN_RESET_SECS,
                 reset_known: false,
                 kind: RateKind::SlowDown,
+            })
+        );
+    }
+
+    #[test]
+    fn a_spent_header_reset_stands_when_the_read_shows_budget_left() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            graphql_rate_limited(),
+        );
+        runner.script(&["gh", "api", "rate_limit"], buckets(4000, 4919));
+        let now = Arc::new(AtomicU64::new(RESET - 600));
+        let github = at(&now, &runner);
+        assert!(github
+            .background_view()
+            .repo_merge_settings("o", "r")
+            .is_err());
+        assert_eq!(
+            github.rate_limited(),
+            Some(RateBlock {
+                until_epoch_secs: RESET,
+                reset_known: true,
+                kind: RateKind::Exhausted,
             })
         );
     }
@@ -1545,7 +1591,7 @@ mod tests {
                 "gh: You have exceeded a secondary rate limit. (HTTP 403)",
             )),
         );
-        let start = er_core::clock::now_epoch_secs();
+        let start = 1_000_000;
         let now = Arc::new(AtomicU64::new(start));
         let github = at(&now, &runner);
         let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1558,10 +1604,7 @@ mod tests {
         let block = github.rate_limited().unwrap();
         assert_eq!(block.kind, RateKind::SlowDown);
         assert!(block.reset_known);
-        assert!(
-            (start + 30..=start + 32).contains(&block.until_epoch_secs),
-            "{block:?}"
-        );
+        assert_eq!(block.until_epoch_secs, start + 30);
         assert_eq!(runner.rate_limit_reads(), 0);
         assert_eq!(*heard.lock().unwrap(), vec![block]);
         assert!(block

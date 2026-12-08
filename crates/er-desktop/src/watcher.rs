@@ -88,7 +88,7 @@ impl Follower {
         if let Some(moved) = self.watched.as_ref().filter(|w| w.root_moved()) {
             let asked = (moved.key, moved.root.clone());
             if self.reloaded_for.as_ref() != Some(&asked) {
-                refresh(service, moved.key, &moved.tab);
+                refresh(service, moved.key, &moved.tab, false);
                 self.reloaded_for = Some(asked);
             }
         }
@@ -100,14 +100,14 @@ impl Follower {
     pub fn on_change(&self, service: &ServiceHost) -> bool {
         self.watched
             .as_ref()
-            .is_some_and(|w| refresh(service, w.key, &w.tab))
+            .is_some_and(|w| refresh(service, w.key, &w.tab, true))
     }
 }
 
 /// Posts a refresh of `key`'s content that clears the reviewed marks of files
 /// whose diff changed. Never waits: the
 /// push brings the new diff and marks. Answers whether it posted.
-pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool {
+pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor, background: bool) -> bool {
     let Some(handle) = service.started(&actor_key(tab)) else {
         return false;
     };
@@ -115,7 +115,7 @@ pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor) -> bool 
         key,
         force: false,
         adopt_head_oid: None,
-        background: true,
+        background,
     };
     let send: SendRefresh = Arc::new(move || handle.send(refresh.clone()));
     if REFRESHES.post(key, send) {

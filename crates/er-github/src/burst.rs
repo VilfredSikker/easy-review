@@ -27,8 +27,10 @@ impl BurstGuard {
         let tolerance = (BURST_CALLS - 1) * BURST_REFILL_SECS;
         let full_at = spent.full_at.max(now);
         if full_at <= now + tolerance {
+            if full_at <= now {
+                spent.refusing = false;
+            }
             spent.full_at = full_at + BURST_REFILL_SECS;
-            spent.refusing = false;
             return Ok(());
         }
         let error = GhError::RateLimited {
@@ -87,5 +89,23 @@ mod tests {
         taken(&guard, 1_000, BURST_CALLS);
         let later = 1_000 + BURST_CALLS * BURST_REFILL_SECS;
         assert_eq!(taken(&guard, later, 100), BURST_CALLS);
+    }
+
+    #[test]
+    fn a_loop_that_stays_over_the_cap_is_told_once_until_the_bucket_refills() {
+        let guard = BurstGuard::default();
+        let mut firsts = 0;
+        for second in 0..600 {
+            for _ in 0..10 {
+                if matches!(guard.take(1_000 + second), Err(Refusal::First(_))) {
+                    firsts += 1;
+                }
+            }
+        }
+        assert_eq!(firsts, 1);
+        let refilled = 1_000 + 600 + BURST_CALLS * BURST_REFILL_SECS;
+        assert!(guard.take(refilled).is_ok());
+        assert_eq!(taken(&guard, refilled, BURST_CALLS - 1), BURST_CALLS - 1);
+        assert!(matches!(guard.take(refilled), Err(Refusal::First(_))));
     }
 }

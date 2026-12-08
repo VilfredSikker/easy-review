@@ -8,8 +8,8 @@ use crate::app_records::sidebar::{
 /// the repo merge settings run in parallel; a failing check then adds one
 /// check-runs call for its details.
 /// Returns None when the status bundle fails (e.g. no network, a rate limit,
-/// gh not authed), or when `gh pr checks` hits a rate limit. Other checks and
-/// failed-check detail failures are non-fatal — the snapshot still populates.
+/// gh not authed), or when any later lookup hits a rate limit. Other lookup
+/// failures are non-fatal — the snapshot still populates.
 pub(crate) fn fetch_github_status(
     github: &dyn er_github::GitHub,
     owner: &str,
@@ -36,7 +36,7 @@ pub(crate) fn fetch_github_status(
     let head_branch_exists =
         head_branch_exists_after_close(github, owner, repo, &overview, repo_merge.as_ref());
     let (base_has_merge_queue, in_merge_queue) =
-        merge_queue_status(github, owner, repo, number, &overview);
+        merge_queue_status(github, owner, repo, number, &overview)?;
     let can_bypass_rules =
         can_bypass_rules(github, owner, repo, number, &overview, base_has_merge_queue);
     let comments = bundle.comments;
@@ -82,12 +82,8 @@ pub(crate) fn fetch_github_status(
         repo,
         &overview.head_ref_oid,
         &checks,
-        |owner, repo, head| {
-            github
-                .failed_checks_remote(owner, repo, head)
-                .map_err(anyhow::Error::from)
-        },
-    );
+        |owner, repo, head| github.failed_checks_remote(owner, repo, head),
+    )?;
     let check_summaries: Vec<CheckSummary> = checks.into_iter().map(CheckSummary::from).collect();
     let reviewers = github_reviewers(&overview, &reviews);
     let body_gaps = er_core::pr_template::missing_template_headings(
@@ -149,16 +145,16 @@ fn failed_check_details(
     repo: &str,
     head_oid: &str,
     checks: &[er_github::CheckRun],
-    fetch: impl FnOnce(&str, &str, &str) -> anyhow::Result<Vec<er_github::FailedCheck>>,
-) -> Vec<FailedCheckSummary> {
+    fetch: impl FnOnce(&str, &str, &str) -> Result<Vec<er_github::FailedCheck>, er_github::GhError>,
+) -> Option<Vec<FailedCheckSummary>> {
     if head_oid.is_empty() || !checks.iter().any(er_github::check_run_is_failing) {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    fetch(owner, repo, head_oid)
-        .unwrap_or_default()
-        .into_iter()
-        .map(FailedCheckSummary::from)
-        .collect()
+    let fetched = match fetch(owner, repo, head_oid) {
+        Err(er_github::GhError::RateLimited { .. }) => return None,
+        fetched => fetched.unwrap_or_default(),
+    };
+    Some(fetched.into_iter().map(FailedCheckSummary::from).collect())
 }
 
 /// Delete/Restore branch only make sense once a same-repo PR is merged or
@@ -191,14 +187,16 @@ fn merge_queue_status(
     repo: &str,
     number: u64,
     overview: &er_github::PrOverviewFull,
-) -> (bool, bool) {
+) -> Option<(bool, bool)> {
     let has_queue = overview.state == "OPEN"
         && github.cached_base_has_merge_queue(owner, repo, &overview.base_ref_name) == Some(true);
-    let queued = has_queue
-        && github
-            .pr_in_merge_queue(owner, repo, number)
-            .unwrap_or(false);
-    (has_queue, queued)
+    if !has_queue {
+        return Some((false, false));
+    }
+    match github.pr_in_merge_queue(owner, repo, number) {
+        Err(er_github::GhError::RateLimited { .. }) => None,
+        queued => Some((true, queued.unwrap_or(false))),
+    }
 }
 
 /// Only a blocked PR can use a bypass, so other states skip the lookup. A
@@ -257,16 +255,18 @@ mod tests {
             calls.set(calls.get() + 1);
             Ok(Vec::new())
         });
-        assert!(details.is_empty());
+        assert_eq!(details.map(|d| d.len()), Some(0));
         assert_eq!(calls.get(), 0);
     }
 
     #[test]
     fn a_fetch_error_leaves_the_details_empty() {
         let details = failed_check_details("o", "r", "abc", &[check("FAILURE")], |_, _, _| {
-            Err(anyhow::anyhow!("gh down"))
+            Err(er_github::GhError::Network {
+                message: "gh down".into(),
+            })
         });
-        assert!(details.is_empty());
+        assert_eq!(details.map(|d| d.len()), Some(0));
     }
 
     #[test]
@@ -279,8 +279,81 @@ mod tests {
                 url: Some("https://ci/lint".to_string()),
             }])
         });
+        let details = details.unwrap_or_default();
         assert_eq!(details.len(), 1);
         assert_eq!(details[0].name, "lint");
         assert_eq!(details[0].summary, "2 errors");
+    }
+
+    fn limited() -> er_github::GhError {
+        er_github::GhError::RateLimited {
+            reset_epoch_secs: Some(1_003),
+            kind: er_github::RateKind::OverBudget,
+            message: String::new(),
+        }
+    }
+
+    fn open_pr() -> er_github::PrStatusBundle {
+        er_github::PrStatusBundle {
+            overview: er_github::PrOverviewFull {
+                number: 7,
+                title: "t".into(),
+                body: String::new(),
+                state: "OPEN".into(),
+                is_draft: false,
+                author: "a".into(),
+                url: String::new(),
+                review_decision: None,
+                mergeable: None,
+                head_ref_name: "feat".into(),
+                base_ref_name: "main".into(),
+                labels: Vec::new(),
+                merge_state_status: None,
+                head_ref_oid: "abc".into(),
+                is_cross_repository: false,
+                auto_merge_method: None,
+                created_at: None,
+                review_requests: Vec::new(),
+                commit_count: 1,
+            },
+            comments: Vec::new(),
+            comments_count: 0,
+            reviews: Vec::new(),
+            reviews_count: 0,
+        }
+    }
+
+    fn status_with(github: er_github::FakeGitHub) -> Option<GithubStatusRecord> {
+        let hook = |_: &str, _: &[(&str, String)]| {};
+        fetch_github_status(&github, "o", "r", 7, &hook)
+    }
+
+    fn scripted() -> er_github::FakeGitHub {
+        er_github::FakeGitHub::default()
+            .with_pr_status_remote(Ok(open_pr()))
+            .with_cached_repo_merge_settings(None)
+            .with_cached_viewer_can_bypass(None)
+            .with_cached_pr_template(None)
+    }
+
+    #[test]
+    fn a_rate_limit_partway_through_the_fetch_publishes_nothing() {
+        let failing_details = scripted()
+            .with_pr_checks_remote(Ok(vec![check("FAILURE")]))
+            .with_failed_checks_remote(Err(limited()))
+            .with_cached_base_has_merge_queue(Some(false));
+        assert!(status_with(failing_details).is_none());
+
+        let queue = scripted()
+            .with_pr_checks_remote(Ok(vec![check("SUCCESS")]))
+            .with_cached_base_has_merge_queue(Some(true))
+            .with_pr_in_merge_queue(Err(limited()));
+        assert!(status_with(queue).is_none());
+
+        let fine = scripted()
+            .with_pr_checks_remote(Ok(vec![check("SUCCESS")]))
+            .with_cached_base_has_merge_queue(Some(true))
+            .with_pr_in_merge_queue(Ok(true));
+        assert!(status_with(fine).is_some_and(|status| status.in_merge_queue));
     }
 }

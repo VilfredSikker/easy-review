@@ -21,7 +21,8 @@ pub struct RateBlock {
 impl RateBlock {
     pub fn error(&self) -> GhError {
         GhError::RateLimited {
-            reset_epoch_secs: self.reset_known.then_some(self.until_epoch_secs),
+            reset_epoch_secs: (self.reset_known || self.kind == RateKind::SlowDown)
+                .then_some(self.until_epoch_secs),
             kind: self.kind,
             message: String::new(),
         }

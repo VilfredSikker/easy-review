@@ -34,6 +34,15 @@ pub fn classify(
     include: bool,
     paginated: bool,
 ) -> Result<GhOutput, GhError> {
+    classify_at(spawn, include, paginated, er_core::clock::now_epoch_secs())
+}
+
+pub fn classify_at(
+    spawn: std::io::Result<Output>,
+    include: bool,
+    paginated: bool,
+    now: u64,
+) -> Result<GhOutput, GhError> {
     let output = match spawn {
         Ok(output) => output,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -74,13 +83,13 @@ pub fn classify(
             });
         }
         if let Some(block) = blocks.iter().find(|block| block.status() >= 400) {
-            return Err(http_error(block, &body, &stderr));
+            return Err(http_error(block, &body, &stderr, now));
         }
         if let Some(block) = blocks
             .iter()
             .find(|block| block.get("x-ratelimit-remaining") == Some("0"))
         {
-            return Err(rate_limited(block, &body));
+            return Err(rate_limited(block, &body, now));
         }
     }
 
@@ -216,7 +225,7 @@ fn parse_header_block(stdout: &[u8], start: usize) -> Option<(GhHeaders, usize)>
     }
 }
 
-fn http_error(block: &GhHeaders, body: &[u8], stderr: &str) -> GhError {
+fn http_error(block: &GhHeaders, body: &[u8], stderr: &str, now: u64) -> GhError {
     let code = block.status();
     let message = if code == 422 {
         unprocessable_message(body, stderr, code)
@@ -226,9 +235,9 @@ fn http_error(block: &GhHeaders, body: &[u8], stderr: &str) -> GhError {
     match code {
         401 => GhError::Unauthenticated { message },
         404 => GhError::NotFound { message },
-        403 if is_rate_limit(block, body) => rate_limited(block, body),
+        403 if is_rate_limit(block, body) => rate_limited(block, body, now),
         403 => GhError::Forbidden { message },
-        429 => rate_limited(block, body),
+        429 => rate_limited(block, body, now),
         409 => GhError::Conflict { message },
         422 => GhError::Unprocessable { message },
         406 | 413 if is_too_large(body) => GhError::TooLarge { message },
@@ -239,7 +248,7 @@ fn http_error(block: &GhHeaders, body: &[u8], stderr: &str) -> GhError {
     }
 }
 
-fn rate_limited(block: &GhHeaders, body: &[u8]) -> GhError {
+fn rate_limited(block: &GhHeaders, body: &[u8], now: u64) -> GhError {
     let exhausted = block.get("x-ratelimit-remaining") == Some("0");
     let slow_down =
         says_slow_down(&body_text(body)) || (!exhausted && block.get("retry-after").is_some());
@@ -249,7 +258,7 @@ fn rate_limited(block: &GhHeaders, body: &[u8]) -> GhError {
         RateKind::Exhausted
     };
     GhError::RateLimited {
-        reset_epoch_secs: reset_epoch_secs(block, kind),
+        reset_epoch_secs: reset_epoch_secs(block, kind, now),
         kind,
         message: http_message(body, "", block.status()),
     }
@@ -291,12 +300,12 @@ fn is_too_large(body: &[u8]) -> bool {
     text.contains("too_large") || text.contains("exceeded the maximum number")
 }
 
-fn reset_epoch_secs(block: &GhHeaders, kind: RateKind) -> Option<u64> {
+fn reset_epoch_secs(block: &GhHeaders, kind: RateKind, now: u64) -> Option<u64> {
     if let Some(secs) = block
         .get("retry-after")
         .and_then(|value| value.trim().parse::<u64>().ok())
     {
-        return Some(er_core::clock::now_epoch_secs().saturating_add(secs));
+        return Some(now.saturating_add(secs));
     }
     if kind == RateKind::Exhausted && block.get("x-ratelimit-remaining") == Some("0") {
         return block

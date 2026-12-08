@@ -115,7 +115,7 @@ fn reload_risk_rules(desktop: &DesktopState, target: &BackgroundTaskTarget) {
         &service.settings(),
         |entry| service.tab_content(entry.key, &entry.descriptor),
         |entry| {
-            crate::watcher::refresh(service, entry.key, &entry.descriptor);
+            crate::watcher::refresh(service, entry.key, &entry.descriptor, false);
         },
     );
     if let Err(error) = reloaded {

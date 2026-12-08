@@ -84,10 +84,7 @@ fn rate_limited(f: &mut fmt::Formatter<'_>, kind: RateKind, reset: Option<u64>) 
         },
         (RateKind::SlowDown, reset) => match reset.and_then(|at| local_clock(at, "%H:%M:%S")) {
             Some(at) => write!(f, "GitHub asked er to slow down, try again after {at}."),
-            None => write!(
-                f,
-                "GitHub asked er to slow down, try again in a minute or two."
-            ),
+            None => write!(f, "GitHub asked er to slow down, try again later."),
         },
         (RateKind::OverBudget, reset) => match reset.and_then(|at| local_clock(at, "%H:%M:%S")) {
             Some(at) => write!(

@@ -576,7 +576,7 @@ fn a_watcher_refresh_moved_by_a_switch_is_sent_again() {
 
         let (release, held) = mpsc::channel();
         *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
-        assert!(watcher::refresh(&state.service, key, &tab));
+        assert!(watcher::refresh(&state.service, key, &tab, true));
         entered
             .recv_timeout(WAIT)
             .unwrap_or_else(|e| panic!("the refresh never fetched: {e}"));
