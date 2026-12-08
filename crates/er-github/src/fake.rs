@@ -495,6 +495,10 @@ impl FakeGitHub {
         self
     }
 
+    pub fn set_pr_diff_remote(&self, value: Result<String, GhError>) {
+        self.lock().pr_diff_remote = Some(value);
+    }
+
     #[must_use]
     pub fn with_pr_diff(self, value: Result<String, GhError>) -> Self {
         self.lock().pr_diff = Some(value);

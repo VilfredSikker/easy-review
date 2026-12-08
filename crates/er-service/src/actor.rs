@@ -346,6 +346,7 @@ pub(crate) fn reload_input(content: &TabContent, mode: DiffMode) -> LoadInput {
         prev_meta: Some(Arc::clone(&content.diff.meta)),
         committed_unpushed: content.diff.meta.committed_unpushed,
         kept: None,
+        warmed: None,
     }
 }
 
@@ -1090,7 +1091,7 @@ fn handle_command(
                 return;
             }
             spawn_load(deps, state, tx, reply, key, move |deps, _| {
-                crate::effect::first_load(deps, &tab, mode)
+                crate::recent_prs::opening_load(deps, key, &tab, mode)
             });
         }
         Command::RefreshDiff {
@@ -1101,9 +1102,10 @@ fn handle_command(
             if !state.view().tabs.contains_key(&key) {
                 return refuse_unknown_tab(reply);
             }
-            spawn_load(deps, state, tx, reply, key, move |_, content| {
+            spawn_load(deps, state, tx, reply, key, move |deps, content| {
                 let content = content
                     .ok_or_else(|| WorkspaceError::Failed("no loaded tab has that key".into()))?;
+                crate::recent_prs::refiling(deps, key, content);
                 let mut input = reload_input(content, content.tab.mode);
                 input.fetch_pr_refs = force;
                 input.refresh_pr = force;
@@ -1369,6 +1371,10 @@ fn handle_command(
             let _ = reply.send(Ok(Reply::SidecarsReloaded { key, reloaded }));
         }
         Command::DropTab { key } => {
+            if let Some(registry) = deps.app_registry() {
+                let content = state.view().tabs.get(&key).cloned();
+                registry.recent_prs().remember(key, content);
+            }
             // A key not loaded yet may have a first load in flight; the patch
             // records the close, so that load is refused when it lands.
             spawn_effect(tx, reply, move || {

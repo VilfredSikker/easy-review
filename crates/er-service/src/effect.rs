@@ -52,8 +52,14 @@ pub(crate) fn resolve_target(
     } else {
         format!("{}/{}", parts.owner, parts.repo)
     };
+    let listed = deps
+        .app_registry()
+        .and_then(|registry| registry.recent_prs().listed(&remote, parts.number))
+        .and_then(|listed| listed.state);
     let pr_state = if remote.is_empty() {
         None
+    } else if listed.is_some() {
+        listed
     } else {
         Some(
             deps.ports()
@@ -180,6 +186,7 @@ pub(crate) fn first_load(
         prev_meta: None,
         committed_unpushed: false,
         kept: None,
+        warmed: None,
     })
 }
 
@@ -216,6 +223,7 @@ pub(crate) struct LoadInput {
     /// rules on `committed_unpushed` in the content.
     pub committed_unpushed: bool,
     pub kept: Option<KeptDiff>,
+    pub warmed: Option<(String, Option<String>)>,
 }
 
 fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
@@ -406,6 +414,7 @@ pub(crate) fn load_tab(
     let branch_view = tab.local_branch_view.is_some();
     let expanded = input.expanded;
     let oids = diff_reuse::oids(git, &tab);
+    let warmed = input.warmed.take().filter(|_| own.is_none());
     let kept = input
         .kept
         .take()
@@ -438,7 +447,10 @@ pub(crate) fn load_tab(
         }
         (None, Some(diff)) => (Shown::Kept(diff), input.history.prev.clone(), None),
         (None, None) => {
-            let (raw, preview_head_oid) = fetch(diff_reuse::diff_scope(&tab))?;
+            let (raw, preview_head_oid) = match warmed {
+                Some(warmed) => warmed,
+                None => fetch(diff_reuse::diff_scope(&tab))?,
+            };
             let mut parsed = diff_load::parse_raw(&raw, &CompactionConfig::default(), |path| {
                 expanded.contains(path)
             });

@@ -1,6 +1,7 @@
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
 import { addPendingReviewComment, getPendingReview, removePendingReviewComment } from "./githubResource.svelte";
+import { RecentPendingReviews } from "$lib/recentPendingReviews";
 import {
   addedToast,
   decisionEvent,
@@ -21,6 +22,7 @@ import {
  * each change is a network round trip that can be refused (ADR 0049).
  */
 class PendingReviewStore {
+  private readonly recent = new RecentPendingReviews<PendingReview>();
   review = $state<PendingReview | null>(null);
   key = $state<string | null>(null);
   tab = $state<number | null>(null);
@@ -54,7 +56,14 @@ class PendingReviewStore {
     this.error = null;
     this.summary = "";
     this.open = false;
-    if (key) void this.refresh();
+    const held = key && !key.startsWith("#") ? this.recent.get(key) : undefined;
+    if (held) this.review = held;
+    else if (key) void this.refresh();
+  }
+
+  private hold(scope: PendingReviewScope, review: PendingReview): void {
+    if (scope.key && !scope.key.startsWith("#")) this.recent.put(scope.key, review);
+    if (samePendingReview(scope, this.scope)) this.review = review;
   }
 
   private get scope(): PendingReviewScope {
@@ -67,10 +76,8 @@ class PendingReviewStore {
     this.loading = true;
     try {
       const review = await getPendingReview();
-      if (samePendingReview(scope, this.scope)) {
-        this.review = review;
-        this.error = null;
-      }
+      this.hold(scope, review);
+      if (samePendingReview(scope, this.scope)) this.error = null;
     } catch (e) {
       if (samePendingReview(scope, this.scope)) this.error = String(e);
     } finally {
@@ -95,7 +102,7 @@ class PendingReviewStore {
     this.busy = true;
     try {
       const review = await addPendingReviewComment(target, text);
-      if (samePendingReview(scope, this.scope)) this.review = review;
+      this.hold(scope, review);
       app.showToast("success", addedToast(review.comments.length), undefined, {
         action: { label: "Review", onClick: () => this.show() },
       });
@@ -130,7 +137,7 @@ class PendingReviewStore {
     this.busy = true;
     try {
       const review = await removePendingReviewComment(commentId);
-      if (samePendingReview(scope, this.scope)) this.review = review;
+      this.hold(scope, review);
       void app.cmd("pull_github_comments", { force: true });
     } catch (e) {
       app.showToast("error", String(e));
@@ -142,6 +149,7 @@ class PendingReviewStore {
   async submit(): Promise<void> {
     const decision = this.decision;
     const count = this.count;
+    const key = this.key;
     this.busy = true;
     try {
       await app.cmd(
@@ -159,6 +167,7 @@ class PendingReviewStore {
     } finally {
       this.busy = false;
     }
+    if (key) this.recent.forget(key);
     this.open = false;
     this.summary = "";
     app.showToast("success", submittedToast(decision, count));

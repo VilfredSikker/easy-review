@@ -24,6 +24,7 @@ mod fix_anchors;
 mod gaps;
 mod hunks;
 mod reattach;
+mod recent_prs;
 mod review_json;
 mod reviewed;
 mod stamps;

@@ -58,6 +58,7 @@ pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
 mod protocol;
+mod recent_prs;
 mod review_export;
 pub mod review_flow;
 mod review_json;

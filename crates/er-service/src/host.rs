@@ -83,6 +83,7 @@ impl ServiceHost {
     /// [`Self::with_deps`].
     pub fn with_app_records(deps: WorkspaceDeps, settings_path: PathBuf, owner: &AppOwner) -> Self {
         let registry = AppRegistry::new(deps.ports().clone());
+        registry.read_pr_list(Arc::clone(owner.pr_cache()));
         let host = Self::build(deps, settings_path, registry);
         let events = Arc::clone(&host.hook_events);
         owner.on_publish(move || send(&events, Event::AppRecordsChanged));

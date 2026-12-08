@@ -22,6 +22,7 @@ use crate::app_records::remote_pr_open_cache::{
     claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
     release_remote_pr_open, RemotePrOpenCache, RemotePrOpenEntry, RemotePrOpenInFlight,
 };
+use crate::recent_prs::RecentPrs;
 use crate::tab_key::TabKey;
 use er_core::pr_open_entry::{
     remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
@@ -291,6 +292,7 @@ pub struct AppRegistry {
     remote: RemotePrOpenCache,
     remote_in_flight: RemotePrOpenInFlight,
     failed: Mutex<HashMap<PrefetchKey, Instant>>,
+    recent: RecentPrs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -316,6 +318,7 @@ impl AppRegistry {
             remote: Arc::default(),
             remote_in_flight: Arc::default(),
             failed: Mutex::new(HashMap::new()),
+            recent: RecentPrs::default(),
         }
     }
 
@@ -363,6 +366,14 @@ impl AppRegistry {
             }
             tab_command => self.apply_tabs(tab_command).map(Reply::Tabs),
         }
+    }
+
+    pub(crate) fn recent_prs(&self) -> &RecentPrs {
+        &self.recent
+    }
+
+    pub fn read_pr_list(&self, list: crate::app_records::pr_cache::PrCacheMap) {
+        self.recent.read_list(list);
     }
 
     pub fn tabs_view(&self) -> Arc<TabsView> {
@@ -789,6 +800,24 @@ impl AppRegistry {
                 commits: entry.pr_commits.clone(),
                 head_oid: Some(entry.freshness.head_oid.clone()).filter(|oid| !oid.is_empty()),
             })
+    }
+}
+
+impl AppRegistry {
+    pub(crate) fn warmed_local_diff(
+        &self,
+        repo_root: &str,
+        number: u64,
+        head: &str,
+    ) -> Option<String> {
+        lock(self.pr_open())
+            .iter()
+            .find(|(key, entry)| {
+                key.repo_root == repo_root
+                    && key.pr_number == number
+                    && entry.freshness.head_oid == head
+            })
+            .map(|(_, entry)| entry.raw_diff.clone())
     }
 }
 
