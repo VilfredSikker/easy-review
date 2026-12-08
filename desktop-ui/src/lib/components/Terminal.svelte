@@ -8,6 +8,7 @@
   import { terminalRepoName } from "$lib/stores/terminalTabs";
   import { themeByName, xtermThemeFor } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { isMenuOwnedKey } from "$lib/menuOwnedKeys";
 
   interface Props {
     sessionId: string;
@@ -66,6 +67,7 @@
       theme: xtermTheme,
     });
 
+    term.attachCustomKeyEventHandler((e) => !isMenuOwnedKey(e));
     term.open(containerEl);
 
     const { invoke } = await import("@tauri-apps/api/core");

@@ -30,6 +30,7 @@ mod sidebar_tests;
 mod sync_command_tests;
 mod tab_key_tests;
 mod tab_load_tests;
+mod tab_menu_tests;
 mod tab_resource_tests;
 mod task_tests;
 mod the_split_files_are_gone;

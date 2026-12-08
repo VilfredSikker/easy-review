@@ -76,7 +76,7 @@ pub(super) fn state(dir: &ReviewFlowTestDir) -> DesktopState {
     state
 }
 
-fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
+pub(super) fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
     er_store::root::with_process_test_storage_root(storage, || test(&dir));
@@ -314,7 +314,7 @@ fn every_tab_command_and_open_answers_through_er_send() {
     });
 }
 
-fn two_tabs(state: &DesktopState, dir: &ReviewFlowTestDir) -> (TabKey, TabKey) {
+pub(super) fn two_tabs(state: &DesktopState, dir: &ReviewFlowTestDir) -> (TabKey, TabKey) {
     for name in ["one", "two"] {
         let tab = content_routes::working_tab(dir_in(dir, name));
         let opened = on_a_thread(state, "open", move |state| {
