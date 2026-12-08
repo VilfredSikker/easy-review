@@ -442,11 +442,19 @@ export function filesRenderFingerprint(files: FileView[]): string {
 const _blockCache = new Map<string, Map<string, FileBlock>>();
 const BLOCK_CACHE_PER_PATH = 3;
 
+const RECENT_FILE_LISTS = 4;
+const _recentFileLists: { id: string; paths: Set<string> }[] = [];
+
 function pruneBlockCache(files: FileView[]): void {
+  const paths = files.map((f) => f.path);
+  const id = paths.join("\n");
+  const at = _recentFileLists.findIndex((list) => list.id === id);
+  if (at >= 0) _recentFileLists.splice(at, 1);
+  _recentFileLists.unshift({ id, paths: new Set(paths) });
+  _recentFileLists.length = Math.min(_recentFileLists.length, RECENT_FILE_LISTS);
   if (_blockCache.size <= files.length) return;
-  const live = new Set(files.map((f) => f.path));
   for (const path of _blockCache.keys()) {
-    if (!live.has(path)) _blockCache.delete(path);
+    if (!_recentFileLists.some((list) => list.paths.has(path))) _blockCache.delete(path);
   }
 }
 

@@ -1,0 +1,289 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use super::*;
+use crate::app_records::pr_cache::PrCacheMap;
+use crate::app_records::sidebar::PrInfo;
+use crate::app_registry::AppRegistry;
+use crate::recent_prs::{RecentPrKey, RECENT_PR_LIMIT};
+
+fn send(handle: &WorkspaceHandle, command: Command) -> anyhow::Result<Reply> {
+    Ok(handle.send_and_wait_with(command, WAIT)?)
+}
+
+fn github() -> Arc<FakeGitHub> {
+    Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(RAW.to_string()))
+            .with_pr_head_oid_remote(Ok("h1".to_string()))
+            .with_overview_remote(Ok(Some(overview())))
+            .with_commits_remote(Ok(Vec::new())),
+    )
+}
+
+fn overview() -> er_github::PrOverviewData {
+    er_github::PrOverviewData {
+        number: 7,
+        title: String::new(),
+        body: String::new(),
+        state: "OPEN".to_string(),
+        author: "you".to_string(),
+        url: String::new(),
+        base_branch: "main".to_string(),
+        head_branch: "feature".to_string(),
+        checks: Vec::new(),
+        reviewers: Vec::new(),
+    }
+}
+
+fn pr_tab(root: Option<&str>, number: u64) -> TabDescriptor {
+    let local = |root: &str| TabDescriptor {
+        kind: TabKind::LocalPr,
+        repo_root: root.to_string(),
+        pr_owner: Some("acme".to_string()),
+        pr_repo: Some("widgets".to_string()),
+        pr_number: Some(number),
+        ..working_tab(root)
+    };
+    if let Some(root) = root {
+        return local(root);
+    }
+    TabDescriptor {
+        kind: TabKind::RemotePr,
+        repo_root: String::new(),
+        pr_owner: Some("acme".to_string()),
+        pr_repo: Some("widgets".to_string()),
+        pr_number: Some(number),
+        ..working_tab("")
+    }
+}
+
+fn listed(number: u64, head: &str) -> anyhow::Result<PrInfo> {
+    Ok(serde_json::from_value(serde_json::json!({
+        "number": number,
+        "title": "",
+        "head_ref": "feature",
+        "state": "OPEN",
+        "is_draft": false,
+        "author": "you",
+        "head_oid": head,
+    }))?)
+}
+
+struct Switcher {
+    handle: WorkspaceHandle,
+    github: Arc<FakeGitHub>,
+    list: PrCacheMap,
+    registry: Arc<AppRegistry>,
+    open: Option<TabKey>,
+    root: Option<String>,
+}
+
+impl Switcher {
+    fn new(github: Arc<FakeGitHub>) -> Self {
+        let ports = Ports {
+            git: git(RAW),
+            github: github.clone(),
+        };
+        let registry = Arc::new(AppRegistry::in_memory(ports.clone()));
+        let list: PrCacheMap = Arc::new(Mutex::new(HashMap::new()));
+        registry.read_pr_list(Arc::clone(&list));
+        let deps = WorkspaceDeps::new(ports).with_app_registry(Arc::clone(&registry));
+        Self {
+            handle: spawn(deps),
+            github,
+            list,
+            registry,
+            open: None,
+            root: None,
+        }
+    }
+
+    fn list(&self, prs: &[(u64, &str)]) -> anyhow::Result<()> {
+        let rows = prs
+            .iter()
+            .map(|(number, head)| listed(*number, head))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        self.list
+            .lock()
+            .map_err(|_| anyhow::anyhow!("poisoned"))?
+            .insert("acme/widgets".to_string(), rows);
+        Ok(())
+    }
+
+    fn open(&mut self, number: u64) -> anyhow::Result<Arc<crate::TabContent>> {
+        let tab = pr_tab(self.root.as_deref(), number);
+        let view = match self.open {
+            Some(key) => self.registry.send(crate::AppCommand::ReplaceTab {
+                key,
+                tab: tab.clone(),
+            })?,
+            None => self
+                .registry
+                .send(crate::AppCommand::NewTab { tab: tab.clone() })?,
+        };
+        let crate::protocol::Reply::Tabs(view) = view else {
+            anyhow::bail!("the registry answered {view:?}");
+        };
+        if let Some(old) = self.open {
+            send(&self.handle, Command::DropTab { key: old })?;
+        }
+        let key = view
+            .active
+            .ok_or_else(|| anyhow::anyhow!("no active tab"))?;
+        send(
+            &self.handle,
+            Command::LoadTab {
+                key,
+                tab,
+                mode: None,
+            },
+        )?;
+        self.open = Some(key);
+        content_of(&self.handle.view(), key)
+    }
+
+    fn calls(&self) -> usize {
+        self.github.calls().len()
+    }
+}
+
+#[test]
+fn coming_back_to_a_recent_pr_makes_no_github_call() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let first = at.open(7)?;
+        at.open(8)?;
+        let before = at.calls();
+        let back = at.open(7)?;
+        assert_eq!(at.calls(), before, "{:?}", at.github.calls());
+        assert!(
+            Arc::ptr_eq(&first.diff, &back.diff),
+            "the diff was read again"
+        );
+        assert_eq!(back.pr.head_oid.as_deref(), Some("h1"));
+        assert_eq!(back.diff.files.len(), 2);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_moved_head_loads_the_pr_again() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let first = at.open(7)?;
+        at.open(8)?;
+        at.list(&[(7, "h2"), (8, "h1")])?;
+        let diffs = |at: &Switcher| {
+            let calls = at.github.calls();
+            calls
+                .iter()
+                .filter(|c| c.starts_with("pr_diff_remote("))
+                .count()
+        };
+        let before = diffs(&at);
+        let back = at.open(7)?;
+        assert_eq!(diffs(&at), before + 1, "the moved PR was not fetched again");
+        assert!(!Arc::ptr_eq(&first.diff, &back.diff));
+        Ok(())
+    })
+}
+
+#[test]
+fn with_no_listed_head_a_recent_pr_is_trusted_for_its_ttl() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        let first = at.open(7)?;
+        at.open(8)?;
+        let before = at.calls();
+        let back = at.open(7)?;
+        assert_eq!(at.calls(), before, "{:?}", at.github.calls());
+        assert!(Arc::ptr_eq(&first.diff, &back.diff));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_oldest_recent_pr_is_evicted_past_the_limit() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        let numbers: Vec<u64> = (1..=RECENT_PR_LIMIT as u64 + 2).collect();
+        let heads: Vec<(u64, &str)> = numbers.iter().map(|n| (*n, "h1")).collect();
+        at.list(&heads)?;
+        let mut keys = Vec::new();
+        for number in &numbers {
+            keys.push(RecentPrKey::of(&at.open(*number)?.tab));
+        }
+        let recent = at.registry.recent_prs();
+        assert_eq!(recent.len(), RECENT_PR_LIMIT);
+        let first = keys[0].clone().ok_or_else(|| anyhow::anyhow!("no key"))?;
+        assert!(recent.take(&first).is_none(), "the oldest PR was kept");
+        let kept = keys[1].clone().ok_or_else(|| anyhow::anyhow!("no key"))?;
+        assert!(recent.take(&kept).is_some(), "a recent PR was evicted");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_click_after_a_hover_prefetch_takes_the_warmed_diff() -> anyhow::Result<()> {
+    with_root(|_| {
+        let at = Switcher::new(github());
+        at.list(&[(7, "h1")])?;
+        at.registry
+            .send(crate::AppCommand::PrefetchRemoteOpenTarget {
+                owner: "acme".to_string(),
+                repo: "widgets".to_string(),
+                number: 7,
+            })?;
+        let deadline = Instant::now() + WAIT;
+        while at
+            .registry
+            .remote_pr_open_entry("acme", "widgets", 7)
+            .is_none()
+        {
+            anyhow::ensure!(Instant::now() < deadline, "the prefetch never landed");
+            std::thread::yield_now();
+        }
+        let diffs = |at: &Switcher| {
+            let calls = at.github.calls();
+            calls
+                .iter()
+                .filter(|c| c.starts_with("pr_diff_remote("))
+                .count()
+        };
+        let before = diffs(&at);
+        let mut at = at;
+        let opened = at.open(7)?;
+        assert_eq!(diffs(&at), before, "the click fetched the diff again");
+        assert_eq!(opened.diff.files.len(), 2);
+        assert_eq!(opened.pr.head_oid.as_deref(), Some("h1"));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_local_pr_comes_back_without_github() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let github = Arc::new(FakeGitHub::default().with_pr_diff(Ok(RAW.to_string())));
+        let mut at = Switcher::new(github);
+        at.root = Some(repo.to_string());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let first = at.open(7)?;
+        at.open(8)?;
+        let before = at.calls();
+        let back = at.open(7)?;
+        assert_eq!(at.calls(), before, "{:?}", at.github.calls());
+        assert!(Arc::ptr_eq(&first.diff, &back.diff));
+        at.list(&[(7, "h2"), (8, "h1")])?;
+        at.open(8)?;
+        let before = at.calls();
+        at.open(7)?;
+        assert!(
+            at.calls() > before,
+            "a moved local PR was not fetched again"
+        );
+        Ok(())
+    })
+}

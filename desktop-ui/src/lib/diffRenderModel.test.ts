@@ -1106,6 +1106,30 @@ describe("getCrossFileModel — identity & cache invalidation", () => {
     expect(headerOf(tour, a.path)).not.toBe(headerOf(diff, a.path));
   });
 
+  it("switching to another PR and back keeps the first PR's blocks", () => {
+    const a = [makeSimpleFile("pr-switch-a1.ts"), makeSimpleFile("pr-switch-a2.ts")];
+    const b = [makeSimpleFile("pr-switch-b.ts")];
+    const first = mkCross(a, emptyAi(), { snapshotKey: "switch:a:1" });
+    mkCross(b, emptyAi(), { snapshotKey: "switch:b:1" });
+    const back = mkCross(a, emptyAi(), { snapshotKey: "switch:a:2" });
+    expect(back).not.toBe(first);
+    expect(headerOf(back, a[0].path)).toBeDefined();
+    expect(headerOf(back, a[0].path)).toBe(headerOf(first, a[0].path));
+  });
+
+  it("drops the blocks of a file list four other lists ago", () => {
+    const a = [makeSimpleFile("pr-old-a.ts")];
+    const first = mkCross(a, emptyAi(), { snapshotKey: "old:a:1" });
+    for (const n of [1, 2, 3, 4]) {
+      mkCross([makeSimpleFile(`pr-old-${n}x.ts`), makeSimpleFile(`pr-old-${n}y.ts`)], emptyAi(), {
+        snapshotKey: `old:${n}`,
+      });
+    }
+    const back = mkCross(a, emptyAi(), { snapshotKey: "old:a:2" });
+    expect(headerOf(back, a[0].path)).toBeDefined();
+    expect(headerOf(back, a[0].path)).not.toBe(headerOf(first, a[0].path));
+  });
+
   it("returning to a view reuses the model it left", () => {
     const a = makeSimpleFile("tour-return-a.ts");
     const b = makeSimpleFile("tour-return-b.ts");
