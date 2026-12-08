@@ -187,10 +187,10 @@
     void browser.setAnnotateMode(!browser.annotateMode);
   }
 
+  const pendingClearScope = $derived(`${activeTab}|${currentPageUrl()}`);
   $effect(() => {
-    void activeTab;
-    void currentPageUrl();
-    resetPendingClear();
+    void pendingClearScope;
+    untrack(resetPendingClear);
   });
 
   function onMenuAction(action: string) {
