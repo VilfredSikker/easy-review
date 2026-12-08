@@ -2,6 +2,8 @@
 
 _Area: service-state._
 
+_Amended by ADR 0123: opening the review popover within 15 seconds of the last read gets the host's held answer instead of a new read._
+
 Opening a PR from the sidebar with "always open here" replaces the active tab, and the replaced tab's content was dropped. Going back and forth between two PRs therefore loaded each one from nothing on every switch: `gh pr view` for its state, `gh pr diff` and a head check on either side of it, the overview and the commits, then a parse, a hash and a fresh layout of every file on the page. The hover prefetch did not help either: it fetched the diff into the open cache, and the click fetched it again, since the load never read that diff.
 
 Now the app registry keeps the content of the last six PR tabs that were closed or replaced, in memory, and a load of the same PR in the same view starts from it the way a Tour switch starts from its source view (ADR 0050): the diff section is kept when the fetch inputs and the local commits still match, and the PR section, the reviewed marks' hashes and the anchored texts carry over. The AI sidecars, the reviewed marks and the freshness are read again, since they are local and another writer may have moved them. A load that finds no kept tab takes the hover prefetch's diff when the prefetch was taken at the head the PR list shows now.

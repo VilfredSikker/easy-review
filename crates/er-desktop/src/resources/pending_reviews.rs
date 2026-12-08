@@ -16,11 +16,12 @@ pub struct ReadScope {
     pr_number: Option<u64>,
     pr_head_ref: Option<String>,
     local_branch_view: Option<String>,
+    current_branch: String,
     head_oid: Option<String>,
 }
 
 impl ReadScope {
-    pub fn of(context: &TabContext, head_oid: Option<String>) -> Self {
+    pub fn of(context: &TabContext, current_branch: &str, head_oid: Option<String>) -> Self {
         Self {
             repo_root: context.repo_root.clone(),
             is_remote: context.is_remote,
@@ -28,6 +29,7 @@ impl ReadScope {
             pr_number: context.pr_number,
             pr_head_ref: context.pr_head_ref.clone(),
             local_branch_view: context.local_branch_view.clone(),
+            current_branch: current_branch.to_string(),
             head_oid,
         }
     }
@@ -40,10 +42,16 @@ struct Held {
     at: Instant,
 }
 
+#[derive(Default)]
+struct Answers {
+    held: HashMap<TabKey, Held>,
+    generation: u64,
+}
+
 // ADR 0123
 #[derive(Clone)]
 pub struct PendingReviews {
-    held: Arc<Mutex<HashMap<TabKey, Held>>>,
+    answers: Arc<Mutex<Answers>>,
     now: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
 
@@ -56,7 +64,7 @@ impl Default for PendingReviews {
 impl PendingReviews {
     pub fn with_clock(now: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
         Self {
-            held: Arc::default(),
+            answers: Arc::default(),
             now: Arc::new(now),
         }
     }
@@ -67,17 +75,40 @@ impl PendingReviews {
         scope: ReadScope,
         fetch: impl FnOnce() -> Result<(PrRef, Review), E>,
     ) -> Result<(PrRef, Review), E> {
-        if let Some(held) = self.fresh(tab, &scope) {
-            return Ok(held);
-        }
+        let generation = {
+            let now = (self.now)();
+            let answers = self.lock();
+            if let Some(entry) = answers.held.get(&tab) {
+                if entry.scope == scope && now.saturating_duration_since(entry.at) < HELD_FOR {
+                    return Ok((entry.pr.clone(), entry.review.clone()));
+                }
+            }
+            answers.generation
+        };
         let (pr, review) = fetch()?;
-        self.hold(tab, scope, pr.clone(), review.clone());
+        let now = (self.now)();
+        let mut answers = self.lock();
+        if answers.generation == generation {
+            prune(&mut answers.held, now);
+            answers.held.insert(
+                tab,
+                Held {
+                    scope,
+                    pr: pr.clone(),
+                    review: review.clone(),
+                    at: now,
+                },
+            );
+        }
         Ok((pr, review))
     }
 
     pub fn hold(&self, tab: TabKey, scope: ReadScope, pr: PrRef, review: Review) {
         let at = (self.now)();
-        self.lock().insert(
+        let mut answers = self.lock();
+        answers.generation += 1;
+        prune(&mut answers.held, at);
+        answers.held.insert(
             tab,
             Held {
                 scope,
@@ -89,24 +120,29 @@ impl PendingReviews {
     }
 
     pub fn forget(&self, pr: &PrRef) {
-        self.lock().retain(|_, held| held.pr != *pr);
+        let mut answers = self.lock();
+        answers.generation += 1;
+        answers.held.retain(|_, held| held.pr != *pr);
     }
 
     pub fn forget_tab(&self, tab: TabKey) {
-        self.lock().remove(&tab);
+        let mut answers = self.lock();
+        answers.generation += 1;
+        answers.held.remove(&tab);
     }
 
-    fn fresh(&self, tab: TabKey, scope: &ReadScope) -> Option<(PrRef, Review)> {
-        let now = (self.now)();
-        let held = self.lock();
-        let entry = held.get(&tab)?;
-        (entry.scope == *scope && now.saturating_duration_since(entry.at) < HELD_FOR)
-            .then(|| (entry.pr.clone(), entry.review.clone()))
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.lock().held.len()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<TabKey, Held>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> std::sync::MutexGuard<'_, Answers> {
+        self.answers.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn prune(held: &mut HashMap<TabKey, Held>, now: Instant) {
+    held.retain(|_, entry| now.saturating_duration_since(entry.at) < HELD_FOR);
 }
 
 #[cfg(test)]
@@ -163,7 +199,7 @@ mod tests {
         }
 
         fn read(&self, head: &str) {
-            let scope = ReadScope::of(&context(), Some(head.into()));
+            let scope = ReadScope::of(&context(), "topic", Some(head.into()));
             let read = self.held.read(self.tab, scope, || {
                 self.calls.fetch_add(1, Ordering::SeqCst);
                 Ok::<_, ()>((pr(), Review::default()))
@@ -204,5 +240,54 @@ mod tests {
         reads.held.forget_tab(reads.tab);
         reads.read("b");
         assert_eq!(reads.calls(), 4);
+    }
+
+    #[test]
+    fn a_working_tab_that_switches_branch_reads_again() {
+        let reads = Window::new();
+        let on = |branch: &str| ReadScope::of(&context(), branch, None);
+        let fetch = || Ok::<_, ()>((pr(), Review::default()));
+        assert!(reads.held.read(reads.tab, on("a"), fetch).is_ok());
+        let mut called = false;
+        let read = reads.held.read(reads.tab, on("b"), || {
+            called = true;
+            fetch()
+        });
+        assert!(read.is_ok());
+        assert!(called, "branch b was served branch a's review");
+    }
+
+    #[test]
+    fn a_read_that_lands_after_a_write_back_leaves_the_write_back() {
+        let reads = Window::new();
+        let scope = ReadScope::of(&context(), "topic", None);
+        let written = Review {
+            review_id: Some(2),
+            ..Review::default()
+        };
+        let stale = reads.held.read(reads.tab, scope.clone(), || {
+            reads
+                .held
+                .hold(reads.tab, scope.clone(), pr(), written.clone());
+            Ok::<_, ()>((pr(), Review::default()))
+        });
+        assert!(stale.is_ok());
+        let after = reads
+            .held
+            .read(reads.tab, scope, || Err(()))
+            .map(|(_, review)| review.review_id);
+        assert_eq!(after, Ok(Some(2)));
+    }
+
+    #[test]
+    fn an_answer_older_than_the_window_is_dropped_on_the_next_hold() {
+        let reads = Window::new();
+        let scope = ReadScope::of(&context(), "topic", None);
+        reads
+            .held
+            .hold(TabKey::next(), scope.clone(), pr(), Review::default());
+        reads.wait(HELD_FOR.as_secs());
+        reads.held.hold(reads.tab, scope, pr(), Review::default());
+        assert_eq!(reads.held.len(), 1);
     }
 }

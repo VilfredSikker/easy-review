@@ -115,7 +115,11 @@ pub fn pending_review(
         .service
         .tab_content(entry.key, &entry.descriptor)
         .ok_or_else(|| refused("The tab has not loaded yet".into()))?;
-    let scope = ReadScope::of(&content.context, content.pr.head_oid.clone());
+    let scope = ReadScope::of(
+        &content.context,
+        &content.tab.current_branch,
+        content.pr.head_oid.clone(),
+    );
     let (_, review) = desktop
         .pending_reviews
         .read(entry.key, scope, || {
@@ -243,7 +247,8 @@ fn post_pr_comment(
             client_id: None,
         }
     })
-    .map_err(|sent| worded(sent, |error| format!("Failed to post comment: {error}")))?;
+    .map_err(|sent| worded(sent, |error| format!("Failed to post comment: {error}")))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -262,7 +267,8 @@ fn post_line_comment(
             body,
         }
     })
-    .map_err(plain)?;
+    .map_err(plain)
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -290,7 +296,8 @@ fn submit_decision(
             expected_head,
         }
     })
-    .map_err(|sent| worded(sent, er_service::review_write_message))?;
+    .map_err(|sent| worded(sent, er_service::review_write_message))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -350,7 +357,11 @@ fn hold_read_back(
     let Ok((content, _)) = content_routes::keyed_content(desktop, key, None) else {
         return;
     };
-    let scope = ReadScope::of(&content.context, content.pr.head_oid.clone());
+    let scope = ReadScope::of(
+        &content.context,
+        &content.tab.current_branch,
+        content.pr.head_oid.clone(),
+    );
     let wire = wire_review(pr.number, review);
     desktop.pending_reviews.hold(key, scope, pr, wire);
 }

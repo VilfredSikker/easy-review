@@ -9,6 +9,7 @@ import {
   pendingCommentWhere,
   pendingReviewKey,
   pendingThreadIds,
+  pendingReviewNumber,
   samePendingReview,
   reviewGate,
   singleCommentBlockedReason,
@@ -112,6 +113,17 @@ describe("pending identity", () => {
     expect(samePendingReview(on(1, "#7"), on(1, "o/r#17"))).toBe(false);
     expect(samePendingReview(on(1, "o/r#7"), on(1, "x/y#7"))).toBe(false);
     expect(samePendingReview(on(1, "#7"), on(1, null))).toBe(false);
+  });
+
+  it("carries a bare key only to the repo the tab last named", () => {
+    expect(samePendingReview({ tab: 1, key: "#7", full: "o/r#7" }, { tab: 1, key: "o/r#7" })).toBe(true);
+    expect(samePendingReview({ tab: 1, key: "#7", full: "o/r#7" }, { tab: 1, key: "x/y#7" })).toBe(false);
+    expect(samePendingReview({ tab: 1, key: "#7", full: null }, { tab: 1, key: "x/y#7" })).toBe(true);
+  });
+
+  it("reads the PR number from a key", () => {
+    expect(pendingReviewNumber("o/r#7")).toBe(7);
+    expect(pendingReviewNumber("#12")).toBe(12);
   });
 
   it("never carries a review from one tab's PR to another tab's PR with the same number", () => {
