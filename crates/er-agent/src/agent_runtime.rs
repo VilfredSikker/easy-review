@@ -522,6 +522,14 @@ impl ArtifactContract {
     pub const fn requires_diff_hash(&self) -> bool {
         !matches!(self, Self::None | Self::Summary)
     }
+
+    pub const fn prepared_diff(&self) -> &'static str {
+        match self {
+            // ADR 0051
+            Self::Tour { .. } => "tour-input/diff-tmp",
+            _ => "diff-tmp",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -575,7 +583,7 @@ impl ArtifactBaseline {
         }
 
         let expected_hash = if self.contract.requires_diff_hash() {
-            let diff_path = output_dir.join("diff-tmp");
+            let diff_path = output_dir.join(self.contract.prepared_diff());
             let diff = std::fs::read_to_string(&diff_path).with_context(|| {
                 format!("could not read prepared diff at {}", diff_path.display())
             })?;
@@ -958,7 +966,9 @@ mod tests {
 
         for (name, contract, files) in cases {
             let dir = temp_dir(name);
-            std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+            let diff_path = dir.join(contract.prepared_diff());
+            std::fs::create_dir_all(diff_path.parent().unwrap()).unwrap();
+            std::fs::write(diff_path, diff).unwrap();
             let baseline = ArtifactBaseline::capture(contract, dir.to_str().unwrap()).unwrap();
             for (relative, content) in files {
                 let path = dir.join(relative);

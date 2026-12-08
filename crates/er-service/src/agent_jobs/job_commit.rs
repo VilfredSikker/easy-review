@@ -114,7 +114,7 @@ pub fn commit_contract(
             .context("the agent wrote an invalid sidecar")?;
     }
     let staged_diff = if contract.requires_diff_hash() {
-        Some(staged_diff(staging)?)
+        Some(staged_diff_at(staging, contract.prepared_diff())?)
     } else {
         None
     };
@@ -432,7 +432,11 @@ fn scope_for(er_dir: &str) -> Result<Scope> {
 }
 
 fn staged_diff(staging: &str) -> Result<String> {
-    let path = std::path::Path::new(staging).join("diff-tmp");
+    staged_diff_at(staging, "diff-tmp")
+}
+
+fn staged_diff_at(staging: &str, name: &str) -> Result<String> {
+    let path = std::path::Path::new(staging).join(name);
     std::fs::read_to_string(&path).with_context(|| format!("read staged diff {}", path.display()))
 }
 
@@ -565,6 +569,67 @@ mod tests {
                 review.file_hashes,
                 er_core::hash::compute_per_file_hashes(TWO_FILE_DIFF)
             );
+        });
+    }
+
+    fn commit_a_tour_staged_from(bucket: &std::path::Path) -> Result<CommitReport> {
+        let bucket_dir = bucket.to_string_lossy().into_owned();
+        let tour_dir = er_store::kinds::prepared_inputs::tour_input_dir(&bucket_dir);
+        let hash =
+            er_store::kinds::prepared_inputs::ensure_diff_artifacts(&tour_dir, TWO_FILE_DIFF)
+                .unwrap();
+        let staging = super::super::job_staging::create().unwrap();
+        staging.stage_inputs(&bucket_dir).unwrap();
+        let baseline = capture_baseline("tour", false, &staging.path()).unwrap();
+        std::fs::write(
+            std::path::Path::new(&staging.path()).join("tour.json"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": hash,
+                "title": "Tour: two files",
+                "pillars": [],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        commit_staged(
+            "tour",
+            &staging.path(),
+            &bucket_dir,
+            baseline.as_ref(),
+            &er_store::layout::store(),
+        )
+    }
+
+    #[test]
+    fn a_pr_tour_commits_against_the_diff_it_prepared_in_tour_input() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("pr-bucket");
+        std::fs::create_dir_all(&bucket).unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let report = commit_a_tour_staged_from(&bucket).unwrap();
+            assert_eq!(report.written.len(), 1, "{report:?}");
+            let tour: er_core::tour::ErTour = stored(&bucket);
+            assert_eq!(tour.title, "Tour: two files");
+        });
+    }
+
+    #[test]
+    fn a_tour_ignores_a_review_diff_left_in_the_bucket() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("branch-bucket");
+        std::fs::create_dir_all(&bucket).unwrap();
+
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            er_store::kinds::prepared_inputs::ensure_diff_artifacts(
+                &bucket.to_string_lossy(),
+                "diff --git a/old.rs b/old.rs\n+old\n",
+            )
+            .unwrap();
+            commit_a_tour_staged_from(&bucket).unwrap();
+            let tour: er_core::tour::ErTour = stored(&bucket);
+            assert_eq!(tour.title, "Tour: two files");
         });
     }
 
