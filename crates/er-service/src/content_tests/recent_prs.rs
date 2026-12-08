@@ -404,3 +404,53 @@ fn the_byte_budget_evicts_the_oldest() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn a_refresh_that_failed_after_the_list_moved_leaves_the_tab_under_its_old_head(
+) -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let key = at.open(7).map(|content| content.key)?;
+        at.list(&[(7, "h2"), (8, "h1")])?;
+        at.github.set_pr_diff_remote(Err(er_github::GhError::Local {
+            message: "offline".to_string(),
+        }));
+        assert!(
+            send(&at.handle, refresh(key)).is_err(),
+            "the refresh did not fail"
+        );
+        at.github.set_pr_diff_remote(Ok(RAW.to_string()));
+        at.open(8)?;
+        let before = diffs(&at);
+        at.open(7)?;
+        assert_eq!(
+            diffs(&at),
+            before + 1,
+            "the old diff was filed under the new head"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_tab_dropped_mid_refresh_stays_under_its_old_head() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let content = at.open(7)?;
+        at.list(&[(7, "h2"), (8, "h1")])?;
+        at.registry
+            .recent_prs()
+            .refile(content.key, Some("h2".to_string()), &content);
+        at.open(8)?;
+        let before = diffs(&at);
+        at.open(7)?;
+        assert_eq!(
+            diffs(&at),
+            before + 1,
+            "the old diff was filed under the new head"
+        );
+        Ok(())
+    })
+}

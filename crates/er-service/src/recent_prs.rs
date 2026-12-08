@@ -10,7 +10,7 @@ use crate::actor::{reload_input, WorkspaceDeps};
 use crate::app_records::pr_cache::PrCacheMap;
 use crate::app_records::projects::normalize_remote_slug;
 use crate::app_registry::AppRegistry;
-use crate::content::TabContent;
+use crate::content::{DiffMeta, TabContent};
 use crate::diff_reuse::{DiffFetch, KeptDiff};
 use crate::effect::{first_load, LoadInput};
 use crate::handle::WorkspaceError;
@@ -54,6 +54,26 @@ pub(crate) struct RecentPr {
     pub at: Instant,
 }
 
+#[derive(Default)]
+struct Filing {
+    head: Option<String>,
+    pending: Option<(Option<String>, Arc<DiffMeta>)>,
+}
+
+impl Filing {
+    fn settle(&mut self, content: &TabContent) {
+        let landed = self
+            .pending
+            .as_ref()
+            .is_some_and(|(_, meta)| !Arc::ptr_eq(meta, &content.diff.meta));
+        if landed {
+            if let Some((head, _)) = self.pending.take() {
+                self.head = head;
+            }
+        }
+    }
+}
+
 struct Held {
     key: RecentPrKey,
     pr: RecentPr,
@@ -62,7 +82,7 @@ struct Held {
 
 pub(crate) struct RecentPrs {
     held: Mutex<VecDeque<Held>>,
-    opened: Mutex<HashMap<TabKey, Option<String>>>,
+    opened: Mutex<HashMap<TabKey, Filing>>,
     list: Mutex<Option<PrCacheMap>>,
     budget: usize,
 }
@@ -84,14 +104,31 @@ impl RecentPrs {
     }
 
     pub(crate) fn opened(&self, tab: TabKey, head: Option<String>) {
-        lock(&self.opened).insert(tab, head);
+        lock(&self.opened).insert(
+            tab,
+            Filing {
+                head,
+                pending: None,
+            },
+        );
+    }
+
+    pub(crate) fn refile(&self, tab: TabKey, head: Option<String>, content: &TabContent) {
+        let mut opened = lock(&self.opened);
+        let filing = opened.entry(tab).or_default();
+        filing.settle(content);
+        filing.pending = Some((head, Arc::clone(&content.diff.meta)));
     }
 
     pub(crate) fn remember(&self, tab: TabKey, content: Option<Arc<TabContent>>) {
-        let opened = lock(&self.opened).remove(&tab).flatten();
+        let filing = lock(&self.opened).remove(&tab);
         let Some(content) = content else {
             return;
         };
+        let opened = filing.and_then(|mut filing| {
+            filing.settle(&content);
+            filing.head
+        });
         let Some(key) = RecentPrKey::of(&content.tab) else {
             return;
         };
@@ -211,7 +248,7 @@ pub(crate) fn refiling(deps: &WorkspaceDeps, key: TabKey, content: &TabContent) 
             .and_then(|l| l.head_oid),
         _ => None,
     };
-    registry.recent_prs().opened(key, listed);
+    registry.recent_prs().refile(key, listed, content);
 }
 
 struct Returning<'a> {
