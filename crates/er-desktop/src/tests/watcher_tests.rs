@@ -594,3 +594,44 @@ fn a_watcher_refresh_moved_by_a_switch_is_sent_again() {
         });
     });
 }
+
+#[test]
+fn a_switch_moved_by_a_watcher_refresh_is_sent_again() {
+    with_storage(|dir| {
+        let hold: Arc<Mutex<Option<mpsc::Receiver<()>>>> = Arc::default();
+        let (entered_tx, entered) = mpsc::channel();
+        let (ports, git) = held_ports(Arc::clone(&hold), entered_tx);
+        let state = state_over(dir, ports);
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
+        let key = load(&state, &tab, DiffMode::Unstaged);
+        let before = diff_fetches(&git);
+
+        let (release, held) = mpsc::channel();
+        *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
+        let switched = std::thread::scope(|scope| {
+            let switch = scope
+                .spawn(|| content_routes::set_tab_mode(&state, key, "tour", DiffMode::Tour, None));
+            entered
+                .recv_timeout(WAIT)
+                .unwrap_or_else(|e| panic!("the switch never fetched: {e}"));
+            let refresh = Command::RefreshDiff {
+                key,
+                force: false,
+                adopt_head_oid: None,
+                background: true,
+            };
+            let refreshed = state.service.send_and_wait(&actor_key(&tab), refresh);
+            assert!(refreshed.is_ok(), "{refreshed:?}");
+            let _ = release.send(());
+            switch
+                .join()
+                .unwrap_or_else(|_| panic!("the switch panicked"))
+        });
+
+        assert_eq!(switched, Ok(()));
+        assert_eq!(content(&state, key, &tab).tab.mode, DiffMode::Tour);
+        assert_eq!(diff_fetches(&git), before + 3);
+    });
+}
