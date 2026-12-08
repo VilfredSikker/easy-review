@@ -15,6 +15,12 @@ pub fn usage_minute() -> Option<String> {
     er_github::default_handle().usage_minute()
 }
 
+pub fn graphql_left() -> Option<(u64, u64)> {
+    er_github::default_handle()
+        .graphql_left()
+        .map(|bucket| (bucket.remaining, bucket.limit))
+}
+
 pub fn usage_top(n: usize) -> String {
     er_github::default_handle().usage_top(n)
 }

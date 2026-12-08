@@ -50,6 +50,19 @@ impl RateHeaders {
         }
     }
 
+    fn graphql_bucket(&self) -> Option<Bucket> {
+        if self.resource.as_deref() != Some("graphql") {
+            return None;
+        }
+        let (used, remaining, reset) = (self.used?, self.remaining?, self.reset?);
+        Some(Bucket {
+            limit: used + remaining,
+            used,
+            remaining,
+            reset,
+        })
+    }
+
     fn from_error(error: &GhError) -> Self {
         match error {
             GhError::RateLimited {
@@ -171,6 +184,7 @@ struct State {
     minute_started_at: u64,
     minute: Counts,
     since_sample: u64,
+    graphql: Option<Bucket>,
 }
 
 #[derive(Default)]
@@ -276,6 +290,9 @@ impl Ledger {
         if outcome != Outcome::Held {
             state.since_sample += 1;
         }
+        if let Some(bucket) = rate.graphql_bucket() {
+            state.graphql = Some(bucket);
+        }
         if state.ring.len() == RING_LEN {
             state.ring.pop_front();
         }
@@ -313,6 +330,9 @@ impl Ledger {
             sample
         });
         let previous = state.samples.back().cloned();
+        if let Some(bucket) = sample.as_ref().and_then(|sample| sample.graphql) {
+            state.graphql = Some(bucket);
+        }
         if let Some(sample) = sample.clone() {
             if state.samples.len() == SAMPLE_LEN {
                 state.samples.pop_front();
@@ -326,6 +346,12 @@ impl Ledger {
             sample.as_ref(),
             previous.as_ref(),
         ))
+    }
+
+    pub(crate) fn graphql_left(&self, now: u64) -> Option<Bucket> {
+        lock(&self.state)
+            .graphql
+            .filter(|bucket| bucket.reset > now)
     }
 
     pub(crate) fn top(&self, now: u64, n: usize) -> String {
@@ -1012,6 +1038,51 @@ mod tests {
         let samples = ledger.report(300).rate_limit_samples;
         assert_eq!(samples.len(), 2);
         assert_eq!(samples[1].calls_since_last, 2);
+    }
+
+    #[test]
+    fn the_graphql_budget_left_is_the_latest_sample_or_header_until_its_reset() {
+        let ledger = Ledger::default();
+        assert_eq!(ledger.graphql_left(100), None);
+        let headers = |resource: &str, used| RateHeaders {
+            resource: Some(resource.into()),
+            used: Some(used),
+            remaining: Some(5_000 - used),
+            reset: Some(9_000),
+            retry_after: None,
+        };
+        let _ = ledger.record(
+            100,
+            "api repos".into(),
+            Caller::User,
+            Outcome::Ok,
+            5,
+            headers("core", 4_000),
+        );
+        assert_eq!(ledger.graphql_left(100), None);
+        let _ = ledger.record(
+            110,
+            "api graphql".into(),
+            Caller::Background,
+            Outcome::Ok,
+            5,
+            headers("graphql", 1_000),
+        );
+        assert_eq!(ledger.graphql_left(110).map(|b| b.remaining), Some(4_000));
+        assert_eq!(ledger.graphql_left(110).map(|b| b.limit), Some(5_000));
+        let sample = RateSample {
+            at: 170,
+            graphql: Some(Bucket {
+                limit: 5_000,
+                used: 4_700,
+                remaining: 300,
+                reset: 9_000,
+            }),
+            ..RateSample::default()
+        };
+        let _ = ledger.close_minute(170, Some(sample));
+        assert_eq!(ledger.graphql_left(170).map(|b| b.remaining), Some(300));
+        assert_eq!(ledger.graphql_left(9_000), None);
     }
 
     #[test]
