@@ -12,7 +12,7 @@ use er_service::wire_tab_key;
 use url::Url;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
-use crate::browser_children::{speaks_for_active_tab, ChildWebviews, TabChildren};
+use crate::browser_children::{speaks_for_active_tab, ChildWebviews, PaneBounds, TabChildren};
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{BrowserWebviewState, TabWebviews};
 use crate::resources::content_routes;
@@ -849,6 +849,7 @@ type DuringCreate = Box<dyn FnOnce() + Send>;
 struct Children {
     pages: Mutex<HashMap<String, Url>>,
     shown: Mutex<HashSet<String>>,
+    placed: Mutex<HashMap<String, PaneBounds>>,
     created: Mutex<Vec<(TabKey, String, Url)>>,
     fail_create: Mutex<bool>,
     during_create: Mutex<Option<DuringCreate>>,
@@ -863,6 +864,13 @@ impl Children {
     fn shown(&self) -> Vec<String> {
         let shown = self.shown.lock().map(|s| s.clone()).unwrap_or_default();
         shown.into_iter().collect()
+    }
+
+    fn on_screen(&self, label: &str) -> Option<PaneBounds> {
+        if !self.shown().iter().any(|shown| shown == label) {
+            return None;
+        }
+        self.placed.lock().ok()?.get(label).copied()
     }
 
     fn announced(&self) -> Vec<(String, Option<Url>)> {
@@ -903,6 +911,14 @@ impl ChildWebviews for Children {
         Ok(())
     }
 
+    fn place(&self, label: &str, bounds: PaneBounds) -> Result<(), String> {
+        if self.page(label).is_some() {
+            let mut placed = self.placed.lock().map_err(|e| e.to_string())?;
+            placed.insert(label.to_string(), bounds);
+        }
+        Ok(())
+    }
+
     fn show(&self, label: &str, _: bool) -> Result<(), String> {
         if self.page(label).is_some() {
             let mut shown = self.shown.lock().map_err(|e| e.to_string())?;
@@ -914,6 +930,9 @@ impl ChildWebviews for Children {
     fn park(&self, label: &str) {
         if let Ok(mut shown) = self.shown.lock() {
             shown.remove(label);
+        }
+        if let Ok(mut placed) = self.placed.lock() {
+            placed.remove(label);
         }
     }
 
@@ -1242,5 +1261,77 @@ fn showing_a_tabs_existing_page_announces_its_current_url_and_a_new_page_does_no
             vec![(label.clone(), Some(at("localhost:3000/after")))]
         );
         assert_eq!(panes.children.shown(), vec![label]);
+    });
+}
+
+const PANE: PaneBounds = PaneBounds {
+    x: 240.0,
+    y: 36.0,
+    width: 900.0,
+    height: 700.0,
+};
+
+fn chrome_update(tab: TabKey, annotate: Option<bool>, tooltips: Option<bool>) -> Command {
+    Command::UpdateTabBrowser {
+        tab: wire(tab),
+        layout: None,
+        url: None,
+        navigate: false,
+        annotate,
+        tooltips,
+        split_ratio: None,
+    }
+}
+
+#[test]
+fn turning_annotate_on_or_off_keeps_the_page_where_the_pane_is() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let placed = panes.run(|children| children.place(active, PANE));
+        assert!(placed.is_ok(), "{placed:?}");
+        let label = panes.label(active);
+        assert_eq!(panes.children.on_screen(&label), Some(PANE));
+
+        for update in [
+            chrome_update(active, Some(true), None),
+            chrome_update(active, None, Some(true)),
+            chrome_update(active, Some(false), None),
+        ] {
+            let what = format!("{update:?}");
+            let applied = panes.apply(&state, update);
+            assert!(applied.is_ok(), "{applied:?}");
+            assert_eq!(panes.children.on_screen(&label), Some(PANE), "{what}");
+        }
+        assert!(!panes.annotate.tab_annotate_mode(active));
+    });
+}
+
+#[test]
+fn a_child_shown_again_returns_to_the_pane() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let placed = panes.run(|children| children.place(active, PANE));
+        assert!(placed.is_ok(), "{placed:?}");
+
+        panes.run(|children| children.suspend());
+        let saved = browser_of(&state, active).url;
+        let reopened =
+            panes.run(|children| children.open_page(&state, &saved, wire(active), false));
+        assert!(reopened.is_ok(), "{reopened:?}");
+        assert_eq!(panes.children.on_screen(&panes.label(active)), Some(PANE));
+
+        panes.run(|children| children.hide_all());
+        let shown = panes.apply(
+            &state,
+            browser_update(active, Some(BrowserLayout::Fullscreen), None),
+        );
+        assert!(shown.is_ok(), "{shown:?}");
+        assert_eq!(panes.children.on_screen(&panes.label(active)), Some(PANE));
     });
 }

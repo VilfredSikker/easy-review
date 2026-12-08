@@ -10,10 +10,19 @@ use crate::browser_webview::{
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, TabBrowserState, ViewStateHandle};
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PaneBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 pub trait ChildWebviews {
     fn url(&self, label: &str) -> Option<Option<Url>>;
     fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String>;
     fn load(&self, label: &str, target: Url) -> Result<(), String>;
+    fn place(&self, label: &str, bounds: PaneBounds) -> Result<(), String>;
     fn show(&self, label: &str, annotate: bool) -> Result<(), String>;
     fn park(&self, label: &str);
     fn close(&self, label: &str);
@@ -82,11 +91,28 @@ impl TabChildren<'_> {
         self.children.refocus();
     }
 
-    fn reveal(&self, key: TabKey) -> Result<(), ErError> {
-        self.hide_all();
+    pub fn place(&self, key: TabKey, bounds: PaneBounds) -> Result<(), ErError> {
+        self.annotate.set_pane_bounds(bounds);
         let Some(label) = self.browsers.label(key) else {
             return Ok(());
         };
+        self.children.place(&label, bounds).map_err(failed)
+    }
+
+    fn reveal(&self, key: TabKey) -> Result<(), ErError> {
+        let shown = self.browsers.label(key);
+        for label in self.browsers.labels() {
+            if shown.as_ref() != Some(&label) {
+                self.children.park(&label);
+            }
+        }
+        self.children.refocus();
+        let Some(label) = shown else {
+            return Ok(());
+        };
+        if let Some(bounds) = self.annotate.pane_bounds() {
+            self.children.place(&label, bounds).map_err(failed)?;
+        }
         let annotate = self.annotate.tab_annotate_mode(key);
         self.children.show(&label, annotate).map_err(failed)
     }
