@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { PageView, FlatFinding, OtherBucketView } from "$lib/pageTypes";
 import { canPromote, confidenceWord, lensCaption, overviewFindingsView } from "./findingsList";
 import { emptyBucketCopy } from "./emptyBucket";
+import { overviewGridClass, overviewSectionInAside } from "./overviewModel";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
   return {
@@ -250,5 +251,47 @@ describe("overviewFindingsView with detached findings", () => {
     expect(view.rows.map((f) => f.id)).toEqual(["p"]);
     expect(lensCaption(view.lenses, view.reviewerCount)).toBe("General");
     expect(view.detachedCount).toBe(2);
+  });
+});
+
+describe("overview right column", () => {
+  it("draws one column and no aside while the right panel is collapsed", () => {
+    const open = overviewGridClass(true);
+    const closed = overviewGridClass(false);
+    expect(open).toContain("grid-cols-[minmax(0,1fr)_272px]");
+    expect(closed).not.toContain("272px");
+    expect(closed).toContain("grid-cols-[minmax(0,1fr)]");
+    expect(closed).toContain("max-w-[1120px]");
+    expect(closed).toContain("max-[880px]:px-4");
+  });
+
+  it("renders the aside only while the shared right rail is expanded", () => {
+    const src = read("OverviewView.svelte");
+    expect(src).toContain("const showAside = $derived(!rightRail.collapsed);");
+    expect(src).toContain("overviewGridClass(showAside)");
+    expect(src).toMatch(/\{#if showAside\}\s*<OverviewAside[^>]*\/>\s*\{\/if\}/);
+  });
+
+  it("toggles that same rail from the view bar", () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "shell", "ViewBar.svelte"), "utf8");
+    expect(src).toContain("onclick={() => rightRail.toggle()}");
+    expect(src).toContain("aria-pressed={!rightRail.collapsed}");
+    expect(src).toContain("aria-label={rightPanelText.label}");
+  });
+});
+
+describe("overview section jumps with the rail collapsed", () => {
+  it("knows which sections live in the aside", () => {
+    expect(overviewSectionInAside("branch")).toBe(true);
+    expect(overviewSectionInAside("triage")).toBe(false);
+    expect(overviewSectionInAside("diagrams")).toBe(false);
+  });
+
+  it("expands the rail before waiting for an aside section to render", () => {
+    const src = read("overviewNav.ts");
+    const fn = src.slice(src.indexOf("export async function showOverviewSection"), src.indexOf("export function showDiagrams"));
+    const expand = fn.indexOf("if (overviewSectionInAside(section)) rightRail.expand();");
+    expect(expand).toBeGreaterThan(-1);
+    expect(expand).toBeLessThan(fn.indexOf("await tick();"));
   });
 });

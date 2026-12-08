@@ -241,3 +241,14 @@ export function asideFileGroups(snap: Pick<PageView, "files" | "tour"> | null): 
       })),
     }));
 }
+
+export function overviewGridClass(showAside: boolean): string {
+  const base = "mx-auto grid max-w-[1120px] gap-12 px-7 pb-12 pt-7 max-[880px]:gap-8 max-[880px]:px-4 max-[880px]:pb-10 max-[880px]:pt-5";
+  return showAside
+    ? `${base} grid-cols-[minmax(0,1fr)_272px] max-[880px]:grid-cols-[minmax(0,1fr)]`
+    : `${base} grid-cols-[minmax(0,1fr)]`;
+}
+
+export function overviewSectionInAside(section: "branch" | "triage" | "diagrams"): boolean {
+  return section === "branch";
+}
