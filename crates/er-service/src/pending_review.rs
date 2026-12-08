@@ -4,7 +4,7 @@
 //! the review back, so the reply carries the view the popover renders.
 
 use crate::actor::WorkspaceDeps;
-use crate::github_sync::{pr_target, Fetched};
+use crate::github_sync::{pr_target, pr_target_with, Fetched};
 use crate::handle::WorkspaceError;
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 
@@ -41,13 +41,11 @@ pub(crate) fn get(deps: &WorkspaceDeps, context: TabContext) -> Result<Fetched, 
 /// It writes nothing, so a reader needs no actor.
 pub fn read_pending_review(
     deps: &WorkspaceDeps,
+    github: &dyn er_github::GitHub,
     context: &TabContext,
 ) -> Result<(PrRef, er_github::PendingReview), WorkspaceError> {
-    let pr = pr_target(deps, context)?;
-    let review = deps
-        .ports()
-        .github
-        .pending_review(&pr.owner, &pr.repo, pr.number)?;
+    let pr = pr_target_with(deps, github, context)?;
+    let review = github.pending_review(&pr.owner, &pr.repo, pr.number)?;
     Ok((pr, review))
 }
 

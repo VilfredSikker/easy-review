@@ -2,7 +2,8 @@
 import "./diffResource.svelte";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
-import { PrAdapter, prKey, prStatusKey, type HeldPrs } from "./prAdapter";
+import { PrAdapter, prKey, type HeldPrs } from "./prAdapter";
+import { showPrStatus } from "./prStatusShown.svelte";
 import { prsKey } from "./prsAdapter";
 import { projectsResource } from "./projectsResource.svelte";
 import { resources } from "./resourceStore";
@@ -30,9 +31,5 @@ $effect.root(() => {
     const key = tabsResource.activeKey;
     return key === null ? undefined : resources.show(prKey(key));
   });
-  $effect(() => {
-    const view = pageView.current;
-    const target = prResource.target(view?.local_branch ?? view?.branch);
-    return target === null ? undefined : resources.show(prStatusKey(target));
-  });
 });
+showPrStatus(() => pageView.current, prResource, resources);

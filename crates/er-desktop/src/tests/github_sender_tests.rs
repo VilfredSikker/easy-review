@@ -16,24 +16,29 @@ use crate::resources::content_routes;
 use crate::state::DesktopState;
 use er_service::app_records::sidebar::PrInfo;
 
-fn github() -> Arc<er_github::FakeGitHub> {
-    Arc::new(
-        er_github::FakeGitHub::default()
-            .with_pr_diff(Ok(raw_diff()))
-            .with_pr_commits(Ok(Vec::new()))
-            .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
-            .with_run_pr_action(Ok(()))
-            .with_post_general(Ok(er_github::CreatedComment {
-                id: 501,
-                created_at: "2026-01-01T00:00:00Z".into(),
-                author: "you".into(),
-            })),
-    )
+fn github() -> er_github::FakeGitHub {
+    er_github::FakeGitHub::default()
+        .with_pr_diff(Ok(raw_diff()))
+        .with_pr_commits(Ok(Vec::new()))
+        .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
+        .with_run_pr_action(Ok(()))
+        .with_post_general(Ok(er_github::CreatedComment {
+            id: 501,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            author: "you".into(),
+        }))
 }
 
 fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_github::FakeGitHub)) {
+    with_pr_tab_over(github(), test);
+}
+
+fn with_pr_tab_over(
+    fake: er_github::FakeGitHub,
+    test: impl FnOnce(&DesktopState, TabKey, &er_github::FakeGitHub),
+) {
     with_storage(|dir| {
-        let fake = github();
+        let fake = Arc::new(fake);
         let git: Arc<dyn er_git::Git> =
             Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
         let gh: Arc<dyn er_github::GitHub> = fake.clone();
@@ -306,5 +311,86 @@ fn a_delete_of_a_posted_comment_reaches_github() {
             .filter(|call| call.starts_with("delete_comment("))
             .collect();
         assert_eq!(deletes.len(), 1, "{deletes:?}");
+    });
+}
+
+fn pending_reads(github: &er_github::FakeGitHub) -> (usize, usize) {
+    let read = |calls: Vec<String>| {
+        calls
+            .iter()
+            .filter(|call| call.starts_with("pending_review("))
+            .count()
+    };
+    (read(github.calls()), read(github.background_calls()))
+}
+
+fn read_pending(state: &DesktopState, tab: er_protocol::TabKey) -> er_protocol::PendingReview {
+    match crate::resources::github_writes::pending_review(state, tab) {
+        Ok((_, er_protocol::Resource::PendingReview(review))) => *review,
+        other => panic!("not a pending review: {other:?}"),
+    }
+}
+
+#[test]
+fn a_hundred_pending_review_reads_make_one_background_github_call() {
+    with_pr_tab(|state, key, github| {
+        github.set_pending_review(Ok(er_github::PendingReview {
+            review_id: Some(9),
+            ..Default::default()
+        }));
+        let tab = er_service::wire_tab_key(key);
+        for _ in 0..100 {
+            assert_eq!(read_pending(state, tab).review_id, Some(9));
+        }
+        assert_eq!(pending_reads(github), (1, 1));
+    });
+}
+
+#[test]
+fn a_failed_pending_review_write_reads_github_again() {
+    with_pr_tab(|state, key, github| {
+        github.set_pending_review(Ok(er_github::PendingReview::default()));
+        let tab = er_service::wire_tab_key(key);
+        assert_eq!(read_pending(state, tab).review_id, None);
+        let removed = send(
+            state,
+            "remove pending",
+            Command::RemovePendingReviewComment {
+                tab,
+                comment_id: "c1".into(),
+            },
+        );
+        assert!(removed.is_err(), "the fake scripts no removal: {removed:?}");
+        github.set_pending_review(Ok(er_github::PendingReview {
+            review_id: Some(3),
+            ..Default::default()
+        }));
+        assert_eq!(read_pending(state, tab).review_id, Some(3));
+        assert_eq!(pending_reads(github), (2, 2));
+    });
+}
+
+#[test]
+fn a_pending_review_write_leaves_its_read_back_for_the_next_read() {
+    let fake = github().with_pending_review_remove_comment(Ok(()));
+    with_pr_tab_over(fake, |state, key, github| {
+        github.set_pending_review(Ok(er_github::PendingReview {
+            review_id: Some(3),
+            ..Default::default()
+        }));
+        let tab = er_service::wire_tab_key(key);
+        assert_eq!(read_pending(state, tab).review_id, Some(3));
+        github.set_pending_review(Ok(er_github::PendingReview::default()));
+        let removed = send(
+            state,
+            "remove pending",
+            Command::RemovePendingReviewComment {
+                tab,
+                comment_id: "c1".into(),
+            },
+        );
+        assert!(removed.is_ok(), "{removed:?}");
+        assert_eq!(read_pending(state, tab).review_id, None);
+        assert_eq!(pending_reads(github), (2, 1));
     });
 }

@@ -176,11 +176,20 @@ export function pendingReviewKey(
 export interface PendingReviewScope {
   tab: number | null;
   key: string | null;
+  full?: string | null;
+}
+
+export function pendingReviewNumber(key: string): number | null {
+  const number = Number(key.slice(key.lastIndexOf("#") + 1));
+  return Number.isInteger(number) ? number : null;
 }
 
 export function samePendingReview(earlier: PendingReviewScope, later: PendingReviewScope): boolean {
   if (earlier.tab !== later.tab) return false;
   if (earlier.key === later.key) return true;
   if (earlier.key == null || later.key == null) return false;
-  return earlier.key.startsWith("#") && later.key.endsWith(earlier.key);
+  if (earlier.key.startsWith("#")) {
+    return later.key.endsWith(earlier.key) && (earlier.full == null || earlier.full === later.key);
+  }
+  return later.key.startsWith("#") && earlier.key.endsWith(later.key);
 }

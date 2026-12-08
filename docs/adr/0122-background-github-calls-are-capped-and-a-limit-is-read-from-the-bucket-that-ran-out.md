@@ -4,6 +4,8 @@ _Area: git-github._
 
 _Amends ADR 0117._
 
+_Amended by ADR 0123: the desktop's pending-review read, a page read rather than a click, goes on the background handle._
+
 The owner's GraphQL budget ran out a second time, at about 500 points a minute for ten minutes, while the desktop's own ledger (ADR 0118) showed little. The desktop's notice then named the core reset, an hour early, because a reset header can belong to another bucket and a porcelain `gh pr` error carries none. Two long-running TUIs from an older install were open at the time. Those builds predate the rate gate, and their calls never reach the desktop's ledger. In those builds, and in this one before this change, a watched refresh of a tab whose diff comes from GitHub (the PR diff, a PR tour, a PR branch view or `er --pr` without a checkout) spawned `gh pr diff` and two head checks on the user handle. The TUI sends the next watched refresh as soon as the last one lands, whether it succeeded or failed. A busy working tree, with an agent editing or a build writing, therefore drove three GraphQL reads and a REST diff per refresh, as fast as `gh` answered, through any block.
 
 Now the one runner in `crates/er-github/src/cli.rs` does three more things. It asks `gh api rate_limit`, which GitHub does not count, which bucket ran out, and holds background calls until that bucket resets. It tells a secondary limit apart from a spent budget. It caps background calls per process with a token bucket (`crates/er-github/src/burst.rs`). Watched refreshes, in the TUI and the desktop, read GitHub through the background handle, so the gate and the cap apply to them.

@@ -17,6 +17,7 @@ pub use crate::tab_key::TabKey;
 pub use er_agent::env_path::init_cli_path;
 pub use er_git::Git;
 pub use er_github::ports::Ports;
+pub use er_github::PendingReview as GithubPendingReview;
 
 pub fn store_audit(front_end: FrontEnd) {
     crate::store_registry::startup_audit(front_end, &crate::store_registry::registry());

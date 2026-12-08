@@ -1,11 +1,16 @@
+import { untrack } from "svelte";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
 import { addPendingReviewComment, getPendingReview, removePendingReviewComment } from "./githubResource.svelte";
 import { RecentPendingReviews } from "$lib/recentPendingReviews";
+import type { PageView } from "$lib/pageTypes";
+import { resolveActivePrNumber } from "$lib/prUrl";
 import {
   addedToast,
   decisionEvent,
   initialDecision,
+  pendingReviewKey,
+  pendingReviewNumber,
   pendingThreadIds,
   samePendingReview,
   submittedToast,
@@ -23,6 +28,7 @@ import {
  */
 class PendingReviewStore {
   private readonly recent = new RecentPendingReviews<PendingReview>();
+  private full: string | null = null;
   review = $state<PendingReview | null>(null);
   key = $state<string | null>(null);
   tab = $state<number | null>(null);
@@ -49,6 +55,8 @@ class PendingReviewStore {
   follow(key: string | null, tab: number | null): void {
     if (key === this.key && tab === this.tab) return;
     const carried = samePendingReview(this.scope, { tab, key });
+    if (tab !== this.tab) this.full = null;
+    if (key && !key.startsWith("#")) this.full = key;
     this.key = key;
     this.tab = tab;
     if (carried) return;
@@ -62,12 +70,13 @@ class PendingReviewStore {
   }
 
   private hold(scope: PendingReviewScope, review: PendingReview): void {
+    if (!scope.key || pendingReviewNumber(scope.key) !== review.pr_number) return;
     if (scope.key && !scope.key.startsWith("#")) this.recent.put(scope.key, review);
     if (samePendingReview(scope, this.scope)) this.review = review;
   }
 
   private get scope(): PendingReviewScope {
-    return { tab: this.tab, key: this.key };
+    return { tab: this.tab, key: this.key, full: this.full };
   }
 
   async refresh(): Promise<void> {
@@ -177,3 +186,15 @@ class PendingReviewStore {
 }
 
 export const pendingReview = new PendingReviewStore();
+
+export function followActivePendingReview(view: () => PageView | null, tab: () => number | null): void {
+  const key = $derived.by(() => {
+    const current = view();
+    return pendingReviewKey(resolveActivePrNumber(current), current?.github);
+  });
+  $effect(() => {
+    const next = key;
+    const active = tab();
+    untrack(() => pendingReview.follow(next, active));
+  });
+}

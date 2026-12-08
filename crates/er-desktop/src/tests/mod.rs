@@ -97,6 +97,7 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         session: Default::default(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),
+        pending_reviews: Default::default(),
     };
     crate::app_owner::startup::read_inbox_prefs_from_settings(&desktop);
     desktop

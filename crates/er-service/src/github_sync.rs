@@ -129,7 +129,7 @@ pub(crate) fn pr_target(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<PrRef,
     pr_target_with(deps, &*deps.ports().github, ctx)
 }
 
-fn pr_target_with(
+pub(crate) fn pr_target_with(
     deps: &WorkspaceDeps,
     github: &dyn er_github::GitHub,
     ctx: &TabContext,

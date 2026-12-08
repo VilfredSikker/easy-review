@@ -19,8 +19,8 @@
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
   import { themeToggleTarget } from "$lib/viewBarModel";
-  import { pendingReviewKey, reviewGate } from "$lib/reviewSubmit";
-  import { pendingReview } from "$lib/stores/pendingReview.svelte";
+  import { reviewGate } from "$lib/reviewSubmit";
+  import { followActivePendingReview, pendingReview } from "$lib/stores/pendingReview.svelte";
   import DisplayMenu from "./DisplayMenu.svelte";
   import ReviewSubmitPopover from "./ReviewSubmitPopover.svelte";
   import { diffSync } from "./diffSync.svelte";
@@ -97,11 +97,8 @@
   // The decision is picked in the popover, so a click only opens it; nothing
   // reaches GitHub until Submit review.
   const review = $derived(reviewGate(prNumber, snapshot?.github));
-  const reviewKey = $derived(pendingReviewKey(prNumber, snapshot?.github));
   let reviewButton = $state<HTMLButtonElement | null>(null);
-  $effect(() => {
-    pendingReview.follow(reviewKey, tabsResource.activeKey);
-  });
+  followActivePendingReview(() => pageView.current, () => tabsResource.activeKey);
 
   const iconBtn =
     "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
