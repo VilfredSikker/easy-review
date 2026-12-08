@@ -562,6 +562,16 @@ pub fn browser_set_annotate_mode(
     sync_annotate_mode_to_page(&wv, active).map_err(failed)
 }
 
+pub fn relayed_payload(payload: serde_json::Value) -> Option<serde_json::Value> {
+    match payload.get("__er_annotate_off") {
+        None => Some(payload),
+        Some(serde_json::Value::Bool(true)) => {
+            Some(serde_json::json!({ "__er_annotate_off": true }))
+        }
+        Some(_) => None,
+    }
+}
+
 /// Called from the injected content script on a review browser page.
 #[tauri::command]
 pub fn browser_host_message(
@@ -572,6 +582,9 @@ pub fn browser_host_message(
     if !speaks_for_active_tab(&app, webview.label()) {
         return Ok(());
     }
+    let Some(payload) = relayed_payload(payload) else {
+        return Ok(());
+    };
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
 }
 
@@ -626,6 +639,23 @@ pub fn browser_send_to_page(
 mod tests {
     use super::*;
     use crate::view_state::BrowserLayout;
+
+    #[test]
+    fn a_page_can_only_ask_annotation_to_end() {
+        let off = relayed_payload(serde_json::json!({
+            "__er_annotate_off": true, "tab": 7, "__er_set_annotate_mode": true
+        }));
+        assert_eq!(off, Some(serde_json::json!({ "__er_annotate_off": true })));
+        for refused in [
+            serde_json::json!({ "__er_annotate_off": false }),
+            serde_json::json!({ "__er_annotate_off": "true" }),
+            serde_json::json!({ "__er_annotate_off": 1 }),
+        ] {
+            assert_eq!(relayed_payload(refused), None);
+        }
+        let other = serde_json::json!({ "__er_location": true, "href": "http://x/" });
+        assert_eq!(relayed_payload(other.clone()), Some(other));
+    }
 
     #[test]
     fn browser_webview_uses_the_view_state() {

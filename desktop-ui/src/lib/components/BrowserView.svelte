@@ -6,16 +6,16 @@
   import { browser, pageKey } from "$lib/stores/browser.svelte";
   import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
+  import { ConfirmGate } from "$lib/confirmGate";
   import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
-  import { anchoredMenuPosition } from "$lib/anchoredMenu";
-  import AnchoredMenu from "$lib/components/ui/AnchoredMenu.svelte";
   import {
     browserBack,
     browserEnsure,
     browserForward,
     browserHide,
+    browserMenu,
     browserNavigate,
     browserReload,
     browserSendToPage,
@@ -23,7 +23,7 @@
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
-  import { failureFor, nativePaneVisible, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
+  import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -44,16 +44,13 @@
   } from "$lib/stores/keyboard";
   import { overlay } from "$lib/stores/overlay.svelte";
 
-  let menuOpen = $state(false);
-  let pendingClearPage = $state(false);
-  let pendingClearAll = $state(false);
-  let clearPageTimer: ReturnType<typeof setTimeout> | undefined;
-  let clearAllTimer: ReturnType<typeof setTimeout> | undefined;
+  let clearPageArmed = $state(false);
+  let clearAllArmed = $state(false);
+  const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
+  const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
-  const nativeWebviewVisible = $derived(
-    nativePaneVisible(showBrowserPane, overlay.blocksNativeBrowser, menuOpen),
-  );
+  const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
 
   let urlInput = $state(browser.url);
   /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
@@ -61,9 +58,6 @@
   let urlEl = $state<HTMLInputElement | null>(null);
   const iconBtn =
     "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
-  const menuItem =
-    "w-full text-left px-3 py-1.5 text-[12px] text-fg-2 hover:bg-hover disabled:opacity-40 disabled:hover:bg-transparent aria-checked:text-accent";
-  let menuPos = $state({ top: 0, left: 0 });
   const hasPage = $derived(
     activeTab !== null && browser.url.trim() !== "" && browser.url !== BLANK_BROWSER_URL,
   );
@@ -86,36 +80,52 @@
     activeTab !== null && reloadUrl !== "" && reloadUrl !== BLANK_BROWSER_URL,
   );
 
-  function toggleMenu(e: MouseEvent) {
+  function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menuPos = anchoredMenuPosition(r, window.innerWidth);
-    if (menuOpen) closeMenu();
-    else menuOpen = true;
+    void browserMenu(r.left, r.bottom + 4, {
+      tipsOn: browser.showAnnotationTooltips,
+      canClearPage: pageHasAnnotations,
+      canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0,
+      canCopyPage: copyablePageCount > 0,
+      canCopyAll: copyableTotal > 0,
+      canCopyLink: hasPage,
+      confirmClearPage: clearPageArmed,
+      confirmClearAll: clearAllArmed,
+    }, onMenuAction).catch((err) => console.warn("[er] browser menu failed", err));
+  }
+
+  function resetPendingClear() {
+    clearPageGate.reset();
+    clearAllGate.reset();
   }
 
   $effect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      closeMenu();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    void activeTab;
+    void currentPageUrl();
+    resetPendingClear();
   });
 
-  function closeMenu() {
-    menuOpen = false;
-    pendingClearPage = false;
-    pendingClearAll = false;
-    clearTimeout(clearPageTimer);
-    clearTimeout(clearAllTimer);
-  }
-
-  function pickMenu(run: () => void) {
-    closeMenu();
-    run();
+  function onMenuAction(action: string) {
+    switch (action) {
+      case "tips":
+        void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips);
+        break;
+      case "clear_page":
+        void clearAnnotationsPage();
+        break;
+      case "clear_all":
+        void clearAnnotationsAll();
+        break;
+      case "copy_page":
+        copyAnnotationsFor("page");
+        break;
+      case "copy_all":
+        copyAnnotationsFor("all");
+        break;
+      case "copy_link":
+        void copyLink();
+        break;
+    }
   }
 
   function copyAnnotationsFor(scope: AnnotationCopyScope) {
@@ -482,14 +492,11 @@
     const onPage = all.filter((a) => annotationMatchesPage(a.url, currentPageUrl()));
     const count = onPage.length;
     if (count === 0) return;
-    if (!pendingClearPage) {
-      pendingClearPage = true;
-      clearTimeout(clearPageTimer);
-      clearPageTimer = setTimeout(() => (pendingClearPage = false), 3000);
+    if (!clearPageGate.armed) {
+      clearPageGate.arm();
       return;
     }
-    clearTimeout(clearPageTimer);
-    pendingClearPage = false;
+    clearPageGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations_for_page", { pageUrl: pageKey(currentPageUrl()) });
     syncPinsToPage();
@@ -498,14 +505,11 @@
   async function clearAnnotationsAll() {
     const count = pageView.current?.ui_annotations?.length ?? 0;
     if (count === 0) return;
-    if (!pendingClearAll) {
-      pendingClearAll = true;
-      clearTimeout(clearAllTimer);
-      clearAllTimer = setTimeout(() => (pendingClearAll = false), 3000);
+    if (!clearAllGate.armed) {
+      clearAllGate.arm();
       return;
     }
-    clearTimeout(clearAllTimer);
-    pendingClearAll = false;
+    clearAllGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations", {});
     syncPinsToPage();
@@ -599,6 +603,11 @@
   const PAYLOAD_HANDLERS: ((data: Record<string, unknown>) => boolean)[] = [
     onComposerSubmit,
     onPageShortcut,
+    (data) => {
+      if (data.__er_annotate_off !== true) return false;
+      void browser.setAnnotateMode(false);
+      return true;
+    },
     (data) => {
       if (!data.__er_composer_cancel) return false;
       closePageComposer();
@@ -714,6 +723,7 @@
 
   onDestroy(() => {
     unlistenBrowser?.();
+    resetPendingClear();
     resizeObserver?.disconnect();
     if (readinessTimer !== null) clearTimeout(readinessTimer);
     if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
@@ -946,9 +956,8 @@
     <button
       type="button"
       class="{iconBtn} text-fg-3"
-      onclick={toggleMenu}
+      onclick={openMenu}
       aria-haspopup="menu"
-      aria-expanded={menuOpen}
       title="More actions"
       aria-label="More actions"
       data-testid="browser-more"
@@ -970,62 +979,6 @@
       </svg>
     </button>
   </div>
-
-  {#if menuOpen}
-    <AnchoredMenu pos={menuPos} onClose={closeMenu}>
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        class={menuItem}
-        aria-checked={browser.showAnnotationTooltips}
-        onclick={() => pickMenu(() => void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips))}
-        data-testid="browser-menu-tips"
-      >{browser.showAnnotationTooltips ? "Hide note bubbles (Tips)" : "Show note bubbles (Tips)"}</button>
-      <div class="my-1 h-px bg-border" role="separator"></div>
-      <button
-        type="button"
-        role="menuitem"
-        class="{menuItem} {pendingClearPage ? 'text-error' : ''}"
-        disabled={!pageHasAnnotations}
-        onclick={() => void clearAnnotationsPage().then(() => { if (!pendingClearPage) closeMenu(); })}
-        data-testid="browser-menu-clear-page"
-      >{pendingClearPage ? "Confirm clear?" : "Clear page"}</button>
-      <button
-        type="button"
-        role="menuitem"
-        class="{menuItem} {pendingClearAll ? 'text-error' : ''}"
-        disabled={(pageView.current?.ui_annotations?.length ?? 0) === 0}
-        onclick={() => void clearAnnotationsAll().then(() => { if (!pendingClearAll) closeMenu(); })}
-        data-testid="browser-menu-clear-all"
-      >{pendingClearAll ? "Confirm clear all?" : "Clear all"}</button>
-      <div class="my-1 h-px bg-border" role="separator"></div>
-      <button
-        type="button"
-        role="menuitem"
-        class={menuItem}
-        disabled={copyablePageCount === 0}
-        onclick={() => pickMenu(() => copyAnnotationsFor("page"))}
-        data-testid="browser-menu-copy-page-annotations"
-      >Copy annotations (this page)</button>
-      <button
-        type="button"
-        role="menuitem"
-        class={menuItem}
-        disabled={copyableTotal === 0}
-        onclick={() => pickMenu(() => copyAnnotationsFor("all"))}
-        data-testid="browser-menu-copy-all-annotations"
-      >Copy all annotations</button>
-      <div class="my-1 h-px bg-border" role="separator"></div>
-      <button
-        type="button"
-        role="menuitem"
-        class={menuItem}
-        disabled={!hasPage}
-        onclick={() => pickMenu(() => void copyLink())}
-        data-testid="browser-menu-copy-link"
-      >Copy link</button>
-    </AnchoredMenu>
-  {/if}
 
   <div
     bind:this={browserPaneEl}

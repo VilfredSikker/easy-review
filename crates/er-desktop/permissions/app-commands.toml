@@ -34,6 +34,7 @@ commands.allow = [
   "browser_send_to_page",
   "browser_set_annotate_mode",
   "browser_reload",
+  "browser_menu",
   "browser_back",
   "browser_forward",
   "dev_log_filter",

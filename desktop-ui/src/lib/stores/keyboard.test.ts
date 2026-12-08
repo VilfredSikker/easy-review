@@ -21,6 +21,8 @@ const state = {
   overviewRendered: false,
   arenaOverlayOpen: false,
   inTour: false,
+  annotateMode: false,
+  browserVisible: false,
 };
 let visiblePath: string | null = null;
 
@@ -122,7 +124,13 @@ mock.module("./terminal.svelte", () => ({
 }));
 mock.module("./browser.svelte", () => ({
   browser: {
-    layout: "hidden",
+    get layout() {
+      return state.browserVisible ? "split" : "hidden";
+    },
+    get annotateMode() {
+      return state.annotateMode;
+    },
+    setAnnotateMode: (v: boolean) => calls.push(`browser.setAnnotateMode:${v}`),
     cycleLayout: log("browser.cycleLayout"),
     setLayout: (l: string) => calls.push(`browser.setLayout:${l}`),
   },
@@ -286,6 +294,34 @@ describe("Escape precedence", () => {
       calls: ["overlay.dismissTopModal", "refHighlight.clear"],
       prevented: true,
     });
+  });
+
+  it("still blurs a field when annotation mode is on but the browser is hidden", () => {
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "field.blur"],
+      prevented: true,
+    });
+  });
+
+  it("ends annotation mode before blurring a field, after the modals and overlays", () => {
+    state.browserVisible = true;
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "browser.setAnnotateMode:false"],
+      prevented: true,
+    });
+    state.dismissTopModal = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal"], prevented: true });
+    state.dismissTopModal = false;
+    state.paletteOpen = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: [], prevented: false });
+  });
+
+  it("leaves Escape alone for annotation mode when it is off", () => {
+    expect(press({ key: "Escape" }).calls).not.toContain("browser.setAnnotateMode:false");
   });
 
   it("then blurs a focused field", () => {

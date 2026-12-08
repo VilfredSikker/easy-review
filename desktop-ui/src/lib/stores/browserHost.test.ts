@@ -4,6 +4,9 @@ const calls: [string, Record<string, unknown> | undefined][] = [];
 const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
+  Channel: class {
+    onmessage: (value: unknown) => void = () => {};
+  },
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push([command, args]);
     return Promise.resolve();
@@ -38,6 +41,28 @@ describe("the browser commands", () => {
       ["browser_forward", { tab: 1017 }],
       ["browser_hide", { tab: 1017 }],
     ]);
+  });
+
+  it("pops the native menu with its states", async () => {
+    const state = {
+      tipsOn: true,
+      canClearPage: false,
+      canClearAll: false,
+      canCopyPage: false,
+      canCopyAll: false,
+      canCopyLink: true,
+      confirmClearPage: false,
+      confirmClearAll: false,
+    };
+    const picked: string[] = [];
+    await host.browserMenu(10, 20, state, (action) => picked.push(action));
+    expect(calls).toHaveLength(1);
+    const [command, args] = calls[0] ?? [];
+    expect(command).toBe("browser_menu");
+    expect(args).toMatchObject({ x: 10, y: 20, state });
+    const channel = args?.onPick as { onmessage: (action: string) => void };
+    channel.onmessage("copy_link");
+    expect(picked).toEqual(["copy_link"]);
   });
 
   it("hides every page when no tab is named", async () => {

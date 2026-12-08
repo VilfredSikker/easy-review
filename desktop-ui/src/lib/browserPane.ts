@@ -38,7 +38,3 @@ export function paneOutcome(err: unknown, tab: TabKey, url: string, navigate: bo
 export function failureFor(failure: PaneFailure | null, tab: TabKey | null): PaneFailure | null {
   return failure !== null && failure.tab === tab ? failure : null;
 }
-
-export function nativePaneVisible(shown: boolean, blocked: boolean, menuOpen: boolean): boolean {
-  return shown && !blocked && !menuOpen;
-}

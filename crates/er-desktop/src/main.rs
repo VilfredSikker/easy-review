@@ -202,6 +202,8 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     app.on_menu_event(|app_handle, event| {
         if event.id() == "er.select_all" {
             er_desktop::select_all::select_all(app_handle);
+        } else {
+            er_desktop::browser_menu::relay_menu_event(app_handle, event.id().as_ref());
         }
     });
 
@@ -765,6 +767,7 @@ fn main() {
         )
         .manage(desktop)
         .manage(BrowserWebviewState::default())
+        .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
         .manage(browsers)
         // `erp://host/path` proxies `http://host/path`; `erps://host/path`
         // proxies `https://host/path`. HTML responses get the annotation script.
@@ -940,6 +943,7 @@ fn main() {
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
             browser_webview::browser_reload,
+            er_desktop::browser_menu::browser_menu,
             browser_webview::browser_back,
             browser_webview::browser_forward,
         ])
