@@ -28,9 +28,9 @@ export interface PinDeleteOptions {
   now?: () => number;
 }
 
-export const PIN_DELETE_WINDOW_MS = 10_000;
-export const PIN_DELETE_ARM_DELAY_MS = 500;
-export const PIN_DELETE_COOLDOWN_MS = 3_000;
+const PIN_DELETE_WINDOW_MS = 10_000;
+const PIN_DELETE_ARM_DELAY_MS = 500;
+const PIN_DELETE_COOLDOWN_MS = 3_000;
 const MAX_STRIKES = 6;
 
 export function pinDeleteTarget(rows: readonly PinRow[], id: unknown): PinDeleteTarget | null {
@@ -44,6 +44,7 @@ export class PinDeleteConfirm {
   private pending: PinDeleteTarget | null = null;
   private source: PinDeleteSource = "page";
   private pointerAt: number | null = null;
+  private pointerFrom: [number, number] | null = null;
   private refuseUntil = 0;
   private strikes = 0;
   private readonly gate: ConfirmGate;
@@ -87,13 +88,19 @@ export class PinDeleteConfirm {
     }
     this.source = source;
     this.pointerAt = null;
+    this.pointerFrom = null;
     this.gate.arm();
     this.set(target);
     return { ok: true };
   }
 
-  pointerMoved() {
-    if (this.pending !== null && this.pointerAt === null) this.pointerAt = this.now();
+  pointer(x: number, y: number) {
+    if (this.pending === null || this.pointerAt !== null) return;
+    if (this.pointerFrom === null) {
+      this.pointerFrom = [x, y];
+      return;
+    }
+    if (this.pointerFrom[0] !== x || this.pointerFrom[1] !== y) this.pointerAt = this.now();
   }
 
   confirm(rows: readonly PinRow[]): boolean {
@@ -120,7 +127,7 @@ export class PinDeleteConfirm {
 
   private end(why: PinDeleteEnd) {
     if (this.pending === null) return;
-    if (why === "page" && this.source === "page") {
+    if (why !== "gone" && this.source === "page") {
       this.strikes = Math.min(this.strikes + 1, MAX_STRIKES);
       this.refuseUntil = this.now() + this.cooldownMs * 2 ** (this.strikes - 1);
     }
@@ -130,7 +137,10 @@ export class PinDeleteConfirm {
   private set(target: PinDeleteTarget | null) {
     if (this.pending === target) return;
     this.pending = target;
-    if (target === null) this.pointerAt = null;
+    if (target === null) {
+      this.pointerAt = null;
+      this.pointerFrom = null;
+    }
     this.onChange(target);
   }
 }

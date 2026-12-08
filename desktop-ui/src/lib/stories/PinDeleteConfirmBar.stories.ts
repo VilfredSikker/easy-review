@@ -16,7 +16,7 @@ export const ShortNote: Story = {
     ready: true,
     onConfirm: () => {},
     onCancel: () => {},
-    onPointerMoved: () => {},
+    onPointer: () => {},
   },
 };
 
@@ -30,7 +30,7 @@ export const LongNote: Story = {
     ready: true,
     onConfirm: () => {},
     onCancel: () => {},
-    onPointerMoved: () => {},
+    onPointer: () => {},
   },
 };
 
@@ -40,6 +40,6 @@ export const JustRaised: Story = {
     ready: false,
     onConfirm: () => {},
     onCancel: () => {},
-    onPointerMoved: () => {},
+    onPointer: () => {},
   },
 };

@@ -149,9 +149,9 @@
     }
   }
 
-  function onPinDeletePointerMoved() {
+  function onPinDeletePointer(x: number, y: number) {
     if (pinDelete.readyAt !== null) return;
-    pinDelete.pointerMoved();
+    pinDelete.pointer(x, y);
     refreshPinDeleteReady();
   }
 
@@ -1100,7 +1100,7 @@
       ready={pinDeleteReady}
       onConfirm={confirmPinDelete}
       onCancel={() => pinDelete.cancel("user")}
-      onPointerMoved={onPinDeletePointerMoved}
+      onPointer={onPinDeletePointer}
     />
   {/if}
 

@@ -37,9 +37,14 @@ function setup(options: PinDeleteOptions = {}) {
     page(id: unknown) {
       return handlePinDeletePayload({ __er_pin_delete: true, id }, confirm, rows, (pin, ms) => refused.push([pin, ms]));
     },
+    move() {
+      confirm.pointer(40, 12);
+      confirm.pointer(41, 12);
+    },
     armed(id: string) {
       confirm.request(rows, id, "page");
-      confirm.pointerMoved();
+      confirm.pointer(40, 12);
+      confirm.pointer(41, 12);
       clock += 500;
     },
   };
@@ -98,7 +103,7 @@ describe("Delete becomes ready only after the pointer moves in the bar", () => {
     const t = setup();
     t.page("ui-aaa");
     t.advance(2_000);
-    t.confirm.pointerMoved();
+    t.move();
     t.advance(499);
     expect(t.confirm.ready).toBe(false);
     expect(t.confirm.confirm(rows)).toBe(false);
@@ -109,9 +114,9 @@ describe("Delete becomes ready only after the pointer moves in the bar", () => {
   it("later moves do not push the delay back", () => {
     const t = setup();
     t.page("ui-aaa");
-    t.confirm.pointerMoved();
+    t.move();
     t.advance(300);
-    t.confirm.pointerMoved();
+    t.move();
     t.advance(200);
     expect(t.confirm.ready).toBe(true);
   });
@@ -126,9 +131,41 @@ describe("Delete becomes ready only after the pointer moves in the bar", () => {
     expect(t.deleted).toEqual(["ui-aaa"]);
   });
 
+  it("events at one resting position never ready Delete", () => {
+    const t = setup();
+    t.page("ui-aaa");
+    for (let i = 0; i < 5; i++) {
+      t.confirm.pointer(300, 14);
+      t.advance(1_000);
+    }
+    expect(t.confirm.readyAt).toBeNull();
+    expect(t.confirm.ready).toBe(false);
+  });
+
+  it("the first position only records where the pointer was", () => {
+    const t = setup();
+    t.page("ui-aaa");
+    t.confirm.pointer(300, 14);
+    t.advance(2_000);
+    t.confirm.pointer(300, 15);
+    expect(t.confirm.readyAt).not.toBeNull();
+    t.advance(499);
+    expect(t.confirm.ready).toBe(false);
+    t.advance(1);
+    expect(t.confirm.ready).toBe(true);
+  });
+
+  it("a position seen before the bar does not count for it", () => {
+    const t = setup();
+    t.confirm.pointer(300, 14);
+    t.page("ui-aaa");
+    t.confirm.pointer(301, 14);
+    expect(t.confirm.readyAt).toBeNull();
+  });
+
   it("a move before any bar does not ready the next one", () => {
     const t = setup();
-    t.confirm.pointerMoved();
+    t.move();
     t.page("ui-aaa");
     t.advance(1_000);
     expect(t.confirm.ready).toBe(false);
@@ -146,7 +183,7 @@ describe("repeat requests and backoff", () => {
   it("a repeat page request while the bar is up changes nothing", () => {
     const t = setup();
     t.page("ui-aaa");
-    t.confirm.pointerMoved();
+    t.move();
     t.advance(400);
     t.page("ui-aaa");
     t.page("ui-bbb");
@@ -175,10 +212,20 @@ describe("repeat requests and backoff", () => {
     expect(t.confirm.target?.id).toBe("ui-aaa");
   });
 
-  it("the user's own Keep, or the pin going away, is not a strike", () => {
+  it("the user's Keep on a page-raised bar backs off, so the page cannot raise it again at once", () => {
     const t = setup();
     t.page("ui-aaa");
     t.confirm.cancel("user");
+    t.page("ui-aaa");
+    expect(t.confirm.target).toBeNull();
+    expect(t.refused).toEqual([["ui-aaa", 3_000]]);
+    t.advance(3_000);
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-aaa");
+  });
+
+  it("the pin going away is not a strike", () => {
+    const t = setup();
     t.page("ui-bbb");
     expect(t.confirm.target?.id).toBe("ui-bbb");
     t.confirm.retain(rows.filter((r) => r.id !== "ui-bbb"));
@@ -195,7 +242,7 @@ describe("repeat requests and backoff", () => {
     expect(t.confirm.request(rows, "ui-bbb", "host")).toEqual({ ok: true });
     expect(t.confirm.request(rows, "ui-ccc", "host")).toEqual({ ok: true });
     expect(t.confirm.target?.id).toBe("ui-ccc");
-    t.confirm.cancel("page");
+    t.confirm.cancel("user");
     t.advance(3_000);
     t.page("ui-aaa");
     expect(t.confirm.target?.id).toBe("ui-aaa");
