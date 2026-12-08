@@ -332,3 +332,45 @@ fn a_branch_checked_out_between_loads_is_fetched_again() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn a_pr_diffs_tour_with_none_on_disk_lands_its_mode() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let git = Arc::new(
+            FakeGit::default()
+                .with_is_merge_in_progress(false)
+                .with_current_branch(Ok("feature".to_string()))
+                .with_diff_shortstat((0, 0, 0))
+                .with_diff_raw(Ok(RAW.to_string()))
+                .with_diff_raw_file(Ok(RAW.to_string()))
+                .with_fetch(Ok(())),
+        );
+        let github = Arc::new(
+            FakeGitHub::default()
+                .with_pr_base_branch_and_commits(Ok(("main".to_string(), Vec::new())))
+                .with_fetch_pr_base_ref(Ok("origin/main".to_string()))
+                .with_pr_diff(Ok(RAW.to_string())),
+        );
+        let handle = spawn(WorkspaceDeps::new(Ports {
+            git: git.clone(),
+            github: github.clone(),
+        }));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let pr = Command::SetDiffMode {
+            key,
+            mode: DiffMode::PrDiff,
+            pr_number: Some(7),
+        };
+        handle.send_and_wait_with(pr, WAIT)?;
+        let pr_diff = shown(&handle, key)?;
+
+        switch(&handle, key, DiffMode::Tour)?;
+        let toured = shown(&handle, key)?;
+        assert_eq!(toured.tab.mode, DiffMode::Tour);
+        assert!(toured.tab.tour_is_pr, "the tour left the PR");
+        assert!(toured.ai.state.tour.is_none());
+        assert!(Arc::ptr_eq(&toured.diff, &pr_diff.diff));
+        Ok(())
+    })
+}

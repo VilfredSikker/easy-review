@@ -320,6 +320,8 @@ pub(crate) fn routed_mode(mode: &str) -> Option<DiffMode> {
     }
 }
 
+const SWITCH_TRIES: u8 = 3;
+
 /// Shows `key` in `mode`, under the same feature gate as the active tab's
 /// switch.
 pub(crate) fn set_tab_mode(
@@ -334,19 +336,23 @@ pub(crate) fn set_tab_mode(
         return Err(format!("'{name}' view is disabled in settings"));
     }
     let entry = listed(state, key)?;
-    let content = content_of(state, &entry)?;
-    if content.tab.mode != mode {
-        send(
-            state,
-            &entry.tab,
-            Command::SetDiffMode {
-                key,
-                mode,
-                pr_number,
-            },
-        )?;
+    let mut tries = 0;
+    loop {
+        if content_of(state, &entry)?.tab.mode == mode {
+            return Ok(());
+        }
+        let command = Command::SetDiffMode {
+            key,
+            mode,
+            pr_number,
+        };
+        match send(state, &entry.tab, command) {
+            Err(error) if tries < SWITCH_TRIES && er_service::refused_as_moved(&error) => {
+                tries += 1;
+            }
+            sent => return sent.map(drop),
+        }
     }
-    Ok(())
 }
 
 pub(crate) fn select_tab_commit(
