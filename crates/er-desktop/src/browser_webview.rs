@@ -26,9 +26,33 @@ use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 pub struct BrowserWebviewState {
     annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
     pane: Mutex<Option<PaneBounds>>,
+    awaiting: Mutex<Option<String>>,
 }
 
 impl BrowserWebviewState {
+    pub fn await_bounds(&self, label: &str) {
+        if let Ok(mut awaiting) = self.awaiting.lock() {
+            *awaiting = Some(label.to_string());
+        }
+    }
+
+    pub fn take_awaiting(&self, label: &str) -> bool {
+        let Ok(mut awaiting) = self.awaiting.lock() else {
+            return false;
+        };
+        if awaiting.as_deref() != Some(label) {
+            return false;
+        }
+        *awaiting = None;
+        true
+    }
+
+    pub fn clear_awaiting(&self) {
+        if let Ok(mut awaiting) = self.awaiting.lock() {
+            *awaiting = None;
+        }
+    }
+
     pub fn set_pane_bounds(&self, bounds: PaneBounds) {
         if let Ok(mut pane) = self.pane.lock() {
             *pane = Some(bounds);
@@ -265,8 +289,7 @@ impl ChildWebviews for AppChildren<'_> {
             bounds.width.max(1.0),
             bounds.height.max(1.0),
         ))
-        .map_err(|e| e.to_string())?;
-        wv.show().map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())
     }
 
     fn show(&self, label: &str, annotate: bool) -> Result<(), String> {

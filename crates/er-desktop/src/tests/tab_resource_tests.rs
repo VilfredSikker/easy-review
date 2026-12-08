@@ -903,7 +903,10 @@ impl ChildWebviews for Children {
             created.push((key, label.to_string(), target.clone()));
         }
         self.load(label, target)?;
-        self.place(label, CREATED)
+        self.place(label, CREATED)?;
+        let mut shown = self.shown.lock().map_err(|e| e.to_string())?;
+        shown.insert(label.to_string());
+        Ok(())
     }
 
     fn load(&self, label: &str, target: Url) -> Result<(), String> {
@@ -916,8 +919,6 @@ impl ChildWebviews for Children {
         if self.page(label).is_some() {
             let mut placed = self.placed.lock().map_err(|e| e.to_string())?;
             placed.insert(label.to_string(), bounds);
-            let mut shown = self.shown.lock().map_err(|e| e.to_string())?;
-            shown.insert(label.to_string());
         }
         Ok(())
     }
@@ -1390,5 +1391,28 @@ fn the_pane_bounds_place_only_the_active_tabs_page() {
         assert!(placed.is_ok(), "{placed:?}");
         assert_eq!(panes.children.on_screen(&panes.label(first)), None);
         assert_eq!(panes.state.pane_bounds(), Some(moved));
+    });
+}
+
+#[test]
+fn new_pane_bounds_never_bring_back_a_page_hidden_for_a_failure() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::placed();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let label = panes.label(active);
+        let placed = panes.run(|children| children.place(&state, active, PANE));
+        assert!(placed.is_ok(), "{placed:?}");
+        assert_eq!(panes.children.on_screen(&label), Some(PANE));
+
+        panes.run(|children| children.hide_all());
+        let moved = PaneBounds {
+            height: 500.0,
+            ..PANE
+        };
+        let placed = panes.run(|children| children.place(&state, active, moved));
+        assert!(placed.is_ok(), "{placed:?}");
+        assert_eq!(panes.children.on_screen(&label), None);
     });
 }

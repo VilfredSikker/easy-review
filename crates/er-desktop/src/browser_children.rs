@@ -78,6 +78,7 @@ impl TabChildren<'_> {
     }
 
     pub fn hide_all(&self) {
+        self.state.clear_awaiting();
         for label in self.browsers.labels() {
             self.children.park(&label);
         }
@@ -85,6 +86,7 @@ impl TabChildren<'_> {
     }
 
     pub fn park(&self, key: TabKey) {
+        self.state.clear_awaiting();
         if let Some(label) = self.browsers.label(key) {
             self.children.park(&label);
         }
@@ -108,7 +110,16 @@ impl TabChildren<'_> {
         let Some((label, _)) = self.child(key) else {
             return Ok(());
         };
-        self.children.place(&label, bounds).map_err(failed)
+        self.children.place(&label, bounds).map_err(failed)?;
+        self.show_awaiting(key, &label)
+    }
+
+    fn show_awaiting(&self, key: TabKey, label: &str) -> Result<(), ErError> {
+        if !self.state.take_awaiting(label) {
+            return Ok(());
+        }
+        let annotate = self.state.tab_annotate_mode(key);
+        self.children.show(label, annotate).map_err(failed)
     }
 
     fn reveal(&self, key: TabKey) -> Result<(), ErError> {
@@ -122,6 +133,7 @@ impl TabChildren<'_> {
         let Some(label) = shown else {
             return Ok(());
         };
+        self.state.clear_awaiting();
         let placed = self.state.pane_bounds();
         match placed {
             Some(bounds) => {
@@ -129,11 +141,15 @@ impl TabChildren<'_> {
                 let annotate = self.state.tab_annotate_mode(key);
                 self.children.show(&label, annotate).map_err(failed)?;
             }
-            None => self.children.park(&label),
+            None => {
+                self.children.park(&label);
+                self.state.await_bounds(&label);
+            }
         }
         match self.state.pane_bounds() {
             Some(latest) if placed != Some(latest) => {
-                self.children.place(&label, latest).map_err(failed)
+                self.children.place(&label, latest).map_err(failed)?;
+                self.show_awaiting(key, &label)
             }
             _ => Ok(()),
         }
@@ -260,6 +276,7 @@ impl TabChildren<'_> {
     }
 
     pub fn forget(&self, key: TabKey) {
+        self.state.clear_awaiting();
         if let Some(entry) = self.browsers.remove(key) {
             self.children.park(&entry.label);
             self.children.close(&entry.label);
@@ -268,6 +285,7 @@ impl TabChildren<'_> {
     }
 
     pub fn suspend(&self) {
+        self.state.clear_awaiting();
         for key in self.browsers.keys() {
             if let Some(label) = self.browsers.label(key) {
                 self.children.park(&label);
