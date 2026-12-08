@@ -53,10 +53,10 @@ describe("BrowserView toolbar", () => {
   });
 
   it("dims history, reload, open and copy when there is nothing to act on", () => {
-    for (const id of ["browser-back", "browser-forward", "browser-reload", "browser-open-external"]) {
+    for (const id of ["browser-back", "browser-forward"]) {
       expect(button(id)).toContain("disabled={!hasPage}");
     }
-    expect(button("browser-copy-annotations")).toContain("disabled={!pageHasAnnotations}");
+    expect(button("browser-copy-annotations")).toContain("disabled={copyablePageCount === 0}");
   });
 
   it("shows annotate as pressed and keeps its count badge", () => {
@@ -68,8 +68,8 @@ describe("BrowserView toolbar", () => {
     expect(button("browser-copy-annotations")).toContain('copyAnnotationsFor("page")');
     expect(button("browser-menu-copy-page-annotations")).toContain('copyAnnotationsFor("page")');
     expect(button("browser-menu-copy-all-annotations")).toContain('copyAnnotationsFor("all")');
-    expect(button("browser-menu-copy-page-annotations")).toContain("disabled={!pageHasAnnotations}");
-    expect(button("browser-menu-copy-all-annotations")).toContain("disabled={totalAnnotations === 0}");
+    expect(button("browser-menu-copy-page-annotations")).toContain("disabled={copyablePageCount === 0}");
+    expect(button("browser-menu-copy-all-annotations")).toContain("disabled={copyableTotal === 0}");
     expect(src).toContain("render: exportReview");
   });
 
@@ -77,5 +77,29 @@ describe("BrowserView toolbar", () => {
     expect(button("browser-menu-clear-page")).toContain("disabled={!pageHasAnnotations}");
     expect(button("browser-menu-clear-all")).toContain("disabled={(pageView.current?.ui_annotations?.length ?? 0) === 0}");
     expect(button("browser-menu-copy-link")).toContain("disabled={!hasPage}");
+  });
+
+  it("opens externally only for an http(s) page, and reloads from the typed address too", () => {
+    expect(button("browser-open-external")).toContain("disabled={!canOpenExternally}");
+    expect(button("browser-open-external")).toContain("onclick={openCurrentExternally}");
+    expect(src).toContain("hasPage && isExternalHttpUrl(currentPageUrl())");
+    const body = src.slice(src.indexOf("function openCurrentExternally"), src.indexOf("async function copyLink"));
+    expect(body).toContain("if (!isExternalHttpUrl(url)) return;");
+    expect(button("browser-reload")).toContain("disabled={!canReload}");
+    expect(src).toContain("browser.url.trim() || urlInput.trim()");
+  });
+
+  it("parks the native page while the menu is open, and resets the confirms when it closes", () => {
+    expect(src).toContain("nativePaneVisible(showBrowserPane, overlay.blocksNativeBrowser, menuOpen)");
+    const close = src.slice(src.indexOf("function closeMenu"), src.indexOf("function pickMenu"));
+    expect(close).toContain("pendingClearPage = false");
+    expect(close).toContain("pendingClearAll = false");
+    expect(src).toContain("onClose={closeMenu}");
+    expect(src).toContain('e.key !== "Escape"');
+    expect(button("browser-more")).not.toContain("aria-pressed");
+  });
+
+  it("keeps the placeholder visible while the address is empty", () => {
+    expect(src).toContain("urlBarFocused || !urlInput.trim()");
   });
 });
