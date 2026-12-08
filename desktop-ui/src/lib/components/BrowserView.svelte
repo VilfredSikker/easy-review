@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -7,6 +7,11 @@
   import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
   import { ConfirmGate } from "$lib/confirmGate";
+  import {
+    handlePinDeletePayload,
+    PinDeleteConfirm,
+    type PinDeleteTarget,
+  } from "$lib/pinDelete";
   import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
@@ -28,6 +33,7 @@
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
+  import PinDeleteConfirmBar from "./PinDeleteConfirmBar.svelte";
   import type { AnnotationSubmission } from "./AnnotationComposer.svelte";
   import {
     composerSubmission,
@@ -48,6 +54,28 @@
   let clearAllArmed = $state(false);
   const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
   const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
+  let pinDeleteTarget = $state<PinDeleteTarget | null>(null);
+  let pinDeleteReady = $state(false);
+  let pinDeleteTab: TabKey | null = null;
+  let pinDeleteReadyTimer: ReturnType<typeof setTimeout> | null = null;
+  const pinDelete = new PinDeleteConfirm(
+    (t) => {
+      pinDeleteTarget = t;
+      refreshPinDeleteReady();
+      if (t !== null) {
+        pinDeleteTab = tabsResource.activeKey;
+        sendPinDeletePending(true, pinDeleteTab);
+      } else if (pinDeleteTab !== null) {
+        sendPinDeletePending(false, pinDeleteTab);
+        pinDeleteTab = null;
+      }
+    },
+    (id) => {
+      if (browser.highlightPinId === id) browser.highlightPinId = null;
+      if (browser.scrollToId === id) browser.scrollToId = null;
+      void app.cmd("delete_ui_annotation", { id });
+    },
+  );
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
@@ -68,6 +96,8 @@
     ).length,
   );
   const pageHasAnnotations = $derived(pageAnnotationCount > 0);
+  const pagePins = () =>
+    (pageView.current?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url));
   const copyable = (a: { stale?: boolean }) => !(exportOptions.prefs.onlyUnresolved && a.stale);
   const copyablePageCount = $derived(
     (pageView.current?.ui_annotations ?? []).filter(
@@ -97,6 +127,64 @@
   function resetPendingClear() {
     clearPageGate.reset();
     clearAllGate.reset();
+    pinDelete.cancel("page");
+  }
+
+  function sendPinDeletePending(pending: boolean, tab: TabKey | null) {
+    if (tab === null) return;
+    browserSendToPage({ __er_pin_delete_pending: pending }, tab).catch(() => {});
+  }
+
+  function syncPinDeletePendingToPage() {
+    sendPinDeletePending(pinDeleteTarget !== null && pinDeleteTab === activeTab, activeTab);
+  }
+
+  function refreshPinDeleteReady() {
+    if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
+    pinDeleteReadyTimer = null;
+    pinDeleteReady = pinDelete.ready;
+    const at = pinDelete.readyAt;
+    if (!pinDeleteReady && at !== null) {
+      pinDeleteReadyTimer = setTimeout(refreshPinDeleteReady, Math.max(0, at - Date.now()));
+    }
+  }
+
+  function onPinDeletePointer(x: number, y: number) {
+    if (pinDelete.readyAt !== null) return;
+    pinDelete.pointer(x, y);
+    refreshPinDeleteReady();
+  }
+
+  function onPinDeleteRefused(id: string, retryInMs: number) {
+    const pin = pagePins().find((a) => a.id === id);
+    if (!pin) return;
+    void sendToPage({
+      __er_show_popover: true,
+      box: [pin.box_x, pin.box_y, pin.box_w, pin.box_h],
+      viewport: [pin.viewport_w, pin.viewport_h],
+      selector: pin.selector ?? null,
+      text: `Try again in ${Math.ceil(retryInMs / 1000)}s`,
+      ms: 2500,
+    });
+  }
+
+  function requestPinDelete(id: string) {
+    pinDelete.request(pagePins(), id, "host");
+  }
+
+  function confirmPinDelete() {
+    pinDelete.confirm(pagePins());
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (pinDeleteTarget === null || e.key !== "Escape") return;
+    e.preventDefault();
+    pinDelete.cancel("user");
+  }
+
+  function toggleAnnotate() {
+    if (browser.annotateMode) pinDelete.cancel("user");
+    void browser.setAnnotateMode(!browser.annotateMode);
   }
 
   $effect(() => {
@@ -575,6 +663,7 @@
         if (browser.layout === "fullscreen") void browser.setLayout("hidden");
         return true;
       case "dismiss-overlay":
+        pinDelete.cancel("page");
         dismissBrowserAnnotationComposerNow();
         return true;
       default:
@@ -624,6 +713,7 @@
       const readyHref = stringField(data, "href");
       if (readyHref) applyPageLocation(readyHref);
       void syncAnnotateModeToPage();
+      syncPinDeletePendingToPage();
       return true;
     },
     (data) => {
@@ -639,6 +729,7 @@
       return true;
     },
     onReanchorResult,
+    (data) => handlePinDeletePayload(data, pinDelete, pagePins(), onPinDeleteRefused),
     (data) => {
       if (data.__er_annotate && browser.annotateMode) {
         browser.pendingIframeClick = iframeClick(data);
@@ -724,6 +815,7 @@
   onDestroy(() => {
     unlistenBrowser?.();
     resetPendingClear();
+    if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
     resizeObserver?.disconnect();
     if (readinessTimer !== null) clearTimeout(readinessTimer);
     if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
@@ -818,6 +910,26 @@
   });
 
   $effect(() => {
+    pinDelete.retain(pagePins());
+  });
+
+  let annotateWasOn = browser.annotateMode;
+  $effect(() => {
+    const on = browser.annotateMode;
+    if (annotateWasOn && !on) pinDelete.cancel("page");
+    annotateWasOn = on;
+  });
+
+  $effect(() => {
+    if (!showBrowserPane) pinDelete.cancel("gone");
+  });
+
+  $effect(() => {
+    void activeTab;
+    untrack(syncPinDeletePendingToPage);
+  });
+
+  $effect(() => {
     void nativeWebviewVisible;
     void activeTab;
     void syncPaneBounds();
@@ -829,6 +941,8 @@
     if (showBrowserPane) void syncAnnotateModeToPage();
   });
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 <div
   class="flex flex-col h-full w-full bg-bg border-l border-hairline"
@@ -924,7 +1038,7 @@
     <button
       type="button"
       class="{iconBtn} relative text-fg-3"
-      onclick={() => void browser.setAnnotateMode(!browser.annotateMode)}
+      onclick={toggleAnnotate}
       aria-pressed={browser.annotateMode}
       title={browser.annotateMode ? "Stop annotating" : "Annotate: click elements on the page to leave a note"}
       aria-label="Annotate"
@@ -979,6 +1093,16 @@
       </svg>
     </button>
   </div>
+
+  {#if pinDeleteTarget}
+    <PinDeleteConfirmBar
+      target={pinDeleteTarget}
+      ready={pinDeleteReady}
+      onConfirm={confirmPinDelete}
+      onCancel={() => pinDelete.cancel("user")}
+      onPointer={onPinDeletePointer}
+    />
+  {/if}
 
   <div
     bind:this={browserPaneEl}
@@ -1039,6 +1163,7 @@
         {onHoverPin}
         {queryHoverAt}
         onPointerLeave={clearHoverState}
+        onDeletePin={requestPinDelete}
         getIframeRect={() => browserPaneEl?.getBoundingClientRect() ?? null}
         onSubmit={submitAnnotation}
       />

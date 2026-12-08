@@ -21,12 +21,13 @@
     onHoverPin?: (selector: string | null) => void;
     queryHoverAt?: (x: number, y: number) => void;
     onPointerLeave?: () => void;
+    onDeletePin?: (id: string) => void;
     /** Returns the iframe's bounding rect so screenshots can be cropped. */
     getIframeRect?: () => DOMRect | null;
     onSubmit: ComponentProps<typeof AnnotationComposer>["onSave"];
   }
 
-  const { width, height, pageHandlesAnnotate = false, hoveredEl = null, livePinRect = null, allPinRects = {}, onHoverPin, queryHoverAt, onPointerLeave, getIframeRect, onSubmit }: Props = $props();
+  const { width, height, pageHandlesAnnotate = false, hoveredEl = null, livePinRect = null, allPinRects = {}, onHoverPin, queryHoverAt, onPointerLeave, onDeletePin, getIframeRect, onSubmit }: Props = $props();
 
   const overlayCapturesPointer = $derived(
     browser.annotateMode && !pageHandlesAnnotate,
@@ -200,9 +201,17 @@
     browser.scrollToId = a.id;
   }
 
-  function deletePin(e: MouseEvent, a: UiAnnotation) {
+  function deletePin(e: Event, a: UiAnnotation) {
     e.stopPropagation();
-    app.cmd("delete_ui_annotation", { id: a.id });
+    if (onDeletePin) onDeletePin(a.id);
+    else app.cmd("delete_ui_annotation", { id: a.id });
+  }
+
+  function onPinKeydown(e: KeyboardEvent, a: UiAnnotation) {
+    if (e.key !== "Delete" && e.key !== "Backspace") return;
+    e.preventDefault();
+    expandedPinId = null;
+    deletePin(e, a);
   }
 
   function annotationTooltipText(a: UiAnnotation) {
@@ -342,6 +351,7 @@
         title={a.stale ? `stale — ${a.text}` : a.text}
         onmouseenter={() => { hoveredPinId = a.id; }}
         onmouseleave={() => { hoveredPinId = null; }}
+        onkeydown={(e) => onPinKeydown(e, a)}
         onclick={(e) => {
           e.stopPropagation();
           onPinClick(a);
