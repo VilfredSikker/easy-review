@@ -43,8 +43,11 @@ EOF
     return 1
   fi
 
-  if [[ ! -d "$root/desktop-ui/node_modules" ]]; then
+  local ui="$root/desktop-ui"
+  local stamp="$ui/node_modules/.er-bun-install"
+  if [[ ! -f "$stamp" || "$ui/bun.lock" -nt "$stamp" || "$ui/package.json" -nt "$stamp" ]]; then
     echo "preflight: installing desktop-ui dependencies (bun install)…" >&2
-    (cd "$root/desktop-ui" && bun install)
+    (cd "$ui" && bun install --frozen-lockfile) || return 1
+    touch "$stamp"
   fi
 }
