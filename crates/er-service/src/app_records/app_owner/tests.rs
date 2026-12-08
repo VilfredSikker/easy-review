@@ -830,3 +830,68 @@ fn a_status_for_a_pr_the_list_lacks_adds_no_row() {
         assert!(prs.rows.iter().all(|row| row.number == 7));
     });
 }
+
+#[test]
+fn a_list_refreshed_after_the_status_fetch_began_keeps_its_row() {
+    in_storage(|| {
+        let owner = listed_owner();
+        lock(&owner.pr_fetched_at).insert("acme/widgets".into(), 2_000);
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        let merged = listed_status("MERGED", "me", Some("APPROVED"));
+
+        assert!(owner.store_status_begun(status_key(7), ticket, 1_000, merged.clone()));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.state == "OPEN"));
+
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(owner.store_status_begun(status_key(7), ticket, 3_000, merged));
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn a_just_merged_pr_leads_a_full_recently_merged() {
+    in_storage(|| {
+        let owner = listed_owner();
+        {
+            let mut cache = lock(&owner.pr_cache);
+            let rows = cache.get_mut("acme/widgets").unwrap();
+            for number in 100..130 {
+                let mut row = pr(number, "old", "alice");
+                row.state = "MERGED".into();
+                row.merged_at = Some(format!("2020-01-01T00:00:{:02}Z", number - 100));
+                rows.push(row);
+            }
+        }
+
+        assert!(store(
+            &owner,
+            listed_status("MERGED", "bob", Some("APPROVED"))
+        ));
+
+        let merged = listed(&owner).recently_merged;
+        assert_eq!(
+            merged.len(),
+            crate::app_records::sidebar::RECENTLY_MERGED_LIMIT
+        );
+        assert_eq!(merged.first(), Some(&7));
+    });
+}
+
+#[test]
+fn a_fetched_draft_status_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let mut status = listed_status("OPEN", "me", None);
+        status.is_draft = true;
+
+        assert!(store(&owner, status));
+
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}

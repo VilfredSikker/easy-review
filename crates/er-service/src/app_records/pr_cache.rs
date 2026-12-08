@@ -129,6 +129,7 @@ pub(crate) struct ListedFacts {
     slug: String,
     number: u64,
     state: String,
+    is_draft: bool,
     review_decision: Option<String>,
     my_review: Option<(String, String)>,
 }
@@ -147,6 +148,7 @@ impl ListedFacts {
             slug: projects::normalize_remote_slug(&format!("{}/{}", status.owner, status.repo)),
             number: status.number,
             state: status.state.clone(),
+            is_draft: status.is_draft,
             review_decision: status.review_decision.clone(),
             my_review,
         }
@@ -158,7 +160,9 @@ pub(crate) fn patch_listed_facts(
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
     facts: &ListedFacts,
+    began_ms: u64,
 ) -> bool {
+    let listed_at = fetched_at.lock().map(|g| g.clone()).unwrap_or_default();
     let changed = {
         let Ok(mut cache) = cache.lock() else {
             return false;
@@ -166,6 +170,7 @@ pub(crate) fn patch_listed_facts(
         let rows = cache
             .iter_mut()
             .filter(|(remote, _)| projects::normalize_remote_slug(remote) == facts.slug)
+            .filter(|(remote, _)| listed_at.get(*remote).is_none_or(|at| *at <= began_ms))
             .flat_map(|(_, prs)| prs.iter_mut())
             .filter(|pr| pr.number == facts.number);
         let mut changed = false;
@@ -181,15 +186,24 @@ pub(crate) fn patch_listed_facts(
 }
 
 fn patch_row(pr: &mut PrInfo, facts: &ListedFacts) -> bool {
-    let before = (
-        pr.state.clone(),
-        pr.review_decision.clone(),
-        pr.latest_reviewer_states.clone(),
-        pr.approved_by_me,
-    );
+    let row = |pr: &PrInfo| {
+        (
+            pr.state.clone(),
+            pr.is_draft,
+            pr.review_decision.clone(),
+            pr.merged_at.clone(),
+            pr.latest_reviewer_states.clone(),
+            pr.approved_by_me,
+        )
+    };
+    let before = row(pr);
     if !facts.state.is_empty() {
         pr.state.clone_from(&facts.state);
     }
+    if pr.state == "MERGED" && pr.merged_at.is_none() {
+        pr.merged_at = Some(er_core::clock::now_rfc3339());
+    }
+    pr.is_draft = facts.is_draft;
     pr.review_decision.clone_from(&facts.review_decision);
     if let Some((login, state)) = &facts.my_review {
         let states = &mut pr.latest_reviewer_states;
@@ -199,13 +213,7 @@ fn patch_row(pr: &mut PrInfo, facts: &ListedFacts) -> bool {
         }
         pr.approved_by_me = state == "APPROVED";
     }
-    before
-        != (
-            pr.state.clone(),
-            pr.review_decision.clone(),
-            pr.latest_reviewer_states.clone(),
-            pr.approved_by_me,
-        )
+    before != row(pr)
 }
 
 pub(crate) fn cache_pr(

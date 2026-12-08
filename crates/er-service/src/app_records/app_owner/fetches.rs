@@ -289,6 +289,7 @@ impl AppOwner {
         number: u64,
     ) -> StatusFetched {
         let ticket = gh_status_cache::begin_fetch();
+        let began_ms = er_core::clock::now_epoch_ms();
         #[cfg(any(test, feature = "test-support"))]
         let scripted = self
             .fetches
@@ -305,7 +306,7 @@ impl AppOwner {
         let Some(status) = status else {
             return StatusFetched::Failed;
         };
-        if self.store_github_status(key, ticket, status) {
+        if self.store_status_begun(key, ticket, began_ms, status) {
             StatusFetched::Stored
         } else {
             StatusFetched::Superseded
@@ -321,11 +322,22 @@ impl AppOwner {
         ticket: u64,
         status: GithubStatusRecord,
     ) -> bool {
+        let began_ms = er_core::clock::now_epoch_ms();
+        self.store_status_begun(key, ticket, began_ms, status)
+    }
+
+    pub(crate) fn store_status_begun(
+        &self,
+        key: StatusKey,
+        ticket: u64,
+        began_ms: u64,
+        status: GithubStatusRecord,
+    ) -> bool {
         let me = lock(&self.gh_user).clone();
         let facts = pr_cache::ListedFacts::of(&status, me.as_deref());
         let stored = gh_status_cache::store_fetched(&self.gh_status, key, ticket, status);
         if stored {
-            pr_cache::patch_listed_facts(&self.pr_cache, &self.pr_fetched_at, &facts);
+            pr_cache::patch_listed_facts(&self.pr_cache, &self.pr_fetched_at, &facts, began_ms);
             self.publish();
         }
         stored
