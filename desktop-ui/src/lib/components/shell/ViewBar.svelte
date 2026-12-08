@@ -18,7 +18,7 @@
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
-  import { themeToggleTarget } from "$lib/viewBarModel";
+  import { rightPanelToggleText, themeToggleTarget } from "$lib/viewBarModel";
   import { reviewGate } from "$lib/reviewSubmit";
   import { followActivePendingReview, pendingReview } from "$lib/stores/pendingReview.svelte";
   import DisplayMenu from "./DisplayMenu.svelte";
@@ -29,6 +29,7 @@
   const activeTab = $derived(tabsResource.activeTab ?? undefined);
 
   const page = $derived(reviewPage.current);
+  const rightPanelText = $derived(rightPanelToggleText(page));
   const pages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
     { id: "overview", label: "Overview", key: "1", count: null },
     {
@@ -207,9 +208,9 @@
   <button
     type="button"
     class="{iconBtn} text-fg-3"
-    aria-label="Toggle findings panel"
+    aria-label={rightPanelText.label}
     aria-pressed={!rightRail.collapsed}
-    title="Findings & risks panel (])"
+    title={rightPanelText.title}
     onclick={() => rightRail.toggle()}
   >
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
