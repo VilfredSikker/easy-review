@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { Terminal as XTerm } from "@xterm/xterm";
+  import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { asErError } from "$lib/protocol/client";
@@ -8,6 +9,7 @@
   import { terminalRepoName } from "$lib/stores/terminalTabs";
   import { themeByName, xtermThemeFor } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { clampGrid, sameGrid, type Grid } from "$lib/terminalFit";
 
   interface Props {
     sessionId: string;
@@ -22,7 +24,11 @@
   let term: XTerm | null = null;
   let unlistenOutput: (() => void) | null = null;
   let unlistenExit: (() => void) | null = null;
+  let fit: FitAddon | null = null;
   let resizeObs: ResizeObserver | null = null;
+  let ptyTimer: ReturnType<typeof setTimeout> | null = null;
+  let sentGrid: Grid | null = null;
+  let disposed = false;
   let mountedSessionId = $state<string | null>(null);
   /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
@@ -47,8 +53,7 @@
     term?.focus();
   }
 
-  const CHAR_W = 7.8;
-  const CHAR_H = 17;
+  const PTY_DEBOUNCE_MS = 60;
 
   function bytesToUint8Array(bytes: number[] | Uint8Array): Uint8Array {
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -66,7 +71,12 @@
       theme: xtermTheme,
     });
 
+    fit = new FitAddon();
+    term.loadAddon(fit);
     term.open(containerEl);
+    void document.fonts.ready.then(() => {
+      if (!disposed) applyResize();
+    });
 
     const { invoke } = await import("@tauri-apps/api/core");
     const { listen } = await import("@tauri-apps/api/event");
@@ -106,17 +116,29 @@
     if (visible) term.focus();
   }
 
+  function sendPtyResize(grid: Grid) {
+    if (ptyTimer) clearTimeout(ptyTimer);
+    ptyTimer = setTimeout(() => {
+      ptyTimer = null;
+      if (sameGrid(sentGrid, grid)) return;
+      sentGrid = grid;
+      import("@tauri-apps/api/core")
+        .then(({ invoke }) => invoke("terminal_resize", { sessionId, rows: grid.rows, cols: grid.cols }))
+        .catch(() => {});
+    }, PTY_DEBOUNCE_MS);
+  }
+
   function applyResize() {
-    if (!term || !containerEl || !visible) return;
-    const rect = containerEl.getBoundingClientRect();
-    if (rect.height < CHAR_H * 2 || rect.width < CHAR_W * 4) return;
-    const cols = Math.max(20, Math.floor(rect.width / CHAR_W));
-    const rows = Math.max(4, Math.floor(rect.height / CHAR_H));
-    term.resize(cols, rows);
-    import("@tauri-apps/api/core")
-      .then(({ invoke }) => invoke("terminal_resize", { sessionId, rows, cols }))
-      .catch(() => {});
-    term.scrollToBottom();
+    if (!term || !fit || !containerEl || !visible) return;
+    const grid = clampGrid(fit.proposeDimensions());
+    if (!grid) return;
+    const buf = term.buffer.active;
+    const atBottom = buf.viewportY >= buf.baseY;
+    if (grid.cols !== term.cols || grid.rows !== term.rows) {
+      term.resize(grid.cols, grid.rows);
+    }
+    if (atBottom) term.scrollToBottom();
+    sendPtyResize(grid);
   }
 
   function disposeXterm() {
@@ -132,10 +154,16 @@
       resizeObs.disconnect();
       resizeObs = null;
     }
+    if (ptyTimer) {
+      clearTimeout(ptyTimer);
+      ptyTimer = null;
+    }
     if (term) {
       term.dispose();
       term = null;
     }
+    fit = null;
+    sentGrid = null;
     mountedSessionId = null;
   }
 
@@ -183,6 +211,7 @@
   });
 
   onDestroy(() => {
+    disposed = true;
     disposeXterm();
   });
 </script>
