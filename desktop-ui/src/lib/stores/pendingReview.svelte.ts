@@ -6,8 +6,10 @@ import {
   decisionEvent,
   initialDecision,
   pendingThreadIds,
+  samePendingReview,
   submittedToast,
   type PendingReview,
+  type PendingReviewScope,
   type ReviewDecision,
   type ReviewLineTarget,
 } from "$lib/reviewSubmit";
@@ -21,6 +23,7 @@ import {
 class PendingReviewStore {
   review = $state<PendingReview | null>(null);
   key = $state<string | null>(null);
+  tab = $state<number | null>(null);
   loading = $state(false);
   busy = $state(false);
   error = $state<string | null>(null);
@@ -41,9 +44,12 @@ class PendingReviewStore {
     return this.threadIds.has(threadId);
   }
 
-  follow(key: string | null): void {
-    if (key === this.key) return;
+  follow(key: string | null, tab: number | null): void {
+    if (key === this.key && tab === this.tab) return;
+    const carried = samePendingReview(this.scope, { tab, key });
     this.key = key;
+    this.tab = tab;
+    if (carried) return;
     this.review = null;
     this.error = null;
     this.summary = "";
@@ -51,20 +57,24 @@ class PendingReviewStore {
     if (key) void this.refresh();
   }
 
+  private get scope(): PendingReviewScope {
+    return { tab: this.tab, key: this.key };
+  }
+
   async refresh(): Promise<void> {
-    const key = this.key;
-    if (!key) return;
+    const scope = this.scope;
+    if (!scope.key) return;
     this.loading = true;
     try {
       const review = await getPendingReview();
-      if (this.key === key) {
+      if (samePendingReview(scope, this.scope)) {
         this.review = review;
         this.error = null;
       }
     } catch (e) {
-      if (this.key === key) this.error = String(e);
+      if (samePendingReview(scope, this.scope)) this.error = String(e);
     } finally {
-      if (this.key === key) this.loading = false;
+      if (samePendingReview(scope, this.scope)) this.loading = false;
     }
   }
 
@@ -81,11 +91,11 @@ class PendingReviewStore {
 
   /** "Start a review" / "Add review comment". True when GitHub took it. */
   async add(target: ReviewLineTarget, text: string): Promise<boolean> {
-    const key = this.key;
+    const scope = this.scope;
     this.busy = true;
     try {
       const review = await addPendingReviewComment(target, text);
-      if (this.key === key) this.review = review;
+      if (samePendingReview(scope, this.scope)) this.review = review;
       app.showToast("success", addedToast(review.comments.length), undefined, {
         action: { label: "Review", onClick: () => this.show() },
       });
@@ -116,11 +126,11 @@ class PendingReviewStore {
   }
 
   async remove(commentId: string): Promise<void> {
-    const key = this.key;
+    const scope = this.scope;
     this.busy = true;
     try {
       const review = await removePendingReviewComment(commentId);
-      if (this.key === key) this.review = review;
+      if (samePendingReview(scope, this.scope)) this.review = review;
       void app.cmd("pull_github_comments", { force: true });
     } catch (e) {
       app.showToast("error", String(e));

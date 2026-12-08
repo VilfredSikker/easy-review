@@ -6,8 +6,8 @@ use crate::types::{QueuePr, ThreadAddressingSummary};
 use crate::GitHub;
 use crate::{
     BranchPrProbe, CheckRun, CreatedComment, FailedCheck, GhNotification, GitHubComment,
-    IssueComment, NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle,
-    ReviewThreadState,
+    IssueComment, NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData,
+    PrStatusBundle, PrSummary, ReviewThreadState,
 };
 use er_core::commit::CommitInfo;
 use std::collections::{HashMap, VecDeque};
@@ -98,8 +98,9 @@ struct FakeState {
     current_login: Option<Result<Option<String>, GhError>>,
     stack_view_json: Option<Result<String, GhError>>,
     open_pr_refs_json: Option<Result<String, GhError>>,
-    pr_view_json: Option<Result<Vec<u8>, GhError>>,
-    pr_list_json: Option<Result<Vec<u8>, GhError>>,
+    pr_summary: Option<Result<PrSummary, GhError>>,
+    pr_list_summaries: Option<Result<Vec<PrSummary>, GhError>>,
+    pr_check_rollups: Option<Result<Vec<crate::CheckRollup>, GhError>>,
     repo_name_with_owner: Option<Result<String, GhError>>,
     auth_token: Option<Result<String, GhError>>,
     open_pr_in_browser: Option<bool>,
@@ -619,14 +620,20 @@ impl FakeGitHub {
     }
 
     #[must_use]
-    pub fn with_pr_view_json(self, value: Result<Vec<u8>, GhError>) -> Self {
-        self.lock().pr_view_json = Some(value);
+    pub fn with_pr_summary(self, value: Result<PrSummary, GhError>) -> Self {
+        self.lock().pr_summary = Some(value);
         self
     }
 
     #[must_use]
-    pub fn with_pr_list_json(self, value: Result<Vec<u8>, GhError>) -> Self {
-        self.lock().pr_list_json = Some(value);
+    pub fn with_pr_list_summaries(self, value: Result<Vec<PrSummary>, GhError>) -> Self {
+        self.lock().pr_list_summaries = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_check_rollups(self, value: Result<Vec<crate::CheckRollup>, GhError>) -> Self {
+        self.lock().pr_check_rollups = Some(value);
         self
     }
 
@@ -1559,36 +1566,42 @@ impl GitHub for FakeGitHub {
             .unwrap_or_else(|| Err(unscripted("open_pr_refs_json")))
     }
 
-    fn pr_view_json(
-        &self,
-        repo_slug: Option<&str>,
-        dir: Option<&str>,
-        number: u64,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
+    fn pr_summary(&self, owner: &str, repo: &str, number: u64) -> Result<PrSummary, GhError> {
         self.record(format!(
-            "pr_view_json(repo_slug={repo_slug:?}, dir={dir:?}, number={number:?}, \
-             fields={fields:?})"
+            "pr_summary(owner={owner:?}, repo={repo:?}, number={number:?})"
         ))
-        .pr_view_json
+        .pr_summary
         .clone()
-        .unwrap_or_else(|| Err(unscripted("pr_view_json")))
+        .unwrap_or_else(|| Err(unscripted("pr_summary")))
     }
 
-    fn pr_list_json(
+    fn pr_list_summaries(
         &self,
-        repo_slug: &str,
-        state: &str,
+        owner: &str,
+        repo: &str,
+        state: PrListState,
         limit: usize,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
+    ) -> Result<Vec<PrSummary>, GhError> {
         self.record(format!(
-            "pr_list_json(repo_slug={repo_slug:?}, state={state:?}, limit={limit:?}, \
-             fields={fields:?})"
+            "pr_list_summaries(owner={owner:?}, repo={repo:?}, state={state:?}, limit={limit:?})"
         ))
-        .pr_list_json
+        .pr_list_summaries
         .clone()
-        .unwrap_or_else(|| Err(unscripted("pr_list_json")))
+        .unwrap_or_else(|| Err(unscripted("pr_list_summaries")))
+    }
+
+    fn pr_check_rollups(
+        &self,
+        owner: &str,
+        repo: &str,
+        numbers: &[u64],
+    ) -> Result<Vec<crate::CheckRollup>, GhError> {
+        self.record(format!(
+            "pr_check_rollups(owner={owner:?}, repo={repo:?}, numbers={numbers:?})"
+        ))
+        .pr_check_rollups
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("pr_check_rollups")))
     }
 
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError> {

@@ -56,7 +56,9 @@ pub fn tick(state: &crate::state::DesktopState, synced: &mut Synced) -> Option<T
         &crate::service::actor_key(&entry.descriptor),
         er_service::Command::SyncGithubComments {
             context: content.context.clone(),
-            source: er_service::SyncSource::Background,
+            source: er_service::SyncSource::Background {
+                head_oid: Some(head_oid.clone()).filter(|oid| !oid.is_empty()),
+            },
         },
     );
     if sent.is_ok() {

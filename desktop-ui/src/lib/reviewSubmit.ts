@@ -172,3 +172,15 @@ export function pendingReviewKey(
   const repo = github && github.number === prNumber ? `${github.owner}/${github.repo}` : "";
   return `${repo}#${prNumber}`;
 }
+
+export interface PendingReviewScope {
+  tab: number | null;
+  key: string | null;
+}
+
+export function samePendingReview(earlier: PendingReviewScope, later: PendingReviewScope): boolean {
+  if (earlier.tab !== later.tab) return false;
+  if (earlier.key === later.key) return true;
+  if (earlier.key == null || later.key == null) return false;
+  return earlier.key.startsWith("#") && later.key.endsWith(earlier.key);
+}

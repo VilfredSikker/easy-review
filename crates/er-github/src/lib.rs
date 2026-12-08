@@ -20,6 +20,10 @@ mod overview;
 pub mod pending_review;
 pub mod ports;
 pub mod preview_read;
+#[cfg(test)]
+mod query_cost;
+#[cfg(test)]
+mod query_tests;
 mod repo;
 pub mod review;
 pub mod review_md;
@@ -38,7 +42,9 @@ pub use actions::{
     cached_viewer_can_bypass, gh_pr_in_merge_queue, MergeMethod, PrAction, RepoMergeSettings,
 };
 pub use checkout::*;
-pub use checks::{gh_failed_checks, parse_failed_check_runs, FailedCheck};
+pub use checks::{
+    gh_failed_checks, parse_check_rollups, parse_failed_check_runs, CheckRollup, FailedCheck,
+};
 pub use classify::{classify, is_unknown_command, split_pages, GhHeaders, GhOutput};
 pub use cli::{Caches, CliGitHub};
 pub use comments::*;
@@ -436,20 +442,20 @@ pub trait GitHub: Send + Sync {
     fn stack_view_json(&self, repo_root: &str) -> Result<String, GhError>;
     fn open_pr_refs_json(&self, repo_slug: &str) -> Result<String, GhError>;
 
-    fn pr_view_json(
+    fn pr_summary(&self, owner: &str, repo: &str, number: u64) -> Result<PrSummary, GhError>;
+    fn pr_list_summaries(
         &self,
-        repo_slug: Option<&str>,
-        dir: Option<&str>,
-        number: u64,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError>;
-    fn pr_list_json(
-        &self,
-        repo_slug: &str,
-        state: &str,
+        owner: &str,
+        repo: &str,
+        state: PrListState,
         limit: usize,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError>;
+    ) -> Result<Vec<PrSummary>, GhError>;
+    fn pr_check_rollups(
+        &self,
+        owner: &str,
+        repo: &str,
+        numbers: &[u64],
+    ) -> Result<Vec<crate::CheckRollup>, GhError>;
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError>;
     fn auth_token(&self, hostname: &str) -> Result<String, GhError>;
     fn open_pr_in_browser(&self, dir: &str, number: u64, repo_slug: Option<&str>) -> bool;

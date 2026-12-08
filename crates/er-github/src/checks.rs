@@ -68,6 +68,67 @@ pub fn gh_failed_checks(owner: &str, repo: &str, head_oid: &str) -> Result<Vec<F
         .map_err(anyhow::Error::from)
 }
 
+pub type CheckRollup = (u64, Option<String>);
+
+pub(crate) const ROLLUP_BATCH: usize = 100;
+
+pub(crate) fn check_rollups_query(numbers: &[u64]) -> String {
+    let prs: Vec<String> = numbers
+        .iter()
+        .map(|n| {
+            format!(
+                "pr{n}:pullRequest(number:{n}){{number commits(last:1){{nodes{{commit{{statusCheckRollup{{state}}}}}}}}}}"
+            )
+        })
+        .collect();
+    format!(
+        "query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{}}} {}}}",
+        prs.join(" "),
+        crate::lookup::RATE_LIMIT_FIELDS
+    )
+}
+
+pub fn parse_check_rollups(json: &str) -> Result<Vec<CheckRollup>> {
+    let value: serde_json::Value = serde_json::from_str(json).context("invalid rollup JSON")?;
+    let repository = value["data"]["repository"]
+        .as_object()
+        .context("GitHub answered no repository")?;
+    let mut out: Vec<CheckRollup> = repository
+        .values()
+        .filter_map(|pr| {
+            let number = pr["number"].as_u64()?;
+            let state = pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            Some((number, state))
+        })
+        .collect();
+    out.sort_by_key(|(number, _)| *number);
+    Ok(out)
+}
+
+impl CliGitHub {
+    pub(crate) fn pr_check_rollups(
+        &self,
+        owner: &str,
+        repo: &str,
+        numbers: &[u64],
+    ) -> Result<Vec<CheckRollup>, GhError> {
+        let mut out = Vec::with_capacity(numbers.len());
+        for chunk in numbers.chunks(ROLLUP_BATCH) {
+            let json = self.graphql(
+                &check_rollups_query(chunk),
+                &[("owner", owner), ("name", repo)],
+                &[],
+            )?;
+            crate::lookup::log_query_cost(&format!("check rollups ({} PRs)", chunk.len()), &json);
+            out.extend(parse_check_rollups(&json).map_err(GhError::from)?);
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

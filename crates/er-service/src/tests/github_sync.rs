@@ -219,7 +219,7 @@ fn a_background_sync_makes_every_github_call_on_the_background_handle() -> anyho
         let handle = actor(&github);
         let background = Command::SyncGithubComments {
             context: pr_tab(&bucket),
-            source: SyncSource::Background,
+            source: SyncSource::Background { head_oid: None },
         };
         handle.send_and_wait_with(background, WAIT)?;
         let calls = github.calls();

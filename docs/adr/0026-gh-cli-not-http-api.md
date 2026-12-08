@@ -6,6 +6,8 @@ _Amended by ADR 0053: a GitHub comment is not a local artifact waiting to be sen
 
 _Amended by ADR 0117: a rate limit now holds background calls until it resets, and the desktop tells the user._
 
+_Amended by ADR 0119: list views ask hand-written GraphQL queries for a summary, and those queries report their cost._
+
 Every GitHub operation — resolving a PR URL, checking out a PR branch, pulling review comments, pushing local comments back, replying, deleting — spawns `gh` from `crates/er-github/src/runner.rs`. No crate has a GitHub HTTP client or a GitHub token, in config or in code. Reusing the authentication the user already configured with `gh auth login` deletes a whole subsystem: nothing to store, scope, refresh, or leak, and no re-auth UI to build. `gh` stays optional for the tool as a whole; PR features are the only thing that needs it, and they fail with an explicit "run `gh auth login`" rather than a 401.
 
 ## Considered Options

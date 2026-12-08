@@ -1009,7 +1009,7 @@ fn handle_command(
         }
         Command::SyncGithubComments { context, source } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::github_sync::fetch_sync(deps, context, source)
+                crate::github_sync::fetch_sync(deps, context, source.clone())
             });
         }
         Command::GetPendingReview { context } => {
