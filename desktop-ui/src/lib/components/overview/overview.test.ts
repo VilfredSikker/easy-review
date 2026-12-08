@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { PageView, FlatFinding, OtherBucketView } from "$lib/pageTypes";
 import { canPromote, confidenceWord, lensCaption, overviewFindingsView } from "./findingsList";
 import { emptyBucketCopy } from "./emptyBucket";
-import { overviewGridClass } from "./overviewModel";
+import { overviewGridClass, overviewSectionInAside } from "./overviewModel";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
   return {
@@ -277,5 +277,21 @@ describe("overview right column", () => {
     expect(src).toContain("onclick={() => rightRail.toggle()}");
     expect(src).toContain("aria-pressed={!rightRail.collapsed}");
     expect(src).toContain("aria-label={rightPanelText.label}");
+  });
+});
+
+describe("overview section jumps with the rail collapsed", () => {
+  it("knows which sections live in the aside", () => {
+    expect(overviewSectionInAside("branch")).toBe(true);
+    expect(overviewSectionInAside("triage")).toBe(false);
+    expect(overviewSectionInAside("diagrams")).toBe(false);
+  });
+
+  it("expands the rail before waiting for an aside section to render", () => {
+    const src = read("overviewNav.ts");
+    const fn = src.slice(src.indexOf("export async function showOverviewSection"), src.indexOf("export function showDiagrams"));
+    const expand = fn.indexOf("if (overviewSectionInAside(section)) rightRail.expand();");
+    expect(expand).toBeGreaterThan(-1);
+    expect(expand).toBeLessThan(fn.indexOf("await tick();"));
   });
 });

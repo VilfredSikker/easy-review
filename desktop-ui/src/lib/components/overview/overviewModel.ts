@@ -248,3 +248,7 @@ export function overviewGridClass(showAside: boolean): string {
     ? `${base} grid-cols-[minmax(0,1fr)_272px] max-[880px]:grid-cols-[minmax(0,1fr)]`
     : `${base} grid-cols-[minmax(0,1fr)]`;
 }
+
+export function overviewSectionInAside(section: "branch" | "triage" | "diagrams"): boolean {
+  return section === "branch";
+}
