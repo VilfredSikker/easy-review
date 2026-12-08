@@ -7,6 +7,7 @@
   interface Props {
     title: string;
     aside?: Snippet;
+    subtitle?: Snippet;
     children: Snippet;
     id?: string;
     /** Text the section renders outside any row (a table, a card grid). A
@@ -17,7 +18,7 @@
     danger?: boolean;
   }
 
-  const { title, aside, children, id, keywords = [], bare = false, danger = false }: Props = $props();
+  const { title, aside, subtitle, children, id, keywords = [], bare = false, danger = false }: Props = $props();
 
   const query = useSettingsQuery();
   const searching = $derived(query().trim() !== "");
@@ -38,12 +39,15 @@
 <!-- Hidden rather than unmounted: the rows have to stay mounted to report a
      match that would bring the section back. -->
 <section class="mb-[26px] scroll-mt-4" {id} aria-label={title} hidden={!visible}>
-  <div class="flex items-baseline justify-between gap-2.5 mb-2">
-    <h3 class="m-0 text-[13px] font-semibold {danger ? 'text-risk-high' : 'text-fg'}">{title}</h3>
+  <div class="flex items-baseline justify-between gap-2.5 {subtitle ? 'mb-0.5' : 'mb-2'}">
+    <h3 class="m-0 min-w-0 truncate text-[13px] font-semibold {danger ? 'text-risk-high' : 'text-fg'}">{title}</h3>
     {#if aside}
-      <span class="text-xs text-muted">{@render aside()}</span>
+      <span class="shrink-0 text-xs text-muted">{@render aside()}</span>
     {/if}
   </div>
+  {#if subtitle}
+    <div class="mb-2 min-w-0">{@render subtitle()}</div>
+  {/if}
   {#if bare}
     {@render children()}
   {:else}
