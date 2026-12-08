@@ -19,3 +19,5 @@ export const OneProject: Story = { args: { projects: nineProjects.slice(0, 1) } 
 export const NoProjects: Story = { args: { projects: [] } };
 
 export const Searching: Story = { args: { query: "ignore" } };
+
+export const SaveFails: Story = { args: { failing: true } };

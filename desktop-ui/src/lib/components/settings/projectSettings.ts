@@ -73,7 +73,7 @@ export interface IgnoreSuggestion {
 }
 
 export const IGNORE_SUGGESTIONS: readonly IgnoreSuggestion[] = [
-  { glob: "*.lock", hint: "Lockfiles: yarn, Cargo, bun, Gemfile, Poetry" },
+  { glob: "*.lock", hint: "Lockfiles named *.lock: yarn.lock, Cargo.lock, bun.lock, Gemfile.lock, poetry.lock" },
   { glob: "package-lock.json", hint: "npm lockfile, in any folder" },
   { glob: "pnpm-lock.yaml", hint: "pnpm lockfile, in any folder" },
   { glob: "dist/**", hint: "Build output under the top-level dist folder" },
@@ -98,4 +98,40 @@ export function sizeLimitCommit(text: string, current: number): SizeLimitCommit 
   const kb = trimmed === "" ? 0 : Number(trimmed);
   if (kb > MAX_KB) return { kind: "invalid", message: "That limit is too large." };
   return kb === current ? { kind: "unchanged", kb } : { kind: "set", kb };
+}
+
+export type SaveState = "idle" | "saving" | "saved" | "failed";
+
+export interface SaveTracker {
+  run: (write: () => Promise<void>) => Promise<boolean>;
+  dispose: () => void;
+}
+
+export function saveTracker(set: (state: SaveState) => void, clearAfterMs = 1800): SaveTracker {
+  let latest = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    async run(write) {
+      const mine = ++latest;
+      clearTimeout(timer);
+      set("saving");
+      try {
+        await write();
+      } catch {
+        if (mine === latest) set("failed");
+        return false;
+      }
+      if (mine !== latest) return true;
+      set("saved");
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (mine === latest) set("idle");
+      }, clearAfterMs);
+      return true;
+    },
+    dispose() {
+      latest += 1;
+      clearTimeout(timer);
+    },
+  };
 }

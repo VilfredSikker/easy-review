@@ -10,6 +10,8 @@ import {
   projectFacts,
   projectLocation,
   projectOptionLabel,
+  saveTracker,
+  type SaveState,
   sizeLimitCommit,
   stepProject,
 } from "./projectSettings";
@@ -138,5 +140,44 @@ describe("sizeLimitCommit", () => {
     expect(sizeLimitCommit("-3", 0).kind).toBe("invalid");
     expect(sizeLimitCommit("lots", 0).kind).toBe("invalid");
     expect(sizeLimitCommit("99999999999", 0).kind).toBe("invalid");
+  });
+});
+
+describe("saveTracker", () => {
+  const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("shows Saved, then clears", async () => {
+    const states: SaveState[] = [];
+    const tracker = saveTracker((s) => states.push(s), 5);
+    expect(await tracker.run(async () => {})).toBe(true);
+    await later(15);
+    expect(states).toEqual(["saving", "saved", "idle"]);
+  });
+
+  it("shows Not saved when the patch rejects", async () => {
+    const states: SaveState[] = [];
+    const tracker = saveTracker((s) => states.push(s), 5);
+    expect(
+      await tracker.run(async () => {
+        throw new Error("refused");
+      }),
+    ).toBe(false);
+    await later(15);
+    expect(states).toEqual(["saving", "failed"]);
+  });
+
+  it("ignores a stale completion once a newer save has started", async () => {
+    const states: SaveState[] = [];
+    const tracker = saveTracker((s) => states.push(s), 5);
+    let finishFirst = () => {};
+    const first = tracker.run(() => new Promise<void>((resolve) => (finishFirst = resolve)));
+    const second = tracker.run(async () => {
+      throw new Error("refused");
+    });
+    expect(await second).toBe(false);
+    finishFirst();
+    await first;
+    await later(15);
+    expect(states).toEqual(["saving", "saving", "failed"]);
   });
 });

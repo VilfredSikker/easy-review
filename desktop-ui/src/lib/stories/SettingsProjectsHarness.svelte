@@ -9,9 +9,10 @@
   interface Props {
     projects: ProjectView[];
     query?: string;
+    failing?: boolean;
   }
 
-  const { projects: initial, query = "" }: Props = $props();
+  const { projects: initial, query = "", failing = false }: Props = $props();
 
   let projects = $state(untrack(() => structuredClone($state.snapshot(initial)) as ProjectView[]));
   const tab = SETTINGS_TABS.find((t) => t.id === "projects") ?? SETTINGS_TABS[0];
@@ -20,6 +21,7 @@
 
   async function onpatch(projectId: string, change: ReviewSettingsChange): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 120));
+    if (failing) throw new Error("not saved");
     projects = projects.map((p) => {
       if (p.id !== projectId) return p;
       const globs = [...(p.review_ignore_globs ?? [])];

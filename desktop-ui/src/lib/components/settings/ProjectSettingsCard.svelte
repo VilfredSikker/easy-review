@@ -8,7 +8,14 @@
   import Switch from "./Switch.svelte";
   import { INPUT_CLASS } from "./settingsModel";
   import { PROJECT_ROWS } from "./settingsSearch";
-  import { globProblem, ignoreSuggestions, projectLocation, sizeLimitCommit } from "./projectSettings";
+  import {
+    globProblem,
+    ignoreSuggestions,
+    projectLocation,
+    saveTracker,
+    sizeLimitCommit,
+    type SaveState,
+  } from "./projectSettings";
 
   interface Props {
     project: ProjectView;
@@ -17,10 +24,8 @@
 
   const { project, onpatch }: Props = $props();
 
-  type SaveState = "idle" | "saving" | "saved" | "failed";
-
   let saveState = $state<SaveState>("idle");
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const tracker = saveTracker((state) => (saveState = state));
   let addGlob = $state("");
   let globError = $state<string | null>(null);
   let limitError = $state<string | null>(null);
@@ -34,20 +39,10 @@
   const limitOn = $derived(maxDiffKb > 0 || limitOpening);
   let limitText = $derived(maxDiffKb === 0 ? "" : String(maxDiffKb));
 
-  $effect(() => () => clearTimeout(saveTimer));
+  $effect(() => () => tracker.dispose());
 
-  async function save(patch: ReviewSettingsChange): Promise<boolean> {
-    clearTimeout(saveTimer);
-    saveState = "saving";
-    try {
-      await onpatch(patch);
-      saveState = "saved";
-      saveTimer = setTimeout(() => (saveState = "idle"), 1800);
-      return true;
-    } catch {
-      saveState = "failed";
-      return false;
-    }
+  function save(patch: ReviewSettingsChange): Promise<boolean> {
+    return tracker.run(() => onpatch(patch));
   }
 
   async function setLimitOn(on: boolean) {

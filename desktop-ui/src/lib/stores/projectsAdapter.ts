@@ -228,17 +228,18 @@ export class ProjectsAdapter {
     );
   }
 
-  patchReviewSettings(projectId: string, change: ReviewSettingsChange): Promise<void> {
+  async patchReviewSettings(projectId: string, change: ReviewSettingsChange): Promise<void> {
     const patch: ProjectReviewSettingsPatch = {
       autoTriageMaxDiffKb: null,
       reviewIgnoreGlobAdd: null,
       reviewIgnoreGlobRemove: null,
       ...change,
     };
-    return this.write(
+    const saved = await this.send(
       "patch_project_review_settings",
       { kind: "patch_project_review_settings", project: projectId, patch },
     );
+    if (!saved) throw new Error("patch_project_review_settings was not saved");
   }
 
   refreshPrList(): Promise<void> {
@@ -288,22 +289,27 @@ export class ProjectsAdapter {
    * and not to the old ones.
    */
   private async write(name: string, command: Command): Promise<void> {
+    await this.send(name, command);
+  }
+
+  private async send(name: string, command: Command): Promise<boolean> {
     const started = performance.now();
     let ack;
     try {
       ack = await this.deps.store.send(command);
     } catch (e) {
       this.deps.report(name, e as ErError);
-      return;
+      return false;
     }
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
     const due = ack.changed.filter(({ key }) => this.isShown(key));
     const deadline = Date.now() + ACK_FETCH_WAIT_MS;
     while (due.some(({ key, version }) => (this.deps.store.get(key)?.version ?? -1) < version)) {
-      if (Date.now() > deadline) return;
+      if (Date.now() > deadline) return true;
       await sleep(16);
     }
     this.deps.profile?.(name, performance.now() - started);
+    return true;
   }
 
   private prs(remote: string): Prs | undefined {
