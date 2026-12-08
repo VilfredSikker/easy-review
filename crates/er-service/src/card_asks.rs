@@ -18,7 +18,7 @@ pub const DEFAULT_ASK_AI_PROMPT: &str = "Elaborate on this and answer any questi
 
 pub(crate) const VALIDATE_CARD_AI_PROMPT: &str = r#"Validate whether this review note is still accurate against the code under review.
 
-Read the code under review before concluding: use Read / grep / rg in the repository (see system context for repo_root and diff excerpt), or follow the system context's "Revision under review" section where it has one. Up to ~10 reads for this finding; cite file:line evidence.
+Read the code under review before concluding: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads for this finding; cite file:line evidence.
 
 Reply in markdown with:
 1. **Verdict**: Confirmed | Outdated | Needs context | Unclear
@@ -31,7 +31,7 @@ Be concise. If the concern is already addressed in the current diff, say so clea
 /// fit a question — there is nothing to confirm or refute.
 const ANSWER_QUESTION_AI_PROMPT: &str = r#"Answer and elaborate on this review question against the code under review.
 
-Read the code under review before answering: use Read / grep / rg in the repository (see system context for repo_root and diff excerpt), or follow the system context's "Revision under review" section where it has one. Up to ~10 reads; cite file:line evidence.
+Read the code under review before answering: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads; cite file:line evidence.
 
 Reply in markdown with:
 1. **Answer**: A direct answer to the question.
@@ -45,7 +45,7 @@ Be concise and concrete."#;
 /// not the change itself, which stays the agent's job once the note is sent.
 const ANSWER_NOTE_AI_PROMPT: &str = r#"Assess this review note against the code under review. The note is an instruction the reviewer intends to hand to a coding agent.
 
-Read the code under review before answering: use Read / grep / rg in the repository (see system context for repo_root and diff excerpt), or follow the system context's "Revision under review" section where it has one. Up to ~10 reads; cite file:line evidence. Do not edit any file.
+Read the code under review before answering: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads; cite file:line evidence. Do not edit any file.
 
 Reply in markdown with:
 1. **Assessment**: Whether the requested change is right, and why.
@@ -60,7 +60,7 @@ Be concise and concrete."#;
 /// some agent, who never saw that line.
 const ELABORATE_QUESTION_AI_PROMPT: &str = r#"Rewrite this review question so it stands on its own, without the diff beside it.
 
-Read the code under review to learn what the question refers to: use Read / grep / rg in the repository (see system context for repo_root and diff excerpt), or follow the system context's "Revision under review" section where it has one. Up to ~10 reads.
+Read the code under review to learn what the question refers to: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads.
 
 The rewritten question must:
 - name the file and the lines or symbol it is about;
@@ -75,7 +75,7 @@ Reply with only the rewritten question in markdown — no preamble, no heading."
 /// variant names the change and its outcome instead of what to settle.
 const ELABORATE_NOTE_AI_PROMPT: &str = r#"Rewrite this review note into a self-contained instruction for a coding agent that will not see the diff.
 
-Read the code under review to learn what the note refers to: use Read / grep / rg in the repository (see system context for repo_root and diff excerpt), or follow the system context's "Revision under review" section where it has one. Up to ~10 reads. Do not edit any file.
+Read the code under review to learn what the note refers to: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads. Do not edit any file.
 
 The instruction must:
 - name the file and the lines, job, function or other symbol to change;

@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use er_agent::card_ai_context::{
-    build_card_ai_system_context, CardAiContextParams, HeadOnDisk, ReviewedHead, ReviewedRev,
+    build_card_ai_system_context, is_commit_oid, CardAiContextParams, HeadKind, HeadOnDisk,
+    ReviewedHead,
 };
 use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
 use er_core::comments::CommentType;
-use er_core::diff::DiffFile;
+use er_core::diff::{filter_raw_diff_by_paths, DiffFile};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::Git;
 use er_github::ports::Ports;
@@ -17,34 +20,71 @@ pub struct AskTab<'a> {
     pub current_branch: &'a str,
     /// Where the provider runs: the checkout, or a remote tab's bucket.
     pub work_dir: String,
+    pub shown_root: String,
     pub head: Option<AskHead>,
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub ai: &'a AiState,
+    pub git: Arc<dyn Git>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AskRev {
-    PrHead(Option<String>),
+    PrHead { synced_only: bool },
     Branch(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskHead {
     pub rev: AskRev,
+    pub oid: Option<String>,
     pub on_disk: HeadOnDisk,
 }
 
 impl AskHead {
     fn borrowed(&self) -> ReviewedHead<'_> {
         ReviewedHead {
-            rev: match &self.rev {
-                AskRev::PrHead(sha) => ReviewedRev::PrHead(sha.as_deref()),
-                AskRev::Branch(name) => ReviewedRev::Branch(name),
+            kind: match &self.rev {
+                AskRev::PrHead { synced_only } => HeadKind::PrHead {
+                    synced_only: *synced_only,
+                },
+                AskRev::Branch(name) => HeadKind::Branch(Some(name)),
             },
+            oid: self.oid.as_deref(),
             on_disk: self.on_disk,
         }
     }
+
+    #[must_use]
+    pub fn confirmed_by_diff(
+        mut self,
+        git: &dyn Git,
+        repo_root: &str,
+        raw_diff: Option<&str>,
+        file: &str,
+    ) -> Self {
+        let unconfirmed = matches!(self.rev, AskRev::PrHead { synced_only: true })
+            && self.on_disk != HeadOnDisk::Missing;
+        let Some(oid) = self.oid.as_deref().filter(|_| unconfirmed) else {
+            return self;
+        };
+        let Some(blob) = raw_diff.and_then(|raw| new_blob_of(raw, file)) else {
+            return self;
+        };
+        let at_head = git.blob_oid(repo_root, &format!("{oid}:{file}")).ok();
+        if at_head.is_some_and(|at_head| at_head.starts_with(&blob)) {
+            self.rev = AskRev::PrHead { synced_only: false };
+        }
+        self
+    }
+}
+
+fn new_blob_of(raw: &str, file: &str) -> Option<String> {
+    let section = filter_raw_diff_by_paths(raw, &[file.to_string()]);
+    let line = section.lines().find(|line| line.starts_with("index "))?;
+    let (_, new) = line.split_whitespace().nth(1)?.split_once("..")?;
+    (new.len() >= 7 && is_commit_oid(new) && new.bytes().any(|b| b != b'0'))
+        .then(|| new.to_string())
 }
 
 pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a> {
@@ -52,18 +92,32 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
     let checked_out_view = tab
         .local_branch_view
         .as_deref()
-        .zip(tab.checkout_root.as_deref());
-    let work_dir = if tab.identity().is_remote() {
+        .zip(tab.checkout_root.as_deref())
+        .filter(|(_, root)| std::path::Path::new(root).is_dir());
+    let remote = tab.identity().is_remote();
+    let work_dir = if remote {
         content.context.er_dir.clone()
     } else {
         checked_out_view.map_or_else(|| tab.repo_root.clone(), |(_, root)| root.to_string())
+    };
+    let shown_root = if remote {
+        tab.repo_root.clone()
+    } else {
+        work_dir.clone()
     };
     AskTab {
         repo_root: &tab.repo_root,
         base_branch: &tab.base_branch,
         current_branch: checked_out_view.map_or(tab.current_branch.as_str(), |(branch, _)| branch),
-        head: reviewed_head(&*ports.git, tab, content.pr.head_oid.as_deref(), &work_dir),
+        head: reviewed_head(
+            &*ports.git,
+            tab,
+            content.pr.head_oid.as_deref(),
+            content.diff.meta.preview_head_oid.as_deref(),
+            &work_dir,
+        ),
         work_dir,
+        shown_root,
         files: content
             .diff
             .files
@@ -72,6 +126,7 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
             .collect(),
         raw_diff: crate::ask_raw_diff(ports, content),
         ai: &content.ai.state,
+        git: Arc::clone(&ports.git),
     }
 }
 
@@ -79,53 +134,53 @@ pub fn reviewed_head(
     git: &dyn Git,
     tab: &ResolvedTab,
     pr_head_oid: Option<&str>,
+    preview_head_oid: Option<&str>,
     work_dir: &str,
 ) -> Option<AskHead> {
-    if tab.identity().is_remote() {
+    let working_view = matches!(
+        tab.mode,
+        DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged
+    );
+    let diff_view = working_view || matches!(tab.mode, DiffMode::PrDiff | DiffMode::Tour);
+    if tab.identity().is_remote() || !diff_view {
         return None;
     }
-    let unchecked_branch = tab
-        .local_branch_view
-        .as_deref()
-        .filter(|_| tab.checkout_root.is_none());
-    let pr_view = tab.pr_number.is_some()
-        && (tab.mode == DiffMode::PrDiff
-            || (tab.mode == DiffMode::Tour && tab.tour_is_pr)
-            || unchecked_branch.is_some());
-    let rev = if pr_view {
-        AskRev::PrHead(pr_head_oid.filter(|oid| is_oid(oid)).map(str::to_string))
-    } else {
-        AskRev::Branch(
-            unchecked_branch
-                .filter(|b| !b.starts_with('-'))?
-                .to_string(),
-        )
-    };
-    let name = match &rev {
-        AskRev::PrHead(sha) => sha.as_deref(),
-        AskRev::Branch(name) => Some(name.as_str()),
-    };
-    let commit = name.and_then(|name| {
-        git.rev_parse_verify(&tab.repo_root, &format!("{name}^{{commit}}"))
+    let commit_of = |rev: &str| {
+        git.rev_parse_verify(&tab.repo_root, &format!("{rev}^{{commit}}"))
             .ok()
             .flatten()
-    });
+            .filter(|oid| is_commit_oid(oid))
+    };
+    let pr_diff = tab.pr_number.is_some() && !(tab.checkout_root.is_some() && working_view);
+    let (rev, oid, commit) = if pr_diff {
+        let sha = pr_head_oid.filter(|oid| is_commit_oid(oid));
+        let commit = sha.and_then(commit_of);
+        let synced_only = sha.is_none() || sha != preview_head_oid;
+        let oid = commit.clone().or_else(|| sha.map(str::to_string));
+        (AskRev::PrHead { synced_only }, oid, commit)
+    } else {
+        let name = tab
+            .local_branch_view
+            .as_deref()
+            .filter(|_| tab.checkout_root.is_none())?;
+        let name = tab.pr_head_ref.as_deref().unwrap_or(name);
+        let commit = Some(name)
+            .filter(|name| !name.starts_with('-'))
+            .and_then(commit_of);
+        (AskRev::Branch(name.to_string()), commit.clone(), commit)
+    };
     let on_disk = match commit {
         None => HeadOnDisk::Missing,
-        Some(oid) => {
+        Some(commit) => {
             let head = git.rev_parse_verify(work_dir, "HEAD").ok().flatten();
-            if head.as_deref() == Some(oid.as_str()) {
+            if head.as_deref() == Some(commit.as_str()) {
                 HeadOnDisk::CheckedOut
             } else {
                 HeadOnDisk::InRepository
             }
         }
     };
-    Some(AskHead { rev, on_disk })
-}
-
-fn is_oid(text: &str) -> bool {
-    (4..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
+    Some(AskHead { rev, oid, on_disk })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +197,7 @@ pub struct AskContext {
     pub base_branch: String,
     pub current_branch: String,
     pub work_dir: String,
+    pub shown_root: String,
     pub head: Option<AskHead>,
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
@@ -155,13 +211,22 @@ pub struct AskContext {
 }
 
 impl AskContext {
-    fn new(tab: AskTab<'_>, file: String, hunk_index: usize, line_start: Option<usize>) -> Self {
+    pub(crate) fn new(
+        tab: AskTab<'_>,
+        file: String,
+        hunk_index: usize,
+        line_start: Option<usize>,
+    ) -> Self {
+        let head = tab.head.map(|head| {
+            head.confirmed_by_diff(&*tab.git, tab.repo_root, tab.raw_diff.as_deref(), &file)
+        });
         Self {
             repo_root: tab.repo_root.to_string(),
             base_branch: tab.base_branch.to_string(),
             current_branch: tab.current_branch.to_string(),
             work_dir: tab.work_dir,
-            head: tab.head,
+            shown_root: tab.shown_root,
+            head,
             files: tab.files,
             raw_diff: tab.raw_diff,
             file,
@@ -176,7 +241,7 @@ impl AskContext {
 
     pub fn system_prompt(&self) -> String {
         build_card_ai_system_context(&CardAiContextParams {
-            repo_root: &self.repo_root,
+            repo_root: &self.shown_root,
             base_branch: &self.base_branch,
             current_branch: &self.current_branch,
             head: self.head.as_ref().map(AskHead::borrowed),
