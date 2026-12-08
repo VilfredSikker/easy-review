@@ -404,9 +404,32 @@ describe("modifier shortcuts", () => {
     expect(press({ key: "t", metaKey: true, inTerminal: true }).calls).toEqual(["terminal.toggle"]);
   });
 
-  it("Cmd+Shift+T opens a tab, Cmd+W closes the active one", () => {
+  it("Cmd+Shift+T opens a tab", () => {
     expect(press({ key: "t", metaKey: true, shiftKey: true }).calls).toEqual(["cmd:new_tab"]);
-    expect(press({ key: "w", metaKey: true }).calls).toEqual(["cmd:close_tab:1"]);
+  });
+
+  it("Cmd+W, Cmd+Shift+W, Ctrl+Tab and Ctrl+Shift+Tab are left to the native menu everywhere", () => {
+    const owned = [
+      { key: "w", metaKey: true },
+      { key: "W", metaKey: true, shiftKey: true },
+      { key: "Tab", ctrlKey: true },
+      { key: "Tab", ctrlKey: true, shiftKey: true },
+    ];
+    for (const init of owned) {
+      for (const where of [{}, { inField: true }, { inTerminal: true }]) {
+        expect(press({ ...init, ...where })).toEqual({ calls: [], prevented: false });
+      }
+    }
+  });
+
+  it("Cmd+W closes no tab from the page, so the menu's close is the only one", () => {
+    expect(press({ key: "w", metaKey: true }).calls).toEqual([]);
+    state.modalOpen = true;
+    expect(press({ key: "w", metaKey: true }).calls).toEqual([]);
+  });
+
+  it("Ctrl+W stays the page's and the terminal's", () => {
+    expect(press({ key: "w", ctrlKey: true, inTerminal: true })).toEqual({ calls: [], prevented: false });
   });
 
   it("Cmd+digit selects a tab, and swallows an out-of-range digit without preventDefault", () => {
