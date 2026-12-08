@@ -1,4 +1,5 @@
 use er_service::test_support::{er_core, er_git, er_github, er_store};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -8,9 +9,12 @@ use er_protocol::{
 };
 use er_service::front_end::TabKey;
 use er_service::wire_tab_key;
+use url::Url;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
-use crate::browser_webview::TabWebviews;
+use crate::browser_children::{speaks_for_active_tab, ChildWebviews, TabChildren};
+use crate::browser_registry::BrowserRegistry;
+use crate::browser_webview::{BrowserWebviewState, TabWebviews};
 use crate::resources::content_routes;
 use crate::resources::send::{apply, Effects};
 use crate::state::DesktopState;
@@ -100,30 +104,42 @@ pub(super) fn register_project(root: &str) {
 
 #[derive(Default)]
 struct Webviews {
-    steps: Mutex<Vec<(&'static str, TabKey, usize)>>,
+    steps: Mutex<Vec<(&'static str, TabKey)>>,
+}
+
+impl Webviews {
+    fn record(&self, step: &'static str, key: TabKey) -> Result<(), er_protocol::ErError> {
+        if let Ok(mut steps) = self.steps.lock() {
+            steps.push((step, key));
+        }
+        Ok(())
+    }
 }
 
 impl TabWebviews for Webviews {
-    fn show(&self, _: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String> {
-        self.steps
-            .lock()
-            .map_err(|e| e.to_string())?
-            .push(("show", key, tab_idx));
-        Ok(())
+    fn show(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), er_protocol::ErError> {
+        self.record("show", key)
+    }
+
+    fn navigate(&self, _: &ViewStateHandle, key: TabKey) -> Result<(), er_protocol::ErError> {
+        self.record("navigate", key)
+    }
+
+    fn navigate_hidden(
+        &self,
+        _: &ViewStateHandle,
+        key: TabKey,
+    ) -> Result<(), er_protocol::ErError> {
+        self.record("navigate_hidden", key)
     }
 
     fn sync_chrome(
         &self,
         _: &ViewStateHandle,
         key: TabKey,
-        tab_idx: usize,
         _: bool,
-    ) -> Result<(), String> {
-        self.steps
-            .lock()
-            .map_err(|e| e.to_string())?
-            .push(("sync", key, tab_idx));
-        Ok(())
+    ) -> Result<(), er_protocol::ErError> {
+        self.record("sync", key)
     }
 }
 
@@ -319,7 +335,7 @@ fn browser_of(state: &DesktopState, key: TabKey) -> crate::view_state::TabBrowse
 }
 
 #[test]
-fn the_browser_commands_write_the_registry_active_tab() {
+fn update_tab_browser_writes_the_tab_it_names_and_navigates_it() {
     with_storage(|dir| {
         let state = state(dir);
         let (first, active) = two_tabs(&state, dir);
@@ -334,6 +350,7 @@ fn the_browser_commands_write_the_registry_active_tab() {
                 pick_folder: &|| None,
             };
             let command = Command::UpdateTabBrowser {
+                tab: wire(active),
                 layout: Some(BrowserLayout::Split),
                 url: Some("http://localhost:5173/".into()),
                 navigate: true,
@@ -368,12 +385,12 @@ fn the_browser_commands_write_the_registry_active_tab() {
         }
 
         let steps = webviews.steps.lock().map(|s| s.clone()).unwrap_or_default();
-        assert_eq!(steps, vec![("show", active, 1)]);
+        assert_eq!(steps, vec![("navigate", active)]);
     });
 }
 
 #[test]
-fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
+fn cycle_tab_browser_layout_through_er_send_moves_the_tab_it_names() {
     with_storage(|dir| {
         let state = state(dir);
         let (first, active) = two_tabs(&state, dir);
@@ -387,7 +404,7 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
                 webviews: &*sent,
                 pick_folder: &|| None,
             };
-            let command = Command::CycleTabBrowserLayout;
+            let command = Command::CycleTabBrowserLayout { tab: wire(active) };
             apply(state, command, &effects).map(|applied| applied.ack)
         });
         let ack = ack.unwrap_or_else(|e| panic!("cycle_tab_browser_layout: {e:?}"));
@@ -405,7 +422,223 @@ fn cycle_tab_browser_layout_through_er_send_moves_the_registry_active_tab() {
             }]
         );
         let steps = webviews.steps.lock().map(|s| s.clone()).unwrap_or_default();
-        assert_eq!(steps, vec![("show", active, 1)]);
+        assert_eq!(steps, vec![("show", active)]);
+    });
+}
+
+fn apply_with(
+    state: &DesktopState,
+    webviews: &Arc<Webviews>,
+    command: Command,
+) -> Result<Ack, er_protocol::ErError> {
+    let sent = Arc::clone(webviews);
+    let what = format!("{command:?}");
+    on_a_thread(state, &what, move |state| {
+        let effects = Effects {
+            notify: &|_, _| {},
+            check_update: || panic!("no update check in this test"),
+            webviews: &*sent,
+            pick_folder: &|| None,
+        };
+        apply(state, command, &effects).map(|applied| applied.ack)
+    })
+}
+
+fn steps(webviews: &Webviews) -> Vec<(&'static str, TabKey)> {
+    webviews.steps.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+fn browser_update(tab: TabKey, layout: Option<BrowserLayout>, url: Option<&str>) -> Command {
+    Command::UpdateTabBrowser {
+        tab: wire(tab),
+        layout,
+        url: url.map(str::to_string),
+        navigate: true,
+        annotate: None,
+        tooltips: None,
+        split_ratio: None,
+    }
+}
+
+#[test]
+fn a_navigate_for_a_background_tab_moves_its_hidden_page_without_showing_it() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (background, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let navigated = apply_with(
+            &state,
+            &webviews,
+            browser_update(
+                background,
+                Some(BrowserLayout::Split),
+                Some("localhost:3000"),
+            ),
+        );
+        assert!(navigated.is_ok(), "{navigated:?}");
+        let cycled = apply_with(
+            &state,
+            &webviews,
+            Command::CycleTabBrowserLayout {
+                tab: wire(background),
+            },
+        );
+        assert!(cycled.is_ok(), "{cycled:?}");
+
+        let written = browser_of(&state, background);
+        assert_eq!(written.url, "http://localhost:3000/");
+        assert_eq!(written.layout, crate::view_state::BrowserLayout::Fullscreen);
+        assert_eq!(browser_of(&state, active), Default::default());
+        assert_eq!(steps(&webviews), vec![("navigate_hidden", background)]);
+    });
+}
+
+#[test]
+fn a_background_navigate_then_a_switch_shows_the_navigated_page() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (background, _) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let navigated = apply_with(
+            &state,
+            &webviews,
+            browser_update(
+                background,
+                Some(BrowserLayout::Split),
+                Some("localhost:3000/b"),
+            ),
+        );
+        assert!(navigated.is_ok(), "{navigated:?}");
+        let selected = apply_with(
+            &state,
+            &webviews,
+            Command::SelectTab {
+                key: wire(background),
+            },
+        );
+        assert!(selected.is_ok(), "{selected:?}");
+        let cycled = apply_with(
+            &state,
+            &webviews,
+            Command::CycleTabBrowserLayout {
+                tab: wire(background),
+            },
+        );
+        assert!(cycled.is_ok(), "{cycled:?}");
+
+        assert_eq!(
+            browser_of(&state, background).url,
+            "http://localhost:3000/b"
+        );
+        assert_eq!(
+            steps(&webviews),
+            vec![("navigate_hidden", background), ("show", background)]
+        );
+    });
+}
+
+#[test]
+fn opening_a_url_in_a_hidden_pane_navigates_in_one_command() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let opened = apply_with(
+            &state,
+            &webviews,
+            browser_update(
+                active,
+                Some(BrowserLayout::Split),
+                Some("http://localhost:5173/b"),
+            ),
+        );
+        assert!(opened.is_ok(), "{opened:?}");
+
+        let written = browser_of(&state, active);
+        assert_eq!(written.layout, crate::view_state::BrowserLayout::Split);
+        assert_eq!(written.url, "http://localhost:5173/b");
+        assert_eq!(steps(&webviews), vec![("navigate", active)]);
+    });
+}
+
+#[test]
+fn a_navigate_to_a_bad_address_answers_invalid_and_writes_nothing() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        for url in ["javascript:alert(1)", "ftp://x", "how do I center a div"] {
+            let refused = apply_with(
+                &state,
+                &webviews,
+                browser_update(active, Some(BrowserLayout::Split), Some(url)),
+            )
+            .map_err(|e| e.kind);
+            assert_eq!(refused, Err(ErErrorKind::Invalid), "{url}");
+        }
+        assert_eq!(browser_of(&state, active), Default::default());
+        assert_eq!(steps(&webviews), Vec::new());
+    });
+}
+
+#[test]
+fn a_browser_command_for_a_closed_tab_answers_not_found() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (closed, active) = two_tabs(&state, dir);
+        let ack = send_on_a_thread(&state, Command::CloseTab { key: wire(closed) }, None);
+        assert!(ack.is_ok(), "{ack:?}");
+        let webviews = Arc::new(Webviews::default());
+
+        for command in [
+            Command::UpdateTabBrowser {
+                tab: wire(closed),
+                layout: Some(BrowserLayout::Split),
+                url: None,
+                navigate: false,
+                annotate: None,
+                tooltips: None,
+                split_ratio: None,
+            },
+            Command::CycleTabBrowserLayout { tab: wire(closed) },
+        ] {
+            let what = format!("{command:?}");
+            let refused = apply_with(&state, &webviews, command).map_err(|e| e.kind);
+            assert_eq!(refused, Err(ErErrorKind::NotFound), "{what}");
+        }
+        assert_eq!(browser_of(&state, active), Default::default());
+        assert_eq!(steps(&webviews), Vec::new());
+    });
+}
+
+#[test]
+fn a_layout_change_shows_the_page_without_navigating_it() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+
+        let ack = apply_with(
+            &state,
+            &webviews,
+            Command::UpdateTabBrowser {
+                tab: wire(active),
+                layout: Some(BrowserLayout::Split),
+                url: None,
+                navigate: false,
+                annotate: None,
+                tooltips: None,
+                split_ratio: None,
+            },
+        );
+        assert!(ack.is_ok(), "{ack:?}");
+        let ack = apply_with(&state, &webviews, Command::SelectTab { key: wire(active) });
+        assert!(ack.is_ok(), "{ack:?}");
+        assert_eq!(steps(&webviews), vec![("show", active)]);
     });
 }
 
@@ -527,5 +760,487 @@ fn the_open_target_reports_its_median() {
         samples.sort_unstable();
         let median = samples[samples.len() / 2];
         println!("open target: median {median:?}, answer {bytes} bytes");
+    });
+}
+
+fn tabs_json(dir: &ReviewFlowTestDir) -> Vec<u8> {
+    fn find(path: &std::path::Path) -> Option<std::path::PathBuf> {
+        if path.file_name().is_some_and(|name| name == "tabs.json") {
+            return Some(path.to_path_buf());
+        }
+        std::fs::read_dir(path)
+            .ok()?
+            .flatten()
+            .find_map(|entry| find(&entry.path()))
+    }
+    let path = find(&dir.path().join("storage")).unwrap_or_else(|| panic!("no tabs.json"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn a_close_closes_only_its_browser_and_a_reorder_closes_none() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, closed) = two_tabs(&state, dir);
+        let tab = content_routes::working_tab(dir_in(dir, "three"));
+        let opened = on_a_thread(&state, "open", move |state| {
+            content_routes::open(state, tab, false)
+        });
+        assert!(opened.is_ok(), "{opened:?}");
+        let third = state.service.registry().tabs_view().tabs[2].key;
+        let browsers = BrowserRegistry::default();
+        for key in [first, closed, third] {
+            browsers.bump(key);
+        }
+        let closed_label = browsers.entry(closed).label;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        crate::tabs::follow_browsers(&state.service, browsers.clone(), move |key, label| {
+            if let Ok(mut seen) = record.lock() {
+                seen.push((key, label.to_string()));
+            }
+        });
+
+        let reorder = Command::ReorderTabs {
+            key: wire(first),
+            to_idx: 2,
+        };
+        send_tab_command(&state, reorder);
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let deadline = Instant::now() + WAIT;
+        while seen.lock().map(|seen| seen.is_empty()).unwrap_or(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let seen = seen.lock().map(|seen| seen.clone()).unwrap_or_default();
+        assert_eq!(seen, vec![(closed, closed_label)]);
+        let mut kept = browsers.keys();
+        kept.sort();
+        assert_eq!(kept, vec![first, third]);
+        let saved = tabs_json(dir);
+        for key in [first, third] {
+            browsers.bump(key);
+        }
+        assert_eq!(tabs_json(dir), saved);
+        let text = String::from_utf8_lossy(&saved);
+        assert!(!text.contains("review-browser"), "{text}");
+        assert!(!text.contains("generation"), "{text}");
+    });
+}
+
+#[test]
+fn a_browser_tab_key_resolves_only_while_its_tab_is_open() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (inactive, closed) = two_tabs(&state, dir);
+        assert_eq!(
+            crate::browser_webview::tab_key(&state, wire(inactive)).ok(),
+            Some(inactive)
+        );
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let gone = crate::browser_webview::tab_key(&state, wire(closed));
+        assert_eq!(gone.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+    });
+}
+
+type DuringCreate = Box<dyn FnOnce() + Send>;
+
+#[derive(Default)]
+struct Children {
+    pages: Mutex<HashMap<String, Url>>,
+    shown: Mutex<HashSet<String>>,
+    created: Mutex<Vec<(TabKey, String, Url)>>,
+    fail_create: Mutex<bool>,
+    during_create: Mutex<Option<DuringCreate>>,
+    announced: Mutex<Vec<(String, Option<Url>)>>,
+}
+
+impl Children {
+    fn page(&self, label: &str) -> Option<Url> {
+        self.pages.lock().ok()?.get(label).cloned()
+    }
+
+    fn shown(&self) -> Vec<String> {
+        let shown = self.shown.lock().map(|s| s.clone()).unwrap_or_default();
+        shown.into_iter().collect()
+    }
+
+    fn announced(&self) -> Vec<(String, Option<Url>)> {
+        self.announced.lock().map(|a| a.clone()).unwrap_or_default()
+    }
+
+    fn created(&self) -> Vec<(TabKey, String, Url)> {
+        self.created.lock().map(|c| c.clone()).unwrap_or_default()
+    }
+}
+
+impl ChildWebviews for Children {
+    fn url(&self, label: &str) -> Option<Option<Url>> {
+        self.page(label).map(Some)
+    }
+
+    fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String> {
+        if self.fail_create.lock().map(|fail| *fail).unwrap_or(false) {
+            return Err("the webview could not be created".into());
+        }
+        let during = self
+            .during_create
+            .lock()
+            .ok()
+            .and_then(|mut hook| hook.take());
+        if let Some(during) = during {
+            during();
+        }
+        if let Ok(mut created) = self.created.lock() {
+            created.push((key, label.to_string(), target.clone()));
+        }
+        self.load(label, target)
+    }
+
+    fn load(&self, label: &str, target: Url) -> Result<(), String> {
+        let mut pages = self.pages.lock().map_err(|e| e.to_string())?;
+        pages.insert(label.to_string(), target);
+        Ok(())
+    }
+
+    fn show(&self, label: &str, _: bool) -> Result<(), String> {
+        if self.page(label).is_some() {
+            let mut shown = self.shown.lock().map_err(|e| e.to_string())?;
+            shown.insert(label.to_string());
+        }
+        Ok(())
+    }
+
+    fn park(&self, label: &str) {
+        if let Ok(mut shown) = self.shown.lock() {
+            shown.remove(label);
+        }
+    }
+
+    fn close(&self, label: &str) {
+        self.park(label);
+        if let Ok(mut pages) = self.pages.lock() {
+            pages.remove(label);
+        }
+    }
+
+    fn refocus(&self) {}
+
+    fn announce(&self, label: &str) {
+        let page = self.page(label);
+        if let Ok(mut announced) = self.announced.lock() {
+            announced.push((label.to_string(), page));
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Panes {
+    children: Arc<Children>,
+    browsers: BrowserRegistry,
+    annotate: Arc<BrowserWebviewState>,
+}
+
+impl Panes {
+    fn run<T>(&self, body: impl FnOnce(&TabChildren<'_>) -> T) -> T {
+        body(&TabChildren {
+            children: &*self.children,
+            browsers: &self.browsers,
+            annotate: &self.annotate,
+        })
+    }
+
+    fn label(&self, key: TabKey) -> String {
+        self.browsers.label(key).unwrap_or_default()
+    }
+
+    fn apply(&self, state: &DesktopState, command: Command) -> Result<Ack, er_protocol::ErError> {
+        let panes = self.clone();
+        let what = format!("{command:?}");
+        on_a_thread(state, &what, move |state| {
+            panes.run(|webviews| {
+                let effects = Effects {
+                    notify: &|_, _| {},
+                    check_update: || panic!("no update check in this test"),
+                    webviews,
+                    pick_folder: &|| None,
+                };
+                apply(state, command, &effects).map(|applied| applied.ack)
+            })
+        })
+    }
+}
+
+fn at(raw: &str) -> Url {
+    crate::browser_nav::normalize_address(raw).unwrap_or_else(|e| panic!("{raw}: {e}"))
+}
+
+fn open_in_split(state: &DesktopState, panes: &Panes, key: TabKey, url: &str) {
+    let opened = panes.apply(
+        state,
+        browser_update(key, Some(BrowserLayout::Split), Some(url)),
+    );
+    assert!(opened.is_ok(), "{opened:?}");
+}
+
+#[test]
+fn after_a_suspend_the_active_tab_reopens_at_its_saved_url_under_a_new_generation() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let old = panes.browsers.entry(active);
+        assert_eq!(panes.children.shown(), vec![old.label.clone()]);
+
+        panes.run(|children| children.suspend());
+        assert_eq!(panes.children.page(&old.label), None);
+        assert!(panes.children.shown().is_empty());
+
+        let saved = browser_of(&state, active).url;
+        let reopened =
+            panes.run(|children| children.open_page(&state, &saved, wire(active), false));
+        assert!(reopened.is_ok(), "{reopened:?}");
+
+        let new = panes.browsers.entry(active);
+        assert!(new.generation > old.generation, "{new:?} after {old:?}");
+        assert_ne!(new.label, old.label);
+        assert_eq!(
+            panes.children.created().last(),
+            Some(&(active, new.label.clone(), at("localhost:5173/a")))
+        );
+        assert_eq!(panes.children.shown(), vec![new.label]);
+    });
+}
+
+#[test]
+fn a_late_event_from_an_old_generation_names_no_tab() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let old = panes.label(active);
+
+        panes.run(|children| children.suspend());
+        let shown = panes.apply(&state, Command::CycleTabBrowserLayout { tab: wire(active) });
+        assert!(shown.is_ok(), "{shown:?}");
+        let new = panes.label(active);
+
+        assert_ne!(old, new);
+        assert_eq!(panes.children.page(&new), Some(at("localhost:5173/a")));
+        assert_eq!(panes.run(|children| children.current(&old)), None);
+        assert_eq!(panes.run(|children| children.current(&new)), Some(active));
+    });
+}
+
+#[test]
+fn a_late_navigate_for_a_tab_switched_away_from_loads_without_showing() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, first, "localhost:3000/a");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let shown = panes
+            .run(|children| children.open_page(&state, "localhost:3000/a", wire(first), false));
+        assert!(shown.is_ok(), "{shown:?}");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        open_in_split(&state, &panes, second, "localhost:5173/b");
+        assert_eq!(panes.children.shown(), vec![panes.label(second)]);
+
+        let late = panes
+            .run(|children| children.open_page(&state, "localhost:3000/late", wire(first), true));
+        assert!(late.is_ok(), "{late:?}");
+        let ensured = panes
+            .run(|children| children.open_page(&state, "localhost:3000/late", wire(first), false));
+        assert!(ensured.is_ok(), "{ensured:?}");
+
+        assert_eq!(
+            panes.children.page(&panes.label(first)),
+            Some(at("localhost:3000/late"))
+        );
+        assert_eq!(panes.children.shown(), vec![panes.label(second)]);
+        let speaks = |label: &str| speaks_for_active_tab(&panes.browsers, &state, label);
+        assert!(!speaks(&panes.label(first)));
+        assert!(speaks(&panes.label(second)));
+    });
+}
+
+#[test]
+fn only_the_active_tabs_current_child_speaks_for_the_pane() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let old = panes.label(active);
+        panes.run(|children| children.suspend());
+        let shown = panes.apply(&state, Command::CycleTabBrowserLayout { tab: wire(active) });
+        assert!(shown.is_ok(), "{shown:?}");
+
+        assert!(!speaks_for_active_tab(&panes.browsers, &state, &old));
+        assert!(speaks_for_active_tab(
+            &panes.browsers,
+            &state,
+            &panes.label(active)
+        ));
+        assert!(!speaks_for_active_tab(&panes.browsers, &state, "main"));
+    });
+}
+
+#[test]
+fn a_failed_create_after_a_switch_leaves_no_page_over_the_pane() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        open_in_split(&state, &panes, first, "localhost:3000/a");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        assert_eq!(panes.children.shown(), vec![panes.label(first)]);
+
+        if let Ok(mut fail) = panes.children.fail_create.lock() {
+            *fail = true;
+        }
+        let failed = panes
+            .run(|children| children.open_page(&state, "localhost:5173/b", wire(second), false));
+
+        assert_eq!(failed.map_err(|e| e.kind), Err(ErErrorKind::Internal));
+        assert!(panes.children.shown().is_empty());
+    });
+}
+
+#[test]
+fn a_navigate_to_a_bad_address_is_refused_for_a_background_tab_with_no_page() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (background, _) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        for url in ["javascript:alert(1)", "ftp://x", "how do I center a div"] {
+            let refused =
+                panes.run(|children| children.open_page(&state, url, wire(background), true));
+            assert_eq!(
+                refused.map_err(|e| e.kind),
+                Err(ErErrorKind::Invalid),
+                "{url}"
+            );
+        }
+        assert!(panes.children.created().is_empty());
+    });
+}
+
+#[test]
+fn a_tab_closed_while_its_page_opens_leaves_no_child() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        let closing = state.clone();
+        let browsers = panes.browsers.clone();
+        if let Ok(mut hook) = panes.children.during_create.lock() {
+            *hook = Some(Box::new(move || {
+                send_tab_command(&closing, Command::CloseTab { key: wire(active) });
+                browsers.remove(active);
+            }));
+        }
+
+        let refused = panes
+            .run(|children| children.open_page(&state, "localhost:5173/a", wire(active), false));
+
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+        let created = panes.children.created();
+        assert_eq!(created.len(), 1, "{created:?}");
+        assert_eq!(panes.children.page(&created[0].1), None);
+        assert!(panes.children.shown().is_empty());
+        assert_eq!(panes.browsers.label(active), None);
+    });
+}
+
+#[test]
+fn a_navigate_alone_to_the_active_tabs_hidden_pane_loads_it_without_showing_it() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let hidden = panes.apply(
+            &state,
+            browser_update(active, Some(BrowserLayout::Hidden), None),
+        );
+        assert!(hidden.is_ok(), "{hidden:?}");
+        let navigated = panes.apply(
+            &state,
+            browser_update(active, None, Some("localhost:3000/c")),
+        );
+        assert!(navigated.is_ok(), "{navigated:?}");
+
+        let written = browser_of(&state, active);
+        assert_eq!(written.url, "http://localhost:3000/c");
+        assert_eq!(written.layout, crate::view_state::BrowserLayout::Hidden);
+        assert_eq!(
+            panes.children.page(&panes.label(active)),
+            Some(at("localhost:3000/c"))
+        );
+        assert!(panes.children.shown().is_empty());
+    });
+}
+
+#[test]
+fn a_page_for_a_closed_tab_answers_not_found_and_a_forgotten_tab_closes_its_child() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (closed, open) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, open, "localhost:5173/a");
+        let label = panes.label(open);
+        panes.annotate.set_tab_annotate_mode(open, true);
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+
+        let refused = panes
+            .run(|children| children.open_page(&state, "localhost:5173/x", wire(closed), true));
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+        assert_eq!(panes.browsers.label(closed), None);
+
+        panes.run(|children| children.forget(open));
+        assert_eq!(panes.children.page(&label), None);
+        assert_eq!(panes.browsers.keys(), Vec::new());
+        assert!(!panes.annotate.tab_annotate_mode(open));
+    });
+}
+
+#[test]
+fn showing_a_tabs_existing_page_announces_its_current_url_and_a_new_page_does_not() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let created = panes
+            .run(|children| children.open_page(&state, "localhost:3000/a", wire(first), false));
+        assert!(created.is_ok(), "{created:?}");
+        assert!(panes.children.announced().is_empty());
+
+        let label = panes.label(first);
+        let redirected = panes.children.load(&label, at("localhost:3000/after"));
+        assert!(redirected.is_ok(), "{redirected:?}");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        let shown = panes
+            .run(|children| children.open_page(&state, "localhost:3000/a", wire(first), false));
+        assert!(shown.is_ok(), "{shown:?}");
+
+        assert_eq!(
+            panes.children.announced(),
+            vec![(label.clone(), Some(at("localhost:3000/after")))]
+        );
+        assert_eq!(panes.children.shown(), vec![label]);
     });
 }

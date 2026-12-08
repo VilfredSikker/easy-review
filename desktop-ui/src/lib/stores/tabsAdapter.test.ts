@@ -152,14 +152,15 @@ describe("TabsAdapter.route", () => {
     ["reorder_tabs", { fromIdx: 1, toIdx: 0 }, { kind: "reorder_tabs", key: 12, toIdx: 0 }],
     [
       "update_tab_browser",
-      { splitRatio: 0.6 },
-      { kind: "update_tab_browser", layout: null, url: null, navigate: false, annotate: null, tooltips: null, splitRatio: 0.6 },
+      { tab: 12, splitRatio: 0.6 },
+      { kind: "update_tab_browser", tab: 12, layout: null, url: null, navigate: false, annotate: null, tooltips: null, splitRatio: 0.6 },
     ],
     [
       "update_tab_browser",
-      { layout: "split", url: "https://example.com", navigate: true, annotate: true, tooltips: false },
+      { tab: 11, layout: "split", url: "https://example.com", navigate: true, annotate: true, tooltips: false },
       {
         kind: "update_tab_browser",
+        tab: 11,
         layout: "split",
         url: "https://example.com",
         navigate: true,
@@ -168,7 +169,7 @@ describe("TabsAdapter.route", () => {
         splitRatio: null,
       },
     ],
-    ["cycle_tab_browser_layout", {}, { kind: "cycle_tab_browser_layout" }],
+    ["cycle_tab_browser_layout", { tab: 12 }, { kind: "cycle_tab_browser_layout", tab: 12 }],
     ["open_pr_review", { projectId: "p", prNumber: 7 }, { kind: "open_pr_review", projectId: "p", prNumber: 7, replace: false }],
     [
       "open_pr_branch",
@@ -251,6 +252,15 @@ describe("TabsAdapter.route", () => {
     const { sent, store } = sender();
     const tabs = new TabsAdapter({ store });
     await expect(tabs.route("select_tab", { idx: 5 }) ?? Promise.resolve()).rejects.toThrow("no tab at position 5");
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses a browser command that names no painted tab", async () => {
+    const { sent, store } = sender();
+    const tabs = new TabsAdapter({ store });
+    for (const command of ["update_tab_browser", "cycle_tab_browser_layout"]) {
+      await expect(tabs.route(command, { tab: null }) ?? Promise.resolve()).rejects.toThrow(`${command}: no tab painted`);
+    }
     expect(sent).toEqual([]);
   });
 });

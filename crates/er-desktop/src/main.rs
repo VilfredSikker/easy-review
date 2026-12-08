@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::Manager;
 
+use er_desktop::browser_registry::BrowserRegistry;
 use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
@@ -336,6 +337,12 @@ fn main() {
         restore_root.as_deref(),
     );
     tabs::follow_service(&service, Arc::clone(&view_arc));
+    let browsers = BrowserRegistry::default();
+    tabs::follow_browsers(
+        &service,
+        browsers.clone(),
+        browser_webview::child_closer(Arc::clone(&tauri_app_handle)),
+    );
     let launch_root =
         er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
     // Each listed tab's flow bucket, resolved from its descriptor: no tab has
@@ -759,6 +766,7 @@ fn main() {
         )
         .manage(desktop)
         .manage(BrowserWebviewState::default())
+        .manage(browsers)
         // `erp://host/path` proxies `http://host/path`; `erps://host/path`
         // proxies `https://host/path`. HTML responses get the annotation script.
         .register_uri_scheme_protocol("erp", |_app, request| {

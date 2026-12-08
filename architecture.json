@@ -55,7 +55,7 @@
       { "from": "er-tui", "to": "disk", "kind": "fs", "path": "crates/er-tui/src/release_install.rs", "why": "ADR 0073: the self-update swaps the downloaded binary in place of the running one. Owner decision, 2026-12-05." },
       { "from": "er-tui", "to": "disk", "kind": "fs", "path": "crates/er-tui/src/dir_browse.rs", "why": "ADR 0073: the open picker lists one local directory, outside managed storage. Owner decision, 2026-12-05." },
       { "from": "er-desktop", "to": "disk", "kind": "fs", "path": "crates/er-desktop/src/direct/export.rs", "why": "Exports go where the person chooses, outside managed storage." },
-      { "from": "er-desktop", "to": "disk", "kind": "fs", "path": "crates/er-desktop/src/direct/os.rs", "why": "Creates the bucket folder before revealing it in the file manager." },
+      { "from": "er-desktop", "to": "disk", "kind": "fs", "path": "crates/er-desktop/src/direct/os.rs", "why": "Creates the bucket folder before revealing it in the file manager, and reads macOS's SystemVersion.plist for the review browser's user agent (ADR 0120)." },
       { "from": "er-github", "to": "er-git", "why": "er-github runs git as well as gh." }
     ]
   },

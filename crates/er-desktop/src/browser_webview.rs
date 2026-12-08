@@ -1,49 +1,51 @@
-//! Per-tab native child webviews for the review browser (`review-browser-{n}` labels).
+//! Per-tab native child webviews for the review browser.
 //!
 //! Loads real `http://localhost` URLs so WKWebView handles auth redirects and cookies.
 //! The main window webview stays on top with a transparent browser pane; annotation
 //! UI receives messages via `browser://message` events.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
+use er_service::resolve_tab_key;
 
-use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState, ViewStateHandle};
+use crate::browser_children::{ChildWebviews, TabChildren};
+use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
+use crate::browser_registry::BrowserRegistry;
+use crate::state::DesktopState;
+use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewUrl};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
+use url::Url;
 
 use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 
-pub const REVIEW_BROWSER_LABEL_PREFIX: &str = "review-browser";
-
-pub fn webview_label(tab_idx: usize) -> String {
-    format!("{REVIEW_BROWSER_LABEL_PREFIX}-{tab_idx}")
-}
-
 #[derive(Default)]
 pub struct BrowserWebviewState {
-    /// tab_idx → child webview has been created
-    created: Mutex<HashMap<usize, bool>>,
-    active_tab: Mutex<usize>,
-    /// Per-tab annotate flag (mirrors the view state; used on page load before any lock).
-    annotate_by_tab: Mutex<HashMap<usize, bool>>,
+    annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
 }
 
 impl BrowserWebviewState {
-    pub fn set_tab_annotate_mode(&self, tab_idx: usize, active: bool) {
+    pub fn set_tab_annotate_mode(&self, key: TabKey, active: bool) {
         if let Ok(mut m) = self.annotate_by_tab.lock() {
-            m.insert(tab_idx, active);
+            m.insert(key, active);
         }
     }
 
-    pub fn tab_annotate_mode(&self, tab_idx: usize) -> bool {
+    pub fn tab_annotate_mode(&self, key: TabKey) -> bool {
         self.annotate_by_tab
             .lock()
             .ok()
-            .and_then(|m| m.get(&tab_idx).copied())
+            .and_then(|m| m.get(&key).copied())
             .unwrap_or(false)
+    }
+
+    pub fn forget(&self, key: TabKey) {
+        if let Ok(mut m) = self.annotate_by_tab.lock() {
+            m.remove(&key);
+        }
     }
 }
 
@@ -52,69 +54,9 @@ fn main_tauri_window(app: &AppHandle) -> Result<tauri::Window, String> {
         .ok_or_else(|| "main window not found".to_string())
 }
 
-fn tab_webview(app: &AppHandle, tab_idx: usize) -> Option<tauri::Webview> {
-    app.get_webview(&webview_label(tab_idx))
-}
-
-fn parse_nav_url(url: &str) -> Result<Url, String> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() || trimmed == "about:blank" {
-        return Err("blank URL".to_string());
-    }
-    let with_scheme = if trimmed.contains("://") {
-        trimmed.to_string()
-    } else {
-        format!("http://{trimmed}")
-    };
-    Url::parse(&with_scheme).map_err(|e| e.to_string())
-}
-
-/// Strip `erp://` / `erps://` proxy schemes (matches desktop `fromProxyUrl`).
-fn from_proxy_url(url: &str) -> String {
-    if let Some(rest) = url.strip_prefix("erps://") {
-        return format!("https://{rest}");
-    }
-    if let Some(rest) = url.strip_prefix("erp://") {
-        return format!("http://{rest}");
-    }
-    url.to_string()
-}
-
-/// Same page identity as desktop `canonicalizeBrowserUrl` (hash excluded).
-pub fn browser_urls_equivalent(a: &str, b: &str) -> bool {
-    fn canon(raw: &str) -> Option<String> {
-        let real = from_proxy_url(raw.trim());
-        if real.is_empty() || real == "about:blank" {
-            return Some(real);
-        }
-        let with_scheme = if real.contains("://") {
-            real
-        } else {
-            format!("http://{real}")
-        };
-        let u = Url::parse(&with_scheme).ok()?;
-        let pathname = if u.path().is_empty() {
-            "/".to_string()
-        } else {
-            u.path().to_string()
-        };
-        let host = u.host_str().unwrap_or("").to_lowercase();
-        Some(format!(
-            "{}://{}{}{}",
-            u.scheme().to_lowercase(),
-            host,
-            pathname,
-            u.query().map(|q| format!("?{q}")).unwrap_or_default()
-        ))
-    }
-    match (canon(a), canon(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => a.trim() == b.trim(),
-    }
-}
-
-fn webview_current_url(wv: &tauri::Webview) -> Option<String> {
-    wv.url().ok().map(|u| u.to_string())
+fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
+    let label = app.try_state::<BrowserRegistry>()?.label(key)?;
+    app.get_webview(&label)
 }
 
 /// Push a host payload into a review page (direct API with MessageEvent fallback).
@@ -143,86 +85,210 @@ fn on_review_page_loaded(
     app: &AppHandle,
     wv: &tauri::Webview,
     browser_state: &BrowserWebviewState,
-    tab_idx: usize,
+    key: TabKey,
 ) {
     if inject_frame_script(wv).is_err() {
         return;
     }
-    let active = browser_state.tab_annotate_mode(tab_idx);
+    let active = browser_state.tab_annotate_mode(key);
     let _ = sync_annotate_mode_to_page(wv, active);
-    // Frame script reports __er_ready via IPC; emit from host too so the UI
-    // becomes ready even when invoke is slow or the page is still settling.
+    if !speaks_for_active_tab(app, wv.label()) {
+        return;
+    }
     let _ = app.emit(
         BROWSER_MESSAGE_EVENT,
         serde_json::json!({ "__er_ready": true, "__er_host_inject": true }),
     );
 }
 
-fn ensure_tab_webview(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    tab_idx: usize,
-    url: &str,
-) -> Result<(tauri::Webview, bool), String> {
-    if let Some(wv) = tab_webview(app, tab_idx) {
-        return Ok((wv, false));
-    }
-
-    let parsed = parse_nav_url(url)?;
-    let window = main_tauri_window(app)?;
-    let label = webview_label(tab_idx);
-    let tab_idx_capture = tab_idx;
-    let app_for_load = app.clone();
-
-    let builder = WebviewBuilder::new(label, WebviewUrl::External(parsed))
-        .initialization_script(FRAME_SCRIPT)
-        .devtools(cfg!(debug_assertions))
-        .on_page_load(move |wv, payload| {
-            if payload.event() != PageLoadEvent::Finished {
-                return;
-            }
-            if let Some(state) = app_for_load.try_state::<BrowserWebviewState>() {
-                on_review_page_loaded(&app_for_load, &wv, &state, tab_idx_capture);
-            }
-        });
-
-    let wv = window
-        .add_child(
-            builder,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(800.0, 600.0),
-        )
-        .map_err(|e| e.to_string())?;
-
-    browser_state
-        .created
-        .lock()
-        .map_err(|e| e.to_string())?
-        .insert(tab_idx, true);
-    Ok((wv, true))
+fn is_current_child(app: &AppHandle, label: &str) -> bool {
+    app.try_state::<BrowserRegistry>()
+        .is_some_and(|browsers| browsers.tab_for_label(label).is_some())
 }
 
-fn finish_browser_navigate(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    tab_idx: usize,
-    wv: &tauri::Webview,
+fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
+    let (Some(browsers), Some(desktop)) = (
+        app.try_state::<BrowserRegistry>(),
+        app.try_state::<DesktopState>(),
+    ) else {
+        return false;
+    };
+    crate::browser_children::speaks_for_active_tab(&browsers, &desktop, label)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenStep {
+    Create(Url),
+    Navigate(Url),
+    Show,
+}
+
+pub fn open_step(
+    child: Option<Option<&Url>>,
     url: &str,
-    newly_created: bool,
-) -> Result<(), String> {
-    if !newly_created {
-        let should_navigate = webview_current_url(wv)
-            .map(|current| !browser_urls_equivalent(&current, url))
-            .unwrap_or(true);
-        if should_navigate {
-            let parsed = parse_nav_url(url)?;
-            wv.navigate(parsed).map_err(|e| e.to_string())?;
+    navigate: bool,
+) -> Result<OpenStep, AddressError> {
+    if child.is_some() && !navigate {
+        return Ok(OpenStep::Show);
+    }
+    let target = normalize_address(url)?;
+    Ok(match child {
+        None => OpenStep::Create(target),
+        Some(Some(current)) if same_navigation_target(current, &target) => OpenStep::Show,
+        Some(_) => OpenStep::Navigate(target),
+    })
+}
+
+pub(crate) fn invalid_address(error: &AddressError) -> ErError {
+    ErError {
+        kind: ErErrorKind::Invalid,
+        message: error.to_string(),
+    }
+}
+
+const SAFARI_WEBKIT: &str = "605.1.15";
+const FALLBACK_SAFARI_VERSION: &str = "26.0";
+
+pub fn safari_version(macos_version: Option<&str>) -> Option<String> {
+    let mut parts = macos_version
+        .unwrap_or_default()
+        .trim()
+        .split('.')
+        .map(str::parse::<u32>);
+    let (Some(Ok(major)), minor) = (parts.next(), parts.next()) else {
+        return Some(FALLBACK_SAFARI_VERSION.to_string());
+    };
+    let minor = minor.and_then(Result::ok).unwrap_or(0);
+    match major {
+        ..=10 => None,
+        11..=15 => Some(format!("{}.{minor}", major + 3)),
+        26.. => Some(format!("{major}.{minor}")),
+        _ => Some(FALLBACK_SAFARI_VERSION.to_string()),
+    }
+}
+
+pub fn child_user_agent(macos: bool, macos_version: Option<&str>) -> Option<String> {
+    if !macos {
+        return None;
+    }
+    let version = safari_version(macos_version)?;
+    Some(format!(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/{SAFARI_WEBKIT} (KHTML, like Gecko) Version/{version} Safari/{SAFARI_WEBKIT}"
+    ))
+}
+
+pub fn macos_product_version(system_version_plist: &str) -> Option<String> {
+    let after = system_version_plist
+        .split("<key>ProductVersion</key>")
+        .nth(1)?;
+    let value = after.split("<string>").nth(1)?.split("</string>").next()?;
+    Some(value.trim().to_string())
+}
+
+fn host_user_agent() -> Option<String> {
+    static AGENT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            let macos = cfg!(target_os = "macos");
+            if !macos {
+                return None;
+            }
+            let plist = crate::direct::os::macos_system_version_plist();
+            let version = plist.as_deref().and_then(macos_product_version);
+            child_user_agent(macos, version.as_deref())
+        })
+        .clone()
+}
+
+struct AppChildren<'a>(&'a AppHandle);
+
+impl ChildWebviews for AppChildren<'_> {
+    fn url(&self, label: &str) -> Option<Option<Url>> {
+        self.0.get_webview(label).map(|wv| wv.url().ok())
+    }
+
+    fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String> {
+        let window = main_tauri_window(self.0)?;
+        let app_for_load = self.0.clone();
+        let mut builder = WebviewBuilder::new(label, WebviewUrl::External(target))
+            .initialization_script(FRAME_SCRIPT)
+            .devtools(cfg!(debug_assertions))
+            .on_page_load(move |wv, payload| {
+                if payload.event() != PageLoadEvent::Finished
+                    || !is_current_child(&app_for_load, wv.label())
+                {
+                    return;
+                }
+                if let Some(state) = app_for_load.try_state::<BrowserWebviewState>() {
+                    on_review_page_loaded(&app_for_load, &wv, &state, key);
+                }
+            });
+        if let Some(agent) = host_user_agent() {
+            builder = builder.user_agent(&agent);
+        }
+        window
+            .add_child(
+                builder,
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(800.0, 600.0),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn load(&self, label: &str, target: Url) -> Result<(), String> {
+        let wv = self
+            .0
+            .get_webview(label)
+            .ok_or_else(|| "the review browser closed".to_string())?;
+        wv.navigate(target).map_err(|e| e.to_string())
+    }
+
+    fn show(&self, label: &str, annotate: bool) -> Result<(), String> {
+        let Some(wv) = self.0.get_webview(label) else {
+            return Ok(());
+        };
+        wv.show().map_err(|e| e.to_string())?;
+        sync_annotate_mode_to_page(&wv, annotate)
+    }
+
+    fn park(&self, label: &str) {
+        if let Some(wv) = self.0.get_webview(label) {
+            park_tab_webview(&wv);
         }
     }
-    show_tab_webview(app, browser_state, tab_idx)?;
-    let active = browser_state.tab_annotate_mode(tab_idx);
-    sync_annotate_mode_to_page(wv, active)?;
-    Ok(())
+
+    fn close(&self, label: &str) {
+        if let Some(wv) = self.0.get_webview(label) {
+            let _ = wv.close();
+        }
+    }
+
+    fn refocus(&self) {
+        refocus_main_window(self.0);
+    }
+
+    fn announce(&self, label: &str) {
+        let Some(wv) = self.0.get_webview(label) else {
+            return;
+        };
+        let href = wv.url().map(String::from).unwrap_or_default();
+        let _ = self.0.emit(
+            BROWSER_MESSAGE_EVENT,
+            serde_json::json!({ "__er_ready": true, "__er_host_inject": true, "href": href }),
+        );
+    }
+}
+
+fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) -> T {
+    let browser_state = app.state::<BrowserWebviewState>();
+    let browsers = app.state::<BrowserRegistry>();
+    let children = AppChildren(app);
+    run(&TabChildren {
+        children: &children,
+        browsers: &browsers,
+        annotate: &browser_state,
+    })
 }
 
 /// The browser state of the tab `key` names, copied out so no lock is held
@@ -233,92 +299,86 @@ pub fn tab_browser(view: &ViewStateHandle, key: TabKey) -> Result<TabBrowserStat
     Ok(view.browser(key))
 }
 
-/// What an `update_tab_browser` asks of the webview: a layout change or a
-/// navigation shows the page, and a write of only the other fields syncs the
-/// chrome (with the annotate flag when that is what changed). A URL saved
-/// without navigating drives nothing.
-pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> (bool, Option<bool>) {
-    if update.layout.is_some() || navigate {
-        return (true, None);
-    }
-    let sync = update.url.is_none().then_some(update.annotate.is_some());
-    (false, sync)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebviewStep {
+    Navigate,
+    Show,
+    SyncChrome { annotate: bool },
+    Nothing,
 }
 
-/// Drives a tab's review webview after its browser state changed. The
-/// webviews stay keyed by the tab's position; the state by its key.
+pub fn webview_step(update: &BrowserUpdate, navigate: bool) -> WebviewStep {
+    if navigate {
+        return WebviewStep::Navigate;
+    }
+    if update.layout.is_some() {
+        return WebviewStep::Show;
+    }
+    if update.url.is_some() {
+        return WebviewStep::Nothing;
+    }
+    WebviewStep::SyncChrome {
+        annotate: update.annotate.is_some(),
+    }
+}
+
 pub trait TabWebviews {
-    /// Hides the others and shows the tab's page when its layout is visible.
-    fn show(&self, view: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String>;
-    /// Annotate, tooltips and split ratio, without a reload.
+    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError>;
+    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError>;
+    fn navigate_hidden(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError>;
     fn sync_chrome(
         &self,
         view: &ViewStateHandle,
         key: TabKey,
-        tab_idx: usize,
         sync_annotate: bool,
-    ) -> Result<(), String>;
+    ) -> Result<(), ErError>;
 }
 
 impl TabWebviews for AppHandle {
-    fn show(&self, view: &ViewStateHandle, key: TabKey, tab_idx: usize) -> Result<(), String> {
-        let browser_state = self.state::<BrowserWebviewState>();
-        on_tab_selected(self, &browser_state, view, key, tab_idx)
+    fn show(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
+        with_children(self, |children| children.show(view, key))
+    }
+
+    fn navigate(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
+        with_children(self, |children| TabWebviews::navigate(children, view, key))
+    }
+
+    fn navigate_hidden(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
+        with_children(self, |children| children.navigate_hidden(view, key))
     }
 
     fn sync_chrome(
         &self,
         view: &ViewStateHandle,
         key: TabKey,
-        tab_idx: usize,
         sync_annotate: bool,
-    ) -> Result<(), String> {
-        let browser_state = self.state::<BrowserWebviewState>();
-        sync_tab_browser_chrome(self, &browser_state, view, key, tab_idx, sync_annotate)
+    ) -> Result<(), ErError> {
+        with_children(self, |children| {
+            TabWebviews::sync_chrome(children, view, key, sync_annotate)
+        })
     }
 }
 
-/// No window to drive: every step is done at once.
 #[cfg(test)]
 pub struct NoWebviews;
 
 #[cfg(test)]
 impl TabWebviews for NoWebviews {
-    fn show(&self, _: &ViewStateHandle, _: TabKey, _: usize) -> Result<(), String> {
+    fn show(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), ErError> {
         Ok(())
     }
 
-    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: usize, _: bool) -> Result<(), String> {
+    fn navigate(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), ErError> {
         Ok(())
     }
-}
 
-/// Annotate / tooltips / split-ratio updates — never reload the page.
-pub fn sync_tab_browser_chrome(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    view: &ViewStateHandle,
-    key: TabKey,
-    tab_idx: usize,
-    sync_annotate: bool,
-) -> Result<(), String> {
-    *browser_state.active_tab.lock().map_err(|e| e.to_string())? = tab_idx;
-    let browser = tab_browser(view, key)?;
-    if browser.layout == BrowserLayout::Hidden {
-        return Ok(());
+    fn navigate_hidden(&self, _: &ViewStateHandle, _: TabKey) -> Result<(), ErError> {
+        Ok(())
     }
-    browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
-    let url = browser.url.trim();
-    if url.is_empty() || url == "about:blank" {
-        return Ok(());
+
+    fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: bool) -> Result<(), ErError> {
+        Ok(())
     }
-    show_tab_webview(app, browser_state, tab_idx)?;
-    if sync_annotate {
-        if let Some(wv) = tab_webview(app, tab_idx) {
-            sync_annotate_mode_to_page(&wv, browser.annotate_mode)?;
-        }
-    }
-    Ok(())
 }
 
 /// Move a child webview off-screen and shrink it so a stale `hide()` cannot keep
@@ -335,84 +395,18 @@ fn refocus_main_window(app: &AppHandle) {
     }
 }
 
-pub fn hide_all_webviews(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-) -> Result<(), String> {
-    let created = browser_state.created.lock().map_err(|e| e.to_string())?;
-    for idx in created.keys() {
-        if let Some(wv) = tab_webview(app, *idx) {
-            park_tab_webview(&wv);
+pub fn child_closer(app: Arc<Mutex<Option<AppHandle>>>) -> impl Fn(TabKey, &str) + Send + 'static {
+    move |key, label| {
+        let Some(app) = app.lock().ok().and_then(|handle| handle.clone()) else {
+            return;
+        };
+        if let Some(state) = app.try_state::<BrowserWebviewState>() {
+            state.forget(key);
+        }
+        if let Some(wv) = app.get_webview(label) {
+            let _ = wv.close();
         }
     }
-    refocus_main_window(app);
-    Ok(())
-}
-
-/// Close every per-tab review webview (e.g. after tab close/reorder).
-pub fn reset_all_tab_webviews(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-) -> Result<(), String> {
-    let indices: Vec<usize> = browser_state
-        .created
-        .lock()
-        .map_err(|e| e.to_string())?
-        .keys()
-        .copied()
-        .collect();
-    for idx in indices {
-        destroy_tab_webview(app, idx)?;
-    }
-    browser_state
-        .created
-        .lock()
-        .map_err(|e| e.to_string())?
-        .clear();
-    Ok(())
-}
-
-pub fn show_tab_webview(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    tab_idx: usize,
-) -> Result<(), String> {
-    hide_all_webviews(app, browser_state)?;
-    if let Some(wv) = tab_webview(app, tab_idx) {
-        wv.show().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-pub fn destroy_tab_webview(app: &AppHandle, tab_idx: usize) -> Result<(), String> {
-    let label = webview_label(tab_idx);
-    if let Some(wv) = app.get_webview(&label) {
-        let _ = wv.close();
-    }
-    Ok(())
-}
-
-/// After tab switch or layout change: hide others, show active tab's webview when visible.
-pub fn on_tab_selected(
-    app: &AppHandle,
-    browser_state: &BrowserWebviewState,
-    view: &ViewStateHandle,
-    key: TabKey,
-    tab_idx: usize,
-) -> Result<(), String> {
-    *browser_state.active_tab.lock().map_err(|e| e.to_string())? = tab_idx;
-    hide_all_webviews(app, browser_state)?;
-    let browser = tab_browser(view, key)?;
-    if browser.layout == BrowserLayout::Hidden {
-        return Ok(());
-    }
-    let url = browser.url.trim();
-    if url.is_empty() || url == "about:blank" {
-        return Ok(());
-    }
-    browser_state.set_tab_annotate_mode(tab_idx, browser.annotate_mode);
-    let (wv, newly_created) = ensure_tab_webview(app, browser_state, tab_idx, url)?;
-    finish_browser_navigate(app, browser_state, tab_idx, &wv, url, newly_created)
 }
 
 fn failed(message: impl std::fmt::Display) -> ErError {
@@ -422,75 +416,56 @@ fn failed(message: impl std::fmt::Display) -> ErError {
     }
 }
 
-/// Create or show a tab's review browser child webview and navigate to `url`.
+pub(crate) fn tab_key(desktop: &DesktopState, tab: er_protocol::TabKey) -> Result<TabKey, ErError> {
+    resolve_tab_key(&desktop.service.registry().tabs_view(), tab)
+}
+
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_ensure(
     app: AppHandle,
-    browser_state: State<'_, BrowserWebviewState>,
+    desktop: State<'_, DesktopState>,
     url: String,
-    tabIdx: Option<usize>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let (wv, newly_created) =
-        ensure_tab_webview(&app, &browser_state, idx, &url).map_err(failed)?;
-    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created).map_err(failed)
+    with_children(&app, |children| {
+        children.open_page(&desktop, &url, tab, false)
+    })
 }
 
 /// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
 /// is not always enough on macOS — destroyed webviews cannot intercept clicks.
 #[tauri::command]
-pub fn browser_suspend_for_overlay(
-    app: AppHandle,
-    browser_state: State<'_, BrowserWebviewState>,
-) -> Result<(), ErError> {
-    reset_all_tab_webviews(&app, &browser_state).map_err(failed)?;
-    refocus_main_window(&app);
+pub fn browser_suspend_for_overlay(app: AppHandle) -> Result<(), ErError> {
+    with_children(&app, |children| children.suspend());
     Ok(())
 }
 
-/// Hide one tab's webview, or all when `tabIdx` is None.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_hide(
     app: AppHandle,
-    tabIdx: Option<usize>,
-    browser_state: State<'_, BrowserWebviewState>,
+    desktop: State<'_, DesktopState>,
+    tab: Option<er_protocol::TabKey>,
 ) -> Result<(), ErError> {
-    if let Some(idx) = tabIdx {
-        if let Some(wv) = tab_webview(&app, idx) {
-            park_tab_webview(&wv);
-        }
-        refocus_main_window(&app);
-    } else {
-        hide_all_webviews(&app, &browser_state).map_err(failed)?;
-    }
+    let Some(tab) = tab else {
+        with_children(&app, |children| children.hide_all());
+        return Ok(());
+    };
+    let key = tab_key(&desktop, tab)?;
+    with_children(&app, |children| children.park(key));
     Ok(())
 }
 
-/// Position and size a tab's review browser (logical pixels, relative to the main window).
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_set_bounds(
     app: AppHandle,
-    tabIdx: Option<usize>,
+    desktop: State<'_, DesktopState>,
+    tab: er_protocol::TabKey,
     x: f64,
     y: f64,
     width: f64,
     height: f64,
-    browser_state: State<'_, BrowserWebviewState>,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let Some(wv) = tab_webview(&app, idx) else {
+    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
     wv.set_position(LogicalPosition::new(x, y))
@@ -500,39 +475,29 @@ pub fn browser_set_bounds(
     Ok(())
 }
 
-/// Navigate a tab's review browser to a real HTTP(S) URL.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_navigate(
     app: AppHandle,
-    browser_state: State<'_, BrowserWebviewState>,
+    desktop: State<'_, DesktopState>,
     url: String,
-    tabIdx: Option<usize>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let (wv, newly_created) =
-        ensure_tab_webview(&app, &browser_state, idx, &url).map_err(failed)?;
-    finish_browser_navigate(&app, &browser_state, idx, &wv, &url, newly_created).map_err(failed)
+    with_children(&app, |children| {
+        children.open_page(&desktop, &url, tab, true)
+    })
 }
 
-/// Enable or disable in-page annotation listeners for a tab's webview.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_set_annotate_mode(
     app: AppHandle,
-    active: bool,
-    tabIdx: Option<usize>,
+    desktop: State<'_, DesktopState>,
     browser_state: State<'_, BrowserWebviewState>,
+    active: bool,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    browser_state.set_tab_annotate_mode(idx, active);
-    let Some(wv) = tab_webview(&app, idx) else {
+    let key = tab_key(&desktop, tab)?;
+    browser_state.set_tab_annotate_mode(key, active);
+    let Some(wv) = tab_webview(&app, key) else {
         return Ok(());
     };
     sync_annotate_mode_to_page(&wv, active).map_err(failed)
@@ -540,42 +505,37 @@ pub fn browser_set_annotate_mode(
 
 /// Called from the injected content script on a review browser page.
 #[tauri::command]
-pub fn browser_host_message(app: AppHandle, payload: serde_json::Value) -> Result<(), ErError> {
+pub fn browser_host_message(
+    app: AppHandle,
+    webview: tauri::Webview,
+    payload: serde_json::Value,
+) -> Result<(), ErError> {
+    if !speaks_for_active_tab(&app, webview.label()) {
+        return Ok(());
+    }
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
 }
 
-/// Reload the current page in a tab's review browser.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_reload(
     app: AppHandle,
-    tabIdx: Option<usize>,
-    browser_state: State<'_, BrowserWebviewState>,
+    desktop: State<'_, DesktopState>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let Some(wv) = tab_webview(&app, idx) else {
+    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
     wv.reload().map_err(failed)
 }
 
-/// Deliver a host message to a tab's review browser page.
 #[tauri::command]
-#[expect(
-    non_snake_case,
-    reason = "`tabIdx` matches the camelCase key of the JS IPC payload"
-)]
 pub fn browser_send_to_page(
     app: AppHandle,
+    desktop: State<'_, DesktopState>,
     payload: serde_json::Value,
-    tabIdx: Option<usize>,
-    browser_state: State<'_, BrowserWebviewState>,
+    tab: er_protocol::TabKey,
 ) -> Result<(), ErError> {
-    let idx = tabIdx.unwrap_or_else(|| browser_state.active_tab.lock().map(|g| *g).unwrap_or(0));
-    let Some(wv) = tab_webview(&app, idx) else {
+    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
     post_message_to_webview(&wv, &payload).map_err(failed)
@@ -584,6 +544,7 @@ pub fn browser_send_to_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view_state::BrowserLayout;
 
     #[test]
     fn browser_webview_uses_the_view_state() {
@@ -606,31 +567,133 @@ mod tests {
     }
 
     #[test]
-    fn parse_nav_url_adds_http_scheme() {
-        let u = parse_nav_url("localhost:5173/foo").unwrap();
-        assert_eq!(u.scheme(), "http");
-        assert_eq!(u.host_str(), Some("localhost"));
-        assert_eq!(u.port(), Some(5173));
+    fn the_child_claims_safari_on_macos_only() {
+        let agent = child_user_agent(true, Some("26.1"));
+        assert_eq!(
+            agent.as_deref(),
+            Some("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15")
+        );
+        assert_eq!(child_user_agent(false, Some("26.1")), None);
     }
 
     #[test]
-    fn webview_label_includes_tab_index() {
-        assert_eq!(webview_label(3), "review-browser-3");
+    fn the_safari_version_follows_the_macos_release() {
+        for (macos, safari) in [
+            (Some("27.0"), Some("27.0")),
+            (Some("26.2.1"), Some("26.2")),
+            (Some("15.6"), Some("18.6")),
+            (Some("14"), Some("17.0")),
+            (Some("10.15.7"), None),
+            (Some("not a version"), Some("26.0")),
+            (None, Some("26.0")),
+        ] {
+            assert_eq!(safari_version(macos).as_deref(), safari, "{macos:?}");
+        }
+        assert_eq!(child_user_agent(true, Some("10.15.7")), None);
     }
 
     #[test]
-    fn browser_urls_equivalent_normalizes_host_and_path() {
-        assert!(browser_urls_equivalent(
-            "http://localhost:5173",
-            "http://localhost:5173/"
-        ));
-        assert!(!browser_urls_equivalent(
-            "http://localhost:5173/foo",
-            "http://localhost:5173/foo?x=1"
-        ));
-        assert!(browser_urls_equivalent(
-            "http://localhost:5173/foo#bar",
-            "http://localhost:5173/foo#baz"
-        ));
+    fn the_macos_version_is_read_from_the_system_plist() {
+        let plist = "<dict>\n\t<key>ProductName</key>\n\t<string>macOS</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n</dict>";
+        assert_eq!(macos_product_version(plist).as_deref(), Some("26.1"));
+        assert_eq!(macos_product_version("<dict></dict>"), None);
+    }
+
+    fn at(raw: &str) -> Url {
+        normalize_address(raw).unwrap_or_else(|e| panic!("{raw}: {e}"))
+    }
+
+    #[test]
+    fn a_tab_switch_shows_its_existing_child_and_never_navigates() {
+        let current = at("localhost:5173/a");
+        for saved in [
+            "localhost:5173/a",
+            "localhost:3000/b",
+            "localhost:5173/a#x",
+            "javascript:alert(1)",
+            "not a url",
+        ] {
+            assert_eq!(
+                open_step(Some(Some(&current)), saved, false),
+                Ok(OpenStep::Show),
+                "{saved}"
+            );
+        }
+        assert_eq!(
+            open_step(Some(None), "localhost:5173/a", false),
+            Ok(OpenStep::Show)
+        );
+    }
+
+    #[test]
+    fn a_tab_with_no_child_creates_one_at_its_url() {
+        let target = at("localhost:5173/a");
+        for navigate in [false, true] {
+            assert_eq!(
+                open_step(None, "localhost:5173/a", navigate),
+                Ok(OpenStep::Create(target.clone()))
+            );
+        }
+        assert_eq!(
+            open_step(None, "ftp://x", false),
+            Err(AddressError::UnsupportedScheme("ftp".into()))
+        );
+    }
+
+    #[test]
+    fn a_navigation_moves_an_existing_child_only_to_another_target() {
+        let current = at("localhost:5173/a");
+        assert_eq!(
+            open_step(Some(Some(&current)), "http://LOCALHOST:5173/a", true),
+            Ok(OpenStep::Show)
+        );
+        for target in [
+            "localhost:3000/a",
+            "localhost:5173/a#x",
+            "localhost:5173/a?q",
+        ] {
+            assert_eq!(
+                open_step(Some(Some(&current)), target, true),
+                Ok(OpenStep::Navigate(at(target))),
+                "{target}"
+            );
+        }
+        assert_eq!(
+            open_step(Some(None), "localhost:5173/a", true),
+            Ok(OpenStep::Navigate(current.clone()))
+        );
+        assert_eq!(
+            open_step(Some(Some(&current)), "how do I center a div", true),
+            Err(AddressError::Invalid("how do I center a div".into()))
+        );
+    }
+
+    #[test]
+    fn a_bad_address_answers_invalid() {
+        let error = invalid_address(&AddressError::UnsupportedScheme("ftp".into()));
+        assert_eq!(error.kind, ErErrorKind::Invalid);
+    }
+
+    #[test]
+    fn only_a_navigate_asks_the_webview_to_navigate() {
+        let layout = BrowserUpdate {
+            layout: Some("split".into()),
+            ..BrowserUpdate::default()
+        };
+        assert_eq!(webview_step(&layout, false), WebviewStep::Show);
+        assert_eq!(webview_step(&layout, true), WebviewStep::Navigate);
+        let url = BrowserUpdate {
+            url: Some("http://localhost:5173/".into()),
+            ..BrowserUpdate::default()
+        };
+        assert_eq!(webview_step(&url, false), WebviewStep::Nothing);
+        let annotate = BrowserUpdate {
+            annotate: Some(true),
+            ..BrowserUpdate::default()
+        };
+        assert_eq!(
+            webview_step(&annotate, false),
+            WebviewStep::SyncChrome { annotate: true }
+        );
     }
 }

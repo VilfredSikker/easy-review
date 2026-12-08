@@ -8,7 +8,10 @@ pub mod app_owner {
     }
 }
 pub mod arena_service;
+pub mod browser_children;
+pub mod browser_nav;
 pub mod browser_proxy;
+pub mod browser_registry;
 pub mod browser_webview;
 pub mod comment_tick;
 pub mod dev_log;

@@ -356,7 +356,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::PrefetchPrOpen { .. }
         | Command::PrefetchRemotePrOpen { .. }
         | Command::UpdateTabBrowser { .. }
-        | Command::CycleTabBrowserLayout
+        | Command::CycleTabBrowserLayout { .. }
         | Command::SetDiffMode { .. }
         | Command::ChangeBase { .. }
         | Command::SetFilter { .. }

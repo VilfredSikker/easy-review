@@ -31,6 +31,10 @@ export class BrowserViewAdapter {
 
   constructor(private readonly deps: BrowserViewDeps) {}
 
+  get tab(): TabKey | null {
+    return this.shownTab ?? this.deps.activeKey();
+  }
+
   read(): Browser {
     const tab = this.deps.activeKey();
     if (tab === null) return NO_BROWSER;
