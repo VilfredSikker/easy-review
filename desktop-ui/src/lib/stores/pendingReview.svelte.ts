@@ -1,11 +1,15 @@
+import { untrack } from "svelte";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
 import { addPendingReviewComment, getPendingReview, removePendingReviewComment } from "./githubResource.svelte";
 import { RecentPendingReviews } from "$lib/recentPendingReviews";
+import type { PageView } from "$lib/pageTypes";
+import { resolveActivePrNumber } from "$lib/prUrl";
 import {
   addedToast,
   decisionEvent,
   initialDecision,
+  pendingReviewKey,
   pendingThreadIds,
   samePendingReview,
   submittedToast,
@@ -177,3 +181,15 @@ class PendingReviewStore {
 }
 
 export const pendingReview = new PendingReviewStore();
+
+export function followActivePendingReview(view: () => PageView | null, tab: () => number | null): void {
+  const key = $derived.by(() => {
+    const current = view();
+    return pendingReviewKey(resolveActivePrNumber(current), current?.github);
+  });
+  $effect(() => {
+    const next = key;
+    const active = tab();
+    untrack(() => pendingReview.follow(next, active));
+  });
+}

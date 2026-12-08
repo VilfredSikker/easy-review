@@ -104,10 +104,11 @@ describe("pending identity", () => {
     expect(pendingReviewKey(9, gh())).toBe("#9");
   });
 
-  it("treats a key that learned its repo on the same tab as the same review", () => {
+  it("treats a key that learned or lost its repo on the same tab as the same review", () => {
     const on = (tab: number | null, key: string | null) => ({ tab, key });
     expect(samePendingReview(on(1, "#7"), on(1, "o/r#7"))).toBe(true);
-    expect(samePendingReview(on(1, "o/r#7"), on(1, "#7"))).toBe(false);
+    expect(samePendingReview(on(1, "o/r#7"), on(1, "#7"))).toBe(true);
+    expect(samePendingReview(on(1, "o/r#17"), on(1, "#7"))).toBe(false);
     expect(samePendingReview(on(1, "#7"), on(1, "o/r#17"))).toBe(false);
     expect(samePendingReview(on(1, "o/r#7"), on(1, "x/y#7"))).toBe(false);
     expect(samePendingReview(on(1, "#7"), on(1, null))).toBe(false);

@@ -182,5 +182,6 @@ export function samePendingReview(earlier: PendingReviewScope, later: PendingRev
   if (earlier.tab !== later.tab) return false;
   if (earlier.key === later.key) return true;
   if (earlier.key == null || later.key == null) return false;
-  return earlier.key.startsWith("#") && later.key.endsWith(earlier.key);
+  if (earlier.key.startsWith("#")) return later.key.endsWith(earlier.key);
+  return later.key.startsWith("#") && earlier.key.endsWith(later.key);
 }
