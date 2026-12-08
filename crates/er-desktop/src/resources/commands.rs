@@ -14,19 +14,7 @@ pub async fn er_send(
 ) -> Result<Ack, ErError> {
     let desktop = state.inner().clone();
     let emitter = app.clone();
-    let applied = blocking(move || {
-        let notify = |level, message| {
-            super::notice::emit(&emitter, &super::notice::notice(level, message));
-        };
-        let effects = super::send::Effects {
-            notify: &notify,
-            check_update: || super::session::app_update(super::session::app_update_cached()),
-            webviews: &emitter,
-            pick_folder: &pick_folder,
-        };
-        super::send::apply(&desktop, command, &effects)
-    })
-    .await?;
+    let applied = blocking(move || apply_from_app(&desktop, &emitter, command)).await?;
     match applied.uninstalled {
         Some(result) => finish_uninstall(&app, result)
             .map(|_| applied.ack)
@@ -64,6 +52,23 @@ pub async fn er_versions(
             .collect()
     })
     .await
+}
+
+pub fn apply_from_app(
+    desktop: &DesktopState,
+    app: &tauri::AppHandle,
+    command: Command,
+) -> Result<super::send::Applied, ErError> {
+    let notify = |level, message| {
+        super::notice::emit(app, &super::notice::notice(level, message));
+    };
+    let effects = super::send::Effects {
+        notify: &notify,
+        check_update: || super::session::app_update(super::session::app_update_cached()),
+        webviews: app,
+        pick_folder: &pick_folder,
+    };
+    super::send::apply(desktop, command, &effects)
 }
 
 fn pick_folder() -> Option<String> {

@@ -9,6 +9,7 @@
   import { terminalRepoName } from "$lib/stores/terminalTabs";
   import { themeByName, xtermThemeFor } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { isMenuOwnedKey } from "$lib/menuOwnedKeys";
   import { clampGrid, createGridSender } from "$lib/terminalFit";
 
   interface Props {
@@ -74,6 +75,7 @@
       theme: xtermTheme,
     });
 
+    term.attachCustomKeyEventHandler((e) => !isMenuOwnedKey(e));
     fit = new FitAddon();
     term.loadAddon(fit);
     term.open(containerEl);

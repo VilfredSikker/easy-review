@@ -697,3 +697,201 @@ fn github_status_marks_an_approval_on_an_older_commit() {
     );
     assert_eq!(wire[0].commit_oid.as_deref(), Some(old.as_str()));
 }
+
+fn listed_status(
+    state: &str,
+    reviewer: &str,
+    review: Option<&str>,
+) -> crate::app_records::sidebar::GithubStatusRecord {
+    let mut status = status_of(7, "Widgets");
+    status.state = state.into();
+    status.reviewers = vec![crate::app_records::sidebar::GhReviewerSummary {
+        reviewer: reviewer.into(),
+        is_team: false,
+        requested: review.is_none(),
+        state: review.map(Into::into),
+        commit_oid: None,
+    }];
+    status
+}
+
+fn listed_owner() -> AppOwner {
+    save(&ProjectsFile {
+        projects: vec![project("w", "/src/widgets", Some("acme/widgets"))],
+        active_id: None,
+    });
+    let owner = owner();
+    lock(&owner.pr_cache).insert("acme/widgets".into(), vec![pr(7, "feature", "alice")]);
+    owner.publish();
+    assert_eq!(listed(&owner).to_review, vec![7]);
+    owner
+}
+
+fn listed(owner: &AppOwner) -> er_protocol::ProjectPrs {
+    owner.prs("acme/widgets").1.projects.remove(0)
+}
+
+fn store(owner: &AppOwner, status: crate::app_records::sidebar::GithubStatusRecord) -> bool {
+    let ticket = crate::app_records::gh_status_cache::begin_fetch();
+    owner.store_github_status(status_key(7), ticket, status)
+}
+
+#[test]
+fn a_fetched_status_with_my_approval_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let before = version(&owner, &prs_key("acme/widgets"));
+
+        assert!(store(&owner, listed_status("OPEN", "Me", Some("APPROVED"))));
+
+        assert!(version(&owner, &prs_key("acme/widgets")) > before);
+        assert!(listed(&owner).to_review.is_empty());
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.approved_by_me));
+    });
+}
+
+#[test]
+fn a_fetched_status_that_requests_changes_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        assert!(store(
+            &owner,
+            listed_status("OPEN", "me", Some("CHANGES_REQUESTED"))
+        ));
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn a_fetched_merged_status_moves_the_pr_to_recently_merged() {
+    in_storage(|| {
+        let owner = listed_owner();
+
+        assert!(store(
+            &owner,
+            listed_status("MERGED", "bob", Some("APPROVED"))
+        ));
+
+        let lists = listed(&owner);
+        assert!(lists.to_review.is_empty());
+        assert_eq!(lists.recently_merged, vec![7]);
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.state == "MERGED"));
+    });
+}
+
+#[test]
+fn a_status_without_my_review_leaves_the_pr_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let before = version(&owner, &prs_key("acme/widgets"));
+
+        assert!(store(&owner, listed_status("OPEN", "me", None)));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+        assert_eq!(version(&owner, &prs_key("acme/widgets")), before);
+    });
+}
+
+#[test]
+fn a_superseded_status_leaves_the_list_as_it_is() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let older = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(store(
+            &owner,
+            listed_status("OPEN", "bob", Some("APPROVED"))
+        ));
+
+        let stale = listed_status("CLOSED", "me", Some("APPROVED"));
+        assert!(!owner.store_github_status(status_key(7), older, stale));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+    });
+}
+
+#[test]
+fn a_status_for_a_pr_the_list_lacks_adds_no_row() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let mut status = listed_status("MERGED", "me", Some("APPROVED"));
+        status.number = 9;
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(owner.store_github_status(("acme".into(), "widgets".into(), 9), ticket, status));
+
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs.rows.iter().all(|row| row.number == 7));
+    });
+}
+
+#[test]
+fn a_list_refreshed_after_the_status_fetch_began_keeps_its_row() {
+    in_storage(|| {
+        let owner = listed_owner();
+        lock(&owner.pr_fetched_at).insert("acme/widgets".into(), 2_000);
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        let merged = listed_status("MERGED", "me", Some("APPROVED"));
+
+        assert!(owner.store_status_begun(status_key(7), ticket, 1_000, merged.clone()));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.state == "OPEN"));
+
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(owner.store_status_begun(status_key(7), ticket, 3_000, merged));
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn a_just_merged_pr_leads_a_full_recently_merged() {
+    in_storage(|| {
+        let owner = listed_owner();
+        {
+            let mut cache = lock(&owner.pr_cache);
+            let rows = cache.get_mut("acme/widgets").unwrap();
+            for number in 100..130 {
+                let mut row = pr(number, "old", "alice");
+                row.state = "MERGED".into();
+                row.merged_at = Some(format!("2020-01-01T00:00:{:02}Z", number - 100));
+                rows.push(row);
+            }
+        }
+
+        assert!(store(
+            &owner,
+            listed_status("MERGED", "bob", Some("APPROVED"))
+        ));
+
+        let merged = listed(&owner).recently_merged;
+        assert_eq!(
+            merged.len(),
+            crate::app_records::sidebar::RECENTLY_MERGED_LIMIT
+        );
+        assert_eq!(merged.first(), Some(&7));
+    });
+}
+
+#[test]
+fn a_fetched_draft_status_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let mut status = listed_status("OPEN", "me", None);
+        status.is_draft = true;
+
+        assert!(store(&owner, status));
+
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}

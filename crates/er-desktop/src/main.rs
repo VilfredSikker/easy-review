@@ -10,6 +10,7 @@ use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
 use er_desktop::frame_script::FRAME_SCRIPT;
+use er_desktop::tab_menu::{self, TabMenuAction};
 use er_desktop::watcher::{
     run_active_branch_watcher, spawn_base_probe, WatchStatusRecord, WatchStatusState,
 };
@@ -98,9 +99,7 @@ fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
     }
 }
 
-/// Install a custom application menu. Mirrors Tauri's default menu but defines
-/// Select All as a custom item with a native ⌘A accelerator — desktop-ui does
-/// not claim ⌘A, so the app supplies macOS's default Select All itself.
+// ADR 0125
 fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let pkg = app.package_info();
     let app_name = pkg.name.clone();
@@ -132,9 +131,12 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         &[
             &PredefinedMenuItem::minimize(app, None)?,
             &PredefinedMenuItem::maximize(app, None)?,
-            #[cfg(target_os = "macos")]
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, None)?,
+            &tab_menu::menu_item(app, TabMenuAction::NextTab)?,
+            &tab_menu::menu_item(app, TabMenuAction::PreviousTab)?,
+            &PredefinedMenuItem::separator(app)?,
+            &tab_menu::menu_item(app, TabMenuAction::CloseTab)?,
+            &tab_menu::menu_item(app, TabMenuAction::CloseWindow)?,
         ],
     )?;
 
@@ -161,24 +163,10 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         builder = builder.item(&app_submenu);
     }
 
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
+    #[cfg(target_os = "windows")]
     {
-        let file_submenu = Submenu::with_items(
-            app,
-            "File",
-            true,
-            &[
-                &PredefinedMenuItem::close_window(app, None)?,
-                #[cfg(not(target_os = "macos"))]
-                &PredefinedMenuItem::quit(app, None)?,
-            ],
-        )?;
+        let file_submenu =
+            Submenu::with_items(app, "File", true, &[&PredefinedMenuItem::quit(app, None)?])?;
         builder = builder.item(&file_submenu);
     }
 
@@ -200,10 +188,11 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     let _ = app_name;
     app.on_menu_event(|app_handle, event| {
-        if event.id() == "er.select_all" {
+        let id = event.id().as_ref();
+        if id == "er.select_all" {
             er_desktop::select_all::select_all(app_handle);
-        } else {
-            er_desktop::browser_menu::relay_menu_event(app_handle, event.id().as_ref());
+        } else if !tab_menu::handle_menu_event(app_handle, id) {
+            er_desktop::browser_menu::relay_menu_event(app_handle, id);
         }
     });
 
@@ -866,6 +855,12 @@ fn main() {
                 }
             }
 
+            if let Some(state) = app.try_state::<er_desktop::state::DesktopState>() {
+                app.manage(tab_menu::spawn_queue(
+                    state.inner().clone(),
+                    app.handle().clone(),
+                ));
+            }
             install_app_menu(app.handle())?;
 
             #[cfg(target_os = "macos")]
@@ -1011,6 +1006,39 @@ fn startup_root_from_projects(file: &projects::ProjectsFile) -> Option<String> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    fn app_menu_source() -> &'static str {
+        let source = include_str!("main.rs");
+        let after = source
+            .split_once("fn install_app_menu")
+            .map_or("", |(_, rest)| rest);
+        after.split_once("\nfn ").map_or(after, |(menu, _)| menu)
+    }
+
+    #[test]
+    fn the_app_menu_carries_the_tab_items_and_no_predefined_close_window() {
+        let menu = app_menu_source();
+        assert!(!menu.contains("close_window("), "⌘W would close the window");
+        for action in [
+            "TabMenuAction::NextTab",
+            "TabMenuAction::PreviousTab",
+            "TabMenuAction::CloseTab",
+            "TabMenuAction::CloseWindow",
+        ] {
+            assert_eq!(menu.matches(action).count(), 1, "{action}");
+        }
+    }
+
+    #[test]
+    fn a_tab_menu_pick_is_routed_before_the_browser_menu_relay() {
+        let menu = app_menu_source();
+        let select_all = menu.find("er_desktop::select_all::select_all(");
+        let tabs = menu.find("tab_menu::handle_menu_event(");
+        let browser = menu.find("browser_menu::relay_menu_event(");
+        assert!(select_all.is_some() && tabs.is_some() && browser.is_some());
+        assert!(select_all < tabs && tabs < browser);
+        assert!(menu.contains("!tab_menu::handle_menu_event("));
+    }
 
     // ── comment_sync_recently_synced (skip gate) ──
     // `base` is the synced-at instant; `base + elapsed` is "now", so the gate

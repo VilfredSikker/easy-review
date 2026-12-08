@@ -35,6 +35,7 @@ pub mod service;
 pub mod state;
 pub mod status_loop;
 pub mod store_registry;
+pub mod tab_menu;
 pub mod tabs;
 pub mod task_hooks;
 pub mod terminal;
