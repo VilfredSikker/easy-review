@@ -9,7 +9,7 @@
   import { terminalRepoName } from "$lib/stores/terminalTabs";
   import { themeByName, xtermThemeFor } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
-  import { clampGrid, sameGrid, type Grid } from "$lib/terminalFit";
+  import { clampGrid, createGridSender } from "$lib/terminalFit";
 
   interface Props {
     sessionId: string;
@@ -26,8 +26,6 @@
   let unlistenExit: (() => void) | null = null;
   let fit: FitAddon | null = null;
   let resizeObs: ResizeObserver | null = null;
-  let ptyTimer: ReturnType<typeof setTimeout> | null = null;
-  let sentGrid: Grid | null = null;
   let disposed = false;
   let mountedSessionId = $state<string | null>(null);
   /** After killSession, block remount until the drawer is hidden and reopened. */
@@ -54,6 +52,11 @@
   }
 
   const PTY_DEBOUNCE_MS = 60;
+
+  const ptySender = createGridSender(async (grid) => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("terminal_resize", { sessionId, rows: grid.rows, cols: grid.cols });
+  }, PTY_DEBOUNCE_MS);
 
   function bytesToUint8Array(bytes: number[] | Uint8Array): Uint8Array {
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -98,6 +101,7 @@
 
     try {
       await invoke("terminal_spawn", { sessionId, cwd });
+      ptySender.reset();
     } catch (e) {
       term.write(`\r\n\x1b[31mfailed to spawn shell: ${asErError(e).message}\x1b[0m\r\n`);
       return;
@@ -116,18 +120,6 @@
     if (visible) term.focus();
   }
 
-  function sendPtyResize(grid: Grid) {
-    if (ptyTimer) clearTimeout(ptyTimer);
-    ptyTimer = setTimeout(() => {
-      ptyTimer = null;
-      if (sameGrid(sentGrid, grid)) return;
-      sentGrid = grid;
-      import("@tauri-apps/api/core")
-        .then(({ invoke }) => invoke("terminal_resize", { sessionId, rows: grid.rows, cols: grid.cols }))
-        .catch(() => {});
-    }, PTY_DEBOUNCE_MS);
-  }
-
   function applyResize() {
     if (!term || !fit || !containerEl || !visible) return;
     const grid = clampGrid(fit.proposeDimensions());
@@ -138,7 +130,7 @@
       term.resize(grid.cols, grid.rows);
     }
     if (atBottom) term.scrollToBottom();
-    sendPtyResize(grid);
+    ptySender.push(grid);
   }
 
   function disposeXterm() {
@@ -154,16 +146,13 @@
       resizeObs.disconnect();
       resizeObs = null;
     }
-    if (ptyTimer) {
-      clearTimeout(ptyTimer);
-      ptyTimer = null;
-    }
+    ptySender.cancel();
     if (term) {
       term.dispose();
       term = null;
     }
     fit = null;
-    sentGrid = null;
+    ptySender.reset();
     mountedSessionId = null;
   }
 

@@ -15,3 +15,42 @@ export function clampGrid(proposed: { cols: number; rows: number } | undefined):
 export function sameGrid(a: Grid | null, b: Grid | null): boolean {
   return !!a && !!b && a.cols === b.cols && a.rows === b.rows;
 }
+
+export interface GridSender {
+  push(grid: Grid): void;
+  reset(): void;
+  cancel(): void;
+}
+
+export function createGridSender(send: (grid: Grid) => Promise<unknown>, delayMs: number): GridSender {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let sent: Grid | null = null;
+  let generation = 0;
+  const cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  return {
+    push(grid) {
+      cancel();
+      timer = setTimeout(() => {
+        timer = null;
+        if (sameGrid(sent, grid)) return;
+        const gen = generation;
+        send(grid).then(
+          () => {
+            if (gen === generation) sent = grid;
+          },
+          () => {
+            if (gen === generation) sent = null;
+          },
+        );
+      }, delayMs);
+    },
+    reset() {
+      generation += 1;
+      sent = null;
+    },
+    cancel,
+  };
+}
