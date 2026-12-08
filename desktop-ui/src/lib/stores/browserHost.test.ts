@@ -24,6 +24,8 @@ describe("the browser commands", () => {
     await host.browserSendToPage({ ping: true }, 1017);
     await host.browserSetAnnotateMode(true, 1017);
     await host.browserReload(1017);
+    await host.browserBack(1017);
+    await host.browserForward(1017);
     await host.browserHide(1017);
     expect(calls).toEqual([
       ["browser_ensure", { url: "http://localhost:5173/", tab: 1017 }],
@@ -32,6 +34,8 @@ describe("the browser commands", () => {
       ["browser_send_to_page", { payload: { ping: true }, tab: 1017 }],
       ["browser_set_annotate_mode", { active: true, tab: 1017 }],
       ["browser_reload", { tab: 1017 }],
+      ["browser_back", { tab: 1017 }],
+      ["browser_forward", { tab: 1017 }],
       ["browser_hide", { tab: 1017 }],
     ]);
   });

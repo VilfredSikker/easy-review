@@ -12,7 +12,9 @@ use er_service::wire_tab_key;
 use url::Url;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
-use crate::browser_children::{speaks_for_active_tab, ChildWebviews, PaneBounds, TabChildren};
+use crate::browser_children::{
+    speaks_for_active_tab, ChildWebviews, HistoryStep, PaneBounds, TabChildren,
+};
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{BrowserWebviewState, TabWebviews};
 use crate::resources::content_routes;
@@ -854,6 +856,7 @@ struct Children {
     fail_create: Mutex<bool>,
     during_create: Mutex<Option<DuringCreate>>,
     announced: Mutex<Vec<(String, Option<Url>)>>,
+    stepped: Mutex<Vec<(String, HistoryStep)>>,
 }
 
 impl Children {
@@ -948,6 +951,12 @@ impl ChildWebviews for Children {
     }
 
     fn refocus(&self) {}
+
+    fn step_history(&self, label: &str, step: HistoryStep) -> Result<(), String> {
+        let mut stepped = self.stepped.lock().map_err(|e| e.to_string())?;
+        stepped.push((label.to_string(), step));
+        Ok(())
+    }
 
     fn announce(&self, label: &str) {
         let page = self.page(label);
@@ -1117,6 +1126,53 @@ fn only_the_active_tabs_current_child_speaks_for_the_pane() {
             &panes.label(active)
         ));
         assert!(!speaks_for_active_tab(&panes.browsers, &state, "main"));
+    });
+}
+
+#[test]
+fn a_history_step_reaches_only_the_active_tabs_child() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::placed();
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        open_in_split(&state, &panes, first, "localhost:3000/a");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        open_in_split(&state, &panes, second, "localhost:5173/b");
+
+        let background =
+            panes.run(|children| children.step_history(&state, wire(first), HistoryStep::Back));
+        assert!(background.is_ok(), "{background:?}");
+        assert!(panes.children.stepped.lock().is_ok_and(|s| s.is_empty()));
+
+        for step in [HistoryStep::Back, HistoryStep::Forward] {
+            let stepped = panes.run(|children| children.step_history(&state, wire(second), step));
+            assert!(stepped.is_ok(), "{stepped:?}");
+        }
+        let label = panes.label(second);
+        let seen = panes.children.stepped.lock().map(|s| s.clone());
+        assert_eq!(
+            seen.ok(),
+            Some(vec![
+                (label.clone(), HistoryStep::Back),
+                (label, HistoryStep::Forward)
+            ])
+        );
+    });
+}
+
+#[test]
+fn a_history_step_for_a_closed_tab_is_refused() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, closed) = two_tabs(&state, dir);
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let panes = Panes::placed();
+        let refused =
+            panes.run(|children| children.step_history(&state, wire(closed), HistoryStep::Back));
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
     });
 }
 

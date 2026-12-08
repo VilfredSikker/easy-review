@@ -18,6 +18,12 @@ pub struct PaneBounds {
     pub height: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryStep {
+    Back,
+    Forward,
+}
+
 pub trait ChildWebviews {
     fn url(&self, label: &str) -> Option<Option<Url>>;
     fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String>;
@@ -28,6 +34,7 @@ pub trait ChildWebviews {
     fn close(&self, label: &str);
     fn refocus(&self);
     fn announce(&self, label: &str);
+    fn step_history(&self, label: &str, step: HistoryStep) -> Result<(), String>;
 }
 
 struct Opened {
@@ -273,6 +280,22 @@ impl TabChildren<'_> {
             self.park(key);
             Ok(())
         }
+    }
+
+    pub fn step_history(
+        &self,
+        desktop: &DesktopState,
+        tab: er_protocol::TabKey,
+        step: HistoryStep,
+    ) -> Result<(), ErError> {
+        let key = tab_key(desktop, tab)?;
+        if !is_active(desktop, key) {
+            return Ok(());
+        }
+        let Some(label) = self.browsers.label(key) else {
+            return Ok(());
+        };
+        self.children.step_history(&label, step).map_err(failed)
     }
 
     pub fn forget(&self, key: TabKey) {

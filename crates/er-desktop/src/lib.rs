@@ -28,6 +28,7 @@ pub mod profile_log;
 pub mod resources;
 pub mod revision_watcher;
 pub mod runs;
+pub mod select_all;
 pub mod service;
 pub mod state;
 pub mod status_loop;

@@ -11,7 +11,7 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
-use crate::browser_children::{ChildWebviews, PaneBounds, TabChildren};
+use crate::browser_children::{ChildWebviews, HistoryStep, PaneBounds, TabChildren};
 use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
 use crate::browser_registry::BrowserRegistry;
 use crate::state::DesktopState;
@@ -316,6 +316,17 @@ impl ChildWebviews for AppChildren<'_> {
         refocus_main_window(self.0);
     }
 
+    fn step_history(&self, label: &str, step: HistoryStep) -> Result<(), String> {
+        let Some(wv) = self.0.get_webview(label) else {
+            return Ok(());
+        };
+        let script = match step {
+            HistoryStep::Back => "history.back()",
+            HistoryStep::Forward => "history.forward()",
+        };
+        wv.eval(script).map_err(|e| e.to_string())
+    }
+
     fn announce(&self, label: &str) {
         let Some(wv) = self.0.get_webview(label) else {
             return;
@@ -574,6 +585,28 @@ pub fn browser_reload(
         return Ok(());
     };
     wv.reload().map_err(failed)
+}
+
+#[tauri::command]
+pub fn browser_back(
+    app: AppHandle,
+    desktop: State<'_, DesktopState>,
+    tab: er_protocol::TabKey,
+) -> Result<(), ErError> {
+    with_children(&app, |children| {
+        children.step_history(&desktop, tab, HistoryStep::Back)
+    })
+}
+
+#[tauri::command]
+pub fn browser_forward(
+    app: AppHandle,
+    desktop: State<'_, DesktopState>,
+    tab: er_protocol::TabKey,
+) -> Result<(), ErError> {
+    with_children(&app, |children| {
+        children.step_history(&desktop, tab, HistoryStep::Forward)
+    })
 }
 
 #[tauri::command]

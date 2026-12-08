@@ -4,9 +4,17 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
   import { browser, pageKey } from "$lib/stores/browser.svelte";
-  import { annotationMatchesPage, BLANK_BROWSER_URL } from "$lib/stores/browserUrl";
+  import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
+  import { copyToClipboard } from "$lib/clipboard";
+  import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
+  import { exportOptions } from "$lib/stores/exportOptions.svelte";
+  import { exportReview } from "$lib/tabCommands";
+  import { anchoredMenuPosition } from "$lib/anchoredMenu";
+  import AnchoredMenu from "$lib/components/ui/AnchoredMenu.svelte";
   import {
+    browserBack,
     browserEnsure,
+    browserForward,
     browserHide,
     browserNavigate,
     browserReload,
@@ -15,8 +23,8 @@
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
-  import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
-  import { openExternalUrl } from "$lib/openExternalUrl";
+  import { failureFor, nativePaneVisible, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
+  import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
@@ -36,13 +44,106 @@
   } from "$lib/stores/keyboard";
   import { overlay } from "$lib/stores/overlay.svelte";
 
+  let menuOpen = $state(false);
+  let pendingClearPage = $state(false);
+  let pendingClearAll = $state(false);
+  let clearPageTimer: ReturnType<typeof setTimeout> | undefined;
+  let clearAllTimer: ReturnType<typeof setTimeout> | undefined;
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
-  const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
+  const nativeWebviewVisible = $derived(
+    nativePaneVisible(showBrowserPane, overlay.blocksNativeBrowser, menuOpen),
+  );
 
   let urlInput = $state(browser.url);
   /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
   let urlBarFocused = $state(false);
+  let urlEl = $state<HTMLInputElement | null>(null);
+  const iconBtn =
+    "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
+  const menuItem =
+    "w-full text-left px-3 py-1.5 text-[12px] text-fg-2 hover:bg-hover disabled:opacity-40 disabled:hover:bg-transparent aria-checked:text-accent";
+  let menuPos = $state({ top: 0, left: 0 });
+  const hasPage = $derived(
+    activeTab !== null && browser.url.trim() !== "" && browser.url !== BLANK_BROWSER_URL,
+  );
+  const addressParts = $derived(splitAddress(urlInput));
+  const pageAnnotationCount = $derived(
+    (pageView.current?.ui_annotations ?? []).filter((a) =>
+      annotationMatchesPage(a.url, browser.url),
+    ).length,
+  );
+  const pageHasAnnotations = $derived(pageAnnotationCount > 0);
+  const copyable = (a: { stale?: boolean }) => !(exportOptions.prefs.onlyUnresolved && a.stale);
+  const copyablePageCount = $derived(
+    (pageView.current?.ui_annotations ?? []).filter(
+      (a) => annotationMatchesPage(a.url, browser.url) && copyable(a),
+    ).length,
+  );
+  const copyableTotal = $derived((pageView.current?.ui_annotations ?? []).filter(copyable).length);
+  const reloadUrl = $derived(browser.url.trim() || urlInput.trim());
+  const canReload = $derived(
+    activeTab !== null && reloadUrl !== "" && reloadUrl !== BLANK_BROWSER_URL,
+  );
+
+  function toggleMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menuPos = anchoredMenuPosition(r, window.innerWidth);
+    if (menuOpen) closeMenu();
+    else menuOpen = true;
+  }
+
+  $effect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
+  function closeMenu() {
+    menuOpen = false;
+    pendingClearPage = false;
+    pendingClearAll = false;
+    clearTimeout(clearPageTimer);
+    clearTimeout(clearAllTimer);
+  }
+
+  function pickMenu(run: () => void) {
+    closeMenu();
+    run();
+  }
+
+  function copyAnnotationsFor(scope: AnnotationCopyScope) {
+    void copyAnnotations(scope, currentPageUrl(), {
+      render: exportReview,
+      copy: copyToClipboard,
+      toast: (kind, message) => app.showToast(kind, message),
+      onlyUnresolved: exportOptions.prefs.onlyUnresolved,
+    });
+  }
+
+  const canOpenExternally = $derived(hasPage && isExternalHttpUrl(currentPageUrl()));
+
+  function openCurrentExternally() {
+    const url = currentPageUrl();
+    if (!isExternalHttpUrl(url)) return;
+    void openExternalUrl(url);
+  }
+
+  async function copyLink() {
+    const url = currentPageUrl();
+    if (!url) return;
+    try {
+      await copyToClipboard(url);
+    } catch (err) {
+      console.warn("[er] copy link failed", err);
+    }
+  }
   let lastUrlSyncTab = $state<TabKey | null | undefined>(undefined);
   let lastSnapUrl = $state(browser.url);
   /** Native child webview pane (transparent hole in the main UI). */
@@ -344,6 +445,16 @@
     }
   }
 
+  async function stepHistory(step: typeof browserBack) {
+    const tab = activeTab;
+    if (tab === null || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) return;
+    try {
+      await step(tab);
+    } catch (err) {
+      console.warn("[er] browser history step failed", err);
+    }
+  }
+
   function applyPageLocation(href: string) {
     if (href === BLANK_BROWSER_URL) return;
     urlInput = href;
@@ -365,10 +476,6 @@
   }
 
   // Two-step inline confirm (native confirm() is a no-op in the Tauri webview).
-  let pendingClearPage = $state(false);
-  let pendingClearAll = $state(false);
-  let clearPageTimer: ReturnType<typeof setTimeout> | undefined;
-  let clearAllTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function clearAnnotationsPage() {
     const all = pageView.current?.ui_annotations ?? [];
@@ -718,30 +825,84 @@
   role="region"
   aria-label="Browser view"
 >
-  <div class="flex items-center gap-1 px-2 py-1.5 border-b border-hairline shrink-0">
-    <input
-      bind:value={urlInput}
-      onfocus={() => { urlBarFocused = true; }}
-      onblur={() => { urlBarFocused = false; }}
-      onkeydown={onUrlKeydown}
-      class="flex-1 min-w-0 h-[26px] bg-surface rounded-[7px] px-2.5 text-[11px] outline-none mono focus:ring-1 focus:ring-accent/50"
-      placeholder="http://localhost:5173"
-      title="Use localhost consistently — cookies differ from 127.0.0.1"
-    />
+  <div class="flex items-center gap-1 px-2 py-1.5 border-b border-hairline shrink-0" data-testid="browser-toolbar">
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded bg-hover hover:opacity-80"
-      onclick={() => void go()}
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => void stepHistory(browserBack)}
+      disabled={!hasPage}
+      title="Back"
+      aria-label="Back"
+      data-testid="browser-back"
     >
-      Go
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13 8H3M7 4L3 8l4 4" />
+      </svg>
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded bg-hover hover:opacity-80"
-      onclick={() => void refresh()}
-      title="Reload page"
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => void stepHistory(browserForward)}
+      disabled={!hasPage}
+      title="Forward"
+      aria-label="Forward"
+      data-testid="browser-forward"
     >
-      Refresh
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 8h10M9 4l4 4-4 4" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => void refresh()}
+      disabled={!canReload}
+      title="Reload page"
+      aria-label="Reload page"
+      data-testid="browser-reload"
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.06M13.5 2.5v3h-3" />
+      </svg>
+    </button>
+    <div
+      class="relative flex-1 min-w-0 h-[26px] bg-surface rounded-full focus-within:ring-1 focus-within:ring-accent/50"
+      data-testid="browser-address"
+    >
+      <input
+        bind:this={urlEl}
+        bind:value={urlInput}
+        onfocus={() => { urlBarFocused = true; }}
+        onblur={() => { urlBarFocused = false; }}
+        onkeydown={onUrlKeydown}
+        class="absolute inset-0 w-full h-full bg-transparent rounded-full px-3 text-[11px] outline-none mono {urlBarFocused || !urlInput.trim() ? '' : 'text-transparent caret-transparent selection:bg-transparent'}"
+        placeholder="http://localhost:5173"
+        aria-label="Address"
+        title="Use localhost consistently — cookies differ from 127.0.0.1"
+      />
+      {#if !urlBarFocused && urlInput.trim()}
+        <div
+          class="absolute inset-0 flex items-center px-3 text-[11px] mono pointer-events-none overflow-hidden whitespace-nowrap"
+          data-testid="browser-address-display"
+        >
+          <span class="truncate min-w-0">
+            <span class="text-fg">{addressParts.host}</span><span class="text-muted">{addressParts.rest}</span>
+          </span>
+        </div>
+      {/if}
+    </div>
+    <button
+      type="button"
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={openCurrentExternally}
+      disabled={!canOpenExternally}
+      title="Open in browser"
+      aria-label="Open in browser"
+      data-testid="browser-open-external"
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
+      </svg>
     </button>
     {#if browser.annotateMode}
       <span
@@ -752,50 +913,119 @@
     {/if}
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded {browser.annotateMode ? 'bg-accent text-on-accent' : 'bg-hover'}"
+      class="{iconBtn} relative text-fg-3"
       onclick={() => void browser.setAnnotateMode(!browser.annotateMode)}
-      title="Click elements on the page to leave an annotation"
+      aria-pressed={browser.annotateMode}
+      title={browser.annotateMode ? "Stop annotating" : "Annotate: click elements on the page to leave a note"}
+      aria-label="Annotate"
+      data-testid="browser-annotate"
     >
-      {browser.annotateMode ? "Annotating…" : "Annotate"}
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z" />
+      </svg>
+      {#if pageAnnotationCount > 0}
+        <span
+          class="absolute -right-0.5 -top-0.5 min-w-[14px] rounded-full bg-accent px-1 text-center font-mono text-[9px] leading-[14px] text-on-accent"
+          data-testid="browser-annotation-count"
+        >{pageAnnotationCount}</span>
+      {/if}
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded {browser.showAnnotationTooltips ? 'bg-hover text-fg' : 'hover:bg-hover text-muted'}"
-      onclick={() => void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips)}
-      title="Show note bubbles for all visible annotations"
-      aria-pressed={browser.showAnnotationTooltips}
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => copyAnnotationsFor("page")}
+      disabled={copyablePageCount === 0}
+      title="Copy annotations"
+      aria-label="Copy annotations"
+      data-testid="browser-copy-annotations"
     >
-      Tips
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+      </svg>
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded disabled:opacity-40 {pendingClearPage ? 'bg-error/15 text-error' : 'hover:bg-error/15 text-muted hover:text-error'}"
-      onclick={clearAnnotationsPage}
-      disabled={!(pageView.current?.ui_annotations ?? []).some((a) =>
-        annotationMatchesPage(a.url, currentPageUrl()),
-      )}
-      title={pendingClearPage ? "Click again to confirm" : "Clear annotations on this page"}
+      class="{iconBtn} text-fg-3"
+      onclick={toggleMenu}
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      title="More actions"
+      aria-label="More actions"
+      data-testid="browser-more"
     >
-      {pendingClearPage ? "Confirm clear?" : "Clear page"}
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <circle cx="3.5" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="12.5" cy="8" r="1.2" />
+      </svg>
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded disabled:opacity-40 {pendingClearAll ? 'bg-error/15 text-error' : 'hover:bg-error/15 text-muted hover:text-error'}"
-      onclick={clearAnnotationsAll}
-      disabled={(pageView.current?.ui_annotations?.length ?? 0) === 0}
-      title={pendingClearAll ? "Click again to confirm" : "Clear all UI annotations on this review tab"}
-    >
-      {pendingClearAll ? "Confirm clear all?" : "Clear all"}
-    </button>
-    <button
-      type="button"
-      class="text-xs px-2 py-1 rounded hover:bg-hover text-muted"
+      class="{iconBtn} text-fg-3"
       onclick={close}
+      title="Close browser view"
       aria-label="Close browser view"
+      data-testid="browser-close"
     >
-      ✕
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+      </svg>
     </button>
   </div>
+
+  {#if menuOpen}
+    <AnchoredMenu pos={menuPos} onClose={closeMenu}>
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        class={menuItem}
+        aria-checked={browser.showAnnotationTooltips}
+        onclick={() => pickMenu(() => void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips))}
+        data-testid="browser-menu-tips"
+      >{browser.showAnnotationTooltips ? "Hide note bubbles (Tips)" : "Show note bubbles (Tips)"}</button>
+      <div class="my-1 h-px bg-border" role="separator"></div>
+      <button
+        type="button"
+        role="menuitem"
+        class="{menuItem} {pendingClearPage ? 'text-error' : ''}"
+        disabled={!pageHasAnnotations}
+        onclick={() => void clearAnnotationsPage().then(() => { if (!pendingClearPage) closeMenu(); })}
+        data-testid="browser-menu-clear-page"
+      >{pendingClearPage ? "Confirm clear?" : "Clear page"}</button>
+      <button
+        type="button"
+        role="menuitem"
+        class="{menuItem} {pendingClearAll ? 'text-error' : ''}"
+        disabled={(pageView.current?.ui_annotations?.length ?? 0) === 0}
+        onclick={() => void clearAnnotationsAll().then(() => { if (!pendingClearAll) closeMenu(); })}
+        data-testid="browser-menu-clear-all"
+      >{pendingClearAll ? "Confirm clear all?" : "Clear all"}</button>
+      <div class="my-1 h-px bg-border" role="separator"></div>
+      <button
+        type="button"
+        role="menuitem"
+        class={menuItem}
+        disabled={copyablePageCount === 0}
+        onclick={() => pickMenu(() => copyAnnotationsFor("page"))}
+        data-testid="browser-menu-copy-page-annotations"
+      >Copy annotations (this page)</button>
+      <button
+        type="button"
+        role="menuitem"
+        class={menuItem}
+        disabled={copyableTotal === 0}
+        onclick={() => pickMenu(() => copyAnnotationsFor("all"))}
+        data-testid="browser-menu-copy-all-annotations"
+      >Copy all annotations</button>
+      <div class="my-1 h-px bg-border" role="separator"></div>
+      <button
+        type="button"
+        role="menuitem"
+        class={menuItem}
+        disabled={!hasPage}
+        onclick={() => pickMenu(() => void copyLink())}
+        data-testid="browser-menu-copy-link"
+      >Copy link</button>
+    </AnchoredMenu>
+  {/if}
 
   <div
     bind:this={browserPaneEl}

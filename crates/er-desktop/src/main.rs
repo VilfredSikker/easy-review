@@ -30,7 +30,7 @@ use er_service::backoff::Backoff;
     )
 )]
 fn reveal_main_window(
-    window: &tauri::WebviewWindow,
+    window: &tauri::Window,
     app: &tauri::AppHandle,
     reason: &str,
 ) -> tauri::Result<()> {
@@ -88,7 +88,7 @@ fn reveal_main_window(
 // Only reachable from the macOS `Reopen` run event.
 #[cfg(target_os = "macos")]
 fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
-    match app.get_webview_window("main") {
+    match app.get_window("main") {
         Some(window) => {
             if let Err(e) = reveal_main_window(&window, app, reason) {
                 log::warn!("main window reveal failed during {reason}: {e}");
@@ -201,9 +201,7 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let _ = app_name;
     app.on_menu_event(|app_handle, event| {
         if event.id() == "er.select_all" {
-            if let Some(wv) = app_handle.get_webview_window("main") {
-                let _ = wv.eval("document.execCommand('selectAll')");
-            }
+            er_desktop::select_all::select_all(app_handle);
         }
     });
 
@@ -896,7 +894,7 @@ fn main() {
             // monitor, then we show. Restoring VISIBLE would flash the window at
             // the stale off-screen position.
             window.restore_state(window_state_restore_flags())?;
-            reveal_main_window(&window, app.handle(), "startup")?;
+            reveal_main_window(&window.as_ref().window(), app.handle(), "startup")?;
             // The window is placed and shown; eager geometry saves may now run.
             window_ready.store(true, std::sync::atomic::Ordering::Release);
             // Heal any stale off-screen/maximized geometry the restore clamped
@@ -942,6 +940,8 @@ fn main() {
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
             browser_webview::browser_reload,
+            browser_webview::browser_back,
+            browser_webview::browser_forward,
         ])
         .build(tauri::generate_context!())
         .expect("error building tauri application");

@@ -176,6 +176,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   }
   window.addEventListener('load',reportReady,{once:true});
   window.addEventListener('popstate',reportLocation);
+  window.addEventListener('pageshow',function(ev){if(ev.persisted){reportLocation();reportReady();}});
   window.addEventListener('hashchange',reportLocation);
   (function(){
     var _push=history.pushState;
