@@ -1,8 +1,12 @@
-use er_agent::card_ai_context::{build_card_ai_system_context, CardAiContextParams};
+use er_agent::card_ai_context::{
+    build_card_ai_system_context, CardAiContextParams, HeadOnDisk, ReviewedHead, ReviewedRev,
+};
 use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
 use er_core::comments::CommentType;
 use er_core::diff::DiffFile;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_git::Git;
 use er_github::ports::Ports;
 
 use crate::content::TabContent;
@@ -13,22 +17,53 @@ pub struct AskTab<'a> {
     pub current_branch: &'a str,
     /// Where the provider runs: the checkout, or a remote tab's bucket.
     pub work_dir: String,
+    pub head: Option<AskHead>,
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub ai: &'a AiState,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskRev {
+    PrHead(Option<String>),
+    Branch(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskHead {
+    pub rev: AskRev,
+    pub on_disk: HeadOnDisk,
+}
+
+impl AskHead {
+    fn borrowed(&self) -> ReviewedHead<'_> {
+        ReviewedHead {
+            rev: match &self.rev {
+                AskRev::PrHead(sha) => ReviewedRev::PrHead(sha.as_deref()),
+                AskRev::Branch(name) => ReviewedRev::Branch(name),
+            },
+            on_disk: self.on_disk,
+        }
+    }
+}
+
 pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a> {
     let tab = &content.tab;
+    let checked_out_view = tab
+        .local_branch_view
+        .as_deref()
+        .zip(tab.checkout_root.as_deref());
+    let work_dir = if tab.identity().is_remote() {
+        content.context.er_dir.clone()
+    } else {
+        checked_out_view.map_or_else(|| tab.repo_root.clone(), |(_, root)| root.to_string())
+    };
     AskTab {
         repo_root: &tab.repo_root,
         base_branch: &tab.base_branch,
-        current_branch: &tab.current_branch,
-        work_dir: if tab.identity().is_remote() {
-            content.context.er_dir.clone()
-        } else {
-            tab.repo_root.clone()
-        },
+        current_branch: checked_out_view.map_or(tab.current_branch.as_str(), |(branch, _)| branch),
+        head: reviewed_head(&*ports.git, tab, content.pr.head_oid.as_deref(), &work_dir),
+        work_dir,
         files: content
             .diff
             .files
@@ -38,6 +73,59 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
         raw_diff: crate::ask_raw_diff(ports, content),
         ai: &content.ai.state,
     }
+}
+
+pub fn reviewed_head(
+    git: &dyn Git,
+    tab: &ResolvedTab,
+    pr_head_oid: Option<&str>,
+    work_dir: &str,
+) -> Option<AskHead> {
+    if tab.identity().is_remote() {
+        return None;
+    }
+    let unchecked_branch = tab
+        .local_branch_view
+        .as_deref()
+        .filter(|_| tab.checkout_root.is_none());
+    let pr_view = tab.pr_number.is_some()
+        && (tab.mode == DiffMode::PrDiff
+            || (tab.mode == DiffMode::Tour && tab.tour_is_pr)
+            || unchecked_branch.is_some());
+    let rev = if pr_view {
+        AskRev::PrHead(pr_head_oid.filter(|oid| is_oid(oid)).map(str::to_string))
+    } else {
+        AskRev::Branch(
+            unchecked_branch
+                .filter(|b| !b.starts_with('-'))?
+                .to_string(),
+        )
+    };
+    let name = match &rev {
+        AskRev::PrHead(sha) => sha.as_deref(),
+        AskRev::Branch(name) => Some(name.as_str()),
+    };
+    let commit = name.and_then(|name| {
+        git.rev_parse_verify(&tab.repo_root, &format!("{name}^{{commit}}"))
+            .ok()
+            .flatten()
+    });
+    let on_disk = match commit {
+        None => HeadOnDisk::Missing,
+        Some(oid) => {
+            let head = git.rev_parse_verify(work_dir, "HEAD").ok().flatten();
+            if head.as_deref() == Some(oid.as_str()) {
+                HeadOnDisk::CheckedOut
+            } else {
+                HeadOnDisk::InRepository
+            }
+        }
+    };
+    Some(AskHead { rev, on_disk })
+}
+
+fn is_oid(text: &str) -> bool {
+    (4..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +142,7 @@ pub struct AskContext {
     pub base_branch: String,
     pub current_branch: String,
     pub work_dir: String,
+    pub head: Option<AskHead>,
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub file: String,
@@ -72,6 +161,7 @@ impl AskContext {
             base_branch: tab.base_branch.to_string(),
             current_branch: tab.current_branch.to_string(),
             work_dir: tab.work_dir,
+            head: tab.head,
             files: tab.files,
             raw_diff: tab.raw_diff,
             file,
@@ -89,6 +179,7 @@ impl AskContext {
             repo_root: &self.repo_root,
             base_branch: &self.base_branch,
             current_branch: &self.current_branch,
+            head: self.head.as_ref().map(AskHead::borrowed),
             files: &self.files,
             raw_diff: self.raw_diff.as_deref(),
             file: &self.file,

@@ -5,11 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::tab_key::TabKey;
-use er_core::tab_identity::DiffMode;
+use er_agent::card_ai_context::HeadOnDisk;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_github::ports::Ports;
 
-use super::context::{content_ask_tab, finding_ask, AskTab};
+use super::context::{
+    content_ask_tab, finding_ask, reviewed_head, AskContext, AskHead, AskRev, AskTab,
+};
 use super::run::{parsed_for_finding, AskHooks, AskedTab};
 use crate::actor::WorkspaceDeps;
 use crate::protocol::Command;
@@ -369,4 +372,175 @@ fn write_review(bucket: &Path, raw: &str) {
             }
         }),
     );
+}
+
+#[cfg(test)]
+fn git_out(repo: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .unwrap_or_else(|e| panic!("git: {e}"));
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn pr_fixture(dir: &Path) -> (String, String, String) {
+    let repo = dir.join("widgets");
+    std::fs::create_dir_all(&repo).unwrap_or_else(|e| panic!("{e}"));
+    for args in [
+        &["init", "-q", "-b", "trunk"][..],
+        &["config", "user.name", "Ask Test"],
+        &["config", "user.email", "ask-test@example.invalid"],
+        &["config", "commit.gpgsign", "false"],
+    ] {
+        git(&repo, args);
+    }
+    std::fs::write(repo.join("deploy.yml"), "key: from-variable\n")
+        .unwrap_or_else(|e| panic!("{e}"));
+    git(&repo, &["add", "deploy.yml"]);
+    git(&repo, &["commit", "-qm", "baseline"]);
+    let base = git_out(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["checkout", "-qb", "pr-topic"]);
+    std::fs::write(repo.join("deploy.yml"), "key: hardcoded\n").unwrap_or_else(|e| panic!("{e}"));
+    git(&repo, &["commit", "-qam", "hardcode"]);
+    let head = git_out(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["checkout", "-q", "trunk"]);
+    (repo.to_string_lossy().into_owned(), base, head)
+}
+
+fn local_tab(repo: &str, mode: DiffMode, pr_number: Option<u64>) -> ResolvedTab {
+    ResolvedTab {
+        repo_root: repo.to_string(),
+        current_branch: "trunk".to_string(),
+        base_branch: "trunk".to_string(),
+        mode,
+        tour_is_pr: false,
+        remote_repo: None,
+        pr_number,
+        local_branch_view: None,
+        pr_head_ref: None,
+        checkout_root: Some(repo.to_string()),
+    }
+}
+
+fn ask_with(repo: &str, head: Option<AskHead>) -> AskContext {
+    AskContext {
+        repo_root: repo.to_string(),
+        base_branch: "trunk".to_string(),
+        current_branch: "trunk".to_string(),
+        work_dir: repo.to_string(),
+        head,
+        files: Vec::new(),
+        raw_diff: Some(
+            "diff --git a/deploy.yml b/deploy.yml\n--- a/deploy.yml\n+++ b/deploy.yml\n\
+             @@ -1 +1 @@\n-key: from-variable\n+key: hardcoded\n"
+                .to_string(),
+        ),
+        file: "deploy.yml".to_string(),
+        hunk_index: 0,
+        line_start: Some(1),
+        line_content: None,
+        thread_body: "Is the key still read from a variable?".to_string(),
+        finding_title: None,
+        finding_description: None,
+    }
+}
+
+#[test]
+fn a_pr_diff_ask_whose_head_is_local_reads_it_with_git_show() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let (repo, _, head) = pr_fixture(dir.path());
+    let tab = local_tab(&repo, DiffMode::PrDiff, Some(7));
+
+    let found = reviewed_head(&er_git::CliGit, &tab, Some(&head), &repo);
+    assert_eq!(
+        found,
+        Some(AskHead {
+            rev: AskRev::PrHead(Some(head.clone())),
+            on_disk: HeadOnDisk::InRepository,
+        })
+    );
+    let system = ask_with(&repo, found).system_prompt();
+    assert!(
+        system.contains(&format!("- **PR head:** `{head}`")),
+        "{system}"
+    );
+    assert!(system.contains("It is **not** the PR head"), "{system}");
+    assert!(
+        system.contains(&format!("`git show {head}:<path>`")),
+        "{system}"
+    );
+}
+
+#[test]
+fn a_pr_diff_ask_whose_head_is_absent_judges_from_the_diff() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let (repo, _, _) = pr_fixture(dir.path());
+    let tab = local_tab(&repo, DiffMode::PrDiff, Some(7));
+    let absent = "f".repeat(40);
+
+    let found = reviewed_head(&er_git::CliGit, &tab, Some(&absent), &repo);
+    assert_eq!(
+        found,
+        Some(AskHead {
+            rev: AskRev::PrHead(Some(absent.clone())),
+            on_disk: HeadOnDisk::Missing,
+        })
+    );
+    let system = ask_with(&repo, found).system_prompt();
+    assert!(
+        system.contains("is not in the local repository"),
+        "{system}"
+    );
+    assert!(system.contains("Files on disk show `trunk`"), "{system}");
+    assert!(!system.contains("git show"), "{system}");
+}
+
+#[test]
+fn a_pr_diff_ask_on_the_checked_out_head_reads_disk() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let (repo, base, _) = pr_fixture(dir.path());
+    let tab = local_tab(&repo, DiffMode::PrDiff, Some(7));
+
+    let found = reviewed_head(&er_git::CliGit, &tab, Some(&base), &repo);
+    assert_eq!(found.map(|head| head.on_disk), Some(HeadOnDisk::CheckedOut));
+}
+
+#[test]
+fn a_working_tree_ask_names_no_other_revision() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let (repo, _, head) = pr_fixture(dir.path());
+    for mode in [DiffMode::Branch, DiffMode::Unstaged, DiffMode::Staged] {
+        let tab = local_tab(&repo, mode, Some(7));
+        assert_eq!(
+            reviewed_head(&er_git::CliGit, &tab, Some(&head), &repo),
+            None
+        );
+    }
+    let system = ask_with(&repo, None).system_prompt();
+    assert!(!system.contains("Revision under review"), "{system}");
+    assert!(!system.contains("PR head"), "{system}");
+}
+
+#[test]
+fn a_branch_viewed_without_a_checkout_is_read_from_its_ref() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let (repo, _, _) = pr_fixture(dir.path());
+    let tab = ResolvedTab {
+        local_branch_view: Some("pr-topic".to_string()),
+        checkout_root: None,
+        ..local_tab(&repo, DiffMode::Branch, None)
+    };
+
+    let found = reviewed_head(&er_git::CliGit, &tab, None, &repo);
+    assert_eq!(
+        found,
+        Some(AskHead {
+            rev: AskRev::Branch("pr-topic".to_string()),
+            on_disk: HeadOnDisk::InRepository,
+        })
+    );
+    let system = ask_with(&repo, found).system_prompt();
+    assert!(system.contains("`git show pr-topic:<path>`"), "{system}");
 }
