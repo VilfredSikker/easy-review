@@ -320,7 +320,7 @@
           <TerminalSettings fields={terminalFields} warnings={textWarnings} onpatch={patch} />
         {/if}
 
-        <p class="mt-2 text-center font-mono text-[11px] text-muted">Settings are saved automatically to managed app data.</p>
+        <p class="min-[880px]:hidden mt-2 text-[11px] text-muted">Settings are saved automatically to managed app data.</p>
       </div>
     {/if}
   </div>

@@ -2234,11 +2234,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/components/settings/ProjectsSettings.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/components/settings/ReviewModelGroupsEditor.svelte": {
     "comment": {
       "count": 1

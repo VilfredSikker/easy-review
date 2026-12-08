@@ -168,25 +168,27 @@ export function riskKeywords(rules: RiskRuleRow[], files: RiskFileRow[]): string
 }
 
 export const PROJECT_ROWS = {
-  location: { label: "Location" },
   sizeLimit: {
     label: "Size limit",
-    description: "Skip triage when the filtered diff is larger than this. Empty means no limit.",
+    description: "PRs over this size skip triage. Ignored paths don't count.",
+  },
+  sizeLimitNoRemote: {
+    label: "Size limit",
+    description: "Only pull requests are triaged, and this project has no GitHub remote.",
   },
   ignore: {
-    label: "Review ignore patterns",
-    description: "Paths reviewers never see, in triage and full reviews. REVIEW.md on the base branch can add more.",
+    label: "Ignored paths",
+    description: "Files matching these patterns are left out of triage and every review. REVIEW.md on the base branch can add more.",
+    keywords: ["Ignore patterns"],
   },
 } satisfies Record<string, RowCopy>;
 
 /** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
 export function projectRows(project: ProjectView): RowCopy[] {
-  const rows: RowCopy[] = [PROJECT_ROWS.location];
-  if (project.remote) {
-    rows.push(PROJECT_ROWS.sizeLimit);
-  }
-  rows.push({ ...PROJECT_ROWS.ignore, keywords: project.review_ignore_globs ?? [] });
-  return rows;
+  return [
+    project.remote ? PROJECT_ROWS.sizeLimit : PROJECT_ROWS.sizeLimitNoRemote,
+    { ...PROJECT_ROWS.ignore, keywords: [...PROJECT_ROWS.ignore.keywords, ...(project.review_ignore_globs ?? [])] },
+  ];
 }
 
 export type SettingsSearchIndex = Record<SettingsTab, string[]>;
