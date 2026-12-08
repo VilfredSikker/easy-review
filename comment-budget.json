@@ -1666,7 +1666,7 @@
   },
   "desktop-ui/src/lib/commandPaletteMenus.ts": {
     "comment": {
-      "count": 14
+      "count": 13
     }
   },
   "desktop-ui/src/lib/commandPaletteModel.test.ts": {
@@ -3146,7 +3146,7 @@
   },
   "desktop-ui/src/lib/stores/keyboard.ts": {
     "comment": {
-      "count": 35
+      "count": 33
     }
   },
   "desktop-ui/src/lib/stores/layoutPanelVisibility.ts": {
