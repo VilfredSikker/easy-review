@@ -10,7 +10,20 @@ const URL_CAP: usize = 80;
 const KEPT_CLASSES: usize = 3;
 const WHERE_STEPS: usize = 5;
 const WHERE_SHORT: usize = 100;
-const KEPT_ATTRS: [&str; 5] = ["href", "id", "role", "aria-label", "data-testid"];
+const KEPT_ATTRS: [&str; 12] = [
+    "href",
+    "src",
+    "id",
+    "role",
+    "aria-label",
+    "data-testid",
+    "alt",
+    "name",
+    "placeholder",
+    "title",
+    "for",
+    "type",
+];
 
 pub(super) fn render_pin(out: &mut String, idx: usize, a: &ExportUiAnnotation) {
     let ctx = a.dom_context.as_ref();
@@ -59,7 +72,7 @@ pub(super) fn render_pin(out: &mut String, idx: usize, a: &ExportUiAnnotation) {
     if let Some(n) = nearby {
         out.push_str(&format!(
             "  - Text around it: \"{}\"\n",
-            cap(&n, NEARBY_CAP)
+            window(&n, &own_text, NEARBY_CAP)
         ));
     }
     if let Some(w) = where_line {
@@ -86,6 +99,30 @@ fn cap(s: &str, max: usize) -> String {
     let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+fn window(text: &str, own: &str, max: usize) -> String {
+    let total = text.chars().count();
+    if total <= max {
+        return text.to_string();
+    }
+    let found = if own.is_empty() {
+        None
+    } else {
+        text.find(own)
+            .map(|b| text.char_indices().take_while(|(i, _)| *i < b).count())
+    };
+    let Some(own_start) = found else {
+        return cap(text, max);
+    };
+    let own_len = own.chars().count();
+    let start = own_start
+        .saturating_sub(max.saturating_sub(own_len) / 2)
+        .min(total - max);
+    let body: String = text.chars().skip(start).take(max).collect();
+    let lead = if start > 0 { "…" } else { "" };
+    let trail = if start + max < total { "…" } else { "" };
+    format!("{lead}{}{trail}", body.trim())
 }
 
 fn compact_element(outer: &str) -> Option<(String, String)> {
@@ -130,7 +167,11 @@ fn compact_element(outer: &str) -> Option<(String, String)> {
             let shown = classes[..classes.len().min(KEPT_CLASSES)].join(" ");
             kept.push_str(&format!(" class=\"{}\"", clip_value(&shown, VALUE_CAP)));
         } else if KEPT_ATTRS.contains(&lname.as_str()) {
-            let limit = if lname == "href" { URL_CAP } else { VALUE_CAP };
+            let limit = if lname == "href" || lname == "src" {
+                URL_CAP
+            } else {
+                VALUE_CAP
+            };
             kept.push_str(&format!(" {lname}=\"{}\"", clip_value(value, limit)));
         } else {
             dropped = true;
@@ -200,7 +241,7 @@ fn where_line(a: &ExportUiAnnotation, ctx: Option<&Value>) -> Option<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty());
     if let Some(sel) = selector {
-        return Some(breadcrumb_from_selector(sel));
+        return Some(squash(&breadcrumb_from_selector(sel)));
     }
     let ctx = ctx?;
     let mut steps: Vec<String> = ctx
@@ -232,7 +273,7 @@ fn node_step(node: &Value) -> Option<String> {
 }
 
 fn breadcrumb_from_selector(sel: &str) -> String {
-    let steps: Vec<&str> = sel.split(" > ").collect();
+    let steps = split_steps(sel);
     if steps.len() <= WHERE_STEPS && sel.chars().count() <= WHERE_SHORT {
         return sel.to_string();
     }
@@ -240,7 +281,33 @@ fn breadcrumb_from_selector(sel: &str) -> String {
     join_steps(&trimmed)
 }
 
+fn split_steps(sel: &str) -> Vec<&str> {
+    let mut steps = Vec::new();
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut start = 0;
+    for (i, c) in sel.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if depth > 0 && (c == '"' || c == '\'') => quote = Some(c),
+            None if c == '[' => depth += 1,
+            None if c == ']' => depth = depth.saturating_sub(1),
+            None if depth == 0 && sel.get(i..).is_some_and(|r| r.starts_with(" > ")) => {
+                steps.push(sel.get(start..i).unwrap_or_default());
+                start = i + 3;
+            }
+            None => {}
+        }
+    }
+    steps.push(sel.get(start..).unwrap_or_default());
+    steps
+}
+
 fn trim_step(step: &str) -> String {
+    if step.contains('[') {
+        return step.to_string();
+    }
     let (base, nth) = match step.find(":nth-of-type(") {
         Some(p) => step.split_at(p),
         None => (step, ""),
@@ -378,6 +445,59 @@ mod tests {
         let out = render_one(&pin(Some(sel), None, None));
         assert!(
             out.contains("Where: `… > section.d > div.e.f > ul.h > li.i:nth-of-type(2) > a.j.k:nth-of-type(1)`"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn img_and_input_keep_the_attrs_an_agent_would_grep_for() {
+        let img = json!({"outer_html": "<img src=\"/assets/logo.svg\" alt=\"Acme logo\" class=\"h-8 w-8\" loading=\"lazy\">"});
+        let out = render_one(&pin(None, Some(img), None));
+        assert!(
+            out.contains(
+                "Element: `<img class=\"h-8 w-8\" src=\"/assets/logo.svg\" alt=\"Acme logo\" …>`"
+            ) || out.contains("src=\"/assets/logo.svg\" alt=\"Acme logo\""),
+            "{out}"
+        );
+        let input = json!({"outer_html": "<input name=\"email\" placeholder=\"Email\" type=\"email\" title=\"t\" autocomplete=\"off\">"});
+        let out = render_one(&pin(None, Some(input), None));
+        assert!(
+            out.contains("name=\"email\" placeholder=\"Email\" type=\"email\" title=\"t\" …>"),
+            "{out}"
+        );
+        assert!(!out.contains("autocomplete"), "{out}");
+    }
+
+    #[test]
+    fn nearby_window_centres_on_the_element_text() {
+        let before = "alpha ".repeat(60);
+        let after = " omega".repeat(60);
+        let ctx = json!({
+            "outer_html": "<li>Tenth item</li>",
+            "nearby_text": format!("{before}Tenth item{after}"),
+        });
+        let out = render_one(&pin(None, Some(ctx), None));
+        let near = out.lines().find(|l| l.contains("Text around")).unwrap();
+        assert!(near.contains("Tenth item"), "{near}");
+        assert!(near.contains("\"…") && near.contains("…\""), "{near}");
+        assert!(near.chars().count() < NEARBY_CAP + 30, "{near}");
+    }
+
+    #[test]
+    fn where_line_is_one_line_even_with_a_newline_in_the_selector() {
+        let out = render_one(&pin(Some("div.a\n> p.b"), None, None));
+        assert!(out.contains("Where: `div.a > p.b`"), "{out}");
+    }
+
+    #[test]
+    fn bracket_contents_are_not_split_or_trimmed() {
+        let sel =
+            "html > body > div#app > main > section > div[data-x=\"a > b.c.d.e\"].k.l.m > a.j.k.l";
+        let out = render_one(&pin(Some(sel), None, None));
+        assert!(
+            out.contains(
+                "… > div#app > main > section > div[data-x=\"a > b.c.d.e\"].k.l.m > a.j.k"
+            ),
             "{out}"
         );
     }
