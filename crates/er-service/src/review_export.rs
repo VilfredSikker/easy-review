@@ -209,21 +209,22 @@ mod tests {
             "missing /settings header:\n{out}"
         );
         assert!(
-            out.contains(
-                "**Pin #1** (`button.primary` @ (240, 380)) — Padding looks off vs design."
-            ),
-            "missing selector pin row:\n{out}"
+            out.contains("**Pin #1** — Padding looks off vs design.")
+                && out.contains("Element: `<button class=\"primary\">Save</button>`")
+                && out.contains("Where: `button.primary`"),
+            "missing compact pin:\n{out}"
         );
         assert!(
-            out.contains("DOM context:") && out.contains("\"outer_html\""),
-            "missing structured DOM context:\n{out}"
+            !out.contains("DOM context:") && !out.contains("outer_html") && !out.contains("@ ("),
+            "pin must not dump raw context or coordinates:\n{out}"
         );
         assert!(
             out.contains("**Pin #2** — Approximate location — Missing loading state."),
             "missing approximate-location pin row:\n{out}"
         );
         assert!(
-            out.contains("**Pin #1** (`input#email` @ (100, 200)) — Validation hint cut off."),
+            out.contains("**Pin #1** — Validation hint cut off.")
+                && out.contains("Where: `input#email`"),
             "settings pin should restart numbering at 1:\n{out}"
         );
 

@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+mod pin;
+
 use crate::ai_state::AiState;
 use crate::annotations::{GithubComment, PrivateAnnotation};
 use crate::checklist::ErChecklist;
@@ -281,39 +283,7 @@ fn render_ui_annotations(out: &mut String, annotations: &[&ExportUiAnnotation]) 
         let mut idx = 0usize;
         for a in annotations.iter().filter(|a| &a.url == url) {
             idx += 1;
-            let stale = if a.stale { " [stale]" } else { "" };
-            let text = if a.text.is_empty() {
-                "(no note)"
-            } else {
-                a.text.as_str()
-            };
-            match a.selector.as_deref() {
-                Some(sel) if !sel.is_empty() => {
-                    let x = a.box_x.round() as i64;
-                    let y = a.box_y.round() as i64;
-                    out.push_str(&format!(
-                        "- **Pin #{idx}** (`{sel}` @ ({x}, {y})) — {text}{stale}\n"
-                    ));
-                }
-                _ => {
-                    out.push_str(&format!(
-                        "- **Pin #{idx}** — Approximate location — {text}{stale}\n"
-                    ));
-                }
-            }
-            if let Some(ctx) = &a.dom_context {
-                if let Ok(json) = serde_json::to_string_pretty(ctx) {
-                    out.push_str("\n  DOM context:\n\n  ```json\n");
-                    for line in json.lines() {
-                        out.push_str("  ");
-                        out.push_str(line);
-                        out.push('\n');
-                    }
-                    out.push_str("  ```\n");
-                }
-            } else if let Some(summary) = &a.element_context {
-                out.push_str(&format!("  Element: {summary}\n"));
-            }
+            pin::render_pin(out, idx, a);
         }
         out.push('\n');
     }
@@ -784,11 +754,11 @@ mod tests {
         };
         let out = render(&source, &ExportOpts::default());
         assert!(
-            out.contains("**Pin #1** (`button` @ (1, 3)) — live"),
+            out.contains("**Pin #1** — live\n  - Where: `button`\n"),
             "{out}"
         );
         assert!(
-            out.contains("**Pin #2** (`button` @ (1, 3)) — old [stale]"),
+            out.contains("**Pin #2** — old [stale]\n  - Where: `button`\n"),
             "{out}"
         );
         let opts = ExportOpts {
