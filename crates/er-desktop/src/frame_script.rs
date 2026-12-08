@@ -59,7 +59,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   },true);
 
   document.addEventListener('keydown',function(ev){
-    if(ev.key!=='Escape'||!annotateActive||composerEl||pinCardId)return;
+    if(ev.key!=='Escape'||!annotateActive||composerEl||pinCardId||hostConfirmPending)return;
     ev.stopImmediatePropagation();
     reportToHost({__er_annotate_off:true});
   },true);
@@ -388,6 +388,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   var pinsRelayoutRaf=0;
   var pinsListenersBound=false;
   var pinCardId=null;
+  var hostConfirmPending=false;
   var pinCardFocus=false;
 
   document.addEventListener('click',function(ev){
@@ -819,6 +820,10 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     if(!d||typeof d!=='object')return;
     if(d.__er_set_annotate_mode===true||d.__er_set_annotate_mode===false){
       setAnnotateActive(!!d.__er_set_annotate_mode);
+      return;
+    }
+    if(d.__er_pin_delete_pending===true||d.__er_pin_delete_pending===false){
+      hostConfirmPending=d.__er_pin_delete_pending;
       return;
     }
     if(d.__er_sync_pins===true){

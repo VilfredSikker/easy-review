@@ -13,6 +13,7 @@ type Story = StoryObj<typeof meta>;
 export const ShortNote: Story = {
   args: {
     target: { id: "ui-story-1", index: 2, text: "Secondary action lacks visual hierarchy." },
+    ready: true,
     onConfirm: () => {},
     onCancel: () => {},
   },
@@ -25,6 +26,16 @@ export const LongNote: Story = {
       index: 14,
       text: "The pricing table header wraps onto two lines at this width and pushes the plan names out of line with their prices; the footnote below repeats the same copy.",
     },
+    ready: true,
+    onConfirm: () => {},
+    onCancel: () => {},
+  },
+};
+
+export const JustRaised: Story = {
+  args: {
+    target: { id: "ui-story-3", index: 1, text: "Logo is blurry at this size." },
+    ready: false,
     onConfirm: () => {},
     onCancel: () => {},
   },

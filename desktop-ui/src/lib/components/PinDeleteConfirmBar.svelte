@@ -3,16 +3,16 @@
 
   interface Props {
     target: PinDeleteTarget;
+    ready: boolean;
     onConfirm: () => void;
     onCancel: () => void;
-    deleteButton?: HTMLButtonElement | null;
   }
 
-  let { target, onConfirm, onCancel, deleteButton = $bindable(null) }: Props = $props();
+  const { target, ready, onConfirm, onCancel }: Props = $props();
 </script>
 
 <div
-  class="absolute inset-0 z-10 flex items-center gap-2 px-2 bg-bg text-xs"
+  class="flex items-center gap-2 px-2 py-1 border-b border-hairline bg-bg text-xs shrink-0"
   role="group"
   aria-label="Confirm annotation delete"
   data-testid="browser-pin-delete-confirm"
@@ -21,17 +21,17 @@
   <span class="shrink-0 text-fg">Delete this annotation?</span>
   <span class="min-w-0 flex-1 truncate text-muted" title={target.text}>{target.text}</span>
   <button
-    bind:this={deleteButton}
-    type="button"
-    class="shrink-0 rounded px-2 py-0.5 bg-error/15 text-error hover:bg-error/25 focus-visible:ring-1 focus-visible:ring-error"
-    onclick={onConfirm}
-    data-testid="browser-pin-delete-yes"
-  >Delete</button>
-  <button
     type="button"
     class="shrink-0 rounded px-2 py-0.5 text-muted hover:bg-hover hover:text-fg"
     onclick={onCancel}
     title="Esc"
     data-testid="browser-pin-delete-no"
   >Keep</button>
+  <button
+    type="button"
+    class="shrink-0 rounded px-2 py-0.5 bg-error/15 text-error hover:bg-error/25 focus-visible:ring-1 focus-visible:ring-error aria-disabled:opacity-40 aria-disabled:hover:bg-error/15"
+    aria-disabled={!ready}
+    onclick={onConfirm}
+    data-testid="browser-pin-delete-yes"
+  >Delete</button>
 </div>
