@@ -1256,6 +1256,50 @@ pub(crate) fn git_paths_present_at(
         .collect())
 }
 
+pub(crate) fn git_blob_oids_at(
+    root: &str,
+    rev: &str,
+    paths: &[String],
+) -> Result<std::collections::HashMap<String, String>, GitError> {
+    if rev.is_empty() || rev.starts_with('-') {
+        return Err(invalid(format!("Invalid revision: {rev}")));
+    }
+    if paths.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let output = crate::proc::run_with_bounded_stdout(
+        Command::new("git")
+            .current_dir(root)
+            .args([
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                "--full-tree",
+                rev,
+                "--",
+            ])
+            .args(paths),
+        std::time::Duration::from_secs(5),
+        512 * 1024,
+    )
+    .map_err(|e| spawn_error("", e))?;
+    if !output.status.success() {
+        return Err(GitError::Failed {
+            context: "Revision could not be listed".into(),
+            stderr: String::new(),
+        });
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(text
+        .split('\0')
+        .filter_map(|record| {
+            let (meta, path) = record.split_once('\t')?;
+            let oid = meta.split_whitespace().nth(2)?;
+            Some((path.to_string(), oid.to_string()))
+        })
+        .collect())
+}
+
 pub(crate) fn git_remote_url(root: &str, name: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["remote", "get-url", name])

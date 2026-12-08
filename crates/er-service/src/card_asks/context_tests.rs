@@ -390,6 +390,7 @@ struct PrFixture {
     base: String,
     head: String,
     head_blob: String,
+    pushed: String,
 }
 
 fn pr_fixture(dir: &Path, branch: &str) -> PrFixture {
@@ -405,20 +406,27 @@ fn pr_fixture(dir: &Path, branch: &str) -> PrFixture {
     }
     std::fs::write(repo.join("deploy.yml"), "key: from-variable\n")
         .unwrap_or_else(|e| panic!("{e}"));
-    git(&repo, &["add", "deploy.yml"]);
+    std::fs::write(repo.join("gone.yml"), "old: true\n").unwrap_or_else(|e| panic!("{e}"));
+    git(&repo, &["add", "deploy.yml", "gone.yml"]);
     git(&repo, &["commit", "-qm", "baseline"]);
     let base = git_out(&repo, &["rev-parse", "HEAD"]);
     git(&repo, &["checkout", "-qb", branch]);
     std::fs::write(repo.join("deploy.yml"), "key: hardcoded\n").unwrap_or_else(|e| panic!("{e}"));
+    git(&repo, &["rm", "-q", "gone.yml"]);
     git(&repo, &["commit", "-qam", "hardcode"]);
     let head = git_out(&repo, &["rev-parse", "HEAD"]);
     let head_blob = git_out(&repo, &["rev-parse", "HEAD:deploy.yml"]);
+    std::fs::write(repo.join("notes.md"), "pushed later\n").unwrap_or_else(|e| panic!("{e}"));
+    git(&repo, &["add", "notes.md"]);
+    git(&repo, &["commit", "-qm", "another file"]);
+    let pushed = git_out(&repo, &["rev-parse", "HEAD"]);
     git(&repo, &["checkout", "-q", "trunk"]);
     PrFixture {
         repo: repo.to_string_lossy().into_owned(),
         base,
         head,
         head_blob,
+        pushed,
     }
 }
 
@@ -457,7 +465,6 @@ fn ask_with(repo: &str, head: Option<AskHead>, raw_diff: String) -> AskContext {
         files: Vec::new(),
         raw_diff: Some(raw_diff),
         ai: &ai,
-        git: Arc::new(er_git::CliGit),
     };
     let mut ask = AskContext::new(tab, "deploy.yml".to_string(), 0, Some(1));
     ask.thread_body = "Is the key still read from a variable?".to_string();
@@ -499,29 +506,44 @@ fn a_pr_diff_ask_whose_head_is_local_reads_it_with_git_show() {
     assert!(!system.contains("as last synced"), "{system}");
 }
 
-#[test]
-fn a_pr_head_the_diff_confirms_is_trusted_without_a_preview() {
-    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let pr = pr_fixture(dir.path(), "pr-topic");
-    let tab = local_tab(&pr.repo, DiffMode::PrDiff, Some(7));
-
-    let found = reviewed_head(&er_git::CliGit, &tab, Some(&pr.head), None, &pr.repo);
-    assert_eq!(found, pr_head(true, &pr.head, HeadOnDisk::InRepository));
-    let ask = ask_with(&pr.repo, found, diff_with_blob(&pr.head_blob));
-    assert_eq!(ask.head, pr_head(false, &pr.head, HeadOnDisk::InRepository));
+fn confirmed(pr: &PrFixture, oid: &str, raw: &str) -> Option<AskHead> {
+    pr_head(true, oid, HeadOnDisk::InRepository)
+        .map(|head| head.confirmed_by_diff(&er_git::CliGit, &pr.repo, Some(raw)))
 }
 
 #[test]
-fn a_pr_head_older_than_the_diff_is_named_as_last_synced() {
+fn a_pr_head_every_file_of_the_diff_confirms_is_trusted() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
     let tab = local_tab(&pr.repo, DiffMode::PrDiff, Some(7));
-    let pushed_since = "e".repeat(40);
+    let raw = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    assert!(raw.contains("deleted file mode"), "{raw}");
 
     let found = reviewed_head(&er_git::CliGit, &tab, Some(&pr.head), None, &pr.repo);
-    let ask = ask_with(&pr.repo, found, diff_with_blob(&pushed_since));
-    assert_eq!(ask.head, pr_head(true, &pr.head, HeadOnDisk::InRepository));
-    let system = ask.system_prompt();
+    assert_eq!(found, pr_head(true, &pr.head, HeadOnDisk::InRepository));
+    assert_eq!(
+        found.map(|head| head.confirmed_by_diff(&er_git::CliGit, &pr.repo, Some(&raw))),
+        pr_head(false, &pr.head, HeadOnDisk::InRepository)
+    );
+}
+
+#[test]
+fn a_pr_head_older_than_a_push_to_another_file_is_named_as_last_synced() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let pr = pr_fixture(dir.path(), "pr-topic");
+    let raw = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.pushed]);
+    assert!(
+        raw.contains(pr.head_blob.get(..7).unwrap_or_default()),
+        "{raw}"
+    );
+
+    let found = confirmed(&pr, &pr.head, &raw);
+    assert_eq!(found, pr_head(true, &pr.head, HeadOnDisk::InRepository));
+    assert_eq!(
+        confirmed(&pr, &pr.pushed, &raw),
+        pr_head(false, &pr.pushed, HeadOnDisk::InRepository)
+    );
+    let system = ask_with(&pr.repo, found, raw).system_prompt();
     assert!(
         system.contains(&format!(
             "PR head as last synced `{}`; the PR may have moved since.",
@@ -530,6 +552,58 @@ fn a_pr_head_older_than_the_diff_is_named_as_last_synced() {
         "{system}"
     );
     assert!(system.contains("trust the excerpt"), "{system}");
+}
+
+#[test]
+fn a_deleted_file_confirms_only_a_head_without_it() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let pr = pr_fixture(dir.path(), "pr-topic");
+    let full = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    let deletion = er_core::diff::filter_raw_diff_by_paths(&full, &["gone.yml".to_string()]);
+    assert!(deletion.contains("index "), "{deletion}");
+
+    assert_eq!(
+        confirmed(&pr, &pr.head, &deletion),
+        pr_head(false, &pr.head, HeadOnDisk::InRepository)
+    );
+    assert_eq!(
+        confirmed(&pr, &pr.base, &deletion),
+        pr_head(true, &pr.base, HeadOnDisk::InRepository)
+    );
+}
+
+#[test]
+fn a_diff_without_index_lines_or_too_many_files_confirms_nothing() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let pr = pr_fixture(dir.path(), "pr-topic");
+    let full = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    let bare = full
+        .lines()
+        .filter(|line| !line.starts_with("index "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        confirmed(&pr, &pr.head, &bare),
+        pr_head(true, &pr.head, HeadOnDisk::InRepository)
+    );
+    let short = format!(
+        "diff --git a/deploy.yml b/deploy.yml\nindex 1111111..{} 100644\n--- a/deploy.yml\n+++ b/deploy.yml\n",
+        pr.head_blob.get(..6).unwrap_or_default()
+    );
+    assert_eq!(
+        confirmed(&pr, &pr.head, &short),
+        pr_head(true, &pr.head, HeadOnDisk::InRepository)
+    );
+    let mut many = full.clone();
+    for n in 0..200 {
+        many.push_str(&format!(
+            "diff --git a/gen/f{n}.rs b/gen/f{n}.rs\ndeleted file mode 100644\nindex 1111111..0000000\n"
+        ));
+    }
+    assert_eq!(
+        confirmed(&pr, &pr.head, &many),
+        pr_head(true, &pr.head, HeadOnDisk::InRepository)
+    );
 }
 
 #[test]
@@ -702,7 +776,7 @@ fn a_branch_viewed_without_a_checkout_is_read_from_its_commit() {
         found,
         Some(AskHead {
             rev: AskRev::Branch("pr-topic".to_string()),
-            oid: Some(pr.head.clone()),
+            oid: Some(pr.pushed.clone()),
             on_disk: HeadOnDisk::InRepository,
         })
     );
@@ -712,7 +786,7 @@ fn a_branch_viewed_without_a_checkout_is_read_from_its_commit() {
         "{system}"
     );
     assert!(
-        system.contains(&format!("`git show {}:<path>`", pr.head)),
+        system.contains(&format!("`git show {}:<path>`", pr.pushed)),
         "{system}"
     );
 }
@@ -733,7 +807,7 @@ fn a_branch_view_names_its_pr_head_ref() {
         found.map(|head| (head.rev, head.oid)),
         Some((
             AskRev::Branch("pr-topic".to_string()),
-            Some(pr.head.clone())
+            Some(pr.pushed.clone())
         ))
     );
 }
@@ -752,13 +826,13 @@ fn a_hostile_branch_name_reaches_no_command() {
     let found = reviewed_head(&er_git::CliGit, &tab, None, None, &pr.repo);
     assert_eq!(
         found.as_ref().and_then(|head| head.oid.clone()),
-        Some(pr.head.clone())
+        Some(pr.pushed.clone())
     );
     let system = ask_with(&pr.repo, found, diff_with_blob(&pr.head_blob)).system_prompt();
     assert!(!system.contains("touch"), "{system}");
     assert!(!system.contains(hostile), "{system}");
     assert!(
-        system.contains(&format!("`git show {}:<path>`", pr.head)),
+        system.contains(&format!("`git show {}:<path>`", pr.pushed)),
         "{system}"
     );
 }

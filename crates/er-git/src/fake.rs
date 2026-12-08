@@ -46,6 +46,7 @@ struct FakeState {
     read_blob_hook: Hook,
     diff_raw_hook: Hook,
     paths_present_at: Option<Result<Vec<String>, GitError>>,
+    blob_oids_at: Option<Result<HashMap<String, String>, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
     merge_base: Option<Result<String, GitError>>,
@@ -277,6 +278,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_read_blob_hook(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
         self.lock().read_blob_hook = Hook(Some(Arc::new(hook)));
+        self
+    }
+
+    #[must_use]
+    pub fn with_blob_oids_at(self, value: Result<HashMap<String, String>, GitError>) -> Self {
+        self.lock().blob_oids_at = Some(value);
         self
     }
 
@@ -685,6 +692,20 @@ impl Git for FakeGit {
         .paths_present_at
         .clone()
         .unwrap_or_else(|| Err(unscripted("paths_present_at")))
+    }
+
+    fn blob_oids_at(
+        &self,
+        root: &str,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, String>, GitError> {
+        self.record(format!(
+            "blob_oids_at(root={root:?}, rev={rev:?}, paths={paths:?})"
+        ))
+        .blob_oids_at
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("blob_oids_at")))
     }
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use er_agent::card_ai_context::{
     build_card_ai_system_context, is_commit_oid, CardAiContextParams, HeadKind, HeadOnDisk,
     ReviewedHead,
@@ -7,7 +5,7 @@ use er_agent::card_ai_context::{
 use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
 use er_core::comments::CommentType;
-use er_core::diff::{filter_raw_diff_by_paths, DiffFile};
+use er_core::diff::{parse_diff_headers, DiffFile};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::Git;
 use er_github::ports::Ports;
@@ -25,7 +23,6 @@ pub struct AskTab<'a> {
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub ai: &'a AiState,
-    pub git: Arc<dyn Git>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,30 +58,59 @@ impl AskHead {
         git: &dyn Git,
         repo_root: &str,
         raw_diff: Option<&str>,
-        file: &str,
     ) -> Self {
         let unconfirmed = matches!(self.rev, AskRev::PrHead { synced_only: true })
             && self.on_disk != HeadOnDisk::Missing;
         let Some(oid) = self.oid.as_deref().filter(|_| unconfirmed) else {
             return self;
         };
-        let Some(blob) = raw_diff.and_then(|raw| new_blob_of(raw, file)) else {
+        let Some(expected) = raw_diff.and_then(new_blobs_of) else {
             return self;
         };
-        let at_head = git.blob_oid(repo_root, &format!("{oid}:{file}")).ok();
-        if at_head.is_some_and(|at_head| at_head.starts_with(&blob)) {
+        let paths: Vec<String> = expected.iter().map(|(path, _)| path.clone()).collect();
+        let Ok(found) = git.blob_oids_at(repo_root, oid, &paths) else {
+            return self;
+        };
+        let matches = expected.iter().all(|(path, blob)| match blob {
+            None => !found.contains_key(path),
+            Some(blob) => found
+                .get(path)
+                .is_some_and(|at_head| at_head.starts_with(blob.as_str())),
+        });
+        if matches {
             self.rev = AskRev::PrHead { synced_only: false };
         }
         self
     }
 }
 
-fn new_blob_of(raw: &str, file: &str) -> Option<String> {
-    let section = filter_raw_diff_by_paths(raw, &[file.to_string()]);
-    let line = section.lines().find(|line| line.starts_with("index "))?;
-    let (_, new) = line.split_whitespace().nth(1)?.split_once("..")?;
-    (new.len() >= 7 && is_commit_oid(new) && new.bytes().any(|b| b != b'0'))
-        .then(|| new.to_string())
+const MAX_CONFIRMED_FILES: usize = 200;
+
+fn new_blobs_of(raw: &str) -> Option<Vec<(String, Option<String>)>> {
+    let headers = parse_diff_headers(raw);
+    if headers.is_empty() || headers.len() > MAX_CONFIRMED_FILES {
+        return None;
+    }
+    headers
+        .iter()
+        .map(|header| {
+            let end = header
+                .byte_offset
+                .saturating_add(header.byte_length)
+                .min(raw.len());
+            let section = raw.get(header.byte_offset..end)?;
+            let line = section
+                .lines()
+                .take_while(|line| !line.starts_with("@@"))
+                .find(|line| line.starts_with("index "))?;
+            let (_, new) = line.split_whitespace().nth(1)?.split_once("..")?;
+            if new.len() < 7 || !is_commit_oid(new) {
+                return None;
+            }
+            let deleted = new.bytes().all(|b| b == b'0');
+            Some((header.path.clone(), (!deleted).then(|| new.to_string())))
+        })
+        .collect()
 }
 
 pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a> {
@@ -100,6 +126,7 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
     } else {
         checked_out_view.map_or_else(|| tab.repo_root.clone(), |(_, root)| root.to_string())
     };
+    let raw_diff = crate::ask_raw_diff(ports, content);
     let shown_root = if remote {
         tab.repo_root.clone()
     } else {
@@ -115,7 +142,8 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
             content.pr.head_oid.as_deref(),
             content.diff.meta.preview_head_oid.as_deref(),
             &work_dir,
-        ),
+        )
+        .map(|head| head.confirmed_by_diff(&*ports.git, &tab.repo_root, raw_diff.as_deref())),
         work_dir,
         shown_root,
         files: content
@@ -124,9 +152,8 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
             .iter()
             .map(|f| DiffFile::clone(f))
             .collect(),
-        raw_diff: crate::ask_raw_diff(ports, content),
+        raw_diff,
         ai: &content.ai.state,
-        git: Arc::clone(&ports.git),
     }
 }
 
@@ -217,16 +244,13 @@ impl AskContext {
         hunk_index: usize,
         line_start: Option<usize>,
     ) -> Self {
-        let head = tab.head.map(|head| {
-            head.confirmed_by_diff(&*tab.git, tab.repo_root, tab.raw_diff.as_deref(), &file)
-        });
         Self {
             repo_root: tab.repo_root.to_string(),
             base_branch: tab.base_branch.to_string(),
             current_branch: tab.current_branch.to_string(),
             work_dir: tab.work_dir,
             shown_root: tab.shown_root,
-            head,
+            head: tab.head,
             files: tab.files,
             raw_diff: tab.raw_diff,
             file,

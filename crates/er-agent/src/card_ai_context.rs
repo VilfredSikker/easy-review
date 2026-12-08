@@ -167,8 +167,13 @@ fn revision_guidance(head: ReviewedHead<'_>, checkout: &str) -> String {
         ));
     }
     if head.on_disk == HeadOnDisk::CheckedOut {
+        let disk = if head.synced_only() {
+            "files on disk are that sha"
+        } else {
+            "files on disk are the code under review"
+        };
         out.push_str(&format!(
-            "The working directory is checked out at {what}{named}, so files on disk are the code under review. Uncommitted local edits, if any, are not part of the reviewed diff.\n"
+            "The working directory is checked out at {what}{named}, so {disk}. Uncommitted local edits, if any, are not part of the reviewed diff.\n"
         ));
         return out;
     }
@@ -535,5 +540,23 @@ mod tests {
         let ctx = build_card_ai_system_context(&params(&file, Some(head)));
         assert!(!ctx.contains("rm -rf"), "{ctx}");
         assert!(!ctx.contains("git show"), "{ctx}");
+    }
+
+    #[test]
+    fn a_checked_out_head_known_only_as_last_synced_is_that_sha() {
+        let file = sample_file(vec![sample_hunk()]);
+        let head = ReviewedHead {
+            kind: HeadKind::PrHead { synced_only: true },
+            oid: Some(SHA),
+            on_disk: HeadOnDisk::CheckedOut,
+        };
+        let ctx = build_card_ai_system_context(&params(&file, Some(head)));
+        assert!(
+            ctx.contains(&format!(
+                "checked out at the PR head `{SHA}`, so files on disk are that sha."
+            )),
+            "{ctx}"
+        );
+        assert!(!ctx.contains("are the code under review"), "{ctx}");
     }
 }
