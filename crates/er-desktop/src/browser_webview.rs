@@ -11,7 +11,7 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
-use crate::browser_children::{ChildWebviews, TabChildren};
+use crate::browser_children::{ChildWebviews, PaneBounds, TabChildren};
 use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
 use crate::browser_registry::BrowserRegistry;
 use crate::state::DesktopState;
@@ -25,9 +25,44 @@ use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 #[derive(Default)]
 pub struct BrowserWebviewState {
     annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
+    pane: Mutex<Option<PaneBounds>>,
+    awaiting: Mutex<Option<String>>,
 }
 
 impl BrowserWebviewState {
+    pub fn await_bounds(&self, label: &str) {
+        if let Ok(mut awaiting) = self.awaiting.lock() {
+            *awaiting = Some(label.to_string());
+        }
+    }
+
+    pub fn take_awaiting(&self, label: &str) -> bool {
+        let Ok(mut awaiting) = self.awaiting.lock() else {
+            return false;
+        };
+        if awaiting.as_deref() != Some(label) {
+            return false;
+        }
+        *awaiting = None;
+        true
+    }
+
+    pub fn clear_awaiting(&self) {
+        if let Ok(mut awaiting) = self.awaiting.lock() {
+            *awaiting = None;
+        }
+    }
+
+    pub fn set_pane_bounds(&self, bounds: PaneBounds) {
+        if let Ok(mut pane) = self.pane.lock() {
+            *pane = Some(bounds);
+        }
+    }
+
+    pub fn pane_bounds(&self) -> Option<PaneBounds> {
+        self.pane.lock().ok().and_then(|pane| *pane)
+    }
+
     pub fn set_tab_annotate_mode(&self, key: TabKey, active: bool) {
         if let Ok(mut m) = self.annotate_by_tab.lock() {
             m.insert(key, active);
@@ -244,6 +279,19 @@ impl ChildWebviews for AppChildren<'_> {
         wv.navigate(target).map_err(|e| e.to_string())
     }
 
+    fn place(&self, label: &str, bounds: PaneBounds) -> Result<(), String> {
+        let Some(wv) = self.0.get_webview(label) else {
+            return Ok(());
+        };
+        wv.set_position(LogicalPosition::new(bounds.x, bounds.y))
+            .map_err(|e| e.to_string())?;
+        wv.set_size(LogicalSize::new(
+            bounds.width.max(1.0),
+            bounds.height.max(1.0),
+        ))
+        .map_err(|e| e.to_string())
+    }
+
     fn show(&self, label: &str, annotate: bool) -> Result<(), String> {
         let Some(wv) = self.0.get_webview(label) else {
             return Ok(());
@@ -287,7 +335,7 @@ fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) ->
     run(&TabChildren {
         children: &children,
         browsers: &browsers,
-        annotate: &browser_state,
+        state: &browser_state,
     })
 }
 
@@ -465,14 +513,14 @@ pub fn browser_set_bounds(
     width: f64,
     height: f64,
 ) -> Result<(), ErError> {
-    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
-        return Ok(());
+    let key = tab_key(&desktop, tab)?;
+    let bounds = PaneBounds {
+        x,
+        y,
+        width,
+        height,
     };
-    wv.set_position(LogicalPosition::new(x, y))
-        .map_err(failed)?;
-    wv.set_size(LogicalSize::new(width.max(1.0), height.max(1.0)))
-        .map_err(failed)?;
-    Ok(())
+    with_children(&app, |children| children.place(&desktop, key, bounds))
 }
 
 #[tauri::command]
