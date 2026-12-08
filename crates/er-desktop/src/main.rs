@@ -201,9 +201,7 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let _ = app_name;
     app.on_menu_event(|app_handle, event| {
         if event.id() == "er.select_all" {
-            if let Some(wv) = app_handle.get_webview_window("main") {
-                let _ = wv.eval("document.execCommand('selectAll')");
-            }
+            er_desktop::select_all::select_all(app_handle);
         }
     });
 
@@ -942,6 +940,8 @@ fn main() {
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
             browser_webview::browser_reload,
+            browser_webview::browser_back,
+            browser_webview::browser_forward,
         ])
         .build(tauri::generate_context!())
         .expect("error building tauri application");

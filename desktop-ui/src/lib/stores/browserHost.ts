@@ -52,3 +52,11 @@ export async function browserSetAnnotateMode(active: boolean, tab: TabKey): Prom
 export async function browserReload(tab: TabKey): Promise<void> {
   await invoke("browser_reload", { tab });
 }
+
+export async function browserBack(tab: TabKey): Promise<void> {
+  await invoke("browser_back", { tab });
+}
+
+export async function browserForward(tab: TabKey): Promise<void> {
+  await invoke("browser_forward", { tab });
+}

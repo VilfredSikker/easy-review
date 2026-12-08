@@ -94,3 +94,10 @@ export function urlPath(url: string): string {
     return url.slice(0, cut);
   }
 }
+
+export function splitAddress(address: string): { host: string; rest: string } {
+  const text = address.trim();
+  const m = text.match(/^([a-z][a-z0-9+.-]*:\/\/)?([^/?#]*)(.*)$/i);
+  if (!m || !m[2]) return { host: text, rest: "" };
+  return { host: m[2], rest: m[3] ?? "" };
+}
