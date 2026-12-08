@@ -96,9 +96,11 @@ describe("BrowserView toolbar", () => {
   });
 
   it("drops a pending clear confirm when the tab or page changes, and on destroy", () => {
-    const at = src.indexOf("void activeTab;\n    void currentPageUrl();");
+    expect(src).toContain("const pendingClearScope = $derived(");
+    expect(src).toMatch(/pendingClearScope = \$derived\(`\$\{activeTab\}\|\$\{currentPageUrl\(\)\}`\);/);
+    const at = src.indexOf("void pendingClearScope;");
     expect(at).toBeGreaterThan(0);
-    expect(src.slice(at, at + 120)).toContain("resetPendingClear();");
+    expect(src.slice(at, at + 80)).toContain("untrack(resetPendingClear);");
     const destroy = src.slice(src.indexOf("onDestroy(() => {"));
     expect(destroy.slice(0, 200)).toContain("resetPendingClear();");
   });
