@@ -28,4 +28,11 @@ describe("RecentPendingReviews", () => {
     expect(recent.get("a#1")).toBe("one");
     expect(recent.get("a#3")).toBe("three");
   });
+
+  it("reads again once a review is forgotten", () => {
+    const recent = new RecentPendingReviews<string>(1_000, 4, () => 0);
+    recent.put("a#1", "before submit");
+    recent.forget("a#1");
+    expect(recent.get("a#1")).toBeUndefined();
+  });
 });

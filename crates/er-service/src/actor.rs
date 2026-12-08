@@ -1102,9 +1102,10 @@ fn handle_command(
             if !state.view().tabs.contains_key(&key) {
                 return refuse_unknown_tab(reply);
             }
-            spawn_load(deps, state, tx, reply, key, move |_, content| {
+            spawn_load(deps, state, tx, reply, key, move |deps, content| {
                 let content = content
                     .ok_or_else(|| WorkspaceError::Failed("no loaded tab has that key".into()))?;
+                crate::recent_prs::refiling(deps, key, content);
                 let mut input = reload_input(content, content.tab.mode);
                 input.fetch_pr_refs = force;
                 input.refresh_pr = force;

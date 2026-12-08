@@ -5,7 +5,7 @@ use super::*;
 use crate::app_records::pr_cache::PrCacheMap;
 use crate::app_records::sidebar::PrInfo;
 use crate::app_registry::AppRegistry;
-use crate::recent_prs::{RecentPrKey, RECENT_PR_LIMIT};
+use crate::recent_prs::{RecentPrKey, RecentPrs, RECENT_PR_LIMIT, RECENT_PR_TTL};
 
 fn send(handle: &WorkspaceHandle, command: Command) -> anyhow::Result<Reply> {
     Ok(handle.send_and_wait_with(command, WAIT)?)
@@ -36,12 +36,12 @@ fn overview() -> er_github::PrOverviewData {
     }
 }
 
-fn pr_tab(root: Option<&str>, number: u64) -> TabDescriptor {
+fn pr_tab(root: Option<&str>, repo: &str, number: u64) -> TabDescriptor {
     let local = |root: &str| TabDescriptor {
         kind: TabKind::LocalPr,
         repo_root: root.to_string(),
         pr_owner: Some("acme".to_string()),
-        pr_repo: Some("widgets".to_string()),
+        pr_repo: Some(repo.to_string()),
         pr_number: Some(number),
         ..working_tab(root)
     };
@@ -52,7 +52,7 @@ fn pr_tab(root: Option<&str>, number: u64) -> TabDescriptor {
         kind: TabKind::RemotePr,
         repo_root: String::new(),
         pr_owner: Some("acme".to_string()),
-        pr_repo: Some("widgets".to_string()),
+        pr_repo: Some(repo.to_string()),
         pr_number: Some(number),
         ..working_tab("")
     }
@@ -77,6 +77,7 @@ struct Switcher {
     registry: Arc<AppRegistry>,
     open: Option<TabKey>,
     root: Option<String>,
+    repo: String,
 }
 
 impl Switcher {
@@ -96,6 +97,7 @@ impl Switcher {
             registry,
             open: None,
             root: None,
+            repo: "widgets".to_string(),
         }
     }
 
@@ -107,12 +109,12 @@ impl Switcher {
         self.list
             .lock()
             .map_err(|_| anyhow::anyhow!("poisoned"))?
-            .insert("acme/widgets".to_string(), rows);
+            .insert(format!("acme/{}", self.repo), rows);
         Ok(())
     }
 
     fn open(&mut self, number: u64) -> anyhow::Result<Arc<crate::TabContent>> {
-        let tab = pr_tab(self.root.as_deref(), number);
+        let tab = pr_tab(self.root.as_deref(), &self.repo, number);
         let view = match self.open {
             Some(key) => self.registry.send(crate::AppCommand::ReplaceTab {
                 key,
@@ -284,6 +286,121 @@ fn a_local_pr_comes_back_without_github() -> anyhow::Result<()> {
             at.calls() > before,
             "a moved local PR was not fetched again"
         );
+        Ok(())
+    })
+}
+
+fn moved_github() -> Arc<FakeGitHub> {
+    Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(RAW.to_string()))
+            .with_pr_head_oid_remote(Ok("h2".to_string()))
+            .with_overview_remote(Ok(Some(overview())))
+            .with_commits_remote(Ok(Vec::new())),
+    )
+}
+
+fn diffs(at: &Switcher) -> usize {
+    let calls = at.github.calls();
+    calls
+        .iter()
+        .filter(|c| c.starts_with("pr_diff_remote("))
+        .count()
+}
+
+#[test]
+fn past_the_ttl_a_stale_list_is_checked_against_the_live_head() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(moved_github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        at.open(7)?;
+        at.open(8)?;
+        at.registry.recent_prs().age(RECENT_PR_TTL * 2);
+        let before = diffs(&at);
+        at.open(7)?;
+        assert_eq!(
+            diffs(&at),
+            before + 1,
+            "a PR that moved under a stale list was shown"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn past_the_ttl_one_head_check_confirms_a_listed_pr() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let first = at.open(7)?;
+        at.open(8)?;
+        at.registry.recent_prs().age(RECENT_PR_TTL * 2);
+        let before = at.calls();
+        let back = at.open(7)?;
+        let calls = at.github.calls();
+        assert_eq!(calls[before..].len(), 1, "{calls:?}");
+        assert!(calls[before].starts_with("pr_head_oid_remote("));
+        assert!(Arc::ptr_eq(&first.diff, &back.diff));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_refresh_files_the_tab_under_the_head_it_was_refreshed_at() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1")])?;
+        let key = at.open(7).map(|content| content.key)?;
+        at.list(&[(7, "h2"), (8, "h1")])?;
+        send(&at.handle, refresh(key))?;
+        let refreshed = content_of(&at.handle.view(), key)?;
+        at.open(8)?;
+        let before = at.calls();
+        let back = at.open(7)?;
+        assert_eq!(at.calls(), before, "{:?}", at.github.calls());
+        assert!(Arc::ptr_eq(&refreshed.diff, &back.diff));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_same_number_in_two_repos_stays_apart() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1")])?;
+        let widgets = at.open(7)?;
+        at.repo = "gadgets".to_string();
+        at.list(&[(7, "h1")])?;
+        let before = diffs(&at);
+        let gadgets = at.open(7)?;
+        assert_eq!(diffs(&at), before + 1, "another repo's PR 7 was taken");
+        assert!(!Arc::ptr_eq(&widgets.diff, &gadgets.diff));
+        at.repo = "widgets".to_string();
+        let before = at.calls();
+        let back = at.open(7)?;
+        assert_eq!(at.calls(), before, "{:?}", at.github.calls());
+        assert!(Arc::ptr_eq(&widgets.diff, &back.diff));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_byte_budget_evicts_the_oldest() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1"), (8, "h1"), (9, "h1")])?;
+        let contents = [at.open(7)?, at.open(8)?, at.open(9)?];
+        let bytes = contents[0].diff.meta.raw.len();
+        let recent = RecentPrs::with_budget(bytes * 2 + 1);
+        for content in &contents {
+            recent.remember(TabKey::next(), Some(Arc::clone(content)));
+        }
+        assert_eq!(recent.len(), 2);
+        let key =
+            |i: usize| RecentPrKey::of(&contents[i].tab).ok_or_else(|| anyhow::anyhow!("no key"));
+        assert!(recent.take(&key(0)?).is_none(), "the oldest PR was kept");
+        assert!(recent.take(&key(1)?).is_some());
+        assert!(recent.take(&key(2)?).is_some());
         Ok(())
     })
 }

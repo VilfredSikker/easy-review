@@ -60,14 +60,29 @@ struct Held {
     bytes: usize,
 }
 
-#[derive(Default)]
 pub(crate) struct RecentPrs {
     held: Mutex<VecDeque<Held>>,
     opened: Mutex<HashMap<TabKey, Option<String>>>,
     list: Mutex<Option<PrCacheMap>>,
+    budget: usize,
+}
+
+impl Default for RecentPrs {
+    fn default() -> Self {
+        Self::with_budget(RECENT_PR_BYTES)
+    }
 }
 
 impl RecentPrs {
+    pub(crate) fn with_budget(budget: usize) -> Self {
+        Self {
+            held: Mutex::default(),
+            opened: Mutex::default(),
+            list: Mutex::default(),
+            budget,
+        }
+    }
+
     pub(crate) fn opened(&self, tab: TabKey, head: Option<String>) {
         lock(&self.opened).insert(tab, head);
     }
@@ -84,7 +99,7 @@ impl RecentPrs {
         let bytes = content.diff.meta.raw.len();
         let mut held = lock(&self.held);
         held.retain(|entry| entry.key != key);
-        if bytes > RECENT_PR_BYTES / 2 {
+        if bytes > self.budget / 2 {
             return;
         }
         held.push_front(Held {
@@ -97,7 +112,7 @@ impl RecentPrs {
             bytes,
         });
         while held.len() > RECENT_PR_LIMIT
-            || held.iter().map(|entry| entry.bytes).sum::<usize>() > RECENT_PR_BYTES
+            || held.iter().map(|entry| entry.bytes).sum::<usize>() > self.budget
         {
             held.pop_back();
         }
@@ -112,6 +127,13 @@ impl RecentPrs {
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         lock(&self.held).len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn age(&self, by: Duration) {
+        for entry in lock(&self.held).iter_mut() {
+            entry.pr.at = entry.pr.at.checked_sub(by).unwrap_or(entry.pr.at);
+        }
     }
 
     pub(crate) fn read_list(&self, list: PrCacheMap) {
@@ -171,6 +193,27 @@ pub(crate) fn opening_load(
     Ok(input)
 }
 
+pub(crate) fn refiling(deps: &WorkspaceDeps, key: TabKey, content: &TabContent) {
+    let Some(registry) = deps.app_registry() else {
+        return;
+    };
+    let view = registry.tabs_view();
+    let Some(entry) = view.tabs.iter().find(|entry| entry.key == key) else {
+        return;
+    };
+    let listed = match (
+        slug_of(&entry.descriptor, &content.tab),
+        content.tab.pr_number,
+    ) {
+        (Some(slug), Some(number)) => registry
+            .recent_prs()
+            .listed(&slug, number)
+            .and_then(|l| l.head_oid),
+        _ => None,
+    };
+    registry.recent_prs().opened(key, listed);
+}
+
 struct Returning<'a> {
     resolved: &'a ResolvedTab,
     descriptor: &'a TabDescriptor,
@@ -197,9 +240,9 @@ impl Returning<'_> {
         }
         let built = back.built.as_deref();
         match self.listed {
-            Some(head) => built == Some(head),
-            None if back.at.elapsed() < RECENT_PR_TTL => true,
-            None => built.is_some() && self.checked_head(deps).as_deref() == built,
+            Some(head) if built != Some(head) => false,
+            _ if back.at.elapsed() < RECENT_PR_TTL => true,
+            _ => built.is_some() && self.checked_head(deps).as_deref() == built,
         }
     }
 

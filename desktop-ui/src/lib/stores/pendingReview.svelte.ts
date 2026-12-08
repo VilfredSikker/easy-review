@@ -149,6 +149,7 @@ class PendingReviewStore {
   async submit(): Promise<void> {
     const decision = this.decision;
     const count = this.count;
+    const key = this.key;
     this.busy = true;
     try {
       await app.cmd(
@@ -166,6 +167,7 @@ class PendingReviewStore {
     } finally {
       this.busy = false;
     }
+    if (key) this.recent.forget(key);
     this.open = false;
     this.summary = "";
     app.showToast("success", submittedToast(decision, count));

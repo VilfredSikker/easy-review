@@ -20,6 +20,10 @@ export class RecentPendingReviews<T> {
     return entry.review;
   }
 
+  forget(key: string): void {
+    this.held.delete(key);
+  }
+
   put(key: string, review: T): void {
     this.held.delete(key);
     this.held.set(key, { review, at: this.now() });
