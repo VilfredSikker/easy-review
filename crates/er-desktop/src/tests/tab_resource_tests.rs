@@ -902,7 +902,8 @@ impl ChildWebviews for Children {
         if let Ok(mut created) = self.created.lock() {
             created.push((key, label.to_string(), target.clone()));
         }
-        self.load(label, target)
+        self.load(label, target)?;
+        self.place(label, CREATED)
     }
 
     fn load(&self, label: &str, target: Url) -> Result<(), String> {
@@ -915,6 +916,8 @@ impl ChildWebviews for Children {
         if self.page(label).is_some() {
             let mut placed = self.placed.lock().map_err(|e| e.to_string())?;
             placed.insert(label.to_string(), bounds);
+            let mut shown = self.shown.lock().map_err(|e| e.to_string())?;
+            shown.insert(label.to_string());
         }
         Ok(())
     }
@@ -957,15 +960,21 @@ impl ChildWebviews for Children {
 struct Panes {
     children: Arc<Children>,
     browsers: BrowserRegistry,
-    annotate: Arc<BrowserWebviewState>,
+    state: Arc<BrowserWebviewState>,
 }
 
 impl Panes {
+    fn placed() -> Self {
+        let panes = Self::default();
+        panes.state.set_pane_bounds(PANE);
+        panes
+    }
+
     fn run<T>(&self, body: impl FnOnce(&TabChildren<'_>) -> T) -> T {
         body(&TabChildren {
             children: &*self.children,
             browsers: &self.browsers,
-            annotate: &self.annotate,
+            state: &self.state,
         })
     }
 
@@ -1007,7 +1016,7 @@ fn after_a_suspend_the_active_tab_reopens_at_its_saved_url_under_a_new_generatio
     with_storage(|dir| {
         let state = state(dir);
         let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, active, "localhost:5173/a");
         let old = panes.browsers.entry(active);
         assert_eq!(panes.children.shown(), vec![old.label.clone()]);
@@ -1037,7 +1046,7 @@ fn a_late_event_from_an_old_generation_names_no_tab() {
     with_storage(|dir| {
         let state = state(dir);
         let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, active, "localhost:5173/a");
         let old = panes.label(active);
 
@@ -1058,7 +1067,7 @@ fn a_late_navigate_for_a_tab_switched_away_from_loads_without_showing() {
     with_storage(|dir| {
         let state = state(dir);
         let (first, second) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, first, "localhost:3000/a");
         let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
         assert!(selected.is_ok(), "{selected:?}");
@@ -1093,7 +1102,7 @@ fn only_the_active_tabs_current_child_speaks_for_the_pane() {
     with_storage(|dir| {
         let state = state(dir);
         let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, active, "localhost:5173/a");
         let old = panes.label(active);
         panes.run(|children| children.suspend());
@@ -1115,7 +1124,7 @@ fn a_failed_create_after_a_switch_leaves_no_page_over_the_pane() {
     with_storage(|dir| {
         let state = state(dir);
         let (first, second) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
         assert!(selected.is_ok(), "{selected:?}");
         open_in_split(&state, &panes, first, "localhost:3000/a");
@@ -1139,7 +1148,7 @@ fn a_navigate_to_a_bad_address_is_refused_for_a_background_tab_with_no_page() {
     with_storage(|dir| {
         let state = state(dir);
         let (background, _) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         for url in ["javascript:alert(1)", "ftp://x", "how do I center a div"] {
             let refused =
                 panes.run(|children| children.open_page(&state, url, wire(background), true));
@@ -1158,7 +1167,7 @@ fn a_tab_closed_while_its_page_opens_leaves_no_child() {
     with_storage(|dir| {
         let state = state(dir);
         let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         let closing = state.clone();
         let browsers = panes.browsers.clone();
         if let Ok(mut hook) = panes.children.during_create.lock() {
@@ -1185,7 +1194,7 @@ fn a_navigate_alone_to_the_active_tabs_hidden_pane_loads_it_without_showing_it()
     with_storage(|dir| {
         let state = state(dir);
         let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, active, "localhost:5173/a");
         let hidden = panes.apply(
             &state,
@@ -1214,10 +1223,10 @@ fn a_page_for_a_closed_tab_answers_not_found_and_a_forgotten_tab_closes_its_chil
     with_storage(|dir| {
         let state = state(dir);
         let (closed, open) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, open, "localhost:5173/a");
         let label = panes.label(open);
-        panes.annotate.set_tab_annotate_mode(open, true);
+        panes.state.set_tab_annotate_mode(open, true);
         send_tab_command(&state, Command::CloseTab { key: wire(closed) });
 
         let refused = panes
@@ -1228,7 +1237,7 @@ fn a_page_for_a_closed_tab_answers_not_found_and_a_forgotten_tab_closes_its_chil
         panes.run(|children| children.forget(open));
         assert_eq!(panes.children.page(&label), None);
         assert_eq!(panes.browsers.keys(), Vec::new());
-        assert!(!panes.annotate.tab_annotate_mode(open));
+        assert!(!panes.state.tab_annotate_mode(open));
     });
 }
 
@@ -1237,7 +1246,7 @@ fn showing_a_tabs_existing_page_announces_its_current_url_and_a_new_page_does_no
     with_storage(|dir| {
         let state = state(dir);
         let (first, second) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
         assert!(selected.is_ok(), "{selected:?}");
         let created = panes
@@ -1263,6 +1272,13 @@ fn showing_a_tabs_existing_page_announces_its_current_url_and_a_new_page_does_no
         assert_eq!(panes.children.shown(), vec![label]);
     });
 }
+
+const CREATED: PaneBounds = PaneBounds {
+    x: 0.0,
+    y: 0.0,
+    width: 800.0,
+    height: 600.0,
+};
 
 const PANE: PaneBounds = PaneBounds {
     x: 240.0,
@@ -1290,7 +1306,7 @@ fn turning_annotate_on_or_off_keeps_the_page_where_the_pane_is() {
         let (_, active) = two_tabs(&state, dir);
         let panes = Panes::default();
         open_in_split(&state, &panes, active, "localhost:5173/a");
-        let placed = panes.run(|children| children.place(active, PANE));
+        let placed = panes.run(|children| children.place(&state, active, PANE));
         assert!(placed.is_ok(), "{placed:?}");
         let label = panes.label(active);
         assert_eq!(panes.children.on_screen(&label), Some(PANE));
@@ -1305,7 +1321,7 @@ fn turning_annotate_on_or_off_keeps_the_page_where_the_pane_is() {
             assert!(applied.is_ok(), "{applied:?}");
             assert_eq!(panes.children.on_screen(&label), Some(PANE), "{what}");
         }
-        assert!(!panes.annotate.tab_annotate_mode(active));
+        assert!(!panes.state.tab_annotate_mode(active));
     });
 }
 
@@ -1314,9 +1330,9 @@ fn a_child_shown_again_returns_to_the_pane() {
     with_storage(|dir| {
         let state = state(dir);
         let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::default();
+        let panes = Panes::placed();
         open_in_split(&state, &panes, active, "localhost:5173/a");
-        let placed = panes.run(|children| children.place(active, PANE));
+        let placed = panes.run(|children| children.place(&state, active, PANE));
         assert!(placed.is_ok(), "{placed:?}");
 
         panes.run(|children| children.suspend());
@@ -1333,5 +1349,46 @@ fn a_child_shown_again_returns_to_the_pane() {
         );
         assert!(shown.is_ok(), "{shown:?}");
         assert_eq!(panes.children.on_screen(&panes.label(active)), Some(PANE));
+    });
+}
+
+#[test]
+fn a_page_opened_before_the_pane_reports_its_bounds_stays_off_the_main_ui() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::default();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let label = panes.label(active);
+        assert_eq!(panes.children.page(&label), Some(at("localhost:5173/a")));
+        assert_eq!(panes.children.on_screen(&label), None);
+
+        let placed = panes.run(|children| children.place(&state, active, PANE));
+        assert!(placed.is_ok(), "{placed:?}");
+        assert_eq!(panes.children.on_screen(&label), Some(PANE));
+    });
+}
+
+#[test]
+fn the_pane_bounds_place_only_the_active_tabs_page() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, second) = two_tabs(&state, dir);
+        let panes = Panes::placed();
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(first) });
+        assert!(selected.is_ok(), "{selected:?}");
+        open_in_split(&state, &panes, first, "localhost:3000/a");
+        let selected = panes.apply(&state, Command::SelectTab { key: wire(second) });
+        assert!(selected.is_ok(), "{selected:?}");
+        panes.run(|children| children.park(first));
+        let moved = PaneBounds {
+            width: 600.0,
+            ..PANE
+        };
+
+        let placed = panes.run(|children| children.place(&state, first, moved));
+        assert!(placed.is_ok(), "{placed:?}");
+        assert_eq!(panes.children.on_screen(&panes.label(first)), None);
+        assert_eq!(panes.state.pane_bounds(), Some(moved));
     });
 }

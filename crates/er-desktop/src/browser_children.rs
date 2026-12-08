@@ -38,7 +38,7 @@ struct Opened {
 pub struct TabChildren<'a> {
     pub children: &'a dyn ChildWebviews,
     pub browsers: &'a BrowserRegistry,
-    pub annotate: &'a BrowserWebviewState,
+    pub state: &'a BrowserWebviewState,
 }
 
 fn failed(message: impl std::fmt::Display) -> ErError {
@@ -91,9 +91,21 @@ impl TabChildren<'_> {
         self.children.refocus();
     }
 
-    pub fn place(&self, key: TabKey, bounds: PaneBounds) -> Result<(), ErError> {
-        self.annotate.set_pane_bounds(bounds);
-        let Some(label) = self.browsers.label(key) else {
+    pub fn place(
+        &self,
+        desktop: &DesktopState,
+        key: TabKey,
+        bounds: PaneBounds,
+    ) -> Result<(), ErError> {
+        self.state.set_pane_bounds(bounds);
+        if !is_active(desktop, key) {
+            return Ok(());
+        }
+        let browser = saved(&desktop.view, key)?;
+        if browser.layout == BrowserLayout::Hidden || blank(browser.url.trim()) {
+            return Ok(());
+        }
+        let Some((label, _)) = self.child(key) else {
             return Ok(());
         };
         self.children.place(&label, bounds).map_err(failed)
@@ -110,11 +122,21 @@ impl TabChildren<'_> {
         let Some(label) = shown else {
             return Ok(());
         };
-        if let Some(bounds) = self.annotate.pane_bounds() {
-            self.children.place(&label, bounds).map_err(failed)?;
+        let placed = self.state.pane_bounds();
+        match placed {
+            Some(bounds) => {
+                self.children.place(&label, bounds).map_err(failed)?;
+                let annotate = self.state.tab_annotate_mode(key);
+                self.children.show(&label, annotate).map_err(failed)?;
+            }
+            None => self.children.park(&label),
         }
-        let annotate = self.annotate.tab_annotate_mode(key);
-        self.children.show(&label, annotate).map_err(failed)
+        match self.state.pane_bounds() {
+            Some(latest) if placed != Some(latest) => {
+                self.children.place(&label, latest).map_err(failed)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn open(&self, key: TabKey, url: &str, navigate: bool) -> Result<Opened, ErError> {
@@ -173,8 +195,7 @@ impl TabChildren<'_> {
         if blank(url) {
             return Ok(());
         }
-        self.annotate
-            .set_tab_annotate_mode(key, browser.annotate_mode);
+        self.state.set_tab_annotate_mode(key, browser.annotate_mode);
         self.open(key, url, navigate)?;
         self.reveal(key)
     }
@@ -193,8 +214,7 @@ impl TabChildren<'_> {
         if browser.layout == BrowserLayout::Hidden {
             return Ok(());
         }
-        self.annotate
-            .set_tab_annotate_mode(key, browser.annotate_mode);
+        self.state.set_tab_annotate_mode(key, browser.annotate_mode);
         if blank(browser.url.trim()) {
             return Ok(());
         }
@@ -244,7 +264,7 @@ impl TabChildren<'_> {
             self.children.park(&entry.label);
             self.children.close(&entry.label);
         }
-        self.annotate.forget(key);
+        self.state.forget(key);
     }
 
     pub fn suspend(&self) {

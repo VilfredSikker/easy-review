@@ -265,7 +265,8 @@ impl ChildWebviews for AppChildren<'_> {
             bounds.width.max(1.0),
             bounds.height.max(1.0),
         ))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+        wv.show().map_err(|e| e.to_string())
     }
 
     fn show(&self, label: &str, annotate: bool) -> Result<(), String> {
@@ -311,7 +312,7 @@ fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) ->
     run(&TabChildren {
         children: &children,
         browsers: &browsers,
-        annotate: &browser_state,
+        state: &browser_state,
     })
 }
 
@@ -496,7 +497,7 @@ pub fn browser_set_bounds(
         width,
         height,
     };
-    with_children(&app, |children| children.place(key, bounds))
+    with_children(&app, |children| children.place(&desktop, key, bounds))
 }
 
 #[tauri::command]
