@@ -206,7 +206,7 @@ function handleEscape(e: KeyboardEvent): boolean {
     dismissBrowserAnnotationComposer();
     return handled(e);
   }
-  if (browser.annotateMode) {
+  if (browser.annotateMode && browser.layout !== "hidden") {
     void browser.setAnnotateMode(false);
     return handled(e);
   }

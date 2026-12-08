@@ -1,9 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 
 export const BROWSER_MESSAGE_EVENT = "browser://message";
-export const BROWSER_MENU_EVENT = "browser://menu";
 
 export interface BrowserMenuState {
   tipsOn: boolean;
@@ -16,14 +15,15 @@ export interface BrowserMenuState {
   confirmClearAll: boolean;
 }
 
-export async function listenBrowserMenu(handler: (action: string) => void): Promise<UnlistenFn> {
-  return listen<string>(BROWSER_MENU_EVENT, (event) => {
-    if (typeof event.payload === "string") handler(event.payload);
-  });
-}
-
-export async function browserMenu(x: number, y: number, state: BrowserMenuState): Promise<void> {
-  await invoke("browser_menu", { x, y, state });
+export async function browserMenu(
+  x: number,
+  y: number,
+  state: BrowserMenuState,
+  onPick: (action: string) => void,
+): Promise<void> {
+  const channel = new Channel<string>();
+  channel.onmessage = onPick;
+  await invoke("browser_menu", { x, y, state, onPick: channel });
 }
 
 export async function listenBrowserMessages(

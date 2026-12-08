@@ -22,6 +22,7 @@ const state = {
   arenaOverlayOpen: false,
   inTour: false,
   annotateMode: false,
+  browserVisible: false,
 };
 let visiblePath: string | null = null;
 
@@ -123,7 +124,9 @@ mock.module("./terminal.svelte", () => ({
 }));
 mock.module("./browser.svelte", () => ({
   browser: {
-    layout: "hidden",
+    get layout() {
+      return state.browserVisible ? "split" : "hidden";
+    },
     get annotateMode() {
       return state.annotateMode;
     },
@@ -293,7 +296,17 @@ describe("Escape precedence", () => {
     });
   });
 
+  it("still blurs a field when annotation mode is on but the browser is hidden", () => {
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "field.blur"],
+      prevented: true,
+    });
+  });
+
   it("ends annotation mode before blurring a field, after the modals and overlays", () => {
+    state.browserVisible = true;
     state.annotateMode = true;
     state.focusedField = true;
     expect(press({ key: "Escape" })).toEqual({

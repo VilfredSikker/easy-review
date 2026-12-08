@@ -1,9 +1,11 @@
 use er_protocol::{ErError, ErErrorKind};
 use serde::Deserialize;
+use std::sync::Mutex;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
-use tauri::{AppHandle, Emitter, LogicalPosition, Window};
 
-pub const BROWSER_MENU_EVENT: &str = "browser://menu";
+use tauri::ipc::Channel;
+use tauri::{AppHandle, LogicalPosition, Manager, State, Window};
+
 const ID_PREFIX: &str = "er.browser_menu.";
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -85,9 +87,39 @@ pub fn action_of(id: &str) -> Option<&str> {
     id.strip_prefix(ID_PREFIX)
 }
 
+pub struct MenuPicks<T>(Mutex<Option<T>>);
+
+impl<T> Default for MenuPicks<T> {
+    fn default() -> Self {
+        Self(Mutex::new(None))
+    }
+}
+
+impl<T> MenuPicks<T> {
+    pub fn arm(&self, channel: T) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(channel);
+        }
+    }
+
+    pub fn deliver(&self, id: &str, send: impl FnOnce(&T, &str)) {
+        let Some(action) = action_of(id) else {
+            return;
+        };
+        let channel = self.0.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(channel) = channel {
+            send(&channel, action);
+        }
+    }
+}
+
+pub type BrowserMenuPicks = MenuPicks<Channel<String>>;
+
 pub fn relay_menu_event(app: &AppHandle, id: &str) {
-    if let Some(action) = action_of(id) {
-        let _ = app.emit(BROWSER_MENU_EVENT, action);
+    if let Some(picks) = app.try_state::<BrowserMenuPicks>() {
+        picks.deliver(id, |channel, action| {
+            let _ = channel.send(action.to_string());
+        });
     }
 }
 
@@ -137,8 +169,11 @@ pub async fn browser_menu(
     x: f64,
     y: f64,
     state: BrowserMenuState,
+    on_pick: Channel<String>,
+    picks: State<'_, BrowserMenuPicks>,
 ) -> Result<(), ErError> {
     let menu = build(&app, state).map_err(failed)?;
+    picks.arm(on_pick);
     window
         .popup_menu_at(&menu, LogicalPosition::new(x, y))
         .map_err(failed)
@@ -224,6 +259,31 @@ mod tests {
         };
         assert_eq!(label("clear_page"), Some("Confirm clear page"));
         assert_eq!(label("clear_all"), Some("Clear all"));
+    }
+
+    #[test]
+    fn a_pick_goes_only_to_the_armed_channel_and_only_once() {
+        let picks = MenuPicks::<&str>::default();
+        let mut sent: Vec<(String, String)> = Vec::new();
+        let mut record =
+            |channel: &&str, action: &str| sent.push((channel.to_string(), action.to_string()));
+
+        picks.deliver(&menu_id("clear_all"), &mut record);
+        picks.arm("main");
+        picks.deliver("er.select_all", &mut record);
+        picks.deliver("some.other.item", &mut record);
+        picks.deliver(&menu_id("clear_all"), &mut record);
+        picks.deliver(&menu_id("tips"), &mut record);
+
+        assert_eq!(sent, [("main".to_string(), "clear_all".to_string())]);
+    }
+
+    #[test]
+    fn nothing_is_emitted_on_the_event_bus() {
+        let source = include_str!("browser_menu.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+        assert!(!production.contains(".emit("));
+        assert!(!production.contains("Emitter"));
     }
 
     #[test]

@@ -80,8 +80,8 @@ describe("BrowserView toolbar", () => {
       "canCopyPage: copyablePageCount > 0",
       "canCopyAll: copyableTotal > 0",
       "canCopyLink: hasPage",
-      "confirmClearPage: pendingClearPage",
-      "confirmClearAll: pendingClearAll",
+      "confirmClearPage: clearPageArmed",
+      "confirmClearAll: clearAllArmed",
     ]) {
       expect(open).toContain(field);
     }
@@ -93,6 +93,14 @@ describe("BrowserView toolbar", () => {
     expect(route).toContain("copyLink()");
     expect(src).not.toContain("AnchoredMenu");
     expect(src).not.toContain("menuOpen");
+  });
+
+  it("drops a pending clear confirm when the tab or page changes, and on destroy", () => {
+    const at = src.indexOf("void activeTab;\n    void currentPageUrl();");
+    expect(at).toBeGreaterThan(0);
+    expect(src.slice(at, at + 120)).toContain("resetPendingClear();");
+    const destroy = src.slice(src.indexOf("onDestroy(() => {"));
+    expect(destroy.slice(0, 200)).toContain("resetPendingClear();");
   });
 
   it("turns annotation off, and only off, when the page asks", () => {

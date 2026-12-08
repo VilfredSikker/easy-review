@@ -6,6 +6,7 @@
   import { browser, pageKey } from "$lib/stores/browser.svelte";
   import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
+  import { ConfirmGate } from "$lib/confirmGate";
   import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
@@ -20,7 +21,6 @@
     browserSendToPage,
     browserSetAnnotateMode,
     browserSetBounds,
-    listenBrowserMenu,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
   import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
@@ -44,10 +44,10 @@
   } from "$lib/stores/keyboard";
   import { overlay } from "$lib/stores/overlay.svelte";
 
-  let pendingClearPage = $state(false);
-  let pendingClearAll = $state(false);
-  let clearPageTimer: ReturnType<typeof setTimeout> | undefined;
-  let clearAllTimer: ReturnType<typeof setTimeout> | undefined;
+  let clearPageArmed = $state(false);
+  let clearAllArmed = $state(false);
+  const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
+  const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
@@ -89,10 +89,21 @@
       canCopyPage: copyablePageCount > 0,
       canCopyAll: copyableTotal > 0,
       canCopyLink: hasPage,
-      confirmClearPage: pendingClearPage,
-      confirmClearAll: pendingClearAll,
-    }).catch((err) => console.warn("[er] browser menu failed", err));
+      confirmClearPage: clearPageArmed,
+      confirmClearAll: clearAllArmed,
+    }, onMenuAction).catch((err) => console.warn("[er] browser menu failed", err));
   }
+
+  function resetPendingClear() {
+    clearPageGate.reset();
+    clearAllGate.reset();
+  }
+
+  $effect(() => {
+    void activeTab;
+    void currentPageUrl();
+    resetPendingClear();
+  });
 
   function onMenuAction(action: string) {
     switch (action) {
@@ -481,14 +492,11 @@
     const onPage = all.filter((a) => annotationMatchesPage(a.url, currentPageUrl()));
     const count = onPage.length;
     if (count === 0) return;
-    if (!pendingClearPage) {
-      pendingClearPage = true;
-      clearTimeout(clearPageTimer);
-      clearPageTimer = setTimeout(() => (pendingClearPage = false), 3000);
+    if (!clearPageGate.armed) {
+      clearPageGate.arm();
       return;
     }
-    clearTimeout(clearPageTimer);
-    pendingClearPage = false;
+    clearPageGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations_for_page", { pageUrl: pageKey(currentPageUrl()) });
     syncPinsToPage();
@@ -497,14 +505,11 @@
   async function clearAnnotationsAll() {
     const count = pageView.current?.ui_annotations?.length ?? 0;
     if (count === 0) return;
-    if (!pendingClearAll) {
-      pendingClearAll = true;
-      clearTimeout(clearAllTimer);
-      clearAllTimer = setTimeout(() => (pendingClearAll = false), 3000);
+    if (!clearAllGate.armed) {
+      clearAllGate.arm();
       return;
     }
-    clearTimeout(clearAllTimer);
-    pendingClearAll = false;
+    clearAllGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations", {});
     syncPinsToPage();
@@ -682,7 +687,6 @@
 
   let resizeObserver: ResizeObserver | null = null;
   let unlistenBrowser: (() => void) | null = null;
-  let unlistenMenu: (() => void) | null = null;
 
   $effect(() => {
     if (composerOpenInPage) {
@@ -697,9 +701,6 @@
 
   onMount(() => {
     if (browser.annotateMode) markWaitingForReadiness();
-    void listenBrowserMenu(onMenuAction).then((fn) => {
-      unlistenMenu = fn;
-    });
     void listenBrowserMessages((payload) => {
       handleBrowserPayload(payload);
       if ((payload as { __er_ready?: boolean }).__er_ready) {
@@ -722,7 +723,7 @@
 
   onDestroy(() => {
     unlistenBrowser?.();
-    unlistenMenu?.();
+    resetPendingClear();
     resizeObserver?.disconnect();
     if (readinessTimer !== null) clearTimeout(readinessTimer);
     if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);

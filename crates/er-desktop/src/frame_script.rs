@@ -60,6 +60,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
 
   document.addEventListener('keydown',function(ev){
     if(ev.key!=='Escape'||!annotateActive||composerEl)return;
+    ev.stopImmediatePropagation();
     reportToHost({__er_annotate_off:true});
   },true);
 
