@@ -255,6 +255,7 @@ pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Res
         key,
         force,
         adopt_head_oid: None,
+        background: false,
     };
     cleared(send(state, &active.tab, command)?)
 }
@@ -281,6 +282,7 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
         key,
         force: true,
         adopt_head_oid,
+        background: false,
     };
     let reviewed_cleared = cleared(send(state, &active.tab, command)?)?;
     // The refresh may have resolved the base again.

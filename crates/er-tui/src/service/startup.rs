@@ -215,6 +215,17 @@ pub enum Refresh {
     Watched { files: usize },
 }
 
+impl Refresh {
+    pub fn diff(self, key: TabKey) -> Command {
+        Command::RefreshDiff {
+            key,
+            force: false,
+            adopt_head_oid: None,
+            background: matches!(self, Self::Watched { .. }),
+        }
+    }
+}
+
 pub struct Pending {
     pub key: TabKey,
     pub workspace: String,

@@ -1042,6 +1042,7 @@ mod tests {
             er_github::FakeGitHub::default()
                 .with_pr_comment_bundle_cached(Err(er_github::GhError::RateLimited {
                     reset_epoch_secs: Some(1),
+                    kind: er_github::RateKind::Exhausted,
                     message: String::new(),
                 }))
                 .with_overview_remote(Ok(None)),

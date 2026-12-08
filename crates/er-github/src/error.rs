@@ -1,5 +1,12 @@
 use std::fmt;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RateKind {
+    Exhausted,
+    SlowDown,
+    OverBudget,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GhError {
     NotInstalled,
@@ -15,6 +22,7 @@ pub enum GhError {
     },
     RateLimited {
         reset_epoch_secs: Option<u64>,
+        kind: RateKind,
         message: String,
     },
     TooLarge {
@@ -56,11 +64,10 @@ impl fmt::Display for GhError {
             | Self::Network { message }
             | Self::Local { message } => write!(f, "{message}"),
             Self::RateLimited {
-                reset_epoch_secs, ..
-            } => match reset_epoch_secs.and_then(local_clock) {
-                Some(at) => write!(f, "GitHub rate limit reached, resets at {at}."),
-                None => write!(f, "GitHub rate limit reached, try again later."),
-            },
+                reset_epoch_secs,
+                kind,
+                ..
+            } => rate_limited(f, *kind, *reset_epoch_secs),
             Self::Tool { stderr, .. } if stderr.trim().is_empty() => {
                 write!(f, "gh exited with an error")
             }
@@ -69,9 +76,29 @@ impl fmt::Display for GhError {
     }
 }
 
-fn local_clock(epoch_secs: u64) -> Option<String> {
+fn rate_limited(f: &mut fmt::Formatter<'_>, kind: RateKind, reset: Option<u64>) -> fmt::Result {
+    match (kind, reset) {
+        (RateKind::Exhausted, reset) => match reset.and_then(|at| local_clock(at, "%H:%M")) {
+            Some(at) => write!(f, "GitHub rate limit reached, resets at {at}."),
+            None => write!(f, "GitHub rate limit reached, try again later."),
+        },
+        (RateKind::SlowDown, reset) => match reset.and_then(|at| local_clock(at, "%H:%M:%S")) {
+            Some(at) => write!(f, "GitHub asked er to slow down, try again after {at}."),
+            None => write!(f, "GitHub asked er to slow down, try again later."),
+        },
+        (RateKind::OverBudget, reset) => match reset.and_then(|at| local_clock(at, "%H:%M:%S")) {
+            Some(at) => write!(
+                f,
+                "Automatic GitHub refreshes are over er's own limit until {at}."
+            ),
+            None => write!(f, "Automatic GitHub refreshes are over er's own limit."),
+        },
+    }
+}
+
+pub(crate) fn local_clock(epoch_secs: u64, format: &str) -> Option<String> {
     let at = chrono::DateTime::from_timestamp(i64::try_from(epoch_secs).ok()?, 0)?;
-    Some(at.with_timezone(&chrono::Local).format("%H:%M").to_string())
+    Some(at.with_timezone(&chrono::Local).format(format).to_string())
 }
 
 impl std::error::Error for GhError {}

@@ -219,6 +219,7 @@ fn stale_sync_with_adopted_head_reattaches_every_kind() -> anyhow::Result<()> {
             key,
             force: true,
             adopt_head_oid: Some("a".repeat(40)),
+            background: false,
         };
         handle.send_and_wait_with(sync, WAIT)?;
 

@@ -347,6 +347,7 @@ pub(crate) fn reload_input(content: &TabContent, mode: DiffMode) -> LoadInput {
         committed_unpushed: content.diff.meta.committed_unpushed,
         kept: None,
         warmed: None,
+        background: false,
     }
 }
 
@@ -1098,6 +1099,7 @@ fn handle_command(
             key,
             force,
             adopt_head_oid,
+            background,
         } => {
             if !state.view().tabs.contains_key(&key) {
                 return refuse_unknown_tab(reply);
@@ -1110,6 +1112,7 @@ fn handle_command(
                 input.fetch_pr_refs = force;
                 input.refresh_pr = force;
                 input.adopt_head_oid = adopt_head_oid;
+                input.background = background;
                 Ok(input)
             });
         }

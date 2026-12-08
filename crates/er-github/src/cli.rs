@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::actions::{PrAction, RepoMergeSettings};
+use crate::burst::{BurstGuard, Refusal, BURST_CALLS, BURST_REFILL_SECS};
 use crate::cache::TtlCache;
-use crate::classify::{classify, GhOutput};
-use crate::error::GhError;
+use crate::classify::{classify, classify_at, GhOutput};
+use crate::error::{GhError, RateKind};
 use crate::gate::{Caller, Clock, RateBlock, RateGate};
 use crate::ledger::{Ledger, RateSample, UsageReport};
 use crate::pending_review::PendingReview;
@@ -53,6 +54,7 @@ pub struct CliGitHub {
     runner: Arc<dyn GhRunner>,
     caches: Arc<Caches>,
     gate: Arc<RateGate>,
+    burst: Arc<BurstGuard>,
     ledger: Arc<Ledger>,
     clock: Arc<Clock>,
     caller: Caller,
@@ -68,6 +70,7 @@ impl CliGitHub {
             runner,
             caches: Arc::new(Caches::new()),
             gate: Arc::new(RateGate::new(Arc::clone(&clock))),
+            burst: Arc::new(BurstGuard::default()),
             ledger: Arc::new(Ledger::default()),
             clock,
             caller: Caller::User,
@@ -80,6 +83,7 @@ impl CliGitHub {
             runner: Arc::clone(&self.runner),
             caches: Arc::clone(&self.caches),
             gate: Arc::clone(&self.gate),
+            burst: Arc::clone(&self.burst),
             ledger: Arc::clone(&self.ledger),
             clock: Arc::clone(&self.clock),
             caller: Caller::Background,
@@ -173,7 +177,11 @@ impl CliGitHub {
         env: &[(&str, &str)],
         timeout: std::time::Duration,
     ) -> Result<GhOutput, GhError> {
-        if let Err(held) = self.gate.admit(self.caller) {
+        let admitted = self
+            .gate
+            .admit(self.caller)
+            .and_then(|()| self.admit_burst(args));
+        if let Err(held) = admitted {
             let line = self
                 .ledger
                 .record_held((self.clock)(), args, self.caller, &held);
@@ -194,14 +202,15 @@ impl CliGitHub {
             max_stdout,
             env,
         };
-        let output = classify(self.runner.run(&call), include, paginated);
+        let output = classify_at(self.runner.run(&call), include, paginated, (self.clock)());
+        let output = self.resolve_reset(output);
         let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let line = self
             .ledger
             .record_result((self.clock)(), args, self.caller, &output, elapsed);
         log_call(line);
         self.gate.observe(reaches_api(args), &output);
-        let output = output?;
+        let output = output.map_err(|error| self.named_hold(error))?;
         if let Some(cap) = max_stdout {
             if output.body.len() > cap {
                 return Err(GhError::TooLarge {
@@ -210,6 +219,88 @@ impl CliGitHub {
             }
         }
         Ok(output)
+    }
+
+    fn admit_burst(&self, args: &[String]) -> Result<(), GhError> {
+        if self.caller == Caller::User || !reaches_api(args) {
+            return Ok(());
+        }
+        match self.burst.take((self.clock)()) {
+            Ok(()) => Ok(()),
+            Err(Refusal::First(error)) => {
+                log::warn!(
+                    target: "er.github",
+                    "background gh calls passed er's limit ({BURST_CALLS} at once, then one per \
+                     {BURST_REFILL_SECS}s); skipping them until it refills. Top gh calls this hour: {}",
+                    self.usage_top(5)
+                );
+                Err(error)
+            }
+            Err(Refusal::Again(error)) => Err(error),
+        }
+    }
+
+    fn resolve_reset(&self, output: Result<GhOutput, GhError>) -> Result<GhOutput, GhError> {
+        let Err(GhError::RateLimited {
+            reset_epoch_secs,
+            kind: RateKind::Exhausted,
+            message,
+        }) = output
+        else {
+            return output;
+        };
+        let known = |reset_epoch_secs| GhError::RateLimited {
+            reset_epoch_secs,
+            kind: RateKind::Exhausted,
+            message: message.clone(),
+        };
+        let held = self
+            .gate
+            .blocked()
+            .is_some_and(|block| block.kind == RateKind::Exhausted);
+        let now = (self.clock)();
+        let sample = (!held).then(|| self.sample_rate_limit(now)).flatten();
+        let Some(sample) = sample else {
+            return Err(known(reset_epoch_secs));
+        };
+        Err(match spent_bucket(&sample, now) {
+            Spent::Bucket(name, reset) => {
+                log::info!(target: "er.github", "rate limit: the {name} budget is spent until {reset}");
+                known(Some(reset))
+            }
+            Spent::None if reset_epoch_secs.is_some() => known(reset_epoch_secs),
+            Spent::None => {
+                log::info!(
+                    target: "er.github",
+                    "rate limit with no reset and budget left in every bucket; treating it as a slow-down"
+                );
+                GhError::RateLimited {
+                    reset_epoch_secs: None,
+                    kind: RateKind::SlowDown,
+                    message: message.clone(),
+                }
+            }
+            Spent::Unread => known(reset_epoch_secs),
+        })
+    }
+
+    fn named_hold(&self, error: GhError) -> GhError {
+        match error {
+            GhError::RateLimited {
+                reset_epoch_secs: None,
+                kind: RateKind::SlowDown,
+                message,
+            } => GhError::RateLimited {
+                reset_epoch_secs: self
+                    .gate
+                    .blocked()
+                    .filter(|block| block.kind == RateKind::SlowDown)
+                    .map(|block| block.until_epoch_secs),
+                kind: RateKind::SlowDown,
+                message,
+            },
+            error => error,
+        }
     }
 
     pub(crate) fn run_detached(&self, args: &[String], dir: Option<&str>) -> std::io::Result<()> {
@@ -244,6 +335,27 @@ fn log_call(line: Option<String>) {
     if let Some(line) = line {
         log::info!(target: "er.github", "{line}");
     }
+}
+
+enum Spent {
+    Bucket(&'static str, u64),
+    None,
+    Unread,
+}
+
+fn spent_bucket(sample: &RateSample, now: u64) -> Spent {
+    let buckets = [("graphql", sample.graphql), ("core", sample.core)];
+    if buckets.iter().all(|(_, bucket)| bucket.is_none()) {
+        return Spent::Unread;
+    }
+    buckets
+        .into_iter()
+        .filter_map(|(name, bucket)| Some((name, bucket?)))
+        .filter(|(_, bucket)| bucket.remaining == 0 && bucket.reset > now)
+        .max_by_key(|(_, bucket)| bucket.reset)
+        .map_or(Spent::None, |(name, bucket)| {
+            Spent::Bucket(name, bucket.reset)
+        })
 }
 
 fn reaches_api(args: &[String]) -> bool {
@@ -1109,6 +1221,7 @@ mod tests {
         let background = github.background_view();
         let held = GhError::RateLimited {
             reset_epoch_secs: Some(RESET),
+            kind: crate::RateKind::Exhausted,
             message: String::new(),
         };
 
@@ -1152,6 +1265,7 @@ mod tests {
         let background = at(&now, &runner).background_view();
         let unknown = GhError::RateLimited {
             reset_epoch_secs: None,
+            kind: crate::RateKind::Exhausted,
             message: String::new(),
         };
         assert!(matches!(
@@ -1203,6 +1317,7 @@ mod tests {
             vec![crate::RateBlock {
                 until_epoch_secs: RESET,
                 reset_known: true,
+                kind: crate::RateKind::Exhausted,
             }]
         );
     }
@@ -1214,15 +1329,17 @@ mod tests {
             &["gh", "api", "--include", "graphql"],
             graphql_rate_limited(),
         );
-        runner.script(
-            &["gh", "api", "rate_limit"],
-            Ok(ScriptedRunner::output(
-                0,
-                r#"{"resources":{"graphql":{"limit":5000,"used":5000,"remaining":0,"reset":1793976383},
+        for _ in 0..2 {
+            runner.script(
+                &["gh", "api", "rate_limit"],
+                Ok(ScriptedRunner::output(
+                    0,
+                    r#"{"resources":{"graphql":{"limit":5000,"used":5000,"remaining":0,"reset":1793976383},
                    "core":{"limit":5000,"used":92,"remaining":4908,"reset":1793977000}}}"#,
-                "",
-            )),
-        );
+                    "",
+                )),
+            );
+        }
         let now = Arc::new(AtomicU64::new(RESET - 600));
         let github = at(&now, &runner);
         let background = github.background_view();
@@ -1282,7 +1399,8 @@ mod tests {
         now.store(RESET + 80, Ordering::SeqCst);
         let line = github.usage_minute().unwrap_or_default();
         assert!(line.contains("graphql 5000/5000"), "{line}");
-        assert_eq!(runner.calls().len(), 3);
+        assert_eq!(runner.calls().len(), 2);
+        assert_eq!(runner.rate_limit_reads(), 2);
         let samples = github.usage_report().rate_limit_samples;
         assert_eq!(samples.len(), 1);
         assert_eq!(samples[0].calls_since_last, 2);
@@ -1292,6 +1410,7 @@ mod tests {
     fn the_rate_limit_error_names_the_reset_or_says_later() {
         let unknown = GhError::RateLimited {
             reset_epoch_secs: None,
+            kind: crate::RateKind::Exhausted,
             message: "API rate limit already exceeded for user ID 1.".into(),
         };
         assert_eq!(
@@ -1300,6 +1419,7 @@ mod tests {
         );
         let known = GhError::RateLimited {
             reset_epoch_secs: Some(RESET),
+            kind: crate::RateKind::Exhausted,
             message: String::new(),
         }
         .to_string();
@@ -1312,5 +1432,227 @@ mod tests {
             known,
             format!("GitHub rate limit reached, resets at {local}.")
         );
+    }
+
+    const CORE_RESET: u64 = RESET - 1_200;
+    const GRAPHQL_RESET: u64 = RESET + 900;
+
+    fn buckets(
+        graphql_remaining: u64,
+        core_remaining: u64,
+    ) -> std::io::Result<std::process::Output> {
+        let body = format!(
+            r#"{{"resources":{{"graphql":{{"limit":5000,"used":{},"remaining":{graphql_remaining},"reset":{GRAPHQL_RESET}}},
+               "core":{{"limit":5000,"used":81,"remaining":{core_remaining},"reset":{CORE_RESET}}}}}}}"#,
+            5000 - graphql_remaining
+        );
+        Ok(ScriptedRunner::output(0, body, ""))
+    }
+
+    fn local(epoch_secs: u64, format: &str) -> String {
+        chrono::DateTime::from_timestamp(i64::try_from(epoch_secs).unwrap(), 0)
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .format(format)
+            .to_string()
+    }
+
+    #[test]
+    fn the_spent_bucket_sets_the_reset_not_the_header_or_a_guess() {
+        let header_with_core_reset = format!(
+            "HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\n\
+             X-Ratelimit-Reset: {CORE_RESET}\r\n\r\n\
+             {{\"message\":\"API rate limit exceeded\"}}"
+        );
+        let porcelain = "GraphQL: API rate limit already exceeded for user ID 1.";
+        for (prefix, answer) in [
+            (
+                ["gh", "api", "--include", "graphql"].as_slice(),
+                ScriptedRunner::output(1, header_with_core_reset.clone(), "gh: (HTTP 403)"),
+            ),
+            (
+                ["gh", "pr", "checks"].as_slice(),
+                ScriptedRunner::output(1, "", porcelain),
+            ),
+        ] {
+            let runner = Arc::new(ScriptedRunner::new());
+            runner.script(prefix, Ok(answer));
+            runner.script(&["gh", "api", "rate_limit"], buckets(0, 4919));
+            let now = Arc::new(AtomicU64::new(CORE_RESET - 600));
+            let github = at(&now, &runner);
+            let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let sink = Arc::clone(&heard);
+            github.on_rate_limit(move |block| sink.lock().unwrap().push(block));
+            let background = github.background_view();
+            let error = if prefix[1] == "pr" {
+                background.pr_checks_remote("o", "r", 7).unwrap_err()
+            } else {
+                background.repo_merge_settings("o", "r").unwrap_err()
+            };
+
+            assert!(
+                matches!(
+                    error,
+                    GhError::RateLimited {
+                        reset_epoch_secs: Some(GRAPHQL_RESET),
+                        kind: RateKind::Exhausted,
+                        ..
+                    }
+                ),
+                "{error:?}"
+            );
+            let block = RateBlock {
+                until_epoch_secs: GRAPHQL_RESET,
+                reset_known: true,
+                kind: RateKind::Exhausted,
+            };
+            assert_eq!(github.rate_limited(), Some(block));
+            assert_eq!(*heard.lock().unwrap(), vec![block]);
+            assert_eq!(
+                block.error().to_string(),
+                format!(
+                    "GitHub rate limit reached, resets at {}.",
+                    local(GRAPHQL_RESET, "%H:%M")
+                )
+            );
+            now.store(CORE_RESET + 1, Ordering::SeqCst);
+            assert!(background.repo_merge_settings("o", "r").is_err());
+            assert_eq!(runner.calls().len(), 1, "a call ran after the core reset");
+            assert_eq!(runner.rate_limit_reads(), 1);
+        }
+    }
+
+    #[test]
+    fn a_rate_limit_with_budget_left_everywhere_is_held_as_a_slow_down() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "pr", "checks"],
+            Ok(ScriptedRunner::output(1, "", "API rate limit exceeded")),
+        );
+        runner.script(&["gh", "api", "rate_limit"], buckets(4000, 4919));
+        let now = Arc::new(AtomicU64::new(CORE_RESET - 600));
+        let github = at(&now, &runner);
+        let error = github.background_view().pr_checks_remote("o", "r", 7);
+        let held_until = CORE_RESET - 600 + crate::UNKNOWN_RESET_SECS;
+        assert!(matches!(
+            error,
+            Err(GhError::RateLimited {
+                reset_epoch_secs: Some(until),
+                kind: RateKind::SlowDown,
+                ..
+            }) if until == held_until
+        ));
+        assert_eq!(
+            github.rate_limited(),
+            Some(RateBlock {
+                until_epoch_secs: CORE_RESET - 600 + crate::UNKNOWN_RESET_SECS,
+                reset_known: false,
+                kind: RateKind::SlowDown,
+            })
+        );
+    }
+
+    #[test]
+    fn a_spent_header_reset_stands_when_the_read_shows_budget_left() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            graphql_rate_limited(),
+        );
+        runner.script(&["gh", "api", "rate_limit"], buckets(4000, 4919));
+        let now = Arc::new(AtomicU64::new(RESET - 600));
+        let github = at(&now, &runner);
+        assert!(github
+            .background_view()
+            .repo_merge_settings("o", "r")
+            .is_err());
+        assert_eq!(
+            github.rate_limited(),
+            Some(RateBlock {
+                until_epoch_secs: RESET,
+                reset_known: true,
+                kind: RateKind::Exhausted,
+            })
+        );
+    }
+
+    #[test]
+    fn a_secondary_limit_honours_retry_after_and_reads_no_hourly_reset() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "api", "--include", "graphql"],
+            Ok(ScriptedRunner::output(
+                1,
+                format!(
+                    "HTTP/2.0 403 Forbidden\r\nRetry-After: 30\r\nX-Ratelimit-Remaining: 4000\r\n\
+                     X-Ratelimit-Reset: {GRAPHQL_RESET}\r\n\r\n\
+                     {{\"message\":\"You have exceeded a secondary rate limit.\"}}"
+                ),
+                "gh: You have exceeded a secondary rate limit. (HTTP 403)",
+            )),
+        );
+        let start = 1_000_000;
+        let now = Arc::new(AtomicU64::new(start));
+        let github = at(&now, &runner);
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&heard);
+        github.on_rate_limit(move |block| sink.lock().unwrap().push(block));
+        assert!(github
+            .background_view()
+            .repo_merge_settings("o", "r")
+            .is_err());
+        let block = github.rate_limited().unwrap();
+        assert_eq!(block.kind, RateKind::SlowDown);
+        assert!(block.reset_known);
+        assert_eq!(block.until_epoch_secs, start + 30);
+        assert_eq!(runner.rate_limit_reads(), 0);
+        assert_eq!(*heard.lock().unwrap(), vec![block]);
+        assert!(block
+            .error()
+            .to_string()
+            .starts_with("GitHub asked er to slow down, try again after "));
+    }
+
+    #[test]
+    fn a_runaway_background_loop_is_held_to_the_burst_cap() {
+        let runner = Arc::new(ScriptedRunner::new());
+        for _ in 0..400 {
+            runner.script(&["gh", "api"], Ok(ScriptedRunner::output(0, "{}", "")));
+        }
+        let start = 1_800_000_010;
+        let now = Arc::new(AtomicU64::new(start));
+        let github = at(&now, &runner);
+        let background = github.background_view();
+        let minutes = 10;
+        for second in 0..minutes * 60 {
+            now.store(start + second, Ordering::SeqCst);
+            for _ in 0..10 {
+                let _ = background.run_gh_args(&["api", "user"], None);
+            }
+        }
+        let cap = crate::BURST_CALLS + (minutes * 60 - 1) / crate::BURST_REFILL_SECS;
+        let spawned = |runner: &ScriptedRunner| u64::try_from(runner.calls().len()).unwrap();
+        assert_eq!(spawned(&runner), cap);
+
+        let refused = background.run_gh_args(&["api", "user"], None);
+        assert!(matches!(
+            refused,
+            Err(GhError::RateLimited {
+                kind: RateKind::OverBudget,
+                ..
+            })
+        ));
+        assert!(github.run_gh_args(&["api", "user"], None).is_ok());
+        assert_eq!(spawned(&runner), cap + 1);
+        assert_eq!(github.rate_limited(), None);
+
+        let held: u64 = github
+            .usage_report()
+            .top_shapes
+            .iter()
+            .filter(|row| row.caller == "background")
+            .map(|row| row.tally.held)
+            .sum();
+        assert_eq!(held, minutes * 60 * 10 + 1 - cap);
     }
 }

@@ -98,6 +98,7 @@ pub mod testing {
     pub struct ScriptedRunner {
         scripts: Mutex<VecDeque<(Vec<String>, io::Result<Output>)>>,
         calls: Mutex<Vec<Vec<String>>>,
+        rate_limit_reads: Mutex<usize>,
         timeouts: Mutex<Vec<std::time::Duration>>,
     }
 
@@ -122,6 +123,13 @@ pub mod testing {
                 .clone()
         }
 
+        pub fn rate_limit_reads(&self) -> usize {
+            *self
+                .rate_limit_reads
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        }
+
         pub fn timeouts(&self) -> Vec<std::time::Duration> {
             self.timeouts
                 .lock()
@@ -141,10 +149,17 @@ pub mod testing {
     impl GhRunner for ScriptedRunner {
         fn run(&self, call: &GhCall<'_>) -> io::Result<Output> {
             let argv = argv(call.args);
-            self.calls
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(argv.clone());
+            if argv[1..] == ["api", "rate_limit"] {
+                *self
+                    .rate_limit_reads
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) += 1;
+            } else {
+                self.calls
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(argv.clone());
+            }
             self.timeouts
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

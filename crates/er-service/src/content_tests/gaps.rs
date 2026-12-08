@@ -129,6 +129,41 @@ fn load_remote(handle: &WorkspaceHandle, key: TabKey) -> anyhow::Result<Reply> {
 }
 
 #[test]
+fn a_background_refresh_reads_github_through_the_background_handle() -> anyhow::Result<()> {
+    with_root(|_| {
+        let github = remote_github();
+        let ports_github: Arc<dyn er_github::GitHub> = github.clone();
+        let git: Arc<dyn er_git::Git> = git(RAW);
+        let handle = spawn(WorkspaceDeps::new(Ports {
+            git,
+            github: ports_github,
+        }));
+        let key = TabKey::next();
+        load_remote(&handle, key)?;
+        send(&handle, refresh(key))?;
+        assert!(github.background_calls().is_empty());
+
+        let watched = Command::RefreshDiff {
+            key,
+            force: false,
+            adopt_head_oid: None,
+            background: true,
+        };
+        let diffs = calls_to(&github, "pr_diff_remote(");
+        send(&handle, watched)?;
+        assert_eq!(calls_to(&github, "pr_diff_remote("), diffs + 1);
+        let background = github.background_calls();
+        assert!(
+            background
+                .iter()
+                .any(|call| call.starts_with("pr_diff_remote(")),
+            "{background:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn a_pr_section_is_filled_once_and_read_again_only_on_a_sync() -> anyhow::Result<()> {
     with_root(|_| {
         let github = remote_github();
@@ -161,6 +196,7 @@ fn a_pr_section_is_filled_once_and_read_again_only_on_a_sync() -> anyhow::Result
             key,
             force: true,
             adopt_head_oid: Some("h2".to_string()),
+            background: false,
         };
         send(&handle, sync)?;
         assert_eq!(calls_to(&github, "overview_remote("), 2);

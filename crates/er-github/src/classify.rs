@@ -1,6 +1,6 @@
 //! ADR 0055
 
-use crate::error::GhError;
+use crate::error::{GhError, RateKind};
 use std::collections::BTreeMap;
 use std::process::{ExitStatus, Output};
 
@@ -33,6 +33,15 @@ pub fn classify(
     spawn: std::io::Result<Output>,
     include: bool,
     paginated: bool,
+) -> Result<GhOutput, GhError> {
+    classify_at(spawn, include, paginated, er_core::clock::now_epoch_secs())
+}
+
+pub fn classify_at(
+    spawn: std::io::Result<Output>,
+    include: bool,
+    paginated: bool,
+    now: u64,
 ) -> Result<GhOutput, GhError> {
     let output = match spawn {
         Ok(output) => output,
@@ -74,13 +83,13 @@ pub fn classify(
             });
         }
         if let Some(block) = blocks.iter().find(|block| block.status() >= 400) {
-            return Err(http_error(block, &body, &stderr));
+            return Err(http_error(block, &body, &stderr, now));
         }
         if let Some(block) = blocks
             .iter()
             .find(|block| block.get("x-ratelimit-remaining") == Some("0"))
         {
-            return Err(rate_limited(block, &body));
+            return Err(rate_limited(block, &body, now));
         }
     }
 
@@ -216,7 +225,7 @@ fn parse_header_block(stdout: &[u8], start: usize) -> Option<(GhHeaders, usize)>
     }
 }
 
-fn http_error(block: &GhHeaders, body: &[u8], stderr: &str) -> GhError {
+fn http_error(block: &GhHeaders, body: &[u8], stderr: &str, now: u64) -> GhError {
     let code = block.status();
     let message = if code == 422 {
         unprocessable_message(body, stderr, code)
@@ -226,9 +235,9 @@ fn http_error(block: &GhHeaders, body: &[u8], stderr: &str) -> GhError {
     match code {
         401 => GhError::Unauthenticated { message },
         404 => GhError::NotFound { message },
-        403 if is_rate_limit(block, body) => rate_limited(block, body),
+        403 if is_rate_limit(block, body) => rate_limited(block, body, now),
         403 => GhError::Forbidden { message },
-        429 => rate_limited(block, body),
+        429 => rate_limited(block, body, now),
         409 => GhError::Conflict { message },
         422 => GhError::Unprocessable { message },
         406 | 413 if is_too_large(body) => GhError::TooLarge { message },
@@ -239,17 +248,51 @@ fn http_error(block: &GhHeaders, body: &[u8], stderr: &str) -> GhError {
     }
 }
 
-fn rate_limited(block: &GhHeaders, body: &[u8]) -> GhError {
+fn rate_limited(block: &GhHeaders, body: &[u8], now: u64) -> GhError {
+    let exhausted = block.get("x-ratelimit-remaining") == Some("0");
+    let slow_down =
+        says_slow_down(&body_text(body)) || (!exhausted && block.get("retry-after").is_some());
+    let kind = if slow_down {
+        RateKind::SlowDown
+    } else {
+        RateKind::Exhausted
+    };
     GhError::RateLimited {
-        reset_epoch_secs: reset_epoch_secs(block),
+        reset_epoch_secs: reset_epoch_secs(block, kind, now),
+        kind,
         message: http_message(body, "", block.status()),
     }
 }
 
 fn is_rate_limit(block: &GhHeaders, body: &[u8]) -> bool {
+    let text = body_text(body).to_ascii_lowercase();
     block.get("x-ratelimit-remaining") == Some("0")
         || block.get("retry-after").is_some()
-        || json_message(body).is_some_and(|m| m.to_ascii_lowercase().contains("rate limit"))
+        || text.contains("rate limit")
+        || says_slow_down(&text)
+}
+
+fn body_text(body: &[u8]) -> String {
+    json_message(body)
+        .into_iter()
+        .chain(json_errors(body))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+const SLOW_DOWN: [&str; 3] = ["secondary rate limit", "abuse detection", "abuse-detection"];
+
+fn says_slow_down(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    SLOW_DOWN.iter().any(|marker| lower.contains(marker))
+}
+
+fn kind_of(text: &str) -> RateKind {
+    if says_slow_down(text) {
+        RateKind::SlowDown
+    } else {
+        RateKind::Exhausted
+    }
 }
 
 fn is_too_large(body: &[u8]) -> bool {
@@ -257,14 +300,14 @@ fn is_too_large(body: &[u8]) -> bool {
     text.contains("too_large") || text.contains("exceeded the maximum number")
 }
 
-fn reset_epoch_secs(block: &GhHeaders) -> Option<u64> {
+fn reset_epoch_secs(block: &GhHeaders, kind: RateKind, now: u64) -> Option<u64> {
     if let Some(secs) = block
         .get("retry-after")
         .and_then(|value| value.trim().parse::<u64>().ok())
     {
-        return Some(er_core::clock::now_epoch_secs().saturating_add(secs));
+        return Some(now.saturating_add(secs));
     }
-    if block.get("x-ratelimit-remaining") == Some("0") {
+    if kind == RateKind::Exhausted && block.get("x-ratelimit-remaining") == Some("0") {
         return block
             .get("x-ratelimit-reset")
             .and_then(|value| value.trim().parse().ok());
@@ -365,15 +408,10 @@ fn stderr_error(stderr: &str, exit_code: i32) -> GhError {
         return match code {
             401 => GhError::Unauthenticated { message },
             404 => GhError::NotFound { message },
-            403 | 429 if message.to_ascii_lowercase().contains("rate limit") => {
-                GhError::RateLimited {
-                    reset_epoch_secs: None,
-                    message,
-                }
-            }
-            403 => GhError::Forbidden { message },
-            429 => GhError::RateLimited {
+            403 if !mentions_rate_limit(&message) => GhError::Forbidden { message },
+            403 | 429 => GhError::RateLimited {
                 reset_epoch_secs: None,
+                kind: kind_of(&message),
                 message,
             },
             409 => GhError::Conflict { message },
@@ -392,9 +430,10 @@ fn stderr_error(stderr: &str, exit_code: i32) -> GhError {
     if lower.contains("too_large") || lower.contains("exceeded the maximum number") {
         return GhError::TooLarge { message };
     }
-    if lower.contains("rate limit") {
+    if mentions_rate_limit(&lower) {
         return GhError::RateLimited {
             reset_epoch_secs: None,
+            kind: kind_of(&lower),
             message,
         };
     }
@@ -424,6 +463,10 @@ fn stderr_error(stderr: &str, exit_code: i32) -> GhError {
         status: exit_code,
         stderr: message,
     }
+}
+
+fn mentions_rate_limit(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("rate limit") || says_slow_down(text)
 }
 
 fn stderr_http_code(stderr: &str) -> Option<u16> {
@@ -602,10 +645,76 @@ mod tests {
                 error,
                 GhError::RateLimited {
                     reset_epoch_secs: None,
+                    kind: RateKind::SlowDown,
                     ..
                 }
             ),
             "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_secondary_limit_takes_retry_after_and_never_the_hourly_reset() {
+        let stdout = "HTTP/2.0 403 Forbidden\r\nRetry-After: 45\r\nX-Ratelimit-Remaining: 0\r\n\
+             X-Ratelimit-Reset: 4102444800\r\n\r\n\
+             {\"message\":\"You have exceeded a secondary rate limit\"}";
+        let before = er_core::clock::now_epoch_secs();
+        let error = classify(Ok(output(1, stdout, "")), true, false).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                GhError::RateLimited {
+                    reset_epoch_secs: Some(reset),
+                    kind: RateKind::SlowDown,
+                    ..
+                } if reset >= before + 45 && reset <= before + 46
+            ),
+            "{error:?}"
+        );
+        let unexplained = "HTTP/2.0 429 Too Many Requests\r\nRetry-After: 10\r\n\
+             X-Ratelimit-Remaining: 10\r\n\r\n{}";
+        let error = classify(Ok(output(1, unexplained, "")), true, false).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                GhError::RateLimited {
+                    kind: RateKind::SlowDown,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn porcelain_wording_tells_a_slow_down_from_a_spent_budget() {
+        let kind = |stderr: &str| match classify(Ok(output(1, Vec::new(), stderr)), false, false) {
+            Err(GhError::RateLimited {
+                kind,
+                reset_epoch_secs: None,
+                ..
+            }) => Some(kind),
+            _ => None,
+        };
+        assert_eq!(
+            kind("GraphQL: You have exceeded a secondary rate limit. Please wait a few minutes before you try again."),
+            Some(RateKind::SlowDown)
+        );
+        assert_eq!(
+            kind("HTTP 403: You have triggered an abuse detection mechanism. (https://api.github.com/graphql)"),
+            Some(RateKind::SlowDown)
+        );
+        assert_eq!(
+            kind("GraphQL: API rate limit already exceeded for user ID 1."),
+            Some(RateKind::Exhausted)
+        );
+        assert_eq!(
+            kind("HTTP 403: API rate limit exceeded for user ID 1."),
+            Some(RateKind::Exhausted)
+        );
+        assert_eq!(
+            kind("HTTP 403: Resource not accessible by integration"),
+            None
         );
     }
 
