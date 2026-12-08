@@ -2,8 +2,8 @@
 //! that tab's workspace with its content's context. A key the registry no
 //! longer lists answers `NotFound`.
 //!
-//! The pending review is read on each fetch, off the actor, and never pushed:
-//! GitHub holds the draft, and the page reads it again after each change.
+//! The pending review is read off the actor and never pushed: GitHub holds
+//! the draft, and a repeat read within a short window is answered (ADR 0123).
 
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, PendingReview, PendingReviewComment, Resource,
@@ -14,6 +14,7 @@ use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
+use super::pending_reviews::ReadScope;
 use super::send::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
@@ -34,14 +35,9 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::AddPendingReviewComment { tab, target, body } => {
             add_pending(desktop, tab, target, &body)
         }
-        Command::RemovePendingReviewComment { tab, comment_id } => send(desktop, tab, |context| {
-            er_service::Command::RemovePendingReviewComment {
-                context,
-                comment_node_id: comment_id,
-            }
-        })
-        .map_err(plain)
-        .map(|_| Ack::default()),
+        Command::RemovePendingReviewComment { tab, comment_id } => {
+            remove_pending(desktop, tab, comment_id)
+        }
         Command::SubmitPendingReview {
             tab,
             mode,
@@ -119,10 +115,29 @@ pub fn pending_review(
         .service
         .tab_content(entry.key, &entry.descriptor)
         .ok_or_else(|| refused("The tab has not loaded yet".into()))?;
-    let (pr, review) = er_service::read_pending_review(desktop.service.deps(), &content.context)
+    let scope = ReadScope::of(&content.context, content.pr.head_oid.clone());
+    let (_, review) = desktop
+        .pending_reviews
+        .read(entry.key, scope, || {
+            let deps = desktop.service.deps();
+            let background = deps.ports().background();
+            er_service::read_pending_review(deps, &*background.github, &content.context).map(
+                |(pr, review)| {
+                    let wire = wire_review(pr.number, review);
+                    (pr, wire)
+                },
+            )
+        })
         .map_err(ErError::from)?;
-    let review = PendingReview {
-        pr_number: pr.number,
+    Ok((0, Resource::PendingReview(Box::new(review))))
+}
+
+fn wire_review(
+    pr_number: u64,
+    review: er_service::front_end::GithubPendingReview,
+) -> PendingReview {
+    PendingReview {
+        pr_number,
         review_id: review.review_id,
         comments: review
             .comments
@@ -142,8 +157,7 @@ pub fn pending_review(
             requested_by: r.requested_by,
             requested_at: r.requested_at,
         }),
-    };
-    Ok((0, Resource::PendingReview(Box::new(review))))
+    }
 }
 
 fn send(
@@ -288,20 +302,62 @@ fn add_pending(
 ) -> Result<Ack, ErError> {
     let body = review_comment_body(body).map_err(refused)?;
     let target = line(target);
-    let (reply, _) = send(desktop, wire, |context| {
+    let (reply, key) = send(desktop, wire, |context| {
         er_service::Command::AddPendingReviewComment {
             context,
             target,
             body,
         }
     })
-    .map_err(|sent| worded(sent, er_service::review_write_message))?;
+    .map_err(|sent| worded(sent, er_service::review_write_message))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     match reply {
-        Reply::PendingReview { pr, .. } => {
+        Reply::PendingReview { pr, review } => {
+            hold_read_back(desktop, key, pr.clone(), review);
             refresh_status(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
         other => Err(unexpected(&other)),
+    }
+}
+
+fn remove_pending(
+    desktop: &DesktopState,
+    wire: er_protocol::TabKey,
+    comment_id: String,
+) -> Result<Ack, ErError> {
+    let (reply, key) = send(desktop, wire, |context| {
+        er_service::Command::RemovePendingReviewComment {
+            context,
+            comment_node_id: comment_id,
+        }
+    })
+    .map_err(plain)
+    .inspect_err(|_| forget_tab(desktop, wire))?;
+    if let Reply::PendingReview { pr, review } = reply {
+        hold_read_back(desktop, key, pr, review);
+    }
+    Ok(Ack::default())
+}
+
+fn hold_read_back(
+    desktop: &DesktopState,
+    key: TabKey,
+    pr: er_service::PrRef,
+    review: er_service::front_end::GithubPendingReview,
+) {
+    desktop.pending_reviews.forget(&pr);
+    let Ok((content, _)) = content_routes::keyed_content(desktop, key, None) else {
+        return;
+    };
+    let scope = ReadScope::of(&content.context, content.pr.head_oid.clone());
+    let wire = wire_review(pr.number, review);
+    desktop.pending_reviews.hold(key, scope, pr, wire);
+}
+
+fn forget_tab(desktop: &DesktopState, wire: er_protocol::TabKey) {
+    if let Ok(key) = resolve_tab_key(&desktop.service.registry().tabs_view(), wire) {
+        desktop.pending_reviews.forget_tab(key);
     }
 }
 
@@ -321,7 +377,8 @@ fn submit_pending(
             expected_head,
         }
     })
-    .map_err(|sent| worded(sent, er_service::review_write_message))?;
+    .map_err(|sent| worded(sent, er_service::review_write_message))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -330,6 +387,7 @@ fn submit_pending(
 fn posted(desktop: &DesktopState, reply: Reply) -> Result<Ack, ErError> {
     match reply {
         Reply::CommentPosted { pr } | Reply::ReviewSubmitted { pr } => {
+            desktop.pending_reviews.forget(&pr);
             refresh_status(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }

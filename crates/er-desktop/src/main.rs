@@ -366,6 +366,7 @@ fn main() {
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),
+        pending_reviews: Default::default(),
     };
     let state = desktop.clone();
     er_desktop::resources::notice::tell_rate_limits(&state);
