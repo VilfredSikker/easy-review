@@ -1,8 +1,8 @@
 //! The comment tick: the same head-OID throttle decides whether to
-//! sync the active tab's PR comments, at the cadence policy's interval. With the flag on the sync is a command
-//! to the tab's workspace actor, which writes the sidecar and publishes the
-//! change for the relay to emit, and the PR comes from the registry, its
-//! content and the PR cache.
+//! sync the active tab's PR comments, at the cadence policy's interval.
+//! With the flag on the sync is a command to the tab's workspace actor,
+//! which writes the sidecar and publishes the change for the relay to
+//! emit, and the PR comes from the registry, its content and the PR cache.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -22,21 +22,19 @@ pub fn spawn(state: crate::state::DesktopState) {
         let signals = crate::cadence::shared();
         let mut synced = Synced::new();
         let mut regains = signals.regains();
-        let mut backoff = er_service::backoff::Backoff::new(
-            crate::cadence::TICK,
-            std::time::Duration::from_mins(5),
-        );
+        let mut pace = crate::cadence::Pace::new(std::time::Duration::from_secs(45));
         loop {
-            signals.sleep(&mut regains, backoff.wait(), backoff.failures() == 0);
+            signals.sleep_paced(&mut regains, &mut pace);
             let Some(cadence) = signals.current() else {
                 continue;
             };
+            pace.follow(cadence.comments);
             match tick(&state, &mut synced, cadence.comments) {
                 Some((_, Err(e))) => {
                     log::error!("github comment sync failed: {e}");
-                    backoff.failed();
+                    pace.failed();
                 }
-                Some((_, Ok(_))) => backoff.succeeded(),
+                Some((_, Ok(_))) => pace.succeeded(),
                 None => {}
             }
         }

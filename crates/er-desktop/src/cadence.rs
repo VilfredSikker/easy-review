@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +97,66 @@ pub fn budget(left: Option<(u64, u64)>) -> Budget {
     }
 }
 
+pub fn derive(focused: bool, minimized: bool, visible: bool) -> Window {
+    if minimized || !visible {
+        Window::Hidden
+    } else if focused {
+        Window::Focused
+    } else {
+        Window::Unfocused
+    }
+}
+
+pub fn list_due(
+    age: Option<Duration>,
+    regained: bool,
+    since_regain_refresh: Option<Duration>,
+    cadence: &Cadence,
+) -> bool {
+    let by_regain = regained
+        && since_regain_refresh.is_none_or(|since| since >= cadence.active_list)
+        && due(age, cadence.active_list, true, cadence);
+    due(age, cadence.active_list, false, cadence) || by_regain
+}
+
+pub struct Pace {
+    backoff: er_service::backoff::Backoff,
+    launched: bool,
+    interval: Duration,
+}
+
+impl Pace {
+    pub fn new(base: Duration) -> Self {
+        Self {
+            backoff: er_service::backoff::Backoff::new(base, Duration::from_mins(5)),
+            launched: false,
+            interval: base,
+        }
+    }
+
+    pub fn follow(&mut self, interval: Duration) {
+        self.interval = interval;
+    }
+
+    pub fn failed(&mut self) {
+        self.backoff.failed();
+    }
+
+    pub fn succeeded(&mut self) {
+        self.backoff.succeeded();
+    }
+
+    pub fn wait(&mut self) -> (Duration, bool) {
+        if !std::mem::replace(&mut self.launched, true) {
+            return (self.backoff.wait(), false);
+        }
+        if self.backoff.failures() > 0 {
+            return (self.backoff.wait().max(self.interval), false);
+        }
+        (TICK, true)
+    }
+}
+
 pub fn due(age: Option<Duration>, interval: Duration, regained: bool, cadence: &Cadence) -> bool {
     let Some(age) = age else {
         return true;
@@ -131,24 +191,40 @@ pub fn since(at: Option<Instant>, now: Instant) -> Option<Duration> {
 }
 
 type BudgetSource = Box<dyn Fn() -> Option<(u64, u64)> + Send + Sync>;
+type WindowSource = Box<dyn Fn() -> Option<Window> + Send + Sync>;
 
 pub struct Signals {
     window: AtomicU8,
+    focused_once: AtomicBool,
     tier: AtomicU8,
     regains: Mutex<u64>,
     woken: Condvar,
     left: BudgetSource,
+    reader: OnceLock<WindowSource>,
 }
 
 impl Signals {
     pub fn new(left: impl Fn() -> Option<(u64, u64)> + Send + Sync + 'static) -> Self {
         Self {
             window: AtomicU8::new(UNSEEN),
+            focused_once: AtomicBool::new(false),
             tier: AtomicU8::new(budget_code(Budget::Ample)),
             regains: Mutex::new(0),
             woken: Condvar::new(),
             left: Box::new(left),
+            reader: OnceLock::new(),
         }
+    }
+
+    pub fn set_reader(&self, read: impl Fn() -> Option<Window> + Send + Sync + 'static) {
+        let _ = self.reader.set(Box::new(read));
+    }
+
+    fn observe(&self, window: Window) {
+        if window == Window::Focused {
+            self.focused_once.store(true, Ordering::Release);
+        }
+        self.window.store(window_code(window), Ordering::Release);
     }
 
     pub fn window(&self) -> Window {
@@ -161,8 +237,9 @@ impl Signals {
 
     pub fn set_window(&self, window: Window) -> bool {
         let before = self.window.swap(window_code(window), Ordering::AcqRel);
-        let regained =
-            window == Window::Focused && before != window_code(Window::Focused) && before != UNSEEN;
+        let focused = window == Window::Focused;
+        let seen_focus = focused && self.focused_once.swap(true, Ordering::AcqRel);
+        let regained = seen_focus && before != window_code(Window::Focused);
         if regained {
             *self.regains.lock().unwrap_or_else(PoisonError::into_inner) += 1;
             self.woken.notify_all();
@@ -185,7 +262,15 @@ impl Signals {
         *guard != start
     }
 
+    pub fn sleep_paced(&self, seen: &mut u64, pace: &mut Pace) -> bool {
+        let (wait, wake_on_regain) = pace.wait();
+        self.sleep(seen, wait, wake_on_regain)
+    }
+
     pub fn current(&self) -> Option<Cadence> {
+        if let Some(window) = self.reader.get().and_then(|read| read()) {
+            self.observe(window);
+        }
         let left = (self.left)();
         let tier = budget(left);
         let before = self.tier.swap(budget_code(tier), Ordering::AcqRel);
@@ -336,6 +421,7 @@ mod tests {
     #[test]
     fn a_backing_off_loop_sleeps_out_its_wait_through_a_regain() {
         let signals = Signals::new(|| None);
+        signals.set_window(Window::Focused);
         signals.set_window(Window::Unfocused);
         signals.set_window(Window::Focused);
         let mut seen = 0;
@@ -349,15 +435,18 @@ mod tests {
     #[test]
     fn a_regain_refreshes_stale_data_once_and_a_second_regain_finds_it_fresh() {
         let signals = Signals::new(|| None);
+        signals.set_window(Window::Focused);
         let mut refreshes = 0;
         let mut age = Some(SECS(100));
+        let mut since_regain = None;
         for _ in 0..5 {
             signals.set_window(Window::Unfocused);
             let regained = signals.set_window(Window::Focused);
             let now = signals.current().unwrap();
-            if due(age, now.active_list, regained, &now) {
+            if list_due(age, regained, since_regain, &now) {
                 refreshes += 1;
                 age = Some(SECS(0));
+                since_regain = Some(SECS(0));
             }
         }
         assert_eq!(refreshes, 1);
@@ -366,6 +455,79 @@ mod tests {
         assert!(!due(Some(SECS(30)), SECS(120), false, &FOCUSED));
         assert!(!due(Some(SECS(300)), SECS(600), true, &TODAY));
         assert!(due(None, SECS(600), false, &TODAY));
+    }
+
+    #[test]
+    fn alt_tabbing_refreshes_the_list_by_regain_at_most_once_per_interval() {
+        assert!(list_due(Some(SECS(40)), true, None, &FOCUSED));
+        assert!(!list_due(Some(SECS(40)), true, Some(SECS(40)), &FOCUSED));
+        assert!(list_due(Some(SECS(40)), true, Some(SECS(120)), &FOCUSED));
+        assert!(list_due(Some(SECS(120)), false, Some(SECS(10)), &FOCUSED));
+        assert!(!list_due(Some(SECS(40)), true, None, &TODAY));
+    }
+
+    #[test]
+    fn the_launch_focus_is_not_a_regain_after_restore_events() {
+        for before in [Window::Hidden, Window::Unfocused] {
+            let signals = Signals::new(|| None);
+            assert!(!signals.set_window(before));
+            assert!(!signals.set_window(Window::Focused));
+            assert_eq!(signals.regains(), 0);
+            assert!(!signals.set_window(Window::Unfocused));
+            assert!(signals.set_window(Window::Focused));
+            assert_eq!(signals.regains(), 1);
+        }
+    }
+
+    #[test]
+    fn the_reader_corrects_a_stale_event_snapshot_on_each_tick() {
+        let state = std::sync::Arc::new(Mutex::new(Window::Unfocused));
+        let source = std::sync::Arc::clone(&state);
+        let signals = Signals::new(|| None);
+        signals.set_reader(move || Some(*source.lock().unwrap()));
+        signals.set_window(Window::Unfocused);
+        *state.lock().unwrap() = Window::Hidden;
+        assert_eq!(signals.current(), Some(HIDDEN));
+        signals.set_window(Window::Hidden);
+        *state.lock().unwrap() = Window::Focused;
+        assert_eq!(signals.current(), Some(FOCUSED));
+        assert_eq!(signals.regains(), 0);
+        assert_eq!(derive(true, true, true), Window::Hidden);
+        assert_eq!(derive(false, false, false), Window::Hidden);
+        assert_eq!(derive(true, false, true), Window::Focused);
+        assert_eq!(derive(false, false, true), Window::Unfocused);
+    }
+
+    #[test]
+    fn a_loop_stays_quiet_for_its_old_first_delay_after_launch() {
+        let mut pace = Pace::new(SECS(30));
+        assert_eq!(pace.wait(), (SECS(30), false));
+        assert_eq!(pace.wait(), (TICK, true));
+        let mut comments = Pace::new(SECS(45));
+        assert_eq!(comments.wait(), (SECS(45), false));
+    }
+
+    #[test]
+    fn a_failing_fetch_while_hidden_retries_no_sooner_than_the_hidden_cadence() {
+        let mut pace = Pace::new(SECS(30));
+        pace.wait();
+        pace.follow(HIDDEN.status);
+        pace.failed();
+        let (wait, wakes) = pace.wait();
+        assert!(wait >= HIDDEN.status, "{wait:?}");
+        assert!(!wakes);
+        let mut low = Pace::new(SECS(30));
+        low.wait();
+        low.follow(TODAY.status);
+        low.failed();
+        assert!(low.wait().0 >= TODAY.status);
+        let mut focused = Pace::new(SECS(30));
+        focused.wait();
+        focused.follow(FOCUSED.status);
+        focused.failed();
+        assert!(focused.wait().0 >= SECS(45));
+        focused.succeeded();
+        assert_eq!(focused.wait(), (TICK, true));
     }
 
     #[test]

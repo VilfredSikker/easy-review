@@ -21,7 +21,6 @@ use er_desktop::{
 use er_service::app_records::app_owner::StatusFetched;
 use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
 use er_service::app_records::{gh_status_cache, inbox, pr_cache, projects};
-use er_service::backoff::Backoff;
 
 #[cfg_attr(
     not(target_os = "macos"),
@@ -220,20 +219,17 @@ fn window_state_restore_flags() -> tauri_plugin_window_state::StateFlags {
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::FULLSCREEN | StateFlags::DECORATIONS
 }
 
+fn window_state(window: &tauri::Window, focused: bool) -> er_desktop::cadence::Window {
+    er_desktop::cadence::derive(
+        focused,
+        window.is_minimized().unwrap_or(false),
+        window.is_visible().unwrap_or(true),
+    )
+}
+
 /// Whether the pr-head-probe loop should SKIP the `gh` subprocess this tick: it
 /// already probed this PR less than `ttl` ago (the throttle), regardless of
 /// whether the OID changed. Pure so the throttle is unit-testable.
-fn cadence_window(window: &tauri::Window, focused: bool) -> er_desktop::cadence::Window {
-    let hidden = window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true);
-    if hidden {
-        er_desktop::cadence::Window::Hidden
-    } else if focused {
-        er_desktop::cadence::Window::Focused
-    } else {
-        er_desktop::cadence::Window::Unfocused
-    }
-}
-
 fn probe_recently_done(
     last_probe: Option<&std::time::Instant>,
     now: std::time::Instant,
@@ -451,13 +447,13 @@ fn main() {
             let signals = er_desktop::cadence::shared();
             let mut regains = signals.regains();
             let mut probe_throttle: HashMap<(String, u64), std::time::Instant> = HashMap::new();
-            let mut backoff =
-                Backoff::new(er_desktop::cadence::TICK, std::time::Duration::from_mins(5));
+            let mut pace = er_desktop::cadence::Pace::new(std::time::Duration::from_secs(30));
             loop {
-                signals.sleep(&mut regains, backoff.wait(), backoff.failures() == 0);
+                signals.sleep_paced(&mut regains, &mut pace);
                 let Some(cadence) = signals.current() else {
                     continue;
                 };
+                pace.follow(cadence.head_probe);
 
                 let Some((slug, pr_number)) =
                     er_desktop::app_owner::startup::pr_head_probe_target(&probe_state)
@@ -481,10 +477,10 @@ fn main() {
                     .ok()
                     .filter(|oid| !oid.is_empty());
                 let Some(oid) = oid else {
-                    backoff.failed();
+                    pace.failed();
                     continue;
                 };
-                backoff.succeeded();
+                pace.succeeded();
 
                 let changed = probe_state
                     .app_owner
@@ -503,16 +499,16 @@ fn main() {
         let loop_state = state.clone();
         let fetches = Arc::clone(&app_owner);
         let status_github = ports.github.background();
-        let mut backoff =
-            Backoff::new(er_desktop::cadence::TICK, std::time::Duration::from_mins(5));
+        let mut pace = er_desktop::cadence::Pace::new(std::time::Duration::from_secs(30));
         std::thread::spawn(move || {
             let signals = er_desktop::cadence::shared();
             let mut regains = signals.regains();
             loop {
-                signals.sleep(&mut regains, backoff.wait(), backoff.failures() == 0);
+                signals.sleep_paced(&mut regains, &mut pace);
                 let Some(cadence) = signals.current() else {
                     continue;
                 };
+                pace.follow(cadence.status);
 
                 let key = er_desktop::status_loop::pick(&loop_state);
                 let key = key.filter(|(owner, repo, number)| {
@@ -533,8 +529,8 @@ fn main() {
                 };
                 let (owner, repo, number) = &key;
                 match fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
-                    StatusFetched::Failed => backoff.failed(),
-                    StatusFetched::Stored | StatusFetched::Superseded => backoff.succeeded(),
+                    StatusFetched::Failed => pace.failed(),
+                    StatusFetched::Stored | StatusFetched::Superseded => pace.succeeded(),
                 }
             }
         });
@@ -644,6 +640,7 @@ fn main() {
         let mut regains = signals.regains();
         let mut last_full = Some(std::time::Instant::now());
         let mut fast_tried: HashMap<String, std::time::Instant> = HashMap::new();
+        let mut regain_refreshed: Option<std::time::Instant> = None;
         loop {
             let regained = signals.sleep(&mut regains, er_desktop::cadence::TICK, true);
             let Some(cadence) = signals.current() else {
@@ -672,10 +669,14 @@ fn main() {
                 er_desktop::app_owner::startup::list_age(&bg_fetched_at, &remote),
                 er_desktop::cadence::since(fast_tried.get(&remote).copied(), now),
             ]);
-            if er_desktop::cadence::due(age, cadence.active_list, regained, &cadence)
+            let since_regain = er_desktop::cadence::since(regain_refreshed, now);
+            if er_desktop::cadence::list_due(age, regained, since_regain, &cadence)
                 && refresh_one(remote.clone(), "pr_cache_active_remote")
             {
                 fast_tried.insert(remote, std::time::Instant::now());
+                if regained {
+                    regain_refreshed = Some(std::time::Instant::now());
+                }
             }
         }
     });
@@ -776,21 +777,20 @@ fn main() {
                 return;
             }
             match event {
+                tauri::WindowEvent::Focused(true) => {
+                    er_desktop::cadence::shared().set_window(er_desktop::cadence::Window::Focused);
+                }
+                tauri::WindowEvent::Focused(false) => {
+                    er_desktop::cadence::shared().set_window(window_state(window, false));
+                }
                 // The window-state plugin only writes geometry to disk on a
                 // graceful RunEvent::Exit; move/resize merely update its in-memory
                 // cache. A `tauri dev` rebuild (or a crash) hard-kills the app, so
                 // that cache is lost and the window reopens at the last *cleanly*
                 // saved geometry. Persist eagerly here (throttled to one write per
                 // 400ms) so the last position+size survive rebuilds and crashes.
-                tauri::WindowEvent::Focused(focused) => {
-                    er_desktop::cadence::shared().set_window(cadence_window(window, *focused));
-                }
                 tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
                     use tauri_plugin_window_state::AppHandleExt;
-                    if matches!(event, tauri::WindowEvent::Resized(_)) {
-                        let focused = window.is_focused().unwrap_or(false);
-                        er_desktop::cadence::shared().set_window(cadence_window(window, focused));
-                    }
                     if !window_ready_event.load(std::sync::atomic::Ordering::Acquire) {
                         return;
                     }
@@ -814,6 +814,11 @@ fn main() {
                     &er_desktop::store_registry::registry(),
                 );
             }
+            let window_handle = app.handle().clone();
+            er_desktop::cadence::shared().set_reader(move || {
+                let window = window_handle.get_window("main")?;
+                Some(window_state(&window, window.is_focused().ok()?))
+            });
             if let Some(state) = app.try_state::<er_desktop::state::DesktopState>() {
                 if let Ok(mut h) = state.tauri_app_handle.lock() {
                     *h = Some(app.handle().clone());
