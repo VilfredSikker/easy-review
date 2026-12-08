@@ -3,6 +3,28 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 
 export const BROWSER_MESSAGE_EVENT = "browser://message";
+export const BROWSER_MENU_EVENT = "browser://menu";
+
+export interface BrowserMenuState {
+  tipsOn: boolean;
+  canClearPage: boolean;
+  canClearAll: boolean;
+  canCopyPage: boolean;
+  canCopyAll: boolean;
+  canCopyLink: boolean;
+  confirmClearPage: boolean;
+  confirmClearAll: boolean;
+}
+
+export async function listenBrowserMenu(handler: (action: string) => void): Promise<UnlistenFn> {
+  return listen<string>(BROWSER_MENU_EVENT, (event) => {
+    if (typeof event.payload === "string") handler(event.payload);
+  });
+}
+
+export async function browserMenu(x: number, y: number, state: BrowserMenuState): Promise<void> {
+  await invoke("browser_menu", { x, y, state });
+}
 
 export async function listenBrowserMessages(
   handler: (payload: Record<string, unknown>) => void,

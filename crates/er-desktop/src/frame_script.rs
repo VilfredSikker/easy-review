@@ -58,6 +58,11 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     }
   },true);
 
+  document.addEventListener('keydown',function(ev){
+    if(ev.key!=='Escape'||!annotateActive||composerEl)return;
+    reportToHost({__er_annotate_off:true});
+  },true);
+
   // Escape → host (close AI Hub / modals). Skip when the in-page composer is open.
   document.addEventListener('keydown',function(ev){
     if(ev.key!=='Escape')return;

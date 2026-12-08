@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { failureFor, nativePaneVisible, paneOutcome, paneStep } from "./browserPane";
+import { failureFor, paneOutcome, paneStep } from "./browserPane";
 
 describe("paneStep", () => {
   it("hides whenever the pane is not visible", () => {
@@ -52,14 +52,5 @@ describe("failureFor", () => {
     expect(failureFor(failure, 1)).toBe(failure);
     expect(failureFor(failure, 2)).toBeNull();
     expect(failureFor(null, 1)).toBeNull();
-  });
-});
-
-describe("nativePaneVisible", () => {
-  it("hides the native page while the menu is open or a modal blocks it", () => {
-    expect(nativePaneVisible(true, false, false)).toBe(true);
-    expect(nativePaneVisible(true, false, true)).toBe(false);
-    expect(nativePaneVisible(true, true, false)).toBe(false);
-    expect(nativePaneVisible(false, false, false)).toBe(false);
   });
 });

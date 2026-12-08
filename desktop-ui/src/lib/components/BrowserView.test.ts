@@ -64,19 +64,41 @@ describe("BrowserView toolbar", () => {
     expect(button("browser-annotate")).toContain('data-testid="browser-annotation-count"');
   });
 
-  it("copies this page from the icon and the menu, and all from the menu", () => {
+  it("copies this page from the icon, and keeps its disabled state", () => {
     expect(button("browser-copy-annotations")).toContain('copyAnnotationsFor("page")');
-    expect(button("browser-menu-copy-page-annotations")).toContain('copyAnnotationsFor("page")');
-    expect(button("browser-menu-copy-all-annotations")).toContain('copyAnnotationsFor("all")');
-    expect(button("browser-menu-copy-page-annotations")).toContain("disabled={copyablePageCount === 0}");
-    expect(button("browser-menu-copy-all-annotations")).toContain("disabled={copyableTotal === 0}");
+    expect(button("browser-copy-annotations")).toContain("disabled={copyablePageCount === 0}");
     expect(src).toContain("render: exportReview");
   });
 
-  it("carries the disabled states into the menu", () => {
-    expect(button("browser-menu-clear-page")).toContain("disabled={!pageHasAnnotations}");
-    expect(button("browser-menu-clear-all")).toContain("disabled={(pageView.current?.ui_annotations?.length ?? 0) === 0}");
-    expect(button("browser-menu-copy-link")).toContain("disabled={!hasPage}");
+  it("hands the native menu its enabled states, and routes each action back", () => {
+    expect(button("browser-more")).toContain("onclick={openMenu}");
+    const open = src.slice(src.indexOf("function openMenu"), src.indexOf("function onMenuAction"));
+    for (const field of [
+      "tipsOn: browser.showAnnotationTooltips",
+      "canClearPage: pageHasAnnotations",
+      "canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0",
+      "canCopyPage: copyablePageCount > 0",
+      "canCopyAll: copyableTotal > 0",
+      "canCopyLink: hasPage",
+      "confirmClearPage: pendingClearPage",
+      "confirmClearAll: pendingClearAll",
+    ]) {
+      expect(open).toContain(field);
+    }
+    const route = src.slice(src.indexOf("function onMenuAction"), src.indexOf("function copyAnnotationsFor"));
+    expect(route).toContain('case "clear_page":\n        void clearAnnotationsPage();');
+    expect(route).toContain('case "clear_all":\n        void clearAnnotationsAll();');
+    expect(route).toContain('copyAnnotationsFor("page")');
+    expect(route).toContain('copyAnnotationsFor("all")');
+    expect(route).toContain("copyLink()");
+    expect(src).not.toContain("AnchoredMenu");
+    expect(src).not.toContain("menuOpen");
+  });
+
+  it("turns annotation off, and only off, when the page asks", () => {
+    expect(src).toContain("if (data.__er_annotate_off !== true) return false;");
+    expect(src).toContain("void browser.setAnnotateMode(false);");
+    expect(src).not.toMatch(/__er_annotate_off[^\n]*setAnnotateMode\(true/);
   });
 
   it("opens externally only for an http(s) page, and reloads from the typed address too", () => {
@@ -89,13 +111,8 @@ describe("BrowserView toolbar", () => {
     expect(src).toContain("browser.url.trim() || urlInput.trim()");
   });
 
-  it("parks the native page while the menu is open, and resets the confirms when it closes", () => {
-    expect(src).toContain("nativePaneVisible(showBrowserPane, overlay.blocksNativeBrowser, menuOpen)");
-    const close = src.slice(src.indexOf("function closeMenu"), src.indexOf("function pickMenu"));
-    expect(close).toContain("pendingClearPage = false");
-    expect(close).toContain("pendingClearAll = false");
-    expect(src).toContain("onClose={closeMenu}");
-    expect(src).toContain('e.key !== "Escape"');
+  it("leaves the native page in place while the menu is open", () => {
+    expect(src).toContain("const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);");
     expect(button("browser-more")).not.toContain("aria-pressed");
   });
 

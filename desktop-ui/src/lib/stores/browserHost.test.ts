@@ -40,6 +40,21 @@ describe("the browser commands", () => {
     ]);
   });
 
+  it("pops the native menu with its states", async () => {
+    const state = {
+      tipsOn: true,
+      canClearPage: false,
+      canClearAll: false,
+      canCopyPage: false,
+      canCopyAll: false,
+      canCopyLink: true,
+      confirmClearPage: false,
+      confirmClearAll: false,
+    };
+    await host.browserMenu(10, 20, state);
+    expect(calls).toEqual([["browser_menu", { x: 10, y: 20, state }]]);
+  });
+
   it("hides every page when no tab is named", async () => {
     await host.browserHide();
     expect(calls).toEqual([["browser_hide", { tab: null }]]);
