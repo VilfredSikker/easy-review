@@ -2,7 +2,7 @@
 
 > Done when: Every task in the Feature Board milestone Launch 1 · Must fix is merged into goal/launch-must-fix, skipped with a reason, or blocked on the owner; the goal branch is merged into staging
 > Repo `VilfredSikker/easy-review`, base `goal/launch-must-fix`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-10T09:34Z.
+> Written by the lead only. Last update: 2026-12-10T10:31Z.
 
 ## How to resume
 
@@ -14,12 +14,12 @@
 
 | Task | Title | Model | State | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
-| ER-45 | Claude diagram runs get the read-only tool ceiling | opus | 🟡 in progress |  | implementer started |
+| ER-45 | Claude diagram runs get the read-only tool ceiling | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1112 | merged at dee48ecb2 after an independent review (merge, no must-fix) |
 | ER-57 | Arena runs read REVIEW.md from the tab source | opus | 🟡 in progress |  | implementer started; PR #293 not mergeable, fresh build |
 | ER-191 | Staged and unstaged reviews stop marking every file stale | opus | 🟡 in progress |  | investigating; stops on a stored-format change |
-| ER-209 | Syntax highlighting stops writing into shared file objects | sonnet | 🟡 in progress |  | implementer started |
+| ER-209 | Syntax highlighting stops writing into shared file objects | sonnet | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1114 | PR #1114 head 7f458b594; reviewer running |
 | ER-247 | A lazy hunk parse stops refusing a mode switch | opus | 🟡 in progress |  | investigating the two options first |
-| ER-145 | Accept a long review after the head moved (spec only) | opus | 🟡 in progress |  | spec writer started |
+| ER-145 | Accept a long review after the head moved (spec only) | opus | ⛔ blocked |  | Spec v1 on the board, status spec_review: 4 sub-tasks, 7 owner questions (OQ1 is a stored-format decision). Follow-ups ER-249..ER-251 |
 | ER-211 | GitHub quota guard rails |  | ⛔ blocked |  | Nothing left to build: agents/gh-guard-2 merged as #1065. Waits on the owner's retest |
 | ER-213 | Remote pages get core:default |  | ⛔ blocked |  | Capability grant: owner decision |
 | ER-236 | Remote pages can create native menus |  | ⛔ blocked |  | Capability grant: owner decision |
@@ -40,3 +40,5 @@
 
 - 09:31Z Goal branch created from origin/staging at 4eea3ed03; plan and brief written
 - 09:34Z Goal PR #1105 opened (draft). Six agents started: ER-45, ER-57, ER-209 build; ER-247, ER-191 investigate; ER-145 spec
+- 09:54Z ER-145 spec v1 saved to the board; ER-247 decision: build the generation() + kept-section fix, keep the #1084 resend; ER-191 decision: option A (per-file source by bucket), loader fix as a follow-up
+- 10:31Z ER-45 #1112 merged at the reviewed head 7205e4dd1 (merge dee48ecb2); waiting for the goal PR CI before the next merge
