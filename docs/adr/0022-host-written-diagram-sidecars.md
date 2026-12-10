@@ -15,10 +15,18 @@ where write control lives:
 
 | Family | How the write is denied |
 |---|---|
-| Claude | `--allowedTools` allowlist — `Read` plus grep/rg/git read commands |
+| Claude | `--tools Read,Glob,Grep` tool ceiling plus `--disallowedTools mcp__*`; `--allowedTools` only pre-approves inside it |
 | OpenCode | `OPENCODE_PERMISSION` env — denies `edit` and `bash` |
 | Codex | `--sandbox read-only` |
 | Cursor | `--mode plan`, its read-only mode, with `--force` dropped |
+
+`--allowedTools` only pre-approves tools, and it adds to the user's inherited
+Claude settings, so a global `Write` or `Bash` allow would reopen writes.
+`--tools` sets the tool list itself, which those settings cannot widen. The
+launch is checked before and after the prompt is substituted, with the same
+checks Importance runs. The ceiling carries no `Bash`: with `Bash` in the tool
+set, an inherited `Bash` allow would reopen arbitrary shell writes, so the
+diagram agent searches with `Glob` and `Grep` instead.
 
 `apply_readonly_spawn` in er-agent's `argv.rs` does the last two. Claude and OpenCode
 are deliberately untouched: each already carries its own mechanism, and a second
@@ -38,8 +46,8 @@ Rejected: the scope would live in the same prompt an injected diff can override,
 and the tool allowlist is the one part an agent cannot argue with.
 
 **Leaning on the sandbox alone for every family.** Rejected as the only
-mechanism: Claude's allowlist is finer-grained than a sandbox, and dropping it
-would also drop the read commands the diagram prompt depends on.
+mechanism: Claude's tool set is finer-grained than a sandbox, and names exactly
+the read tools the diagram agent gets.
 
 ## Consequences
 
