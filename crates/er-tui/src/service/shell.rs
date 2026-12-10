@@ -929,6 +929,9 @@ impl Shell {
                     reviewed_cleared, ..
                 }) if after.follows() => self.reloaded(key, &workspace, after, reviewed_cleared),
                 Err(error) if after.follows() => match retry {
+                    Some((command, _))
+                        if er_service::refused_as_moved(&error.to_string())
+                            && self.switch_superseded(key, &command) => {}
                     Some((command, tries))
                         if tries < RELOAD_TRIES
                             && er_service::refused_as_moved(&error.to_string()) =>
@@ -1669,6 +1672,7 @@ impl Shell {
                 return;
             }
             A::SwitchMode(mode) => {
+                state.mode_asked = Some(mode);
                 if let Some(command) = modes::switch(key, content, mode) {
                     state.follow = Some(Follow::of(state, content));
                     // Queued commit moves would each move the tab under
@@ -2214,6 +2218,15 @@ impl Shell {
         self.send_history(key, workspace, command);
     }
 
+    fn switch_superseded(&self, key: TabKey, command: &Command) -> bool {
+        let Command::SetDiffMode { mode, .. } = command else {
+            return false;
+        };
+        self.view
+            .tab(key)
+            .is_some_and(|state| state.mode_asked != Some(*mode))
+    }
+
     fn reload_refused(&mut self, key: TabKey, after: After, error: &er_service::WorkspaceError) {
         if matches!(after, After::Refreshed(Refresh::Watched { .. })) {
             self.watch.landed(key);
@@ -2533,6 +2546,7 @@ impl Shell {
         };
         restore.sent = true;
         let mode = restore.mode;
+        state.mode_asked = Some(mode);
         match modes::switch(key, &content, mode) {
             Some(command) => {
                 state.follow = Some(Follow::of(state, &content));
