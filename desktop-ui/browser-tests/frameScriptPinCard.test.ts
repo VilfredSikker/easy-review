@@ -53,11 +53,11 @@ async function sync(items: ReturnType<typeof pin>[]) {
   }, items);
 }
 
-async function pressAt(selector: string, dx?: number, dy?: number) {
+async function pressAt(selector: string, dx?: number, dy?: number, button: "left" | "right" = "left") {
   const box = await page.locator(selector).boundingBox();
   if (!box) throw new Error(`${selector} has no box`);
   await page.mouse.move(box.x + (dx ?? box.width / 2), box.y + (dy ?? box.height / 2));
-  await page.mouse.down();
+  await page.mouse.down({ button });
 }
 
 async function reported(): Promise<unknown[]> {
@@ -89,6 +89,22 @@ describe("frame script pin card", () => {
     await pressAt(CARD, 12, 8);
     await sync([pin("ann-1", "first", 100), pin("ann-2", "second", 300)]);
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.waitForTimeout(50);
+    expect(await page.locator('[data-er-pin="ann-2"]').count()).toBe(1);
+    await page.mouse.up();
+  });
+
+  it("does not hold renders for a right-button press on the card", async () => {
+    await pressAt(CARD, 12, 8, "right");
+    await sync([pin("ann-1", "first", 100), pin("ann-2", "second", 300)]);
+    expect(await page.locator('[data-er-pin="ann-2"]').count()).toBe(1);
+    await page.mouse.up({ button: "right" });
+  });
+
+  it("renders the held sync when a context menu opens", async () => {
+    await pressAt(CARD, 12, 8);
+    await sync([pin("ann-1", "first", 100), pin("ann-2", "second", 300)]);
+    await page.evaluate(() => document.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
     await page.waitForTimeout(50);
     expect(await page.locator('[data-er-pin="ann-2"]').count()).toBe(1);
     await page.mouse.up();
