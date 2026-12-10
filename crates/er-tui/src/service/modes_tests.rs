@@ -457,3 +457,25 @@ fn a_moved_reload_is_resent_three_times_at_most() {
         assert_eq!(shell.in_flight(), 0);
     });
 }
+
+/// Two mode keys pressed while both switches are refused as moved: the
+/// first is dropped once the second is asked for, and only the second is
+/// sent again.
+#[test]
+fn an_older_switch_refused_as_moved_is_not_resent_after_a_newer_one() {
+    let repo = fixture(1);
+    let storage = storage();
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = start(vec![path_of(&repo)], None, storage.path());
+        assert_eq!(content(&shell).tab.mode, DiffMode::Branch);
+        let moved = "the tab changed while it loaded; refresh it again";
+        shell.refuse_reloads = Some(moved.into());
+        shell.handle_key(key(KeyCode::Char('3')));
+        shell.handle_key(key(KeyCode::Char('2')));
+        for _ in 0..10 {
+            shell.tick(Instant::now());
+        }
+        assert_eq!(shell.reload_sends, 5);
+        assert_eq!(shell.in_flight(), 0);
+    });
+}
