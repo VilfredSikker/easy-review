@@ -212,6 +212,18 @@ describe("ref links under the app's external-link guard", () => {
     });
   });
 
+  it("leaves an in-app link such as a tour file reference to its own handler", async () => {
+    await withGuardGlobals(async (opened) => {
+      for (const href of ["#", "#pillar-2", "/settings"]) {
+        const e = click(new FakeAnchor(href, { goto: "src/app.ts" }));
+        onExternalLinkClick(e);
+        expect(e.defaultPrevented).toBe(false);
+      }
+      await new Promise((r) => setTimeout(r, 0));
+      expect(opened).toEqual([]);
+    });
+  });
+
   it("still hands ordinary links to the guard", async () => {
     await withGuardGlobals(async (opened) => {
       const e = click(new FakeAnchor("https://github.com/acme/web/issues/7"));

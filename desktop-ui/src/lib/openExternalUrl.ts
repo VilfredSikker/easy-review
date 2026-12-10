@@ -15,7 +15,7 @@ export async function openExternalUrl(url: string): Promise<void> {
 export function isExternalHttpUrl(href: string | null | undefined): boolean {
   if (!href) return false;
   try {
-    const u = new URL(href, window.location.href);
+    const u = new URL(href);
     return u.protocol === "http:" || u.protocol === "https:";
   } catch {
     return false;
