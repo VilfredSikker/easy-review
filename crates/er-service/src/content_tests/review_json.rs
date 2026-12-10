@@ -185,3 +185,62 @@ fn a_stale_review_reports_per_file_staleness() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> {
+    let branch = RAW
+        .replace("-a-old", "-a-base")
+        .replace("-b-old", "-b-base");
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_root(|repo| {
+            let git = Arc::new(
+                FakeGit::default()
+                    .with_is_merge_in_progress(false)
+                    .with_current_branch(Ok("feature".to_string()))
+                    .with_diff_shortstat((0, 0, 0))
+                    .with_diff_raw(Ok(branch.clone()))
+                    .with_diff_raw_for_mode(mode.git_mode(), Ok(RAW.to_string())),
+            );
+            let handle = actor_over(git);
+            let key = TabKey::next();
+            handle.send_and_wait_with(
+                Command::LoadTab {
+                    key,
+                    tab: working_tab(repo),
+                    mode: Some(mode),
+                },
+                WAIT,
+            )?;
+            let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+            assert!(
+                er_dir.contains(mode.git_mode()),
+                "{er_dir} is the view's bucket"
+            );
+            let staging = tempfile::tempdir()?;
+            stage_review(staging.path(), &RAW.replace("+b-new", "+b-before"))?;
+            crate::agent_jobs::job_commit::commit_contract(
+                er_agent::agent_runtime::ArtifactContract::Review,
+                &staging.path().to_string_lossy(),
+                &er_dir,
+                None,
+                &er_store::layout::store(),
+            )?;
+            handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+
+            handle.send_and_wait_with(refresh(key), WAIT)?;
+
+            let content = content_of(&handle.view(), key)?;
+            let mut stale: Vec<&str> = content
+                .ai
+                .state
+                .stale_files
+                .iter()
+                .map(String::as_str)
+                .collect();
+            stale.sort_unstable();
+            assert_eq!(stale, ["src/b.rs"], "{mode:?}");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
