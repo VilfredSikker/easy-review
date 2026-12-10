@@ -188,7 +188,9 @@ fn a_stale_review_reports_per_file_staleness() -> anyhow::Result<()> {
 
 #[test]
 fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> {
-    let branch = RAW.replace("-a-old", "-a-base").replace("-b-old", "-b-base");
+    let branch = RAW
+        .replace("-a-old", "-a-base")
+        .replace("-b-old", "-b-base");
     for mode in [DiffMode::Staged, DiffMode::Unstaged] {
         with_root(|repo| {
             let git = Arc::new(
@@ -210,7 +212,10 @@ fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> 
                 WAIT,
             )?;
             let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
-            assert!(er_dir.contains(mode.git_mode()), "{er_dir} is the view's bucket");
+            assert!(
+                er_dir.contains(mode.git_mode()),
+                "{er_dir} is the view's bucket"
+            );
             let staging = tempfile::tempdir()?;
             stage_review(staging.path(), &RAW.replace("+b-new", "+b-before"))?;
             crate::agent_jobs::job_commit::commit_contract(
