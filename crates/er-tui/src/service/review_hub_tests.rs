@@ -10,8 +10,8 @@ use er_github::{FakeGitHub, GhError, PendingReview, PendingReviewComment};
 use er_service::{Command, NO_REVIEWED_HEAD, OWN_PR_APPROVAL_REFUSED};
 
 use super::github_tests::{
-    calls, git_hub_row, notice, on_pr_7, overview, pr_tab, reviewed_head_of, settle_replies, state,
-    type_text, working,
+    calls, git_hub_row, notice, on_pr_7, overview, pr_tab, pr_tab_showing, reviewed_head_of,
+    settle_replies, state, type_text, working,
 };
 use super::review_hub::ReviewHub;
 use super::shell::Shell;
@@ -21,6 +21,8 @@ use super::tui_view::{Ask, Mode, Overlay, TabViewState};
 use crate::ui::highlight::Highlighter;
 
 const REVIEW_ROW: usize = 7;
+
+const FIXTURE_HUNK: &str = "diff --git a/src/f000.rs b/src/f000.rs\n--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1,7 +1,7 @@\n let line_0 = 0;\n let line_1 = 1;\n let line_2 = 2;\n-let line_3 = 3;\n+let changed_3 = 3; // edited\n let line_4 = 4;\n let line_5 = 5;\n let line_6 = 6;\n";
 
 fn comment(n: u64, line: u64) -> PendingReviewComment {
     PendingReviewComment {
@@ -279,7 +281,6 @@ fn the_review_kind_adds_to_the_pending_review() {
             (4, "LEFT", None, true),
         ];
         for (downs, side, end, refused) in cases {
-            let repo = fixture(1);
             let answer = if refused {
                 Err(GhError::Network {
                     message: "connection reset".into(),
@@ -287,8 +288,9 @@ fn the_review_kind_adds_to_the_pending_review() {
             } else {
                 Ok(())
             };
-            let github = Arc::new(two().with_pending_review_add_comment(answer));
-            let mut shell = working(&repo, &github, storage.path());
+            let script = two().with_pending_review_add_comment(answer);
+            let (_dirs, mut shell, github) = pr_tab_showing(script, storage.path(), FIXTURE_HUNK);
+            pin_head(&github, &shell);
             for _ in 0..downs {
                 shell.handle_key(key(KeyCode::Down));
             }
@@ -326,6 +328,35 @@ fn the_review_kind_adds_to_the_pending_review() {
                 assert_eq!(notice(&shell), "Comment added to your pending review");
             }
         }
+    });
+}
+
+#[test]
+fn a_working_tab_cannot_add_to_the_pending_review() {
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let github = Arc::new(two().with_pending_review_add_comment(Ok(())));
+    pin_to_checkout(&github, &repo);
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = working(&repo, &github, storage.path());
+        for _ in 0..4 {
+            shell.handle_key(key(KeyCode::Down));
+        }
+        shell.handle_key(key(KeyCode::Char('c')));
+        shell.handle_key(ctrl('t'));
+        assert!(
+            state(&shell).draft.review,
+            "Ctrl+T did not reach the review kind"
+        );
+        type_text(&mut shell, "Join the review");
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(notice(&shell), NO_REVIEWED_HEAD);
+        let added = calls(&github, "pending_review_add_comment");
+        assert!(added.is_empty(), "{:?}", github.calls());
+        let text = state(&shell).draft.textarea.lines().join("\n");
+        assert_eq!(text, "Join the review");
+        assert_eq!(shell.view().input_mode, Mode::Comment);
     });
 }
 
