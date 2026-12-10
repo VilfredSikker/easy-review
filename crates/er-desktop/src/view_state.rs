@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 
 /// Shared handle in `DesktopState`.
@@ -29,6 +30,7 @@ pub struct DesktopViewState {
     /// move, which `diff(tab)`'s version adds so a filter change moves it.
     filters: HashMap<TabKey, TabFilter>,
     filter_clock: u64,
+    modes_asked: HashMap<TabKey, DiffMode>,
 }
 
 impl DesktopViewState {
@@ -80,6 +82,15 @@ impl DesktopViewState {
         self.tabs.retain(|key, _| live.contains(key));
         self.browser_revisions.retain(|key, _| live.contains(key));
         self.filters.retain(|key, _| live.contains(key));
+        self.modes_asked.retain(|key, _| live.contains(key));
+    }
+
+    pub fn ask_mode(&mut self, key: TabKey, mode: DiffMode) {
+        self.modes_asked.insert(key, mode);
+    }
+
+    pub fn mode_asked(&self, key: TabKey) -> Option<DiffMode> {
+        self.modes_asked.get(&key).copied()
     }
 
     /// The tab's filter; a tab that never set one lists every file.
