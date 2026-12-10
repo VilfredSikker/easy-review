@@ -60,7 +60,10 @@ impl AskHead {
         raw_diff: Option<&str>,
     ) -> Self {
         let unconfirmed = matches!(self.rev, AskRev::PrHead { synced_only: true })
-            && self.on_disk != HeadOnDisk::Missing;
+            && matches!(
+                self.on_disk,
+                HeadOnDisk::CheckedOut | HeadOnDisk::InRepository
+            );
         let Some(oid) = self.oid.as_deref().filter(|_| unconfirmed) else {
             return self;
         };
@@ -175,8 +178,18 @@ pub fn reviewed_head(
         DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged
     );
     let diff_view = working_view || matches!(tab.mode, DiffMode::PrDiff | DiffMode::Tour);
-    if tab.identity().is_remote() || !diff_view {
+    if !diff_view {
         return None;
+    }
+    if tab.identity().is_remote() {
+        let sha = pr_head_oid.filter(|oid| is_commit_oid(oid));
+        return Some(AskHead {
+            rev: AskRev::PrHead {
+                synced_only: sha.is_none() || sha != preview_head_oid,
+            },
+            oid: sha.map(str::to_string),
+            on_disk: HeadOnDisk::NoRepository,
+        });
     }
     let commit_of = |rev: &str| {
         git.rev_parse_verify(&tab.repo_root, &format!("{rev}^{{commit}}"))
