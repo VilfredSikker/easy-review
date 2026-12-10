@@ -83,7 +83,7 @@
   import { highlightCache, type HunkHighlight } from "$lib/highlightCache";
   import { fileNeedsSyntaxSpans, highlightFile } from "$lib/highlightFile";
   import {
-    applyHunkSpansIfChanged,
+    withHunkSpansIfChanged,
     cacheWouldImproveFile,
     shouldSkipHighlightApply,
   } from "$lib/highlightPlan";
@@ -1009,6 +1009,34 @@
 
   const snapFileNeedsSpans = fileNeedsSyntaxSpans;
 
+  interface SpanOverlay {
+    base: FileView["hunks"];
+    hunks: FileView["hunks"];
+    source: FileView;
+    shown: FileView;
+  }
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- read untracked; _syntaxRevision carries the invalidation
+  const _spanOverlay = new Map<string, SpanOverlay>();
+
+  function displayedFile(file: FileView): FileView {
+    const o = _spanOverlay.get(file.path);
+    if (!o) return file;
+    if (o.source === file) return o.shown;
+    if (o.base !== file.hunks) {
+      _spanOverlay.delete(file.path);
+      return file;
+    }
+    const shown = { ...file, hunks: o.hunks };
+    _spanOverlay.set(file.path, { ...o, source: file, shown });
+    return shown;
+  }
+
+  function shownFile(path: string): FileView | undefined {
+    void _syntaxRevision;
+    const file = fileByPath.get(path);
+    return file ? displayedFile(file) : undefined;
+  }
+
   function scheduleHighlightDrain(): void {
     if (_highlightDrainScheduled) return;
     _highlightDrainScheduled = true;
@@ -1034,10 +1062,11 @@
   }
 
   function tryApplyHighlightSpans(
-    snapFile: FileView,
+    source: FileView,
     hunks: HunkHighlight[],
     spanKey: string,
   ): boolean {
+    const snapFile = displayedFile(source);
     if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) return false;
     if (!hunksHaveColor(hunks)) {
       _spansAppliedKeys.add(spanKey);
@@ -1048,8 +1077,14 @@
       return false;
     }
 
-    const changed = applyHunkSpansIfChanged(snapFile, hunks);
-    if (changed) {
+    const next = withHunkSpansIfChanged(snapFile, hunks);
+    if (next) {
+      _spanOverlay.set(source.path, {
+        base: source.hunks,
+        hunks: next.hunks,
+        source,
+        shown: { ...source, hunks: next.hunks },
+      });
       _spansAppliedKeys.add(spanKey);
       _syntaxRevision += 1;
       return true;
@@ -1151,8 +1186,9 @@
       const file = highlightTarget(filePath);
       if (!file) continue;
       const spanKey = highlightCache.key(file.path, file.cache_key, syntaxTheme.id);
-      const snapFile = pageView.current?.files?.find((f) => f.path === file.path);
-      if (!snapFile) continue;
+      const source = pageView.current?.files?.find((f) => f.path === file.path);
+      if (!source) continue;
+      const snapFile = displayedFile(source);
       if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) {
         skippedApply += 1;
         continue;
@@ -1172,7 +1208,7 @@
           _highlightCompletedKeys.add(spanKey);
           continue;
         }
-        const changed = untrack(() => tryApplyHighlightSpans(snapFile, cachedHunks, spanKey));
+        const changed = untrack(() => tryApplyHighlightSpans(source, cachedHunks, spanKey));
         if (changed) cacheApplied += 1;
         else cacheApplySkipped += 1;
         continue;
@@ -1227,7 +1263,7 @@
           highlightCache.set(spanKey, hunks);
           if (!isFileInViewport(file.path)) return;
           const changed = untrack(() => tryApplyHighlightSpans(live, hunks, spanKey));
-          if (changed || !snapFileNeedsSpans(live)) {
+          if (changed || !snapFileNeedsSpans(displayedFile(live))) {
             _highlightCompletedKeys.add(spanKey);
           }
           profileLog("highlight_apply", {
@@ -1947,21 +1983,17 @@
   });
 
   function getUnifiedLine(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
-    void _syntaxRevision;
-    const file = fileByPath.get(row.filePath);
-    return file?.hunks[row.hunkIdx]?.lines[row.lineIdx] ?? null;
+    return shownFile(row.filePath)?.hunks[row.hunkIdx]?.lines[row.lineIdx] ?? null;
   }
 
   function getUnifiedPartner(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
-    void _syntaxRevision;
-    const hunk = fileByPath.get(row.filePath)?.hunks[row.hunkIdx];
+    const hunk = shownFile(row.filePath)?.hunks[row.hunkIdx];
     if (!hunk) return null;
     return unifiedPairsFor(hunk)[row.lineIdx]?.partner ?? null;
   }
 
   function getSplitRow(row: Extract<CrossFileFlatRow, { type: "content-split" }>) {
-    void _syntaxRevision;
-    const hunk = fileByPath.get(row.filePath)?.hunks[row.hunkIdx];
+    const hunk = shownFile(row.filePath)?.hunks[row.hunkIdx];
     if (!hunk) return null;
     return splitRowsFor(hunk)[row.splitRowIdx] ?? null;
   }
@@ -1975,7 +2007,7 @@
   }
 
   function getHunkLines(filePath: string, hunkIdx: number): Line[] {
-    return fileByPath.get(filePath)?.hunks[hunkIdx]?.lines ?? [];
+    return shownFile(filePath)?.hunks[hunkIdx]?.lines ?? [];
   }
 </script>
 
