@@ -308,7 +308,7 @@
     <button
       type="button"
       onclick={() => void validateWithAi()}
-      title="Check this finding against the current code (local reply, not posted to GitHub)"
+      title="Check this finding against the code under review (local reply, not posted to GitHub)"
       class="px-2 h-6 rounded-[7px] text-ai hover:bg-hover flex items-center gap-1"
     >
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>

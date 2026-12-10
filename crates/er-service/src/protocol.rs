@@ -290,6 +290,7 @@ pub enum Command {
         context: TabContext,
         target: ReviewLineTarget,
         body: String,
+        expected_head: String,
     },
     RemovePendingReviewComment {
         context: TabContext,

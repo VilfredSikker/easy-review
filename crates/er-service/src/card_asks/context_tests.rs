@@ -462,6 +462,7 @@ fn ask_with(repo: &str, head: Option<AskHead>, raw_diff: String) -> AskContext {
         work_dir: repo.to_string(),
         shown_root: repo.to_string(),
         head,
+        pr_number: None,
         files: Vec::new(),
         raw_diff: Some(raw_diff),
         ai: &ai,
@@ -750,7 +751,7 @@ fn a_working_tree_ask_names_no_other_revision() {
 }
 
 #[test]
-fn a_remote_tab_names_no_revision() {
+fn a_remote_tab_says_no_repository_is_on_disk() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
     let tab = ResolvedTab {
@@ -759,16 +760,28 @@ fn a_remote_tab_names_no_revision() {
         ..local_tab(&pr.repo, DiffMode::PrDiff, Some(7))
     };
 
-    assert_eq!(
-        reviewed_head(
-            &er_git::CliGit,
-            &tab,
-            Some(&pr.head),
-            Some(&pr.head),
-            &pr.repo
-        ),
-        None
+    let head = reviewed_head(
+        &er_git::CliGit,
+        &tab,
+        Some(&pr.head),
+        Some(&pr.head),
+        &pr.repo,
     );
+    assert_eq!(
+        head,
+        Some(AskHead {
+            rev: AskRev::PrHead { synced_only: false },
+            oid: Some(pr.head.clone()),
+            on_disk: HeadOnDisk::NoRepository,
+        })
+    );
+    let system = ask_with(&pr.repo, head, diff_with_blob(&pr.head_blob)).system_prompt();
+    assert!(system.contains("## Revision under review"), "{system}");
+    assert!(
+        system.contains("There is no checkout of this repository on disk"),
+        "{system}"
+    );
+    assert!(!system.contains("git show"), "{system}");
 }
 
 #[test]
@@ -904,4 +917,94 @@ fn a_quoted_deleted_path_confirms_nothing() {
         confirmed(&pr, &pr.head, &raw),
         pr_head(true, &pr.head, HeadOnDisk::InRepository)
     );
+}
+
+const FETCHED: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn fetch_ask(on_disk: HeadOnDisk, pr_number: Option<u64>) -> AskContext {
+    let mut ask = ask_with(
+        "/repo",
+        pr_head(true, FETCHED, on_disk),
+        diff_with_blob("1111111"),
+    );
+    ask.pr_number = pr_number;
+    ask
+}
+
+fn fetches(git: &er_git::FakeGit) -> usize {
+    git.calls()
+        .iter()
+        .filter(|c| c.starts_with("fetch("))
+        .count()
+}
+
+#[test]
+fn a_missing_pr_head_is_fetched_once_and_then_read_with_git_show() {
+    let git = er_git::FakeGit::default()
+        .with_fetch(Ok(()))
+        .with_rev_parse_verify(Ok(Some(FETCHED.to_string())));
+    let mut ask = fetch_ask(HeadOnDisk::Missing, Some(7));
+    assert!(!ask.system_prompt().contains("git show"));
+
+    assert!(ask.fetch_missing_head(&git));
+
+    assert_eq!(fetches(&git), 1, "{:?}", git.calls());
+    assert!(
+        git.calls()
+            .iter()
+            .any(|c| c
+                == "fetch(root=\"/repo\", args=[\"origin\", \"+pull/7/head:refs/er/pr/7/head\"])"),
+        "{:?}",
+        git.calls()
+    );
+    assert_eq!(
+        ask.head.as_ref().map(|head| head.on_disk),
+        Some(HeadOnDisk::InRepository)
+    );
+    assert!(
+        ask.system_prompt()
+            .contains(&format!("`git show {FETCHED}:<path>`")),
+        "{}",
+        ask.system_prompt()
+    );
+}
+
+#[test]
+fn a_present_pr_head_is_not_fetched() {
+    for on_disk in [HeadOnDisk::CheckedOut, HeadOnDisk::InRepository] {
+        let git = er_git::FakeGit::default().with_fetch(Ok(()));
+        let mut ask = fetch_ask(on_disk, Some(7));
+        assert!(!ask.fetch_missing_head(&git));
+        assert_eq!(fetches(&git), 0, "{:?}", git.calls());
+        assert_eq!(ask.head.as_ref().map(|head| head.on_disk), Some(on_disk));
+    }
+}
+
+#[test]
+fn a_remote_tab_or_a_tab_with_no_pr_is_not_fetched() {
+    let git = er_git::FakeGit::default().with_fetch(Ok(()));
+    let mut remote = fetch_ask(HeadOnDisk::NoRepository, Some(7));
+    assert!(!remote.fetch_missing_head(&git));
+    let mut no_pr = fetch_ask(HeadOnDisk::Missing, None);
+    assert!(!no_pr.fetch_missing_head(&git));
+    assert_eq!(fetches(&git), 0, "{:?}", git.calls());
+}
+
+#[test]
+fn a_failed_fetch_keeps_the_diff_only_guidance() {
+    let git = er_git::FakeGit::default().with_fetch(Err(er_git::GitError::Failed {
+        context: "git fetch failed".into(),
+        stderr: "fatal: unreachable".into(),
+    }));
+    let mut ask = fetch_ask(HeadOnDisk::Missing, Some(7));
+    let before = ask.system_prompt();
+
+    assert!(!ask.fetch_missing_head(&git));
+
+    assert_eq!(fetches(&git), 1, "{:?}", git.calls());
+    assert_eq!(
+        ask.head.as_ref().map(|head| head.on_disk),
+        Some(HeadOnDisk::Missing)
+    );
+    assert_eq!(ask.system_prompt(), before);
 }

@@ -1021,9 +1021,10 @@ fn handle_command(
             context,
             target,
             body,
+            expected_head,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pending_review::add_comment(deps, context, &target, &body)
+                crate::pending_review::add_comment(deps, context, &target, &body, &expected_head)
             });
         }
         Command::RemovePendingReviewComment {

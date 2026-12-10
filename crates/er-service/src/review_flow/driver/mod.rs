@@ -12,6 +12,7 @@ mod view;
 pub use host::{ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease, StageCompletion};
 pub use record::{flow_from_record, holder_of, rerun_plan, task_from_stage};
 pub use results::{flow_run_results, ReviewFlowResultFinding, ReviewFlowResults};
+pub use rounds::RoundRefused;
 pub use view::{
     cached_diff_matches_scope, filtered_review_diff, review_flow_inputs, review_md_source,
     shows_target, ReviewedTab,

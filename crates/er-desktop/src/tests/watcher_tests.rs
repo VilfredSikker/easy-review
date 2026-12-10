@@ -635,3 +635,64 @@ fn a_switch_moved_by_a_watcher_refresh_is_sent_again() {
         assert_eq!(diff_fetches(&git), before + 3);
     });
 }
+
+fn held_switch(
+    then: impl FnOnce(&DesktopState, TabKey, &TabDescriptor),
+) -> (Result<(), String>, DiffMode) {
+    let mut outcome = None;
+    with_storage(|dir| {
+        let hold: Arc<Mutex<Option<mpsc::Receiver<()>>>> = Arc::default();
+        let (entered_tx, entered) = mpsc::channel();
+        let (ports, _git) = held_ports(Arc::clone(&hold), entered_tx);
+        let state = state_over(dir, ports);
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
+        let key = load(&state, &tab, DiffMode::Unstaged);
+
+        let (release, held) = mpsc::channel();
+        *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
+        let switched = std::thread::scope(|scope| {
+            let switch = scope
+                .spawn(|| content_routes::set_tab_mode(&state, key, "tour", DiffMode::Tour, None));
+            entered
+                .recv_timeout(WAIT)
+                .unwrap_or_else(|e| panic!("the switch never fetched: {e}"));
+            then(&state, key, &tab);
+            let _ = release.send(());
+            switch
+                .join()
+                .unwrap_or_else(|_| panic!("the switch panicked"))
+        });
+        outcome = Some((switched, content(&state, key, &tab).tab.mode));
+    });
+    outcome.unwrap_or_else(|| panic!("the storage body never ran"))
+}
+
+#[test]
+fn an_older_switch_moved_by_a_newer_one_is_not_sent_again() {
+    let (switched, shown) = held_switch(|state, key, _| {
+        let newer = content_routes::set_tab_mode(state, key, "staged", DiffMode::Staged, None);
+        assert_eq!(newer, Ok(()));
+    });
+    assert_eq!(switched, Ok(()));
+    assert_eq!(shown, DiffMode::Staged);
+}
+
+#[test]
+fn an_older_switch_is_not_sent_again_after_a_switch_back_to_the_shown_mode() {
+    let (switched, shown) = held_switch(|state, key, tab| {
+        let refresh = Command::RefreshDiff {
+            key,
+            force: false,
+            adopt_head_oid: None,
+            background: true,
+        };
+        let refreshed = state.service.send_and_wait(&actor_key(tab), refresh);
+        assert!(refreshed.is_ok(), "{refreshed:?}");
+        let back = content_routes::set_tab_mode(state, key, "unstaged", DiffMode::Unstaged, None);
+        assert_eq!(back, Ok(()));
+    });
+    assert_eq!(switched, Ok(()));
+    assert_eq!(shown, DiffMode::Unstaged);
+}

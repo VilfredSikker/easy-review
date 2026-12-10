@@ -333,6 +333,7 @@ pub struct TabViewState {
     pub base_sent: Option<String>,
     pub history: HistoryPos,
     pub tour: TourPos,
+    pub mode_asked: Option<DiffMode>,
 }
 
 impl Default for TabViewState {
@@ -384,6 +385,7 @@ impl Default for TabViewState {
             base_sent: None,
             history: HistoryPos::default(),
             tour: TourPos::default(),
+            mode_asked: None,
         }
     }
 }

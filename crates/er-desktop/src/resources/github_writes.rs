@@ -32,9 +32,12 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             summary,
             expected_head,
         } => submit_decision(desktop, tab, &mode, &summary, expected_head),
-        Command::AddPendingReviewComment { tab, target, body } => {
-            add_pending(desktop, tab, target, &body)
-        }
+        Command::AddPendingReviewComment {
+            tab,
+            target,
+            body,
+            expected_head,
+        } => add_pending(desktop, tab, target, &body, expected_head),
         Command::RemovePendingReviewComment { tab, comment_id } => {
             remove_pending(desktop, tab, comment_id)
         }
@@ -306,6 +309,7 @@ fn add_pending(
     wire: er_protocol::TabKey,
     target: ReviewLine,
     body: &str,
+    expected_head: String,
 ) -> Result<Ack, ErError> {
     let body = review_comment_body(body).map_err(refused)?;
     let target = line(target);
@@ -314,6 +318,7 @@ fn add_pending(
             context,
             target,
             body,
+            expected_head,
         }
     })
     .map_err(|sent| worded(sent, er_service::review_write_message))

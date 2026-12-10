@@ -23,6 +23,10 @@ pub fn tell_error(desktop: &crate::state::DesktopState, message: String) {
     send(desktop, notice(NoticeLevel::Error, message));
 }
 
+pub fn tell_info(desktop: &crate::state::DesktopState, message: String) {
+    send(desktop, notice(NoticeLevel::Info, message));
+}
+
 fn send(desktop: &crate::state::DesktopState, notice: Notice) {
     let handle = desktop
         .tauri_app_handle

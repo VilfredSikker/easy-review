@@ -516,7 +516,7 @@
           {#if github.labels.length > 0}
             <div class="flex flex-wrap gap-1">
               {#each github.labels as label (label)}
-                <span class="text-[10px] px-1.5 py-0.5 rounded border border-hairline text-fg-3">{label}</span>
+                <span title={label} class="max-w-full truncate text-[10px] px-1.5 py-0.5 rounded border border-hairline text-fg-3">{label}</span>
               {/each}
             </div>
           {/if}

@@ -152,6 +152,8 @@ bun run check        # svelte-check
 bun test src         # unit tests
 ```
 
+With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
+
 ## Per-crate: release build
 
 ### `er-tui` → `er` binary

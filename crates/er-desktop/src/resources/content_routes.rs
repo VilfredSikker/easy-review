@@ -336,6 +336,9 @@ pub(crate) fn set_tab_mode(
         return Err(format!("'{name}' view is disabled in settings"));
     }
     let entry = listed(state, key)?;
+    if let Ok(mut view) = state.view.lock() {
+        view.ask_mode(key, mode);
+    }
     let mut tries = 0;
     loop {
         if content_of(state, &entry)?.tab.mode == mode {
@@ -347,12 +350,25 @@ pub(crate) fn set_tab_mode(
             pr_number,
         };
         match send(state, &entry.tab, command) {
+            Err(error)
+                if er_service::refused_as_moved(&error) && !still_asked(state, key, mode) =>
+            {
+                return Ok(());
+            }
             Err(error) if tries < SWITCH_TRIES && er_service::refused_as_moved(&error) => {
                 tries += 1;
             }
             sent => return sent.map(drop),
         }
     }
+}
+
+fn still_asked(state: &DesktopState, key: TabKey, mode: DiffMode) -> bool {
+    state
+        .view
+        .lock()
+        .ok()
+        .is_none_or(|view| view.mode_asked(key) == Some(mode))
 }
 
 pub(crate) fn select_tab_commit(
