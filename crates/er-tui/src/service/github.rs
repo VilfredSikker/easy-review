@@ -91,6 +91,7 @@ pub fn submit(state: &mut TabViewState, content: &TabContent, body: String) -> O
                 side: draft.side.clone(),
             },
             body: body.clone(),
+            expected_head: content.pr.head_oid.clone().unwrap_or_default(),
         }
     } else if let Some(parent_id) = draft.reply_to.clone() {
         Command::ReplyToGithubThread {

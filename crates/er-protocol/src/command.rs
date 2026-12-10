@@ -586,6 +586,7 @@ pub enum Command {
         tab: TabKey,
         target: ReviewLine,
         body: String,
+        expected_head: String,
     },
     RemovePendingReviewComment {
         tab: TabKey,
