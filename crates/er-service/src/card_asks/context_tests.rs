@@ -932,7 +932,10 @@ fn fetch_ask(on_disk: HeadOnDisk, pr_number: Option<u64>) -> AskContext {
 }
 
 fn fetches(git: &er_git::FakeGit) -> usize {
-    git.calls().iter().filter(|c| c.starts_with("fetch(")).count()
+    git.calls()
+        .iter()
+        .filter(|c| c.starts_with("fetch("))
+        .count()
 }
 
 #[test]
@@ -947,8 +950,10 @@ fn a_missing_pr_head_is_fetched_once_and_then_read_with_git_show() {
 
     assert_eq!(fetches(&git), 1, "{:?}", git.calls());
     assert!(
-        git.calls().iter().any(|c| c
-            == "fetch(root=\"/repo\", args=[\"origin\", \"+pull/7/head:refs/er/pr/7/head\"])"),
+        git.calls()
+            .iter()
+            .any(|c| c
+                == "fetch(root=\"/repo\", args=[\"origin\", \"+pull/7/head:refs/er/pr/7/head\"])"),
         "{:?}",
         git.calls()
     );
