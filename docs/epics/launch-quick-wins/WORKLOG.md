@@ -2,7 +2,7 @@
 
 > Done when: every milestone task merged into goal/launch-quick-wins, stopped with notes, or skipped; goal branch merged into staging
 > Repo `VilfredSikker/easy-review`, base `goal/launch-quick-wins`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-10T09:33Z.
+> Written by the lead only. Last update: 2026-12-10T10:31Z.
 
 ## How to resume
 
@@ -14,24 +14,25 @@
 
 | Task | Title | Model | State | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
-| ER-199 | Prompt values with braces render doubled | sonnet | ⬜ planned |  |  |
-| ER-194 | A malformed people_needed entry saves back empty | opus | ⬜ planned |  |  |
-| ER-195 | Desktop shows a refused round (nothing changed, step back) as an error | opus | ⬜ planned |  |  |
-| ER-217 | Pending-review start refuses a moved head | sonnet | ⬜ planned |  |  |
-| ER-241 | Card asks on a remote PR tab: tell the agent to judge from the diff | sonnet | ⬜ planned |  |  |
+| ER-199 | Prompt values with braces render doubled | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1110 | implementer on epic/er-199-prompt-brace-values |
+| ER-194 | A malformed people_needed entry saves back empty | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1111 | implementer on epic/er-194-people-needed-roundtrip |
+| ER-195 | Desktop shows a refused round (nothing changed, step back) as an error | opus | 🟡 in progress |  | implementer on epic/er-195-refused-round-outcomes |
+| ER-217 | Pending-review start refuses a moved head | sonnet | ⛔ blocked |  | needs expected_head on AddPendingReviewComment (wire change): owner decision |
+| ER-241 | Card asks on a remote PR tab: tell the agent to judge from the diff | sonnet | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1113 | implementer on epic/er-241-remote-pr-ask-guidance |
 | ER-243 | Fetch the PR head for a card ask when it is not local | sonnet | ⬜ planned |  |  |
-| ER-244 | Reword 'against the current code' in the card Ask AI tooltips | sonnet | ⬜ planned |  |  |
-| ER-245 | Don't count an unseen pin delete bar as a strike | sonnet | ⬜ planned |  |  |
-| ER-246 | Keep a pin card click from being lost to a re-render | opus | ⬜ planned |  |  |
-| ER-248 | Don't let a resent older mode switch win over a newer one | opus | ⬜ planned |  |  |
-| ER-228 | Overview polish: long label chips truncate; wire the overflow check | sonnet | ⬜ planned |  |  |
-| ER-102 | Flaky test: a_pin_landing_during_a_desktop_update_survives | opus | ⬜ planned |  |  |
+| ER-244 | Reword 'against the current code' in the card Ask AI tooltips | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1107 | implementer on epic/er-244-ask-tooltip-wording |
+| ER-245 | Don't count an unseen pin delete bar as a strike | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1108 | review: add ADR 0128 line |
+| ER-246 | Keep a pin card click from being lost to a re-render | opus | 🟡 in progress |  | implementer on epic/er-246-pin-card-click-rerender |
+| ER-248 | Don't let a resent older mode switch win over a newer one | opus | 🟡 in progress |  | implementer on epic/er-248-resend-latest-mode-only |
+| ER-228 | Overview polish: long label chips truncate; wire the overflow check | sonnet | 🟡 in progress |  | implementer on epic/er-228-label-chip-truncate |
+| ER-102 | Flaky test: a_pin_landing_during_a_desktop_update_survives | opus | 🟡 in progress |  | implementer on epic/er-102-pin-landing-flake |
 | ER-169 | Remove the CRAP score tooling for 1.0.0 | - | ✅ done | https://github.com/VilfredSikker/easy-review/pull/958 | merged into staging on 2026-12-05 before this goal |
 
 ## Waiting on the owner
 
 | # | Question or action | Context | Options | Default used for now |
 | --- | --- | --- | --- | --- |
+| W1 | ER-217: add expected_head to Command::AddPendingReviewComment (wire change) so a pending review never starts on a moved head? | The command carries no head today; SubmitPendingReview already has expected_head. Touches er-protocol, generated TS, TUI and desktop callers. | add expected_head: String to AddPendingReviewComment (recommended); optional expected_head on ReviewLine, also covering line comments; leave for after launch | left as explored, no PR |
 
 ## Decisions and learnings
 
@@ -45,3 +46,9 @@
 ### 2026-12-10
 
 - 09:33Z Goal branch goal/launch-quick-wins created from origin/staging 4eea3ed03.
+- 09:35Z Goal PR #1106 opened. ER-169 marked done on the board (#958). Implementers started: ER-199, ER-217, ER-244, ER-245, ER-194.
+- 09:38Z ER-244 merged (#1107).
+- 10:08Z ER-245 merged (#1108).
+- 10:27Z ER-194 merged (#1111).
+- 10:31Z ER-199 merged (#1110).
+- 10:31Z Follow-ups added on the board as explored: ER-258, ER-259 (from ER-194), ER-260 (from ER-244).
