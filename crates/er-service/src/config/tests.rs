@@ -834,3 +834,63 @@ fn people_needed_rules_survive_a_save_and_a_wrong_type_costs_one_entry() {
     assert_eq!(reloaded.people_needed, config.people_needed);
     assert_eq!(config_toml_string(&reloaded).unwrap(), saved);
 }
+
+#[test]
+fn a_malformed_people_needed_value_survives_a_load_and_a_save() {
+    let fixtures = [
+        "[people_needed.er]\ntrusted_authors = [\"alice\", 7]\n\n[people_needed.er.always_human]\n\"db/**\" = \"two\"\n\"ci/**\" = 3\n\n[people_needed.broken]\ntrusted_authors = \"alice\"\n\n[display]\ntheme = \"paper\"\n",
+        "people_needed = \"everyone\"\n\n[display]\ntheme = \"paper\"\n",
+    ];
+    for text in fixtures {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, text).unwrap();
+        let original: toml::Table = text.parse().unwrap();
+
+        let (mut config, error) = adopt_config_from(&path);
+        assert!(error.is_none(), "{error:?}");
+        config.display.theme = "ember".to_string();
+        save_config_to(&path, &config).unwrap();
+
+        let saved_text = std::fs::read_to_string(&path).unwrap();
+        let saved: toml::Table = saved_text.parse().unwrap();
+        assert_eq!(
+            saved.get("people_needed"),
+            original.get("people_needed"),
+            "{saved_text}"
+        );
+        assert_eq!(saved["display"]["theme"].as_str(), Some("ember"));
+        let (reloaded, error) = load_config_from(&path);
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(reloaded.people_needed, config.people_needed);
+    }
+}
+
+#[test]
+fn a_people_needed_change_in_the_app_is_saved_over_the_file() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "[people_needed.er]\ntrusted_authors = [\"alice\", 7]\n",
+    )
+    .unwrap();
+
+    let (mut config, error) = adopt_config_from(&path);
+    assert!(error.is_none(), "{error:?}");
+    config
+        .people_needed
+        .repos
+        .get_mut("er")
+        .unwrap()
+        .trusted_authors
+        .push("bob".to_string());
+    save_config_to(&path, &config).unwrap();
+
+    let (reloaded, error) = load_config_from(&path);
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(
+        reloaded.people_needed.repo("er").unwrap().trusted_authors,
+        ["alice", "bob"]
+    );
+}
