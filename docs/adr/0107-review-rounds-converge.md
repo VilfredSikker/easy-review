@@ -169,4 +169,4 @@ diff. The owner approved it with the freshness computed by the host.
   command with the reason, since the flow host has no notice channel. The
   reason keeps its kind as far as the front end, so the desktop shows an
   unchanged diff as an up-to-date note and a start at the cap as the
-  step-back item, not as a failed command.
+  step-back item.
