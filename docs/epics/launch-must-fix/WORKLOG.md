@@ -2,7 +2,7 @@
 
 > Done when: Every task in the Feature Board milestone Launch 1 · Must fix is merged into goal/launch-must-fix, skipped with a reason, or blocked on the owner; the goal branch is merged into staging
 > Repo `VilfredSikker/easy-review`, base `goal/launch-must-fix`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-10T11:51Z.
+> Written by the lead only. Last update: 2026-12-10T14:01Z.
 
 ## How to resume
 
@@ -16,9 +16,9 @@
 | --- | --- | --- | --- | --- | --- |
 | ER-45 | Claude diagram runs get the read-only tool ceiling | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1112 | merged at dee48ecb2 after an independent review (merge, no must-fix) |
 | ER-57 | Arena runs read REVIEW.md from the tab source | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1116 | merged at 9a9594e21 after an independent review (merge; P2: no test for a remote tab with a clone, saved as a follow-up) |
-| ER-191 | Staged and unstaged reviews stop marking every file stale | opus | 🟡 in progress |  | investigating; stops on a stored-format change |
-| ER-209 | Syntax highlighting stops writing into shared file objects | sonnet | 🔧 fixing | https://github.com/VilfredSikker/easy-review/pull/1114 | review fix-then-merge: span overlay never cleared (leak); tests for the overlay |
-| ER-247 | A lazy hunk parse stops refusing a mode switch | opus | 🟡 in progress |  | investigating the two options first |
+| ER-191 | Staged and unstaged reviews stop marking every file stale | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1120 | merged at 1cb0298c9 after an independent review (merge); loader fix and branch-scope gap saved as ER-265 and ER-266 |
+| ER-209 | Syntax highlighting stops writing into shared file objects | sonnet | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1114 | re-review verdict merge at 3522f2cde; waiting for goal CI after ER-191 |
+| ER-247 | A lazy hunk parse stops refusing a mode switch | opus | 🔧 fixing | https://github.com/VilfredSikker/easy-review/pull/1119 | review fix-then-merge: AI placement after the parse carry-over; ADR 0129 wording |
 | ER-145 | Accept a long review after the head moved (spec only) | opus | ⛔ blocked |  | Spec v1 on the board, status spec_review: 4 sub-tasks, 7 owner questions (OQ1 is a stored-format decision). Follow-ups ER-249..ER-251 |
 | ER-211 | GitHub quota guard rails |  | ⛔ blocked |  | Nothing left to build: agents/gh-guard-2 merged as #1065. Waits on the owner's retest |
 | ER-213 | Remote pages get core:default |  | ⛔ blocked |  | Capability grant: owner decision |
@@ -33,6 +33,7 @@
 
 - 2026-12-10 **Decision**: The arena REVIEW.md task's PR #293 cannot merge (closed, based on feature/er-5, edits the deleted er-engine crate); rebuilt as ER-57 from the same spec
 - 2026-12-10 **Learning**: CI runs pull requests into staging, main and release only, so task PRs into the goal branch have no CI; the goal PR's CI is checked after each merge
+- 2026-12-10 **Learning**: Reviewer agents could not post GitHub reviews: gh pr review waited at the permission prompt; the lead posts their review files
 
 ## Log
 
@@ -43,3 +44,4 @@
 - 09:54Z ER-145 spec v1 saved to the board; ER-247 decision: build the generation() + kept-section fix, keep the #1084 resend; ER-191 decision: option A (per-file source by bucket), loader fix as a follow-up
 - 10:31Z ER-45 #1112 merged at the reviewed head 7205e4dd1 (merge dee48ecb2); waiting for the goal PR CI before the next merge
 - 11:51Z ER-57 #1116 merged at the reviewed head e2313b928 (merge 9a9594e21); goal CI was green after ER-45
+- 14:01Z ER-191 #1120 merged at the reviewed head b75c409c9 (merge 1cb0298c9)
