@@ -127,7 +127,7 @@ export class PinDeleteConfirm {
 
   private end(why: PinDeleteEnd) {
     if (this.pending === null) return;
-    if (why !== "gone" && this.source === "page") {
+    if (why !== "gone" && this.source === "page" && this.pointerFrom !== null) {
       this.strikes = Math.min(this.strikes + 1, MAX_STRIKES);
       this.refuseUntil = this.now() + this.cooldownMs * 2 ** (this.strikes - 1);
     }
