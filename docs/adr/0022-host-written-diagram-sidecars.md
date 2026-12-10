@@ -23,8 +23,9 @@ where write control lives:
 `--allowedTools` only pre-approves tools, and it adds to the user's inherited
 Claude settings, so a global `Write` or `Bash` allow would reopen writes.
 `--tools` sets the tool list itself, which those settings cannot widen. The
-launch is checked before and after the prompt is substituted, with the same
-checks Importance runs. The ceiling carries no `Bash`: with `Bash` in the tool
+provider args are checked before the ceiling is added, and the argv is checked
+again once the ceiling and the worker's own `--allowedTools` rules are in, with
+the same checks Importance runs. The ceiling carries no `Bash`: with `Bash` in the tool
 set, an inherited `Bash` allow would reopen arbitrary shell writes, so the
 diagram agent searches with `Glob` and `Grep` instead.
 
