@@ -160,7 +160,12 @@ fn a_refused_round_answers_as_the_outcome_it_is() {
         "{note:?}"
     );
     let at_cap = refused(RoundRefused::StepBack { after_round: 3 });
-    assert!(matches!(at_cap, Ok(None)), "{at_cap:?}");
+    let note = at_cap.unwrap_or_else(|e| panic!("a start at the cap answered an error: {e:?}"));
+    assert!(
+        note.as_deref()
+            .is_some_and(|note| note.starts_with("Step back") && note.contains("round 3")),
+        "{note:?}"
+    );
     let failed = flow_service::answered(Err(WorkspaceError::Failed("no".into())));
     assert!(
         matches!(&failed, Err(error) if error.kind == ErErrorKind::Refused),
@@ -169,7 +174,7 @@ fn a_refused_round_answers_as_the_outcome_it_is() {
 }
 
 #[test]
-fn a_start_at_the_cap_shows_the_step_back_and_no_error() {
+fn a_start_at_the_cap_shows_the_step_back_and_tells_it() {
     with_storage(|dir| {
         let sink = Arc::new(HoldingSink::default());
         let state = flow_state(dir, local_ports(), Arc::clone(&sink));
@@ -199,7 +204,11 @@ fn a_start_at_the_cap_shows_the_step_back_and_no_error() {
             !recovered(&state, &tab.1, &er_dir),
             "a refused start ran a flow"
         );
-        assert!(crate::resources::notice::told(&state).is_empty());
+        let told = crate::resources::notice::told(&state);
+        assert!(
+            matches!(told.as_slice(), [note] if note.starts_with("Step back")),
+            "{told:?}"
+        );
         sink.release();
     });
 }
