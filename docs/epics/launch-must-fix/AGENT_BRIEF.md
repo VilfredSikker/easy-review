@@ -38,7 +38,7 @@ Never skip, weaken or delete a test to go green. A failure that also happens on 
 
 ## Commit, push, PR
 
-1. Small commits whose messages say why, with the task id (e.g. `ER-45`). End each with the attribution trailer the lead gives you.
+1. Small commits whose messages say why, with the task id (e.g. `ER-45`). No attribution trailer is needed.
 2. Push with the sandbox off as above.
 3. Open the PR with `gh pr create --base goal/launch-must-fix`, title `ER-<n>: <what>`. Body: **The Problem**, **How we fix**, **Design choices** (when relevant), **How to manually test**, then `Feature Board: <title> (task <id>)`, the acceptance criteria ticked, **Verification** (exact commands and results with counts, and the regression proof), **Follow-ups**.
 4. Do not merge. The lead merges after review.
