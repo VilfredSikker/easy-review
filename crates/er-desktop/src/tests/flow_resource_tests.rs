@@ -3,9 +3,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use er_core::tab_identity::DiffMode;
-use er_protocol::{Command, ErError};
+use er_protocol::{Command, ErError, ErErrorKind};
 use er_service::front_end::TabKey;
-use er_service::{AppCommand, WorkspaceDeps};
+use er_service::review_flow::driver::RoundRefused;
+use er_service::{AppCommand, WorkspaceDeps, WorkspaceError};
 
 use super::arena_resource_tests::{bucket, local_ports, open, wait_until, HoldingSink};
 use super::diff_command_tests::send;
@@ -142,6 +143,71 @@ fn a_flow_start_runs_on_the_tab_it_names() {
         assert!(
             other.is_none_or(|view| view.review_flows.is_empty()),
             "the flow went to the active tab's actor"
+        );
+        sink.release();
+    });
+}
+
+#[test]
+fn a_refused_round_answers_as_the_outcome_it_is() {
+    let refused = |refusal| flow_service::answered(Err(WorkspaceError::RoundRefused(refusal)));
+
+    let unchanged = refused(RoundRefused::NothingChanged { round: 2 });
+    let note = unchanged.unwrap_or_else(|e| panic!("an unchanged diff answered an error: {e:?}"));
+    assert!(
+        note.as_deref()
+            .is_some_and(|note| note.starts_with("Up to date") && note.contains("round 2")),
+        "{note:?}"
+    );
+    let at_cap = refused(RoundRefused::StepBack { after_round: 3 });
+    let note = at_cap.unwrap_or_else(|e| panic!("a start at the cap answered an error: {e:?}"));
+    assert!(
+        note.as_deref()
+            .is_some_and(|note| note.starts_with("Step back") && note.contains("round 3")),
+        "{note:?}"
+    );
+    let failed = flow_service::answered(Err(WorkspaceError::Failed("no".into())));
+    assert!(
+        matches!(&failed, Err(error) if error.kind == ErErrorKind::Refused),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_start_at_the_cap_shows_the_step_back_and_tells_it() {
+    with_storage(|dir| {
+        let sink = Arc::new(HoldingSink::default());
+        let state = flow_state(dir, local_ports(), Arc::clone(&sink));
+        let tab = open(&state, dir.path(), "a");
+        let er_dir = bucket(&state, &tab);
+        er_store::kinds::review_rounds::update_review_rounds(&er_dir, |rounds| {
+            rounds.rounds = (1..=3)
+                .map(|n| er_core::review_rounds::ReviewRound {
+                    n,
+                    diff_hash: format!("earlier-{n}"),
+                    patterns: vec!["unchecked index".to_string()],
+                    blocking_open: 1,
+                    ..Default::default()
+                })
+                .collect();
+        })
+        .unwrap_or_else(|e| panic!("seed rounds: {e}"));
+
+        let started = start(&state, tab.0, er_dir.clone());
+
+        assert!(started.is_ok(), "{started:?}");
+        let rounds = er_store::kinds::review_rounds::load_review_rounds(&er_dir)
+            .unwrap_or_else(|| panic!("no rounds record"));
+        assert_eq!(rounds.step_back.map(|card| card.after_round), Some(3));
+        assert!(rounds.pending.is_none(), "a refused start counted a round");
+        assert!(
+            !recovered(&state, &tab.1, &er_dir),
+            "a refused start ran a flow"
+        );
+        let told = crate::resources::notice::told(&state);
+        assert!(
+            matches!(told.as_slice(), [note] if note.starts_with("Step back")),
+            "{told:?}"
         );
         sink.release();
     });
