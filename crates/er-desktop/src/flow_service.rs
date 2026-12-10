@@ -125,12 +125,21 @@ fn control(
 // ADR 0107
 pub(crate) fn answered(answer: Result<Reply, WorkspaceError>) -> Result<Option<String>, ErError> {
     match answer {
-        Ok(_) | Err(WorkspaceError::RoundRefused(RoundRefused::StepBack { .. })) => Ok(None),
+        Ok(_) => Ok(None),
+        Err(WorkspaceError::RoundRefused(RoundRefused::StepBack { after_round })) => {
+            Ok(Some(stepped_back(after_round)))
+        }
         Err(WorkspaceError::RoundRefused(RoundRefused::NothingChanged { round })) => {
             Ok(Some(up_to_date(round)))
         }
         Err(error) => Err(failed(error)),
     }
+}
+
+fn stepped_back(after_round: u32) -> String {
+    format!(
+        "Step back: the review rounds up to round {after_round} each left an Important finding open. The step-back card in Findings lists the repeated patterns; Review everything again reviews it anyway."
+    )
 }
 
 fn up_to_date(round: u32) -> String {

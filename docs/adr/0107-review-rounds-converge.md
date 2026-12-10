@@ -168,5 +168,5 @@ diff. The owner approved it with the freshness computed by the host.
 - A refused start, at the cap or on an unchanged diff, answers the start
   command with the reason, since the flow host has no notice channel. The
   reason keeps its kind as far as the front end, so the desktop shows an
-  unchanged diff as an up-to-date note and a start at the cap as the
-  step-back item.
+  unchanged diff as an up-to-date note and a start at the cap as a
+  step-back note beside the step-back item.
