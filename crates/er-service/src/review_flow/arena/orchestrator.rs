@@ -384,6 +384,7 @@ pub struct ArenaRunInputs {
     pub base_branch: String,
     pub raw_diff: String,
     pub reviewed_ref_note: Option<String>,
+    pub review_md: Option<String>,
 }
 
 pub fn start_arena_run(
@@ -417,17 +418,8 @@ pub fn start_review_flow_run(
     )
 }
 
-fn store_review_md(paths: &ArenaPaths, repo_root: &str, base_branch: &str, raw_diff: &str) {
-    let source = er_core::review_md::ReviewMdSource::Git {
-        repo_root: repo_root.to_string(),
-        base_ref: base_branch.to_string(),
-    };
-    let ports = er_github::ports::Ports::cli();
-    let text = er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw_diff);
-    let _ = er_store::kinds::prepared_inputs::write_review_md(
-        &paths.root.to_string_lossy(),
-        text.as_deref(),
-    );
+fn store_review_md(paths: &ArenaPaths, text: Option<&str>) {
+    let _ = er_store::kinds::prepared_inputs::write_review_md(&paths.root.to_string_lossy(), text);
 }
 
 fn start_arena_run_with_kind(
@@ -445,6 +437,7 @@ fn start_arena_run_with_kind(
         base_branch,
         raw_diff,
         reviewed_ref_note,
+        review_md,
     } = inputs;
     crate::dev_log::arena_line(format!(
         "start_arena_run repo={repo_root} branch={branch_ref} base={base_branch} diff_bytes={}",
@@ -502,7 +495,7 @@ fn start_arena_run_with_kind(
     let paths = ArenaPaths::for_run(Path::new(&er_dir), &run_id);
     paths.ensure_dirs()?;
     save_diff_patch(&paths, &raw_diff)?;
-    store_review_md(&paths, &repo_root, &base_branch, &raw_diff);
+    store_review_md(&paths, review_md.as_deref());
 
     let diff_hash = compute_diff_hash(&raw_diff);
 
@@ -617,6 +610,7 @@ pub struct SeededStartParams {
     pub source_lenses: Option<Vec<String>>,
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
     pub reviewed_ref_note: Option<String>,
+    pub review_md: Option<String>,
     pub changes_only: Option<ChangesOnlyVerdicts>,
 }
 
@@ -706,7 +700,7 @@ pub fn start_seeded_run(
     )?;
     if !params.raw_diff.trim().is_empty() {
         save_diff_patch(&paths, &params.raw_diff)?;
-        store_review_md(&paths, &repo_root, &params.base_branch, &params.raw_diff);
+        store_review_md(&paths, params.review_md.as_deref());
     }
     save_run(&paths, &run)?;
     if let Some(workflow) = workflow.as_ref() {
@@ -1905,37 +1899,32 @@ mod tests {
 
     #[test]
     fn the_arena_review_md_lands_in_the_run_directory() {
-        let git = |root: &std::path::Path, args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .args(["-c", "commit.gpgsign=false"])
-                .args(args)
-                .current_dir(root)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "git {args:?}: {out:?}");
-        };
-        let repo = tempfile::tempdir().unwrap();
-        git(repo.path(), &["init", "-b", "main"]);
-        git(repo.path(), &["config", "user.email", "t@example.invalid"]);
-        git(repo.path(), &["config", "user.name", "Tests"]);
-        std::fs::write(repo.path().join("REVIEW.md"), "base rules").unwrap();
-        std::fs::write(repo.path().join("a.rs"), "a\n").unwrap();
-        git(repo.path(), &["add", "."]);
-        git(repo.path(), &["commit", "-m", "c"]);
         let storage = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(storage.path()).unwrap();
         let paths = ArenaPaths::for_run(&root.join("repos/r/prs/pr-1"), "run-1");
-        let raw = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,2 @@\n a\n+b\n";
 
         er_store::root::with_test_storage_root(&root, || {
-            store_review_md(&paths, &repo.path().to_string_lossy(), "main", raw);
+            store_review_md(&paths, Some("base rules"));
         });
 
-        let written = std::fs::read_to_string(paths.review_md()).unwrap();
-        assert!(written.contains("base rules"), "{written}");
         assert_eq!(paths.review_md(), paths.root.join("review-md.md"));
+        assert_eq!(
+            std::fs::read_to_string(paths.review_md()).unwrap(),
+            "base rules"
+        );
+    }
+
+    #[test]
+    fn an_arena_run_without_review_md_leaves_no_file() {
+        let storage = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(storage.path()).unwrap();
+        let paths = ArenaPaths::for_run(&root.join("repos/r/prs/pr-1"), "run-1");
+
+        er_store::root::with_test_storage_root(&root, || {
+            store_review_md(&paths, None);
+        });
+
+        assert!(!paths.review_md().exists());
     }
 
     #[test]
