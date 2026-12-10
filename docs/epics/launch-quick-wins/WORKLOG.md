@@ -2,7 +2,7 @@
 
 > Done when: every milestone task merged into goal/launch-quick-wins, stopped with notes, or skipped; goal branch merged into staging
 > Repo `VilfredSikker/easy-review`, base `goal/launch-quick-wins`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-10T13:12Z.
+> Written by the lead only. Last update: 2026-12-10T14:16Z.
 
 ## How to resume
 
@@ -17,7 +17,7 @@
 | ER-199 | Prompt values with braces render doubled | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1110 | implementer on epic/er-199-prompt-brace-values |
 | ER-194 | A malformed people_needed entry saves back empty | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1111 | implementer on epic/er-194-people-needed-roundtrip |
 | ER-195 | Desktop shows a refused round (nothing changed, step back) as an error | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1118 | review: step-back needs a notice outside the Findings tab |
-| ER-217 | Pending-review start refuses a moved head | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1123 | owner approved expected_head on AddPendingReviewComment; implementer started |
+| ER-217 | Pending-review start refuses a moved head | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1123 | plus #1124: test moved to a PR tab; working-tab add refused like submit |
 | ER-241 | Card asks on a remote PR tab: tell the agent to judge from the diff | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1113 | implementer on epic/er-241-remote-pr-ask-guidance |
 | ER-243 | Fetch the PR head for a card ask when it is not local | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1121 | implementer on epic/er-243-ask-fetch-pr-head |
 | ER-244 | Reword 'against the current code' in the card Ask AI tooltips | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1107 | implementer on epic/er-244-ask-tooltip-wording |
@@ -62,3 +62,5 @@
 - 12:31Z ER-217 merged (#1123).
 - 13:12Z ER-195 merged (#1118).
 - 13:12Z All milestone tasks merged or closed; ER-264 follow-up added (TUI refused-round wording). Running the end gate (just ci, just docs-check) on the goal tip.
+- 13:35Z End gate: just ci failed on er-tui review_hub_tests::the_review_kind_adds_to_the_pending_review (no pending comment posted after ER-217); clears_tests flaked once under load. Fix started on epic/er-217-working-tab-head.
+- 14:16Z #1124 merged (ER-217 test moved to a PR tab; working-tab add refused like submit). End gate on 889b49622: just ci exit 0 (fmt, clippy, lint-ui, docs-check, comment gates, protocol-check, tests, headless and desktop checks); just docs-check ok.
