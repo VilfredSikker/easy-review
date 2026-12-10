@@ -191,6 +191,15 @@ pub(super) fn pr_tab(
     script: FakeGitHub,
     config: &Path,
 ) -> ([tempfile::TempDir; 2], Shell, Arc<FakeGitHub>) {
+    let raw = "diff --git a/src/f000.rs b/src/f000.rs\n--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1 +1 @@\n-a\n+b\n";
+    pr_tab_showing(script, config, raw)
+}
+
+pub(super) fn pr_tab_showing(
+    script: FakeGitHub,
+    config: &Path,
+    raw: &str,
+) -> ([tempfile::TempDir; 2], Shell, Arc<FakeGitHub>) {
     let repo = fixture(1);
     let origin = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     git(origin.path(), &["init", "-q", "--bare"]);
@@ -200,7 +209,6 @@ pub(super) fn pr_tab(
         &["push", "-q", "origin", "main", "feature:refs/pull/7/head"],
     );
     git(repo.path(), &["fetch", "-q", "origin"]);
-    let raw = "diff --git a/src/f000.rs b/src/f000.rs\n--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1 +1 @@\n-a\n+b\n";
     let github = Arc::new(
         script
             .with_ensure_installed(Ok(()))
