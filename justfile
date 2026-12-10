@@ -76,6 +76,11 @@ build-ui:
 storybook:
     cd desktop-ui && bun run storybook
 
+# Check the Overview page for horizontal overflow. Needs Storybook running (just storybook) and CHROMIUM_PATH set to a Chromium binary.
+[group('dev/desktop')]
+check-overview-overflow:
+    cd desktop-ui && bun run scripts/check-overview-overflow.ts
+
 # ══════════════════════════ PRODUCTION · RELEASE · INSTALL ════════════════════════
 # Optimized, shippable artifacts. The desktop trio is build → install → release.
 
