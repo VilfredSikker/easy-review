@@ -64,7 +64,7 @@ impl TabContent {
     /// The latest revision of any section. A load is applied only over the
     /// content it started from, so a write that landed meanwhile survives. A
     /// sidecar reload is no write: the load reads the sidecars too.
-    /// Nor is a stack lookup or a lazy parse that expands nothing (ADR 0071).
+    /// Nor is a stack lookup or a lazy parse that expands nothing (ADR 0129).
     pub fn generation(&self) -> u64 {
         self.diff
             .load_revision
@@ -719,12 +719,22 @@ impl LoadedDiff {
         }
     }
 
-    fn carry_parses(&mut self, held: &Arc<DiffSection>) {
-        if let Self::Kept(kept) = self {
-            if Arc::ptr_eq(&kept.meta, &held.meta) && kept.load_revision == held.load_revision {
-                *kept = Arc::clone(held);
-            }
+    fn carry_parses(&mut self, held: &Arc<DiffSection>) -> BTreeSet<String> {
+        let Self::Kept(kept) = self else {
+            return BTreeSet::new();
+        };
+        if !Arc::ptr_eq(&kept.meta, &held.meta) || kept.load_revision != held.load_revision {
+            return BTreeSet::new();
         }
+        let carried = kept
+            .files
+            .iter()
+            .zip(&held.files)
+            .filter(|(kept, held)| !Arc::ptr_eq(kept, held))
+            .map(|(_, held)| held.as_ref());
+        let paths = annotated_paths(carried);
+        *kept = Arc::clone(held);
+        paths
     }
 
     fn section(self, revision: u64) -> Arc<DiffSection> {
@@ -1043,10 +1053,14 @@ pub(crate) fn apply(
                 held.seq > loaded.ui.seq && tabs[&key].context.er_dir == loaded.context.er_dir
             });
             let newer_rows = newer_rows.cloned();
-            if let Some(held) = tabs.get(&key).map(|content| &content.diff) {
-                loaded.diff.carry_parses(held);
-            }
+            let carried = tabs
+                .get(&key)
+                .map(|content| loaded.diff.carry_parses(&content.diff))
+                .unwrap_or_default();
             let mut content = TabContent::from_loaded(key, *loaded, revision);
+            if annotates(&content.ai.state, &carried) {
+                content = content.with_ai(content.reattached_at(&carried, None), revision);
+            }
             if let Some(held) = newer_rows {
                 content.ui = held;
             }
@@ -1222,9 +1236,12 @@ pub(crate) fn apply(
 }
 
 fn parsed_paths(files: &[(usize, DiffFile)]) -> BTreeSet<String> {
+    annotated_paths(files.iter().map(|(_, file)| file))
+}
+
+fn annotated_paths<'a>(files: impl Iterator<Item = &'a DiffFile>) -> BTreeSet<String> {
     files
-        .iter()
-        .flat_map(|(_, file)| match &file.status {
+        .flat_map(|file| match &file.status {
             FileStatus::Renamed(old) => vec![file.path.clone(), old.clone()],
             _ => vec![file.path.clone()],
         })

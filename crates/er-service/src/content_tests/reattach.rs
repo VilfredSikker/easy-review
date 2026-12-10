@@ -1170,6 +1170,41 @@ fn a_reload_read_before_a_parse_is_placed_against_the_parsed_file() -> anyhow::R
     Ok(())
 }
 
+#[test]
+fn a_kept_tour_switch_places_a_finding_on_a_file_parsed_while_it_loaded() -> anyhow::Result<()> {
+    let mut ai = AiState::default();
+    ai.review = Some(serde_json::from_value(json!({
+        "version": 1, "diff_hash": OLD_HEAD, "created_at": "t0",
+        "files": { "src/a.rs": { "risk": "medium",
+            "findings": [finding_row("f", OLD_LINE, ANCHORED)] } } }))?);
+    let (mut state, key) = lazy_state(ai)?;
+    let snapshot = state.view().tabs[&key].clone();
+    apply(&mut state, parse_patch(key, &snapshot))?;
+    assert_eq!(
+        finding_lines(&wire_of(&state.view().tabs[&key])),
+        vec![moved("f")]
+    );
+
+    let over_stubs = snapshot.reattached_at(&std::collections::BTreeSet::new(), None);
+    let mut loaded = loaded_tab("/repo");
+    loaded.tab.mode = DiffMode::Tour;
+    loaded.diff = LoadedDiff::Kept(Arc::clone(&snapshot.diff));
+    loaded.context.diff_hash = "new".to_string();
+    loaded.ai = over_stubs.state;
+    loaded.reattachment = over_stubs.reattachment;
+    let switch = ContentPatch::Loaded {
+        key,
+        since: Some(snapshot.generation()),
+        loaded,
+    };
+    apply(&mut state, switch)?;
+
+    let toured = &state.view().tabs[&key];
+    assert_eq!(toured.tab.mode, DiffMode::Tour);
+    assert_eq!(finding_lines(&wire_of(toured)), vec![moved("f")]);
+    Ok(())
+}
+
 const RENAMED: &str = "\
 diff --git a/src/old.rs b/src/a.rs
 similarity index 90%
