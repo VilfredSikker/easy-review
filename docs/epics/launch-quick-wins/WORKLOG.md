@@ -2,7 +2,7 @@
 
 > Done when: every milestone task merged into goal/launch-quick-wins, stopped with notes, or skipped; goal branch merged into staging
 > Repo `VilfredSikker/easy-review`, base `goal/launch-quick-wins`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-10T12:02Z.
+> Written by the lead only. Last update: 2026-12-10T13:12Z.
 
 ## How to resume
 
@@ -16,10 +16,10 @@
 | --- | --- | --- | --- | --- | --- |
 | ER-199 | Prompt values with braces render doubled | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1110 | implementer on epic/er-199-prompt-brace-values |
 | ER-194 | A malformed people_needed entry saves back empty | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1111 | implementer on epic/er-194-people-needed-roundtrip |
-| ER-195 | Desktop shows a refused round (nothing changed, step back) as an error | opus | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1118 | implementer on epic/er-195-refused-round-outcomes |
-| ER-217 | Pending-review start refuses a moved head | sonnet | 🟡 in progress |  | owner approved expected_head on AddPendingReviewComment; implementer started |
+| ER-195 | Desktop shows a refused round (nothing changed, step back) as an error | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1118 | review: step-back needs a notice outside the Findings tab |
+| ER-217 | Pending-review start refuses a moved head | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1123 | owner approved expected_head on AddPendingReviewComment; implementer started |
 | ER-241 | Card asks on a remote PR tab: tell the agent to judge from the diff | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1113 | implementer on epic/er-241-remote-pr-ask-guidance |
-| ER-243 | Fetch the PR head for a card ask when it is not local | sonnet | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1121 | implementer on epic/er-243-ask-fetch-pr-head |
+| ER-243 | Fetch the PR head for a card ask when it is not local | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1121 | implementer on epic/er-243-ask-fetch-pr-head |
 | ER-244 | Reword 'against the current code' in the card Ask AI tooltips | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1107 | implementer on epic/er-244-ask-tooltip-wording |
 | ER-245 | Don't count an unseen pin delete bar as a strike | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1108 | review: add ADR 0128 line |
 | ER-246 | Keep a pin card click from being lost to a re-render | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1117 | implementer on epic/er-246-pin-card-click-rerender |
@@ -58,3 +58,7 @@
 - 11:54Z ER-246 merged (#1117).
 - 12:02Z ER-248 merged (#1122).
 - 12:02Z 1Password signing was locked from about 11:05 to 11:51; the owner unlocked it and approved option 1 for ER-217. Commits for ER-195, ER-243 and ER-248 were finished by the lead.
+- 12:04Z ER-243 merged (#1121).
+- 12:31Z ER-217 merged (#1123).
+- 13:12Z ER-195 merged (#1118).
+- 13:12Z All milestone tasks merged or closed; ER-264 follow-up added (TUI refused-round wording). Running the end gate (just ci, just docs-check) on the goal tip.
