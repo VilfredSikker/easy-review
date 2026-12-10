@@ -60,6 +60,7 @@
   import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
   import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
   import { filesByPath } from "$lib/fileLookup";
+  import { SpanOverlay } from "$lib/spanOverlay";
   import { bindPanWheel } from "$lib/panWheel";
   import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
   import { bindDragEnd } from "$lib/dragEnd";
@@ -110,6 +111,7 @@
 
   /* eslint-disable svelte/prefer-svelte-reactivity -- span/stub memo bookkeeping that is non-reactive on purpose; making it reactive would bring back the effect loops it exists to prevent */
   const _spansAppliedKeys = new Set<string>();
+  const _spanOverlay = new SpanOverlay();
   /** Source indices that came back still-lazy after a parse attempt (no parseable
    *  hunks: binary, mode-only, rename-without-content, empty). Re-requesting can't
    *  produce hunks, so we never ask again — this avoids wasted IPC on every scroll
@@ -592,6 +594,7 @@
     // and clear the applied-spans set so fresh hunks get highlighted rather than skipped.
     // Clear dead-stub memo too: source indices map to different files in the new context.
     _spansAppliedKeys.clear();
+    _spanOverlay.clear();
     _deadStubs.clear();
     lastViewKey = snapshotKey;
     tick().then(() => { if (scrollEl) scrollEl.scrollTop = top; });
@@ -1009,26 +1012,8 @@
 
   const snapFileNeedsSpans = fileNeedsSyntaxSpans;
 
-  interface SpanOverlay {
-    base: FileView["hunks"];
-    hunks: FileView["hunks"];
-    source: FileView;
-    shown: FileView;
-  }
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- read untracked; _syntaxRevision carries the invalidation
-  const _spanOverlay = new Map<string, SpanOverlay>();
-
   function displayedFile(file: FileView): FileView {
-    const o = _spanOverlay.get(file.path);
-    if (!o) return file;
-    if (o.source === file) return o.shown;
-    if (o.base !== file.hunks) {
-      _spanOverlay.delete(file.path);
-      return file;
-    }
-    const shown = { ...file, hunks: o.hunks };
-    _spanOverlay.set(file.path, { ...o, source: file, shown });
-    return shown;
+    return _spanOverlay.displayed(file);
   }
 
   function shownFile(path: string): FileView | undefined {
@@ -1079,12 +1064,7 @@
 
     const next = withHunkSpansIfChanged(snapFile, hunks);
     if (next) {
-      _spanOverlay.set(source.path, {
-        base: source.hunks,
-        hunks: next.hunks,
-        source,
-        shown: { ...source, hunks: next.hunks },
-      });
+      _spanOverlay.set(source, next.hunks);
       _spansAppliedKeys.add(spanKey);
       _syntaxRevision += 1;
       return true;
@@ -1112,6 +1092,7 @@
     if (snapshot === _lastSnapshotRef && themeId === _lastSyntaxThemeId) return;
     _lastSnapshotRef = snapshot;
     const list = snapshot?.files ?? [];
+    _spanOverlay.prune(new Set(list.map((f) => f.path)));
     let evicted = 0;
     const previousThemeId = _lastSyntaxThemeId;
     _lastSyntaxThemeId = themeId;
