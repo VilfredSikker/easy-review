@@ -54,6 +54,7 @@ pub(crate) fn add_comment(
     context: TabContext,
     target: &ReviewLineTarget,
     body: &str,
+    expected_head: &str,
 ) -> Result<Fetched, WorkspaceError> {
     let body = body.trim();
     if body.is_empty() {
@@ -70,6 +71,7 @@ pub(crate) fn add_comment(
     )
     .map_err(WorkspaceError::Failed)?;
     let pr = pr_target(deps, &context)?;
+    refuse_moved_head(deps, &context, &pr, expected_head)?;
     let github = &deps.ports().github;
     github.pending_review_add_comment(&pr.owner, &pr.repo, pr.number, &entry)?;
     // A posted comment changes what the next pull returns.
