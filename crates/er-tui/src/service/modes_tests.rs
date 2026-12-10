@@ -458,9 +458,6 @@ fn a_moved_reload_is_resent_three_times_at_most() {
     });
 }
 
-/// Two mode keys pressed while both switches are refused as moved: the
-/// first is dropped once the second is asked for, and only the second is
-/// sent again.
 #[test]
 fn an_older_switch_refused_as_moved_is_not_resent_after_a_newer_one() {
     let repo = fixture(1);
