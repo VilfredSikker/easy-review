@@ -207,7 +207,7 @@
 <style>
   .gh-md {
     min-width: 0;
-    max-width: 68ch;
+    max-width: 76ch;
     font-size: 14px;
     line-height: 1.6;
     color: var(--color-fg);
