@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use er_core::accepted_findings::AcceptedFindings;
 use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
@@ -26,10 +26,33 @@ pub struct ChangesOnlyPlan {
     pub(super) prior_hash: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundRefused {
+    StepBack { after_round: u32 },
+    NothingChanged { round: u32 },
+}
+
+impl std::fmt::Display for RoundRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::StepBack { after_round } => write!(
+                f,
+                "Review stopped: the last {} review rounds, up to round {after_round}, each left an Important finding open. Step back and look at the repeated patterns, or use Review everything again",
+                er_core::review_rounds::ROUND_CAP
+            ),
+            Self::NothingChanged { round } => write!(
+                f,
+                "Nothing changed since review round {round}; use Review everything again to review it anyway"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for RoundRefused {}
+
 enum Begun {
     Started(Box<StartedRound>),
-    SteppedBack { after_round: u32 },
-    NothingChanged { round: u32 },
+    Refused(RoundRefused),
 }
 
 impl ReviewFlows {
@@ -48,16 +71,16 @@ impl ReviewFlows {
         let written = update_review_rounds(er_dir, |rounds| {
             let kind = match plan_next_round(rounds, diff_hash, &file_hashes, by_hand, &now) {
                 RoundPlan::StepBack(step_back) => {
-                    begun = Some(Begun::SteppedBack {
+                    begun = Some(Begun::Refused(RoundRefused::StepBack {
                         after_round: step_back.after_round,
-                    });
+                    }));
                     rounds.step_back = Some(step_back);
                     return;
                 }
                 RoundPlan::NothingChanged => {
-                    begun = Some(Begun::NothingChanged {
+                    begun = Some(Begun::Refused(RoundRefused::NothingChanged {
                         round: rounds.last_round().map_or(0, |round| round.n),
-                    });
+                    }));
                     return;
                 }
                 RoundPlan::FullByHand => (RoundKind::FullByHand, None),
@@ -89,13 +112,7 @@ impl ReviewFlows {
         }
         match begun {
             Some(Begun::Started(started)) => Ok(Some(*started)),
-            Some(Begun::SteppedBack { after_round }) => bail!(
-                "Review stopped: the last {} review rounds, up to round {after_round}, each left an Important finding open. Step back and look at the repeated patterns, or use Review everything again",
-                er_core::review_rounds::ROUND_CAP
-            ),
-            Some(Begun::NothingChanged { round }) => bail!(
-                "Nothing changed since review round {round}; use Review everything again to review it anyway"
-            ),
+            Some(Begun::Refused(refused)) => Err(refused.into()),
             None => Ok(None),
         }
     }

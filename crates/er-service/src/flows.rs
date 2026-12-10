@@ -38,7 +38,7 @@ use crate::review_flow::arena::{
 };
 use crate::review_flow::driver::{
     flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
-    ReviewFlows, StageCompletion,
+    ReviewFlows, RoundRefused, StageCompletion,
 };
 use crate::workspace::LiveReviewFlow;
 
@@ -170,7 +170,10 @@ impl FlowRunner {
             }
         };
         self.send_update(flows, host);
-        result.map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
+        result.map_err(|error| match error.downcast_ref::<RoundRefused>() {
+            Some(refused) => WorkspaceError::RoundRefused(*refused),
+            None => WorkspaceError::Failed(format!("{error:#}")),
+        })
     }
 
     /// Queues one advance of every flow. Ticks that land while one is queued
