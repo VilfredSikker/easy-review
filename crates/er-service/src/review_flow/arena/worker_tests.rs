@@ -244,6 +244,7 @@ fn start(
             base_branch: "main".to_string(),
             raw_diff: DIFF.to_string(),
             reviewed_ref_note: None,
+            review_md: None,
         },
         ArenaStartParams {
             title: None,

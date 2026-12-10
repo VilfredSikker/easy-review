@@ -58,6 +58,7 @@ pub struct ReviewFlowContext {
     branch_ref: String,
     base_branch: String,
     raw_diff: String,
+    review_md: Option<String>,
     config: ErConfig,
     model_pools: ResolvedReviewModels,
     assignments: Vec<FlowLensAssignment>,
@@ -241,6 +242,7 @@ impl ReviewFlows {
                 branch_ref,
                 base_branch,
                 raw_diff,
+                review_md: review_md.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -319,6 +321,7 @@ impl ReviewFlows {
                 branch_ref,
                 base_branch,
                 raw_diff,
+                review_md: review_md.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -424,6 +427,7 @@ impl ReviewFlows {
                 branch_ref,
                 base_branch,
                 raw_diff,
+                review_md: review_md.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -1070,6 +1074,7 @@ impl ReviewFlows {
             source_lenses: Some(successful),
             lens_providers,
             reviewed_ref_note: context.reviewed_ref_note.clone(),
+            review_md: context.review_md.clone(),
             changes_only: context
                 .changes_only
                 .as_ref()
@@ -1519,6 +1524,7 @@ mod tests {
             branch_ref: "feature".into(),
             base_branch: "main".into(),
             raw_diff: String::new(),
+            review_md: None,
             model_pools: resolve_review_models(&config.ai_hub).unwrap(),
             config,
             assignments: Vec::new(),
