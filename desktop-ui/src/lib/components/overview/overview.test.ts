@@ -258,11 +258,13 @@ describe("overview right column", () => {
   it("draws one column and no aside while the right panel is collapsed", () => {
     const open = overviewGridClass(true);
     const closed = overviewGridClass(false);
-    expect(open).toContain("grid-cols-[minmax(0,1fr)_272px]");
-    expect(closed).not.toContain("272px");
+    expect(open).toContain("min-[1100px]:grid-cols-[minmax(0,1fr)_296px]");
+    expect(open).toContain("min-[1600px]:grid-cols-[minmax(0,1fr)_360px]");
+    expect(closed).not.toMatch(/_\d+px\]/);
     expect(closed).toContain("grid-cols-[minmax(0,1fr)]");
-    expect(closed).toContain("max-w-[1120px]");
-    expect(closed).toContain("max-[880px]:px-4");
+    expect(closed).toContain("max-w-[1240px]");
+    expect(open).toContain("max-w-[1760px]");
+    expect(closed).toContain("px-4");
   });
 
   it("renders the aside only while the shared right rail is expanded", () => {
