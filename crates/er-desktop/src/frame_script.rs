@@ -400,6 +400,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   }
   document.addEventListener('pointerup',releasePinCardPress,true);
   document.addEventListener('pointercancel',releasePinCardPress,true);
+  document.addEventListener('contextmenu',releasePinCardPress,true);
   document.addEventListener('mouseout',function(ev){if(!ev.relatedTarget)releasePinCardPress();},true);
   window.addEventListener('blur',releasePinCardPress);
 
@@ -437,7 +438,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     card.setAttribute('data-er-overlay','pin-card');
     card.setAttribute('role','dialog');
     card.setAttribute('aria-label','Annotation '+index);
-    card.addEventListener('pointerdown',function(){pinCardPressed=true;});
+    card.addEventListener('pointerdown',function(ev){if(ev.button===0)pinCardPressed=true;});
     card.setAttribute('style','position:absolute;left:0;top:0;width:16rem;box-sizing:border-box;padding:8px 10px;background:rgba(15,15,20,0.96);color:white;border:1px solid rgba(255,255,255,0.3);border-radius:8px;font-size:12px;line-height:1.4;pointer-events:auto;z-index:2147483647;box-shadow:0 8px 24px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;');
     var label=item.label;
     if(label){
