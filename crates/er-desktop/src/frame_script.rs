@@ -390,6 +390,18 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   var pinCardId=null;
   var hostConfirmPending=false;
   var pinCardFocus=false;
+  var pinCardPressed=false;
+  var pinsRenderPending=false;
+
+  function releasePinCardPress(){
+    if(!pinCardPressed)return;
+    pinCardPressed=false;
+    setTimeout(function(){if(pinsRenderPending)renderPins();},0);
+  }
+  document.addEventListener('pointerup',releasePinCardPress,true);
+  document.addEventListener('pointercancel',releasePinCardPress,true);
+  document.addEventListener('mouseout',function(ev){if(!ev.relatedTarget)releasePinCardPress();},true);
+  window.addEventListener('blur',releasePinCardPress);
 
   document.addEventListener('click',function(ev){
     if(!pinCardId)return;
@@ -425,6 +437,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     card.setAttribute('data-er-overlay','pin-card');
     card.setAttribute('role','dialog');
     card.setAttribute('aria-label','Annotation '+index);
+    card.addEventListener('pointerdown',function(){pinCardPressed=true;});
     card.setAttribute('style','position:absolute;left:0;top:0;width:16rem;box-sizing:border-box;padding:8px 10px;background:rgba(15,15,20,0.96);color:white;border:1px solid rgba(255,255,255,0.3);border-radius:8px;font-size:12px;line-height:1.4;pointer-events:auto;z-index:2147483647;box-shadow:0 8px 24px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;');
     var label=item.label;
     if(label){
@@ -586,6 +599,8 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   }
 
   function renderPins(){
+    if(pinCardPressed){pinsRenderPending=true;return;}
+    pinsRenderPending=false;
     var layer=ensurePinsLayer();
     var active=document.activeElement;
     var focusedPin=active&&active.getAttribute?active.getAttribute('data-er-pin'):null;
