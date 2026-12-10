@@ -750,7 +750,7 @@ fn a_working_tree_ask_names_no_other_revision() {
 }
 
 #[test]
-fn a_remote_tab_names_no_revision() {
+fn a_remote_tab_says_no_repository_is_on_disk() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
     let tab = ResolvedTab {
@@ -759,16 +759,28 @@ fn a_remote_tab_names_no_revision() {
         ..local_tab(&pr.repo, DiffMode::PrDiff, Some(7))
     };
 
-    assert_eq!(
-        reviewed_head(
-            &er_git::CliGit,
-            &tab,
-            Some(&pr.head),
-            Some(&pr.head),
-            &pr.repo
-        ),
-        None
+    let head = reviewed_head(
+        &er_git::CliGit,
+        &tab,
+        Some(&pr.head),
+        Some(&pr.head),
+        &pr.repo,
     );
+    assert_eq!(
+        head,
+        Some(AskHead {
+            rev: AskRev::PrHead { synced_only: false },
+            oid: Some(pr.head.clone()),
+            on_disk: HeadOnDisk::NoRepository,
+        })
+    );
+    let system = ask_with(&pr.repo, head, diff_with_blob(&pr.head_blob)).system_prompt();
+    assert!(system.contains("## Revision under review"), "{system}");
+    assert!(
+        system.contains("There is no checkout of this repository on disk"),
+        "{system}"
+    );
+    assert!(!system.contains("git show"), "{system}");
 }
 
 #[test]

@@ -16,6 +16,7 @@ pub enum HeadOnDisk {
     CheckedOut,
     InRepository,
     Missing,
+    NoRepository,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +175,13 @@ fn revision_guidance(head: ReviewedHead<'_>, checkout: &str) -> String {
         };
         out.push_str(&format!(
             "The working directory is checked out at {what}{named}, so {disk}. Uncommitted local edits, if any, are not part of the reviewed diff.\n"
+        ));
+        return out;
+    }
+    if head.on_disk == HeadOnDisk::NoRepository {
+        out.push_str(&format!(
+            "There is no checkout of this repository on disk: the working directory is a scratch folder, not {what}.\n\
+             The diff excerpt below is authoritative. {subject}{named} cannot be read locally, so judge the changed lines from the diff excerpt and do not search the disk for the repository's files.\n"
         ));
         return out;
     }
@@ -399,6 +407,29 @@ mod tests {
             "{ctx}"
         );
         assert!(!ctx.contains("**not**"), "{ctx}");
+    }
+
+    #[test]
+    fn a_remote_pr_head_has_no_repository_on_disk() {
+        let file = sample_file(vec![sample_hunk()]);
+        let head = ReviewedHead {
+            kind: HeadKind::PrHead { synced_only: false },
+            oid: Some(SHA),
+            on_disk: HeadOnDisk::NoRepository,
+        };
+        let ctx = build_card_ai_system_context(&params(&file, Some(head)));
+        assert!(ctx.contains(&format!("- **PR head:** `{SHA}`")), "{ctx}");
+        assert!(ctx.contains("## Revision under review"), "{ctx}");
+        assert!(
+            ctx.contains("There is no checkout of this repository on disk"),
+            "{ctx}"
+        );
+        assert!(
+            ctx.contains("The diff excerpt below is authoritative"),
+            "{ctx}"
+        );
+        assert!(!ctx.contains("git show"), "{ctx}");
+        assert!(!ctx.contains("the checkout at"), "{ctx}");
     }
 
     #[test]
