@@ -2,7 +2,7 @@
 
 > Done when: every follow-up merged into staging through one goal PR, or stopped with findings on the board
 > Repo `VilfredSikker/easy-review`, base `staging`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-11T15:22Z.
+> Written by the lead only. Last update: 2026-12-11T15:24Z.
 
 ## How to resume
 
@@ -38,3 +38,4 @@
 ### 2026-12-11
 
 - 15:22Z Goal branch goal/launch-follow-ups created from staging 5620ad820.
+- 15:24Z Wave one started: ER-259, ER-264, ER-261.
