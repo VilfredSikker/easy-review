@@ -435,6 +435,47 @@ fn gated_verification(bucket: &str, gate: &Path) -> ErConfig {
     with_script(er_agent::test_support::staged_script(&script, bucket))
 }
 
+#[test]
+fn verifying_hands_the_flow_review_md_to_the_seeded_run() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    let gate = dir.path().join("gate");
+    let _open_on_exit = OpenGate(gate.clone());
+    let dirs = dirs(dir.path());
+    let config = gated_verification(&dirs.bucket, &gate);
+    let git = er_git::FakeGit::default()
+        .with_paths_present_at(Ok(vec!["REVIEW.md".to_string()]))
+        .with_read_blob(Ok(b"flow rules".to_vec()));
+    let ports = Ports {
+        git: std::sync::Arc::new(git),
+        github: Ports::cli().github,
+    };
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let harness = super::Harness::new(ports);
+        let mut inputs = view(&dirs);
+        inputs.review_md_source = ReviewMdSource::Git {
+            repo_root: dirs.repo.clone(),
+            base_ref: "main".into(),
+        };
+        harness.set_context(&config, inputs);
+        harness.start("branch").unwrap();
+        harness.advance_until(
+            &dirs.bucket,
+            Duration::from_secs(15),
+            "verification did not start",
+            |flow| flow.state == FlowState::Verifying && flow.arena_run_id.is_some(),
+        );
+        let run_id = harness.flow(&dirs.bucket).arena_run_id.unwrap();
+        let paths =
+            crate::review_flow::arena::ArenaPaths::for_run(Path::new(&dirs.bucket), &run_id);
+        let written = std::fs::read_to_string(paths.review_md()).unwrap_or_default();
+
+        std::fs::write(&gate, "").unwrap();
+        harness.run_until_terminal(&dirs.bucket);
+        assert!(written.contains("flow rules"), "{written:?}");
+    });
+}
+
 /// Opens the gate when the test ends, so a failed assertion leaves no
 /// provider waiting on it. Declared after the directory, so it drops first
 /// and the waiting provider sees the gate before the directory goes.
