@@ -58,9 +58,30 @@ pub fn app_path<T: Artifact<Slot = ()>>() -> Option<PathBuf> {
     app_key::<T>().ok().map(|key| store().path(&key))
 }
 
-pub fn app_modified<T: Artifact<Slot = ()>>() -> Option<std::time::SystemTime> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileFingerprint {
+    modified: std::time::SystemTime,
+    len: u64,
+    inode: u64,
+}
+
+impl FileFingerprint {
+    fn of(metadata: &std::fs::Metadata) -> Option<Self> {
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(metadata);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Some(Self {
+            modified: metadata.modified().ok()?,
+            len: metadata.len(),
+            inode,
+        })
+    }
+}
+
+pub fn app_fingerprint<T: Artifact<Slot = ()>>() -> Option<FileFingerprint> {
     let path = app_path::<T>()?;
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    FileFingerprint::of(&std::fs::metadata(path).ok()?)
 }
 
 pub fn legacy_root_entries() -> Vec<PathBuf> {
