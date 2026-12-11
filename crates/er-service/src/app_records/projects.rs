@@ -949,6 +949,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_second_write_with_the_same_mtime_is_not_served_from_the_cache() {
         let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
