@@ -630,6 +630,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
       btn.setAttribute('data-er-pin',String(item.id));
       btn.setAttribute('aria-label','Annotation '+btn.textContent);
       btn.setAttribute('aria-expanded',item.id===pinCardId?'true':'false');
+      btn.addEventListener('pointerdown',function(ev){if(ev.button===0)pinCardPressed=true;});
       (function(it){
         btn.addEventListener('click',function(ev){
           ev.preventDefault();
