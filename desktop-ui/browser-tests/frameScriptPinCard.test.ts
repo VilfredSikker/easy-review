@@ -79,7 +79,7 @@ describe("frame script pin card", () => {
     await pressAt('[data-er-pin="ann-1"]');
     await sync([pin("ann-1", "edited", 100)]);
     await page.mouse.up();
-    await page.waitForSelector(CARD);
+    await page.waitForSelector(CARD, { timeout: 1000 });
     expect(await page.locator(CARD).textContent()).toContain("edited");
   });
 
