@@ -64,10 +64,10 @@ impl TabContent {
     /// The latest revision of any section. A load is applied only over the
     /// content it started from, so a write that landed meanwhile survives. A
     /// sidecar reload is no write: the load reads the sidecars too.
-    /// A stack lookup is no write either: the load keeps the newer stack.
+    /// Nor is a stack lookup or a lazy parse that expands nothing (ADR 0129).
     pub fn generation(&self) -> u64 {
         self.diff
-            .revision
+            .load_revision
             .max(self.reviewed.revision)
             .max(self.ai.written)
             .max(self.mode_revision)
@@ -358,9 +358,15 @@ impl TabContent {
         }
         let mut kept = self.diff.expanded.clone();
         kept.extend(expanded.iter().cloned());
+        let load_revision = if expanded.is_empty() {
+            self.diff.load_revision
+        } else {
+            revision
+        };
         Self {
             diff: Arc::new(DiffSection {
                 revision,
+                load_revision,
                 files,
                 meta: Arc::clone(&self.diff.meta),
                 expanded: kept,
@@ -389,6 +395,7 @@ impl TabContent {
         let next = Self {
             diff: Arc::new(DiffSection {
                 revision,
+                load_revision: revision,
                 files,
                 meta: Arc::clone(&self.diff.meta),
                 expanded: kept,
@@ -414,6 +421,7 @@ impl TabContent {
             return Self {
                 diff: Arc::new(DiffSection {
                     revision,
+                    load_revision: revision,
                     files,
                     meta: Arc::clone(&self.diff.meta),
                     expanded: self.diff.expanded.clone(),
@@ -444,6 +452,7 @@ impl fmt::Debug for TabContent {
 
 pub struct DiffSection {
     pub revision: u64,
+    pub load_revision: u64,
     pub files: Vec<Arc<DiffFile>>,
     pub meta: Arc<DiffMeta>,
     pub expanded: BTreeSet<String>,
@@ -710,6 +719,24 @@ impl LoadedDiff {
         }
     }
 
+    fn carry_parses(&mut self, held: &Arc<DiffSection>) -> BTreeSet<String> {
+        let Self::Kept(kept) = self else {
+            return BTreeSet::new();
+        };
+        if !Arc::ptr_eq(&kept.meta, &held.meta) || kept.load_revision != held.load_revision {
+            return BTreeSet::new();
+        }
+        let carried = kept
+            .files
+            .iter()
+            .zip(&held.files)
+            .filter(|(kept, held)| !Arc::ptr_eq(kept, held))
+            .map(|(_, held)| held.as_ref());
+        let paths = annotated_paths(carried);
+        *kept = Arc::clone(held);
+        paths
+    }
+
     fn section(self, revision: u64) -> Arc<DiffSection> {
         match self {
             Self::Fresh {
@@ -719,6 +746,7 @@ impl LoadedDiff {
                 context,
             } => Arc::new(DiffSection {
                 revision,
+                load_revision: revision,
                 files,
                 meta,
                 expanded,
@@ -1025,7 +1053,14 @@ pub(crate) fn apply(
                 held.seq > loaded.ui.seq && tabs[&key].context.er_dir == loaded.context.er_dir
             });
             let newer_rows = newer_rows.cloned();
+            let carried = tabs
+                .get(&key)
+                .map(|content| loaded.diff.carry_parses(&content.diff))
+                .unwrap_or_default();
             let mut content = TabContent::from_loaded(key, *loaded, revision);
+            if annotates(&content.ai.state, &carried) {
+                content = content.with_ai(content.reattached_at(&carried, None), revision);
+            }
             if let Some(held) = newer_rows {
                 content.ui = held;
             }
@@ -1201,9 +1236,12 @@ pub(crate) fn apply(
 }
 
 fn parsed_paths(files: &[(usize, DiffFile)]) -> BTreeSet<String> {
+    annotated_paths(files.iter().map(|(_, file)| file))
+}
+
+fn annotated_paths<'a>(files: impl Iterator<Item = &'a DiffFile>) -> BTreeSet<String> {
     files
-        .iter()
-        .flat_map(|(_, file)| match &file.status {
+        .flat_map(|file| match &file.status {
             FileStatus::Renamed(old) => vec![file.path.clone(), old.clone()],
             _ => vec![file.path.clone()],
         })
