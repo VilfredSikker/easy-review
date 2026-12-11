@@ -389,3 +389,51 @@ fn the_actor_starts_with_the_cached_models() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn reopening_settings_names_a_value_the_config_could_not_read() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        std::fs::write(
+            dir.join("config.toml"),
+            "[people_needed.broken]\ntrusted_authors = \"alice\"\n",
+        )?;
+        let handle = actor(dir);
+        let reply = handle.send_and_wait_with(SettingsCommand::ReloadIfFailed, DEADLINE)?;
+        let SettingsReply::ConfigChanged { warnings, .. } = reply else {
+            anyhow::bail!("the reload answered {reply:?}");
+        };
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with("config.toml ")
+                && warnings[0].contains("people_needed.broken.trusted_authors"),
+            "{warnings:?}"
+        );
+        assert_eq!(handle.view().load_notice, warnings.first().cloned());
+
+        patch(&handle, "display.theme", text("paper"))?;
+        let reply = handle.send_and_wait_with(SettingsCommand::ReloadIfFailed, DEADLINE)?;
+        assert!(
+            matches!(&reply, SettingsReply::ConfigChanged { warnings: again, .. } if *again == warnings),
+            "a save keeps the notice while the value stays unread: {reply:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn reopening_settings_over_a_readable_config_warns_of_nothing() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        std::fs::write(
+            dir.join("config.toml"),
+            "[people_needed.er]\ntrusted_authors = [\"alice\"]\n",
+        )?;
+        let handle = actor(dir);
+        let reply = handle.send_and_wait_with(SettingsCommand::ReloadIfFailed, DEADLINE)?;
+        assert!(
+            matches!(&reply, SettingsReply::ConfigChanged { warnings, .. } if warnings.is_empty()),
+            "{reply:?}"
+        );
+        assert_eq!(handle.view().load_notice, None);
+        Ok(())
+    })
+}

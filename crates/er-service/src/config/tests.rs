@@ -961,3 +961,120 @@ fn a_file_kinds_value_that_does_not_parse_is_never_overwritten() {
     assert!(save_config_to(&path, &config).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
 }
+
+fn unread(text: &str) -> Vec<String> {
+    let table: toml::Table = text.parse().unwrap();
+    let mut unread = unread::unread_entries(&table);
+    unread.sort();
+    unread
+}
+
+#[test]
+fn each_value_the_lenient_parse_drops_is_named() {
+    let text = r#"
+[people_needed.er]
+trusted_authors = ["alice", 7]
+reviewer = "bob"
+
+[people_needed.er.always_human]
+"db/**" = "two"
+"ci/**" = 3
+
+[people_needed.broken]
+trusted_authors = "alice"
+
+[people_needed.typo]
+always_human = ["db/**"]
+
+[risk.er]
+default = "lowish"
+"src/**" = "high"
+"db/**" = 3
+"api/**" = { tier = "high", label = 4 }
+"lib/**" = { label = "Library" }
+"docs/**" = "hgih"
+
+[user_risk.er]
+"*.sql" = ["high"]
+"#;
+    let config: ErConfig = toml::from_str(text).unwrap();
+    assert_eq!(
+        config.people_needed.repo("er").unwrap().trusted_authors,
+        ["alice"]
+    );
+    let mut expected = vec![
+        "people_needed.er.trusted_authors",
+        "people_needed.er.reviewer",
+        "people_needed.er.always_human.\"ci/**\"",
+        "people_needed.broken.trusted_authors",
+        "people_needed.typo.always_human",
+        "risk.er.default",
+        "risk.er.\"db/**\"",
+        "risk.er.\"api/**\"",
+        "risk.er.\"lib/**\"",
+        "risk.er.\"docs/**\"",
+        "user_risk.er.\"*.sql\"",
+    ];
+    expected.sort_unstable();
+    assert_eq!(unread(text), expected);
+    assert_eq!(unread("people_needed = \"everyone\"\n"), ["people_needed"]);
+    assert_eq!(unread("[people_needed]\ner = 3\n"), ["people_needed.er"]);
+}
+
+#[test]
+fn values_the_app_reads_are_not_named() {
+    let text = r#"
+[people_needed.flat]
+
+[people_needed.er]
+trusted_authors = ["alice"]
+
+[people_needed.er.always_human]
+"db/**" = "tow"
+
+[risk.er]
+default = "Low"
+"src/**" = { tier = "high" }
+"db/**" = { tier = "medium", label = "Migrations" }
+"api/**" = "ai"
+
+[display]
+theme = "paper"
+"#;
+    let config: ErConfig = toml::from_str(text).unwrap();
+    assert!(config.people_needed.repo("flat").is_some());
+    assert!(unread(text).is_empty(), "{:?}", unread(text));
+    assert!(unread("").is_empty());
+    assert!(unread("[display]\ntheme = \"paper\"\n").is_empty());
+}
+
+#[test]
+fn a_load_with_an_unread_value_carries_a_notice_naming_the_file_and_value() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "[people_needed.broken]\ntrusted_authors = \"alice\"\n",
+    )
+    .unwrap();
+    let (_, error, notice) = adopt_config_noting(&path);
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(
+        notice.as_deref(),
+        Some("config.toml has values that could not be read and are ignored: people_needed.broken.trusted_authors. Quit, fix the file, then start again.")
+    );
+
+    std::fs::write(
+        &path,
+        "[people_needed.a]\nx = 1\n[people_needed.b]\nx = 1\n[people_needed.c]\nx = 1\n[people_needed.d]\nx = 1\n[people_needed.e]\nx = 1\n",
+    )
+    .unwrap();
+    let (_, _, notice) = adopt_config_noting(&path);
+    assert!(notice
+        .unwrap()
+        .contains(": people_needed.a.x, people_needed.b.x, people_needed.c.x and 2 more."));
+
+    std::fs::write(&path, "[display]\ntheme = \"paper\"\n").unwrap();
+    assert_eq!(adopt_config_noting(&path).2, None);
+    assert_eq!(adopt_config_noting(&dir.path().join("absent.toml")).2, None);
+}

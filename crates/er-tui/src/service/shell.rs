@@ -265,10 +265,10 @@ impl Shell {
             shell.start_notice = Some(notice.clone());
             shell.notify(notice);
         }
-        if let Some(error) = shell.host.settings().view().load_error.clone() {
-            let revision = shell.host.settings().view().revision;
-            if shell.settings.admit_once(revision, &error) {
-                shell.tell(error, true);
+        let view = shell.host.settings().view();
+        if let Some(message) = view.load_error.clone().or_else(|| view.load_notice.clone()) {
+            if shell.settings.admit_once(view.revision, &message) {
+                shell.tell(message, true);
             }
         }
         Ok(shell)

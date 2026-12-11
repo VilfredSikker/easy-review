@@ -249,6 +249,40 @@ fn a_risk_read_is_a_load_then_a_fetch_without_the_app() {
 }
 
 #[test]
+fn opening_settings_tells_of_a_config_value_that_could_not_be_read() {
+    with_storage(|dir| {
+        let path = config_path(dir);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("{e}"));
+        }
+        std::fs::write(
+            &path,
+            "[people_needed.broken]\ntrusted_authors = \"alice\"\n",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let state = review_flow_test_state(dir);
+        let notices = Mutex::new(Vec::new());
+        let notify = |level, message| {
+            if let Ok(mut notices) = notices.lock() {
+                notices.push((level, message));
+            }
+        };
+        let applied = apply(&state, Command::ReloadSettings, &effects(&notify));
+        assert!(applied.is_ok(), "{applied:?}");
+        let notices = notices.into_inner().unwrap_or_default();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].0, NoticeLevel::Info);
+        assert!(
+            notices[0].1.starts_with("config.toml ")
+                && notices[0]
+                    .1
+                    .contains("people_needed.broken.trusted_authors"),
+            "{notices:?}"
+        );
+    });
+}
+
+#[test]
 fn an_editor_warning_arrives_as_a_notice() {
     with_storage(|dir| {
         let state = review_flow_test_state(dir);
