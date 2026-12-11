@@ -152,6 +152,8 @@ bun run check        # svelte-check
 bun test src         # unit tests
 ```
 
+`just test-ui-browser` runs `desktop-ui/browser-tests`, which `just test-ui` skips. Playwright pins one headless shell build per version, so the script first runs `playwright install chromium-headless-shell`, which fetches the build matching `desktop-ui/bun.lock` (about 100 MB) and skips it when present. Set `PLAYWRIGHT_BROWSERS_PATH` to keep the download out of `~/.cache/ms-playwright`, which other checkouts share. CI does not run these tests.
+
 With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
 
 ## Per-crate: release build
