@@ -213,7 +213,10 @@ fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> 
             )?;
             let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
             assert!(
-                er_dir.contains(mode.git_mode()),
+                std::path::Path::new(&er_dir)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    == Some(mode.git_mode()),
                 "{er_dir} is the view's bucket"
             );
             let staging = tempfile::tempdir()?;
