@@ -73,6 +73,16 @@ describe("frame script pin card", () => {
     expect(await reported()).toContainEqual({ __er_pin_delete: true, id: "ann-1" });
   });
 
+  it("keeps the pin bubble click when pins sync between mousedown and mouseup", async () => {
+    await page.click('[data-er-pin="ann-1"]');
+    await page.waitForFunction((sel) => !document.querySelector(sel), CARD);
+    await pressAt('[data-er-pin="ann-1"]');
+    await sync([pin("ann-1", "edited", 100)]);
+    await page.mouse.up();
+    await page.waitForSelector(CARD);
+    expect(await page.locator(CARD).textContent()).toContain("edited");
+  });
+
   it("holds the card while pressed and renders the sync after release", async () => {
     const card = await page.$(CARD);
     await pressAt(CARD, 12, 8);
