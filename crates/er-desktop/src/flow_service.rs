@@ -11,7 +11,6 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::arena::ArenaRunSnapshot;
 use er_service::front_end::task_target::BackgroundTaskTarget;
 use er_service::front_end::Ports;
-use er_service::review_flow::driver::RoundRefused;
 use er_service::{
     AcceptanceDiff, Command, FlowCommand, FlowContext, Reply, TabEntry, TabsView, WorkspaceError,
 };
@@ -126,26 +125,9 @@ fn control(
 pub(crate) fn answered(answer: Result<Reply, WorkspaceError>) -> Result<Option<String>, ErError> {
     match answer {
         Ok(_) => Ok(None),
-        Err(WorkspaceError::RoundRefused(RoundRefused::StepBack { after_round })) => {
-            Ok(Some(stepped_back(after_round)))
-        }
-        Err(WorkspaceError::RoundRefused(RoundRefused::NothingChanged { round })) => {
-            Ok(Some(up_to_date(round)))
-        }
+        Err(WorkspaceError::RoundRefused(refused)) => Ok(Some(refused.note())),
         Err(error) => Err(failed(error)),
     }
-}
-
-fn stepped_back(after_round: u32) -> String {
-    format!(
-        "Step back: the review rounds up to round {after_round} each left an Important finding open. The step-back card in Findings lists the repeated patterns; Review everything again reviews it anyway."
-    )
-}
-
-fn up_to_date(round: u32) -> String {
-    format!(
-        "Up to date: nothing changed since review round {round}. Review everything again reviews it anyway."
-    )
 }
 
 /// The flow command a control names. Acceptance carries more and goes

@@ -48,6 +48,19 @@ impl std::fmt::Display for RoundRefused {
     }
 }
 
+impl RoundRefused {
+    pub fn note(&self) -> String {
+        match self {
+            Self::StepBack { after_round } => format!(
+                "Step back: the review rounds up to round {after_round} each left an Important finding open. The step-back card in Findings lists the repeated patterns; Review everything again reviews it anyway."
+            ),
+            Self::NothingChanged { round } => format!(
+                "Up to date: nothing changed since review round {round}. Review everything again reviews it anyway."
+            ),
+        }
+    }
+}
+
 impl std::error::Error for RoundRefused {}
 
 enum Begun {
