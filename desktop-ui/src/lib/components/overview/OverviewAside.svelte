@@ -98,7 +98,7 @@
   >{initials(name)}</span>
 {/snippet}
 
-<aside class="grid grid-cols-[minmax(0,1fr)] content-start gap-6 min-w-0" aria-label="Pull request details" data-testid="overview-aside">
+<aside class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(260px,1fr))] content-start gap-x-8 gap-y-6 border-t border-line pt-8 min-[1100px]:grid-cols-[minmax(0,1fr)] min-[1100px]:border-t-0 min-[1100px]:pt-0" aria-label="Pull request details" data-testid="overview-aside">
   {#if github && status}
     <OverviewSection name="aside-status" title="Status">
       <h3 class={h3}>Status</h3>

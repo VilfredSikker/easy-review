@@ -37,6 +37,9 @@ function setup(options: PinDeleteOptions = {}) {
     page(id: unknown) {
       return handlePinDeletePayload({ __er_pin_delete: true, id }, confirm, rows, (pin, ms) => refused.push([pin, ms]));
     },
+    touch() {
+      confirm.pointer(40, 12);
+    },
     move() {
       confirm.pointer(40, 12);
       confirm.pointer(41, 12);
@@ -195,6 +198,7 @@ describe("repeat requests and backoff", () => {
   it("a lapse of a page-raised bar backs off, longer each time", () => {
     const t = setup({ windowMs: 60_000 });
     t.page("ui-aaa");
+    t.touch();
     t.confirm.cancel("page");
     t.advance(2_999);
     t.page("ui-aaa");
@@ -203,6 +207,7 @@ describe("repeat requests and backoff", () => {
     t.advance(1);
     t.page("ui-aaa");
     expect(t.confirm.target?.id).toBe("ui-aaa");
+    t.touch();
     t.confirm.cancel("page");
     t.advance(5_999);
     t.page("ui-aaa");
@@ -215,6 +220,7 @@ describe("repeat requests and backoff", () => {
   it("the user's Keep on a page-raised bar backs off, so the page cannot raise it again at once", () => {
     const t = setup();
     t.page("ui-aaa");
+    t.touch();
     t.confirm.cancel("user");
     t.page("ui-aaa");
     expect(t.confirm.target).toBeNull();
@@ -235,9 +241,33 @@ describe("repeat requests and backoff", () => {
     expect(t.refused).toEqual([]);
   });
 
+  it("a bar that ends without any pointer event is not a strike", async () => {
+    const t = setup({ windowMs: 20 });
+    t.page("ui-aaa");
+    t.confirm.cancel("user");
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-aaa");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(t.confirm.target).toBeNull();
+    t.page("ui-aaa");
+    expect(t.confirm.target?.id).toBe("ui-aaa");
+    expect(t.refused).toEqual([]);
+  });
+
+  it("a bar that received a pointer event is still a strike", () => {
+    const t = setup();
+    t.page("ui-aaa");
+    t.touch();
+    t.confirm.cancel("user");
+    t.page("ui-aaa");
+    expect(t.confirm.target).toBeNull();
+    expect(t.refused).toEqual([["ui-aaa", 3_000]]);
+  });
+
   it("a host request skips the backoff and can replace a host bar", () => {
     const t = setup();
     t.page("ui-aaa");
+    t.touch();
     t.confirm.cancel("page");
     expect(t.confirm.request(rows, "ui-bbb", "host")).toEqual({ ok: true });
     expect(t.confirm.request(rows, "ui-ccc", "host")).toEqual({ ok: true });
@@ -258,6 +288,7 @@ describe("repeat requests and backoff", () => {
   it("a delete clears the backoff", () => {
     const t = setup();
     t.page("ui-aaa");
+    t.touch();
     t.confirm.cancel("page");
     t.advance(3_000);
     t.armed("ui-aaa");
@@ -269,6 +300,7 @@ describe("repeat requests and backoff", () => {
   it("lapses on its own after the window, and a lapse is a strike", async () => {
     const t = setup({ windowMs: 20 });
     t.page("ui-aaa");
+    t.touch();
     await new Promise((r) => setTimeout(r, 250));
     expect(t.confirm.target).toBeNull();
     expect(t.seen.at(-1)).toBeNull();

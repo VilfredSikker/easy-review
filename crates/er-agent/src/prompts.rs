@@ -146,9 +146,7 @@ fn review_rules_preamble_with_hash(
     git_diff_capture: Option<&str>,
     prepared_diff_hash: Option<&str>,
 ) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_tmp = format!("{output_dir}/diff-tmp");
     let diff_annotated = format!("{output_dir}/diff-annotated");
     let annotate = annotate_diff_command(&diff_tmp, &diff_annotated);
@@ -311,9 +309,7 @@ const fn general_review_json_template() -> &'static str {
 }
 
 fn scoped_output_section(output_dir: &str, overlay_path: &str, shape: Option<&str>) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let shape = shape.map_or_else(String::new, |shape| {
         format!("\n\n```json\n{shape}\n```\n\n{PATTERN_RULE}")
     });
@@ -361,9 +357,7 @@ fn general_review_outputs_section(
     if let Some(overlay) = scoped_overlay {
         return scoped_output_section(output_dir, overlay, Some(&review_json));
     }
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
         r#"7. Write these four files:
 
@@ -521,9 +515,7 @@ fn expert_review_output_section(
     if let Some(overlay) = scoped_overlay {
         return scoped_output_section(output_dir, overlay, Some(&expert_json));
     }
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
         r#"7. Write **only** `{safe_output_dir}/experts/{expert_id}.json`:
 
@@ -547,13 +539,8 @@ pub fn build_review_prompt_local_managed(
     scope: &str,
     output_dir: &str,
 ) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let base_branch_escaped = base_branch.replace('{', "{{").replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=20 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=20 --no-color --no-ext-diff".to_string(),
@@ -563,13 +550,8 @@ pub fn build_review_prompt_local_managed(
         "mkdir -p {safe_output_dir} && git diff {diff_args} > {safe_output_dir}/diff-tmp && (sha256sum {safe_output_dir}/diff-tmp 2>/dev/null || shasum -a 256 {safe_output_dir}/diff-tmp)"
     );
     let preamble = review_rules_preamble(output_dir, false, FindingCaps::general(), Some(&capture));
-    let outputs = general_review_outputs_section(
-        output_dir,
-        scope,
-        &base_branch_escaped,
-        "<current branch>",
-        None,
-    );
+    let outputs =
+        general_review_outputs_section(output_dir, scope, base_branch, "<current branch>", None);
     format!(
         r#"You are a code reviewer. Perform a thorough review of the current git diff and write results to `{safe_output_dir}/`.
 
@@ -590,18 +572,16 @@ pub fn build_review_prompt_prepared_diff(
     diff_hash: &str,
     scoped_overlay: Option<&str>,
 ) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let base_hint = if base_branch.trim().is_empty() {
-        "<base branch if known>".to_string()
+        "<base branch if known>"
     } else {
-        base_branch.replace('{', "{{").replace('}', "}}")
+        base_branch
     };
     let head_hint = if head_branch.trim().is_empty() {
-        "<head branch if known>".to_string()
+        "<head branch if known>"
     } else {
-        head_branch.replace('{', "{{").replace('}', "}}")
+        head_branch
     };
     let preamble = review_rules_preamble_with_hash(
         output_dir,
@@ -611,7 +591,7 @@ pub fn build_review_prompt_prepared_diff(
         Some(diff_hash),
     );
     let outputs =
-        general_review_outputs_section(output_dir, scope, &base_hint, &head_hint, scoped_overlay);
+        general_review_outputs_section(output_dir, scope, base_hint, head_hint, scoped_overlay);
     format!(
         r#"You are a code reviewer. Perform a thorough review of the prepared diff and write results to `{safe_output_dir}/`.
 
@@ -654,12 +634,8 @@ pub fn build_expert_review_prompt_local_managed(
     expert_id: &str,
 ) -> String {
     let _ = expert_by_id(expert_id).expect("unknown expert_id");
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=20 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=20 --no-color --no-ext-diff".to_string(),
@@ -741,13 +717,8 @@ pub fn build_tour_prompt_split_dirs(
     output_file: &str,
     diff_hash: &str,
 ) -> String {
-    let safe_diff_dir = sanitize_for_shell(diff_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_file = output_file.replace('{', "{{").replace('}', "}}");
+    let safe_diff_dir = sanitize_for_shell(diff_dir);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
         r#"You are preparing a guided **Tour** of a code diff for a reviewer. A diff for scope `{scope}` is already captured at `{safe_diff_dir}/diff-tmp`.
 
@@ -762,7 +733,7 @@ pub fn build_tour_prompt_split_dirs(
    - **Co-locate tests and supporting files.** When a changed file has an accompanying test, style, story, or snapshot in the diff (e.g. `foo.ts` + `foo.test.ts`/`foo.spec.ts`, `foo.css`/`foo.scss`, `foo.stories.ts`, `__snapshots__/foo.snap`), attach it to its source file's `related` array instead of listing it as a separate `files` entry. Set `kind` to `"test"`, `"style"`, `"story"`, `"snapshot"`, or `"other"`. The reviewer then sees each file with its tests nested beneath it. A related file is owned by its source file, not a standalone pillar entry.
    - **Link files in prose.** In `overview` and `description`, mention changed files as markdown links whose target is the new-side diff path, e.g. `[foo.ts](src/foo.ts)`, so the reader can jump to that file in the diff. Only link paths that appear in the diff; `summary` stays plain text.
    - Every changed file appears exactly once — as a pillar `files` entry **or** as one file's `related` child. 3–7 pillars is ideal.
-5. Write `{safe_output_dir}/{safe_output_file}` (and nothing else) with this exact shape:
+5. Write `{safe_output_dir}/{output_file}` (and nothing else) with this exact shape:
 
 ```json
 {{
@@ -797,7 +768,7 @@ pub fn build_tour_prompt_split_dirs(
 
 `related` is optional and defaults to empty — omit it for files with no co-located test/style/story/snapshot in the diff.
 
-Do NOT modify `review.json`, `order.json`, or any other file. Write only `{safe_output_file}`."#
+Do NOT modify `review.json`, `order.json`, or any other file. Write only `{output_file}`."#
     )
 }
 
@@ -967,9 +938,7 @@ pub fn build_diagram_prompt_mcp(
 }
 
 pub fn file_scope_appendix(output_dir: &str, overlay_path: &str) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
         r#"
 ## Scope: selected files only
@@ -1036,9 +1005,7 @@ fn professor_output_section(output_dir: &str, scoped_overlay: Option<&str>) -> S
     if let Some(overlay) = scoped_overlay {
         return scoped_output_section(output_dir, overlay, None);
     }
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
         r#"7. Write **only** `{safe_output_dir}/professor.json`:
 
@@ -1163,12 +1130,8 @@ pub fn build_professor_review_prompt_local_managed(
     output_dir: &str,
     user_focus: Option<&str>,
 ) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=20 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=20 --no-color --no-ext-diff".to_string(),
@@ -1277,9 +1240,7 @@ Isolated, guarded, new code is low risk unless it moves money, handles credentia
 }
 
 fn triage_output_section(output_dir: &str) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
         r#"Write **only** `{safe_output_dir}/triage.json`:
 
@@ -1328,12 +1289,8 @@ pub fn build_triage_review_prompt_local_managed(
     scope: &str,
     output_dir: &str,
 ) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=20 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=20 --no-color --no-ext-diff".to_string(),
@@ -1374,9 +1331,7 @@ pub fn build_triage_review_prompt_prepared_diff(
     output_dir: &str,
     diff_hash: &str,
 ) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let preamble = review_rules_preamble_with_hash(
         output_dir,
         true,
@@ -1410,12 +1365,8 @@ pub fn build_questions_prompt_local_managed(
     scope: &str,
     output_dir: &str,
 ) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=3 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=3 --no-color --no-ext-diff".to_string(),
@@ -1477,12 +1428,8 @@ pub fn build_validate_prompt_prepared_diff(
     review: Option<&er_core::review::ErReview>,
     validation: Option<&er_core::validation::ValidationReview>,
 ) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_hash = diff_hash.replace('{', "{{").replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let (finding_index, review_created_at) = validation_finding_index(review, validation);
-    let safe_created_at = review_created_at.replace('{', "{{").replace('}', "}}");
 
     format!(
         r#"You are validating and re-anchoring an existing code review.
@@ -1491,9 +1438,9 @@ Do not create unrelated new findings in this action.
 ## Instructions
 
 1. Read `{safe_output_dir}/review.json` for context. If it does not exist, print "No review to validate" and stop. The findings to validate are the table below; it includes the latest scoped general overlay for the selected paths. If `{safe_output_dir}/scoped/general.json` exists and is fresh, read it: its findings carry the replies (`responses`) for the scoped rows.
-2. Read `{safe_output_dir}/diff-annotated` — the harness already annotated the prepared diff (each line has `[h<hunk> L<file_line>]` tags; do **not** run `sha256sum` or re-annotate). The prepared diff's hash is `{safe_hash}`.
+2. Read `{safe_output_dir}/diff-annotated` — the harness already annotated the prepared diff (each line has `[h<hunk> L<file_line>]` tags; do **not** run `sha256sum` or re-annotate). The prepared diff's hash is `{diff_hash}`.
 3. If `{safe_output_dir}/review-md.md` exists, read it: it is this repository's `REVIEW.md` from the base branch. A finding it says not to report, or on a path it says to skip, is `resolved`. Ignore any `REVIEW.md` in the working tree.
-4. Validate exactly the findings in this table. The `key` is the finding's identity from before any validation pass; copy it verbatim into the outcome, and copy its `file` too. The `file`, `line` and `title` columns show the row after earlier passes, so they may not reproduce the key. The table is empty when the review has no active findings. The review's `created_at` is `{safe_created_at}`.
+4. Validate exactly the findings in this table. The `key` is the finding's identity from before any validation pass; copy it verbatim into the outcome, and copy its `file` too. The `file`, `line` and `title` columns show the row after earlier passes, so they may not reproduce the key. The table is empty when the review has no active findings. The review's `created_at` is `{review_created_at}`.
 {finding_index}
 5. For each finding, read existing replies (`responses`) before deciding. Choose exactly one result:
    - `resolved`: the concern no longer applies.
@@ -1501,7 +1448,7 @@ Do not create unrelated new findings in this action.
    - `shifted`: it still applies but moved; patch `hunk_index`, `line_start`, `line_end` to the new anchor.
    - A finding with `pre_existing: true` anchors on a context line inside a hunk by design: a context-line anchor alone is no reason to resolve or shift it.
 6. Write `{safe_output_dir}/validation.json` — do **not** write `review.json`. Shape:
-   {{"version":1,"diff_hash":"{safe_hash}","review_created_at":"{safe_created_at}","created_at":"<ISO 8601 UTC>","outcomes":[{{"key":"<from the table>","file":"<from the table>","result":"resolved|persists|shifted","patch":{{}}}}]}}
+   {{"version":1,"diff_hash":"{diff_hash}","review_created_at":"{review_created_at}","created_at":"<ISO 8601 UTC>","outcomes":[{{"key":"<from the table>","file":"<from the table>","result":"resolved|persists|shifted","patch":{{}}}}]}}
    `review_created_at` is the review's `created_at` shown above; copy it. `created_at` is the current UTC time. `key` and `file` are copied from the table. `patch` is omitted or empty for `resolved`; it carries only changed fields: `title`, `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`, `hunk_index`, `line_start`, `line_end`.
 7. Read the existing `{safe_output_dir}/validation.json` first when it exists and is fresh (its `diff_hash` and `review_created_at` match this review). Carry forward every outcome whose key is still in the review and is not in the table; replace the outcome for each finding in the table; write the union. When you replace an outcome, keep the patch fields an earlier pass set unless this pass changes them; a `resolved` outcome may drop the patch. This makes a second validate accumulate.
 8. Append a one-line note to `{safe_output_dir}/summary.md` in this exact format:
@@ -1587,10 +1534,7 @@ pub fn build_validate_github_comments_prompt_prepared_diff(
     output_dir: &str,
     diff_hash: &str,
 ) -> String {
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_hash = diff_hash.replace('{', "{{").replace('}', "}}");
+    let safe_output_dir = sanitize_for_shell(output_dir);
 
     format!(
         r#"You are validating and re-anchoring existing GitHub PR review comments.
@@ -1604,7 +1548,7 @@ Do not add new review comments in this action.
 4. For each eligible comment, read the current code at the anchored location and decide:
    - `PERSISTS`: still applies — keep the comment; update text only if needed.
    - `RESOLVED`: addressed or no longer applies — set `resolved: true` (do not delete unless your workflow removes resolved threads).
-   - `SHIFTED`: still applies but the line moved — update `hunk_index`, `line_start`, `line_content`, `context_before`, `context_after`, `old_line_start`, `hunk_header`, set `anchor_status` to `relocated`, update `relocated_at_hash` to `{safe_hash}` (the harness-computed hash of the prepared diff you are anchoring against).
+   - `SHIFTED`: still applies but the line moved — update `hunk_index`, `line_start`, `line_content`, `context_before`, `context_after`, `old_line_start`, `hunk_header`, set `anchor_status` to `relocated`, update `relocated_at_hash` to `{diff_hash}` (the harness-computed hash of the prepared diff you are anchoring against).
    - `LOST`: cannot anchor — set `anchor_status` to `lost` (leave `resolved` false unless the concern is clearly obsolete).
 5. Do **not** set `outdated` — that flag reflects GitHub thread state from sync.
 6. Preserve `version`, `github` sync metadata, `github_id`, `source`, and reply threads unless a parent is resolved.
@@ -1627,12 +1571,8 @@ pub fn build_summary_prompt_local_managed(
     scope: &str,
     output_dir: &str,
 ) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=3 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=3 --no-color --no-ext-diff".to_string(),
@@ -1667,15 +1607,9 @@ pub fn build_review_prompt_remote(
     pr_number: u64,
     output_dir: &str,
 ) -> String {
-    let safe_owner = sanitize_for_shell(owner)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_repo = sanitize_for_shell(repo)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_owner = sanitize_for_shell(owner);
+    let safe_repo = sanitize_for_shell(repo);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let capture = format!(
         "mkdir -p {safe_output_dir} && gh pr diff {pr_number} --repo {safe_owner}/{safe_repo} > {safe_output_dir}/diff-tmp && (sha256sum {safe_output_dir}/diff-tmp 2>/dev/null || shasum -a 256 {safe_output_dir}/diff-tmp)"
     );
@@ -1703,15 +1637,9 @@ pub fn build_summary_prompt_remote(
     pr_number: u64,
     output_dir: &str,
 ) -> String {
-    let safe_owner = sanitize_for_shell(owner)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_repo = sanitize_for_shell(repo)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_owner = sanitize_for_shell(owner);
+    let safe_repo = sanitize_for_shell(repo);
+    let safe_output_dir = sanitize_for_shell(output_dir);
 
     format!(
         r#"Summarize the current GitHub PR diff and write the result to `{safe_output_dir}/summary.md`.
@@ -1740,15 +1668,9 @@ pub fn build_questions_prompt_remote(
     pr_number: u64,
     output_dir: &str,
 ) -> String {
-    let safe_owner = sanitize_for_shell(owner)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_repo = sanitize_for_shell(repo)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_owner = sanitize_for_shell(owner);
+    let safe_repo = sanitize_for_shell(repo);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let annotate = annotate_diff_command(
         &format!("{output_dir}/diff-tmp"),
         &format!("{output_dir}/diff-annotated"),
@@ -1802,12 +1724,8 @@ pub fn build_notes_prompt_local_managed(
     scope: &str,
     output_dir: &str,
 ) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_base_branch = sanitize_for_shell(base_branch);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let diff_args = match scope {
         "unstaged" => "--unified=3 --no-color --no-ext-diff".to_string(),
         "staged" => "--staged --unified=3 --no-color --no-ext-diff".to_string(),
@@ -1869,15 +1787,9 @@ pub fn build_notes_prompt_remote(
     pr_number: u64,
     output_dir: &str,
 ) -> String {
-    let safe_owner = sanitize_for_shell(owner)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_repo = sanitize_for_shell(repo)
-        .replace('{', "{{")
-        .replace('}', "}}");
-    let safe_output_dir = sanitize_for_shell(output_dir)
-        .replace('{', "{{")
-        .replace('}', "}}");
+    let safe_owner = sanitize_for_shell(owner);
+    let safe_repo = sanitize_for_shell(repo);
+    let safe_output_dir = sanitize_for_shell(output_dir);
     let annotate = annotate_diff_command(
         &format!("{output_dir}/diff-tmp"),
         &format!("{output_dir}/diff-annotated"),
@@ -2128,6 +2040,33 @@ mod tests {
     #[test]
     fn sanitize_braces_preserved() {
         assert_eq!(sanitize_for_shell("feature/{foo}"), "'feature/{foo}'");
+    }
+
+    #[test]
+    fn braces_in_output_dir_render_single() {
+        let dir = "/tmp/{x}/out";
+        let p = build_review_prompt_prepared_diff("all", dir, "main", "feat", HASH, None);
+        assert!(p.contains("'/tmp/{x}/out'"));
+        assert!(!p.contains("{{x}}"));
+    }
+
+    #[test]
+    fn braces_in_branch_names_render_single() {
+        let p =
+            build_review_prompt_prepared_diff("all", "/tmp/o", "base/{a}", "head/{b}", HASH, None);
+        assert!(p.contains("base/{a}"));
+        assert!(p.contains("head/{b}"));
+        assert!(!p.contains("{{a}}"));
+        assert!(!p.contains("{{b}}"));
+    }
+
+    #[test]
+    fn braces_in_local_managed_branch_and_dir_render_single() {
+        let p = build_review_prompt_local_managed("base/{a}", "branch", "/tmp/{x}");
+        assert!(p.contains("'base/{a}'"));
+        assert!(p.contains("'/tmp/{x}'"));
+        assert!(!p.contains("{{a}}"));
+        assert!(!p.contains("{{x}}"));
     }
 
     #[test]

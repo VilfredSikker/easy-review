@@ -281,6 +281,10 @@ fn start(
     };
     let (hooks, replies) = (hooks.clone(), replies.clone());
     std::thread::spawn(move || {
+        let mut asked = asked;
+        if asked.ask.fetch_missing_head(&*hooks.ports.git) {
+            asked.system = asked.ask.system_prompt();
+        }
         let body = answer_of(&invocation, &asked, model.as_deref());
         land(&hooks, &asked, body);
         replies.remove([pending.as_str()]);

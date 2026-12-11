@@ -276,7 +276,7 @@
       promoteNote: { id: "promoteNote", label: "Promote to note", title: "Turn this question into a local actionable note", onselect: () => void promoteToNote() },
       resolve: { id: "resolve", label: "Resolve", onselect: resolveThread },
       edit: { id: "edit", label: "Edit", onselect: () => openEdit(thread.root.id, thread.root.body_markdown) },
-      validate: { id: "validate", label: "Validate with AI", title: "Check this against the current code (local reply, not posted to GitHub)", onselect: () => void validateWithAi() },
+      validate: { id: "validate", label: "Validate with AI", title: "Check this against the code under review (local reply, not posted to GitHub)", onselect: () => void validateWithAi() },
       delete: { id: "delete", label: confirmingDelete ? "Confirm delete?" : "Delete", title: deleteTitle, danger: true, onselect: deleteThread },
     };
     return actions.overflow.map((id) => byId[id]);

@@ -30,6 +30,7 @@ pub enum WorkspaceError {
     /// A GitHub call failed. The variant is the port's own classification
     /// (ADR 0055), so a caller matches it instead of reading text.
     Github(er_github::GhError),
+    RoundRefused(crate::review_flow::driver::RoundRefused),
 }
 
 impl fmt::Display for WorkspaceError {
@@ -41,6 +42,7 @@ impl fmt::Display for WorkspaceError {
             }
             Self::Failed(message) | Self::Stale(message) => write!(f, "{message}"),
             Self::Github(error) => write!(f, "{error}"),
+            Self::RoundRefused(refused) => write!(f, "{refused}"),
         }
     }
 }
@@ -62,7 +64,7 @@ impl From<WorkspaceError> for er_protocol::ErError {
         let kind = match &error {
             WorkspaceError::Disconnected => ErErrorKind::Disconnected,
             WorkspaceError::Timeout(_) => ErErrorKind::Timeout,
-            WorkspaceError::Failed(_) => ErErrorKind::Refused,
+            WorkspaceError::Failed(_) | WorkspaceError::RoundRefused(_) => ErErrorKind::Refused,
             WorkspaceError::Stale(_) => ErErrorKind::Stale,
             WorkspaceError::Github(_) => ErErrorKind::Github,
         };

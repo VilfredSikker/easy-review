@@ -243,10 +243,10 @@ export function asideFileGroups(snap: Pick<PageView, "files" | "tour"> | null): 
 }
 
 export function overviewGridClass(showAside: boolean): string {
-  const base = "mx-auto grid max-w-[1120px] gap-12 px-7 pb-12 pt-7 max-[880px]:gap-8 max-[880px]:px-4 max-[880px]:pb-10 max-[880px]:pt-5";
+  const base = "mx-auto grid grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-10 pt-5 min-[880px]:px-8 min-[880px]:pb-12 min-[880px]:pt-7";
   return showAside
-    ? `${base} grid-cols-[minmax(0,1fr)_272px] max-[880px]:grid-cols-[minmax(0,1fr)]`
-    : `${base} grid-cols-[minmax(0,1fr)]`;
+    ? `${base} max-w-[1760px] min-[1100px]:grid-cols-[minmax(0,1fr)_296px] min-[1100px]:gap-10 min-[1600px]:grid-cols-[minmax(0,1fr)_360px] min-[1600px]:gap-14 min-[1600px]:px-10`
+    : `${base} max-w-[1240px]`;
 }
 
 export function overviewSectionInAside(section: "branch" | "triage" | "diagrams"): boolean {

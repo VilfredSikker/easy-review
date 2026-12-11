@@ -9,7 +9,7 @@ mod settings_coverage;
 mod tests;
 
 use anyhow::Result;
-use er_core::config::{AiHubConfig, ErConfig};
+use er_core::config::{AiHubConfig, ErConfig, PeopleNeededConfig};
 use serde::Deserialize;
 
 pub use agents::{agents_path, load_agents_from, save_agents_to, AgentsConfig};
@@ -261,18 +261,33 @@ fn ensure_config_saveable(path: &std::path::Path) -> Result<()> {
     }
 }
 
+#[cfg(test)]
 fn config_toml_string(config: &ErConfig) -> Result<String> {
+    config_toml_string_over(config, None)
+}
+
+fn config_toml_string_over(config: &ErConfig, on_disk: Option<toml::Table>) -> Result<String> {
     let mut value = toml::Value::try_from(persisted_config(config))?;
     if let Some(table) = value.as_table_mut() {
         table.remove("agent");
         table.remove("ai_hub");
+        if let Some(raw) = unchanged_people_needed(config, on_disk) {
+            table.insert("people_needed".to_string(), raw);
+        }
     }
     Ok(toml::to_string_pretty(&value)?)
 }
 
+fn unchanged_people_needed(config: &ErConfig, on_disk: Option<toml::Table>) -> Option<toml::Value> {
+    let raw = on_disk?.remove("people_needed")?;
+    let parsed = raw.clone().try_into::<PeopleNeededConfig>().ok()?;
+    (parsed == config.people_needed).then_some(raw)
+}
+
 pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
     ensure_config_saveable(path)?;
-    let content = config_toml_string(config)?;
+    let on_disk = read_config_table(path).ok();
+    let content = config_toml_string_over(config, on_disk)?;
     er_store::config_home::write_durable(path, content.as_bytes())?;
     Ok(())
 }

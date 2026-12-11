@@ -420,6 +420,7 @@ fn a_fake_backed_pending_review_post_round_trips() -> anyhow::Result<()> {
         context: tab.clone(),
         target: line_two(),
         body: "  draft  ".to_string(),
+        expected_head: "abc123".to_string(),
     };
     assert_eq!(handle.send_and_wait_with(add, WAIT)?, expected);
     let remove = Command::RemovePendingReviewComment {
@@ -539,6 +540,64 @@ fn a_pending_review_is_refused_once_the_pr_head_moved() -> anyhow::Result<()> {
     assert!(
         calls_named(&github, &["pending_review_submit"]).is_empty(),
         "the review was submitted on a moved head: {:?}",
+        github.calls()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_comment_is_refused_once_the_pr_head_moved() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("def4567890".to_string()))
+            .with_pending_review(Ok(PendingReview::default())),
+    );
+    let reply = actor(&github).send_and_wait_with(
+        Command::AddPendingReviewComment {
+            context: pr_tab("/unused"),
+            target: line_two(),
+            body: "draft".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    );
+    let message = reply
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        message.contains("head moved from abc123 to def4567"),
+        "{message}"
+    );
+    assert!(
+        calls_named(&github, &["pending_review_add_comment"]).is_empty(),
+        "a comment was posted on a moved head: {:?}",
+        github.calls()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_comment_is_posted_at_the_reviewed_commit() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_pending_review(Ok(PendingReview::default()))
+            .with_pending_review_add_comment(Ok(())),
+    );
+    actor(&github).send_and_wait_with(
+        Command::AddPendingReviewComment {
+            context: pr_tab("/unused"),
+            target: line_two(),
+            body: "draft".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    )?;
+    assert_eq!(
+        calls_named(&github, &["pending_review_add_comment"]).len(),
+        1,
+        "{:?}",
         github.calls()
     );
     Ok(())

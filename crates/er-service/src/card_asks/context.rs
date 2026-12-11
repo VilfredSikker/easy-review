@@ -20,6 +20,7 @@ pub struct AskTab<'a> {
     pub work_dir: String,
     pub shown_root: String,
     pub head: Option<AskHead>,
+    pub pr_number: Option<u64>,
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub ai: &'a AiState,
@@ -60,7 +61,10 @@ impl AskHead {
         raw_diff: Option<&str>,
     ) -> Self {
         let unconfirmed = matches!(self.rev, AskRev::PrHead { synced_only: true })
-            && self.on_disk != HeadOnDisk::Missing;
+            && matches!(
+                self.on_disk,
+                HeadOnDisk::CheckedOut | HeadOnDisk::InRepository
+            );
         let Some(oid) = self.oid.as_deref().filter(|_| unconfirmed) else {
             return self;
         };
@@ -150,6 +154,7 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
             &work_dir,
         )
         .map(|head| head.confirmed_by_diff(&*ports.git, &tab.repo_root, raw_diff.as_deref())),
+        pr_number: tab.pr_number,
         work_dir,
         shown_root,
         files: content
@@ -175,8 +180,18 @@ pub fn reviewed_head(
         DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged
     );
     let diff_view = working_view || matches!(tab.mode, DiffMode::PrDiff | DiffMode::Tour);
-    if tab.identity().is_remote() || !diff_view {
+    if !diff_view {
         return None;
+    }
+    if tab.identity().is_remote() {
+        let sha = pr_head_oid.filter(|oid| is_commit_oid(oid));
+        return Some(AskHead {
+            rev: AskRev::PrHead {
+                synced_only: sha.is_none() || sha != preview_head_oid,
+            },
+            oid: sha.map(str::to_string),
+            on_disk: HeadOnDisk::NoRepository,
+        });
     }
     let commit_of = |rev: &str| {
         git.rev_parse_verify(&tab.repo_root, &format!("{rev}^{{commit}}"))
@@ -232,6 +247,7 @@ pub struct AskContext {
     pub work_dir: String,
     pub shown_root: String,
     pub head: Option<AskHead>,
+    pub pr_number: Option<u64>,
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub file: String,
@@ -257,6 +273,7 @@ impl AskContext {
             work_dir: tab.work_dir,
             shown_root: tab.shown_root,
             head: tab.head,
+            pr_number: tab.pr_number,
             files: tab.files,
             raw_diff: tab.raw_diff,
             file,
@@ -267,6 +284,48 @@ impl AskContext {
             finding_title: None,
             finding_description: None,
         }
+    }
+
+    pub fn fetch_missing_head(&mut self, git: &dyn Git) -> bool {
+        let Some(number) = self.pr_number else {
+            return false;
+        };
+        let Some(head) = self.head.take() else {
+            return false;
+        };
+        let wanted = matches!(head.rev, AskRev::PrHead { .. })
+            && head.on_disk == HeadOnDisk::Missing
+            && head.oid.is_some();
+        let (head, fetched) = if wanted {
+            Self::fetched_head(git, &self.repo_root, number, head, self.raw_diff.as_deref())
+        } else {
+            (head, false)
+        };
+        self.head = Some(head);
+        fetched
+    }
+
+    fn fetched_head(
+        git: &dyn Git,
+        repo_root: &str,
+        number: u64,
+        mut head: AskHead,
+        raw_diff: Option<&str>,
+    ) -> (AskHead, bool) {
+        if er_github::fetch_pr_head(git, number, repo_root).is_err() {
+            return (head, false);
+        }
+        let present = head.oid.as_deref().is_some_and(|oid| {
+            git.rev_parse_verify(repo_root, &format!("{oid}^{{commit}}"))
+                .ok()
+                .flatten()
+                .is_some_and(|found| is_commit_oid(&found))
+        });
+        if !present {
+            return (head, false);
+        }
+        head.on_disk = HeadOnDisk::InRepository;
+        (head.confirmed_by_diff(git, repo_root, raw_diff), true)
     }
 
     pub fn system_prompt(&self) -> String {
