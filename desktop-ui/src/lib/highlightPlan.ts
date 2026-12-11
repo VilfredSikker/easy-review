@@ -137,7 +137,7 @@ export function cacheWouldImproveFile(file: FileView, hunks: HunkHighlight[]): b
   return false;
 }
 
-export function applyHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]): boolean {
+export function withHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]): FileView | null {
   const spansByHunkIdx = new Map<number, SpanView[][]>();
   for (const hh of hunks) spansByHunkIdx.set(hh.hunk_index, hh.lines);
 
@@ -160,9 +160,8 @@ export function applyHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]):
     return { ...hunk, lines: newLines };
   });
 
-  if (!any) return false;
-  file.hunks = newHunks;
-  return true;
+  if (!any) return null;
+  return { ...file, hunks: newHunks };
 }
 
 /**
