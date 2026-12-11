@@ -501,6 +501,8 @@ fn a_refused_round_lands_as_the_outcome_it_is() {
             "{ask:?}: {at_cap:?}"
         );
     }
-    let failed = Ask::Start.landed(Err(WorkspaceError::Failed("no".into()))).0;
+    let failed = Ask::Start
+        .landed(Err(WorkspaceError::Failed("no".into())))
+        .0;
     assert_eq!(failed.as_deref(), Some("Review: no"));
 }
