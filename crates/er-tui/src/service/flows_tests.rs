@@ -11,13 +11,14 @@ use std::time::{Duration, Instant};
 use crossterm::event::KeyCode;
 use er_agent::test_support::{STAGING_PREAMBLE, WRITE_TRIAGE_SIDECAR};
 use er_core::accepted_findings::AcceptedFindings;
+use er_core::annotations::ErQuestions;
 use er_core::ai_state::PanelContent;
 use er_core::review_flow::FlowState;
 use er_service::test_support::{open_gate, Agent};
 use er_service::LiveReviewFlow;
-use er_store::sidecar_fixtures::read_sidecar;
+use er_store::sidecar_fixtures::{read_sidecar, write_sidecar_json};
 
-use super::ai_runs_tests::{choose, notice};
+use super::ai_runs_tests::{choose, notice, told};
 use super::parity::assert_frame;
 use super::shell::Shell;
 use super::tests::{
@@ -119,6 +120,23 @@ fn enter_both(shell: &mut Shell) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
+fn write_outside_question(shell: &Shell) {
+    let content = shell
+        .active_content()
+        .unwrap_or_else(|| panic!("no content"));
+    write_sidecar_json::<ErQuestions>(
+        Path::new(&content.context.er_dir),
+        serde_json::json!({
+            "version": 1,
+            "diff_hash": content.context.branch_diff_hash,
+            "questions": [{
+                "id": "q1", "file": "src/f000.rs", "hunk_index": 0, "line_start": 1,
+                "line_content": "c", "text": "outside", "resolved": false
+            }]
+        }),
+    );
+}
+
 /// No TUI module drives a flow on the engine's driver or reads a run on the
 /// loop: the host builds each request and reads the results.
 #[test]
@@ -151,14 +169,18 @@ fn an_accepted_flow_lands_both_findings_in_the_review() {
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let _agent = flow_agent(storage.path(), false);
         let mut shell = flow_shell(&repo, storage.path());
+        shell.told.clear();
         choose(&mut shell, 'a', "Review");
         flow_until(&mut shell, "Deep asks to confirm", |live| {
             live.flow.state == FlowState::AwaitingConfirmation
         });
-        assert_eq!(notice(&shell), "Review started");
+        assert!(told(&shell, "Review started"), "{:?}", shell.told);
+        shell.told.clear();
         choose(&mut shell, 'a', "Review");
         flow_until(&mut shell, "the flow is done", done);
-        assert_eq!(notice(&shell), "Deep review started");
+        write_outside_question(&shell);
+        settle(&mut shell, |shell| notice(shell) == "✓ AI data refreshed");
+        assert!(told(&shell, "Deep review started"), "{:?}", shell.told);
 
         choose(&mut shell, 'a', "Review");
         let open = |shell: &Shell| matches!(shell.view().overlay, Some(Overlay::FlowResults(_)));
@@ -166,12 +188,13 @@ fn an_accepted_flow_lands_both_findings_in_the_review() {
         for code in [KeyCode::Char(' '), KeyCode::Char('j'), KeyCode::Char(' ')] {
             shell.handle_key(key(code));
         }
+        shell.told.clear();
         shell.handle_key(key(KeyCode::Char('a')));
         let accepted = settle_within(&mut shell, FLOW_WAIT, |shell| {
-            notice(shell).starts_with("Accepted") || notice(shell).starts_with("Could not")
+            told(shell, "Accepted") || told(shell, "Could not")
         });
-        assert!(accepted, "no answer: {}", notice(&shell));
-        assert_eq!(notice(&shell), "Accepted 2 finding(s)");
+        assert!(accepted, "no answer: {:?}", shell.told);
+        assert!(told(&shell, "Accepted 2 finding(s)"), "{:?}", shell.told);
         let dir = er_dir(&shell);
         let stored = read_sidecar::<AcceptedFindings>(Path::new(&dir));
         let accepted = serde_json::to_string(&stored).unwrap_or_else(|e| panic!("{e}"));
