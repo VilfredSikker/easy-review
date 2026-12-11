@@ -894,3 +894,70 @@ fn a_people_needed_change_in_the_app_is_saved_over_the_file() {
         ["alice", "bob"]
     );
 }
+
+#[test]
+fn a_malformed_risk_rule_survives_a_load_and_a_save() {
+    let fixtures = [
+        "[risk.er]\ndefault = \"low\"\n\"db/**\" = 3\n\"ci/**\" = { tier = 7, label = \"CI\" }\n\"src/**\" = \"high\"\n\n[display]\ntheme = \"paper\"\n",
+        "[user_risk]\n\"**/*.lock\" = [\"low\"]\n\"a/**\" = { tier = \"med\", label = 9 }\n\n[display]\ntheme = \"paper\"\n",
+    ];
+    for text in fixtures {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, text).unwrap();
+        let original: toml::Table = text.parse().unwrap();
+
+        let (mut config, error) = adopt_config_from(&path);
+        assert!(error.is_none(), "{error:?}");
+        config.display.theme = "ember".to_string();
+        save_config_to(&path, &config).unwrap();
+
+        let saved_text = std::fs::read_to_string(&path).unwrap();
+        let saved: toml::Table = saved_text.parse().unwrap();
+        for key in ["risk", "user_risk"]
+            .into_iter()
+            .filter(|k| original.contains_key(*k))
+        {
+            assert_eq!(saved.get(key), original.get(key), "{key}: {saved_text}");
+        }
+        assert_eq!(saved["display"]["theme"].as_str(), Some("ember"));
+    }
+}
+
+#[test]
+fn a_risk_change_in_the_app_is_saved_over_the_file() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[risk.er]\n\"db/**\" = 3\n\"src/**\" = \"high\"\n").unwrap();
+
+    let (mut config, error) = adopt_config_from(&path);
+    assert!(error.is_none(), "{error:?}");
+    config
+        .risk
+        .items
+        .get_mut("er")
+        .unwrap()
+        .rules
+        .insert("lib/**".to_string(), RiskRule::from("low"));
+    save_config_to(&path, &config).unwrap();
+
+    let (reloaded, error) = load_config_from(&path);
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(
+        reloaded.risk.items["er"].rules["lib/**"],
+        RiskRule::from("low")
+    );
+}
+
+#[test]
+fn a_file_kinds_value_that_does_not_parse_is_never_overwritten() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config.toml");
+    let text = "[file_kinds.er]\n\"gen/**\" = 3\n\n[display]\ntheme = \"paper\"\n";
+    std::fs::write(&path, text).unwrap();
+
+    let (config, error) = adopt_config_from(&path);
+    assert!(error.is_some());
+    assert!(save_config_to(&path, &config).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+}

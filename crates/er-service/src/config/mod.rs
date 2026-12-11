@@ -9,7 +9,7 @@ mod settings_coverage;
 mod tests;
 
 use anyhow::Result;
-use er_core::config::{AiHubConfig, ErConfig, PeopleNeededConfig};
+use er_core::config::{AiHubConfig, ErConfig};
 use serde::Deserialize;
 
 pub use agents::{agents_path, load_agents_from, save_agents_to, AgentsConfig};
@@ -271,17 +271,38 @@ fn config_toml_string_over(config: &ErConfig, on_disk: Option<toml::Table>) -> R
     if let Some(table) = value.as_table_mut() {
         table.remove("agent");
         table.remove("ai_hub");
-        if let Some(raw) = unchanged_people_needed(config, on_disk) {
-            table.insert("people_needed".to_string(), raw);
+        if let Some(mut on_disk) = on_disk {
+            for (name, raw) in [
+                (
+                    "people_needed",
+                    unchanged_section(&config.people_needed, &mut on_disk, "people_needed"),
+                ),
+                (
+                    "risk",
+                    unchanged_section(&config.risk, &mut on_disk, "risk"),
+                ),
+                (
+                    "user_risk",
+                    unchanged_section(&config.user_risk, &mut on_disk, "user_risk"),
+                ),
+            ] {
+                if let Some(raw) = raw {
+                    table.insert(name.to_string(), raw);
+                }
+            }
         }
     }
     Ok(toml::to_string_pretty(&value)?)
 }
 
-fn unchanged_people_needed(config: &ErConfig, on_disk: Option<toml::Table>) -> Option<toml::Value> {
-    let raw = on_disk?.remove("people_needed")?;
-    let parsed = raw.clone().try_into::<PeopleNeededConfig>().ok()?;
-    (parsed == config.people_needed).then_some(raw)
+fn unchanged_section<T>(current: &T, on_disk: &mut toml::Table, key: &str) -> Option<toml::Value>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned,
+{
+    let raw = on_disk.remove(key)?;
+    let parsed = raw.clone().try_into::<T>().ok()?;
+    let parsed = toml::Value::try_from(&parsed).ok()?;
+    (parsed == toml::Value::try_from(current).ok()?).then_some(raw)
 }
 
 pub fn save_config_to(path: &std::path::Path, config: &ErConfig) -> Result<()> {
