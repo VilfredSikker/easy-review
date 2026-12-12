@@ -12,6 +12,7 @@ function effectContaining(needle: string): string {
   const start = src.lastIndexOf("$effect(() => {", at);
   const end = src.indexOf("\n  });", at);
   expect(start).toBeGreaterThan(-1);
+  expect(src.slice(start, at)).not.toContain("\n  }");
   expect(end).toBeGreaterThan(at);
   return src.slice(start, end);
 }
@@ -20,6 +21,8 @@ describe("FlatDiffView span overlay call sites", () => {
   it("clears the overlay once, in the effect that fires on a tab, branch or mode change", () => {
     expect(src.match(/_spanOverlay\.clear\(\)/g)?.length).toBe(1);
     const effect = effectContaining("_spanOverlay.clear()");
+    const call = effect.indexOf("\n    _spanOverlay.clear();\n");
+    expect(call).toBeGreaterThan(effect.indexOf("\n    if (lastViewKey === snapshotKey) return;\n"));
     expect(effect).toContain("if (lastViewKey === snapshotKey) return;");
     expect(effect).toContain("_spansAppliedKeys.clear();");
     expect(effect).toContain("lastViewKey = snapshotKey;");
@@ -36,7 +39,7 @@ describe("FlatDiffView span overlay call sites", () => {
     expect(src.match(/_spanOverlay\.prune\(/g)?.length).toBe(1);
     const effect = effectContaining("_spanOverlay.prune(");
     expect(effect).toContain('const list = snapshot?.files ?? [];');
-    expect(effect).toContain("_spanOverlay.prune(new Set(list.map((f) => f.path)));");
+    expect(effect).toContain("\n    _spanOverlay.prune(new Set(list.map((f) => f.path)));\n");
     expect(effect).toContain("_lastSnapshotRef = snapshot;");
   });
 });
