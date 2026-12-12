@@ -33,6 +33,7 @@ jobs:
       ui: ${{ github.event_name == 'push' || steps.filter.outputs.ui == 'true' }}
       herdr: ${{ github.event_name == 'push' || steps.filter.outputs.herdr == 'true' }}
       mcp: ${{ github.event_name == 'push' || steps.filter.outputs.mcp == 'true' }}
+      browser: ${{ github.event_name == 'push' || steps.filter.outputs.browser == 'true' }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -56,6 +57,11 @@ jobs:
             ui:
               - *ci
               - 'desktop-ui/**'
+            browser:
+              - *ci
+              - 'desktop-ui/**'
+              - 'crates/er-desktop/src/frame_script.rs'
+              - 'scripts/browser-tests.sh'
             herdr:
               - *ci
               - 'tools/herdr-easy-review/**'
@@ -120,6 +126,28 @@ jobs:
       - run: bun run lint --no-cache
       - run: bun run check
       - run: bun run test
+
+  # The browser tests load frame_script.rs from the desktop crate, so a change
+  # there runs them too. The headless shell is cached by Playwright version; only a
+  # miss downloads it.
+  desktop-ui-browser:
+    name: Desktop UI browser tests
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - id: playwright
+        run: echo "version=$(grep -oE '"playwright@[0-9.]+"' desktop-ui/bun.lock | head -1 | tr -dc '0-9.')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: browsers
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: ./scripts/browser-tests.sh
 
   herdr-plugin:
     name: Herdr plugin
