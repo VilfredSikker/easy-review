@@ -289,7 +289,7 @@ use std::sync::Mutex;
 
 type LoadCache = Option<(
     Option<std::path::PathBuf>,
-    std::time::SystemTime,
+    er_store::layout::FileFingerprint,
     ProjectsFile,
 )>;
 
@@ -304,23 +304,18 @@ pub fn invalidate_load_cache() {
 }
 
 pub fn load() -> ProjectsFile {
-    // Skip the store read when mtime hasn't advanced since the last load. The
-    // record is hit on every snapshot build; with multiple polls per second
-    // under user input, re-reading it repeatedly is wasted work. The path is
-    // part of the key: a file system with coarse timestamps gives two records
-    // written in one tick the same mtime, and each test has its own root.
     let path = er_store::kinds::projects_pins::projects_artifact_path();
-    let mtime = er_store::kinds::projects_pins::modified();
-    if let (Some(mtime), Ok(guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
-        if let Some((cached_path, cached_mtime, cached_file)) = guard.as_ref() {
-            if *cached_mtime == mtime && *cached_path == path {
+    let fingerprint = er_store::kinds::projects_pins::fingerprint();
+    if let (Some(fingerprint), Ok(guard)) = (fingerprint, PROJECTS_LOAD_CACHE.lock()) {
+        if let Some((cached_path, cached_fingerprint, cached_file)) = guard.as_ref() {
+            if *cached_fingerprint == fingerprint && *cached_path == path {
                 return cached_file.clone();
             }
         }
     }
     let parsed = er_store::kinds::projects_pins::load();
-    if let (Some(mtime), Ok(mut guard)) = (mtime, PROJECTS_LOAD_CACHE.lock()) {
-        *guard = Some((path, mtime, parsed.clone()));
+    if let (Some(fingerprint), Ok(mut guard)) = (fingerprint, PROJECTS_LOAD_CACHE.lock()) {
+        *guard = Some((path, fingerprint, parsed.clone()));
     }
     parsed
 }
@@ -952,6 +947,37 @@ mod tests {
             let ids: Vec<String> = loaded.projects.into_iter().map(|p| p.id).collect();
             assert_eq!(ids, [id]);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_write_with_the_same_mtime_is_not_served_from_the_cache() {
+        let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let root = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(root.path(), || {
+            let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+            let path = er_store::kinds::projects_pins::projects_artifact_path().unwrap();
+            let write = |ids: &[&str]| {
+                er_store::layout::store()
+                    .write_durable(
+                        &key,
+                        &ProjectsFile {
+                            projects: ids.iter().map(|id| local_project(id, None)).collect(),
+                            active_id: None,
+                        },
+                    )
+                    .unwrap();
+                let file = std::fs::File::options().write(true).open(&path).unwrap();
+                file.set_modified(stamp).unwrap();
+            };
+            let ids = || -> Vec<String> { load().projects.into_iter().map(|p| p.id).collect() };
+
+            invalidate_load_cache();
+            write(&["one"]);
+            assert_eq!(ids(), ["one"]);
+            write(&["two"]);
+            assert_eq!(ids(), ["two"]);
+        });
     }
 
     #[test]

@@ -165,6 +165,13 @@ test-herdr-plugin:
 test-ui:
     cd desktop-ui && bun run test
 
+# Browser tests for the desktop frontend: installs the headless shell that
+# matches the pinned Playwright, then runs desktop-ui/browser-tests (bun).
+# PLAYWRIGHT_BROWSERS_PATH picks where the browser lands.
+[group('test')]
+test-ui-browser *ARGS:
+    scripts/browser-tests.sh {{ARGS}}
+
 # Test the entire workspace (slow — compiles Tauri into target/).
 [group('test')]
 test-all:

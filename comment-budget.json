@@ -676,7 +676,7 @@
   },
   "crates/er-service/src/app_records/projects.rs": {
     "comment": {
-      "count": 128
+      "count": 123
     }
   },
   "crates/er-service/src/app_records/sidebar.rs": {
