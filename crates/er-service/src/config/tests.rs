@@ -994,8 +994,9 @@ default = "lowish"
 "lib/**" = { label = "Library" }
 "docs/**" = "hgih"
 
-[user_risk.er]
+[user_risk]
 "*.sql" = ["high"]
+"ok/**" = { tier = "low", label = "Fine" }
 "#;
     let config: ErConfig = toml::from_str(text).unwrap();
     assert_eq!(
@@ -1013,7 +1014,7 @@ default = "lowish"
         "risk.er.\"api/**\"",
         "risk.er.\"lib/**\"",
         "risk.er.\"docs/**\"",
-        "user_risk.er.\"*.sql\"",
+        "user_risk.\"*.sql\"",
     ];
     expected.sort_unstable();
     assert_eq!(unread(text), expected);
@@ -1038,6 +1039,10 @@ default = "Low"
 "db/**" = { tier = "medium", label = "Migrations" }
 "api/**" = "ai"
 
+[user_risk]
+default = "low"
+"src/**" = { tier = "high", label = "Source" }
+
 [display]
 theme = "paper"
 "#;
@@ -1046,6 +1051,21 @@ theme = "paper"
     assert!(unread(text).is_empty(), "{:?}", unread(text));
     assert!(unread("").is_empty());
     assert!(unread("[display]\ntheme = \"paper\"\n").is_empty());
+}
+
+#[test]
+fn the_config_the_app_writes_has_nothing_unread() {
+    let saved = config_toml_string(&settings_coverage::full_config()).unwrap();
+    let table: toml::Table = saved.parse().unwrap();
+    assert!(
+        table.contains_key("people_needed") && table.contains_key("user_risk"),
+        "{saved}"
+    );
+    assert_eq!(
+        unread::unread_entries(&table),
+        Vec::<String>::new(),
+        "{saved}"
+    );
 }
 
 #[test]

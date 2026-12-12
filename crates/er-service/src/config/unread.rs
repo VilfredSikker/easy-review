@@ -33,27 +33,32 @@ pub(super) fn unread_entries(table: &Table) -> Vec<String> {
     if let Some(section) = table.get("people_needed") {
         people_needed(section, &mut unread);
     }
-    for name in ["risk", "user_risk"] {
-        let Some(Value::Table(items)) = table.get(name) else {
-            continue;
-        };
+    if let Some(Value::Table(items)) = table.get("risk") {
         for (item, rules) in items {
-            let Value::Table(rules) = rules else {
-                continue;
-            };
-            for (key, rule) in rules {
-                let reads = if key == "default" {
-                    rule.as_str().is_some_and(is_tier)
-                } else {
-                    risk_rule_reads(rule)
-                };
-                if !reads {
-                    unread.push(entry(&[name, item, key]));
-                }
+            if let Value::Table(rules) = rules {
+                risk_rules(&["risk", item], rules, &mut unread);
             }
         }
     }
+    if let Some(Value::Table(rules)) = table.get("user_risk") {
+        risk_rules(&["user_risk"], rules, &mut unread);
+    }
     unread
+}
+
+fn risk_rules(at: &[&str], rules: &Table, unread: &mut Vec<String>) {
+    for (key, rule) in rules {
+        let reads = if key == "default" {
+            rule.as_str().is_some_and(is_tier)
+        } else {
+            risk_rule_reads(rule)
+        };
+        if !reads {
+            let mut keys = at.to_vec();
+            keys.push(key);
+            unread.push(entry(&keys));
+        }
+    }
 }
 
 fn people_needed(section: &Value, unread: &mut Vec<String>) {

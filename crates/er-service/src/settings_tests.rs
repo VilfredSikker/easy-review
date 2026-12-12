@@ -437,3 +437,29 @@ fn reopening_settings_over_a_readable_config_warns_of_nothing() -> anyhow::Resul
         Ok(())
     })
 }
+
+#[test]
+fn risk_rules_written_by_settings_load_back_without_a_notice() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        let handle = actor(dir);
+        for source in ["project", "user"] {
+            let edit = format!(
+                r#"{{"source":"{source}","repo":"er","pattern":"db/**","tier":"high","label":"Migrations"}}"#
+            );
+            patch(&handle, RISK_RULE_PATCH_KEY, text(&edit))?;
+            let edit =
+                format!(r#"{{"source":"{source}","repo":"er","pattern":"*.md","tier":"low"}}"#);
+            patch(&handle, RISK_RULE_PATCH_KEY, text(&edit))?;
+        }
+        let path = dir.join("config.toml");
+        let saved = std::fs::read_to_string(&path)?;
+        assert!(
+            saved.contains("[risk.er]") && saved.contains("[user_risk]"),
+            "{saved}"
+        );
+        let (_, error, notice) = crate::config::adopt_config_noting(&path);
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(notice, None, "{saved}");
+        Ok(())
+    })
+}
