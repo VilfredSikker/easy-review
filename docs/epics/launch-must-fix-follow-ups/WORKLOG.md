@@ -2,7 +2,7 @@
 
 > Done when: every buildable follow-up merged into staging through one goal PR, or stopped with findings on the board
 > Repo `VilfredSikker/easy-review`, base `goal/launch-must-fix-follow-ups`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-11T15:58Z.
+> Written by the lead only. Last update: 2026-12-12T11:34Z.
 
 ## How to resume
 
@@ -14,14 +14,14 @@
 
 | Task | Title | Model | State | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
-| ER-269 | ER-191 test bucket check | sonnet | 🟡 in progress |  |  |
-| ER-266 | Branch scope from staged tab | opus | ⬜ planned |  |  |
+| ER-269 | ER-191 test bucket check | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1132 |  |
+| ER-266 | Branch scope from staged tab | opus | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1138 |  |
 | ER-271 | Arena REVIEW.md remote clone test | sonnet | ⬜ planned |  |  |
 | ER-268 | Renamed file carry test | sonnet | ⬜ planned |  |  |
 | ER-265 | Staged/unstaged whole-stale (explore first) | opus | ⬜ planned |  |  |
-| ER-267 | Flaky accepted-flow test | opus | 🟡 in progress |  |  |
-| ER-251 | validation.json shifted rows (explore first) | opus | ⬜ planned |  |  |
-| ER-270 | FlatDiffView overlay call-site test | sonnet | 🟡 in progress |  |  |
+| ER-267 | Flaky accepted-flow test | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1134 |  |
+| ER-251 | validation.json shifted rows (explore first) | opus | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1139 |  |
+| ER-270 | FlatDiffView overlay call-site test | sonnet | 🔵 in review | https://github.com/VilfredSikker/easy-review/pull/1137 |  |
 
 ## Waiting on the owner
 
@@ -31,9 +31,14 @@
 ## Decisions and learnings
 
 - 2026-12-11 **Decision** (owner): Owner asked to work the must-fix follow-ups. They go on their own goal branch so #1105 is not held. ER-249 and ER-250 not built: stored-format, wait on ER-145 owner answers. ER-265 and ER-251 explore first. Disk at 95%: one warm Rust clone (R1) works tasks one after another, one more for R2, the UI clone for ER-270.
+- 2026-12-12 **Decision** (lead): ER-251 ships as an interim in-memory fix (a moved line drops the stamped text so ADR 0114 places the row by line); the anchor_at re-anchor needs a validation.json field and stays with ER-145 OQ2.
 
 ## Log
 
 ### 2026-12-11
 
 - 15:58Z Goal PR #1128 opened (draft). Wave one: ER-269 (R1), ER-267 (R2), ER-270 (UI). ER-271 renumbered from 264 (duplicate of er-195--tui-refused-round-outcomes).
+
+### 2026-12-12
+
+- 11:34Z 1Password unlocked by the owner; ER-270, ER-266 and ER-251 committed. Merged #1132 (ER-269) at 99a8ef1a and #1134 (ER-267) at 150ba5a3 with the owner's approval, goal CI green between them. Reviews running on #1137, #1138, #1139.
