@@ -2,7 +2,7 @@
 
 > Done when: every follow-up merged into staging through one goal PR, or stopped with findings on the board
 > Repo `VilfredSikker/easy-review`, base `staging`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-11T15:24Z.
+> Written by the lead only. Last update: 2026-12-11T21:22Z.
 
 ## How to resume
 
@@ -14,18 +14,19 @@
 
 | Task | Title | Model | State | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
-| ER-259 | Other leniently parsed config sections may lose values on save | sonnet | ⬜ planned |  |  |
-| ER-264 | TUI shows a refused round with error wording | sonnet | ⬜ planned |  |  |
-| ER-261 | Desktop project list can go stale on a same-instant write | opus | ⬜ planned |  |  |
-| ER-260 | Reword 'current code' in agent prompts and export text | sonnet | ⬜ planned |  |  |
-| ER-262 | Keep a pin bubble click from being lost to a re-render | sonnet | ⬜ planned |  |  |
-| ER-263 | Browser tests need a newer Playwright headless shell | sonnet | ⬜ planned |  |  |
-| ER-258 | Tell the user when a people_needed entry cannot be read | opus | ⬜ planned |  |  |
+| ER-259 | Other leniently parsed config sections may lose values on save | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1129 |  |
+| ER-264 | TUI shows a refused round with error wording | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1127 |  |
+| ER-261 | Desktop project list can go stale on a same-instant write | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1130 | review: gate the inode test with cfg(unix) |
+| ER-260 | Reword 'current code' in agent prompts and export text | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1133 |  |
+| ER-262 | Keep a pin bubble click from being lost to a re-render | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1135 |  |
+| ER-263 | Browser tests need a newer Playwright headless shell | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1131 |  |
+| ER-258 | Tell the user when a people_needed entry cannot be read | opus | 🔧 fixing |  | toast repeats on AI pick; user_risk fix staged |
 
 ## Waiting on the owner
 
 | # | Question or action | Context | Options | Default used for now |
 | --- | --- | --- | --- | --- |
+| W1 | Should CI run the desktop-ui browser tests (pin UI, 14 tests)? | ER-263: about 100 MiB headless-shell download and about 110 s on a cold runner (a few seconds with a cache keyed on the Playwright version); tests take 8 s. Linux runners also need --with-deps. | no, local only (default); yes, a job on the ui path filter with a Playwright cache | Not in CI for now; just test-ui-browser runs them locally |
 
 ## Decisions and learnings
 
@@ -39,3 +40,16 @@
 
 - 15:22Z Goal branch goal/launch-follow-ups created from staging 5620ad820.
 - 15:24Z Wave one started: ER-259, ER-264, ER-261.
+- 16:08Z Follow-up ER-272: added from ER-259: unknown keys inside typed config sections are dropped on save.
+- 16:13Z Wave two started: ER-260, ER-263. ER-262 waits for a free clone slot.
+- 16:14Z ER-259 merged (#1129).
+- 16:30Z ER-263 merged (#1131).
+- 16:38Z ER-261 merged (#1130).
+- 20:28Z ER-260 merged (#1133).
+- 20:28Z ER-262 merged (#1135).
+- 20:36Z ER-264 merged (#1127).
+- 21:22Z Reviews posted on #1127, #1133, #1135 (verdict merge each). Merged #1133 (ER-260), #1135 (ER-262), #1127 (ER-264) at reviewed heads; goal CI green after each.
+- 21:22Z Goal tip 4aa758b04: just ci exit 0 under temp HOME (unsandboxed); docs-check ok; test-ui-browser 15/15.
+- 21:22Z Local gate under the real HOME fails 5 card_asks context tests: global diff.external=difft; tests call git diff without --no-ext-diff. Board ER-275.
+- 21:22Z er-tui an_accepted_flow_lands_both_findings_in_the_review flaked once under load; already tracked by ER-267 (PR #1134) in another session.
+- 21:22Z ER-258: toast fix done (SettingsPage refresh() for AiSettings), gates green, but commit blocked: 1Password failed to fill whole buffer. user_risk fix staged, toast fix unstaged.
