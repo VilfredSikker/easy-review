@@ -476,3 +476,33 @@ fn accept_sends_the_captured_bucket_and_sorted_ids() {
     );
     assert_eq!(finding_ids, ["a", "b"]);
 }
+
+#[test]
+fn a_refused_round_lands_as_the_outcome_it_is() {
+    use super::flows::Ask;
+    use er_service::review_flow::driver::RoundRefused;
+    use er_service::WorkspaceError;
+
+    let landed = |ask: Ask, refusal| ask.landed(Err(WorkspaceError::RoundRefused(refusal))).0;
+
+    for ask in [Ask::Start, Ask::Rerun] {
+        let unchanged = landed(ask.clone(), RoundRefused::NothingChanged { round: 2 });
+        assert!(
+            unchanged
+                .as_deref()
+                .is_some_and(|said| said.starts_with("Up to date") && said.contains("round 2")),
+            "{ask:?}: {unchanged:?}"
+        );
+        let at_cap = landed(ask.clone(), RoundRefused::StepBack { after_round: 3 });
+        assert!(
+            at_cap
+                .as_deref()
+                .is_some_and(|said| said.starts_with("Step back") && said.contains("round 3")),
+            "{ask:?}: {at_cap:?}"
+        );
+    }
+    let failed = Ask::Start
+        .landed(Err(WorkspaceError::Failed("no".into())))
+        .0;
+    assert_eq!(failed.as_deref(), Some("Review: no"));
+}

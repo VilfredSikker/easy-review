@@ -3,7 +3,6 @@ use anyhow::Result;
 
 pub use er_core::projects_pins::{ProjectRecord, ProjectsFile, RecentPrEntry, SavedPrEntry};
 use std::path::PathBuf;
-use std::time::SystemTime;
 
 fn projects_key() -> Result<ArtifactKey<ProjectsFile>> {
     crate::layout::app_key::<ProjectsFile>()
@@ -14,8 +13,8 @@ pub fn projects_artifact_path() -> Option<PathBuf> {
     crate::layout::app_path::<ProjectsFile>()
 }
 
-pub fn modified() -> Option<SystemTime> {
-    crate::layout::app_modified::<ProjectsFile>()
+pub fn fingerprint() -> Option<crate::layout::FileFingerprint> {
+    crate::layout::app_fingerprint::<ProjectsFile>()
 }
 
 #[derive(Debug)]

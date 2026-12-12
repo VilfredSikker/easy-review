@@ -63,7 +63,7 @@ pub const HANDLING_RULES: &str = "\
 
 - Question: Answer and discuss only. Do not edit code until the user approves a change.
 - Note: Apply the requested change unless the note is stale.
-- Finding: Validate against the current code. Fix only when explicitly requested.
+- Finding: Validate against the code under review. Fix only when explicitly requested.
 - Resolved: Take no action.
 - Stale: Reason about whether it still applies and where, then ask before acting on it.
 

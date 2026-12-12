@@ -33,7 +33,7 @@ use er_core::risk_rules::RiskRuleTable;
 
 use crate::actor::WorkspaceDeps;
 use crate::config::{
-    adopt_config_from, config_hub_view, config_pair_load_banner, config_pair_load_failed,
+    adopt_config_noting, config_hub_view, config_pair_load_banner, config_pair_load_failed,
     hub_edits, save_config_pair_to, ConfigHubView, ConfigLoadError, ModelUpsert, ProviderUpsert,
 };
 use crate::guard::ActorThread;
@@ -144,6 +144,7 @@ pub struct SettingsView {
     /// failed file's banner from a load, or the generic one when a save
     /// finds a file broken mid-session.
     pub load_banner: Option<String>,
+    pub load_notice: Option<String>,
     pub last_error: Option<String>,
 }
 
@@ -203,6 +204,7 @@ enum Outcome {
     Reloaded {
         config: Box<ErConfig>,
         load_error: Option<ConfigLoadError>,
+        notice: Option<String>,
     },
 }
 
@@ -254,7 +256,7 @@ impl SettingsHandle {
 /// actor that owns it. `config_path` is `config.toml`; `agents.toml` sits
 /// beside it.
 pub fn spawn_settings(deps: WorkspaceDeps, config_path: PathBuf) -> SettingsHandle {
-    let (mut config, error) = adopt_config_from(&config_path);
+    let (mut config, error, notice) = adopt_config_noting(&config_path);
     let saves = Arc::new(SaveSlot::new(&config));
     overlay_cached_models(&mut config);
     let state = SettingsState {
@@ -269,6 +271,7 @@ pub fn spawn_settings(deps: WorkspaceDeps, config_path: PathBuf) -> SettingsHand
         uninstall_preview: None,
         load_banner: error.as_ref().map(ConfigLoadError::banner),
         load_error: error.map(|e| e.to_string()),
+        load_notice: notice,
         last_error: None,
         discovery_inflight: HashSet::new(),
         saves,
@@ -392,6 +395,7 @@ struct SettingsState {
     uninstall_preview: Option<UninstallPreview>,
     load_error: Option<String>,
     load_banner: Option<String>,
+    load_notice: Option<String>,
     last_error: Option<String>,
     discovery_inflight: HashSet<String>,
     saves: Arc<SaveSlot>,
@@ -409,6 +413,7 @@ impl SettingsState {
             uninstall_preview: self.uninstall_preview.clone(),
             load_error: self.load_error.clone(),
             load_banner: self.load_banner.clone(),
+            load_notice: self.load_notice.clone(),
             last_error: self.last_error.clone(),
         }
     }
@@ -655,16 +660,17 @@ fn handle_command(
             if state.load_error.is_none() && !config_pair_load_failed(&state.config_path) {
                 let _ = reply.send(Ok(SettingsReply::ConfigChanged {
                     revision: state.revision,
-                    warnings: Vec::new(),
+                    warnings: state.load_notice.iter().cloned().collect(),
                 }));
                 return;
             }
             let path = state.config_path.clone();
             return spawn_effect(tx, reply, move || {
-                let (config, error) = adopt_config_from(&path);
+                let (config, error, notice) = adopt_config_noting(&path);
                 Ok(Outcome::Reloaded {
                     config: Box::new(config),
                     load_error: error,
+                    notice,
                 })
             });
         }
@@ -832,18 +838,23 @@ fn apply(
             let version = state.risk.get(&key).map_or(0, |view| view.version);
             Ok(SettingsReply::RiskRulesLoaded { key, version })
         }
-        Ok(Outcome::Reloaded { config, load_error }) => {
+        Ok(Outcome::Reloaded {
+            config,
+            load_error,
+            notice,
+        }) => {
             if load_error.is_none() {
                 state.saves.reset(state.revision, Some(&*config));
                 state.config = *config;
                 state.rebuild_all_risk();
+                state.load_notice = notice;
             }
             state.load_banner = load_error.as_ref().map(ConfigLoadError::banner);
             state.load_error = load_error.map(|e| e.to_string());
             state.revision += 1;
             Ok(SettingsReply::ConfigChanged {
                 revision: state.revision,
-                warnings: Vec::new(),
+                warnings: state.load_notice.iter().cloned().collect(),
             })
         }
         Err(error) => {

@@ -207,6 +207,9 @@ impl Ask {
                 return (Some(format!("Accepted {accepted} finding(s)")), reread);
             }
             (Self::Accept { .. }, Ok(_)) => return (None, None),
+            (Self::Start | Self::Rerun, Err(WorkspaceError::RoundRefused(refused))) => {
+                refused.note()
+            }
             (Self::Accept { .. }, Err(error)) => format!("Could not accept findings: {error}"),
             (Self::Start, Ok(_)) => "Review started".into(),
             (Self::Confirm, Ok(_)) => "Deep review started".into(),
