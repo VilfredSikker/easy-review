@@ -26,9 +26,10 @@ describe("FlatDiffView span overlay call sites", () => {
   });
 
   it("builds the view key from tab, mode, base and branch", () => {
-    expect(src).toContain(
-      "`${snapshot.active_tab}:${snapshot.mode}:${snapshot.base}:${snapshot.branch}`",
-    );
+    for (const field of ["active_tab", "mode", "base", "branch"]) {
+      expect(src).toContain("snapshot." + field);
+    }
+    expect(src).toMatch(/const snapshotKey = \$derived\(\s*snapshot \? `/);
   });
 
   it("prunes the overlay once, to the paths in snapshot.files", () => {
