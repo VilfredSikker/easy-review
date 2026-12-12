@@ -1,13 +1,13 @@
 # er-mcp — Easy Review MCP server
 
 Stdio [Model Context Protocol](https://modelcontextprotocol.io) server (MCP **2026-07-28**).
-Thin REST API over `er-engine` — use **skills** for workflows.
+Thin REST API over er-service's `headless` functions — use **skills** for workflows.
 
-## MCP tools (12)
+## MCP tools (13)
 
 | Tool | Purpose |
 |------|---------|
-| `projects_list` | Easy Review projects (`projects.json` in the platform config dir — `~/Library/Application Support/er/` on macOS, `~/.config/er/` on Linux) |
+| `projects_list` | Easy Review projects (the app's projects record in the artifact store) |
 | `pr_resolve` | `ref` → owner, repo, number, `pr_url`, `bucket_path` |
 | `prs_query` | List/rank/filter open PRs (`sort`, `filter`, `cross_repo`) |
 | `pr_stats` | Production vs test/docs diff stats; batch + hotspots |
@@ -20,6 +20,22 @@ Thin REST API over `er-engine` — use **skills** for workflows.
 | `pr_feedback_reply` | Reply (`type`: question \| note \| finding) |
 | `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note) |
 | `pr_saved` | Pin / unpin / list saved PRs and artifacts |
+
+## Stability policy
+
+Installed skills call these tools by name, so the contract only grows:
+
+- No tool is renamed or removed.
+- Arguments and output keys are only added, and an added argument is optional.
+- `diff-tmp` on disk and the `bucket_path` and `diff_tmp_path` keys are part of
+  the contract.
+- A breaking change ships as a new tool name beside the old one for a release.
+- The server version follows the workspace version and becomes 1.0.0 with the
+  1.0.0 release; the skills keep their own `metadata.version`.
+
+`crates/er-mcp/tests/contract.rs` holds this: it drives the built binary over
+stdio and compares `tools/list` and each tool's reply with the goldens beside
+it. A change to a golden is a change to the contract and is reviewed as one.
 
 ## Universal `ref` targeting
 
@@ -117,6 +133,9 @@ Setup: [docs/guide/mcp.html](../../docs/guide/mcp.html).
 
 ## Architecture
 
-- Ranking, diff stats, sidecar I/O live in `er-engine`.
-- `pr_resolve` lives in `er-engine::pr_resolve`.
-- `er-mcp` is a thin `rmcp` stdio wrapper.
+- PR resolution, ranking, the sidecar summary, diagrams and the feedback
+  reader and writers live in er-service's `headless` module
+  (`crates/er-service/src/headless.rs`); MCP calls them and starts no actor
+  (ADR 0075).
+- Saved PRs are read and written through the projects owner in er-service.
+- `er-mcp` depends on er-service alone, and is a thin `rmcp` stdio wrapper.

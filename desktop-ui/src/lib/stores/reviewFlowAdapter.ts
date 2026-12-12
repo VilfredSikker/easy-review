@@ -1,0 +1,75 @@
+import type { Command } from "$lib/protocol/generated/Command";
+import type { Resource } from "$lib/protocol/generated/Resource";
+import type { ReviewFlowAction } from "$lib/protocol/generated/ReviewFlowAction";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
+import type { ResourceClient } from "$lib/protocol/client";
+import type { PageView, ReviewFlowRecord } from "$lib/pageTypes";
+import type { ArenaRunView } from "$lib/types/arena";
+import { JOBS } from "./annotationsAdapter";
+import type { ResourceStore } from "./resourceStore";
+
+type Args = Record<string, unknown>;
+
+interface ReviewFlowAdapterDeps {
+  store: Pick<ResourceStore, "get" | "send">;
+  client: Pick<ResourceClient, "fetch">;
+  activeKey: () => TabKey | null;
+}
+
+function action(command: string, args: Args): ReviewFlowAction | null {
+  switch (command) {
+    case "start_review_flow":
+      return { kind: "start", scope: String(args.scope ?? ""), full: args.full === true };
+    case "confirm_review_flow":
+      return { kind: "confirm" };
+    case "decline_review_flow":
+      return { kind: "decline" };
+    case "rerun_review_flow":
+      return { kind: "rerun" };
+    case "cancel_review_flow":
+      return { kind: "cancel" };
+    case "run_standard_review_flow":
+      return { kind: "run_standard" };
+    case "flow_accept_findings":
+      return {
+        kind: "accept_findings",
+        runId: String(args.runId ?? ""),
+        findingIds: (args.findingIds as string[] | undefined) ?? [],
+      };
+    default:
+      return null;
+  }
+}
+
+export class ReviewFlowAdapter {
+  constructor(private readonly deps: ReviewFlowAdapterDeps) {}
+
+  flowFor(erDir: string | null | undefined): ReviewFlowRecord | null {
+    if (!erDir) return null;
+    const held = this.deps.store.get(JOBS)?.value;
+    if (held?.kind !== "jobs") return null;
+    const job = held.review_flows.find((flow) => flow.er_dir === erDir);
+    return job ? (JSON.parse(job.json) as ReviewFlowRecord) : null;
+  }
+
+  overlay(raw: PageView): PageView {
+    return { ...raw, review_flow: this.flowFor(raw.review_bucket_er_dir) };
+  }
+
+  route(command: string, args: Args = {}): Promise<void> | null {
+    const flowAction = action(command, args);
+    const tab = this.deps.activeKey();
+    if (flowAction === null || tab === null) return null;
+    const sent: Command = { kind: "review_flow", tab, erDir: String(args.erDir ?? ""), action: flowAction };
+    return this.deps.store.send(sent).then(() => undefined);
+  }
+
+  async getRun(erDir: string, runId: string): Promise<ArenaRunView> {
+    const tab = this.deps.activeKey();
+    if (tab === null) throw new Error("No tab is open");
+    const [entry] = await this.deps.client.fetch([{ kind: "review_flow_run", tab, er_dir: erDir, run_id: runId }]);
+    const value: Resource | undefined = entry?.value;
+    if (value?.kind !== "review_flow_run") throw new Error("The flow's run did not answer");
+    return JSON.parse(value.json) as ArenaRunView;
+  }
+}

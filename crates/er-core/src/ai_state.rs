@@ -1,0 +1,3293 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+use crate::annotations::{ErGithubComments, ErNotes, ErQuestions};
+use crate::attach::{AnnotationKind, Place, Placement};
+use crate::checklist::{ErChecklist, ErOrder};
+use crate::comments::{CommentRef, HintType};
+use crate::diff::DiffHunk;
+use crate::review::{
+    Confidence, ErFileReview, ErReview, Finding, InlineLayers, RiskLevel, GENERAL_LENS,
+};
+use crate::tour::ErTour;
+
+pub fn min_trust_for(effect: &crate::arbiter::ArbiterEffect) -> Confidence {
+    if effect.graded() {
+        Confidence::Tentative
+    } else {
+        Confidence::Informational
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelContent {
+    PrOverview,
+    AiSummary,
+    FileDetail,
+    AgentLog,
+}
+
+pub fn project_visible_findings<'a>(
+    findings: impl IntoIterator<Item = (&'a str, &'a Finding)>,
+    arbiter_graded_keys: &HashSet<String>,
+) -> Vec<(&'a str, &'a Finding)> {
+    let rows: Vec<_> = findings.into_iter().collect();
+    if arbiter_graded_keys.is_empty() {
+        return rows;
+    }
+    let mut representatives = HashMap::<String, usize>::new();
+    let mut selected: HashSet<usize> = HashSet::new();
+    for (index, (file, finding)) in rows.iter().enumerate() {
+        let key = crate::identity::finding_key(file, finding.line_start, &finding.title);
+        if !arbiter_graded_keys.contains(&key) {
+            selected.insert(index);
+            continue;
+        }
+        representatives
+            .entry(key)
+            .and_modify(|current| {
+                if visible_representative_key(rows[index].1)
+                    < visible_representative_key(rows[*current].1)
+                {
+                    *current = index;
+                }
+            })
+            .or_insert(index);
+    }
+    selected.extend(representatives.into_values());
+    rows.into_iter()
+        .enumerate()
+        .filter_map(|(index, row)| selected.contains(&index).then_some(row))
+        .collect()
+}
+
+fn visible_representative_key(finding: &Finding) -> (u8, &str, &str) {
+    (
+        u8::from(finding.lens != GENERAL_LENS),
+        finding.lens.as_str(),
+        finding.id.as_str(),
+    )
+}
+
+pub fn strip_diff_links(md: &str) -> String {
+    let mut out = String::with_capacity(md.len());
+    let mut rest = md;
+    while let Some((before, after)) = rest.split_once('[') {
+        out.push_str(before);
+        match split_diff_link(after) {
+            Some((text, tail)) => {
+                out.push_str(text);
+                rest = tail;
+            }
+            None => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn split_diff_link(after: &str) -> Option<(&str, &str)> {
+    let (text, tail) = after.split_once(']')?;
+    let (target, rest) = tail.strip_prefix('(')?.split_once(')')?;
+    let plain_target = !target.is_empty()
+        && !target.contains(char::is_whitespace)
+        && !target.starts_with("http://")
+        && !target.starts_with("https://");
+    (plain_target && !text.contains('[')).then_some((text, rest))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewFocus {
+    Detached,
+    Files,
+    Checklist,
+}
+
+#[derive(Clone, Debug)]
+enum CommentSource {
+    Question,
+    Note,
+    GitHubComment,
+}
+
+type HunkIndexMap = HashMap<(String, Option<usize>), Vec<(CommentSource, usize)>>;
+
+struct CommentIndexData {
+    hunk_index: HunkIndexMap,
+    line_index: HashMap<(String, usize), Vec<(CommentSource, usize)>>,
+    file_comment_counts: HashMap<String, (usize, usize, usize)>,
+}
+
+pub struct AiState {
+    pub review: Option<ErReview>,
+    pub order: Option<ErOrder>,
+    pub tour: Option<ErTour>,
+    pub summary: Option<String>,
+    pub agent_summaries: HashMap<String, String>,
+    pub checklist: Option<ErChecklist>,
+    pub questions: Option<ErQuestions>,
+    pub notes: Option<ErNotes>,
+    pub github_comments: Option<ErGithubComments>,
+    pub triage: Option<crate::triage::TriageReview>,
+    pub diagrams: Vec<crate::diagram::ErDiagram>,
+    pub is_stale: bool,
+    pub tour_stale: bool,
+    pub stale_files: HashSet<String>,
+    pub renamed_from: HashMap<String, String>,
+    pub comment_places: crate::attach::CommentPlaces,
+    pub arbiter_effect: crate::arbiter::ArbiterEffect,
+    pub arbiter_graded_keys: HashSet<String>,
+    pub arbiter_verdicts: HashMap<String, (crate::arbiter::ArbiterRuling, String)>,
+    pub validation_effect: crate::validation::ValidationEffect,
+    pub repeat_effect: crate::review_rounds::RepeatEffect,
+    pub rounds: Option<crate::review_rounds::ReviewRounds>,
+    comment_index: OnceLock<CommentIndexData>,
+}
+
+impl Default for AiState {
+    fn default() -> Self {
+        Self {
+            review: None,
+            order: None,
+            tour: None,
+            summary: None,
+            agent_summaries: HashMap::new(),
+            checklist: None,
+            questions: None,
+            notes: None,
+            github_comments: None,
+            triage: None,
+            diagrams: Vec::new(),
+            is_stale: false,
+            tour_stale: false,
+            stale_files: HashSet::new(),
+            renamed_from: HashMap::new(),
+            comment_places: HashMap::new(),
+            arbiter_effect: crate::arbiter::ArbiterEffect::default(),
+            arbiter_graded_keys: HashSet::new(),
+            arbiter_verdicts: HashMap::new(),
+            validation_effect: crate::validation::ValidationEffect::default(),
+            repeat_effect: crate::review_rounds::RepeatEffect::default(),
+            rounds: None,
+            comment_index: OnceLock::new(),
+        }
+    }
+}
+
+impl Clone for AiState {
+    fn clone(&self) -> Self {
+        Self {
+            review: self.review.clone(),
+            order: self.order.clone(),
+            tour: self.tour.clone(),
+            summary: self.summary.clone(),
+            agent_summaries: self.agent_summaries.clone(),
+            checklist: self.checklist.clone(),
+            questions: self.questions.clone(),
+            notes: self.notes.clone(),
+            github_comments: self.github_comments.clone(),
+            triage: self.triage.clone(),
+            diagrams: self.diagrams.clone(),
+            is_stale: self.is_stale,
+            tour_stale: self.tour_stale,
+            stale_files: self.stale_files.clone(),
+            renamed_from: self.renamed_from.clone(),
+            comment_places: self.comment_places.clone(),
+            arbiter_effect: self.arbiter_effect,
+            arbiter_graded_keys: self.arbiter_graded_keys.clone(),
+            arbiter_verdicts: self.arbiter_verdicts.clone(),
+            validation_effect: self.validation_effect,
+            repeat_effect: self.repeat_effect,
+            rounds: self.rounds.clone(),
+            comment_index: OnceLock::new(),
+        }
+    }
+}
+
+const _: () = {
+    const fn shareable<T: Send + Sync + Clone>() {}
+    shareable::<AiState>();
+};
+
+pub type OrderedHint = (String, Option<usize>, Option<usize>, String, HintType);
+
+impl AiState {
+    pub fn rebuild_comment_index(&mut self) {
+        self.comment_index = OnceLock::new();
+    }
+
+    fn comment_index(&self) -> &CommentIndexData {
+        self.comment_index
+            .get_or_init(|| self.build_comment_index())
+    }
+
+    fn indexed_comment(&self, source: &CommentSource, idx: usize) -> Option<CommentRef<'_>> {
+        match source {
+            CommentSource::Question => self
+                .questions
+                .as_ref()?
+                .questions
+                .get(idx)
+                .map(CommentRef::Question),
+            CommentSource::Note => self.notes.as_ref()?.notes.get(idx).map(CommentRef::Note),
+            CommentSource::GitHubComment => self
+                .github_comments
+                .as_ref()?
+                .comments
+                .get(idx)
+                .map(CommentRef::GithubComment),
+        }
+    }
+
+    fn build_comment_index(&self) -> CommentIndexData {
+        let mut hunk_index: HunkIndexMap = HashMap::new();
+        let mut line_index: HashMap<(String, usize), Vec<(CommentSource, usize)>> = HashMap::new();
+        let mut file_comment_counts: HashMap<String, (usize, usize, usize)> = HashMap::new();
+        let shown: HashMap<&str, &str> = self
+            .renamed_from
+            .iter()
+            .map(|(new, old)| (old.as_str(), new.as_str()))
+            .collect();
+        let shown_path =
+            |file: &str| -> String { shown.get(file).copied().unwrap_or(file).to_string() };
+        let mut index = |comment: CommentRef<'_>, source: CommentSource, i: usize, lines: bool| {
+            let Some(at) = self.comment_placed(&comment) else {
+                return;
+            };
+            let file = shown_path(comment.file());
+            hunk_index
+                .entry((file.clone(), at.hunk_index))
+                .or_default()
+                .push((source.clone(), i));
+            if let (Some(ls), true) = (at.line_start, lines) {
+                line_index.entry((file, ls)).or_default().push((source, i));
+            }
+        };
+
+        if let Some(qs) = &self.questions {
+            for (i, q) in qs.questions.iter().enumerate() {
+                index(
+                    CommentRef::Question(q),
+                    CommentSource::Question,
+                    i,
+                    q.in_reply_to.is_none(),
+                );
+                if q.in_reply_to.is_none() && !q.resolved && !q.stale {
+                    let counts = file_comment_counts
+                        .entry(shown_path(&q.file))
+                        .or_insert((0, 0, 0));
+                    counts.0 += 1;
+                }
+            }
+        }
+
+        if let Some(ns) = &self.notes {
+            for (i, n) in ns.notes.iter().enumerate() {
+                index(
+                    CommentRef::Note(n),
+                    CommentSource::Note,
+                    i,
+                    n.in_reply_to.is_none(),
+                );
+                if n.in_reply_to.is_none() && !n.resolved && !n.stale {
+                    let counts = file_comment_counts
+                        .entry(shown_path(&n.file))
+                        .or_insert((0, 0, 0));
+                    counts.2 += 1;
+                }
+            }
+        }
+
+        if let Some(gc) = &self.github_comments {
+            for (i, c) in gc.comments.iter().enumerate() {
+                index(
+                    CommentRef::GithubComment(c),
+                    CommentSource::GitHubComment,
+                    i,
+                    c.in_reply_to.is_none() && c.finding_ref.is_none(),
+                );
+                if c.in_reply_to.is_none()
+                    && c.finding_ref.is_none()
+                    && !c.resolved
+                    && !c.stale
+                    && !c.outdated
+                {
+                    let counts = file_comment_counts
+                        .entry(shown_path(&c.file))
+                        .or_insert((0, 0, 0));
+                    counts.1 += 1;
+                }
+            }
+        }
+
+        CommentIndexData {
+            hunk_index,
+            line_index,
+            file_comment_counts,
+        }
+    }
+
+    fn on_path(&self, row_file: &str, path: &str) -> bool {
+        row_file == path
+            || self
+                .renamed_from
+                .get(path)
+                .is_some_and(|old| old == row_file)
+    }
+
+    pub fn is_file_stale(&self, path: &str) -> bool {
+        self.stale_files.contains(path)
+    }
+
+    pub const fn has_data(&self) -> bool {
+        self.review.is_some()
+            || self.order.is_some()
+            || self.summary.is_some()
+            || self.checklist.is_some()
+    }
+
+    pub fn has_tour(&self) -> bool {
+        self.tour.as_ref().is_some_and(|t| !t.pillars.is_empty())
+    }
+
+    pub fn has_questions(&self) -> bool {
+        self.questions
+            .as_ref()
+            .is_some_and(|qs| !qs.questions.is_empty())
+    }
+
+    pub fn has_unanswered_questions(&self) -> bool {
+        self.questions.as_ref().is_some_and(|qs| {
+            qs.questions.iter().any(|q| {
+                q.in_reply_to.is_none()
+                    && !q.resolved
+                    && !qs
+                        .questions
+                        .iter()
+                        .any(|r| r.in_reply_to.as_deref() == Some(q.id.as_str()))
+            })
+        })
+    }
+
+    pub fn has_claude_answers(&self) -> bool {
+        self.questions.as_ref().is_some_and(|qs| {
+            qs.questions
+                .iter()
+                .any(|q| q.in_reply_to.is_some() && q.author == "Claude")
+        })
+    }
+
+    pub fn has_claude_note_replies(&self) -> bool {
+        self.notes.as_ref().is_some_and(|ns| {
+            ns.notes
+                .iter()
+                .any(|n| n.in_reply_to.is_some() && n.author == "Claude")
+        })
+    }
+
+    pub fn has_unaddressed_notes(&self) -> bool {
+        self.notes.as_ref().is_some_and(|ns| {
+            ns.notes.iter().any(|n| {
+                n.in_reply_to.is_none()
+                    && !n.resolved
+                    && !ns
+                        .notes
+                        .iter()
+                        .any(|r| r.in_reply_to.as_deref() == Some(n.id.as_str()))
+            })
+        })
+    }
+
+    pub fn file_review(&self, path: &str) -> Option<&ErFileReview> {
+        let files = &self.review.as_ref()?.files;
+        files
+            .get(path)
+            .or_else(|| self.renamed_from.get(path).and_then(|old| files.get(old)))
+    }
+
+    pub fn file_active_findings(&self, path: &str, layers: &InlineLayers) -> Vec<&Finding> {
+        self.file_review(path)
+            .map(|fr| fr.findings.iter().filter(|f| f.passes(layers)).collect())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn findings_for_file_level(&self, path: &str) -> Vec<&Finding> {
+        match self.file_review(path) {
+            Some(fr) => fr
+                .findings
+                .iter()
+                .filter(|f| f.hunk_index.is_none() && f.line_start.is_none())
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn findings_for_hunk(
+        &self,
+        path: &str,
+        hunk_index: usize,
+        _total_hunks: usize,
+        layers: &InlineLayers,
+    ) -> Vec<&Finding> {
+        match self.file_review(path) {
+            Some(fr) => fr
+                .findings
+                .iter()
+                .filter(|f| {
+                    f.passes(layers)
+                        && f.placed().is_some_and(|at| {
+                            at.line_start.is_none() && at.hunk_index == Some(hunk_index)
+                        })
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn findings_for_line(
+        &self,
+        path: &str,
+        hunk_index: usize,
+        line_num: usize,
+        layers: &InlineLayers,
+    ) -> Vec<&Finding> {
+        match self.file_review(path) {
+            Some(fr) => fr
+                .findings
+                .iter()
+                .filter(|f| {
+                    f.passes(layers)
+                        && f.placed().is_some_and(|at| {
+                            at.line_start == Some(line_num)
+                                && (at.hunk_index == Some(hunk_index) || at.hunk_index.is_none())
+                        })
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn findings_for_line_by_range(
+        &self,
+        path: &str,
+        line_num: usize,
+        layers: &InlineLayers,
+    ) -> Vec<&Finding> {
+        match self.file_review(path) {
+            Some(fr) => fr
+                .findings
+                .iter()
+                .filter(|f| {
+                    f.passes(layers) && f.placed().is_some_and(|at| at.line_start == Some(line_num))
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn findings_for_hunk_by_line_range(
+        &self,
+        path: &str,
+        _new_start: usize,
+        _new_count: usize,
+        hunk_index: usize,
+        _total_hunks: usize,
+        layers: &InlineLayers,
+    ) -> Vec<&Finding> {
+        match self.file_review(path) {
+            Some(fr) => fr
+                .findings
+                .iter()
+                .filter(|f| {
+                    f.passes(layers)
+                        && f.placed().is_some_and(|at| {
+                            at.line_start.is_none() && at.hunk_index == Some(hunk_index)
+                        })
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn comment_place(&self, comment: &CommentRef<'_>) -> Place {
+        let kind = match comment {
+            CommentRef::Question(_) => AnnotationKind::Question,
+            CommentRef::Note(_) => AnnotationKind::Note,
+            CommentRef::GithubComment(_) => AnnotationKind::Comment,
+        };
+        self.comment_places
+            .get(&(kind, comment.id().to_string()))
+            .copied()
+            .unwrap_or_default()
+            .or_stored(comment.anchor_status())
+    }
+
+    pub fn comment_placed(&self, comment: &CommentRef<'_>) -> Option<Placement> {
+        let stored = Placement {
+            hunk_index: comment.hunk_index(),
+            line_start: comment.line_start(),
+            line_end: comment.line_end(),
+        };
+        let place = self.comment_place(comment);
+        if comment.is_resolved() && place.is_detached() {
+            return Some(stored);
+        }
+        place.placement(stored)
+    }
+
+    pub fn comments_for_hunk(&self, path: &str, hunk_index: usize) -> Vec<CommentRef<'_>> {
+        if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
+            let index = self.comment_index();
+            let key = (path.to_string(), Some(hunk_index));
+            let mut result = Vec::new();
+            if let Some(entries) = index.hunk_index.get(&key) {
+                result.extend(
+                    entries
+                        .iter()
+                        .filter_map(|(source, idx)| self.indexed_comment(source, *idx)),
+                );
+            }
+            return result;
+        }
+        Vec::new()
+    }
+
+    pub fn comments_for_hunk_or_line_range(
+        &self,
+        path: &str,
+        hunk_idx: usize,
+        new_start: usize,
+        new_count: usize,
+        old_start: usize,
+        old_count: usize,
+    ) -> Vec<CommentRef<'_>> {
+        let mut result: Vec<CommentRef<'_>> = Vec::new();
+        let mut seen_ids: HashSet<String> = HashSet::new();
+
+        let in_new_range = |ls: usize| ls >= new_start && ls < new_start + new_count;
+        let in_old_range = |ls: usize| ls >= old_start && ls < old_start + old_count;
+
+        let comment_matches_hunk = |c: &CommentRef<'_>| -> bool {
+            let Some(at) = self.comment_placed(c) else {
+                return false;
+            };
+            let ls = at.line_start;
+            let ols = c.old_line_start();
+            if ls.is_none() && ols.is_none() {
+                return at.hunk_index == Some(hunk_idx);
+            }
+            if c.side().is_some_and(|s| s.eq_ignore_ascii_case("LEFT")) {
+                return ls.or(ols).is_some_and(in_old_range);
+            }
+            ls.is_some_and(in_new_range)
+        };
+
+        if let Some(qs) = &self.questions {
+            for q in &qs.questions {
+                if self.on_path(&q.file, path) && q.in_reply_to.is_none() {
+                    let c = CommentRef::Question(q);
+                    if comment_matches_hunk(&c) && seen_ids.insert(q.id.clone()) {
+                        result.push(CommentRef::Question(q));
+                    }
+                }
+            }
+        }
+        if let Some(ns) = &self.notes {
+            for n in &ns.notes {
+                if self.on_path(&n.file, path) && n.in_reply_to.is_none() {
+                    let c = CommentRef::Note(n);
+                    if comment_matches_hunk(&c) && seen_ids.insert(n.id.clone()) {
+                        result.push(CommentRef::Note(n));
+                    }
+                }
+            }
+        }
+        if let Some(gc) = &self.github_comments {
+            for c in &gc.comments {
+                if self.on_path(&c.file, path) && c.in_reply_to.is_none() {
+                    let cr = CommentRef::GithubComment(c);
+                    if comment_matches_hunk(&cr) && seen_ids.insert(c.id.clone()) {
+                        result.push(CommentRef::GithubComment(c));
+                    }
+                }
+            }
+        }
+        let top_level_ids: Vec<String> = result.iter().map(|c| c.id().to_string()).collect();
+        if let Some(qs) = &self.questions {
+            for q in &qs.questions {
+                if let Some(ref parent) = q.in_reply_to {
+                    if top_level_ids.contains(parent) && seen_ids.insert(q.id.clone()) {
+                        result.push(CommentRef::Question(q));
+                    }
+                }
+            }
+        }
+        if let Some(ns) = &self.notes {
+            for n in &ns.notes {
+                if let Some(ref parent) = n.in_reply_to {
+                    if top_level_ids.contains(parent) && seen_ids.insert(n.id.clone()) {
+                        result.push(CommentRef::Note(n));
+                    }
+                }
+            }
+        }
+        if let Some(gc) = &self.github_comments {
+            for c in &gc.comments {
+                if let Some(ref parent) = c.in_reply_to {
+                    if top_level_ids.contains(parent) && seen_ids.insert(c.id.clone()) {
+                        result.push(CommentRef::GithubComment(c));
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    pub fn comments_for_diff_hunk<'a>(
+        &'a self,
+        path: &str,
+        hunk_idx: usize,
+        hunk: &DiffHunk,
+    ) -> Vec<CommentRef<'a>> {
+        self.comments_for_hunk_or_line_range(
+            path,
+            hunk_idx,
+            hunk.new_start,
+            hunk.new_count,
+            hunk.old_start,
+            hunk.old_count,
+        )
+    }
+
+    pub fn comments_for_line(
+        &self,
+        path: &str,
+        hunk_idx: usize,
+        line_num: usize,
+    ) -> Vec<CommentRef<'_>> {
+        if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
+            let index = self.comment_index();
+            let key = (path.to_string(), line_num);
+            let mut result = Vec::new();
+            if let Some(entries) = index.line_index.get(&key) {
+                result.extend(
+                    entries
+                        .iter()
+                        .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
+                        .filter(|c| {
+                            self.comment_placed(c)
+                                .is_some_and(|at| at.hunk_index == Some(hunk_idx))
+                        }),
+                );
+            }
+            return result;
+        }
+        Vec::new()
+    }
+
+    pub fn comments_for_hunk_only(&self, path: &str, hunk_idx: usize) -> Vec<CommentRef<'_>> {
+        if self.questions.is_some() || self.notes.is_some() || self.github_comments.is_some() {
+            let index = self.comment_index();
+            let key = (path.to_string(), Some(hunk_idx));
+            let mut result = Vec::new();
+            if let Some(entries) = index.hunk_index.get(&key) {
+                result.extend(
+                    entries
+                        .iter()
+                        .filter_map(|(source, idx)| self.indexed_comment(source, *idx))
+                        .filter(|c| {
+                            c.in_reply_to().is_none()
+                                && self
+                                    .comment_placed(c)
+                                    .is_some_and(|at| at.line_start.is_none())
+                        }),
+                );
+            }
+            return result;
+        }
+        Vec::new()
+    }
+
+    pub fn comments_for_file_unanchored(&self, path: &str) -> Vec<CommentRef<'_>> {
+        let unanchored = |c: &CommentRef<'_>| {
+            c.in_reply_to().is_none()
+                && self.on_path(c.file(), path)
+                && self
+                    .comment_placed(c)
+                    .is_some_and(|at| at.hunk_index.is_none())
+        };
+        let questions = self
+            .questions
+            .iter()
+            .flat_map(|qs| &qs.questions)
+            .map(CommentRef::Question);
+        let notes = self
+            .notes
+            .iter()
+            .flat_map(|ns| &ns.notes)
+            .map(CommentRef::Note);
+        let comments = self
+            .github_comments
+            .iter()
+            .flat_map(|gc| &gc.comments)
+            .map(CommentRef::GithubComment);
+        questions
+            .chain(notes)
+            .chain(comments)
+            .filter(|c| unanchored(c))
+            .collect()
+    }
+
+    pub fn replies_to(&self, comment_id: &str) -> Vec<CommentRef<'_>> {
+        let mut result = Vec::new();
+        if let Some(qs) = &self.questions {
+            for q in &qs.questions {
+                if q.in_reply_to.as_deref() == Some(comment_id) {
+                    result.push(CommentRef::Question(q));
+                }
+            }
+        }
+        if let Some(ns) = &self.notes {
+            for n in &ns.notes {
+                if n.in_reply_to.as_deref() == Some(comment_id) {
+                    result.push(CommentRef::Note(n));
+                }
+            }
+        }
+        if let Some(gc) = &self.github_comments {
+            for c in &gc.comments {
+                if c.in_reply_to.as_deref() == Some(comment_id) {
+                    result.push(CommentRef::GithubComment(c));
+                }
+            }
+        }
+        result
+    }
+
+    pub fn file_question_count(&self, path: &str) -> usize {
+        if self.questions.is_some() {
+            let index = self.comment_index();
+            return index
+                .file_comment_counts
+                .get(path)
+                .map_or(0, |counts| counts.0);
+        }
+        0
+    }
+
+    pub fn has_notes(&self) -> bool {
+        self.notes.as_ref().is_some_and(|ns| !ns.notes.is_empty())
+    }
+
+    pub fn local_draft_count(&self) -> usize {
+        self.questions.as_ref().map_or(0, |q| q.questions.len())
+            + self.notes.as_ref().map_or(0, |n| n.notes.len())
+    }
+
+    pub fn file_note_count(&self, path: &str) -> usize {
+        if self.notes.is_some() {
+            let index = self.comment_index();
+            return index
+                .file_comment_counts
+                .get(path)
+                .map_or(0, |counts| counts.2);
+        }
+        0
+    }
+
+    pub fn file_github_comment_count(&self, path: &str) -> usize {
+        if self.github_comments.is_some() {
+            let index = self.comment_index();
+            return index
+                .file_comment_counts
+                .get(path)
+                .map_or(0, |counts| counts.1);
+        }
+        0
+    }
+
+    pub fn all_comments_ordered(&self) -> Vec<(String, Option<usize>, Option<usize>, String)> {
+        let mut result = Vec::new();
+        if let Some(qs) = &self.questions {
+            for q in &qs.questions {
+                if q.in_reply_to.is_none() {
+                    result.push((q.file.clone(), q.hunk_index, q.line_start, q.id.clone()));
+                }
+            }
+        }
+        if let Some(ns) = &self.notes {
+            for n in &ns.notes {
+                if n.in_reply_to.is_none() {
+                    result.push((n.file.clone(), n.hunk_index, n.line_start, n.id.clone()));
+                }
+            }
+        }
+        if let Some(gc) = &self.github_comments {
+            for c in &gc.comments {
+                if c.in_reply_to.is_none() {
+                    result.push((c.file.clone(), c.hunk_index, c.line_start, c.id.clone()));
+                }
+            }
+        }
+        result.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        result
+    }
+
+    pub fn all_questions_ordered(&self) -> Vec<(String, Option<usize>, String)> {
+        let mut result = Vec::new();
+        if let Some(qs) = &self.questions {
+            for q in &qs.questions {
+                if q.in_reply_to.is_none() {
+                    result.push((q.file.clone(), q.hunk_index, q.id.clone()));
+                }
+            }
+        }
+        result.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        result
+    }
+
+    pub fn all_findings_ordered(&self) -> Vec<(String, Option<usize>, Option<usize>, String)> {
+        let mut result = Vec::new();
+        if let Some(review) = &self.review {
+            for (file_path, file_review) in &review.files {
+                for finding in &file_review.findings {
+                    let Some(at) = finding.placed() else {
+                        continue;
+                    };
+                    if at.hunk_index.is_none() && at.line_start.is_none() {
+                        continue;
+                    }
+                    result.push((
+                        file_path.clone(),
+                        at.hunk_index,
+                        at.line_start,
+                        finding.id.clone(),
+                    ));
+                }
+            }
+        }
+        result.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        result
+    }
+
+    pub fn all_hints_ordered(&self) -> Vec<OrderedHint> {
+        type ExtendedHint = (
+            String,
+            Option<usize>,
+            Option<usize>,
+            u8,
+            usize,
+            String,
+            HintType,
+        );
+        let mut extended: Vec<ExtendedHint> = Vec::new();
+        let mut push = |comment: CommentRef<'_>, i: usize, hint: HintType| {
+            let parent = comment.in_reply_to().and_then(|id| self.find_comment(id));
+            let Some(at) = self.comment_placed(parent.as_ref().unwrap_or(&comment)) else {
+                return;
+            };
+            extended.push((
+                comment.file().to_string(),
+                at.hunk_index,
+                at.line_start,
+                u8::from(comment.in_reply_to().is_some()),
+                i,
+                comment.id().to_string(),
+                hint,
+            ));
+        };
+        for (i, q) in self
+            .questions
+            .iter()
+            .flat_map(|qs| &qs.questions)
+            .enumerate()
+        {
+            push(CommentRef::Question(q), i, HintType::Question);
+        }
+        for (i, n) in self.notes.iter().flat_map(|ns| &ns.notes).enumerate() {
+            push(CommentRef::Note(n), i, HintType::Note);
+        }
+        for (i, c) in self
+            .github_comments
+            .iter()
+            .flat_map(|gc| &gc.comments)
+            .enumerate()
+        {
+            push(CommentRef::GithubComment(c), i, HintType::GitHubComment);
+        }
+        if let Some(review) = &self.review {
+            for (file_path, file_review) in &review.files {
+                for (i, finding) in file_review.findings.iter().enumerate() {
+                    let Some(at) = finding.placed() else {
+                        continue;
+                    };
+                    extended.push((
+                        file_path.clone(),
+                        at.hunk_index,
+                        at.line_start,
+                        0,
+                        i,
+                        finding.id.clone(),
+                        HintType::Finding,
+                    ));
+                }
+            }
+        }
+        extended.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+                .then(a.3.cmp(&b.3))
+                .then(a.4.cmp(&b.4))
+        });
+        extended
+            .into_iter()
+            .map(|(file, hunk, line, _, _, id, hint_type)| (file, hunk, line, id, hint_type))
+            .collect()
+    }
+
+    pub fn find_comment(&self, id: &str) -> Option<CommentRef<'_>> {
+        if let Some(qs) = &self.questions {
+            if let Some(q) = qs.questions.iter().find(|q| q.id == id) {
+                return Some(CommentRef::Question(q));
+            }
+        }
+        if let Some(ns) = &self.notes {
+            if let Some(n) = ns.notes.iter().find(|n| n.id == id) {
+                return Some(CommentRef::Note(n));
+            }
+        }
+        if let Some(gc) = &self.github_comments {
+            if let Some(c) = gc.comments.iter().find(|c| c.id == id) {
+                return Some(CommentRef::GithubComment(c));
+            }
+        }
+        None
+    }
+
+    pub fn comments_for_finding(&self, finding_id: &str) -> Vec<CommentRef<'_>> {
+        let mut result = Vec::new();
+        if let Some(gc) = &self.github_comments {
+            for c in &gc.comments {
+                if c.finding_ref.as_deref() == Some(finding_id) {
+                    result.push(CommentRef::GithubComment(c));
+                }
+            }
+        }
+        result
+    }
+
+    pub fn total_findings(&self) -> usize {
+        match &self.review {
+            Some(r) => r.files.values().map(|f| f.findings.len()).sum(),
+            None => 0,
+        }
+    }
+
+    pub fn review_file_count(&self) -> usize {
+        self.review.as_ref().map(|r| r.files.len()).unwrap_or(0)
+    }
+
+    pub fn review_checklist_count(&self) -> usize {
+        self.checklist.as_ref().map(|c| c.items.len()).unwrap_or(0)
+    }
+
+    pub fn review_file_at(&self, index: usize) -> Option<String> {
+        let review = self.review.as_ref()?;
+        let mut entries: Vec<(&String, &ErFileReview)> = review.files.iter().collect();
+        entries.sort_by(|a, b| {
+            let risk_ord = |r: &RiskLevel| match r {
+                RiskLevel::High => 0,
+                RiskLevel::Medium => 1,
+                RiskLevel::Low => 2,
+                RiskLevel::Info => 3,
+            };
+            risk_ord(&a.1.risk)
+                .cmp(&risk_ord(&b.1.risk))
+                .then_with(|| a.0.cmp(b.0))
+        });
+        entries.get(index).map(|(path, _)| (*path).clone())
+    }
+
+    pub fn toggle_checklist_item(&mut self, index: usize) {
+        if let Some(ref mut checklist) = self.checklist {
+            if let Some(item) = checklist.items.get_mut(index) {
+                item.checked = !item.checked;
+            }
+        }
+    }
+
+    pub fn checklist_file_at(&self, index: usize) -> Option<String> {
+        let checklist = self.checklist.as_ref()?;
+        let item = checklist.items.get(index)?;
+        item.related_files.first().cloned()
+    }
+}
+
+pub fn find_finding_thread_root(ai: &AiState, finding_id: &str) -> Option<String> {
+    if let Some(qs) = ai.questions.as_ref() {
+        if let Some(q) = qs
+            .questions
+            .iter()
+            .find(|q| q.finding_ref.as_deref() == Some(finding_id) && q.in_reply_to.is_none())
+        {
+            return Some(q.id.clone());
+        }
+    }
+    if let Some(ns) = ai.notes.as_ref() {
+        if let Some(n) = ns
+            .notes
+            .iter()
+            .find(|n| n.finding_ref.as_deref() == Some(finding_id) && n.in_reply_to.is_none())
+        {
+            return Some(n.id.clone());
+        }
+    }
+    if let Some(gc) = ai.github_comments.as_ref() {
+        if let Some(c) = gc
+            .comments
+            .iter()
+            .find(|c| c.finding_ref.as_deref() == Some(finding_id) && c.in_reply_to.is_none())
+        {
+            return Some(c.id.clone());
+        }
+    }
+    None
+}
+
+struct PromoteReply {
+    timestamp: String,
+    author: String,
+    body: String,
+    dedupe_key: String,
+}
+
+pub fn collect_finding_promote_replies(ai: &AiState, finding_id: &str) -> Vec<(String, String)> {
+    let mut entries: Vec<PromoteReply> = Vec::new();
+
+    if let Some(review) = ai.review.as_ref() {
+        for fr in review.files.values() {
+            if let Some(f) = fr.findings.iter().find(|f| f.id == finding_id) {
+                for r in &f.responses {
+                    entries.push(PromoteReply {
+                        timestamp: r.timestamp.clone(),
+                        author: "AI".to_string(),
+                        body: r.text.clone(),
+                        dedupe_key: format!("response:{}", r.id),
+                    });
+                }
+                break;
+            }
+        }
+    }
+
+    if let Some(qs) = ai.questions.as_ref() {
+        let roots: Vec<&str> = qs
+            .questions
+            .iter()
+            .filter(|q| q.finding_ref.as_deref() == Some(finding_id) && q.in_reply_to.is_none())
+            .map(|q| q.id.as_str())
+            .collect();
+        for q in &qs.questions {
+            if let Some(parent) = q.in_reply_to.as_deref() {
+                if roots.contains(&parent) {
+                    let author = if q.author.is_empty() {
+                        "You".to_string()
+                    } else {
+                        q.author.clone()
+                    };
+                    entries.push(PromoteReply {
+                        timestamp: q.timestamp.clone(),
+                        author,
+                        body: q.text.clone(),
+                        dedupe_key: format!("question:{}", q.id),
+                    });
+                }
+            }
+        }
+    }
+
+    if let Some(ns) = ai.notes.as_ref() {
+        let roots: Vec<&str> = ns
+            .notes
+            .iter()
+            .filter(|n| n.finding_ref.as_deref() == Some(finding_id) && n.in_reply_to.is_none())
+            .map(|n| n.id.as_str())
+            .collect();
+        for n in &ns.notes {
+            if let Some(parent) = n.in_reply_to.as_deref() {
+                if roots.contains(&parent) {
+                    let author = if n.author.is_empty() {
+                        "You".to_string()
+                    } else {
+                        n.author.clone()
+                    };
+                    entries.push(PromoteReply {
+                        timestamp: n.timestamp.clone(),
+                        author,
+                        body: n.text.clone(),
+                        dedupe_key: format!("note:{}", n.id),
+                    });
+                }
+            }
+        }
+    }
+
+    if let Some(gc) = ai.github_comments.as_ref() {
+        let roots: Vec<&str> = gc
+            .comments
+            .iter()
+            .filter(|c| c.finding_ref.as_deref() == Some(finding_id) && c.in_reply_to.is_none())
+            .map(|c| c.id.as_str())
+            .collect();
+        for c in &gc.comments {
+            if let Some(parent) = c.in_reply_to.as_deref() {
+                if roots.contains(&parent) {
+                    let author = if c.author.is_empty() {
+                        "You".to_string()
+                    } else {
+                        c.author.clone()
+                    };
+                    entries.push(PromoteReply {
+                        timestamp: c.timestamp.clone(),
+                        author,
+                        body: c.comment.clone(),
+                        dedupe_key: format!("github:{}", c.id),
+                    });
+                }
+            }
+        }
+    }
+
+    entries.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .into_iter()
+        .filter(|e| seen.insert(e.dedupe_key.clone()))
+        .map(|e| (e.author, e.body))
+        .collect()
+}
+
+pub fn append_promote_replies(mut body: String, replies: &[(String, String)]) -> String {
+    for (author, text) in replies {
+        let quoted = text
+            .lines()
+            .map(|l| format!("> {l}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        body.push_str(&format!("\n\n> **{author}** replied:\n{quoted}"));
+    }
+    body
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "tests build fixtures by mutating a default one field at a time"
+)]
+mod tests {
+    use super::*;
+    use crate::annotations::{GithubComment, PrivateAnnotation};
+    use crate::checklist::ChecklistItem;
+    use crate::tour::{TourFile, TourPillar, TourRelatedFile};
+
+    #[test]
+    fn confidence_score_round_trips() {
+        for level in [
+            Confidence::Confirmed,
+            Confidence::Tentative,
+            Confidence::Informational,
+        ] {
+            assert_eq!(Confidence::from_score(level.score()), level);
+        }
+    }
+
+    fn make_review_with_files(files: Vec<(&str, RiskLevel, Vec<Finding>)>) -> ErReview {
+        let mut file_map = HashMap::new();
+        for (path, risk, findings) in files {
+            file_map.insert(
+                path.to_string(),
+                ErFileReview {
+                    risk,
+                    risk_reason: String::new(),
+                    summary: String::new(),
+                    findings,
+                },
+            );
+        }
+        ErReview {
+            version: 1,
+            diff_hash: "test".to_string(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files: file_map,
+            file_hashes: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn pre_existing_defaults_to_false_on_old_sidecars() {
+        let old = r#"{
+            "version": 1,
+            "diff_hash": "h",
+            "files": {
+                "a.rs": {
+                    "risk": "medium",
+                    "findings": [{
+                        "id": "f-1",
+                        "severity": "medium",
+                        "title": "t",
+                        "outside_diff": false,
+                        "confidence": "confirmed"
+                    }]
+                }
+            }
+        }"#;
+        let review: ErReview = serde_json::from_str(old).unwrap();
+        let finding = &review.files["a.rs"].findings[0];
+        assert!(!finding.pre_existing);
+    }
+
+    #[test]
+    fn pre_existing_is_omitted_when_false() {
+        let mut f = make_finding("f-1", Some(0), RiskLevel::High);
+        let json = serde_json::to_value(&f).unwrap();
+        assert!(json.get("pre_existing").is_none(), "{json}");
+
+        f.pre_existing = true;
+        let json = serde_json::to_value(&f).unwrap();
+        assert_eq!(json["pre_existing"], serde_json::Value::Bool(true));
+        let back: Finding = serde_json::from_value(json).unwrap();
+        assert!(back.pre_existing);
+    }
+
+    #[test]
+    fn lens_category_tag_skips_general_and_empty() {
+        let tagged = |lens: &str, category: &str| {
+            let mut f = make_finding("f", Some(0), RiskLevel::Low);
+            f.lens = lens.to_string();
+            f.category = category.to_string();
+            f.lens_category_tag()
+        };
+
+        assert_eq!(tagged(GENERAL_LENS, "correctness"), "correctness");
+        assert_eq!(tagged("security", "correctness"), "security · correctness");
+        assert_eq!(tagged("professor", ""), "professor");
+        assert_eq!(tagged("", "correctness"), "correctness");
+        assert_eq!(tagged("", ""), "");
+    }
+
+    #[test]
+    fn lens_category_tag_names_every_raiser() {
+        let mut f = make_finding("f", Some(0), RiskLevel::Low);
+        f.category = "correctness".to_string();
+        f.lens = "security".to_string();
+        f.raised_by = vec!["reliability".to_string(), "security".to_string()];
+
+        assert_eq!(f.lens_category_tag(), "reliability, security · correctness");
+    }
+
+    #[test]
+    fn lens_category_tag_drops_the_general_raiser() {
+        let mut f = make_finding("f", Some(0), RiskLevel::Low);
+        f.category = "correctness".to_string();
+        f.raised_by = vec!["general".to_string(), "security".to_string()];
+
+        assert_eq!(f.lens_category_tag(), "security · correctness");
+        assert!(f.named_raisers().contains(&"security"));
+    }
+
+    #[test]
+    fn lens_category_tag_collapses_a_duplicated_value() {
+        let mut f = make_finding("f", Some(0), RiskLevel::Low);
+        f.lens = "professor".to_string();
+        f.category = "professor".to_string();
+        assert_eq!(f.lens_category_tag(), "professor");
+    }
+
+    fn layers() -> InlineLayers {
+        InlineLayers::default()
+    }
+
+    fn ai_with_findings(findings: Vec<Finding>) -> AiState {
+        let mut files = HashMap::new();
+        files.insert(
+            "a.rs".to_string(),
+            ErFileReview {
+                risk: RiskLevel::Low,
+                risk_reason: String::new(),
+                summary: String::new(),
+                findings,
+            },
+        );
+        AiState {
+            review: Some(ErReview {
+                version: 1,
+                diff_hash: "h".to_string(),
+                created_at: String::new(),
+                base_branch: String::new(),
+                head_branch: String::new(),
+                files,
+                file_hashes: HashMap::new(),
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn ids(found: Vec<&Finding>) -> Vec<&str> {
+        found.iter().map(|f| f.id.as_str()).collect()
+    }
+
+    #[test]
+    fn trust_rank_orders_most_trustworthy_first() {
+        assert!(Confidence::Confirmed.trust_rank() < Confidence::Tentative.trust_rank());
+        assert!(Confidence::Tentative.trust_rank() < Confidence::Informational.trust_rank());
+        assert!(Confidence::Informational.trust_rank() < Confidence::Dropped.trust_rank());
+    }
+
+    #[test]
+    fn gate_default_follows_whether_an_arbiter_graded_the_diff() {
+        use crate::arbiter::ArbiterEffect;
+
+        assert_eq!(
+            min_trust_for(&ArbiterEffect::default()),
+            Confidence::Informational,
+            "nothing graded: everything shows"
+        );
+        for graded in [
+            ArbiterEffect {
+                regraded: 2,
+                ..Default::default()
+            },
+            ArbiterEffect {
+                dropped: 1,
+                ..Default::default()
+            },
+            ArbiterEffect {
+                merged: 1,
+                ..Default::default()
+            },
+            ArbiterEffect {
+                kept: 1,
+                ..Default::default()
+            },
+        ] {
+            assert_eq!(min_trust_for(&graded), Confidence::Tentative);
+        }
+
+        assert_eq!(
+            min_trust_for(&ArbiterEffect {
+                unmatched: 3,
+                ..Default::default()
+            }),
+            Confidence::Informational
+        );
+    }
+
+    #[test]
+    fn passes_gate_truth_table() {
+        let passes = |level: Confidence, min_trust: Confidence| {
+            let mut f = make_finding("f", Some(0), RiskLevel::Low);
+            f.confidence = level;
+            f.passes(&InlineLayers {
+                min_trust,
+                ..Default::default()
+            })
+        };
+
+        assert!(passes(Confidence::Confirmed, Confidence::Informational));
+        assert!(passes(Confidence::Tentative, Confidence::Informational));
+        assert!(passes(Confidence::Informational, Confidence::Informational));
+
+        assert!(passes(Confidence::Confirmed, Confidence::Tentative));
+        assert!(passes(Confidence::Tentative, Confidence::Tentative));
+        assert!(!passes(Confidence::Informational, Confidence::Tentative));
+
+        assert!(passes(Confidence::Confirmed, Confidence::Confirmed));
+        assert!(!passes(Confidence::Tentative, Confidence::Confirmed));
+    }
+
+    #[test]
+    fn passes_never_admits_a_dropped_or_resolved_finding() {
+        let open = InlineLayers {
+            min_trust: Confidence::Dropped,
+            ..Default::default()
+        };
+
+        let mut dropped = make_finding("d", Some(0), RiskLevel::Low);
+        dropped.confidence = Confidence::Dropped;
+        assert!(!dropped.passes(&open));
+
+        let mut resolved = make_finding("r", Some(0), RiskLevel::Low);
+        resolved.confidence = Confidence::Confirmed;
+        resolved.resolved = true;
+        assert!(!resolved.passes(&open));
+    }
+
+    #[test]
+    fn inline_queries_drop_inactive_findings() {
+        let mut active = make_finding_with_lines("act", Some(0), Some(1), None, RiskLevel::Low);
+        active.confidence = Confidence::Confirmed;
+        let mut resolved = make_finding_with_lines("res", Some(0), Some(1), None, RiskLevel::Low);
+        resolved.resolved = true;
+        let mut dropped = make_finding_with_lines("drp", Some(0), Some(1), None, RiskLevel::Low);
+        dropped.confidence = Confidence::Dropped;
+
+        let ai = ai_with_findings(vec![active, resolved, dropped]);
+        let open = InlineLayers::default();
+
+        assert_eq!(ids(ai.findings_for_line("a.rs", 0, 1, &open)), vec!["act"]);
+        assert_eq!(
+            ids(ai.findings_for_line_by_range("a.rs", 1, &open)),
+            vec!["act"]
+        );
+        assert_eq!(ids(ai.file_active_findings("a.rs", &open)), vec!["act"]);
+    }
+
+    #[test]
+    fn inline_hunk_queries_drop_inactive_findings() {
+        let mut active = make_finding("h-act", Some(0), RiskLevel::Low);
+        active.confidence = Confidence::Confirmed;
+        let mut dropped = make_finding("h-drp", Some(0), RiskLevel::Low);
+        dropped.confidence = Confidence::Dropped;
+
+        let ai = ai_with_findings(vec![active, dropped]);
+        let open = InlineLayers::default();
+
+        assert_eq!(
+            ids(ai.findings_for_hunk("a.rs", 0, 1, &open)),
+            vec!["h-act"]
+        );
+        assert_eq!(
+            ids(ai.findings_for_hunk_by_line_range("a.rs", 0, 5, 0, 1, &open)),
+            vec!["h-act"]
+        );
+    }
+
+    #[test]
+    fn inline_queries_honour_min_trust() {
+        let mut confirmed = make_finding_with_lines("conf", Some(0), Some(1), None, RiskLevel::Low);
+        confirmed.confidence = Confidence::Confirmed;
+        let tentative = make_finding_with_lines("tent", Some(0), Some(1), None, RiskLevel::Low);
+
+        let ai = ai_with_findings(vec![confirmed, tentative]);
+        let graded = InlineLayers {
+            min_trust: Confidence::Tentative,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            ids(ai.findings_for_line("a.rs", 0, 1, &graded)),
+            vec!["conf", "tent"]
+        );
+        assert_eq!(
+            ids(ai.findings_for_line(
+                "a.rs",
+                0,
+                1,
+                &InlineLayers {
+                    min_trust: Confidence::Confirmed,
+                    ..Default::default()
+                }
+            )),
+            vec!["conf"]
+        );
+    }
+
+    fn make_finding(id: &str, hunk_index: Option<usize>, severity: RiskLevel) -> Finding {
+        Finding {
+            id: id.to_string(),
+            severity,
+            lens: String::new(),
+            category: String::new(),
+            raised_by: Vec::new(),
+            providers: Vec::new(),
+            title: format!("Finding {}", id),
+            description: String::new(),
+            hunk_index,
+            line_start: None,
+            line_end: None,
+            line_content: String::new(),
+            place: crate::attach::Place::Original,
+            suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: crate::review::FixAnchor::NoFix,
+            related_files: Vec::new(),
+            outside_diff: false,
+            pre_existing: false,
+            confidence: Confidence::default(),
+            verification_plan: String::new(),
+            evidence: Vec::new(),
+            responses: Vec::new(),
+            resolved: false,
+            resolved_note: String::new(),
+            resolved_at: String::new(),
+            promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+        }
+    }
+
+    fn make_finding_with_lines(
+        id: &str,
+        hunk_index: Option<usize>,
+        line_start: Option<usize>,
+        line_end: Option<usize>,
+        severity: RiskLevel,
+    ) -> Finding {
+        Finding {
+            id: id.to_string(),
+            severity,
+            lens: String::new(),
+            category: String::new(),
+            raised_by: Vec::new(),
+            providers: Vec::new(),
+            title: format!("Finding {}", id),
+            description: String::new(),
+            hunk_index,
+            line_start,
+            line_end,
+            line_content: String::new(),
+            place: crate::attach::Place::Original,
+            suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: crate::review::FixAnchor::NoFix,
+            related_files: Vec::new(),
+            outside_diff: false,
+            pre_existing: false,
+            confidence: Confidence::default(),
+            verification_plan: String::new(),
+            evidence: Vec::new(),
+            responses: Vec::new(),
+            resolved: false,
+            resolved_note: String::new(),
+            resolved_at: String::new(),
+            promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn finding_promoted_to_roundtrips_via_serde() {
+        let mut f = make_finding("f-1", Some(0), RiskLevel::High);
+        f.promoted_to = Some("c-99".into());
+        let json = serde_json::to_string(&f).unwrap();
+        let back: Finding = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.promoted_to.as_deref(), Some("c-99"));
+    }
+
+    #[test]
+    fn finding_promoted_to_defaults_to_none_when_missing() {
+        let json = r#"{
+            "id": "f-1",
+            "severity": "high",
+            "title": "Title",
+            "hunk_index": 0,
+            "line_start": null,
+            "line_end": null
+        }"#;
+        let f: Finding = serde_json::from_str(json).unwrap();
+        assert!(f.promoted_to.is_none());
+    }
+
+    #[test]
+    fn host_provider_metadata_defaults_on_read_and_is_not_written_to_review_json() {
+        let mut finding = make_finding("provider", Some(0), RiskLevel::Medium);
+        finding.providers = vec!["provider-a".into()];
+        let json = serde_json::to_value(&finding).unwrap();
+        assert!(json.get("providers").is_none());
+        let decoded: Finding = serde_json::from_value(json).unwrap();
+        assert!(decoded.providers.is_empty());
+    }
+
+    #[test]
+    fn visible_projection_uses_complete_raisers_and_prefers_general_representative() {
+        let mut security = make_finding("security-row", Some(0), RiskLevel::Medium);
+        security.title = "same canonical claim".into();
+        security.line_start = Some(9);
+        security.lens = "security".into();
+        security.raised_by = vec!["general".into(), "security".into()];
+        let mut general = security.clone();
+        general.id = "general-row".into();
+        general.lens = GENERAL_LENS.into();
+        let mut distinct = security.clone();
+        distinct.id = "distinct-row".into();
+        distinct.title = "different claim".into();
+
+        let rows = [
+            ("src/a.rs", &security),
+            ("src/a.rs", &distinct),
+            ("src/a.rs", &general),
+        ];
+        let ungraded = project_visible_findings(rows, &HashSet::new());
+        assert_eq!(
+            ungraded.len(),
+            3,
+            "without a current overlay, keep producer rows"
+        );
+        let graded_key = crate::identity::finding_key("src/a.rs", Some(9), "same canonical claim");
+        let graded = HashSet::from([graded_key]);
+        let projected = project_visible_findings(rows, &graded);
+        assert_eq!(projected.len(), 2);
+        assert_eq!(projected[0].1.id, "distinct-row");
+        assert_eq!(projected[1].1.id, "general-row");
+        assert!(projected[1].1.is_security_stage());
+
+        let category_only = make_finding("category-only", Some(0), RiskLevel::Medium);
+        assert!(!category_only.is_security_stage());
+    }
+
+    #[test]
+    fn risk_level_symbol_returns_correct_symbol() {
+        assert_eq!(RiskLevel::High.symbol(), "●");
+        assert_eq!(RiskLevel::Medium.symbol(), "●");
+        assert_eq!(RiskLevel::Low.symbol(), "●");
+        assert_eq!(RiskLevel::Info.symbol(), "○");
+    }
+
+    #[test]
+    fn has_data_default_is_false() {
+        let state = AiState::default();
+        assert!(!state.has_data());
+    }
+
+    #[test]
+    fn has_data_with_review_is_true() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![]));
+        assert!(state.has_data());
+    }
+
+    #[test]
+    fn has_data_with_only_summary_is_true() {
+        let mut state = AiState::default();
+        state.summary = Some("some summary".to_string());
+        assert!(state.has_data());
+    }
+
+    #[test]
+    fn has_data_with_only_checklist_is_true() {
+        let mut state = AiState::default();
+        state.checklist = Some(ErChecklist {
+            version: 1,
+            diff_hash: "test".to_string(),
+            items: vec![],
+        });
+        assert!(state.has_data());
+    }
+
+    #[test]
+    fn total_findings_no_review_is_zero() {
+        let state = AiState::default();
+        assert_eq!(state.total_findings(), 0);
+    }
+
+    #[test]
+    fn total_findings_sums_across_files() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![
+            (
+                "a.rs",
+                RiskLevel::High,
+                vec![
+                    make_finding("1", Some(0), RiskLevel::High),
+                    make_finding("2", Some(1), RiskLevel::Medium),
+                ],
+            ),
+            (
+                "b.rs",
+                RiskLevel::Low,
+                vec![make_finding("3", Some(0), RiskLevel::Low)],
+            ),
+        ]));
+        assert_eq!(state.total_findings(), 3);
+    }
+
+    #[test]
+    fn total_findings_files_with_no_findings_is_zero() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![
+            ("a.rs", RiskLevel::High, vec![]),
+            ("b.rs", RiskLevel::Low, vec![]),
+        ]));
+        assert_eq!(state.total_findings(), 0);
+    }
+
+    #[test]
+    fn file_active_findings_excludes_resolved_and_dropped() {
+        let active = make_finding("a", Some(0), RiskLevel::High);
+        let mut resolved = make_finding("b", Some(0), RiskLevel::Medium);
+        resolved.resolved = true;
+        let mut dropped = make_finding("c", Some(0), RiskLevel::Low);
+        dropped.confidence = Confidence::Dropped;
+
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![active, resolved, dropped],
+        )]));
+
+        let ids: Vec<&str> = state
+            .file_active_findings("a.rs", &layers())
+            .iter()
+            .map(|f| f.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["a"]);
+        assert!(state
+            .file_active_findings("missing.rs", &layers())
+            .is_empty());
+    }
+
+    #[test]
+    fn findings_for_hunk_no_review_returns_empty() {
+        let state = AiState::default();
+        assert!(state.findings_for_hunk("a.rs", 0, 1, &layers()).is_empty());
+    }
+
+    #[test]
+    fn findings_for_hunk_matching_hunk_index_returned() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding("1", Some(0), RiskLevel::High),
+                make_finding("2", Some(1), RiskLevel::Medium),
+                make_finding("3", Some(0), RiskLevel::Low),
+            ],
+        )]));
+        let results = state.findings_for_hunk("a.rs", 0, 2, &layers());
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().any(|f| f.id == "1"));
+        assert!(results.iter().any(|f| f.id == "3"));
+    }
+
+    #[test]
+    fn findings_for_hunk_non_matching_hunk_returns_empty() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding("1", Some(0), RiskLevel::High)],
+        )]));
+        let results = state.findings_for_hunk("a.rs", 99, 100, &layers());
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn findings_for_hunk_unknown_file_returns_empty() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding("1", Some(0), RiskLevel::High)],
+        )]));
+        let results = state.findings_for_hunk("unknown.rs", 0, 1, &layers());
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn findings_for_hunk_null_hunk_index_attaches_to_last_hunk() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding("1", None, RiskLevel::High)],
+        )]));
+        assert!(state.findings_for_hunk("a.rs", 0, 3, &layers()).is_empty());
+        assert!(state.findings_for_hunk("a.rs", 2, 3, &layers()).is_empty());
+    }
+
+    #[test]
+    fn findings_for_file_level_returns_unanchored() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding("file_level", None, RiskLevel::High),
+                make_finding("hunk_anchored", Some(0), RiskLevel::Medium),
+                make_finding_with_lines(
+                    "line_anchored",
+                    Some(0),
+                    Some(10),
+                    Some(12),
+                    RiskLevel::Low,
+                ),
+            ],
+        )]));
+        let results = state.findings_for_file_level("a.rs");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "file_level");
+    }
+
+    #[test]
+    fn findings_for_file_level_no_review_returns_empty() {
+        let state = AiState::default();
+        assert!(state.findings_for_file_level("a.rs").is_empty());
+    }
+
+    #[test]
+    fn findings_for_file_level_unknown_file_returns_empty() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding("file_level", None, RiskLevel::High)],
+        )]));
+        assert!(state.findings_for_file_level("unknown.rs").is_empty());
+    }
+
+    #[test]
+    fn hunk_by_line_range_returns_hunk_level_findings() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding("1", Some(0), RiskLevel::High),
+                make_finding("2", Some(1), RiskLevel::Medium),
+            ],
+        )]));
+        let results = state.findings_for_hunk_by_line_range("a.rs", 10, 10, 0, 2, &layers());
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "1");
+    }
+
+    #[test]
+    fn hunk_by_line_range_excludes_line_anchored_findings() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding_with_lines(
+                "1",
+                Some(0),
+                Some(10),
+                Some(12),
+                RiskLevel::High,
+            )],
+        )]));
+        let results = state.findings_for_hunk_by_line_range("a.rs", 10, 10, 0, 1, &layers());
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn hunk_by_line_range_unknown_file_returns_empty() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding("1", Some(0), RiskLevel::High)],
+        )]));
+        let results = state.findings_for_hunk_by_line_range("unknown.rs", 10, 5, 0, 1, &layers());
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn hunk_by_line_range_no_review_returns_empty() {
+        let state = AiState::default();
+        let results = state.findings_for_hunk_by_line_range("a.rs", 10, 5, 0, 1, &layers());
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn hunk_by_line_range_null_hunk_index_attaches_to_last_hunk() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding("1", None, RiskLevel::High)],
+        )]));
+        assert!(state
+            .findings_for_hunk_by_line_range("a.rs", 10, 5, 0, 2, &layers())
+            .is_empty());
+        assert!(state
+            .findings_for_hunk_by_line_range("a.rs", 10, 5, 1, 2, &layers())
+            .is_empty());
+    }
+
+    #[test]
+    fn findings_for_line_matches_by_hunk_and_line() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding_with_lines("1", Some(0), Some(10), Some(12), RiskLevel::High),
+                make_finding_with_lines("2", Some(0), Some(15), Some(18), RiskLevel::Medium),
+                make_finding("3", Some(0), RiskLevel::Low),
+            ],
+        )]));
+        let results = state.findings_for_line("a.rs", 0, 10, &layers());
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "1");
+    }
+
+    #[test]
+    fn findings_for_line_no_match_returns_empty() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![make_finding_with_lines(
+                "1",
+                Some(0),
+                Some(10),
+                None,
+                RiskLevel::High,
+            )],
+        )]));
+        let results = state.findings_for_line("a.rs", 0, 99, &layers());
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn findings_for_line_by_range_matches_by_line_only() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding_with_lines("1", Some(0), Some(10), None, RiskLevel::High),
+                make_finding_with_lines("2", None, Some(10), None, RiskLevel::Medium),
+            ],
+        )]));
+        let results = state.findings_for_line_by_range("a.rs", 10, &layers());
+        assert_eq!(results.len(), 2);
+    }
+
+    #[test]
+    fn comments_for_hunk_with_nothing_loaded_returns_empty() {
+        let state = AiState::default();
+        assert!(state.comments_for_hunk("a.rs", 0).is_empty());
+    }
+
+    #[test]
+    fn comments_for_hunk_matching_file_and_hunk_returned() {
+        let mut state = AiState::default();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![
+                make_github_comment("c1", "a.rs", Some(0), None),
+                make_github_comment("c2", "a.rs", Some(1), None),
+                make_github_comment("c3", "b.rs", Some(0), None),
+            ],
+        });
+        let results = state.comments_for_hunk("a.rs", 0);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].file(), "a.rs");
+        assert_eq!(results[0].hunk_index(), Some(0));
+    }
+
+    #[test]
+    fn comments_for_hunk_wrong_file_returns_empty() {
+        let mut state = AiState::default();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![make_github_comment("c1", "a.rs", Some(0), None)],
+        });
+        let results = state.comments_for_hunk("b.rs", 0);
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn comments_for_line_returns_matching_line_comments() {
+        let mut state = AiState::default();
+        let mut line_10 = make_github_comment("c1", "a.rs", Some(0), None);
+        line_10.line_start = Some(10);
+        let mut line_20 = make_github_comment("c2", "a.rs", Some(0), None);
+        line_20.line_start = Some(20);
+        let hunk_level = make_github_comment("c3", "a.rs", Some(0), None);
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![line_10, line_20, hunk_level],
+        });
+        let results = state.comments_for_line("a.rs", 0, 10);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].line_start(), Some(10));
+    }
+
+    #[test]
+    fn comments_for_line_excludes_replies() {
+        let mut state = AiState::default();
+        let mut parent = make_github_comment("parent", "a.rs", Some(0), None);
+        parent.line_start = Some(10);
+        let reply = make_github_comment("reply", "a.rs", Some(0), Some(&parent.id));
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![parent, reply],
+        });
+        let results = state.comments_for_line("a.rs", 0, 10);
+        assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn rebuild_comment_index_refreshes_line_lookup_after_anchor_mutation() {
+        let mut state = AiState::default();
+        let mut q = make_question("q1", "a.rs", Some(0));
+        q.line_start = Some(42);
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![q],
+        });
+
+        assert_eq!(state.comments_for_line("a.rs", 0, 42).len(), 1);
+
+        if let Some(qs) = state.questions.as_mut() {
+            qs.questions[0].line_start = Some(50);
+        }
+        assert!(
+            state.comments_for_line("a.rs", 0, 50).is_empty(),
+            "stale index should miss relocated line number"
+        );
+
+        state.rebuild_comment_index();
+        assert_eq!(
+            state.comments_for_line("a.rs", 0, 50).len(),
+            1,
+            "rebuilt index should match updated line_start"
+        );
+    }
+
+    #[test]
+    fn clone_rebuilds_its_own_comment_index() {
+        let mut state = AiState::default();
+        let mut q = make_question("q1", "a.rs", Some(0));
+        q.line_start = Some(42);
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![q],
+        });
+        assert_eq!(state.comments_for_line("a.rs", 0, 42).len(), 1);
+
+        let mut copy = state.clone();
+        assert!(
+            copy.comment_index.get().is_none(),
+            "a clone must not carry the source's index"
+        );
+        if let Some(qs) = copy.questions.as_mut() {
+            qs.questions[0].line_start = Some(50);
+        }
+        assert_eq!(copy.comments_for_line("a.rs", 0, 50).len(), 1);
+        assert_eq!(state.comments_for_line("a.rs", 0, 42).len(), 1);
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_matches_by_line_when_hunk_index_stale() {
+        let mut state = AiState::default();
+        let mut q = make_question("q1", "a.rs", Some(99));
+        q.line_start = Some(15);
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![q],
+        });
+
+        let results = state.comments_for_hunk_or_line_range("a.rs", 0, 10, 10, 10, 10);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].line_start(), Some(15));
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_matches_line_start_in_old_range() {
+        let mut state = AiState::default();
+        let mut q = make_question("q1", ".airlock/config.sh", Some(0));
+        q.line_start = Some(1);
+        q.side = "LEFT".to_string();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![q],
+        });
+
+        let results = state.comments_for_hunk_or_line_range(".airlock/config.sh", 0, 0, 0, 1, 28);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].line_start(), Some(1));
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_does_not_reattach_new_line_to_later_hunk_old_range() {
+        let mut state = AiState::default();
+        let mut c = make_github_comment("c1", "pipeline.py", Some(0), None);
+        c.line_start = Some(222);
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![c],
+        });
+
+        let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
+        assert_eq!(
+            hunk0.len(),
+            1,
+            "comment belongs on the hunk that contains new line 222"
+        );
+        assert_eq!(hunk0[0].id(), "c1");
+
+        let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 26, 200, 50);
+        assert!(
+            hunk1.is_empty(),
+            "new-side line 222 must not match a later hunk's old-side range"
+        );
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_right_comment_does_not_match_later_delete_hunk() {
+        let mut state = AiState::default();
+        let mut c = make_github_comment("c1", "pipeline.py", Some(0), None);
+        c.line_start = Some(222);
+        c.side = "RIGHT".to_string();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![c],
+        });
+
+        let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
+        assert_eq!(hunk0.len(), 1);
+
+        let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 0, 200, 50);
+        assert!(
+            hunk1.is_empty(),
+            "RIGHT line 222 must not match a later delete-only hunk's old range"
+        );
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_lined_comment_ignores_stale_hunk_index_on_other_hunks() {
+        let mut state = AiState::default();
+        let mut c = make_github_comment("c1", "pipeline.py", Some(1), None);
+        c.line_start = Some(222);
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![c],
+        });
+
+        let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
+        assert_eq!(hunk0.len(), 1);
+
+        let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 26, 170, 50);
+        assert!(
+            hunk1.is_empty(),
+            "lined comment must not also attach via hunk_index to a hunk that does not contain the line"
+        );
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_left_comment_matches_old_range_not_earlier_new_line() {
+        let mut state = AiState::default();
+        let mut c = make_github_comment("c1", "pipeline.py", Some(1), None);
+        c.line_start = Some(222);
+        c.old_line_start = Some(222);
+        c.side = "LEFT".to_string();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![c],
+        });
+
+        let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
+        assert!(
+            hunk0.is_empty(),
+            "LEFT line 222 must not attach to an earlier hunk just because new-side 222 exists there"
+        );
+
+        let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 26, 200, 50);
+        assert_eq!(hunk1.len(), 1);
+        assert_eq!(hunk1[0].id(), "c1");
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_left_question_matches_old_range_not_earlier_new_line() {
+        let mut state = AiState::default();
+        let mut q = make_question("q1", "pipeline.py", Some(1));
+        q.line_start = Some(222);
+        q.old_line_start = Some(222);
+        q.side = "LEFT".to_string();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![q],
+        });
+
+        let hunk0 = state.comments_for_hunk_or_line_range("pipeline.py", 0, 218, 20, 140, 20);
+        assert!(hunk0.is_empty());
+        let hunk1 = state.comments_for_hunk_or_line_range("pipeline.py", 1, 250, 26, 200, 50);
+        assert_eq!(hunk1.len(), 1);
+        assert_eq!(hunk1[0].id(), "q1");
+    }
+
+    #[test]
+    fn comments_for_hunk_or_line_range_left_comment_matches_mixed_delete_hunk() {
+        let mut state = AiState::default();
+        let mut c = make_github_comment("c1", "a.rs", Some(0), None);
+        c.line_start = Some(10);
+        c.old_line_start = Some(10);
+        c.side = "LEFT".to_string();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![c],
+        });
+
+        let results = state.comments_for_hunk_or_line_range("a.rs", 0, 20, 8, 8, 12);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id(), "c1");
+    }
+
+    #[test]
+    fn comments_for_diff_hunk_uses_header_span_not_visible_line_count() {
+        let mut c = make_github_comment("gh-1", "page.svelte", Some(0), None);
+        c.line_start = Some(288);
+        c.side = "RIGHT".to_string();
+        let mut state = AiState::default();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "h".to_string(),
+            github: None,
+            comments: vec![c],
+        });
+
+        let hunk = crate::diff::DiffHunk {
+            header: "@@ -1,300 +1,310 @@".to_string(),
+            old_start: 1,
+            old_count: 300,
+            new_start: 1,
+            new_count: 310,
+            lines: vec![
+                crate::diff::DiffLine {
+                    line_type: crate::diff::LineType::Context,
+                    content: "a".into(),
+                    old_num: Some(1),
+                    new_num: Some(1),
+                },
+                crate::diff::DiffLine {
+                    line_type: crate::diff::LineType::Context,
+                    content: "b".into(),
+                    old_num: Some(2),
+                    new_num: Some(2),
+                },
+                crate::diff::DiffLine {
+                    line_type: crate::diff::LineType::Context,
+                    content: "c".into(),
+                    old_num: Some(3),
+                    new_num: Some(3),
+                },
+                crate::diff::DiffLine {
+                    line_type: crate::diff::LineType::Fold(280),
+                    content: String::new(),
+                    old_num: None,
+                    new_num: None,
+                },
+                crate::diff::DiffLine {
+                    line_type: crate::diff::LineType::Add,
+                    content: "deprecated now".into(),
+                    old_num: None,
+                    new_num: Some(288),
+                },
+            ],
+        };
+
+        let found = state.comments_for_diff_hunk("page.svelte", 0, &hunk);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id(), "gh-1");
+        assert_eq!(found[0].line_start(), Some(288));
+
+        let by_visible = state.comments_for_hunk_or_line_range("page.svelte", 0, 1, 4, 1, 3);
+        assert!(
+            by_visible.is_empty(),
+            "visible-count matching is what dropped the comment after j/k auto-expand"
+        );
+    }
+
+    #[test]
+    fn comments_for_hunk_only_returns_hunk_level_comments() {
+        let mut state = AiState::default();
+        let hunk_level = make_github_comment("c1", "a.rs", Some(0), None);
+        let mut line_level = make_github_comment("c2", "a.rs", Some(0), None);
+        line_level.line_start = Some(10);
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![hunk_level, line_level],
+        });
+        let results = state.comments_for_hunk_only("a.rs", 0);
+        assert_eq!(results.len(), 1);
+        assert!(results[0].line_start().is_none());
+    }
+
+    #[test]
+    fn comments_for_hunk_only_excludes_replies() {
+        let mut state = AiState::default();
+        let parent = make_github_comment("parent", "a.rs", Some(0), None);
+        let reply = make_github_comment("reply", "a.rs", Some(0), Some(&parent.id));
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![parent, reply],
+        });
+        let results = state.comments_for_hunk_only("a.rs", 0);
+        assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn replies_to_returns_replies() {
+        let mut state = AiState::default();
+        let parent = make_github_comment("parent", "a.rs", Some(0), None);
+        let parent_id = parent.id.clone();
+        let reply = make_github_comment("reply", "a.rs", Some(0), Some(&parent_id));
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![parent, reply],
+        });
+        let results = state.replies_to(&parent_id);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].in_reply_to(), Some(parent_id.as_str()));
+    }
+
+    #[test]
+    fn replies_to_no_replies_returns_empty() {
+        let mut state = AiState::default();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![make_github_comment("c1", "a.rs", Some(0), None)],
+        });
+        let results = state.replies_to("nonexistent");
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn review_file_at_returns_files_sorted_by_risk_high_first() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![
+            ("low.rs", RiskLevel::Low, vec![]),
+            ("high.rs", RiskLevel::High, vec![]),
+            ("medium.rs", RiskLevel::Medium, vec![]),
+        ]));
+        assert_eq!(state.review_file_at(0), Some("high.rs".to_string()));
+        assert_eq!(state.review_file_at(1), Some("medium.rs".to_string()));
+        assert_eq!(state.review_file_at(2), Some("low.rs".to_string()));
+    }
+
+    #[test]
+    fn review_file_at_out_of_bounds_returns_none() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![],
+        )]));
+        assert_eq!(state.review_file_at(99), None);
+    }
+
+    #[test]
+    fn review_file_at_no_review_returns_none() {
+        let state = AiState::default();
+        assert_eq!(state.review_file_at(0), None);
+    }
+
+    #[test]
+    fn toggle_checklist_item_toggles_checked_on() {
+        let mut state = AiState::default();
+        state.checklist = Some(ErChecklist {
+            version: 1,
+            diff_hash: "test".to_string(),
+            items: vec![ChecklistItem {
+                id: "1".to_string(),
+                text: "item".to_string(),
+                category: String::new(),
+                checked: false,
+                related_findings: vec![],
+                related_files: vec![],
+            }],
+        });
+        state.toggle_checklist_item(0);
+        assert!(state.checklist.as_ref().unwrap().items[0].checked);
+    }
+
+    #[test]
+    fn toggle_checklist_item_toggles_checked_off() {
+        let mut state = AiState::default();
+        state.checklist = Some(ErChecklist {
+            version: 1,
+            diff_hash: "test".to_string(),
+            items: vec![ChecklistItem {
+                id: "1".to_string(),
+                text: "item".to_string(),
+                category: String::new(),
+                checked: true,
+                related_findings: vec![],
+                related_files: vec![],
+            }],
+        });
+        state.toggle_checklist_item(0);
+        assert!(!state.checklist.as_ref().unwrap().items[0].checked);
+    }
+
+    #[test]
+    fn toggle_checklist_item_out_of_bounds_does_not_panic() {
+        let mut state = AiState::default();
+        state.checklist = Some(ErChecklist {
+            version: 1,
+            diff_hash: "test".to_string(),
+            items: vec![],
+        });
+        state.toggle_checklist_item(99);
+    }
+
+    #[test]
+    fn checklist_file_at_returns_first_related_file() {
+        let mut state = AiState::default();
+        state.checklist = Some(ErChecklist {
+            version: 1,
+            diff_hash: "test".to_string(),
+            items: vec![ChecklistItem {
+                id: "1".to_string(),
+                text: "item".to_string(),
+                category: String::new(),
+                checked: false,
+                related_findings: vec![],
+                related_files: vec!["first.rs".to_string(), "second.rs".to_string()],
+            }],
+        });
+        assert_eq!(state.checklist_file_at(0), Some("first.rs".to_string()));
+    }
+
+    #[test]
+    fn checklist_file_at_no_related_files_returns_none() {
+        let mut state = AiState::default();
+        state.checklist = Some(ErChecklist {
+            version: 1,
+            diff_hash: "test".to_string(),
+            items: vec![ChecklistItem {
+                id: "1".to_string(),
+                text: "item".to_string(),
+                category: String::new(),
+                checked: false,
+                related_findings: vec![],
+                related_files: vec![],
+            }],
+        });
+        assert_eq!(state.checklist_file_at(0), None);
+    }
+
+    #[test]
+    fn checklist_file_at_no_checklist_returns_none() {
+        let state = AiState::default();
+        assert_eq!(state.checklist_file_at(0), None);
+    }
+
+    #[test]
+    fn inline_layers_default_questions_true() {
+        let layers = InlineLayers::default();
+        assert!(layers.show_questions);
+    }
+
+    #[test]
+    fn inline_layers_default_github_comments_true() {
+        let layers = InlineLayers::default();
+        assert!(layers.show_github_comments);
+    }
+
+    #[test]
+    fn inline_layers_default_ai_findings_false() {
+        let layers = InlineLayers::default();
+        assert!(layers.show_ai_findings);
+    }
+
+    #[test]
+    fn panel_content_variants_are_comparable() {
+        assert_eq!(PanelContent::FileDetail, PanelContent::FileDetail);
+        assert_eq!(PanelContent::AiSummary, PanelContent::AiSummary);
+        assert_eq!(PanelContent::PrOverview, PanelContent::PrOverview);
+        assert_eq!(PanelContent::AgentLog, PanelContent::AgentLog);
+        assert_ne!(PanelContent::FileDetail, PanelContent::AiSummary);
+        assert_ne!(PanelContent::AiSummary, PanelContent::PrOverview);
+    }
+
+    fn make_question(id: &str, file: &str, hunk_index: Option<usize>) -> PrivateAnnotation {
+        PrivateAnnotation {
+            id: id.to_string(),
+            timestamp: String::new(),
+            file: file.to_string(),
+            hunk_index,
+            line_start: None,
+            line_end: None,
+            line_content: String::new(),
+            text: "question text".to_string(),
+            resolved: false,
+            stale: false,
+            context_before: vec![],
+            context_after: vec![],
+            old_line_start: None,
+            side: "RIGHT".to_string(),
+            hunk_header: String::new(),
+            anchor_status: "original".to_string(),
+            relocated_at_hash: String::new(),
+            in_reply_to: None,
+            author: "You".to_string(),
+            promoted_to: None,
+            finding_ref: None,
+            ai_action: None,
+            blob_id: None,
+        }
+    }
+
+    fn make_github_comment(
+        id: &str,
+        file: &str,
+        hunk_index: Option<usize>,
+        in_reply_to: Option<&str>,
+    ) -> GithubComment {
+        GithubComment {
+            id: id.to_string(),
+            timestamp: String::new(),
+            file: file.to_string(),
+            hunk_index,
+            line_start: None,
+            line_end: None,
+            line_content: String::new(),
+            comment: "comment text".to_string(),
+            in_reply_to: in_reply_to.map(|s| s.to_string()),
+            resolved: false,
+            source: "local".to_string(),
+            github_id: None,
+            author: "You".to_string(),
+            outdated: false,
+            stale: false,
+            context_before: vec![],
+            context_after: vec![],
+            old_line_start: None,
+            hunk_header: String::new(),
+            anchor_status: "original".to_string(),
+            relocated_at_hash: String::new(),
+            finding_ref: None,
+            side: "RIGHT".to_string(),
+        }
+    }
+
+    #[test]
+    fn all_comments_ordered_empty_returns_empty() {
+        let state = AiState::default();
+        assert!(state.all_comments_ordered().is_empty());
+    }
+
+    #[test]
+    fn all_comments_ordered_sorts_by_file_then_hunk() {
+        let mut state = AiState::default();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![
+                make_question("q1", "b.rs", Some(0)),
+                make_question("q2", "a.rs", Some(1)),
+                make_question("q3", "a.rs", Some(0)),
+            ],
+        });
+        let ordered = state.all_comments_ordered();
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].0, "a.rs");
+        assert_eq!(ordered[0].1, Some(0));
+        assert_eq!(ordered[1].0, "a.rs");
+        assert_eq!(ordered[1].1, Some(1));
+        assert_eq!(ordered[2].0, "b.rs");
+        assert_eq!(ordered[2].1, Some(0));
+    }
+
+    #[test]
+    fn all_comments_ordered_excludes_replies() {
+        let mut state = AiState::default();
+        let parent = make_github_comment("c1", "a.rs", Some(0), None);
+        let reply = make_github_comment("c2", "a.rs", Some(0), Some("c1"));
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![parent, reply],
+        });
+        let ordered = state.all_comments_ordered();
+        assert_eq!(ordered.len(), 1);
+        assert_eq!(ordered[0].3, "c1");
+    }
+
+    #[test]
+    fn all_comments_ordered_merges_questions_and_github_comments() {
+        let mut state = AiState::default();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![make_question("q1", "a.rs", Some(0))],
+        });
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![make_github_comment("c1", "a.rs", Some(1), None)],
+        });
+        let ordered = state.all_comments_ordered();
+        assert_eq!(ordered.len(), 2);
+        let ids: Vec<&str> = ordered.iter().map(|(_, _, _, id)| id.as_str()).collect();
+        assert!(ids.contains(&"q1"));
+        assert!(ids.contains(&"c1"));
+    }
+
+    #[test]
+    fn all_questions_ordered_empty_returns_empty() {
+        let state = AiState::default();
+        assert!(state.all_questions_ordered().is_empty());
+    }
+
+    #[test]
+    fn all_questions_ordered_sorts_by_file_then_hunk() {
+        let mut state = AiState::default();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![
+                make_question("q1", "z.rs", Some(0)),
+                make_question("q2", "a.rs", Some(2)),
+                make_question("q3", "a.rs", Some(0)),
+            ],
+        });
+        let ordered = state.all_questions_ordered();
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].2, "q3");
+        assert_eq!(ordered[1].2, "q2");
+        assert_eq!(ordered[2].2, "q1");
+    }
+
+    #[test]
+    fn all_questions_ordered_none_hunk_sorts_before_some() {
+        let mut state = AiState::default();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![
+                make_question("q1", "a.rs", Some(0)),
+                make_question("q2", "a.rs", None),
+            ],
+        });
+        let ordered = state.all_questions_ordered();
+        assert_eq!(ordered.len(), 2);
+        assert_eq!(ordered[0].2, "q2");
+        assert_eq!(ordered[1].2, "q1");
+    }
+
+    #[test]
+    fn file_question_count_no_questions_returns_zero() {
+        let state = AiState::default();
+        assert_eq!(state.file_question_count("a.rs"), 0);
+    }
+
+    #[test]
+    fn file_question_count_returns_count_for_file() {
+        let mut state = AiState::default();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![
+                make_question("q1", "a.rs", Some(0)),
+                make_question("q2", "a.rs", Some(1)),
+                make_question("q3", "b.rs", Some(0)),
+            ],
+        });
+        assert_eq!(state.file_question_count("a.rs"), 2);
+        assert_eq!(state.file_question_count("b.rs"), 1);
+        assert_eq!(state.file_question_count("c.rs"), 0);
+    }
+
+    #[test]
+    fn file_question_count_counts_all_hunks_for_file() {
+        let mut state = AiState::default();
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![
+                make_question("q1", "a.rs", Some(0)),
+                make_question("q2", "a.rs", Some(0)),
+                make_question("q3", "a.rs", None),
+            ],
+        });
+        assert_eq!(state.file_question_count("a.rs"), 3);
+    }
+
+    #[test]
+    fn file_github_comment_count_no_comments_returns_zero() {
+        let state = AiState::default();
+        assert_eq!(state.file_github_comment_count("a.rs"), 0);
+    }
+
+    #[test]
+    fn file_github_comment_count_returns_top_level_only() {
+        let mut state = AiState::default();
+        let parent = make_github_comment("c1", "a.rs", Some(0), None);
+        let reply = make_github_comment("c2", "a.rs", Some(0), Some("c1"));
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![parent, reply],
+        });
+        assert_eq!(state.file_github_comment_count("a.rs"), 1);
+    }
+
+    #[test]
+    fn file_github_comment_count_correct_per_file() {
+        let mut state = AiState::default();
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![
+                make_github_comment("c1", "a.rs", Some(0), None),
+                make_github_comment("c2", "a.rs", Some(1), None),
+                make_github_comment("c3", "b.rs", Some(0), None),
+                make_github_comment("c4", "a.rs", Some(0), Some("c1")),
+            ],
+        });
+        assert_eq!(state.file_github_comment_count("a.rs"), 2);
+        assert_eq!(state.file_github_comment_count("b.rs"), 1);
+        assert_eq!(state.file_github_comment_count("c.rs"), 0);
+    }
+
+    #[test]
+    fn file_question_count_excludes_resolved_stale_and_replies() {
+        let mut state = AiState::default();
+        let mut resolved = make_question("q1", "a.rs", Some(0));
+        resolved.resolved = true;
+        let mut stale = make_question("q2", "a.rs", Some(0));
+        stale.stale = true;
+        let mut reply = make_question("q3", "a.rs", Some(0));
+        reply.in_reply_to = Some("q-parent".to_string());
+        let active = make_question("q4", "a.rs", Some(0));
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![resolved, stale, reply, active],
+        });
+        assert_eq!(state.file_question_count("a.rs"), 1);
+    }
+
+    #[test]
+    fn file_github_comment_count_excludes_resolved_stale_outdated() {
+        let mut state = AiState::default();
+        let mut resolved = make_github_comment("c1", "a.rs", Some(0), None);
+        resolved.resolved = true;
+        let mut stale = make_github_comment("c2", "a.rs", Some(0), None);
+        stale.stale = true;
+        let mut outdated = make_github_comment("c3", "a.rs", Some(0), None);
+        outdated.outdated = true;
+        let active = make_github_comment("c4", "a.rs", Some(0), None);
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![resolved, stale, outdated, active],
+        });
+        assert_eq!(state.file_github_comment_count("a.rs"), 1);
+    }
+
+    #[test]
+    fn all_hints_ordered_includes_replies() {
+        let mut state = AiState::default();
+        let mut reply = make_question("q-reply", "a.rs", Some(0));
+        reply.in_reply_to = Some("q-parent".to_string());
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![make_question("q-parent", "a.rs", Some(0)), reply],
+        });
+        let hints = state.all_hints_ordered();
+        let ids: Vec<&str> = hints.iter().map(|(_, _, _, id, _)| id.as_str()).collect();
+        assert!(ids.contains(&"q-parent"));
+        assert!(ids.contains(&"q-reply"));
+        assert_eq!(hints.len(), 2);
+    }
+
+    #[test]
+    fn all_hints_ordered_sorts_parent_before_reply() {
+        let mut state = AiState::default();
+        let parent = make_question("q-parent", "a.rs", Some(0));
+        let mut reply = make_question("q-reply", "a.rs", Some(0));
+        reply.in_reply_to = Some("q-parent".to_string());
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![reply, parent],
+        });
+        let hints = state.all_hints_ordered();
+        assert_eq!(hints.len(), 2);
+        assert_eq!(hints[0].3, "q-parent");
+        assert_eq!(hints[1].3, "q-reply");
+    }
+
+    #[test]
+    fn all_hints_ordered_multiple_replies_after_parent() {
+        let mut state = AiState::default();
+        let parent = make_question("q-parent", "a.rs", Some(0));
+        let mut reply1 = make_question("q-reply1", "a.rs", Some(0));
+        reply1.in_reply_to = Some("q-parent".to_string());
+        let mut reply2 = make_question("q-reply2", "a.rs", Some(0));
+        reply2.in_reply_to = Some("q-parent".to_string());
+        state.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "test".to_string(),
+            questions: vec![reply2, reply1, parent],
+        });
+        let hints = state.all_hints_ordered();
+        assert_eq!(hints.len(), 3);
+        assert_eq!(hints[0].3, "q-parent");
+        let reply_ids: Vec<&str> = hints[1..]
+            .iter()
+            .map(|(_, _, _, id, _)| id.as_str())
+            .collect();
+        assert!(reply_ids.contains(&"q-reply1"));
+        assert!(reply_ids.contains(&"q-reply2"));
+    }
+
+    #[test]
+    fn all_hints_ordered_mixed_locations_with_replies() {
+        let mut state = AiState::default();
+        let parent0 = make_github_comment("c-parent0", "a.rs", Some(0), None);
+        let reply0 = make_github_comment("c-reply0", "a.rs", Some(0), Some("c-parent0"));
+        let parent1 = make_github_comment("c-parent1", "a.rs", Some(1), None);
+        let reply1 = make_github_comment("c-reply1", "a.rs", Some(1), Some("c-parent1"));
+        state.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "test".to_string(),
+            github: None,
+            comments: vec![reply1, parent1, reply0, parent0],
+        });
+        let hints = state.all_hints_ordered();
+        assert_eq!(hints.len(), 4);
+        let ids: Vec<&str> = hints.iter().map(|(_, _, _, id, _)| id.as_str()).collect();
+        assert_eq!(ids[0], "c-parent0");
+        assert_eq!(ids[1], "c-reply0");
+        assert_eq!(ids[2], "c-parent1");
+        assert_eq!(ids[3], "c-reply1");
+    }
+
+    #[test]
+    fn finding_deserialises_without_new_fields_to_tentative() {
+        let json = r#"{
+            "id": "f-old",
+            "severity": "medium",
+            "title": "Old finding",
+            "hunk_index": 0,
+            "line_start": 42,
+            "line_end": null
+        }"#;
+        let f: Finding = serde_json::from_str(json).expect("legacy finding should deserialise");
+        assert_eq!(f.id, "f-old");
+        assert_eq!(f.confidence, Confidence::Tentative);
+        assert!(f.evidence.is_empty());
+        assert_eq!(f.verification_plan, "");
+    }
+
+    #[test]
+    fn confidence_serialises_lowercase() {
+        let json = serde_json::to_string(&Confidence::Confirmed).unwrap();
+        assert_eq!(json, "\"confirmed\"");
+        let json = serde_json::to_string(&Confidence::Informational).unwrap();
+        assert_eq!(json, "\"informational\"");
+        let json = serde_json::to_string(&Confidence::Tentative).unwrap();
+        assert_eq!(json, "\"tentative\"");
+        let json = serde_json::to_string(&Confidence::Dropped).unwrap();
+        assert_eq!(json, "\"dropped\"");
+    }
+
+    #[test]
+    fn all_findings_ordered_empty_state_returns_empty() {
+        let state = AiState::default();
+        assert!(state.all_findings_ordered().is_empty());
+    }
+
+    #[test]
+    fn all_findings_ordered_no_review_returns_empty() {
+        let mut state = AiState::default();
+        state.summary = Some("some summary".to_string());
+        assert!(state.all_findings_ordered().is_empty());
+    }
+
+    #[test]
+    fn all_findings_ordered_single_file_sorted_by_hunk_index() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding("f2", Some(2), RiskLevel::Medium),
+                make_finding("f0", Some(0), RiskLevel::High),
+                make_finding("f1", Some(1), RiskLevel::Low),
+            ],
+        )]));
+        let ordered = state.all_findings_ordered();
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].1, Some(0));
+        assert_eq!(ordered[0].3, "f0");
+        assert_eq!(ordered[1].1, Some(1));
+        assert_eq!(ordered[1].3, "f1");
+        assert_eq!(ordered[2].1, Some(2));
+        assert_eq!(ordered[2].3, "f2");
+    }
+
+    #[test]
+    fn all_findings_ordered_multiple_files_sorted_by_file_then_hunk() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![
+            (
+                "z.rs",
+                RiskLevel::Low,
+                vec![make_finding("fz0", Some(0), RiskLevel::Low)],
+            ),
+            (
+                "a.rs",
+                RiskLevel::High,
+                vec![
+                    make_finding("fa1", Some(1), RiskLevel::High),
+                    make_finding("fa0", Some(0), RiskLevel::Medium),
+                ],
+            ),
+        ]));
+        let ordered = state.all_findings_ordered();
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].0, "a.rs");
+        assert_eq!(ordered[0].3, "fa0");
+        assert_eq!(ordered[1].0, "a.rs");
+        assert_eq!(ordered[1].3, "fa1");
+        assert_eq!(ordered[2].0, "z.rs");
+        assert_eq!(ordered[2].3, "fz0");
+    }
+
+    #[test]
+    fn all_findings_ordered_none_hunk_sorts_before_some() {
+        let mut state = AiState::default();
+        state.review = Some(make_review_with_files(vec![(
+            "a.rs",
+            RiskLevel::High,
+            vec![
+                make_finding("f_some", Some(0), RiskLevel::High),
+                make_finding("f_none", None, RiskLevel::Medium),
+            ],
+        )]));
+        let ordered = state.all_findings_ordered();
+        assert_eq!(ordered.len(), 1);
+        assert_eq!(ordered[0].1, Some(0));
+        assert_eq!(ordered[0].3, "f_some");
+    }
+
+    fn tour_file_with_related(path: &str, related: Vec<(&str, &str)>) -> TourFile {
+        TourFile {
+            path: path.to_string(),
+            reason: String::new(),
+            finding_ids: Vec::new(),
+            related: related
+                .into_iter()
+                .map(|(p, kind)| TourRelatedFile {
+                    path: p.to_string(),
+                    kind: kind.to_string(),
+                    reason: String::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn pillar_with(id: &str, files: Vec<TourFile>) -> TourPillar {
+        TourPillar {
+            id: id.to_string(),
+            title: id.to_string(),
+            description: String::new(),
+            summary: String::new(),
+            order: 0,
+            importance: 0,
+            foundation: false,
+            files,
+        }
+    }
+
+    #[test]
+    fn strip_diff_links_keeps_text_and_web_links() {
+        assert_eq!(
+            strip_diff_links("See [foo.ts](src/foo.ts) and [bar](src/a/bar.rs)."),
+            "See foo.ts and bar."
+        );
+        assert_eq!(
+            strip_diff_links("[docs](https://x.dev/a) [b](http://y)"),
+            "[docs](https://x.dev/a) [b](http://y)"
+        );
+        assert_eq!(
+            strip_diff_links("arr[0] and [x] (y) [z]()"),
+            "arr[0] and [x] (y) [z]()"
+        );
+        assert_eq!(strip_diff_links("[[a](b.rs)"), "[a");
+        assert_eq!(strip_diff_links("ünï [ç](d/ç.rs) ok ["), "ünï ç ok [");
+    }
+
+    #[test]
+    fn tour_pillar_without_summary_still_deserializes() {
+        let p: TourPillar = serde_json::from_str(r#"{"id":"p-1","title":"T"}"#).unwrap();
+        assert_eq!(p.summary, "");
+        let p: TourPillar =
+            serde_json::from_str(r#"{"id":"p-1","title":"T","summary":"One line"}"#).unwrap();
+        assert_eq!(p.summary, "One line");
+    }
+
+    #[test]
+    fn tour_file_all_paths_includes_related_in_order() {
+        let tf = tour_file_with_related(
+            "src/foo.ts",
+            vec![("src/foo.test.ts", "test"), ("src/foo.css", "style")],
+        );
+        let paths: Vec<&str> = tf.all_paths().collect();
+        assert_eq!(paths, vec!["src/foo.ts", "src/foo.test.ts", "src/foo.css"]);
+    }
+
+    #[test]
+    fn tour_pillar_all_file_paths_flattens_primaries_and_related() {
+        let pillar = pillar_with(
+            "p-1",
+            vec![
+                tour_file_with_related("a.ts", vec![("a.test.ts", "test")]),
+                tour_file_with_related("b.ts", vec![]),
+            ],
+        );
+        let paths: Vec<&str> = pillar.all_file_paths().collect();
+        assert_eq!(paths, vec!["a.ts", "a.test.ts", "b.ts"]);
+    }
+
+    #[test]
+    fn file_pillar_resolves_related_file_to_its_parent_pillar() {
+        let tour = ErTour {
+            version: 1,
+            diff_hash: String::new(),
+            created_at: String::new(),
+            title: String::new(),
+            overview: String::new(),
+            pillars: vec![pillar_with(
+                "p-1",
+                vec![tour_file_with_related("a.ts", vec![("a.test.ts", "test")])],
+            )],
+        };
+        assert_eq!(tour.file_pillar("a.ts").map(|p| p.id.as_str()), Some("p-1"));
+        assert_eq!(
+            tour.file_pillar("a.test.ts").map(|p| p.id.as_str()),
+            Some("p-1")
+        );
+        assert!(tour.file_pillar("missing.ts").is_none());
+    }
+
+    #[test]
+    fn tour_file_related_defaults_to_empty_when_absent() {
+        let json = r#"{"path": "a.ts", "reason": "r", "finding_ids": []}"#;
+        let tf: TourFile = serde_json::from_str(json).unwrap();
+        assert!(tf.related.is_empty());
+    }
+
+    #[test]
+    fn tour_related_file_kind_defaults_to_empty() {
+        let json = r#"{"path": "a.test.ts"}"#;
+        let r: TourRelatedFile = serde_json::from_str(json).unwrap();
+        assert_eq!(r.kind, "");
+        assert_eq!(r.reason, "");
+    }
+
+    #[test]
+    fn pillar_ownership_assigns_primary_and_related_per_pillar() {
+        let tour = ErTour {
+            version: 1,
+            diff_hash: String::new(),
+            created_at: String::new(),
+            title: String::new(),
+            overview: String::new(),
+            pillars: vec![
+                pillar_with(
+                    "p-1",
+                    vec![tour_file_with_related("a.ts", vec![("a.test.ts", "test")])],
+                ),
+                pillar_with("p-2", vec![tour_file_with_related("b.ts", vec![])]),
+            ],
+        };
+        let in_diff = |p: &str| matches!(p, "a.ts" | "a.test.ts" | "b.ts");
+        let ownership = tour.pillar_ownership(in_diff);
+        assert_eq!(
+            ownership,
+            vec![
+                (
+                    "p-1".to_string(),
+                    vec!["a.ts".to_string(), "a.test.ts".to_string()]
+                ),
+                ("p-2".to_string(), vec!["b.ts".to_string()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn pillar_ownership_first_pillar_wins_for_shared_related() {
+        let tour = ErTour {
+            version: 1,
+            diff_hash: String::new(),
+            created_at: String::new(),
+            title: String::new(),
+            overview: String::new(),
+            pillars: vec![
+                pillar_with(
+                    "p-1",
+                    vec![tour_file_with_related(
+                        "a.ts",
+                        vec![("shared.snap", "snapshot")],
+                    )],
+                ),
+                pillar_with(
+                    "p-2",
+                    vec![tour_file_with_related(
+                        "b.ts",
+                        vec![("shared.snap", "snapshot")],
+                    )],
+                ),
+            ],
+        };
+        let in_diff = |p: &str| matches!(p, "a.ts" | "b.ts" | "shared.snap");
+        let ownership = tour.pillar_ownership(in_diff);
+        assert_eq!(
+            ownership,
+            vec![
+                (
+                    "p-1".to_string(),
+                    vec!["a.ts".to_string(), "shared.snap".to_string()]
+                ),
+                ("p-2".to_string(), vec!["b.ts".to_string()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn pillar_ownership_skips_related_when_primary_absent() {
+        let tour = ErTour {
+            version: 1,
+            diff_hash: String::new(),
+            created_at: String::new(),
+            title: String::new(),
+            overview: String::new(),
+            pillars: vec![pillar_with(
+                "p-1",
+                vec![tour_file_with_related("a.ts", vec![("a.test.ts", "test")])],
+            )],
+        };
+        let in_diff = |p: &str| p == "a.test.ts";
+        let ownership = tour.pillar_ownership(in_diff);
+        assert_eq!(ownership, vec![("p-1".to_string(), Vec::<String>::new())]);
+    }
+
+    #[test]
+    fn find_finding_thread_root_prefers_question_over_github() {
+        let mut ai = AiState::default();
+        ai.questions = Some(ErQuestions {
+            version: 1,
+            diff_hash: "h".into(),
+            questions: vec![PrivateAnnotation {
+                id: "q-root".into(),
+                timestamp: String::new(),
+                file: "a.rs".into(),
+                hunk_index: Some(0),
+                line_start: Some(1),
+                line_end: None,
+                line_content: String::new(),
+                text: "stub".into(),
+                resolved: false,
+                stale: false,
+                context_before: vec![],
+                context_after: vec![],
+                old_line_start: None,
+                side: "RIGHT".to_string(),
+                hunk_header: String::new(),
+                anchor_status: "original".into(),
+                relocated_at_hash: String::new(),
+                in_reply_to: None,
+                author: "You".into(),
+                promoted_to: None,
+                finding_ref: Some("f-1".into()),
+                ai_action: None,
+                blob_id: None,
+            }],
+        });
+        ai.github_comments = Some(ErGithubComments {
+            version: 1,
+            diff_hash: "h".into(),
+            github: None,
+            comments: vec![GithubComment {
+                id: "c-root".into(),
+                timestamp: String::new(),
+                file: "a.rs".into(),
+                hunk_index: Some(0),
+                line_start: Some(1),
+                line_end: None,
+                line_content: String::new(),
+                comment: "stub".into(),
+                in_reply_to: None,
+                resolved: false,
+                source: "local".into(),
+                github_id: None,
+                author: "You".into(),
+                outdated: false,
+                stale: false,
+                context_before: vec![],
+                context_after: vec![],
+                old_line_start: None,
+                hunk_header: String::new(),
+                anchor_status: "original".into(),
+                relocated_at_hash: String::new(),
+                finding_ref: Some("f-1".into()),
+                side: "RIGHT".into(),
+            }],
+        });
+        assert_eq!(
+            find_finding_thread_root(&ai, "f-1").as_deref(),
+            Some("q-root")
+        );
+        ai.questions = None;
+        assert_eq!(
+            find_finding_thread_root(&ai, "f-1").as_deref(),
+            Some("c-root")
+        );
+    }
+}

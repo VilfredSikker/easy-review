@@ -1,13 +1,14 @@
 <script lang="ts">
-  import type { AiSnapshot, DiagramSnapshot } from "$lib/types";
+  import type { Ai, DiagramView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { copyToClipboard } from "$lib/clipboard";
   import Card from "./ui/Card.svelte";
   import ModalShell from "./ui/ModalShell.svelte";
   import MermaidDiagram from "./MermaidDiagram.svelte";
 
   interface Props {
-    ai: AiSnapshot;
+    ai: Ai;
   }
 
   const { ai }: Props = $props();
@@ -18,7 +19,7 @@
   // A diagram task's kind is `diagram:<kind>`; correlate running/queued tasks
   // with the preset buttons so each shows its own spinner.
   const diagramTasks = $derived(
-    (app.snapshot?.background_tasks ?? []).filter(
+    (pageView.current?.background_tasks ?? []).filter(
       (t) => t.kind.startsWith("diagram:") && (t.status === "running" || t.status === "queued"),
     ),
   );
@@ -46,16 +47,16 @@
     customOpen = false;
   }
 
-  function regenerate(d: DiagramSnapshot) {
+  function regenerate(d: DiagramView) {
     generate(d.kind, d.kind === "custom" ? d.prompt : undefined);
   }
 
-  async function copyMermaid(d: DiagramSnapshot) {
+  async function copyMermaid(d: DiagramView) {
     await copyToClipboard(d.mermaid);
     app.showToast("success", `Copied mermaid source for "${d.title || d.kind}"`);
   }
 
-  function removeDiagram(d: DiagramSnapshot) {
+  function removeDiagram(d: DiagramView) {
     if (confirmDeleteId !== d.id) {
       confirmDeleteId = d.id;
       return;
@@ -81,7 +82,6 @@
   }
 </script>
 
-<!-- ── Generate ──────────────────────────────────────────────────────────── -->
 <Card>
   <p class="text-[11px] font-semibold text-fg mb-1">Diagrams</p>
   <p class="text-[10px] text-muted leading-relaxed mb-3">
@@ -120,7 +120,6 @@
       </button>
     {/each}
 
-    <!-- Custom prompt -->
     {#if customOpen}
       <div class="rounded-lg border border-border bg-surface p-2.5 space-y-2">
         <textarea
@@ -167,7 +166,6 @@
   </div>
 </Card>
 
-<!-- ── Generated diagrams ────────────────────────────────────────────────── -->
 {#if diagrams.length > 0}
   <div class="space-y-3">
     {#each diagrams as d (d.id)}
@@ -196,7 +194,6 @@
               <p class="text-[10px] text-fg-3 mt-1 italic leading-snug break-words">"{d.prompt}"</p>
             {/if}
           </div>
-          <!-- Row actions -->
           <div class="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
@@ -238,7 +235,6 @@
           </div>
         </div>
 
-        <!-- Click to expand -->
         <button
           type="button"
           onclick={() => { expandedId = d.id; }}
@@ -252,7 +248,6 @@
   </div>
 {/if}
 
-<!-- ── Expanded diagram modal ────────────────────────────────────────────── -->
 <ModalShell
   open={expandedDiagram !== null}
   ariaLabel={expandedDiagram?.title ?? "Diagram"}

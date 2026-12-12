@@ -21,7 +21,7 @@ Desktop GitHub access shells out to `gh`, which no hosted surface can inherit (A
 - Web/mobile PR review, no subprocess: OAuth token in Keychain / Keystore.
 - No snapshot rebuild when only sidebar chrome changed.
 - `gh` stays the desktop default until an HTTP transport proves parity.
-- Same UX contract: `AppSnapshot` plus revision, unchanged revision answered `snapshot: null`.
+- Same UX contract: `PageView` plus revision, unchanged revision answered `snapshot: null`.
 - Keep `REMOTE_PR_MAX_*` semantics; server-side diff generation is an option for huge PRs.
 
 ---
@@ -46,7 +46,7 @@ flowchart TB
     WHIn[Webhook handler]
     Cache[(Domain caches)]
     Gen[Cache generation counters]
-    Engine[er-engine snapshot builder]
+    Engine[er-service snapshot builder]
     Hub[SSE or WebSocket hub]
   end
 
@@ -138,11 +138,11 @@ Intended shape: one transport seam in the engine, `gh` subprocess default, HTTP 
 
 ## Client snapshot transport (web/mobile)
 
-- `GET /v1/snapshot?revision={last}` → `{ revision, snapshot: null | AppSnapshot }`
+- `GET /v1/snapshot?revision={last}` → `{ revision, snapshot: null | PageView }`
 - A `revision` event makes the client poll once, as `er://revision` plus `poll` does today.
 - Later: patch events for sidebar-only fields, so a chrome change never re-serializes the diff payload (the desktop merges chrome-only responses over hunks it holds — ADR 0016).
 
-Diff parsing stays in er-engine: server-side, or WASM/FFI on device ([mobile-port.md](./mobile-port.md) §2).
+Diff parsing stays in the Rust crates (er-git, er-core): server-side, or WASM/FFI on device ([mobile-port.md](./mobile-port.md) §2).
 
 ---
 
@@ -150,7 +150,7 @@ Diff parsing stays in er-engine: server-side, or WASM/FFI on device ([mobile-por
 
 | Phase | Deliverable | Status |
 |-------|-------------|--------|
-| **0** | Idle CPU: revision decoupling, push, content/chrome split | Landed (ADR 0011, ADR 0016) |
+| **0** | Idle CPU: revision decoupling, push, content/chrome split | Landed (ADR 0011 and ADR 0016, both replaced by ADR 0072) |
 | **1** | HTTP transport behind a feature flag | Not started |
 | **2** | Per-domain cache generations | Not started |
 | **3** | Webhook receiver + `er_*` cache tables | Not started |
@@ -172,9 +172,9 @@ The GitHub API layer is roughly 35% of the mobile port ([mobile-port.md](./mobil
 
 ## References
 
-- [`crates/er-engine/src/github.rs`](../crates/er-engine/src/github.rs) — `gh` wrapper
-- [`crates/er-engine/src/app/state/github_sync.rs`](../crates/er-engine/src/app/state/github_sync.rs) — comment sync and anchor resolution
-- [`crates/er-desktop/src/commands.rs`](../crates/er-desktop/src/commands.rs) — revision counters and `poll`
-- [`crates/er-desktop/src/snapshot.rs`](../crates/er-desktop/src/snapshot.rs) — snapshot builder, meta fingerprint
-- [`pr_cache.rs`](../crates/er-desktop/src/pr_cache.rs), [`gh_status_cache.rs`](../crates/er-desktop/src/gh_status_cache.rs) — TTL-gated chrome caches
+- [`crates/er-github/`](../crates/er-github/) — the `GitHub` port and its `gh` adapter
+- [`crates/er-service/src/github_sync.rs`](../crates/er-service/src/github_sync.rs) — comment sync and anchor resolution
+- [`crates/er-desktop/src/revision_watcher.rs`](../crates/er-desktop/src/revision_watcher.rs) — follows `desktop_revision` and wakes the backend tick
+- [`crates/er-service/src/app_records/sidebar.rs`](../crates/er-service/src/app_records/sidebar.rs) — PR and GitHub status types; [`meta_refresh.rs`](../crates/er-service/src/app_records/meta_refresh.rs) — meta fingerprint
+- [`pr_cache.rs`](../crates/er-service/src/app_records/pr_cache.rs), [`gh_status_cache.rs`](../crates/er-service/src/app_records/gh_status_cache.rs) — TTL-gated chrome caches
 - `ER_DESKTOP_PROFILE_POLL=1` → [`profile_log.rs`](../crates/er-desktop/src/profile_log.rs)

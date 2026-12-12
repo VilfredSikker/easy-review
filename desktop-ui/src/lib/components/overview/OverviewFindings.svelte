@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { AiSnapshot, FlatFinding } from "$lib/types";
+  import type { Ai, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { navigateToFinding } from "$lib/dom";
@@ -9,29 +10,29 @@
   import { baseName } from "$lib/shortFileName";
   import { shortAge } from "$lib/relativeTime";
   import { findingAgentLabels } from "$lib/aiReviewAgents";
-  import { findingLocation, SEVERITIES } from "$lib/components/rpanel/findingsPanel";
+  import { detachedFindingsLine, findingLocation, SEVERITIES } from "$lib/components/rpanel/findingsPanel";
+  import { rightRail } from "$lib/stores/rightRail.svelte";
+  import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
+  import { sentPromoteBody } from "$lib/findingFix";
   import {
     canPromote,
     confidenceWord,
     lensCaption,
     overviewFindingsView,
-    promoteBody,
   } from "./findingsList";
 
   interface Props {
-    /** Defaults to the live snapshot's review; stories pass one. */
-    ai?: AiSnapshot | null;
-    /** Defaults to whether the PR diff view is on screen. */
+    ai?: Ai | null;
     onPrView?: boolean;
   }
 
   const { ai: aiOverride, onPrView: prViewOverride }: Props = $props();
 
-  const ai = $derived(aiOverride !== undefined ? aiOverride : (app.snapshot?.ai ?? null));
+  const ai = $derived(aiOverride !== undefined ? aiOverride : (pageView.current?.ai ?? null));
   const onPrView = $derived(
-    prViewOverride ?? activeDiffSource(app.snapshot?.mode, app.snapshot?.tour?.scope) === "pr",
+    prViewOverride ?? activeDiffSource(pageView.current?.mode, pageView.current?.tour?.scope) === "pr",
   );
   // The Gate (CONTEXT.md) the right panel and the diff use, so the three lists
   // never disagree about which findings exist.
@@ -39,7 +40,7 @@
   const view = $derived(overviewFindingsView(ai, minTrust));
   const caption = $derived(lensCaption(view.lenses, view.reviewerCount));
   const hasReview = $derived(
-    !!ai && (ai.has_review_json || view.openCount > 0 || view.resolvedCount > 0),
+    !!ai && (ai.has_review_json || view.openCount > 0 || view.resolvedCount > 0 || view.detachedCount > 0),
   );
   const age = $derived(ai?.review_created_at ? shortAge(ai.review_created_at) : "");
 
@@ -47,6 +48,12 @@
   const SEV_BG = { high: "bg-risk-high", med: "bg-risk-med", low: "bg-risk-low" } as const;
 
   const fileLine = (f: FlatFinding) => (f.line === null ? f.file : `${f.file}:${f.line}`);
+
+  function showDetached() {
+    rightPanelTab.set("findings");
+    rightRail.expand();
+    reviewPage.show("diff");
+  }
 
   async function open(finding: FlatFinding) {
     reviewPage.show("diff");
@@ -57,20 +64,25 @@
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved(finding: FlatFinding) {
     const command = finding.resolved ? "unresolve_finding" : "resolve_finding";
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked(command);
     void app.cmd(command, { findingId: finding.id });
   }
 
   let promoting = $state<FlatFinding | null>(null);
-  const promotingThread = $derived(
-    promoting?.thread_id ? (ai?.threads.find((t) => t.id === promoting?.thread_id) ?? null) : null,
-  );
+  let promoteError = $state<string | null>(null);
 
-  function submitPromote(body: string) {
+  async function submitPromote(body: string) {
     if (!promoting) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("promote_finding_to_comment");
-    void app.cmd("promote_finding_to_comment", { findingId: promoting.id, body });
-    promoting = null;
+    promoteError = null;
+    try {
+      await app.cmd(
+        "promote_finding_to_comment",
+        { findingId: promoting.id, body: sentPromoteBody(body, promoting.promote_body ?? "") },
+        { throwOnError: true },
+      );
+      promoting = null;
+    } catch (e) {
+      promoteError = e instanceof Error ? e.message : String(e);
+    }
   }
 </script>
 
@@ -161,9 +173,19 @@
           </div>
         </div>
       {:else}
-        <p class="m-0 px-3.5 py-3 text-[12.5px] text-fg-3">No findings in this review.</p>
+        <p class="m-0 px-3.5 py-3 text-[12.5px] text-fg-3">
+          {view.detachedCount > 0 ? "No placed findings in this review." : "No findings in this review."}
+        </p>
       {/each}
     </div>
+    {#if view.detachedCount > 0}
+      <button
+        type="button"
+        class="mt-1.5 block text-left text-[11.5px] text-warning hover:underline"
+        title="Open the Findings tab's Could not reattach section"
+        onclick={showDetached}
+      >{detachedFindingsLine(view.detachedCount)}</button>
+    {/if}
     {#if view.gatedCount > 0}
       <!-- Said out loud because a list that is quietly shorter is how people stop trusting it. -->
       <p class="m-0 mt-1.5 text-[11.5px] text-fg-3">{view.gatedCount} below the confidence gate</p>
@@ -175,8 +197,9 @@
   open={promoting != null}
   kind="finding"
   sourceId={promoting?.id ?? ""}
-  initialBody={promoting ? promoteBody(promoting, promotingThread) : ""}
+  initialBody={promoting?.promote_body ?? ""}
   targetLineLabel={promoting ? fileLine(promoting) : ""}
+  error={promoteError}
   onSubmit={submitPromote}
-  onClose={() => (promoting = null)}
+  onClose={() => { promoting = null; promoteError = null; }}
 />

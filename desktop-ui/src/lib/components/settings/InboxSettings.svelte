@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ConfigFieldValue, ConfigHubField } from "$lib/types";
+  import type { ConfigFieldValue, ConfigHubField } from "$lib/pageTypes";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsButton from "./SettingsButton.svelte";
@@ -21,7 +21,6 @@
   const query = useSettingsQuery();
   const groups = $derived(groupInboxFields(fields));
   const count = $derived(inboxOnCount(groups));
-  // The group headers are the only text outside a row.
   const groupTitles = $derived(groups.map((g) => g.title));
   const testVisible = $derived(matchesQuery(query(), "Inbox", ...groupTitles, ...rowTerms(GENERAL_ROWS.testNotification)));
   let busyGroup = $state<string | null>(null);

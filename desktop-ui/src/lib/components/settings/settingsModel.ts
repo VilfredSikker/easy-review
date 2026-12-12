@@ -1,10 +1,9 @@
-import type { ConfigHubField, SettingsTab } from "$lib/types";
+import type { ConfigHubField, SettingsTab } from "$lib/pageTypes";
 
 export interface SettingsTabMeta {
   id: SettingsTab;
   label: string;
   blurb: string;
-  /** Mono glyph in the left nav. */
   icon: string;
 }
 
@@ -30,7 +29,7 @@ export const SETTINGS_TABS: SettingsTabMeta[] = [
   {
     id: "projects",
     label: "Projects",
-    blurb: "Per-project triage, size limits and review ignore patterns.",
+    blurb: "What reviewers skip in each project: oversized pull requests and ignored paths.",
     icon: "▤",
   },
   { id: "terminal", label: "Terminal", blurb: "TUI (er) only: view modes, display and key hints.", icon: "›_" },
@@ -43,7 +42,6 @@ export interface FieldSection {
   fields: ConfigValueField[];
 }
 
-/** Split the engine's flat field list at its section markers. */
 export function sectionsOf(fields: ConfigHubField[]): FieldSection[] {
   const out: FieldSection[] = [];
   let current: FieldSection = { title: null, fields: [] };
@@ -59,7 +57,6 @@ export function sectionsOf(fields: ConfigHubField[]): FieldSection[] {
   return out;
 }
 
-/** Look up fields by key, for the tabs that lay their rows out by hand. */
 export function fieldMap(fields: ConfigHubField[]): Map<string, ConfigValueField> {
   const out = new Map<string, ConfigValueField>();
   for (const field of fields) {
@@ -68,8 +65,6 @@ export function fieldMap(fields: ConfigHubField[]): Map<string, ConfigValueField
   return out;
 }
 
-/** The fields in `keys` order that the engine actually sent. A key the engine
- * dropped disappears rather than rendering an empty row. */
 export function pickFields(map: Map<string, ConfigValueField>, keys: readonly string[]): ConfigValueField[] {
   return keys.flatMap((key) => {
     const field = map.get(key);
@@ -77,7 +72,6 @@ export function pickFields(map: Map<string, ConfigValueField>, keys: readonly st
   });
 }
 
-/** Keys the hand-built General, AI and Review layouts place themselves. */
 export const CLAIMED_KEY_PREFIXES = [
   "display.theme",
   "commands.",
@@ -104,7 +98,6 @@ export function unclaimedSections(fields: ConfigHubField[]): FieldSection[] {
     .filter((section) => section.fields.length > 0);
 }
 
-/** A cycle whose every option is an integer reads as a count, so it gets a stepper. */
 export function isNumericCycle(options: string[]): boolean {
   return options.length > 1 && options.every((o) => /^-?\d+$/.test(o));
 }
@@ -121,15 +114,12 @@ export function stepOption(options: string[], value: string, delta: 1 | -1): str
   return next ?? null;
 }
 
-/** Whether any of `texts` contains the query, case-insensitively. An empty
- * query matches everything. */
 export function matchesQuery(query: string, ...texts: (string | null | undefined)[]): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return texts.some((t) => !!t && t.toLowerCase().includes(q));
 }
 
-/** Display text for an engine option such as `new-and-push` or `contrast-dark`. */
 export function optionLabel(option: string): string {
   if (option === "xhigh") return "XHigh";
   return option
@@ -138,6 +128,5 @@ export function optionLabel(option: string): string {
     .join(" ");
 }
 
-/** The page's text input: mono, row height, accent focus ring. */
 export const INPUT_CLASS =
   "h-7 px-[9px] rounded-[7px] border border-border bg-bg text-fg text-xs font-mono outline-none min-w-0 flex-1 placeholder:text-muted focus:border-accent/60";

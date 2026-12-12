@@ -1,6 +1,13 @@
-import type { Confidence, FlatFinding } from "$lib/types";
-import { findingPassesTrust, TRUST_RANK } from "$lib/diffAnnotations";
-import { ALL_REVIEWERS, filterByAgent, uniqueAgentLabels, type AgentFilter } from "$lib/aiReviewAgents";
+import type { Confidence, FlatFinding } from "$lib/pageTypes";
+import type { OpenFindingCounts, ReviewRoundLine, StepBackCard } from "$lib/types";
+import { findingDrawable, findingPassesTrust, TRUST_RANK } from "$lib/diffAnnotations";
+import {
+  ALL_REVIEWERS,
+  EMPTY_FINDINGS_STATUS,
+  filterByAgent,
+  uniqueAgentLabels,
+  type AgentFilter,
+} from "$lib/aiReviewAgents";
 
 export type Severity = FlatFinding["severity"];
 export type SeverityFilter = "all" | Severity;
@@ -10,13 +17,13 @@ export const SEVERITIES: readonly Severity[] = ["high", "med", "low"];
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, med: 1, low: 2 };
 
 export interface FindingsPanelView {
-  /** What the list draws, in draw order. */
   rows: FlatFinding[];
+  ownRows: FlatFinding[];
+  preExistingRows: FlatFinding[];
   /** Open findings per severity, before the gate and the tile filter: a tile
    *  counts what clicking it would show, not what is already shown. */
   counts: Record<Severity, number>;
   openCount: number;
-  /** Files carrying at least one open finding. */
   fileCount: number;
   resolvedCount: number;
   /** Open rows matching the tile filter that the gate holds back. Said out
@@ -40,11 +47,12 @@ export function findingsPanelView(
   resolved: readonly FlatFinding[],
   opts: FindingsPanelOpts,
 ): FindingsPanelView {
+  const placed = open.filter(findingDrawable);
   const counts: Record<Severity, number> = { high: 0, med: 0, low: 0 };
-  for (const f of open) counts[f.severity]++;
+  for (const f of placed) counts[f.severity]++;
 
   const bySeverity = (f: FlatFinding) => opts.severity === "all" || f.severity === opts.severity;
-  const candidates = open.filter(bySeverity);
+  const candidates = placed.filter(bySeverity);
   const visibleOpen = candidates.filter((f) => findingPassesTrust(f, opts.minTrust));
   const visibleResolved = opts.showResolved
     ? resolved.filter((f) => bySeverity(f) && findingPassesTrust(f, opts.minTrust))
@@ -59,17 +67,20 @@ export function findingsPanelView(
       (a.line ?? 0) - (b.line ?? 0),
   );
 
+  const apart = (f: FlatFinding) => f.pre_existing && !f.security_stage;
+
   return {
     rows,
+    ownRows: rows.filter((f) => !apart(f)),
+    preExistingRows: rows.filter(apart),
     counts,
-    openCount: open.length,
-    fileCount: new Set(open.map((f) => f.file)).size,
+    openCount: placed.length,
+    fileCount: new Set(placed.map((f) => f.file)).size,
     resolvedCount: resolved.length,
     gatedCount: candidates.length - visibleOpen.length,
   };
 }
 
-/** Clicking the active tile again clears it, so a tile is its own off switch. */
 export function toggleSeverity(current: SeverityFilter, clicked: Severity): SeverityFilter {
   return current === clicked ? "all" : clicked;
 }
@@ -83,18 +94,15 @@ export function findingLens(finding: Pick<FlatFinding, "raised_by" | "lens_categ
   return finding.raised_by[finding.raised_by.length - 1] ?? "";
 }
 
-/** Truncate from the end with an ellipsis; file names lead with what differs. */
 export function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 2)}…` : text;
 }
 
-/** `name:line` for a row; a finding without a line names only the file. */
 export function findingLocation(name: string, line: number | null, max = 24): string {
   const shown = clip(name, max);
   return line === null ? shown : `${shown}:${line}`;
 }
 
-/** Arbiter rulings as one line: "2 dropped, 1 merged by arbiter", or null. */
 export function arbiterSummary(counts: {
   arbiter_dropped: number;
   arbiter_merged: number;
@@ -108,10 +116,50 @@ export function arbiterSummary(counts: {
   return parts.length > 0 ? `${parts.join(", ")} by arbiter` : null;
 }
 
+export function notPostedSummary(counts: { not_posted: number }): string | null {
+  return counts.not_posted > 0 ? `${counts.not_posted} found and not posted` : null;
+}
+
+export function recurringSummary(counts: { recurring: number }): string | null {
+  return counts.recurring > 0 ? `${counts.recurring} recurring` : null;
+}
+
+const ROUND_KIND_LABELS: Record<string, string> = {
+  full: "full",
+  changes_only: "changes only",
+  full_by_hand: "full, by hand",
+};
+
+export function roundSummary(round: ReviewRoundLine | null | undefined): string | null {
+  if (!round) return null;
+  const parts = [
+    `Round ${round.n}`,
+    ROUND_KIND_LABELS[round.kind] ?? round.kind,
+    round.passed ? "passed" : `${round.blocking_open} important open`,
+  ];
+  if (round.not_posted > 0) parts.push(`${round.not_posted} found and not posted`);
+  return parts.join(" · ");
+}
+
+export interface StepBackView {
+  title: string;
+  body: string;
+  patterns: string[];
+  action: string;
+}
+
+export function stepBackView(card: StepBackCard): StepBackView {
+  return {
+    title: "Step back",
+    body: `Review stopped after round ${card.after_round}: each of the last rounds left an Important finding open. Fix the pattern at its root, or review everything again.`,
+    patterns: card.patterns,
+    action: "Review everything again",
+  };
+}
+
 export interface ReviewerScope {
   open: FlatFinding[];
   resolved: FlatFinding[];
-  /** Reviewers the picker offers, in registry order. */
   labels: string[];
 }
 
@@ -126,7 +174,7 @@ export function scopeToReviewer(
 ): ReviewerScope {
   const findings = ai?.findings ?? [];
   return {
-    open: filterByAgent(findings, filter),
+    open: filterByAgent(findings, filter).filter(findingDrawable),
     resolved: filterByAgent(ai?.resolved_findings ?? [], filter),
     labels: uniqueAgentLabels(findings, Object.keys(ai?.agent_summaries ?? {})),
   };
@@ -140,4 +188,27 @@ export function showReviewerPicker(labels: readonly string[], filter: AgentFilte
 }
 export function showEscalationDetails(finding: FlatFinding, expandedId: string | null): boolean {
   return finding.arbiter_verdict === "escalated" && finding.id === expandedId;
+}
+
+export function openFindingsTone(open: OpenFindingCounts): string {
+  if (open.all_answered) return "text-add-fg";
+  if (open.must_fix > 0) return "text-risk-med";
+  return "text-fg-3";
+}
+
+export function openFindingsLabel(open: OpenFindingCounts): string {
+  if (open.all_answered) return "✓ answered";
+  let label = `${open.must_fix} open`;
+  if (open.nits > 0) label += ` +${open.nits} ${open.nits === 1 ? "nit" : "nits"}`;
+  if (open.pre_existing > 0) label += ` +${open.pre_existing} pre-existing`;
+  return label;
+}
+
+export function detachedFindingsLine(detached: number): string | null {
+  return detached > 0 ? `${detached} could not reattach` : null;
+}
+
+export function emptyFindingsStatus(detached: number): { text: string; tone: string } {
+  if (detached === 0) return { text: EMPTY_FINDINGS_STATUS, tone: "text-add-fg" };
+  return { text: `No placed findings; ${detached} could not reattach`, tone: "text-warning" };
 }

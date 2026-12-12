@@ -6,11 +6,10 @@ Cargo workspace at the repo root:
 
 | Crate / package | Output | Role |
 |-----------------|--------|------|
-| `er-engine` | library | Core logic (git, AI sidecars, state) — shared by TUI and desktop |
+| `er-service` | library | The service both front ends drive: state, use cases and workflows |
 | `er-tui` | `er` binary | Terminal UI |
 | `er-desktop` | `er-desktop` binary | Tauri desktop shell |
 | `er-mcp` | `er-mcp` binary | MCP stdio server exposing the PR review API |
-| `er-crap` | `er-crap` binary | CRAP-metric reporter behind the quality gate |
 | `desktop-ui` | Vite bundle | Svelte frontend (bundled by Tauri at build time) |
 
 Run Rust commands from the **repo root** unless noted. Prefer scoped builds — compiling the whole workspace pulls in Tauri and can bloat `target/` to tens of GB.
@@ -46,7 +45,7 @@ Defined in [`.cargo/config.toml`](../.cargo/config.toml). Each alias runs [`carg
 | `cargo tui-build` | `scripts/er-tui.sh build -p er-tui` | Dev build of terminal `er` → `target/tui/` |
 | `cargo tui-release` | `scripts/er-tui.sh build --release -p er-tui` | Release build → `target/tui/release/er` |
 | `cargo tui-install` | `scripts/er-tui.sh install --path crates/er-tui` | Install `er` to `~/.cargo/bin` |
-| `cargo tui-test` | `scripts/er-tui.sh test -p er-engine -p er-tui` | Fast tests (no desktop) |
+| `cargo tui-test` | `scripts/er-tui.sh test -p er-service -p er-tui -p er-store` | Fast tests (no desktop) |
 | `cargo tui-run` | `scripts/er-tui.sh run -p er-tui` | Run TUI from repo root |
 | `cargo tui …` | `scripts/er-tui.sh …` | Passthrough to scoped cargo |
 | `cargo er-dev` | `scripts/tauri-dev.sh` | Desktop dev (`target/desktop/`) |
@@ -59,7 +58,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 | Script | `CARGO_TARGET_DIR` | Purpose |
 |--------|-------------------|---------|
-| [`scripts/er-tui.sh`](../scripts/er-tui.sh) | `target/tui` | TUI / engine builds and tests |
+| [`scripts/er-tui.sh`](../scripts/er-tui.sh) | `target/tui` | TUI and library builds and tests |
 | [`scripts/tauri-dev.sh`](../scripts/tauri-dev.sh) | `target/desktop` | Tauri dev server |
 | [`scripts/tauri-build.sh`](../scripts/tauri-build.sh) | `target/desktop` | Desktop release bundle (`.app` + `.dmg`, ad-hoc) |
 | [`scripts/tauri-sign-release.sh`](../scripts/tauri-sign-release.sh) | `target/desktop` | Signed + notarized release (Developer ID) |
@@ -67,7 +66,7 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ```bash
 ./scripts/er-tui.sh build -p er-tui
-./scripts/er-tui.sh test -p er-engine -p er-tui
+./scripts/er-tui.sh test -p er-service -p er-tui -p er-store
 ./scripts/er-tui.sh run -p er-tui -- --filter '*.rs'
 ./scripts/tauri-dev.sh --logs arena
 ./scripts/cargo-gc.sh              # manual reclaim; --force also drops target/desktop
@@ -75,18 +74,18 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 
 ## Per-crate: local dev
 
-### `er-engine` (library)
+### `er-service` (library)
 
 No binary — build via dependents or check directly.
 
 ```bash
 # Dev
-cargo check -p er-engine
-cargo test -p er-engine
-./scripts/er-tui.sh test -p er-engine
+cargo check -p er-service
+cargo test -p er-service
+./scripts/er-tui.sh test -p er-service
 
-# Debug logging (git diffs)
-ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # overwrites er_debug.log in the system temp dir (/tmp on Linux, $TMPDIR on macOS) per diff call
+# Debug logging (agent runs)
+ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # keeps each agent run's full transcript in <er dir>/debug-agent.log
 ```
 
 ### `er-tui` (terminal `er`)
@@ -130,6 +129,16 @@ ER_DESKTOP_PROFILE_POLL=1 ER_LOG=profile ./scripts/tauri-dev.sh
 
 Rust logs `er-desktop kind=…` to stderr; the webview logs `[er-profile]` to devtools console. See [`crates/er-desktop/agent.md`](../crates/er-desktop/agent.md) for log groups.
 
+**Main-thread stall log (any build, opt-in):** in the inspector (right-click → Inspect Element; release builds have it) run `__erPerf.enable()`, which sets `localStorage.erProfilePoll = "1"` and reloads; `__erPerf.disable()` turns it off. The command palette's "Toggle performance log" does the same. To skip the inspector, build with `ER_DESKTOP_PROFILE_POLL=1 just install-desktop`. When off, only the `__erPerf` stub is installed. Stalls of 10 s or more are ignored (sleep or window occlusion), and span fields should be numbers or enum-like strings only, since slow spans reach the log file.
+
+1. Idle 5 s, hover down the file list, scroll a large diff, then switch Overview → Diff → Tour and back a few times.
+2. Run `copy(__erPerf.json())` and send the result: per-kind count, total, max and p95 over the last 60 s, and the last 50 stalls with the profile marks, last input and view around each.
+3. Without the inspector, send the `[er-perf]` lines from `~/Library/Logs/com.reshape.easy-review/` (a summary every 30 s, plus rate-limited stalls); with `ER_LOG` set they reach the file only if it includes `app`.
+
+**GitHub usage report (any build):** the app counts every `gh` call in memory, by command shape and caller (background or user), with the rate-limit headers `gh api` returns. To send it, run "Copy GitHub usage" from the command palette and paste the JSON: the top shapes this hour and last, a per-minute `gh api rate_limit` sample, and the last 200 calls. Shapes carry no titles, bodies or tokens; owner, repo, PR numbers, shas and branch names are placeholders. Each minute with calls also writes a `[er-github] gh usage:` line to `~/Library/Logs/com.reshape.easy-review/`, and the rate-limit notice's log line lists the top shapes. For one line per call in that file, run "Turn on GitHub call log" from the palette; it stays on across restarts until turned off. To measure one call's GraphQL cost, compare `gh api rate_limit --jq .resources.graphql.used` before and after running it. ADR 0118.
+
+Wrap hot code in `profileSpan(kind, fn)` or `profileStart(kind)` (`desktop-ui/src/lib/perf/span.ts`) to add it to the summary.
+
 ### `desktop-ui` (frontend only)
 
 Storybook / Vite without the Rust backend:
@@ -142,6 +151,10 @@ bun run storybook    # http://localhost:6006
 bun run check        # svelte-check
 bun test src         # unit tests
 ```
+
+`just test-ui-browser` runs `desktop-ui/browser-tests`, which `just test-ui` skips. Playwright pins one headless shell build per version, so the script first runs `playwright install chromium-headless-shell`, which fetches the build matching `desktop-ui/bun.lock` (about 100 MB) and skips it when present. Set `PLAYWRIGHT_BROWSERS_PATH` to keep the download out of `~/.cache/ms-playwright`, which other checkouts share. CI runs them in the `Desktop UI browser tests` job, caching the headless shell by Playwright version, when `desktop-ui` or `crates/er-desktop/src/frame_script.rs` changes.
+
+With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
 
 ## Per-crate: release build
 
@@ -360,6 +373,47 @@ cd desktop-ui && bun run lint:raw                    # every violation, baseline
 `cargo clippy -- -D warnings` fails on the budgeted lints, which are
 warnings by design; use `just clippy`.
 
+The gate also runs static rules over every crate source, each under its own
+code. `er::disk_access` fails a direct `std::fs`, `File::` or `OpenOptions::`
+call in any file off `disk-access.allow` in the root `Cargo.toml`; review keeps
+the list from growing, an entry with no call fails as stale, and test-only code is exempt
+(ADR 0115). `er::store_bytes` fails an `er-store` function that takes written
+bytes, `er::clock_copy` fails a second `now_epoch_ms` or `now_epoch_secs` (or the
+names they had) outside `er_core::clock`, `er::front_end_deps` fails er-tui, er-desktop or er-mcp when a
+normal, build or dev dependency (any target table, renames resolved) names a workspace crate
+other than er-service and er-protocol (a test takes the adapters' fixtures from `er_service::test_support`), `er::headless_graph`
+fails when `notify` is reachable from er-service's normal dependencies, and the spawn rules fail a process spawn
+outside its home.
+`er::registry` fails a stored kind used but never registered, a registered kind
+nothing reads, or a text artifact read or written with no `register_text`; it
+has no allow list, so a kind it cannot see is fixed in the composition.
+`er::core_io` fails a filesystem, process, thread or channel path in
+`er-core`, a `glob::glob` walk, a `crate::arena` path outside the arena module,
+and a dependency outside that crate's allow-list. `er-protocol` has an
+allow-list of its own (`serde`, `ts-rs`), so the wire types stay a leaf crate.
+
+The TypeScript in `desktop-ui/src/lib/protocol/generated/` is generated from
+`er-protocol` by `just protocol-gen`; ESLint skips it and nobody edits it by
+hand. `just protocol-check` (part of `just ci`, and a CI job) exports into a
+temporary directory and fails on any difference. On a merge conflict in those
+files, regenerate them. No wire type carries ts-rs's `export` attribute: it
+would make `cargo test` write bindings into the tree, which a test in
+`er-protocol` and CI's clean-tree step after `cargo test` both catch.
+
+Writes that must be atomic go through `er_store::atomic::write_atomic`, whose
+temporary name carries the pid and a process-wide counter. A fixed
+`<file>.tmp` name lets two writers of one path consume each other's file:
+
+```bash
+just atomic-tmp-check   # fails on a fixed temporary name; comments and unique names are ignored
+```
+
+It matches `with_extension("…tmp")` and one-line `format!("…tmp")`. Comment lines
+and plain string literals — test expectations, fake scripts — do not match, but a
+test that builds a fixed name with `format!` is flagged like production code:
+build such an expectation from plain parts, or go through the helper. CI runs it
+in the Clippy job.
+
 Disable one site, with the reason, rather than growing a baseline:
 
 - Rust: `#[expect(clippy::lint, reason = "…")]`. It fails once the lint stops
@@ -412,6 +466,36 @@ curl -fsSL .../install.sh | bash -s -- --version v0.3.0
 - TUI work → `./scripts/er-tui.sh` (`target/tui`)
 - Desktop work → `./scripts/tauri-dev.sh` (`target/desktop`)
 - Reclaim disk → `./scripts/cargo-gc.sh` (prunes when `target/debug` exceeds ~8 GB or 80k files)
+- Iterate with `cargo check -p <crate>`: it type-checks without generating or linking binaries, so it is faster and writes far less. Run the tests once the change compiles.
+- Dev builds keep line tables only, and dependencies carry no debug info (`[profile.dev]` in [`Cargo.toml`](../Cargo.toml)). Backtraces still name file and line. To step through a dependency in a debugger, raise `debug` locally for that build.
+
+## Several agents in one session
+
+A session that runs agents in parallel worktrees (a lead with implementer and
+reviewer agents) sets these up itself; nothing in the repo enforces them.
+
+- **One target dir per worktree, never shared between worktrees.** Cargo
+  hashes a workspace crate by its path relative to the workspace root and
+  judges freshness by file mtimes, so two checkouts of this repo pointed at one
+  `CARGO_TARGET_DIR` produce the same artifact names. A build in one worktree
+  can then count the other's output as fresh and run the wrong code. Give each
+  agent's worktree its own dir; a reviewer may reuse the dir of the worktree it
+  reviews. Recipes that go through a wrapper script use the wrapper's dir:
+  `scripts/er-tui.sh` sets the worktree's `target/tui` (so do the `cargo tui-*`
+  aliases), and the Tauri scripts its `target/desktop`.
+- **One lock for heavy checks.** Each agent wraps its `cargo test` and
+  `just clippy` runs in `flock` on one lock file the session picks, so they run
+  one at a time and parallel agents do not exhaust memory or disk at once.
+- **`CARGO_INCREMENTAL=0`.** Each agent exports it next to its
+  `CARGO_TARGET_DIR`. An agent runs its checks a few times rather than
+  rebuilding on every edit, so it gains little from the incremental cache, and
+  `du -sh <target>/debug/incremental` shows what the cache costs. Delete a
+  target dir's `debug/incremental` when none of its builds is running.
+- **Sharing dependencies needs a content-keyed cache, not a shared dir.** A
+  compiler cache such as kache or sccache keys outputs by their inputs, so
+  worktrees can reuse each other's dependency builds safely. It restores
+  outputs into each target dir: on a filesystem with copy-on-write cloning the
+  copies share disk blocks; without it, it saves compile time but not disk.
 
 ## Optional: kache compiler cache
 
@@ -463,6 +547,7 @@ Run from a **git repo** (or repo root for path-relative tools):
 | [`scripts/er-freshness-check.sh`](../scripts/er-freshness-check.sh) | Validate base branch + diff hash (used by skills) |
 | [`scripts/er-cleanup-reviews.sh`](../scripts/er-cleanup-reviews.sh) | Remove `.er/review.json`, checklist, summary, etc. |
 | [`scripts/er-cleanup-questions.sh`](../scripts/er-cleanup-questions.sh) | Remove `.er/questions.json` |
+| [`scripts/atomic-tmp-check.sh`](../scripts/atomic-tmp-check.sh) | Fail on a fixed atomic-write temporary name |
 
 Example:
 

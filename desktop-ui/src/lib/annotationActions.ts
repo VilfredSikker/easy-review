@@ -1,8 +1,8 @@
-import type { ThreadSnapshot } from "./types";
+import type { ThreadMessage, ThreadView } from "./pageTypes";
 
 /** Buttons shown on the card itself; everything else lives in the overflow menu. */
 export type PrimaryAction = "askAi" | "elaborate" | "reply" | "sendToAgent" | "resolve" | "promote" | "delete";
-export type OverflowAction = "copy" | "push" | "promoteNote" | "resolve" | "edit" | "validate" | "delete";
+export type OverflowAction = "copy" | "promoteNote" | "resolve" | "edit" | "validate" | "delete";
 
 export interface OverflowItem {
   id: string;
@@ -14,15 +14,27 @@ export interface OverflowItem {
 }
 
 export interface ThreadActionInput {
-  kind: ThreadSnapshot["kind"];
-  synced: boolean;
+  kind: ThreadView["kind"];
   resolved: boolean;
-  /** Already promoted to a GitHub comment. */
   promoted: boolean;
   /** Anchored on a document line outside the diff (ADR 0041). */
   documentAnchored: boolean;
   /** The root message is the reviewer's own, so it can be edited. */
   rootEditable: boolean;
+  deletable?: boolean;
+}
+
+export type DeleteCommand = "delete_thread" | "delete_github_comment";
+
+type DeleteTarget = Pick<ThreadView, "kind" | "github_id">;
+
+export function threadDeleteCommand(thread: DeleteTarget & { root: Pick<ThreadMessage, "kind"> }): DeleteCommand | null {
+  return messageDeleteCommand(thread, thread.root);
+}
+
+export function messageDeleteCommand(thread: DeleteTarget, message: Pick<ThreadMessage, "kind">): DeleteCommand | null {
+  if (thread.kind !== "comment" || thread.github_id == null || message.kind === "ai") return "delete_thread";
+  return message.kind === "you" ? "delete_github_comment" : null;
 }
 
 export interface ThreadActions {
@@ -30,22 +42,20 @@ export interface ThreadActions {
   overflow: OverflowAction[];
 }
 
-const KIND_STYLE: Record<ThreadSnapshot["kind"], { label: string; color: string }> = {
+const KIND_STYLE: Record<ThreadView["kind"], { label: string; color: string }> = {
   comment: { label: "Comment", color: "var(--color-comment)" },
   question: { label: "Question", color: "var(--color-question)" },
   note: { label: "Note", color: "var(--color-note)" },
 };
 
 /** Chip label and token for a kind (ADR 0030): question purple, comment blue, note amber. */
-export const kindStyle = (kind: ThreadSnapshot["kind"]) => KIND_STYLE[kind];
+export const kindStyle = (kind: ThreadView["kind"]) => KIND_STYLE[kind];
 
-/** "L12", "L12–15", or null for a file-level thread. */
 export function lineRangeLabel(line: number, lineEnd?: number | null): string | null {
   if (line <= 0) return null;
   return lineEnd && lineEnd > line ? `L${line}–${lineEnd}` : `L${line}`;
 }
 
-/** How a message's author reads on the card. */
 export function authorLabel(kind: "you" | "human" | "ai", author: string): string {
   if (kind === "you") return "You";
   return kind === "ai" ? "Claude" : author;
@@ -76,17 +86,18 @@ function overflowActions(t: ThreadActionInput): OverflowAction[] {
   const isLocal = t.kind !== "comment";
   const open = !t.resolved;
   const overflow: OverflowAction[] = ["copy"];
-  if (!isLocal && !t.synced) overflow.push("push");
   if (t.kind === "question" && open) overflow.push("promoteNote");
   if (isLocal && open) overflow.push("resolve");
   if (t.rootEditable) overflow.push("edit");
   if (t.kind !== "question") overflow.push("validate");
-  if (!isLocal || !open) overflow.push("delete");
+  if ((!isLocal || !open) && t.deletable !== false) overflow.push("delete");
   return overflow;
 }
 
 /** Tracked agent-command name the backend runs Send to agent under. */
 export const SEND_TO_AGENT_COMMAND = "send-to-agent";
+
+export const FIX_FINDINGS_COMMAND = "fix-findings";
 
 export interface AgentButton {
   label: string;
@@ -109,7 +120,7 @@ export function sendToAgentButton(o: { remotePr: boolean; running: boolean }): A
     };
   }
   if (o.running) {
-    return { label: "Agent working…", title: "An agent is already carrying out a note in this tab", disabled: true };
+    return { label: "Agent working…", title: "An agent is already editing this tab's working tree", disabled: true };
   }
   return {
     label: "Send to agent",
@@ -122,14 +133,14 @@ export function sendToAgentButton(o: { remotePr: boolean; running: boolean }): A
  * Elaborate rewrites the card so it stands on its own; it does not answer. The
  * tooltip says so per kind, so it is not mistaken for Ask AI.
  */
-export function elaborateTitle(kind: ThreadSnapshot["kind"]): string {
+export function elaborateTitle(kind: ThreadView["kind"]): string {
   return kind === "note"
     ? "Rewrite this note into a self-contained instruction an agent can act on (local reply, does not answer)"
     : "Rewrite this question so it stands on its own, naming the code it is about (local reply, does not answer)";
 }
 
 /** One-click Ask AI answers with the kind's own prompt. */
-export function askAiTitle(kind: ThreadSnapshot["kind"]): string {
+export function askAiTitle(kind: ThreadView["kind"]): string {
   return kind === "note"
     ? "Ask AI whether this change is right and what it touches (local reply, not posted to GitHub)"
     : "Ask AI to answer this question from the code (local reply, not posted to GitHub)";

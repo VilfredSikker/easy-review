@@ -18,7 +18,6 @@ import type { AppTheme } from "./themes";
 
 export type DiffBgKind = "add" | "del" | "context";
 
-/** Map a diff line kind (add/del/context/fold) to the background it renders on. */
 export function diffBgKind(kind: string): DiffBgKind {
   return kind === "add" || kind === "del" ? kind : "context";
 }
@@ -38,7 +37,7 @@ function parseHex(hex: string): Rgb | null {
   if (!hex || hex[0] !== "#") return null;
   let h = hex.slice(1);
   if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-  if (h.length === 8) h = h.slice(0, 6); // ignore token alpha
+  if (h.length === 8) h = h.slice(0, 6);
   if (h.length !== 6) return null;
   const n = parseInt(h, 16);
   if (Number.isNaN(n)) return null;
@@ -70,7 +69,6 @@ function contrast(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Contrast ratio between two hex colors (exported for the a11y audit test). */
 export function contrastRatio(a: string, b: string): number {
   const ra = parseHex(a);
   const rb = parseHex(b);
@@ -100,7 +98,6 @@ function nudgeToContrast(fg: Rgb, bg: Rgb, target: number): Rgb {
 
   let lo = 0;
   let hi = 1;
-  // The extreme (black/white) clears AA on every diff background we ship.
   let best = darken ? ([0, 0, 0] as Rgb) : ([255, 255, 255] as Rgb);
   for (let i = 0; i < 22; i++) {
     const t = (lo + hi) / 2;
@@ -151,5 +148,4 @@ export function correctSyntaxColor(
   return out;
 }
 
-/** Minimum contrast this module guarantees (exported for tests). */
 export const MIN_DIFF_CONTRAST = TARGET_CONTRAST;

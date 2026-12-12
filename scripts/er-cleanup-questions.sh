@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-#
-# Remove .er/questions.json (and its archive).
-#
-# Usage: scripts/er-cleanup-questions
 
 set -euo pipefail
 

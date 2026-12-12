@@ -23,10 +23,8 @@ export interface PaletteKeyContext {
   /** The reviewer picker owns the keyboard instead of the list. */
   reviewersView: boolean;
   searchFocused: boolean;
-  /** The search query has non-whitespace text. */
   hasQuery: boolean;
   inSubmenu: boolean;
-  /** `paletteQuickActionKey` for this key. */
   quickAction: "search" | "letter" | null;
 }
 
@@ -91,8 +89,6 @@ export function keybindIndex<T extends { kbd?: string }>(items: readonly T[]): M
   return m;
 }
 
-/// Description for the "Validate / re-anchor" entry: what it would re-anchor,
-/// or why it cannot run.
 export function validateDescription(opts: {
   inScope: boolean;
   scopeDescription: string;

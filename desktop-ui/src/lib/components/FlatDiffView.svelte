@@ -1,9 +1,12 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { openSource as openFile, selectedSource } from "$lib/tabCommands";
+  import { devHeightProbeOn } from "$lib/dev/heightProbe";
   import { app, type DiffViewMode } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { diffResource, loadHashedHunks } from "$lib/stores/diffResource.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
-  import { tabSnapshotCacheKey } from "$lib/tabSnapshotCache";
   import { diffSel } from "$lib/stores/diffSelection.svelte";
   import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
@@ -49,14 +52,18 @@
   } from "$lib/referenceUsages";
   import {
     applyCollapsedFiles,
-    computeUnifiedPairs,
     getCrossFileModel,
     rowLineOnSide,
     unifiedLineSide,
     type CrossFileFlatRow,
   } from "$lib/diffRenderModel";
   import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
-  import { splitRows } from "$lib/splitRows";
+  import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
+  import { filesByPath } from "$lib/fileLookup";
+  import { bindPanWheel } from "$lib/panWheel";
+  import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
+  import { bindDragEnd } from "$lib/dragEnd";
+  import { profileStart } from "$lib/perf/span";
   import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, wrapColsForWidth } from "$lib/lineWrap";
   import {
     scheduleAfterPaint,
@@ -84,7 +91,7 @@
   import { syntaxThemeById } from "$lib/syntaxThemes";
   import { profileLog, profileLogRateLimited } from "$lib/profileLog";
   import { buildTree, flattenForNav } from "$lib/treeFromPaths";
-  import type { AppSnapshot, FileSnapshot, LineSnapshot } from "$lib/types";
+  import type { PageView, FileView, Line } from "$lib/pageTypes";
   import { diffGutterPx, maxLineNumber } from "$lib/splitDiffLayout";
   import DiffToolbar from "./DiffToolbar.svelte";
   import {
@@ -101,7 +108,6 @@
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
   import DocumentSideColumn from "./DocumentSideColumn.svelte";
 
-  /** Prevents highlight $effect from re-applying spans in a reactive loop. */
   /* eslint-disable svelte/prefer-svelte-reactivity -- span/stub memo bookkeeping that is non-reactive on purpose; making it reactive would bring back the effect loops it exists to prevent */
   const _spansAppliedKeys = new Set<string>();
   /** Source indices that came back still-lazy after a parse attempt (no parseable
@@ -139,13 +145,6 @@
     return true;
   }
 
-  function evictSpanKeysForPath(filePath: string): void {
-    const prefix = `${filePath}::`;
-    for (const key of _spansAppliedKeys) {
-      if (key.startsWith(prefix)) _spansAppliedKeys.delete(key);
-    }
-  }
-
   function syntaxHighlightingEnabled(): boolean {
     return true;
   }
@@ -155,20 +154,20 @@
   }
   const { viewModeOverride = null }: Props = $props();
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   $effect(() => { diffPreview.sync(snapshot); });
   $effect(() => { imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
   // folder chains collapsed). Reuses the memoized buildTree + flattenForNav
   // already used by keyboard nav (`j`/`k`), so tree and diff render in lockstep.
-  const orderedFiles = $derived.by<FileSnapshot[]>(() => {
+  const orderedFiles = $derived.by<FileView[]>(() => {
     const all = snapshot?.files ?? [];
     if (all.length === 0) return [];
     const byPath = new Map(all.map((f) => [f.path, f]));
     // Tour mode: order files by the tour's pillar sequence so each pillar's
     // files are contiguous (its header is injected before the first one).
     if (snapshot?.mode === "tour" && snapshot.tour?.pillars?.length) {
-      const out: FileSnapshot[] = [];
+      const out: FileView[] = [];
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set used only while this derived builds its list
       const seen = new Set<string>();
       const pushPath = (path: string) => {
@@ -180,7 +179,6 @@
       };
       for (const p of snapshot.tour.pillars) {
         for (const tf of p.files) {
-          // Primary file, then its co-located related files directly after it.
           pushPath(tf.path);
           for (const r of tf.related ?? []) pushPath(r.path);
         }
@@ -191,7 +189,7 @@
       return out;
     }
     const orderedPaths = flattenForNav(buildTree(all));
-    const out: FileSnapshot[] = [];
+    const out: FileView[] = [];
     for (const p of orderedPaths) {
       const f = byPath.get(p);
       if (f) out.push(f);
@@ -209,19 +207,15 @@
   const toolbarNote = $derived(
     commitNote(snapshot?.commits ?? [], snapshot?.selected_commit_sha, app.markLines),
   );
-  /** A tour exists for the current view context (PR vs local branch). */
   const tourAvailable = $derived(
-    (snapshot?.features?.viewTour ?? true) && (snapshot?.tour?.available ?? false),
+    sessionResource.features.viewTour && (snapshot?.tour?.available ?? false),
   );
-  /** False when new changes have landed since the tour was generated. */
   const tourFresh = $derived(snapshot?.tour?.fresh ?? true);
 
   const snapshotKey = $derived(
     snapshot ? `${snapshot.active_tab}:${snapshot.mode}:${snapshot.base}:${snapshot.branch}` : mode,
   );
 
-  /// The findings the diff draws, with the resolved ones merged back in only
-  /// when the toggle asks for them. See `findingsForDiff`.
   const aiForDiff = $derived.by(() => {
     const ai = snapshot?.ai;
     if (!ai) return { threads: [], findings: [] };
@@ -242,7 +236,6 @@
   );
   const threadMap = $derived(annotationIndex.threadMap);
 
-  // ── 50/50 layout: panel geometry, word wrap, in-panel horizontal scroll ───
   // The .band is always viewport-width (no min-width:max-content), so split
   // panels are a fixed 50/50. Long lines either word-wrap (app.wrapLines, the
   // default) or pan horizontally inside their own panel via --dx-l/--dx-r.
@@ -256,7 +249,6 @@
   /** Measured .hscroll (band) width (px). 0 until the observer fires. */
   let bandWidthPx = $state(0);
 
-  /** Width of one code cell's text area (px) for the current view mode. */
   const codeCellWidthPx = $derived(cellWidthPx(bandWidthPx, GUTTER_PX, viewMode === "split"));
 
   /** Column capacity of a code cell — the render model's wrap input. Null when
@@ -280,7 +272,6 @@
     });
   });
 
-  // ── Cross-file model ───────────────────────────────────────────────────────
   const previewPaths = $derived.by(() => {
     diffPreview.revision;
     return snapshot ? diffPreview.paths(snapshot) : new Set<string>();
@@ -289,13 +280,11 @@
     diffPreview.revision;
     return snapshot ? diffPreview.sidePaths(snapshot) : new Set<string>();
   });
-  /** Wrap capacity of the raw half of a side-by-side document. */
   const sideWrapCols = $derived.by(() => {
     if (!wrapEnabled || bandWidthPx <= 0) return null;
     return wrapColsForWidth(Math.max(0, bandWidthPx / 2 - GUTTER_PX - CELL_HPAD_PX), charWPx);
   });
   const tourActive = $derived(snapshot?.mode === "tour");
-  /** The tour's pillars; none outside the Tour, so no header rows are built. */
   const tourPillars = $derived(tourActive ? (snapshot?.tour?.pillars ?? []) : []);
   const pillarHeaders = $derived(pillarHeaderSpecs(tourPillars, files));
   const baseCrossFileModel = $derived(
@@ -335,11 +324,9 @@
     untrack(() => refHighlight.clear());
   });
 
-  // ── D10 measured-height overlay ───────────────────────────────────────────
   let overlayHeights = $state(new Map<string, number>());
   let overlaySerial = $state(0);
 
-  /** Svelte action: report a node's rendered height (ResizeObserver). */
   function measureHeight(node: HTMLElement, onHeight: (px: number) => void) {
     let cb = onHeight;
     const ro = new ResizeObserver(() => cb(node.offsetHeight));
@@ -351,17 +338,24 @@
     };
   }
 
-  // Evict stale overlay entries when the model changes to prevent unbounded growth.
+  let heightEpoch = $state(0);
+
+  function resetOverlayHeights() {
+    overlayHeights = new Map();
+    overlaySerial++;
+    heightEpoch++;
+  }
+
   $effect(() => {
-    const validIds = new Set(crossFileModel.rows.map((r) => r.identity));
-    if (overlayHeights.size === 0) return;
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy assigned whole to the `overlayHeights` $state; reactivity comes from the assignment
-    const next = new Map<string, number>();
-    overlayHeights.forEach((v, k) => { if (validIds.has(k)) next.set(k, v); });
-    if (next.size !== overlayHeights.size) {
+    const rows = crossFileModel.rows;
+    untrack(() => {
+      const end = profileStart("diff_heights_prune");
+      const next = pruneHeights(overlayHeights, rows);
+      end?.({ rows: rows.length, stored: overlayHeights.size, pruned: next ? overlayHeights.size - next.size : 0 });
+      if (!next) return;
       overlayHeights = next;
       overlaySerial++;
-    }
+    });
   });
 
   // Word-wrap geometry changes (toggle, resize) invalidate measured heights —
@@ -375,8 +369,7 @@
     const first = _lastWrapCols === undefined;
     _lastWrapCols = cols;
     if (first) return;
-    overlayHeights = new Map();
-    overlaySerial++;
+    resetOverlayHeights();
   });
 
   // The gutter width moves every code cell and every split annotation track,
@@ -390,8 +383,7 @@
     const first = _lastGutterPx === undefined;
     _lastGutterPx = px;
     if (first) return;
-    overlayHeights = new Map();
-    overlaySerial++;
+    resetOverlayHeights();
   });
 
   // Side by side halves the width of thread and finding cards under the same
@@ -403,48 +395,44 @@
     const first = _lastSideKey === undefined;
     _lastSideKey = key;
     if (first) return;
-    overlayHeights = new Map();
-    overlaySerial++;
+    resetOverlayHeights();
   });
 
-  // Heights arrive one row at a time from the ResizeObserver, so a measurement
-  // pass calls this once per visible row — and each call copied the whole map
-  // and bumped `overlaySerial`, invalidating every derived that reads it. On a
-  // long file that was one full rebuild per row per frame.
-  //
-  // Coalesced to a single flush per frame instead. A row rendered before its
-  // flush lands uses its previous height for at most one frame; the measured
-  // overlay corrects it, which is the same drift-correction this overlay
-  // already relies on.
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- per-frame height buffer, non-reactive on purpose: flushHeights publishes it to `overlayHeights` once per frame, and making it reactive would bring back the per-row rebuild it exists to prevent
-  let pendingHeights = new Map<string, number>();
+  const heightQueue = new RowHeightQueue();
   let heightFlushQueued = false;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- the window's row estimates, read only by the ResizeObserver callback
+  const rowEstimates = new Map<string, number>();
 
   function flushHeights() {
     heightFlushQueued = false;
-    if (pendingHeights.size === 0) return;
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy assigned whole to the `overlayHeights` $state; reactivity comes from the assignment
-    const next = new Map(overlayHeights);
-    for (const [id, px] of pendingHeights) next.set(id, px);
-    pendingHeights = new Map();
+    const end = profileStart("diff_heights_flush");
+    const queued = heightQueue.size;
+    const next = heightQueue.drainInto(overlayHeights, rowIdentities(crossFileModel.rows));
+    if (!next) {
+      end?.({ queued });
+      return;
+    }
     overlayHeights = next;
     overlaySerial++;
+    end?.({ queued, stored: next.size });
+  }
+
+  function scheduleHeightFlush() {
+    if (heightFlushQueued) return;
+    heightFlushQueued = true;
+    requestAnimationFrame(flushHeights);
   }
 
   function onHeightChange(identity: string, actualPx: number) {
-    if (diffSel.dragging) return;
-    // Check the pending value too: without it, a row that reports twice before
-    // the flush would queue a redundant entry (and a redundant rebuild).
-    const settled = pendingHeights.get(identity) ?? overlayHeights.get(identity);
-    if (settled === actualPx) return;
-    pendingHeights.set(identity, actualPx);
-    if (!heightFlushQueued) {
-      heightFlushQueued = true;
-      requestAnimationFrame(flushHeights);
-    }
+    const est = rowEstimates.get(identity);
+    if (heightQueue.offer(identity, actualPx, overlayHeights, est, diffSel.dragging)) scheduleHeightFlush();
   }
 
-  // ── Composer anchor row ───────────────────────────────────────────────────
+  $effect(() => {
+    if (diffSel.dragging) return;
+    if (heightQueue.release()) scheduleHeightFlush();
+  });
+
   // The comment composer renders in flow directly below the last selected line's
   // row, so the lines being commented on stay visible and the rows after them
   // are pushed down instead of being covered.
@@ -472,7 +460,6 @@
       : (crossFileModel.rows[composerAnchorRowIdx]?.identity ?? null),
   );
 
-  /** Rendered height of the in-flow composer (ResizeObserver, integer px). */
   let composerMeasuredPx = $state(0);
   function onComposerHeight(px: number) {
     if (px === composerMeasuredPx) return;
@@ -494,11 +481,8 @@
       : 0,
   );
 
-  // ── Effective geometry (model + overlay) ──────────────────────────────────
-  // baseGeometry = model row heights + measured overlay heights (threads,
-  // findings, Tour pillar headers), before the extras below.
   const baseGeometry = $derived.by<EffectiveGeometry>(() => {
-    overlaySerial; // reactive on overlay changes
+    void overlaySerial;
     const model = crossFileModel;
     if (model.rows.length === 0) {
       return { cumulativeOffsets: [0], totalHeight: 0, rowCount: 0 };
@@ -510,12 +494,14 @@
         rowCount: model.rows.length,
       };
     }
+    const end = profileStart("diff_geometry");
     const offsets = new Array<number>(model.rows.length + 1);
     offsets[0] = 0;
     for (let i = 0; i < model.rows.length; i++) {
       const h = overlayHeights.get(model.rows[i].identity) ?? model.rows[i].height;
       offsets[i + 1] = offsets[i] + h;
     }
+    end?.({ rows: model.rows.length, stored: overlayHeights.size });
     return {
       cumulativeOffsets: offsets,
       totalHeight: offsets[model.rows.length],
@@ -553,7 +539,6 @@
     };
   });
 
-  // ── Scroll + viewport ─────────────────────────────────────────────────────
   let scrollEl: HTMLDivElement | null = $state(null);
   let hscrollEl: HTMLDivElement | null = $state(null);
   let scrollTopPx = $state(0);
@@ -587,7 +572,6 @@
     scrollSaveTimer = setTimeout(() => {
       diffScroll.setScrollTop(curKey, top);
     }, 150);
-    // Idle-debounce tree-follow: write currentFilePath only after 200ms scroll silence.
     if (treeFollowTimer) clearTimeout(treeFollowTimer);
     treeFollowTimer = setTimeout(() => {
       const idx = rowIndexAtOffset(effectiveGeometry, top);
@@ -642,7 +626,6 @@
     return { left, right };
   });
 
-  /** Horizontal overflow per panel: widest line vs the cell's text area. */
   const maxPanLPx = $derived(
     charWPx > 0 ? Math.max(0, Math.ceil(panelMaxCols.left * charWPx - codeCellWidthPx)) : 0,
   );
@@ -652,7 +635,6 @@
       : 0,
   );
 
-  // Reset pan when the diff context, view mode, or wrap setting changes.
   $effect(() => {
     void snapshotKey;
     void viewMode;
@@ -663,7 +645,6 @@
     if (hbarREl) hbarREl.scrollLeft = 0;
   });
 
-  // Clamp when the scrollable range shrinks (resize, collapse, refresh).
   $effect(() => {
     if (panLPx > maxPanLPx) panLPx = maxPanLPx;
     if (panRPx > maxPanRPx) panRPx = maxPanRPx;
@@ -683,7 +664,6 @@
   }
 
   function onDiffWheel(e: WheelEvent) {
-    if (wrapEnabled) return;
     const dx = wheelDx(e);
     if (dx === 0) return;
     if (!e.shiftKey && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
@@ -692,6 +672,8 @@
     e.preventDefault();
     bar.scrollLeft += dx;
   }
+
+  $effect(() => bindPanWheel(scrollEl, !wrapEnabled, onDiffWheel));
 
   /** Measure the rendered monospace character width (drives wrap columns and
    *  pan ranges). Re-run once webfonts finish loading. */
@@ -709,7 +691,6 @@
     if (w > 0) charWPx = w;
   }
 
-  // Track the band (.hscroll) width — panel geometry derives from it.
   $effect(() => {
     const el = hscrollEl;
     if (!el) return;
@@ -721,7 +702,6 @@
     return () => ro.disconnect();
   });
 
-  // ── Virtual window ────────────────────────────────────────────────────────
   const OVERSCAN = 15;
   /**
    * Pixel band rendered beyond the viewport in each direction. Row-count overscan
@@ -747,11 +727,10 @@
   );
   const windowedRows = $derived(crossFileModel.rows.slice(vw.start, vw.end));
 
-  // ── Mark lines: per-line commit attribution for the files in the window ──
   const commits = $derived(snapshot?.commits ?? []);
   const markActive = $derived(markLinesActive(app.markLines, snapshot?.selected_commit_sha, tourActive));
   const commitSlotBySha = $derived(commitSlots(commits));
-  const fileByPath = $derived(new Map(files.map((f) => [f.path, f])));
+  const fileByPath = $derived(filesByPath(files));
 
   $effect(() => {
     snapshotKey;
@@ -773,13 +752,12 @@
 
   function commitColorFor(
     filePath: string,
-    line: Pick<LineSnapshot, "kind" | "old_num" | "new_num"> | null,
+    line: Pick<Line, "kind" | "old_num" | "new_num"> | null,
   ): string | null {
     if (!markActive || !line) return null;
     const f = fileByPath.get(filePath);
     return f ? lineCommitColor(lineCommitStore.get(f.path, f.cache_key), commitSlotBySha, line) : null;
   }
-  // Rendered side-by-side blocks overlapping the rendered rows, at their row top.
   const sideBlocksInWindow = $derived.by(() => {
     const offsets = effectiveGeometry.cumulativeOffsets;
     const top = offsets[vw.start] ?? 0;
@@ -804,7 +782,6 @@
   }
 
 
-  // ── Visible file (for sticky header) ─────────────────────────────────────
   /** Null over a Tour pillar header, which belongs to no file. */
   const visibleFilePath = $derived(
     filePathAtContentTop(effectiveGeometry, crossFileModel.rows, scrollTopLivePx) || null,
@@ -818,7 +795,6 @@
     return row?.type === "file-header" ? row : null;
   });
 
-  // Hide sticky overlay when the real file-header row is in the top band of the row viewport.
   const stickyHeaderHidden = $derived.by(() => {
     if (!visibleFilePath) return false;
     const startRow = crossFileModel.fileStartRow.get(visibleFilePath);
@@ -832,7 +808,6 @@
     !stickyHeaderHidden && visibleFileHeaderRow !== null,
   );
 
-  // ── Tour: pillar rail and pillar-header rows ─────────────────────────────
   /** How far below the top of the rows a header must scroll before its pillar
    *  counts as the one being read; matches the prototype's reading line. */
   const PILLAR_READING_LINE_PX = 60;
@@ -864,7 +839,7 @@
 
   // Ticking a file collapses it through the reviewed transition below, so no
   // explicit collapse here.
-  function toggleTourFile(file: FileSnapshot) {
+  function toggleTourFile(file: FileView) {
     void app.cmd(file.reviewed ? "unmark_reviewed" : "mark_reviewed", { path: file.path });
   }
 
@@ -895,7 +870,6 @@
     _prevReviewedTour = cur;
   });
 
-  // ── Selection validation ─────────────────────────────────────────────────
   let selectionContextKey: string | null = $state(null);
 
   $effect(() => {
@@ -918,85 +892,21 @@
     selectionContextKey = currentContextKey;
   });
 
-  // ── Lazy-load effect ──────────────────────────────────────────────────────
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- in-flight request bookkeeping that is non-reactive on purpose; making it reactive would bring back the effect loops it exists to prevent
   const _requestingFiles = new Set<number>();
   /** Max distinct lazy files fetched per round-trip (bounds how long the backend
    *  holds the app mutex for one call). */
   const REQUEST_FILE_BATCH = 12;
 
-  // `request_file_content` returns only the requested files' `FileSnapshot`s
-  // (not the whole `AppSnapshot`), which we merge in place. This keeps the
-  // viewport-driven lazy round-trip cheap on large diffs — a fast-scroll burst
-  // that reveals several stubs is one call, not N full-snapshot serializations.
-  /** The view a lazy request was issued from. */
-  interface LazyRequestView {
-    tabKey: string | null;
-    tab: AppSnapshot["active_tab"] | undefined;
-    mode: AppSnapshot["mode"] | undefined;
-    base: AppSnapshot["base"] | undefined;
-    branch: AppSnapshot["branch"] | undefined;
-  }
-
-  function lazyRequestView(snap: AppSnapshot | null): LazyRequestView {
-    return {
-      tabKey: snap ? tabSnapshotCacheKey(snap) : null,
-      tab: snap?.active_tab,
-      mode: snap?.mode,
-      base: snap?.base,
-      branch: snap?.branch,
-    };
-  }
-
-  function viewChangedSince(req: LazyRequestView, snap: AppSnapshot): boolean {
-    return (
-      (req.tabKey !== null && tabSnapshotCacheKey(snap) !== req.tabKey) ||
-      snap.active_tab !== req.tab ||
-      snap.mode !== req.mode ||
-      snap.base !== req.base ||
-      snap.branch !== req.branch
-    );
-  }
-
-  function mergeLazyFile(snap: AppSnapshot, newFile: FileSnapshot): void {
-    const oldFile = snap.files.find((f) => f.source_index === newFile.source_index);
-    if (!oldFile) return;
-    const prevCacheKey = oldFile.cache_key;
-    oldFile.hunks = newFile.hunks;
-    oldFile.is_lazy_stub = newFile.is_lazy_stub;
-    oldFile.compacted = newFile.compacted;
-    oldFile.additions = newFile.additions;
-    oldFile.deletions = newFile.deletions;
-    oldFile.cache_key = newFile.cache_key;
-    // Keep delta_key in sync so later differential snapshots can omit
-    // this file's hunks against the content we just received.
-    oldFile.delta_key = newFile.delta_key;
-    // Parsed but still a stub → no hunks will ever come from this file; don't
-    // ask again until the context changes.
-    if (newFile.is_lazy_stub) _deadStubs.add(`${newFile.source_index}:${newFile.path}`);
-    // Only evict highlight spans when the hunks actually changed (cache_key
-    // changed) — skipping eviction on unchanged hunks avoids a redundant flush.
-    if (prevCacheKey !== newFile.cache_key) {
-      evictSpanKeysForPath(oldFile.path);
-    }
-  }
-
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
-    if (app.pendingTabSwitch) return;
     const fresh = sourceIndices.filter((i) => !_requestingFiles.has(i));
     if (fresh.length === 0) return;
     for (const i of fresh) _requestingFiles.add(i);
-    const reqView = lazyRequestView(app.snapshot);
     try {
-      const loaded = await invoke<FileSnapshot[]>("request_file_content", {
-        sourceIndices: fresh,
-      });
-      if (!loaded || !app.snapshot) return;
-      if (app.pendingTabSwitch) return;
-      // Drop stale responses: the view changed while the round-trip was in flight.
-      if (viewChangedSince(reqView, app.snapshot)) return;
-      for (const newFile of loaded) mergeLazyFile(app.snapshot, newFile);
-      scheduleHighlightDrain();
+      // A file's hunks are fetched by the hash its row names.
+      if (await loadHashedHunks((pageView.current?.files ?? []).filter((f) => fresh.includes(f.source_index)))) {
+        scheduleHighlightDrain();
+      }
     } finally {
       for (const i of fresh) _requestingFiles.delete(i);
     }
@@ -1037,14 +947,11 @@
   }
 
   $effect(() => {
-    if (app.pendingTabSwitch) return;
     const pending: number[] = [];
     const seen = new Set<number>();
 
-    // 1) Stubs already inside the rendered window.
     collectLazyStubsInRows(vw.start, vw.end, pending, seen);
 
-    // 2) Forward look-ahead band, sized by recent scroll speed and direction.
     const delta = rowScrollTopPx - _prefetchLastTop;
     _prefetchLastTop = rowScrollTopPx;
     if (pending.length < REQUEST_FILE_BATCH && delta !== 0) {
@@ -1074,7 +981,6 @@
     if (pending.length > 0) void requestLazyFiles(pending);
   });
 
-  // ── Highlight effect (Shiki web worker) ───────────────────────────────────
   const syntaxTheme = $derived(syntaxThemeById(app.currentSyntaxTheme));
   // Reactive pulse used only to drain the bounded highlight queue after worker
   // completions or lazy-file loads. Normal viewport/file changes remain direct deps.
@@ -1086,7 +992,7 @@
   const _highlightCompletedKeys = new Set<string>();
   const _highlightFailedKeys = new Set<string>();
   /* eslint-enable svelte/prefer-svelte-reactivity */
-  let _lastSnapshotRef: AppSnapshot | null = null;
+  let _lastSnapshotRef: PageView | null = null;
   let _visibleFilePaths = $state(new Set<string>());
   /** Bumped when client-side syntax spans land on live hunks (invalidates virtual row lookups). */
   let _syntaxRevision = $state(0);
@@ -1127,9 +1033,8 @@
     return false;
   }
 
-  /** Apply spans when they change live lines; returns true when hunks were updated. */
   function tryApplyHighlightSpans(
-    snapFile: FileSnapshot,
+    snapFile: FileView,
     hunks: HunkHighlight[],
     spanKey: string,
   ): boolean {
@@ -1204,14 +1109,12 @@
     }
   });
 
-  /** A visible file with parsed hunks to highlight, or undefined. */
-  function highlightTarget(filePath: string): FileSnapshot | undefined {
+  function highlightTarget(filePath: string): FileView | undefined {
     const file = files.find((f) => f.path === filePath);
     if (!file || file.is_lazy_stub || file.hunks.length === 0) return undefined;
     return file;
   }
 
-  // Drop per-key highlight state when files leave the snapshot, cache_key changes, or theme changes.
   $effect(() => {
     const list = snapshot?.files ?? [];
     const valid = new Set(
@@ -1248,7 +1151,7 @@
       const file = highlightTarget(filePath);
       if (!file) continue;
       const spanKey = highlightCache.key(file.path, file.cache_key, syntaxTheme.id);
-      const snapFile = app.snapshot?.files?.find((f) => f.path === file.path);
+      const snapFile = pageView.current?.files?.find((f) => f.path === file.path);
       if (!snapFile) continue;
       if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) {
         skippedApply += 1;
@@ -1309,8 +1212,8 @@
             highlight_ms: Math.round(performance.now() - tHighlight),
             lines: hunks.reduce((n, h) => n + h.lines.length, 0),
           });
-          if (!app.snapshot) return;
-          const live = app.snapshot.files?.find((f) => f.path === file.path);
+          if (!pageView.current) return;
+          const live = pageView.current.files?.find((f) => f.path === file.path);
           if (!live || requestCacheKey !== live.cache_key) return;
           if (!hunksHaveColor(hunks)) {
             _highlightFailedKeys.add(spanKey);
@@ -1370,7 +1273,6 @@
     }
   });
 
-  // ── Composer position ─────────────────────────────────────────────────────
   /** True when the anchor row is inside the rendered window, so the composer can
    *  take its place in the row flow. Scrolled far enough away it falls back to
    *  the absolutely-positioned card (kept mounted, never loses the draft). */
@@ -1391,7 +1293,6 @@
     return end - composerReservePx + STICKY_HEADER_PX;
   });
 
-  /** Top of the anchor row itself — what the one-shot scroll keeps in view. */
   const composerAnchorTopPx = $derived.by(() => {
     const anchor = composerAnchorRowIdx;
     if (anchor === null) return undefined;
@@ -1404,7 +1305,6 @@
     viewMode === "split" && diffSel.side !== null && !sidePaths.has(diffSel.file ?? "") ? diffSel.side : null,
   );
 
-  // ── Composer scroll: one-shot into view on open; free scroll afterward ───
   let composerAutoScrolledKey = $state<string | null>(null);
 
   const composerVisible = $derived.by(() => {
@@ -1456,7 +1356,6 @@
     diffNav.pendingScrollPx = nextTop;
   }
 
-  // ── Reference-highlight usages: overview ruler + Cmd+click popover ───────
   // Collected over ALL model rows (not just the viewport): the
   // ruler shows where every match lives in the scrollable content, and the
   // popover lists them. Only computed while a highlight is active.
@@ -1533,7 +1432,6 @@
     return usageContext(usageSourcesAll, u, contextLines);
   }
 
-  /** First matched line at a ruler mark's row, with its surrounding context. */
   function previewForMarkRow(
     rowIdx: number,
   ): { usage: UsageLine; lines: UsageContextLine[] } | null {
@@ -1631,7 +1529,6 @@
     if (indices.length) untrack(() => { void requestLazyFiles(indices); });
   });
 
-  // ── Cmd+F search navigation ───────────────────────────────────────────────
   // Flat list of match row indices, one entry per range (a line with three
   // matches contributes three stops). Only materialized while the bar is open.
   const searchResult = $derived.by((): MatchResult => {
@@ -1651,7 +1548,6 @@
     return out;
   });
 
-  /** Enter/arrows: step through matches with wrap-around and flash the row. */
   function navigateSearch(dir: 1 | -1): void {
     const matches = searchMatches;
     if (matches.length === 0) return;
@@ -1666,7 +1562,6 @@
     void jumpToUsageLine(matches[next]);
   }
 
-  // Clamp the active index when the match list shrinks (query edits, diff refresh).
   $effect(() => {
     const len = searchMatches.length;
     if (refHighlight.searchActiveIdx >= len) {
@@ -1706,7 +1601,6 @@
     if (file?.is_lazy_stub) await requestLazyFiles([file.source_index]);
   }
 
-  // ── Register FlatNavigator with diffNav ───────────────────────────────────
   $effect(() => {
     diffNav.register({
       scrollToRow: (rowIdx, align) => {
@@ -1736,7 +1630,6 @@
     return () => diffNav.unregister();
   });
 
-  // ── Drag-select: frozen geometry + rAF-coalesced window tracking ─────────
   let dragGeometry: EffectiveGeometry | null = $state(null);
   let pendingDragEvent: MouseEvent | null = null;
   let dragRafId: number | null = null;
@@ -1781,7 +1674,7 @@
     return line === null ? null : { line, side: diffSel.side };
   }
 
-  function splitSideLineNum(line: LineSnapshot | null | undefined): number | null {
+  function splitSideLineNum(line: Line | null | undefined): number | null {
     return line ? (line.new_num ?? line.old_num ?? null) : null;
   }
 
@@ -1948,37 +1841,48 @@
     dragGeometry = null;
   }
 
-  // ── Measured row heights → effectiveGeometry overlay ─────────────────────
   let heightRo: ResizeObserver | null = null;
+  const observedRows = new ObservedRows<HTMLElement>();
+
+  function onRowResize(entries: ResizeObserverEntry[]) {
+    for (const entry of entries) {
+      const el = entry.target as HTMLElement;
+      const identity = el.dataset.rowIdentity;
+      if (!identity) continue;
+      const box = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+      onHeightChange(identity, Math.round(box));
+    }
+  }
+
   $effect(() => {
-    if (!scrollEl) return;
-    void vw.start;
-    void vw.end;
-    void windowedRows;
-    heightRo?.disconnect();
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const el = entry.target as HTMLElement;
-        const identity = el.dataset.rowIdentity;
-        if (!identity) continue;
-        // Border box: the space the row takes in the flow. contentRect drops
-        // padding and borders, so padded rows (file and hunk headers) read short.
-        const box = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
-        onHeightChange(identity, Math.round(box));
-      }
+    const el = scrollEl;
+    if (!el) return;
+    const rows = windowedRows;
+    const epoch = heightEpoch;
+    untrack(() => {
+      const end = profileStart("diff_row_observe");
+      heightRo ??= new ResizeObserver(onRowResize);
+      rowEstimates.clear();
+      for (const r of rows) rowEstimates.set(r.identity, r.height);
+      const current: [HTMLElement, number | undefined][] = [];
+      el.querySelectorAll<HTMLElement>("[data-row-identity]").forEach((node) => {
+        current.push([node, rowEstimates.get(node.dataset.rowIdentity ?? "")]);
+      });
+      const churn = observedRows.sync(heightRo, current, epoch);
+      end?.({ rendered: current.length, ...churn });
     });
-    heightRo = ro;
-    scrollEl.querySelectorAll<HTMLElement>("[data-row-identity]").forEach((el) => {
-      ro.observe(el);
-    });
-    return () => heightRo?.disconnect();
   });
 
-  // ── DEV height validator ─────────────────────────────────────────────────
+  $effect(() => () => {
+    heightRo?.disconnect();
+    heightRo = null;
+    observedRows.clear();
+  });
+
   let devRo: ResizeObserver | null = null;
   $effect(() => {
     if (!import.meta.env.DEV || !scrollEl) return;
-    if (globalThis.localStorage?.getItem("erDevHeightProbe") !== "1") return;
+    if (!devHeightProbeOn()) return;
     void vw.start;
     void vw.end;
     devRo?.disconnect();
@@ -2022,50 +1926,44 @@
       diffSel.finish();
     };
     window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    const unbindDragEnd = bindDragEnd(window, onUp);
 
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) viewportHeightPx = entry.contentRect.height;
     });
-    const wheelEl = scrollEl;
-    if (wheelEl) {
-      ro.observe(wheelEl);
-      viewportHeightPx = wheelEl.clientHeight;
-      scrollTopLivePx = wheelEl.scrollTop;
-      // Svelte wheel handlers are passive — register manually so preventDefault works.
-      wheelEl.addEventListener("wheel", onDiffWheel, { passive: false });
+    const viewportEl = scrollEl;
+    if (viewportEl) {
+      ro.observe(viewportEl);
+      viewportHeightPx = viewportEl.clientHeight;
+      scrollTopLivePx = viewportEl.scrollTop;
     }
     measureCharWidth();
     void document.fonts?.ready?.then(() => measureCharWidth());
     return () => {
       window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      wheelEl?.removeEventListener("wheel", onDiffWheel);
+      unbindDragEnd();
       ro.disconnect();
     };
   });
 
-  // ── Row data helpers ──────────────────────────────────────────────────────
   function getUnifiedLine(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
-    _syntaxRevision;
-    const file = files.find((f) => f.path === row.filePath);
+    void _syntaxRevision;
+    const file = fileByPath.get(row.filePath);
     return file?.hunks[row.hunkIdx]?.lines[row.lineIdx] ?? null;
   }
 
   function getUnifiedPartner(row: Extract<CrossFileFlatRow, { type: "content-unified" }>) {
-    _syntaxRevision;
-    const file = files.find((f) => f.path === row.filePath);
-    const hunk = file?.hunks[row.hunkIdx];
+    void _syntaxRevision;
+    const hunk = fileByPath.get(row.filePath)?.hunks[row.hunkIdx];
     if (!hunk) return null;
-    return computeUnifiedPairs(hunk)[row.lineIdx]?.partner ?? null;
+    return unifiedPairsFor(hunk)[row.lineIdx]?.partner ?? null;
   }
 
   function getSplitRow(row: Extract<CrossFileFlatRow, { type: "content-split" }>) {
-    _syntaxRevision;
-    const file = files.find((f) => f.path === row.filePath);
-    const hunk = file?.hunks[row.hunkIdx];
+    void _syntaxRevision;
+    const hunk = fileByPath.get(row.filePath)?.hunks[row.hunkIdx];
     if (!hunk) return null;
-    return splitRows(hunk.lines)[row.splitRowIdx] ?? null;
+    return splitRowsFor(hunk)[row.splitRowIdx] ?? null;
   }
 
   function getThread(threadId: string) {
@@ -2076,13 +1974,12 @@
     return annotationIndex.findingMap.get(findingId) ?? null;
   }
 
-  function getHunkLines(filePath: string, hunkIdx: number): LineSnapshot[] {
-    return files.find((f) => f.path === filePath)?.hunks[hunkIdx]?.lines ?? [];
+  function getHunkLines(filePath: string, hunkIdx: number): Line[] {
+    return fileByPath.get(filePath)?.hunks[hunkIdx]?.lines ?? [];
   }
 </script>
 
 <div class="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-  <!-- Top bar -->
   {#if treeHidden || orderedFiles.length > 0}
     <div class="h-10 px-4 border-b border-hairline bg-ink-870 flex items-center gap-3 shrink-0 text-muted">
       {#if treeHidden}
@@ -2098,7 +1995,6 @@
       <span class="mono text-xs text-fg-3">{orderedFiles.length} {orderedFiles.length === 1 ? "file" : "files"}</span>
       <div class="ml-auto flex items-center gap-1">
         {#if tourAvailable && !tourFresh}
-          <!-- New changes landed since the tour was generated — offer a re-run. -->
           <button type="button"
             class="flex items-center gap-1 h-[22px] px-2 mr-1 rounded text-[11px] font-medium border border-risk-med/40 text-risk-med hover:bg-risk-med/10 transition-colors shrink-0"
             onclick={() => { app.showToast("info", "Regenerating tour…"); void app.cmd("generate_tour"); }}
@@ -2133,7 +2029,7 @@
         <button type="button"
           class="px-2 py-1 text-xs text-fg-3 hover:bg-hover rounded"
           onclick={async () => {
-            const res = await invoke<{ kind: string; target: string }>("open_source");
+            const res = await openFile("open_source", selectedSource(snapshot));
             if (res.kind === "needs_checkout") app.showToast("info", "Create editable worktree to open locally");
           }}
         >
@@ -2189,9 +2085,9 @@
   >
     {#if !snapshot}
       <div class="flex items-center justify-center h-full text-muted">Loading…</div>
-    {:else if files.length === 0 && snapshot.bg_loading?.tab_diff}
-      <!-- First diff load of a stub tab runs on a background thread — show a
-           loading state instead of flashing "No changes". -->
+    {:else if files.length === 0 && diffResource.held() === null}
+      <!-- Until the tab's diff(tab) arrives, show a loading state instead of
+           flashing "No changes". -->
       <div class="flex items-center justify-center h-full text-muted text-sm gap-2">
         <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-pulse"></span>
         Loading diff…
@@ -2208,7 +2104,6 @@
         </div>
       {/if}
     {:else}
-      <!-- Sticky file path overlay: hides when real file-header is in viewport top band. -->
       <StickyFileHeader
         row={visibleFileHeaderRow}
         hidden={stickyHeaderHidden}
@@ -2280,14 +2175,14 @@
             {:else if row.type === "document-preview"}
               {@const file = files.find((f) => f.path === row.filePath)}
               <div data-row-identity={row.identity} data-row-idx={rowIdx}>
-                {#if snapshot && file && !app.pendingTabSwitch}
+                {#if snapshot && file}
                   <DocumentPreviewRow {snapshot} {file} />
                 {/if}
               </div>
             {:else if row.type === "image-preview"}
               {@const file = files.find((f) => f.path === row.filePath)}
               <div data-row-identity={row.identity} data-row-idx={rowIdx} style="min-height:{row.height}px">
-                {#if snapshot && file && !app.pendingTabSwitch}
+                {#if snapshot && file}
                   <ImagePreviewRow {snapshot} {file} height={row.height} />
                 {/if}
               </div>
@@ -2446,7 +2341,6 @@
 </div>
 
 <style>
-  /* Narrow windows stack the Tour rail above the column. */
   @media (max-width: 880px) {
     .tour-split {
       flex-direction: column;

@@ -1,25 +1,25 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { PillarSnapshot, TourSnapshot } from "$lib/types";
+  import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { diffNav } from "$lib/stores/diffNav.svelte";
   import { shortAge } from "$lib/relativeTime";
 
   interface Props {
-    /** Defaults to the live snapshot's tour; stories pass one. */
-    tour?: TourSnapshot | null;
+    tour?: TourView | null;
   }
 
   const { tour: tourOverride }: Props = $props();
-  const tour = $derived(tourOverride !== undefined ? tourOverride : (app.snapshot?.tour ?? null));
+  const tour = $derived(tourOverride !== undefined ? tourOverride : (pageView.current?.tour ?? null));
   const pillars = $derived(tour?.available ? tour.pillars : []);
   const age = $derived(tour?.createdAt ? shortAge(tour.createdAt) : "");
 
   /** One line for the list: the pillar's summary, or the first line of its
    *  description on a tour written before pillars had one, with the inline
    *  markdown marks dropped since the row truncates rather than renders. */
-  function summaryLine(p: PillarSnapshot): string {
+  function summaryLine(p: Pillar): string {
     const source = p.summaryMarkdown?.trim() || p.descriptionMarkdown;
     const first = source.split(/\n\s*\n/u)[0] ?? "";
     return first
@@ -29,7 +29,7 @@
       .trim();
   }
 
-  function progress(p: PillarSnapshot): number {
+  function progress(p: Pillar): number {
     return p.totalCount > 0 ? Math.min(1, p.reviewedCount / p.totalCount) : 0;
   }
 
@@ -38,12 +38,12 @@
   /** The tour regroups and pads files by pillar, so a file's offset is only
    *  right once the tour snapshot is in: scrolling before `set_mode` lands
    *  computes a branch-layout offset that the mode-change restore then uses. */
-  async function openPillar(p: PillarSnapshot) {
+  async function openPillar(p: Pillar) {
     if (!reviewPage.available("tour")) return;
     app.setMainView("diff");
-    if (app.snapshot?.mode !== "tour") await app.cmd("set_mode", { mode: "tour" });
+    if (pageView.current?.mode !== "tour") await app.cmd("set_mode", { mode: "tour" });
     const first = p.files[0]?.path;
-    if (!first || app.snapshot?.mode !== "tour") return;
+    if (!first || pageView.current?.mode !== "tour") return;
     // One flush mounts the diff and runs its mode-change scroll restore; the
     // second lets that restore's deferred write land before ours.
     await tick();

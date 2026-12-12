@@ -1,30 +1,24 @@
-//! MCP tool surface for Easy Review — thin REST API over er-engine.
-
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use er_engine::diagram_upload::{
+use er_service::app_records::projects::{self as projects_owner, SavedPrEntry};
+use er_service::headless::diagram_upload::{
     list_diagrams, prepare_diagram_kit, upload_diagram, DiagramUpload,
 };
-use er_engine::git::ProdDiffStats;
-use er_engine::github::{
-    gh_pr_checks_state_remote, gh_pr_list_queue, gh_pr_prod_diff_stats,
-    gh_pr_thread_addressing_remote,
-};
-use er_engine::pr_review_feedback::{
+use er_service::headless::pr_review_feedback::{
     get_review_feedback_in_dir, reply_to_finding_in_dir, reply_to_note_in_dir,
     reply_to_question_in_dir, resolve_note_in_dir, resolve_question_in_dir,
 };
-use er_engine::projects_pins::{self, PinnedPr};
-use er_engine::review_queue::{
+use er_service::headless::review_queue::{
     filter_blocked, filter_by_status, filter_failing_ci, filter_review_debt, filter_stale,
     rank_low_hanging, rank_priority, score_pr, QueuePr, RankedPr, ReviewStatus,
 };
-use er_engine::sidecar_specs::artifact_specs_for_dir;
-use er_engine::sidecar_summary::{list_repo_pr_artifacts, present_kinds, summarize_pr_sidecars};
-use er_engine::sidecar_upload::{
-    prepare_review_kit, upload_pr_artifacts, SidecarKind, UploadArtifactsRequest,
+use er_service::headless::sidecar_summary::{
+    list_repo_pr_artifacts, present_kinds, summarize_pr_sidecars,
+};
+use er_service::headless::{
+    self, artifact_specs_for_dir, gh_pr_prod_diff_stats, prepare_review_kit, upload_pr_artifacts,
+    Ports, ProdDiffStats, SidecarKind, UploadArtifactsRequest,
 };
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -40,6 +34,7 @@ use crate::projects::{self, PrTargetInput, ResolvedPr};
 #[derive(Clone)]
 pub struct ErMcp {
     tool_router: ToolRouter<Self>,
+    ports: Ports,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -224,13 +219,6 @@ fn clamp_limit(limit: Option<u32>, default: u32, max: u32) -> usize {
     limit.unwrap_or(default).clamp(1, max) as usize
 }
 
-fn now_epoch_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 fn text_json(value: &impl Serialize) -> Result<CallToolResult, McpError> {
     let body = serde_json::to_string_pretty(value)
         .map_err(|e| McpError::internal_error(e.to_string(), None))?;
@@ -251,8 +239,8 @@ fn target_input(target: &PrRefFields) -> PrTargetInput<'_> {
     }
 }
 
-fn resolve_target(target: &PrRefFields) -> Result<ResolvedPr, McpError> {
-    projects::resolve_pr_target(&target_input(target)).map_err(|e| tool_err(e.to_string()))
+fn resolve_target(ports: &Ports, target: &PrRefFields) -> Result<ResolvedPr, McpError> {
+    projects::resolve_pr_target(ports, &target_input(target)).map_err(|e| tool_err(e.to_string()))
 }
 
 fn feedback_bucket(value: Option<&str>) -> Result<&str, McpError> {
@@ -268,36 +256,11 @@ fn feedback_bucket(value: Option<&str>) -> Result<&str, McpError> {
     }
 }
 
-fn resolve_local_feedback_target() -> Result<ResolvedPr, McpError> {
-    let repo_root = er_engine::git::get_repo_root().map_err(|e| tool_err(e.to_string()))?;
-    let branch =
-        er_engine::git::get_current_branch_in(&repo_root).map_err(|e| tool_err(e.to_string()))?;
-    if branch.is_empty() || branch == "HEAD" {
-        return Err(tool_err(
-            "bucket=local requires a checked-out branch, not a detached HEAD",
-        ));
-    }
-    let (owner, repo, number) = er_engine::github::get_pr_info(&repo_root).map_err(|e| {
-        tool_err(format!(
-            "bucket=local could not resolve the current branch PR: {e}"
-        ))
-    })?;
-    let bucket_path = er_engine::storage::local_branch_bucket_dir(&repo_root, &branch)
-        .to_string_lossy()
-        .into_owned();
-    Ok(ResolvedPr {
-        owner: owner.clone(),
-        repo: repo.clone(),
-        number,
-        pr_url: format!("https://github.com/{owner}/{repo}/pull/{number}"),
-        bucket_path,
-        branch: Some(branch),
-        project_name: None,
-        resolved_via: "local_branch".to_string(),
-    })
-}
-
-fn resolve_feedback_target(target: &PrRefFields, bucket: &str) -> Result<ResolvedPr, McpError> {
+fn resolve_feedback_target(
+    ports: &Ports,
+    target: &PrRefFields,
+    bucket: &str,
+) -> Result<ResolvedPr, McpError> {
     if bucket == "local" {
         let has_explicit_target = target.r#ref.is_some()
             || target.pr_url.is_some()
@@ -309,13 +272,13 @@ fn resolve_feedback_target(target: &PrRefFields, bucket: &str) -> Result<Resolve
                 "bucket=local uses the current checked-out branch; omit ref, repo, project_id, and number",
             ));
         }
-        resolve_local_feedback_target()
+        er_service::headless::pr_resolve::resolve_local_branch(ports)
+            .map_err(|e| tool_err(e.to_string()))
     } else {
-        resolve_target(target)
+        resolve_target(ports, target)
     }
 }
 
-/// Repo slug for queue/list tools: explicit `repo`, or `ref` when it names a repo (`owner/repo`).
 fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     if target.repo.as_deref().is_some_and(|s| !s.trim().is_empty()) {
         return (target.repo.as_deref(), target.project_id.as_deref());
@@ -331,7 +294,7 @@ fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     if let Some((left, _)) = raw.split_once('#').or_else(|| raw.split_once('!')) {
         return (Some(left), target.project_id.as_deref());
     }
-    if er_engine::github::parse_github_pr_url(raw).is_some() {
+    if er_service::headless::parse_github_pr_url(raw).is_some() {
         return (None, target.project_id.as_deref());
     }
     if raw.contains('/') && !raw.starts_with('/') && !raw.starts_with('~') {
@@ -340,13 +303,9 @@ fn query_repo_args(target: &PrRefFields) -> (Option<&str>, Option<&str>) {
     (None, target.project_id.as_deref())
 }
 
-fn fetch_pr_title(owner: &str, repo: &str, number: u64) -> Option<String> {
-    er_engine::github::gh_pr_title(owner, repo, number)
-}
-
 fn pinned_sidecar_json(
-    entry: &PinnedPr,
-    summary: &er_engine::sidecar_summary::PrSidecarSummary,
+    entry: &SavedPrEntry,
+    summary: &er_service::headless::sidecar_summary::PrSidecarSummary,
 ) -> serde_json::Value {
     json!({
         "number": entry.number,
@@ -362,6 +321,7 @@ fn pinned_sidecar_json(
 }
 
 async fn load_queue(
+    ports: &Ports,
     repo: Option<&str>,
     project_id: Option<&str>,
 ) -> Result<(String, String, Option<String>, Vec<QueuePr>), McpError> {
@@ -370,7 +330,8 @@ async fn load_queue(
     let prs = tokio::task::spawn_blocking({
         let owner = owner.clone();
         let name = name.clone();
-        move || gh_pr_list_queue(&owner, &name, "open", 100)
+        let ports = ports.clone();
+        move || headless::open_queue(&ports, &owner, &name, 100)
     })
     .await
     .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -378,7 +339,13 @@ async fn load_queue(
     Ok((owner, name, project_name, prs))
 }
 
-async fn enrich_production_lines(owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usize) {
+async fn enrich_production_lines(
+    ports: &Ports,
+    owner: &str,
+    repo: &str,
+    prs: &mut [QueuePr],
+    max_enrich: usize,
+) {
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -386,9 +353,12 @@ async fn enrich_production_lines(owner: &str, repo: &str, prs: &mut [QueuePr], m
             let owner = owner.to_string();
             let repo = repo.to_string();
             let number = pr.number;
+            let ports = ports.clone();
             (
                 number,
-                tokio::task::spawn_blocking(move || gh_pr_prod_diff_stats(&owner, &repo, number)),
+                tokio::task::spawn_blocking(move || {
+                    gh_pr_prod_diff_stats(&ports, &owner, &repo, number)
+                }),
             )
         })
         .collect();
@@ -405,7 +375,7 @@ async fn enrich_production_lines(owner: &str, repo: &str, prs: &mut [QueuePr], m
     }
 }
 
-async fn enrich_ci(owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usize) {
+async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usize) {
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -413,10 +383,11 @@ async fn enrich_ci(owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usi
             let owner = owner.to_string();
             let repo = repo.to_string();
             let number = pr.number;
+            let ports = ports.clone();
             (
                 number,
                 tokio::task::spawn_blocking(move || {
-                    gh_pr_checks_state_remote(&owner, &repo, number).unwrap_or("unknown")
+                    headless::checks_state(&ports, &owner, &repo, number)
                 }),
             )
         })
@@ -479,6 +450,7 @@ fn parse_prepare_kinds(kinds: Option<Vec<String>>) -> Result<Vec<SidecarKind>, M
 }
 
 async fn prepare_kit_json(
+    ports: &Ports,
     pr: &ResolvedPr,
     kinds: &[SidecarKind],
     note: &str,
@@ -489,8 +461,9 @@ async fn prepare_kit_json(
     let name = pr.repo.clone();
     let number = pr.number;
 
+    let ports = ports.clone();
     let kit = tokio::task::spawn_blocking(move || {
-        prepare_review_kit(&owner, &name, number, &kinds_vec, &[])
+        prepare_review_kit(&ports, &owner, &name, number, &kinds_vec, &[])
     })
     .await
     .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -522,7 +495,10 @@ struct TaggedRankedPr<'a> {
     ranked: RankedPr,
 }
 
-async fn query_single_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, McpError> {
+async fn query_single_repo(
+    ports: &Ports,
+    args: &PrsQueryArgs,
+) -> Result<serde_json::Value, McpError> {
     let limit = clamp_limit(args.limit, 10, 50);
     let scan = clamp_limit(args.scan_limit, 15, 20);
     let sort = args
@@ -533,12 +509,12 @@ async fn query_single_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, Mcp
     let filter = args.filter.as_deref().map(|s| s.to_ascii_lowercase());
 
     let (repo, project_id) = query_repo_args(&args.target);
-    let (owner, name, project_name, mut prs) = load_queue(repo, project_id).await?;
+    let (owner, name, project_name, mut prs) = load_queue(ports, repo, project_id).await?;
 
     let needs_ci = matches!(filter.as_deref(), Some("blocked" | "failing_ci"));
     if needs_ci {
         let n = prs.len().min(scan);
-        enrich_ci(&owner, &name, &mut prs[..n], scan).await;
+        enrich_ci(ports, &owner, &name, &mut prs[..n], scan).await;
     }
 
     if args.production_lines.unwrap_or(false)
@@ -550,18 +526,23 @@ async fn query_single_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, Mcp
         } else {
             scan.max(limit)
         });
-        enrich_production_lines(&owner, &name, &mut prs[..window], window).await;
+        enrich_production_lines(ports, &owner, &name, &mut prs[..window], window).await;
     }
 
     let ranked: Vec<RankedPr> = match filter.as_deref() {
         Some("review_debt") => filter_review_debt(&prs, limit),
         Some("stale") => {
             let days = u64::from(args.stale_days.unwrap_or(14).clamp(1, 365));
-            filter_stale(&prs, days, now_epoch_secs(), limit)
+            filter_stale(
+                &prs,
+                days,
+                i64::try_from(er_service::clock::now_epoch_secs()).unwrap_or(i64::MAX),
+                limit,
+            )
         }
         Some("blocked") => filter_blocked(&prs, limit),
         Some("failing_ci") => filter_failing_ci(&prs, limit),
-        Some("addressed") => filter_addressed(&owner, &name, &prs, scan, limit).await?,
+        Some("addressed") => filter_addressed(ports, &owner, &name, &prs, scan, limit).await?,
         Some(f) => {
             let status = parse_status_filter(f)?;
             let mut rows = filter_by_status(&prs, status);
@@ -591,6 +572,7 @@ async fn query_single_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, Mcp
 }
 
 async fn filter_addressed(
+    ports: &Ports,
     owner: &str,
     name: &str,
     prs: &[QueuePr],
@@ -606,8 +588,9 @@ async fn filter_addressed(
         let owner_c = owner.to_string();
         let name_c = name.to_string();
         let number = pr.number;
+        let ports = ports.clone();
         let summary = tokio::task::spawn_blocking(move || {
-            gh_pr_thread_addressing_remote(&owner_c, &name_c, number).unwrap_or_default()
+            headless::thread_addressing(&ports, &owner_c, &name_c, number)
         })
         .await
         .unwrap_or_default();
@@ -626,7 +609,10 @@ async fn filter_addressed(
     Ok(out)
 }
 
-async fn query_cross_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, McpError> {
+async fn query_cross_repo(
+    ports: &Ports,
+    args: &PrsQueryArgs,
+) -> Result<serde_json::Value, McpError> {
     let limit = clamp_limit(args.limit, 10, 50);
     let file = projects::load_projects();
     let mut tagged: Vec<TaggedRankedPr<'_>> = Vec::new();
@@ -641,12 +627,10 @@ async fn query_cross_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, McpE
             continue;
         };
         let project_name = project.name.clone();
-        list_jobs.push((
-            project_name,
-            owner.clone(),
-            name.clone(),
-            tokio::task::spawn_blocking(move || gh_pr_list_queue(&owner, &name, "open", 50)),
-        ));
+        list_jobs.push((project_name, owner.clone(), name.clone(), {
+            let ports = ports.clone();
+            tokio::task::spawn_blocking(move || headless::open_queue(&ports, &owner, &name, 50))
+        }));
     }
     for (project_name, owner, name, handle) in list_jobs {
         let prs = handle.await.ok().and_then(|r| r.ok()).unwrap_or_default();
@@ -656,7 +640,7 @@ async fn query_cross_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, McpE
     if args.production_lines.unwrap_or(false) {
         for (_, owner, name, prs) in &mut batches {
             let window = prs.len().min(10);
-            enrich_production_lines(owner, name, &mut prs[..window], window).await;
+            enrich_production_lines(ports, owner, name, &mut prs[..window], window).await;
         }
     }
 
@@ -687,12 +671,17 @@ async fn query_cross_repo(args: &PrsQueryArgs) -> Result<serde_json::Value, McpE
 #[tool_router]
 impl ErMcp {
     pub fn new() -> Self {
+        Self::with_ports(Ports::cli())
+    }
+
+    pub fn with_ports(ports: Ports) -> Self {
         Self {
             tool_router: Self::tool_router(),
+            ports,
         }
     }
 
-    #[tool(description = "List Easy Review projects from ~/.config/er/projects.json.")]
+    #[tool(description = crate::projects::PROJECTS_LIST_DESCRIPTION)]
     async fn projects_list(&self) -> Result<CallToolResult, McpError> {
         let file = projects::load_projects();
         text_json(&json!({
@@ -713,7 +702,7 @@ impl ErMcp {
         &self,
         Parameters(args): Parameters<PrResolveArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         text_json(&pr)
     }
 
@@ -725,9 +714,9 @@ impl ErMcp {
         Parameters(args): Parameters<PrsQueryArgs>,
     ) -> Result<CallToolResult, McpError> {
         let body = if args.cross_repo.unwrap_or(false) {
-            query_cross_repo(&args).await?
+            query_cross_repo(&self.ports, &args).await?
         } else {
-            query_single_repo(&args).await?
+            query_single_repo(&self.ports, &args).await?
         };
         text_json(&body)
     }
@@ -752,8 +741,9 @@ impl ErMcp {
             for number in numbers {
                 let owner_c = owner.clone();
                 let name_c = name.clone();
+                let ports = self.ports.clone();
                 let stats = tokio::task::spawn_blocking(move || {
-                    gh_pr_prod_diff_stats(&owner_c, &name_c, number)
+                    gh_pr_prod_diff_stats(&ports, &owner_c, &name_c, number)
                 })
                 .await
                 .ok()
@@ -780,7 +770,7 @@ impl ErMcp {
             }));
         }
 
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let owner = pr.owner.clone();
         let name = pr.repo.clone();
         let number = pr.number;
@@ -790,7 +780,8 @@ impl ErMcp {
         let stats: ProdDiffStats = tokio::task::spawn_blocking({
             let owner = owner.clone();
             let name = name.clone();
-            move || gh_pr_prod_diff_stats(&owner, &name, number)
+            let ports = self.ports.clone();
+            move || gh_pr_prod_diff_stats(&ports, &owner, &name, number)
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -823,9 +814,10 @@ impl ErMcp {
         &self,
         Parameters(args): Parameters<PrPrepareArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let kinds = parse_prepare_kinds(args.kinds)?;
         let body = prepare_kit_json(
+            &self.ports,
             &pr,
             &kinds,
             "Author files per artifact_specs; embed kit.diff_hash; then pr_upload.",
@@ -846,11 +838,12 @@ impl ErMcp {
             .as_deref()
             .unwrap_or("prepare")
             .to_ascii_lowercase();
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
 
         match action.as_str() {
             "prepare" => {
                 let body = prepare_kit_json(
+                    &self.ports,
                     &pr,
                     &[SidecarKind::Tour],
                     "Read diff_tmp_path, author tour.json per artifact_specs (3–7 pillars), embed kit.diff_hash, then pr_guide action=upload.",
@@ -868,15 +861,19 @@ impl ErMcp {
                 let number = pr.number;
                 let refresh_diff = args.refresh_diff.unwrap_or(false);
 
+                let ports = self.ports.clone();
                 let result = tokio::task::spawn_blocking(move || {
-                    upload_pr_artifacts(UploadArtifactsRequest {
-                        owner,
-                        repo: name,
-                        pr: number,
-                        kind: SidecarKind::Tour,
-                        files,
-                        refresh_diff,
-                    })
+                    upload_pr_artifacts(
+                        &ports,
+                        UploadArtifactsRequest {
+                            owner,
+                            repo: name,
+                            pr: number,
+                            kind: SidecarKind::Tour,
+                            files,
+                            refresh_diff,
+                        },
+                    )
                 })
                 .await
                 .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -902,7 +899,7 @@ impl ErMcp {
         &self,
         Parameters(args): Parameters<PrUploadArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let kind = parse_kind(&args.kind)?;
         if kind == SidecarKind::Tour {
             return Err(tool_err(
@@ -915,15 +912,19 @@ impl ErMcp {
         let files = args.files;
         let refresh_diff = args.refresh_diff.unwrap_or(false);
 
+        let ports = self.ports.clone();
         let result = tokio::task::spawn_blocking(move || {
-            upload_pr_artifacts(UploadArtifactsRequest {
-                owner,
-                repo: name,
-                pr: number,
-                kind,
-                files,
-                refresh_diff,
-            })
+            upload_pr_artifacts(
+                &ports,
+                UploadArtifactsRequest {
+                    owner,
+                    repo: name,
+                    pr: number,
+                    kind,
+                    files,
+                    refresh_diff,
+                },
+            )
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -943,7 +944,7 @@ impl ErMcp {
         &self,
         Parameters(args): Parameters<PrSummarizeArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let owner = pr.owner.clone();
         let name = pr.repo.clone();
         let number = pr.number;
@@ -972,7 +973,7 @@ impl ErMcp {
             .as_deref()
             .unwrap_or("list")
             .to_ascii_lowercase();
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let owner = pr.owner.clone();
         let name = pr.repo.clone();
         let number = pr.number;
@@ -998,8 +999,17 @@ impl ErMcp {
                     .filter(|k| !k.trim().is_empty())
                     .ok_or_else(|| tool_err("prepare requires kind"))?;
                 let prompt = args.prompt.clone();
+                let ports = self.ports.clone();
                 let kit = tokio::task::spawn_blocking(move || {
-                    prepare_diagram_kit(&owner, &name, number, &kind, prompt.as_deref(), &[])
+                    prepare_diagram_kit(
+                        &ports,
+                        &owner,
+                        &name,
+                        number,
+                        &kind,
+                        prompt.as_deref(),
+                        &[],
+                    )
                 })
                 .await
                 .map_err(|e| McpError::internal_error(e.to_string(), None))?
@@ -1030,8 +1040,10 @@ impl ErMcp {
                 let custom_prompt = args.prompt.clone();
                 let refresh_diff = args.refresh_diff.unwrap_or(false);
 
+                let ports = self.ports.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     upload_diagram(
+                        &ports,
                         &owner,
                         &name,
                         number,
@@ -1068,7 +1080,7 @@ impl ErMcp {
         Parameters(args): Parameters<PrFeedbackGetArgs>,
     ) -> Result<CallToolResult, McpError> {
         let bucket = feedback_bucket(args.bucket.as_deref())?;
-        let pr = resolve_feedback_target(&args.target, bucket)?;
+        let pr = resolve_feedback_target(&self.ports, &args.target, bucket)?;
         let owner = pr.owner.clone();
         let name = pr.repo.clone();
         let number = pr.number;
@@ -1111,7 +1123,7 @@ impl ErMcp {
         Parameters(args): Parameters<PrFeedbackReplyArgs>,
     ) -> Result<CallToolResult, McpError> {
         let bucket = feedback_bucket(args.bucket.as_deref())?;
-        let pr = resolve_feedback_target(&args.target, bucket)?;
+        let pr = resolve_feedback_target(&self.ports, &args.target, bucket)?;
         let er_dir = pr.bucket_path.clone();
         let text = args.text;
         let author = args.author;
@@ -1169,7 +1181,7 @@ impl ErMcp {
         Parameters(args): Parameters<PrFeedbackResolveArgs>,
     ) -> Result<CallToolResult, McpError> {
         let bucket = feedback_bucket(args.bucket.as_deref())?;
-        let pr = resolve_feedback_target(&args.target, bucket)?;
+        let pr = resolve_feedback_target(&self.ports, &args.target, bucket)?;
         let er_dir = pr.bucket_path.clone();
         let id = args.id;
 
@@ -1178,7 +1190,6 @@ impl ErMcp {
                 tokio::task::spawn_blocking(move || resolve_question_in_dir(&er_dir, &id))
             }
             "note" => tokio::task::spawn_blocking(move || resolve_note_in_dir(&er_dir, &id)),
-            // ADR 0009: findings are AI-owned and the reviewer removes them.
             "finding" => {
                 return Err(tool_err(
                     "findings cannot be resolved over MCP; reply with pr_feedback_reply and \
@@ -1213,7 +1224,7 @@ impl ErMcp {
         match args.action.to_ascii_lowercase().as_str() {
             "pin" => self.pr_saved_pin(args).await,
             "unpin" => self.pr_saved_unpin(args).await,
-            "list" => self.pr_saved_list(args).await,
+            "list" => Self::pr_saved_list(args).await,
             _ => Err(tool_err("action must be pin, unpin, or list")),
         }
     }
@@ -1221,21 +1232,26 @@ impl ErMcp {
 
 impl ErMcp {
     async fn pr_saved_pin(&self, args: PrSavedArgs) -> Result<CallToolResult, McpError> {
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let owner = pr.owner.clone();
         let name = pr.repo.clone();
         let number = pr.number;
         let title_arg = args.title.clone();
         let project_id_arg = args.target.project_id.clone();
 
+        let ports = self.ports.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let (project_id, project_name) =
-                projects_pins::resolve_project_for_pin(project_id_arg.as_deref(), &owner, &name)?;
             let title = title_arg
                 .filter(|t| !t.trim().is_empty())
-                .or_else(|| fetch_pr_title(&owner, &name, number))
+                .or_else(|| headless::pr_title(&ports, &owner, &name, number))
                 .unwrap_or_default();
-            let pinned = projects_pins::pin_pr(&project_id, number, &title)?;
+            let (project_id, project_name, pinned) = projects_owner::pin_pr_for_mcp(
+                project_id_arg.as_deref(),
+                &owner,
+                &name,
+                number,
+                &title,
+            )?;
             let summary = summarize_pr_sidecars(&owner, &name, number);
             Ok::<_, anyhow::Error>((project_id, project_name, owner, name, pinned, summary))
         })
@@ -1253,7 +1269,7 @@ impl ErMcp {
     }
 
     async fn pr_saved_unpin(&self, args: PrSavedArgs) -> Result<CallToolResult, McpError> {
-        let pr = resolve_target(&args.target)?;
+        let pr = resolve_target(&self.ports, &args.target)?;
         let owner = pr.owner.clone();
         let name = pr.repo.clone();
         let number = pr.number;
@@ -1261,11 +1277,11 @@ impl ErMcp {
 
         let result = tokio::task::spawn_blocking(move || {
             let Some((project_id, project_name)) =
-                projects_pins::resolve_project_for_list(project_id_arg.as_deref(), &owner, &name)?
+                projects_owner::find_project(project_id_arg.as_deref(), &owner, &name)?
             else {
                 return Ok((None, None, owner, name, false));
             };
-            let removed = projects_pins::unpin_pr(&project_id, number)?;
+            let removed = projects_owner::unpin_pr_for_mcp(&project_id, number)?;
             Ok::<_, anyhow::Error>((Some(project_id), Some(project_name), owner, name, removed))
         })
         .await
@@ -1282,7 +1298,7 @@ impl ErMcp {
         }))
     }
 
-    async fn pr_saved_list(&self, args: PrSavedArgs) -> Result<CallToolResult, McpError> {
+    async fn pr_saved_list(args: PrSavedArgs) -> Result<CallToolResult, McpError> {
         let source = args.source.as_deref().unwrap_or("all").to_ascii_lowercase();
         let (repo, project_id) = query_repo_args(&args.target);
         let (owner, name, project_name) =
@@ -1300,12 +1316,12 @@ impl ErMcp {
         };
 
         let result = tokio::task::spawn_blocking(move || {
-            let project =
-                projects_pins::resolve_project_for_list(project_id_arg.as_deref(), &owner, &name)?;
+            let project = projects_owner::find_project(project_id_arg.as_deref(), &owner, &name)?;
             let (project_id, project_name, pinned_set, pinned_rows) = match project {
                 Some((id, pname)) => {
-                    let pinned = projects_pins::list_pinned(&id)?;
-                    let set = projects_pins::pinned_numbers(&id);
+                    let pinned = projects_owner::saved_prs(&id)?;
+                    let set: std::collections::HashSet<u64> =
+                        pinned.iter().map(|entry| entry.number).collect();
                     let rows: Vec<_> = pinned
                         .iter()
                         .map(|entry| {
@@ -1382,9 +1398,7 @@ impl ErMcp {
 }
 
 impl ErMcp {
-    /// The macro-generated `list_tools` leaves `ttlMs` and `cacheScope` out,
-    /// though 2026-07-28 requires both. Defining `list_tools` stops the macro
-    /// generating one. Remove this once rmcp fills the fields itself.
+    // ADR 0075
     fn tool_list(&self) -> ListToolsResult {
         ListToolsResult::with_all_items(self.tool_router.list_all())
             .with_ttl_ms(0)
@@ -1406,8 +1420,8 @@ impl ServerHandler for ErMcp {
         Ok(self.tool_list())
     }
 
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(Implementation::new("er-mcp", env!("CARGO_PKG_VERSION")))
             .with_instructions(
@@ -1428,6 +1442,7 @@ impl ServerHandler for ErMcp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use er_service::test_support::{er_github, er_store};
 
     #[test]
     fn advertises_mcp_2026_07_28() {
@@ -1441,8 +1456,6 @@ mod tests {
 
     #[test]
     fn tools_list_carries_the_2026_cache_fields() {
-        // Claude Code rejects a 2026-07-28 tools/list without both fields and
-        // then shows the server with no tools at all.
         let value = serde_json::to_value(ErMcp::new().tool_list()).unwrap();
         assert_eq!(value["ttlMs"], json!(0));
         assert_eq!(value["cacheScope"], json!("private"));
@@ -1492,12 +1505,61 @@ mod tests {
         assert!(feedback_bucket(Some("unstaged")).is_err());
     }
 
+    fn queue_pr(number: u64, additions: u64) -> er_service::headless::review_queue::QueuePr {
+        serde_json::from_value(json!({
+            "number": number,
+            "title": format!("PR {number}"),
+            "author": "alice",
+            "is_draft": false,
+            "state": "OPEN",
+            "review_decision": "REVIEW_REQUIRED",
+            "additions": additions,
+            "deletions": 0,
+            "changed_files": 1,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn prs_query_lists_the_queue_through_the_github_port() {
+        let github = std::sync::Arc::new(
+            er_github::FakeGitHub::default()
+                .with_pr_list_queue(Ok(vec![queue_pr(9, 900), queue_pr(7, 5)])),
+        );
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrsQueryArgs =
+            serde_json::from_value(json!({ "repo": "acme/widgets", "limit": 2 })).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let result = er_store::root::with_test_storage_root(root.path(), || {
+            runtime.block_on(server.prs_query(Parameters(args)))
+        })
+        .unwrap();
+        let reply = serde_json::to_value(&result).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        let numbers: Vec<u64> = body["prs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|ranked| ranked["pr"]["number"].as_u64().unwrap())
+            .collect();
+        assert_eq!(numbers, [7, 9]);
+        assert_eq!(
+            github.calls(),
+            [r#"pr_list_queue(owner="acme", repo="widgets", state="open", limit=100)"#]
+        );
+    }
+
     #[test]
     fn local_feedback_rejects_an_explicit_pr_target() {
         let target = PrRefFields {
             r#ref: Some("https://github.com/acme/widgets/pull/1".into()),
             ..Default::default()
         };
-        assert!(resolve_feedback_target(&target, "local").is_err());
+        assert!(resolve_feedback_target(&Ports::for_test(), &target, "local").is_err());
     }
 }

@@ -1,0 +1,200 @@
+//! The working-tree keys and the Git hub (P69.1). Each write goes to
+//! the service as a command; the reply's notice is what the status line
+//! says, and a refused write shows the port's message.
+
+use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::TabKey;
+use er_service::{Command, TabContent};
+
+use super::tui_view::{Mode, PrKnown, TabViewState};
+use crate::input::keys::{Edit, OverlayAction};
+use crate::screen::view::HubItem;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitPick {
+    Push,
+    StageFile,
+    StageAll,
+    Refresh,
+    PullComments,
+    CommentOnPr,
+    ApprovePr,
+    Review,
+}
+
+pub struct GitHub {
+    pub rows: Vec<HubItem>,
+    picks: Vec<GitPick>,
+    pub selected: usize,
+}
+
+pub enum HubStep {
+    Stay,
+    Close,
+    Notify(String),
+    Run(GitPick),
+}
+
+fn row(label: &str, hint: &str, description: &str, enabled: bool) -> HubItem {
+    HubItem {
+        label: label.into(),
+        hint: hint.into(),
+        description: description.into(),
+        is_header: false,
+        enabled,
+        opens_stack_pr: false,
+    }
+}
+
+impl GitHub {
+    pub fn open(content: &TabContent, known: PrKnown) -> Self {
+        let tab = &content.tab;
+        let review = if known == PrKnown::Absent {
+            "No PR for this branch"
+        } else {
+            "List your pending review and submit it with a decision"
+        };
+        let has_pr = tab.pr_number.is_some();
+        let approve = if has_pr {
+            "Submit approval review on GitHub"
+        } else {
+            "No PR detected"
+        };
+        let rows = [
+            (
+                row(
+                    "Push to remote",
+                    "",
+                    "Push current branch to origin",
+                    tab.mode == DiffMode::Staged,
+                ),
+                GitPick::Push,
+            ),
+            (
+                row(
+                    "Stage current file",
+                    "s",
+                    "Stage or unstage the selected file",
+                    true,
+                ),
+                GitPick::StageFile,
+            ),
+            (
+                row("Stage all files", "", "Stage all changed files", true),
+                GitPick::StageAll,
+            ),
+            (
+                row("Refresh diff", "R", "Re-run git diff and reload", true),
+                GitPick::Refresh,
+            ),
+            (
+                row(
+                    "Pull GitHub comments",
+                    "",
+                    "Sync review comments from GitHub PR",
+                    true,
+                ),
+                GitPick::PullComments,
+            ),
+            (
+                row(
+                    "Comment on PR",
+                    "",
+                    "Post a general comment on the PR (not attached to a line)",
+                    true,
+                ),
+                GitPick::CommentOnPr,
+            ),
+            (row("Approve PR", "", approve, has_pr), GitPick::ApprovePr),
+            (
+                row("Review and submit…", "", review, known != PrKnown::Absent),
+                GitPick::Review,
+            ),
+        ];
+        let (rows, picks) = rows.into_iter().unzip();
+        Self {
+            rows,
+            picks,
+            selected: 0,
+        }
+    }
+
+    /// The hub without the review row, as its parity goldens were recorded.
+    #[cfg(test)]
+    pub fn drop_review_row(&mut self) {
+        if let Some(at) = self.picks.iter().position(|pick| *pick == GitPick::Review) {
+            self.rows.remove(at);
+            self.picks.remove(at);
+        }
+    }
+
+    pub fn act(&mut self, action: OverlayAction) -> HubStep {
+        match action {
+            OverlayAction::Next => {
+                self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1));
+            }
+            OverlayAction::Prev => self.selected = self.selected.saturating_sub(1),
+            OverlayAction::Close => return HubStep::Close,
+            OverlayAction::SelectRow => {
+                let (Some(row), Some(&pick)) =
+                    (self.rows.get(self.selected), self.picks.get(self.selected))
+                else {
+                    return HubStep::Close;
+                };
+                return match pick {
+                    _ if !row.enabled => HubStep::Notify(row.description.clone()),
+                    pick => HubStep::Run(pick),
+                };
+            }
+            _ => {}
+        }
+        HubStep::Stay
+    }
+}
+
+pub fn stage_command(
+    key: TabKey,
+    content: &TabContent,
+    selected: usize,
+) -> Result<Option<Command>, String> {
+    let Some(file) = content.diff.files.get(selected) else {
+        return Ok(None);
+    };
+    let path = file.path.clone();
+    match content.tab.mode {
+        DiffMode::Branch | DiffMode::Unstaged | DiffMode::Conflicts => {
+            Ok(Some(Command::StageFile { key, path }))
+        }
+        DiffMode::Staged => Ok(Some(Command::UnstageFile { key, path })),
+        _ => Err("Staging not available in this mode".into()),
+    }
+}
+
+pub fn commit_key(
+    key: TabKey,
+    state: &mut TabViewState,
+    mode: &mut Mode,
+    edit: Edit,
+    sending: bool,
+) -> Option<Command> {
+    match edit {
+        _ if sending => {}
+        Edit::Submit => {
+            let message = state.commit_input.trim().to_string();
+            if !message.is_empty() {
+                return Some(Command::Commit { key, message });
+            }
+            *mode = Mode::Normal;
+        }
+        Edit::Cancel => {
+            state.commit_input.clear();
+            *mode = Mode::Normal;
+        }
+        Edit::Insert(c) => state.commit_input.push(c),
+        Edit::Backspace => {
+            state.commit_input.pop();
+        }
+        Edit::Left | Edit::Right => {}
+    }
+    None
+}

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { ESLint } from "eslint";
 
-// Runs the real eslint.config.js, so a selector typo or a file override that
-// switches a convention off shows up here rather than as silence in the gate.
 const eslint = new ESLint({ cwd: new URL("../..", import.meta.url).pathname });
 
 async function restricted(code: string, filePath = "src/lib/probe.ts"): Promise<string[]> {

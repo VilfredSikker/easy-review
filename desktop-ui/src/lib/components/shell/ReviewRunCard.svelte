@@ -1,17 +1,14 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, ReviewFlowSnapshot } from "$lib/types";
+  import type { BackgroundTask, ReviewFlowRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { reviewRunCard, type StepState } from "$lib/reviewRunCard";
   import RunningAgentPanel from "$lib/components/RunningAgentPanel.svelte";
 
-  /** One review flow as a single card: stepper, the Deep confirmation or the
-   *  result, and the per-task process grouped by stage. */
   interface Props {
-    flow: ReviewFlowSnapshot;
-    /** Session background tasks, for each row's live log. */
-    tasks?: readonly BackgroundTaskSnapshot[];
+    flow: ReviewFlowRecord;
+    tasks?: readonly BackgroundTask[];
     erDir?: string | null;
     mode?: string;
     onNavigate?: () => void;

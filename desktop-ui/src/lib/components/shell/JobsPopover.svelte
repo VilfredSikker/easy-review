@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, ReviewFlowSnapshot } from "$lib/types";
+  import type { BackgroundTask, ReviewFlowRecord } from "$lib/pageTypes";
   import type { RunningJob } from "$lib/runningJobs";
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
@@ -7,16 +7,13 @@
   import RunningAgentPanel from "$lib/components/RunningAgentPanel.svelte";
   import ReviewRunCard from "./ReviewRunCard.svelte";
 
-  /** "AI in progress": the review flow as one card, then every other job. */
   interface Props {
     open: boolean;
     onClose: () => void;
-    /** Viewport position of the popover's top-right corner (under the pill). */
     anchor: { top: number; right: number } | null;
-    flow: ReviewFlowSnapshot | null;
-    /** Jobs outside the review flow (see `otherJobs`). */
+    flow: ReviewFlowRecord | null;
     jobs: readonly RunningJob[];
-    tasks: readonly BackgroundTaskSnapshot[];
+    tasks: readonly BackgroundTask[];
     erDir: string | null;
     mode?: string;
     nowMs: number;
@@ -45,7 +42,6 @@
     return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${s % 60}s`;
   }
 
-  /** `task:<id>` → the background task id the cancel and log commands take. */
   function taskId(job: RunningJob): string | null {
     return job.source === "background_task" ? job.id.slice("task:".length) : null;
   }

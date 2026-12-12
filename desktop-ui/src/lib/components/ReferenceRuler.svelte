@@ -27,9 +27,7 @@
   interface Props {
     marks: RulerMark[];
     onJump: (rowIdx: number) => void;
-    /** Context lookup for a mark's (first) matched row. */
     getPreview: (rowIdx: number) => MarkPreview | null;
-    /** Active highlight query — used to emphasize matches in preview lines. */
     query: string;
     matchOpts: MatchOptions;
   }
@@ -63,15 +61,12 @@
     hovered = null;
   }
 
-  // Clear a stale preview if the marks list changes underneath it
-  // (diff refresh, query edit).
   $effect(() => {
     void marks;
     clearHoverTimer();
     hovered = null;
   });
 
-  /** Keep the preview box inside the ruler's vertical extent. */
   const previewTop = $derived.by(() => {
     if (!hovered) return 0;
     return clampPopoverTop(hovered.mark.topPx - 14, rulerHeight, popH || 120);

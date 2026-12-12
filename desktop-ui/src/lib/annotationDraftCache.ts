@@ -1,4 +1,4 @@
-import type { AppSnapshot, TabSummary } from "./types";
+import type { PageView, TabSummary } from "./pageTypes";
 
 function reviewKey(tab: TabSummary): string {
   return JSON.stringify([tab.repo_root, tab.remote, tab.kind, tab.pr_number == null ? tab.branch : null, tab.pr_number]);
@@ -7,14 +7,22 @@ function reviewKey(tab: TabSummary): string {
 export interface AnnotationDraft {
   replyText: string;
   showReply: boolean;
+  /** Client id of a GitHub reply create, so a retry reconciles. */
+  replyClientId: string | null;
+  replyError: string | null;
 }
 
 /** Review-owned drafts outlive virtualized annotation cards. */
 export class AnnotationDraftCache {
   private drafts = new Map<string, AnnotationDraft>();
 
-  get(snapshot: AppSnapshot | null, kind: "thread" | "finding", id: string,
-    create: () => AnnotationDraft = () => ({ replyText: "", showReply: false }),
+  get(snapshot: PageView | null, kind: "thread" | "finding", id: string,
+    create: () => AnnotationDraft = () => ({
+      replyText: "",
+      showReply: false,
+      replyClientId: null,
+      replyError: null,
+    }),
   ): AnnotationDraft {
     const tab = snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs[snapshot.active_tab];
     const review = tab ? reviewKey(tab) : "no-review";
@@ -27,7 +35,7 @@ export class AnnotationDraftCache {
     return draft;
   }
 
-  sync(snapshot: AppSnapshot | null): void {
+  sync(snapshot: PageView | null): void {
     if (!snapshot) {
       this.drafts.clear();
       return;

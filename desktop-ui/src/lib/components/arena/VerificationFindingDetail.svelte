@@ -67,6 +67,7 @@
     <ArenaVerdictPill verdict={finding.verdict} />
     {#if mergedInto}<span class="faint">into <span class="mono">{mergedInto}</span></span>{/if}
     <span class="rlevel lv-{severityKey(sev)}"><i></i>{sev}</span>
+    {#if finding.pre_existing}<span class="arena-pill arena-pill--pre-existing" title="A real bug this change did not introduce">Pre-existing</span>{/if}
     {#if regraded}<span class="chip warn">regraded {regraded}</span>{/if}
     {#if accepted}<span class="chip ok">In review</span>{/if}
     {#if !accepted && excluded}<span class="chip">Left out</span>{/if}

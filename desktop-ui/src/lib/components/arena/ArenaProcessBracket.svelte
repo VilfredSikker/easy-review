@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import {
     aliveInRound,
     arbiterRuled,
@@ -11,7 +11,7 @@
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     selectedId: string | null;
     onSelect: (id: string) => void;
   }
@@ -24,7 +24,6 @@
   const ran = $derived(roundsRun(findings));
   const ruled = $derived(arbiterRuled(snapshot));
 
-  /** Rounds that ran, then the arbiter once it has ruled. */
   const columns = $derived([
     ...rounds.filter((n) => n <= Math.max(ran, 1)).map((n) => ({ key: `r${n}`, label: `Round ${n}`, round: n })),
     ...(ruled ? [{ key: "arb", label: "Arbiter", round: null }] : []),

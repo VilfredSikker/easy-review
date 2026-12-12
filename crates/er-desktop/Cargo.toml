@@ -11,7 +11,12 @@ name = "er-desktop"
 path = "src/main.rs"
 
 [dependencies]
-er-engine = { path = "../er-engine" }
+# The domain types and the desktop's own effects come through the service's
+# `front_end` module. `watch` is the file watcher; the desktop needs no syntax
+# highlighting.
+er-service = { path = "../er-service", features = ["watch"] }
+# The wire to desktop-ui.
+er-protocol = { path = "../er-protocol" }
 tauri = { version = "2", features = ["devtools", "unstable", "macos-private-api"] }
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-log = "2"
@@ -24,11 +29,11 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 tokio = { version = "1", features = ["full"] }
-rfd = "0.15"
-dirs.workspace = true
-portable-pty = "0.8"
-ureq = { version = "2", default-features = false, features = ["tls"] }
-base64 = "0.22"
+rfd = "0.17"
+portable-pty = "0.9"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+base64 = "0.23"
+url = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -46,6 +51,8 @@ objc2-user-notifications = { version = "0.3", features = [
 block2 = "0.6"
 
 [dev-dependencies]
+# `Command::Hold` and the adapter fixtures the tests build (ADR 0067).
+er-service = { path = "../er-service", features = ["test-support"] }
 tempfile = "3"
 
 [build-dependencies]

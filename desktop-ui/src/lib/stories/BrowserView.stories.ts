@@ -1,11 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import BrowserView from "$lib/components/BrowserView.svelte";
-import { app } from "$lib/stores/app.svelte";
-import type { UiAnnotation } from "$lib/types";
+import { pageView } from "$lib/stores/pageView.svelte";
+import type { UiAnnotation } from "$lib/pageTypes";
 import { diagramPresetsFixture } from "./fixtures";
 
-// Minimal HTML loaded into the iframe so the stories render something visible
-// without depending on a running dev server.
 const SAMPLE_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`
 <!doctype html>
 <html><head><title>Sample</title>
@@ -35,8 +33,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
-  // Force a snapshot shaped just enough for the overlay/right-panel to render.
-  app.snapshot = {
+  pageView.current = {
     mode: "branch",
     branch: "demo",
     base: "main",
@@ -61,13 +58,14 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
       comments: 0,
       questions: 0,
       notes: 0,
-      unpushed: 0,
       threads: [],
       findings: [],
       arbiter_dropped: 0,
       arbiter_merged: 0,
       arbiter_unmatched: 0,
       arbiter_regraded: 0,
+      not_posted: 0,
+      recurring: 0,
       file_risks: [],
       resolved_findings: [],
       dropped_findings: [],
@@ -78,6 +76,7 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
       checklist: null,
       diagrams: [],
       diagram_presets: diagramPresetsFixture,
+      detached: [],
     },
     pr: null,
     panels: { left: true, tree: true, right: true },
@@ -90,7 +89,6 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
     notification: null,
     tabs: [],
     active_tab: 0,
-    bg_loading: { pr_list: false, gh_status: false, gh_comments: false },
     ui_annotations: items,
     browser: {
       url: SAMPLE_HTML,

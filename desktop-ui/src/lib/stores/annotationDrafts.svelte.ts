@@ -1,15 +1,21 @@
 import { untrack } from "svelte";
 import { AnnotationDraftCache } from "$lib/annotationDraftCache";
-import type { AppSnapshot } from "$lib/types";
+import type { PageView } from "$lib/pageTypes";
 
 const cache = new AnnotationDraftCache();
 function createDraft() {
-  const draft = $state({ replyText: "", showReply: false });
+  const draft = $state({
+    replyText: "",
+    showReply: false,
+    /** Client id of a GitHub reply create, so a retry reconciles. */
+    replyClientId: null as string | null,
+    replyError: null as string | null,
+  });
   return draft;
 }
 export const annotationDrafts = {
-  get: (snapshot: AppSnapshot | null, kind: "thread" | "finding", id: string) => untrack(() =>
+  get: (snapshot: PageView | null, kind: "thread" | "finding", id: string) => untrack(() =>
     cache.get(snapshot, kind, id, createDraft),
   ),
-  sync: (snapshot: AppSnapshot | null) => untrack(() => cache.sync(snapshot)),
+  sync: (snapshot: PageView | null) => untrack(() => cache.sync(snapshot)),
 };

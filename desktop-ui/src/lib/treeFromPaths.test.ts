@@ -7,9 +7,9 @@ import {
   resolveTreeFile,
   visibleTree,
 } from "./treeFromPaths";
-import type { FileSnapshot } from "./types";
+import type { FileView } from "./pageTypes";
 
-function file(path: string, overrides: Partial<FileSnapshot> = {}): FileSnapshot {
+function file(path: string, overrides: Partial<FileView> = {}): FileView {
   return {
     path,
     status: "modified",

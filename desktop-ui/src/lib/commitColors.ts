@@ -22,7 +22,6 @@ export function commitColorVar(index: number): string {
   return `var(${commitColorToken(index)})`;
 }
 
-/** Index of the first commit touching `path`; -1 when none does. */
 export function commitIndexForFile(
   commits: ReadonlyArray<{ files: readonly string[] }>,
   path: string,

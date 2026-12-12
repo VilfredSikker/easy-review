@@ -1,3 +1,7 @@
+# Unreleased
+
+- Removed the CRAP score tooling and its CI job for 1.0.0: the gate never ran in CI and the baseline never got under the threshold (ADR 0104).
+
 # Easy Review v0.6.5
 
 ## In plain terms
@@ -481,9 +485,9 @@
   focused (`NSUserNotificationCenter` only fired in the background).
 - **Split comments.** Posted threads, findings, and the composer use the same half-width grid. Unified view is unchanged.
 - **Command palette.** Search starts unfocused. Letters jump to items. `/` or **Focus search** focuses the field so you can type. Escape clears the filter, then blurs, then closes.
-- **CRAP metric.** `crates/er-crap` scores every Rust function from
-  `cargo llvm-cov` coverage; `just crap` runs it, `just crap-test` runs
-  the tool's own tests (including negative fixtures where crappy code must
+- **CRAP metric.** An in-repo tool scored every Rust function from
+  `cargo llvm-cov` coverage; two `just` recipes ran the metric and the
+  tool's own tests (including negative fixtures where crappy code had to
   fail the gate).
 - **Negative tests.** Documented convention (docs/quality-checks.md) plus
   error-path and gate-failure fixtures for the CRAP tooling.

@@ -1,6 +1,8 @@
-import type { ReviewFlowSnapshot, ReviewFlowTaskProgress } from "$lib/types";
+import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "$lib/pageTypes";
+import type { ReviewRoundLine } from "$lib/types";
 
 export const REVIEW_FLOW_ACTION_ID = "ai-review-flow";
+export const REVIEW_EVERYTHING_AGAIN_ACTION_ID = "ai-review-flow-full";
 export const AI_ADVANCED_GROUP = "AI · Advanced" as const;
 
 export type ReviewFlowControls = {
@@ -35,7 +37,7 @@ const FLOW_STAGES: { stage: ReviewFlowProgressStage; label: string; goal: string
 
 /** Project only captured task rows. Before triage completes, its plan may grow. */
 export function reviewFlowProgressView(
-  flow: ReviewFlowSnapshot,
+  flow: ReviewFlowRecord,
 ): ReviewFlowProgressView | null {
   const tasks = flow.tasks ?? [];
   if (tasks.length === 0) return null;
@@ -102,7 +104,7 @@ export function reviewFlowProgressView(
 /** Derive available actions from backend state. Draining keeps the bucket busy
  * even after the visible flow reached a terminal state. */
 export function reviewFlowControls(
-  flow: ReviewFlowSnapshot | null | undefined,
+  flow: ReviewFlowRecord | null | undefined,
 ): ReviewFlowControls {
   const state = flow?.state ?? null;
   const active = state === "triaging" || state === "finding" || state === "verifying" || state === "awaiting_confirmation";
@@ -119,13 +121,20 @@ export function reviewFlowControls(
   };
 }
 
-export function reviewFlowStage(flow: ReviewFlowSnapshot): string {
+export function canReviewEverythingAgain(
+  flow: ReviewFlowRecord | null | undefined,
+  round: ReviewRoundLine | null | undefined,
+): boolean {
+  return Boolean(round) && reviewFlowControls(flow).start;
+}
+
+export function reviewFlowStage(flow: ReviewFlowRecord): string {
   const progress = reviewFlowProgressView(flow);
   if (progress?.activeStageLabel) return `Review ${progress.activeStageLabel}`;
   return reviewFlowOverallStage(flow);
 }
 
-function reviewFlowOverallStage(flow: ReviewFlowSnapshot): string {
+function reviewFlowOverallStage(flow: ReviewFlowRecord): string {
   if (flow.draining && !["triaging", "finding", "verifying", "awaiting_confirmation"].includes(flow.state)) {
     return "Review stopping";
   }
@@ -143,10 +152,10 @@ function reviewFlowOverallStage(flow: ReviewFlowSnapshot): string {
     return `Review done · ${flow.kept} kept · ${flow.dropped} dropped${providerNote}`;
   }
   if (flow.state === "failed") return `Review failed · ${flow.reason ?? "Unknown error"}`;
-  return ({ triaging: "Review triaging", verifying: "Review verifying", skipped: "Review skipped", cancelled: "Review cancelled" } as const)[flow.state];
+  return ({ triaging: "Review triaging", verifying: "Review verifying", skipped: "Review skipped", cancelled: "Review cancelled", interrupted: "Review interrupted" } as const)[flow.state];
 }
 
-export function reviewFlowEstimate(flow: ReviewFlowSnapshot | null | undefined): string | null {
+export function reviewFlowEstimate(flow: ReviewFlowRecord | null | undefined): string | null {
   if (flow?.state !== "awaiting_confirmation") return null;
   const cost = flow.estimated_cost == null ? "unavailable" : `~$${flow.estimated_cost.toFixed(2)}`;
   const latency = flow.estimated_latency_seconds == null ? "unavailable" : `~${flow.estimated_latency_seconds} s`;
@@ -154,7 +163,7 @@ export function reviewFlowEstimate(flow: ReviewFlowSnapshot | null | undefined):
 }
 
 export function canRunAdvancedFollowUp(
-  flow: ReviewFlowSnapshot | null | undefined,
+  flow: ReviewFlowRecord | null | undefined,
   pending: boolean,
 ): boolean {
   return reviewFlowControls(flow).start && !pending;

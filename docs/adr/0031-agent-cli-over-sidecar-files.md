@@ -1,5 +1,7 @@
 # AI runs in the user's agent CLI, over the sidecar files
 
+_Area: agents-jobs._
+
 `er` does not reason about code and holds no provider client. Every AI action
 builds a prompt and spawns the agent CLI the user configured (`ai_hub.providers`:
 a command, its args, and the family whose argument conventions it follows —
@@ -33,7 +35,7 @@ already runs.
 - The exit status is the only success signal from a spawn. The stricter check —
   every artifact the contract names rewritten, with a matching hash — was written
   once, as `ArtifactBaseline::capture` / `validate` in
-  `crates/er-engine/src/agent_runtime.rs`, and had no caller outside its own
+  `crates/er-agent/src/agent_runtime.rs`, and had no caller outside its own
   tests. It is not the only such check in the tree: `sidecar_upload` parses each
   sidecar and compares its `diff_hash` before writing, but that guards the upload
   path, not a spawn. A sidecar whose stored hash disagrees with the current diff

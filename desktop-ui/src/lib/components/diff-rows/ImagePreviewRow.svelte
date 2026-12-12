@@ -3,11 +3,11 @@
   import { imagePreview } from "$lib/stores/imagePreview.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { imagePanes, stepPane, type ImagePreviewState } from "$lib/imagePreview";
-  import type { AppSnapshot, FileSnapshot } from "$lib/types";
+  import type { PageView, FileView } from "$lib/pageTypes";
 
   interface Props {
-    snapshot: AppSnapshot;
-    file: FileSnapshot;
+    snapshot: PageView;
+    file: FileView;
     height: number;
   }
   const { snapshot, file, height }: Props = $props();

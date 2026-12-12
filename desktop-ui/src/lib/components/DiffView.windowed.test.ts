@@ -14,18 +14,18 @@
  *   - 60px floor for empty/no-change files
  */
 import { describe, expect, it } from "bun:test";
-import type { FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/types";
+import type { FileView, HunkView, Line } from "$lib/pageTypes";
 
-function estimateHeight(file: FileSnapshot): number {
+function estimateHeight(file: FileView): number {
   return file.hunks.reduce((acc, h) => acc + 22 + h.lines.length * 21, 0) || 60;
 }
 
-function line(): LineSnapshot {
+function line(): Line {
   return { old_num: 1, new_num: 1, kind: "context", text: "x", spans: [{ text: "x", color: "" }] };
 }
 
-function hunk(lineCount: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [];
+function hunk(lineCount: number): HunkView {
+  const lines: Line[] = [];
   for (let i = 0; i < lineCount; i++) lines.push(line());
   return {
     header: "@@ ...",
@@ -38,7 +38,7 @@ function hunk(lineCount: number): HunkSnapshot {
   };
 }
 
-function makeFile(hunks: HunkSnapshot[]): FileSnapshot {
+function makeFile(hunks: HunkView[]): FileView {
   return {
     path: "x.ts",
     status: "modified",
@@ -62,12 +62,10 @@ describe("estimateHeight", () => {
   });
 
   it("uses 22px header + 21px/line for a single hunk", () => {
-    // 1 hunk × (22 + 10 lines × 21) = 22 + 210 = 232
     expect(estimateHeight(makeFile([hunk(10)]))).toBe(232);
   });
 
   it("sums across multiple hunks", () => {
-    // (22 + 3*21) + (22 + 5*21) + (22 + 1*21) = 85 + 127 + 43 = 255
     expect(estimateHeight(makeFile([hunk(3), hunk(5), hunk(1)]))).toBe(255);
   });
 
@@ -78,7 +76,6 @@ describe("estimateHeight", () => {
   it("scales linearly — doubling lines roughly doubles height", () => {
     const small = estimateHeight(makeFile([hunk(50)]));
     const big = estimateHeight(makeFile([hunk(100)]));
-    // small = 22 + 1050 = 1072; big = 22 + 2100 = 2122 — within ~5% of 2x.
     expect(big).toBeGreaterThan(small * 1.9);
     expect(big).toBeLessThan(small * 2.1);
   });

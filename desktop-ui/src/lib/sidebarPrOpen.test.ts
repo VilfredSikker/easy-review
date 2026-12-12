@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { findPrTab, sidebarPrOpenRequest } from "./sidebarPrOpen";
-import type { TabSummary } from "./types";
+import { findPrTab, isPrShownInTab, sidebarPrOpenRequest } from "./sidebarPrOpen";
+import type { TabSummary } from "./pageTypes";
 
 const tab = (over: Partial<TabSummary>): TabSummary => ({
   idx: 0,
@@ -31,6 +31,32 @@ describe("findPrTab", () => {
 
   test("a different PR in the same repo is not a match", () => {
     expect(findPrTab(project, 8, [tab({ pr_number: 7, remote: "acme/app" })])).toBeNull();
+  });
+});
+
+describe("isPrShownInTab", () => {
+  const shown = { ...project, is_active: true };
+  const pr = { number: 2107, head_ref: "dev-516-atlas-rights" };
+
+  test("a tab on the PR's checkout branch is the PR, whatever the branch is called", () => {
+    const checkout = tab({ branch: "pr/2107", pr_number: 2107, remote: "acme/app" });
+    expect(isPrShownInTab(shown, pr, checkout)).toBe(true);
+  });
+
+  test("a tab on the PR's head branch is the PR before its number is known", () => {
+    expect(isPrShownInTab(shown, pr, tab({ branch: "dev-516-atlas-rights" }))).toBe(true);
+  });
+
+  test("a remote PR tab is the PR in the active project", () => {
+    const remote = tab({ kind: "remote_pr", pr_number: 2107, repo_root: "/elsewhere" });
+    expect(isPrShownInTab(shown, pr, remote)).toBe(true);
+    expect(isPrShownInTab({ ...shown, is_active: false }, pr, remote)).toBe(false);
+  });
+
+  test("another PR, another repo and no tab are not the PR", () => {
+    expect(isPrShownInTab(shown, pr, tab({ branch: "pr/2110", pr_number: 2110, remote: "acme/app" }))).toBe(false);
+    expect(isPrShownInTab(shown, pr, tab({ branch: "pr/2107", pr_number: 2107, remote: "acme/other" }))).toBe(false);
+    expect(isPrShownInTab(shown, pr, null)).toBe(false);
   });
 });
 

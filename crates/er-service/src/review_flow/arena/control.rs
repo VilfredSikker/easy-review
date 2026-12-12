@@ -1,0 +1,506 @@
+use super::RunStatus;
+use er_agent::jobs::{JobSink, LocalJobSink};
+use er_core::arena::progress::{ArenaNotify, ArenaProgress, ArenaProgressState, ProgressEvent};
+use er_store::arena_runs::{load_run, save_run, ArenaPaths};
+use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+pub struct ArenaRunControl {
+    pub run_id: String,
+    pub er_dir: String,
+    pub started: Instant,
+    cancel: Arc<AtomicBool>,
+    status: Mutex<RunStatus>,
+    progress: Mutex<ArenaProgress>,
+    finished: Mutex<bool>,
+    finished_cv: Condvar,
+    panic: Mutex<Option<String>>,
+    notify: Arc<Mutex<ArenaNotify>>,
+    jobs: Arc<dyn JobSink>,
+}
+
+impl ArenaRunControl {
+    pub fn new(
+        run_id: &str,
+        er_dir: &str,
+        notify: Arc<Mutex<ArenaNotify>>,
+        jobs: Arc<dyn JobSink>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            run_id: run_id.to_string(),
+            er_dir: er_dir.to_string(),
+            started: Instant::now(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            status: Mutex::new(RunStatus::Queued),
+            progress: Mutex::new(ArenaProgress::default()),
+            finished: Mutex::new(false),
+            finished_cv: Condvar::new(),
+            panic: Mutex::new(None),
+            notify,
+            jobs,
+        })
+    }
+
+    pub fn jobs(&self) -> &dyn JobSink {
+        self.jobs.as_ref()
+    }
+
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancel)
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.notify_progress();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+
+    pub fn status(&self) -> RunStatus {
+        self.status
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub fn set_status(&self, status: RunStatus) {
+        *self
+            .status
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = status;
+    }
+
+    pub fn emit(&self, event: &ProgressEvent) {
+        self.progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .apply(event);
+        self.notify_progress();
+    }
+
+    pub fn progress(&self) -> ArenaProgress {
+        self.progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub fn progress_state(&self) -> ArenaProgressState {
+        self.progress().snapshot()
+    }
+
+    pub fn notify_progress(&self) {
+        let notify = self
+            .notify
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        notify();
+    }
+
+    pub fn finish(&self) {
+        *self
+            .finished
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = true;
+        self.finished_cv.notify_all();
+        self.notify_progress();
+    }
+
+    pub fn is_finished(&self) -> bool {
+        *self
+            .finished
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub fn wait_finished(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut finished = self
+            .finished
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        while !*finished {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                return false;
+            };
+            let (guard, result) = self
+                .finished_cv
+                .wait_timeout(finished, left)
+                .unwrap_or_else(|error| error.into_inner());
+            finished = guard;
+            if result.timed_out() && !*finished {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn record_panic(&self, message: String) {
+        *self.panic.lock().unwrap_or_else(|error| error.into_inner()) = Some(message);
+    }
+
+    pub fn panic_message(&self) -> Option<String> {
+        self.panic
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+}
+
+pub type LiveElsewhere = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ArenaRunControls {
+    runs: Arc<Mutex<HashMap<String, Arc<ArenaRunControl>>>>,
+    notify: Arc<Mutex<ArenaNotify>>,
+    jobs: Arc<dyn JobSink>,
+    live_elsewhere: Arc<Mutex<Option<LiveElsewhere>>>,
+    #[cfg(any(test, feature = "test-support"))]
+    fail_next_spawn: Arc<AtomicBool>,
+}
+
+impl Default for ArenaRunControls {
+    fn default() -> Self {
+        Self::with_jobs(Arc::new(LocalJobSink))
+    }
+}
+
+impl ArenaRunControls {
+    pub fn with_jobs(jobs: Arc<dyn JobSink>) -> Self {
+        Self {
+            runs: Arc::new(Mutex::new(HashMap::new())),
+            notify: Arc::new(Mutex::new(Arc::new(|| {}))),
+            jobs,
+            live_elsewhere: Arc::new(Mutex::new(None)),
+            #[cfg(any(test, feature = "test-support"))]
+            fail_next_spawn: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+impl ArenaRunControls {
+    pub fn set_notify(&self, notify: ArenaNotify) {
+        *self
+            .notify
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = notify;
+    }
+
+    pub fn new_control(&self, run_id: &str, er_dir: &str) -> Arc<ArenaRunControl> {
+        ArenaRunControl::new(
+            run_id,
+            er_dir,
+            Arc::clone(&self.notify),
+            Arc::clone(&self.jobs),
+        )
+    }
+
+    pub fn insert(&self, control: &Arc<ArenaRunControl>) {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(control.run_id.clone(), Arc::clone(control));
+    }
+
+    pub fn get(&self, run_id: &str) -> Option<Arc<ArenaRunControl>> {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(run_id)
+            .cloned()
+    }
+
+    pub fn remove(&self, run_id: &str) -> Option<Arc<ArenaRunControl>> {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(run_id)
+    }
+
+    pub fn contains(&self, run_id: &str) -> bool {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains_key(run_id)
+    }
+
+    pub fn is_owned(&self, run_id: &str) -> bool {
+        if self.contains(run_id) {
+            return true;
+        }
+        let elsewhere = self
+            .live_elsewhere
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        elsewhere.is_some_and(|live| live(run_id))
+    }
+
+    pub fn set_live_elsewhere(&self, live: LiveElsewhere) {
+        *self
+            .live_elsewhere
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(live);
+    }
+
+    pub fn is_active(&self, run_id: &str) -> bool {
+        self.get(run_id)
+            .is_some_and(|control| !control.is_finished())
+    }
+
+    pub fn active_ids(&self) -> Vec<String> {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .values()
+            .filter(|control| !control.is_finished())
+            .map(|control| control.run_id.clone())
+            .collect()
+    }
+
+    pub fn notify_progress(&self) {
+        let notify = self
+            .notify
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        notify();
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_for_test(
+        &self,
+        run_id: &str,
+        er_dir: &str,
+        status: RunStatus,
+    ) -> Arc<ArenaRunControl> {
+        let control = self.new_control(run_id, er_dir);
+        control.set_status(status);
+        self.insert(&control);
+        Arc::clone(&control)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn finish_for_test(&self, run_id: &str) {
+        if let Some(control) = self.get(run_id) {
+            control.finish();
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fail_next_start_for_test(&self) {
+        self.fail_next_spawn.store(true, Ordering::SeqCst);
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    pub fn all(&self) -> Vec<Arc<ArenaRunControl>> {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    pub fn prune_finished(&self) {
+        self.runs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .retain(|_, control| !control.is_finished());
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_for_test(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, Arc<ArenaRunControl>>> {
+        self.runs.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+pub(crate) fn start_arena_supervisor(
+    controls: &ArenaRunControls,
+    control: Arc<ArenaRunControl>,
+    supervisor: impl FnOnce(&Arc<ArenaRunControl>) + Send + 'static,
+) -> std::io::Result<()> {
+    #[cfg(any(test, feature = "test-support"))]
+    if controls.fail_next_spawn.swap(false, Ordering::SeqCst) {
+        return Err(std::io::Error::other("forced supervisor start failure"));
+    }
+    controls.insert(&control);
+    let thread_control = Arc::clone(&control);
+    let spawned = std::thread::Builder::new().spawn(move || {
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| supervisor(&thread_control)));
+        if let Err(payload) = result {
+            thread_control.record_panic(panic_text(payload));
+            mark_run_failed(&thread_control);
+        }
+        thread_control.finish();
+    });
+    if spawned.is_err() {
+        controls.remove(&control.run_id);
+    }
+    spawned.map(|_| ())
+}
+
+fn mark_run_failed(control: &ArenaRunControl) {
+    let paths = ArenaPaths::for_run(Path::new(&control.er_dir), &control.run_id);
+    if let Ok(mut run) = load_run(&paths) {
+        if !matches!(
+            run.status,
+            RunStatus::Complete | RunStatus::Cancelled | RunStatus::Failed
+        ) {
+            run.status = RunStatus::Failed;
+            run.completed_at = Some(er_core::clock::now_rfc3339());
+            let _ = save_run(&paths, &run);
+        }
+    }
+    control.set_status(RunStatus::Failed);
+}
+
+fn panic_text(payload: Box<dyn std::any::Any + Send>) -> String {
+    match payload.downcast::<String>() {
+        Ok(message) => *message,
+        Err(payload) => match payload.downcast::<&str>() {
+            Ok(message) => (*message).to_string(),
+            Err(_) => "arena supervisor panicked".to_string(),
+        },
+    }
+}
+
+pub fn new_run_id() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("arena-{ms}-{n}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn an_immediately_finishing_supervisor_is_recorded_finished() {
+        let controls = ArenaRunControls::default();
+        let control = controls.new_control("run-fast", "/tmp/bucket");
+        start_arena_supervisor(&controls, Arc::clone(&control), |_| {})
+            .expect("the supervisor starts");
+        assert!(
+            control.wait_finished(Duration::from_secs(2)),
+            "a supervisor that returns at once must be observable as finished"
+        );
+        assert!(controls.contains("run-fast"));
+        controls.prune_finished();
+        assert!(!controls.contains("run-fast"));
+    }
+
+    #[test]
+    fn a_panicking_supervisor_is_recorded_and_notifies() {
+        let controls = ArenaRunControls::default();
+        let (notified_tx, notified_rx) = mpsc::channel();
+        controls.set_notify(Arc::new(move || {
+            let _ = notified_tx.send(());
+        }));
+        let control = controls.new_control("run-panic", "/tmp/does-not-exist");
+        start_arena_supervisor(&controls, Arc::clone(&control), |_| {
+            panic!("supervisor boom");
+        })
+        .expect("the supervisor starts");
+        assert!(control.wait_finished(Duration::from_secs(2)));
+        notified_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the host was never notified");
+        assert_eq!(control.panic_message().as_deref(), Some("supervisor boom"));
+        assert_eq!(control.status(), RunStatus::Failed);
+    }
+
+    #[test]
+    fn a_poisoned_progress_lock_still_records_events() {
+        let controls = ArenaRunControls::default();
+        let control = controls.new_control("run-poisoned", "/tmp/bucket");
+        let poisoned = Arc::clone(&control);
+        let _ = std::panic::catch_unwind(AssertUnwindSafe(move || {
+            let _guard = poisoned.progress.lock().unwrap();
+            panic!("poison the progress lock");
+        }));
+        control.emit(&ProgressEvent::ReviewerThinking {
+            reviewer_id: "general::p-m".into(),
+            round: 1,
+        });
+        assert!(
+            control.progress().thinking.contains("general::p-m"),
+            "a poisoned lock must not take the supervisor down"
+        );
+    }
+
+    #[test]
+    fn a_poisoned_control_map_still_serves_its_runs() {
+        let controls = ArenaRunControls::default();
+        controls.insert_for_test("run-live", "/tmp/bucket", RunStatus::Running { round: 1 });
+        let poisoned = controls.clone();
+        let _ = std::panic::catch_unwind(AssertUnwindSafe(move || {
+            let _guard = poisoned.runs.lock().unwrap();
+            panic!("poison the control map");
+        }));
+
+        let live = controls
+            .get("run-live")
+            .expect("a poisoned map still serves a registered run");
+        live.cancel();
+        assert!(live.is_cancelled(), "the run could not be cancelled");
+
+        let fresh = controls.new_control("run-new", "/tmp/bucket");
+        controls.insert(&fresh);
+        assert!(
+            controls.get("run-new").is_some(),
+            "a new run could not register"
+        );
+        assert_eq!(controls.active_ids().len(), 2);
+    }
+
+    #[test]
+    fn a_registered_control_is_visible_before_its_supervisor_runs() {
+        let controls = ArenaRunControls::default();
+        let control = controls.new_control("run-order", "/tmp/bucket");
+        let (started_tx, started_rx) = mpsc::channel();
+        let held = controls.hold_for_test();
+        let starter = {
+            let controls = controls.clone();
+            let control = Arc::clone(&control);
+            std::thread::spawn(move || {
+                start_arena_supervisor(&controls, control, move |_| {
+                    let _ = started_tx.send(());
+                })
+            })
+        };
+        let early = started_rx.recv_timeout(Duration::from_millis(300));
+        drop(held);
+        starter.join().unwrap().expect("the supervisor starts");
+        assert!(
+            early.is_err(),
+            "the supervisor ran before its control was registered"
+        );
+        started_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the supervisor runs after registration");
+    }
+}

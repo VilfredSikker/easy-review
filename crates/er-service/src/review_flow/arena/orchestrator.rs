@@ -1,0 +1,2218 @@
+use super::control::{new_run_id, start_arena_supervisor, ArenaRunControl, ArenaRunControls};
+use super::model::*;
+use anyhow::{Context, Result};
+use er_agent::prompts::{arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt};
+use er_core::arena::agents::agent_meta;
+use er_core::arena::merge::findings_from_round1;
+use er_core::arena::progress::ProgressEvent;
+use er_core::arena::projections::arbiter_display_label;
+use er_core::arena::voting::{
+    apply_round3_verdicts, record_arbiter_ballots, severity_from_cross_check,
+};
+use er_core::config::ErConfig;
+use er_core::flow_providers::FlowProvider;
+use er_core::hash::compute_diff_hash;
+use er_core::prepared_diff::{hunks_for_findings, HunkTarget};
+use er_store::arena_runs::{
+    load_run, save_arbiter_output, save_diff_patch, save_round_output, save_run, ArenaPaths,
+};
+use serde::Serialize;
+use serde_json::json;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+pub const DEFAULT_COST_LIMIT_USD: f32 = 25.0;
+pub const MIN_QUORUM: usize = 2;
+
+pub fn min_survivors_required(reviewer_count: usize) -> usize {
+    reviewer_count.clamp(1, MIN_QUORUM)
+}
+
+pub fn effective_arena_rounds(requested: Option<u8>) -> u8 {
+    requested
+        .unwrap_or(ARENA_ROUNDS_V1)
+        .clamp(1, ARENA_ROUNDS_V1)
+}
+pub const ARENA_ROUNDS_V1: u8 = 3;
+
+#[derive(Debug, Clone)]
+pub struct ArenaStartParams {
+    pub title: Option<String>,
+    pub reviewers: Vec<ReviewerRef>,
+    pub scope: ArenaScope,
+    pub files: Option<Vec<String>>,
+    pub rounds: Option<u8>,
+    pub arbiter: Option<ReviewerRef>,
+    pub confirm: bool,
+    pub agent_kind: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentGroupStart {
+    pub agent_kind: String,
+    pub models: Vec<ReviewerRef>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ArenaBatchStartParams {
+    pub scope: ArenaScope,
+    pub files: Option<Vec<String>>,
+    pub rounds: Option<u8>,
+    pub arbiter: Option<ReviewerRef>,
+    pub confirm: bool,
+    pub groups: Vec<AgentGroupStart>,
+    pub effort: Option<String>,
+}
+
+pub fn default_arbiter_from_hub(hub: &er_core::config::AiHubConfig) -> Option<ReviewerRef> {
+    let mut best: Option<(f32, ReviewerRef)> = None;
+    for (provider_id, provider) in &hub.providers {
+        for model in &provider.models {
+            let cost =
+                model.cost_per_1k_in.unwrap_or(0.015) + model.cost_per_1k_out.unwrap_or(0.075);
+            let rf = ReviewerRef {
+                provider_id: provider_id.clone(),
+                model_id: model.id.clone(),
+                agent_kind: None,
+            };
+            if best.as_ref().is_none_or(|(c, _)| cost > *c) {
+                best = Some((cost, rf));
+            }
+        }
+    }
+    best.map(|(_, r)| r)
+}
+
+pub fn cross_provider_arbiter(
+    hub: &er_core::config::AiHubConfig,
+    eligible_ids: &[String],
+    finder_provider_ids: &[String],
+) -> Result<ReviewerRef> {
+    use std::cmp::Ordering;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let eligible: BTreeSet<_> = eligible_ids.iter().cloned().collect();
+    if eligible.is_empty() {
+        anyhow::bail!("no eligible provider is available for the review-flow arbiter");
+    }
+    if eligible.iter().any(|id| id.trim().is_empty()) {
+        anyhow::bail!("eligible provider IDs must not be empty");
+    }
+
+    let mut counts = BTreeMap::<String, usize>::new();
+    for provider_id in finder_provider_ids {
+        if eligible.contains(provider_id) {
+            *counts.entry(provider_id.clone()).or_default() += 1;
+        }
+    }
+    let max_count = eligible
+        .iter()
+        .map(|id| counts.get(id).copied().unwrap_or_default())
+        .max()
+        .unwrap_or_default();
+    let tied: Vec<_> = eligible
+        .iter()
+        .filter(|id| counts.get(*id).copied().unwrap_or_default() == max_count)
+        .map(String::as_str)
+        .collect();
+    let first_eligible = eligible
+        .iter()
+        .next()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let most_common = hub
+        .default_provider
+        .as_deref()
+        .filter(|default| tied.contains(default))
+        .or_else(|| tied.first().copied())
+        .unwrap_or(first_eligible);
+
+    let has_alternative = eligible.len() > 1;
+    let mut candidates = Vec::new();
+    for provider_id in &eligible {
+        if has_alternative && provider_id.as_str() == most_common {
+            continue;
+        }
+        let Some(provider) = hub.providers.get(provider_id) else {
+            continue;
+        };
+        for model in &provider.models {
+            candidates.push((
+                model.cost_per_1k_in.unwrap_or(0.015) + model.cost_per_1k_out.unwrap_or(0.075),
+                provider_id.as_str(),
+                model.id.as_str(),
+            ));
+        }
+    }
+    let (_, provider_id, model_id) = candidates
+        .into_iter()
+        .max_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| b.1.cmp(a.1))
+                .then_with(|| b.2.cmp(a.2))
+        })
+        .ok_or_else(|| {
+            anyhow::anyhow!("no eligible provider models are available for the review-flow arbiter")
+        })?;
+
+    Ok(ReviewerRef {
+        provider_id: provider_id.to_string(),
+        model_id: model_id.to_string(),
+        agent_kind: None,
+    })
+}
+
+pub fn cross_model_arbiter(
+    hub: &er_core::config::AiHubConfig,
+    advanced_models: &[FlowProvider],
+    finder_provider_ids: &[String],
+) -> Result<ReviewerRef> {
+    use std::collections::BTreeMap;
+
+    let mut counts = BTreeMap::<String, usize>::new();
+    for provider in finder_provider_ids {
+        *counts.entry(provider.clone()).or_default() += 1;
+    }
+    let max_count = counts.values().copied().max();
+    let most_common = max_count.and_then(|max_count| {
+        let default = hub
+            .default_provider
+            .as_ref()
+            .filter(|provider| counts.get(*provider) == Some(&max_count));
+        default
+            .or_else(|| {
+                counts
+                    .iter()
+                    .find(|(_, count)| **count == max_count)
+                    .map(|(provider, _)| provider)
+            })
+            .map(String::as_str)
+    });
+
+    let configured: Vec<_> = advanced_models
+        .iter()
+        .filter_map(|selection| {
+            let model = hub
+                .providers
+                .get(&selection.provider_id)?
+                .models
+                .iter()
+                .find(|model| model.id == selection.model_id)?;
+            let cost =
+                model.cost_per_1k_in.unwrap_or(0.015) + model.cost_per_1k_out.unwrap_or(0.075);
+            Some((cost, selection))
+        })
+        .collect();
+    if configured.is_empty() {
+        anyhow::bail!("no configured Advanced model is available for the review-flow arbiter");
+    }
+
+    let alternatives: Vec<_> = configured
+        .iter()
+        .copied()
+        .filter(|(_, selection)| Some(selection.provider_id.as_str()) != most_common)
+        .collect();
+    let candidates = if alternatives.is_empty() {
+        &configured
+    } else {
+        &alternatives
+    };
+    let (_, selection) = candidates
+        .iter()
+        .max_by(|(left_cost, left), (right_cost, right)| {
+            left_cost
+                .total_cmp(right_cost)
+                .then_with(|| right.provider_id.cmp(&left.provider_id))
+                .then_with(|| right.model_id.cmp(&left.model_id))
+        })
+        .copied()
+        .context("no configured Advanced model is available for the review-flow arbiter")?;
+    Ok(ReviewerRef {
+        provider_id: selection.provider_id.clone(),
+        model_id: selection.model_id.clone(),
+        agent_kind: None,
+    })
+}
+
+fn model_cost_rate(hub: &er_core::config::AiHubConfig, rf: &ReviewerRef) -> f32 {
+    hub.providers
+        .get(&rf.provider_id)
+        .and_then(|p| p.models.iter().find(|m| m.id == rf.model_id))
+        .map(|m| m.cost_per_1k_in.unwrap_or(0.015) + m.cost_per_1k_out.unwrap_or(0.075))
+        .unwrap_or(0.09)
+}
+
+pub fn resolve_arbiter(
+    params: &ArenaStartParams,
+    hub: &er_core::config::AiHubConfig,
+) -> Result<ReviewerRef> {
+    if let Some(ref a) = params.arbiter {
+        return Ok(a.clone());
+    }
+    default_arbiter_from_hub(hub)
+        .or_else(|| params.reviewers.first().cloned())
+        .context("no arbiter model available in ai_hub")
+}
+
+pub const fn scope_git_mode(scope: ArenaScope) -> &'static str {
+    match scope {
+        ArenaScope::Branch => "branch",
+        ArenaScope::Unstaged => "unstaged",
+        ArenaScope::Staged => "staged",
+    }
+}
+
+pub fn estimate_cost_usd(
+    diff_bytes: usize,
+    reviewers: &[ReviewerRef],
+    rounds: Option<u8>,
+    arbiter: Option<&ReviewerRef>,
+    hub: &er_core::config::AiHubConfig,
+) -> f32 {
+    let rounds_n = effective_arena_rounds(rounds);
+    let rounds = f64::from(rounds_n);
+    let reviewer_count = reviewers.len().max(1) as f64;
+    let tokens_in = (diff_bytes as f64 * reviewer_count * rounds * 1.2) as f32;
+    let mut rate_sum = 0.0f32;
+    let mut n = 0u32;
+    for rf in reviewers {
+        rate_sum += model_cost_rate(hub, rf);
+        n += 1;
+    }
+    let rate = if n > 0 { rate_sum / n as f32 } else { 0.02 };
+    let mut cost = (tokens_in / 1000.0) * rate;
+    if rounds_n >= 2 {
+        let arb = arbiter.cloned().or_else(|| default_arbiter_from_hub(hub));
+        if let Some(arb) = arb {
+            let arb_rate = model_cost_rate(hub, &arb);
+            let arb_tokens = (diff_bytes as f64 * 0.45 * 1.2) as f32;
+            cost = (arb_tokens / 1000.0).mul_add(arb_rate, cost);
+        }
+    }
+    cost
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ArenaDiffPreview {
+    pub diff_bytes: usize,
+    pub cost_usd: f32,
+    pub latency_sec: u32,
+    pub cost_limit_usd: f32,
+    pub max_rounds: u8,
+}
+
+pub fn estimate_latency_sec(
+    reviewers: &[ReviewerRef],
+    rounds: Option<u8>,
+    hub: &er_core::config::AiHubConfig,
+) -> u32 {
+    let rounds = effective_arena_rounds(rounds);
+    let mut max_latency = 0u32;
+    for rf in reviewers {
+        if let Some(p) = hub.providers.get(&rf.provider_id) {
+            if let Some(m) = p.models.iter().find(|m| m.id == rf.model_id) {
+                max_latency = max_latency.max(m.avg_latency_ms.unwrap_or(12_000));
+            }
+        }
+    }
+    if max_latency == 0 {
+        max_latency = 12_000;
+    }
+    let sec = (f64::from(max_latency) * f64::from(rounds) * 0.85 / 1000.0).round() as u32;
+    sec.max(5)
+}
+
+pub fn build_arena_diff_preview(
+    config: &ErConfig,
+    raw_diff: &str,
+    reviewers: &[ReviewerRef],
+    rounds: Option<u8>,
+    arbiter: Option<&ReviewerRef>,
+) -> Result<ArenaDiffPreview> {
+    let rounds_eff = effective_arena_rounds(rounds);
+    let cost_usd = estimate_cost_usd(
+        raw_diff.len(),
+        reviewers,
+        Some(rounds_eff),
+        arbiter,
+        &config.ai_hub,
+    );
+    let latency_sec = estimate_latency_sec(reviewers, Some(rounds_eff), &config.ai_hub);
+    Ok(ArenaDiffPreview {
+        diff_bytes: raw_diff.len(),
+        cost_usd,
+        latency_sec,
+        cost_limit_usd: DEFAULT_COST_LIMIT_USD,
+        max_rounds: ARENA_ROUNDS_V1,
+    })
+}
+
+pub fn reconcile_stale_runs(er_dir: &Path) -> Result<()> {
+    reconcile_stale_runs_excluding(er_dir, |_| false)
+}
+
+pub fn reconcile_stale_runs_excluding(
+    er_dir: &Path,
+    is_registered: impl Fn(&str) -> bool,
+) -> Result<()> {
+    for run_id in er_store::arena_runs::list_run_ids(er_dir)? {
+        if is_registered(&run_id) {
+            continue;
+        }
+        let paths = ArenaPaths::for_run(er_dir, &run_id);
+        let Some(mut run) = er_store::arena_runs::load_historical_run(&paths)? else {
+            continue;
+        };
+        if matches!(run.status, RunStatus::Running { .. } | RunStatus::Queued) {
+            run.status = RunStatus::Failed;
+            save_run(&paths, &run)?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct ArenaRunInputs {
+    pub repo_root: String,
+    pub er_dir: String,
+    pub branch_ref: String,
+    pub base_branch: String,
+    pub raw_diff: String,
+    pub reviewed_ref_note: Option<String>,
+}
+
+pub fn start_arena_run(
+    controls: &ArenaRunControls,
+    config: ErConfig,
+    inputs: ArenaRunInputs,
+    params: ArenaStartParams,
+    workflow: Option<er_store::kinds::workflow_record::ArenaWorkflow>,
+) -> Result<String> {
+    let run_kind = if params.agent_kind.is_some() {
+        ArenaRunKind::Agent
+    } else {
+        ArenaRunKind::Models
+    };
+    start_arena_run_with_kind(controls, config, inputs, params, run_kind, workflow)
+}
+
+pub fn start_review_flow_run(
+    controls: &ArenaRunControls,
+    config: ErConfig,
+    inputs: ArenaRunInputs,
+    params: ArenaStartParams,
+) -> Result<String> {
+    start_arena_run_with_kind(
+        controls,
+        config,
+        inputs,
+        params,
+        ArenaRunKind::ReviewFlow,
+        None,
+    )
+}
+
+fn store_review_md(paths: &ArenaPaths, repo_root: &str, base_branch: &str, raw_diff: &str) {
+    let source = er_core::review_md::ReviewMdSource::Git {
+        repo_root: repo_root.to_string(),
+        base_ref: base_branch.to_string(),
+    };
+    let ports = er_github::ports::Ports::cli();
+    let text = er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw_diff);
+    let _ = er_store::kinds::prepared_inputs::write_review_md(
+        &paths.root.to_string_lossy(),
+        text.as_deref(),
+    );
+}
+
+fn start_arena_run_with_kind(
+    controls: &ArenaRunControls,
+    config: ErConfig,
+    inputs: ArenaRunInputs,
+    params: ArenaStartParams,
+    run_kind: ArenaRunKind,
+    workflow: Option<er_store::kinds::workflow_record::ArenaWorkflow>,
+) -> Result<String> {
+    let ArenaRunInputs {
+        repo_root,
+        er_dir,
+        branch_ref,
+        base_branch,
+        raw_diff,
+        reviewed_ref_note,
+    } = inputs;
+    crate::dev_log::arena_line(format!(
+        "start_arena_run repo={repo_root} branch={branch_ref} base={base_branch} diff_bytes={}",
+        raw_diff.len()
+    ));
+    if params.reviewers.is_empty() {
+        anyhow::bail!("arena requires at least one reviewer");
+    }
+    let mut rounds = effective_arena_rounds(params.rounds);
+    if params.reviewers.len() == 1 {
+        rounds = 1;
+    } else if params.reviewers.len() < MIN_QUORUM {
+        anyhow::bail!("arena requires at least {MIN_QUORUM} reviewers");
+    } else if rounds > 1 && params.reviewers.len() < MIN_QUORUM {
+        anyhow::bail!("arena requires at least {MIN_QUORUM} reviewers for {rounds} rounds");
+    }
+
+    if raw_diff.trim().is_empty() {
+        let scope_label = scope_git_mode(params.scope);
+        anyhow::bail!(
+            "no diff for arena scope \"{scope_label}\" (base {base_branch}, branch {branch_ref}). \
+             Use Branch or Selected files on this tab, or open a tab with changes."
+        );
+    }
+    let arbiter_ref = resolve_arbiter(&params, &config.ai_hub)?;
+    let run_effort = er_core::config::resolve_effort(
+        &config.ai_hub,
+        &config.agent,
+        None,
+        params.effort.as_deref(),
+    );
+    let est = estimate_cost_usd(
+        raw_diff.len(),
+        &params.reviewers,
+        Some(rounds),
+        Some(&arbiter_ref),
+        &config.ai_hub,
+    );
+    crate::dev_log::arena_line(format!(
+        "diff_bytes={} rounds={rounds} est_usd={est:.2}",
+        raw_diff.len()
+    ));
+    if est > DEFAULT_COST_LIMIT_USD && !params.confirm {
+        crate::dev_log::arena_line(format!(
+            "start blocked: cost ${est:.2} > limit (confirm=false)"
+        ));
+        anyhow::bail!(
+            "estimated cost ${est:.2} exceeds limit ${DEFAULT_COST_LIMIT_USD:.2}; pass confirm=true"
+        );
+    }
+
+    let reviewers = resolve_reviewers(&config, &params.reviewers)?;
+    let run_id = new_run_id();
+    crate::dev_log::arena_line(format!("run_id={run_id} spawning supervisor thread"));
+    let paths = ArenaPaths::for_run(Path::new(&er_dir), &run_id);
+    paths.ensure_dirs()?;
+    save_diff_patch(&paths, &raw_diff)?;
+    store_review_md(&paths, &repo_root, &base_branch, &raw_diff);
+
+    let diff_hash = compute_diff_hash(&raw_diff);
+
+    let run = ArenaRun {
+        id: run_id.clone(),
+        title: params.title,
+        branch_ref,
+        base_branch,
+        scope: params.scope,
+        diff_hash,
+        created_at: er_core::clock::now_rfc3339(),
+        completed_at: None,
+        status: RunStatus::Queued,
+        config: ArenaConfig {
+            reviewers: params.reviewers.clone(),
+            rounds,
+            arbiter: arbiter_ref,
+            auto_accept_threshold: 0.75,
+            scope: params.scope,
+            files: params.files.clone(),
+            run_kind,
+            agent_kind: params.agent_kind,
+            effort: run_effort,
+        },
+        reviewers: reviewers.clone(),
+        findings: vec![],
+        accepted_finding_ids: vec![],
+        cost_estimate: CostEstimate {
+            tokens_in: raw_diff.len() as u64,
+            tokens_out: 0,
+            usd: est,
+        },
+    };
+    save_run(&paths, &run)?;
+    if let Some(workflow) = workflow.as_ref() {
+        er_store::kinds::workflow_record::begin_arena_run(
+            &er_store::layout::store(),
+            workflow,
+            &run_id,
+            rounds,
+        )?;
+    }
+
+    let control = controls.new_control(&run_id, &er_dir);
+    control.set_status(RunStatus::Running { round: 1 });
+    let run_id_thread = run_id.clone();
+    let paths_clone = paths.clone();
+    let patch_path = paths.diff_patch().display().to_string();
+    let workflow_for_error = workflow.clone();
+
+    let started = start_arena_supervisor(controls, Arc::clone(&control), move |control| {
+        let _close_workflow =
+            CloseWorkflowOnExit::new(workflow.clone(), run_id_thread.clone(), paths_clone.clone());
+        let ctx = SupervisorCtx {
+            control,
+            config: &config,
+            repo_root: &repo_root,
+            er_dir: &er_dir,
+            reviewed_ref_note: reviewed_ref_note.as_deref(),
+            paths: &paths_clone,
+        };
+        let result = run_supervisor(&ctx, &patch_path, run_id_thread.clone(), reviewers);
+        if let Err(e) = result {
+            if control.is_cancelled() {
+                control.set_status(RunStatus::Cancelled);
+                if let Ok(mut run) = load_run(&paths_clone) {
+                    run.status = RunStatus::Cancelled;
+                    run.completed_at = Some(er_core::clock::now_rfc3339());
+                    let _ = save_run(&paths_clone, &run);
+                }
+            } else {
+                crate::dev_log::arena_line(format!("run {} failed: {e:#}", run_id_thread));
+                control.set_status(RunStatus::Failed);
+                if let Ok(mut run) = load_run(&paths_clone) {
+                    run.status = RunStatus::Failed;
+                    run.completed_at = Some(er_core::clock::now_rfc3339());
+                    let _ = save_run(&paths_clone, &run);
+                }
+            }
+        }
+    });
+    if let Err(error) = started {
+        if let Ok(mut run) = load_run(&paths) {
+            run.status = RunStatus::Failed;
+            run.completed_at = Some(er_core::clock::now_rfc3339());
+            let _ = save_run(&paths, &run);
+        }
+        if let Some(workflow) = workflow_for_error.as_ref() {
+            let _ = er_store::kinds::workflow_record::end_arena_run(
+                &er_store::layout::store(),
+                workflow,
+                &run_id,
+                er_core::workflow::WorkflowOutcome::Failed,
+            );
+        }
+        return Err(error).context("start the arena supervisor");
+    }
+
+    Ok(run_id)
+}
+
+pub struct SeededStartParams {
+    pub er_dir: String,
+    pub branch_ref: String,
+    pub base_branch: String,
+    pub scope: ArenaScope,
+    pub diff_hash: String,
+    pub review_hash: String,
+    pub raw_diff: String,
+    pub arbiter: Option<ReviewerRef>,
+    pub include_general: bool,
+    pub source_lenses: Option<Vec<String>>,
+    pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
+    pub reviewed_ref_note: Option<String>,
+    pub changes_only: Option<ChangesOnlyVerdicts>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangesOnlyVerdicts {
+    pub scope_paths: Vec<String>,
+    pub prior_hash: String,
+}
+
+// ADR 0107
+pub fn carry_arbiter_forward(
+    er_dir: &str,
+    mut next: er_core::arbiter::ArbiterReview,
+    carry: &ChangesOnlyVerdicts,
+) -> Result<()> {
+    let prior = er_store::kinds::arbiter::load_arbiter_review(er_dir);
+    let judged = next.verdicts.len();
+    er_core::arbiter::carry_verdicts(
+        &mut next,
+        prior.as_ref(),
+        &carry.prior_hash,
+        &carry.scope_paths,
+    );
+    if judged == 0 && next.verdicts.is_empty() {
+        return Ok(());
+    }
+    er_store::kinds::arbiter::write_arbiter_review(er_dir, &next)
+}
+
+pub fn start_seeded_run(
+    controls: &ArenaRunControls,
+    config: ErConfig,
+    repo_root: String,
+    params: SeededStartParams,
+    workflow: Option<er_store::kinds::workflow_record::ArenaWorkflow>,
+) -> Result<Option<String>> {
+    let strict_provenance = params.source_lenses.is_some();
+    let findings = match params.source_lenses.as_deref() {
+        Some(source_lenses) => super::seeded::dedupe_flow_findings_filtered(
+            &params.er_dir,
+            &params.diff_hash,
+            &params.review_hash,
+            params.include_general,
+            Some(source_lenses),
+            params
+                .changes_only
+                .as_ref()
+                .map(|carry| carry.scope_paths.as_slice()),
+        ),
+        None if params.include_general => super::seeded::dedupe_flow_findings(
+            &params.er_dir,
+            &params.diff_hash,
+            &params.review_hash,
+            true,
+        ),
+        None => super::seeded::dedupe_expert_findings(
+            &params.er_dir,
+            &params.diff_hash,
+            &params.review_hash,
+        ),
+    };
+    if findings.is_empty() {
+        return Ok(None);
+    }
+
+    let arbiter = match params.arbiter.clone() {
+        Some(arbiter) => arbiter,
+        None => default_arbiter_from_hub(&config.ai_hub)
+            .context("no arbiter model available in ai_hub")?,
+    };
+
+    let run_id = new_run_id();
+    let paths = ArenaPaths::for_run(Path::new(&params.er_dir), &run_id);
+    let run = super::seeded::build_seeded_run(
+        &config,
+        super::seeded::SeededRunParams {
+            id: run_id.clone(),
+            diff_hash: params.diff_hash.clone(),
+            base_branch: params.base_branch.clone(),
+            branch_ref: params.branch_ref.clone(),
+            scope: params.scope,
+            arbiter,
+            lens_providers: params.lens_providers,
+            strict_provenance,
+        },
+        findings,
+    )?;
+    if !params.raw_diff.trim().is_empty() {
+        save_diff_patch(&paths, &params.raw_diff)?;
+        store_review_md(&paths, &repo_root, &params.base_branch, &params.raw_diff);
+    }
+    save_run(&paths, &run)?;
+    if let Some(workflow) = workflow.as_ref() {
+        er_store::kinds::workflow_record::begin_arena_run(
+            &er_store::layout::store(),
+            workflow,
+            &run_id,
+            run.config.rounds,
+        )?;
+    }
+
+    let control = controls.new_control(&run_id, &params.er_dir);
+    control.set_status(RunStatus::Running { round: 1 });
+    let run_id_thread = run_id.clone();
+    let paths_clone = paths.clone();
+    let er_dir = params.er_dir.clone();
+    let diff_hash = params.diff_hash.clone();
+    let reviewed_ref_note = params.reviewed_ref_note;
+    let changes_only = params.changes_only;
+    let workflow_for_error = workflow.clone();
+
+    let started = start_arena_supervisor(controls, Arc::clone(&control), move |control| {
+        let _close_workflow =
+            CloseWorkflowOnExit::new(workflow.clone(), run_id_thread.clone(), paths_clone.clone());
+        let ctx = SupervisorCtx {
+            control,
+            config: &config,
+            repo_root: &repo_root,
+            er_dir: &er_dir,
+            reviewed_ref_note: reviewed_ref_note.as_deref(),
+            paths: &paths_clone,
+        };
+        let mut run = match load_run(&paths_clone) {
+            Ok(run) => run,
+            Err(e) => {
+                crate::dev_log::arena_line(format!("seeded {run_id_thread}: load failed: {e:#}"));
+                return;
+            }
+        };
+        let effort = run.config.effort.clone();
+        let outcome = run_arbiter(&ctx, &mut run, effort.as_deref());
+        match outcome {
+            Ok(ArbiterOutcome::Cancelled) => {}
+            Ok(ArbiterOutcome::Judged) => {
+                let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
+                // ADR 0035
+                let written = match changes_only.as_ref() {
+                    Some(carry) => carry_arbiter_forward(&er_dir, arbiter, carry),
+                    None => er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter),
+                };
+                if let Err(e) = written {
+                    crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
+                }
+                run.status = RunStatus::Complete;
+                run.completed_at = Some(er_core::clock::now_rfc3339());
+                control.set_status(RunStatus::Complete);
+                let _ = save_run(&paths_clone, &run);
+                control.emit(&ProgressEvent::RunComplete {
+                    run_id: run_id_thread.clone(),
+                });
+            }
+            Err(e) => {
+                crate::dev_log::arena_line(format!("seeded {run_id_thread} failed: {e:#}"));
+                control.set_status(RunStatus::Failed);
+                run.status = RunStatus::Failed;
+                run.completed_at = Some(er_core::clock::now_rfc3339());
+                let _ = save_run(&paths_clone, &run);
+            }
+        }
+    });
+    if let Err(error) = started {
+        if let Ok(mut run) = load_run(&paths) {
+            run.status = RunStatus::Failed;
+            run.completed_at = Some(er_core::clock::now_rfc3339());
+            let _ = save_run(&paths, &run);
+        }
+        if let Some(workflow) = workflow_for_error.as_ref() {
+            let _ = er_store::kinds::workflow_record::end_arena_run(
+                &er_store::layout::store(),
+                workflow,
+                &run_id,
+                er_core::workflow::WorkflowOutcome::Failed,
+            );
+        }
+        return Err(error).context("start the seeded arena supervisor");
+    }
+    Ok(Some(run_id))
+}
+
+fn arbiter_review_from_run(
+    run: &ArenaRun,
+    run_id: &str,
+    diff_hash: &str,
+) -> er_core::arbiter::ArbiterReview {
+    let mut verdicts = Vec::new();
+    for f in &run.findings {
+        let Some(canonical) = (|| {
+            let verdict = match &f.verdict {
+                Verdict::Kept => er_core::arbiter::ArbiterRuling::Kept,
+                Verdict::Escalated => er_core::arbiter::ArbiterRuling::Escalated,
+                Verdict::Merged { .. } => er_core::arbiter::ArbiterRuling::Merged,
+                Verdict::Dropped => er_core::arbiter::ArbiterRuling::Dropped,
+                Verdict::Pending => return None,
+            };
+            Some(er_core::arbiter::ArbiterVerdict {
+                id: f.id.clone(),
+                file: f.file.clone(),
+                verdict,
+                confidence: Some(er_core::review::Confidence::from_score(f.confidence)),
+                merged_into: match &f.verdict {
+                    Verdict::Merged { into } => Some(into.clone()),
+                    _ => None,
+                },
+                rationale: f.rationale.clone(),
+                raised_by: er_core::arena::provenance::normalized_raisers_for(
+                    f,
+                    &run.reviewers,
+                    run.config.agent_kind.as_deref(),
+                ),
+                providers: er_core::arena::provenance::providers_for(f, &run.reviewers),
+            })
+        })() else {
+            continue;
+        };
+        if run.config.run_kind == ArenaRunKind::Seeded {
+            append_seeded_alias_verdicts(&f.merged_children, &canonical, &mut verdicts);
+        }
+        verdicts.push(canonical);
+    }
+
+    er_core::arbiter::ArbiterReview {
+        version: 1,
+        diff_hash: diff_hash.to_string(),
+        created_at: er_core::clock::now_rfc3339(),
+        run_id: run_id.to_string(),
+        verdicts,
+    }
+}
+
+fn append_seeded_alias_verdicts(
+    children: &[ArenaFinding],
+    canonical: &er_core::arbiter::ArbiterVerdict,
+    verdicts: &mut Vec<er_core::arbiter::ArbiterVerdict>,
+) {
+    for child in children {
+        if child.id != canonical.id {
+            let mut alias = canonical.clone();
+            alias.id = child.id.clone();
+            alias.file = child.file.clone();
+            if canonical.verdict != er_core::arbiter::ArbiterRuling::Dropped {
+                alias.verdict = er_core::arbiter::ArbiterRuling::Merged;
+                alias.merged_into = Some(canonical.id.clone());
+            }
+            verdicts.push(alias);
+        }
+        append_seeded_alias_verdicts(&child.merged_children, canonical, verdicts);
+    }
+}
+
+pub fn start_arena_batch(
+    controls: &ArenaRunControls,
+    config: ErConfig,
+    inputs: ArenaRunInputs,
+    batch: ArenaBatchStartParams,
+    workflow: Option<er_store::kinds::workflow_record::ArenaWorkflow>,
+) -> Result<Vec<String>> {
+    let mut run_ids = Vec::new();
+    let mut total_est = 0.0f32;
+    for group in &batch.groups {
+        if group.models.is_empty() {
+            continue;
+        }
+        let reviewers: Vec<ReviewerRef> = group
+            .models
+            .iter()
+            .map(|m| ReviewerRef {
+                provider_id: m.provider_id.clone(),
+                model_id: m.model_id.clone(),
+                agent_kind: Some(group.agent_kind.clone()),
+            })
+            .collect();
+        let rounds = if reviewers.len() == 1 {
+            Some(1u8)
+        } else {
+            batch.rounds
+        };
+        let arbiter = batch
+            .arbiter
+            .clone()
+            .or_else(|| default_arbiter_from_hub(&config.ai_hub));
+        total_est += estimate_cost_usd(
+            inputs.raw_diff.len(),
+            &reviewers,
+            rounds,
+            arbiter.as_ref(),
+            &config.ai_hub,
+        );
+        if total_est > DEFAULT_COST_LIMIT_USD && !batch.confirm {
+            anyhow::bail!(
+                "estimated batch cost ${total_est:.2} exceeds limit ${DEFAULT_COST_LIMIT_USD:.2}; pass confirm=true"
+            );
+        }
+        let title = group
+            .title
+            .clone()
+            .or_else(|| agent_meta(&group.agent_kind).map(|a| format!("{} review", a.label)));
+        let params = ArenaStartParams {
+            title,
+            reviewers,
+            scope: batch.scope,
+            files: batch.files.clone(),
+            rounds,
+            arbiter,
+            confirm: true,
+            agent_kind: Some(group.agent_kind.clone()),
+            effort: batch.effort.clone(),
+        };
+        let id = start_arena_run(
+            controls,
+            config.clone(),
+            inputs.clone(),
+            params,
+            workflow.clone(),
+        )?;
+        run_ids.push(id);
+    }
+    if run_ids.is_empty() {
+        anyhow::bail!("batch requires at least one agent group with models");
+    }
+    Ok(run_ids)
+}
+
+pub fn estimate_batch_cost_usd(
+    diff_bytes: usize,
+    batch: &ArenaBatchStartParams,
+    hub: &er_core::config::AiHubConfig,
+) -> f32 {
+    let mut total = 0.0f32;
+    for group in &batch.groups {
+        if group.models.is_empty() {
+            continue;
+        }
+        let reviewers: Vec<ReviewerRef> = group
+            .models
+            .iter()
+            .map(|m| ReviewerRef {
+                provider_id: m.provider_id.clone(),
+                model_id: m.model_id.clone(),
+                agent_kind: Some(group.agent_kind.clone()),
+            })
+            .collect();
+        let rounds = if reviewers.len() == 1 {
+            Some(1u8)
+        } else {
+            batch.rounds
+        };
+        let default_arb = default_arbiter_from_hub(hub);
+        let arb = batch.arbiter.as_ref().or(default_arb.as_ref());
+        total += estimate_cost_usd(diff_bytes, &reviewers, rounds, arb, hub);
+    }
+    total
+}
+
+pub(super) fn emit(control: &ArenaRunControl, event: &ProgressEvent) {
+    control.emit(event);
+}
+
+pub(super) fn record_reviewer_failure(
+    control: &ArenaRunControl,
+    failed: &Mutex<Vec<(String, String)>>,
+    reviewer_id: &str,
+    round: u8,
+    reason: String,
+) {
+    failed
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .push((reviewer_id.to_string(), reason.clone()));
+    control.emit(&ProgressEvent::ReviewerFailed {
+        reviewer_id: reviewer_id.to_string(),
+        round,
+        reason,
+    });
+}
+
+pub(super) struct Round1ParallelOutcome {
+    pub(super) ok: Vec<(String, er_core::arena::schema::Round1Output)>,
+    pub(super) failed: Vec<(String, String)>,
+    pub(super) cancelled: bool,
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
+)]
+pub(super) fn run_round1_parallel(
+    ctx: &SupervisorCtx<'_>,
+    reviewers: &[Reviewer],
+    effort: Option<&str>,
+) -> Result<Round1ParallelOutcome> {
+    let SupervisorCtx {
+        control,
+        config,
+        repo_root,
+        paths,
+        reviewed_ref_note,
+        ..
+    } = *ctx;
+    let control = Arc::clone(control);
+    let config = Arc::new(config.clone());
+    let effort = effort.map(|s| s.to_string());
+    let repo_root = repo_root.to_string();
+    let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
+    let annotated_path = paths.diff_annotated().display().to_string();
+    let review_md = std::fs::read_to_string(paths.review_md()).ok();
+    let cancel = control.cancel_flag();
+    let limits = super::jobs::arena_limits(&config);
+    let bridge = super::jobs::CancelBridge::start(Arc::clone(&cancel));
+    let ok: Arc<Mutex<Vec<(String, er_core::arena::schema::Round1Output)>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let cancelled: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+
+    let paths = paths.clone();
+    let storage_dir = paths.root.to_string_lossy().into_owned();
+    let mut handles = Vec::new();
+    let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
+    let worker_count = reviewers.len().min(arena_cap.max(1));
+    let queue = Arc::new(Mutex::new(
+        reviewers
+            .iter()
+            .cloned()
+            .collect::<std::collections::VecDeque<_>>(),
+    ));
+    for _ in 0..worker_count {
+        let queue = Arc::clone(&queue);
+        let config = Arc::clone(&config);
+        let effort = effort.clone();
+        let repo_root = repo_root.clone();
+        let reviewed_ref_note = reviewed_ref_note.clone();
+        let annotated_path = annotated_path.clone();
+        let review_md = review_md.clone();
+        let paths = paths.clone();
+        let storage_dir = storage_dir.clone();
+        let cancel = Arc::clone(&cancel);
+        let bridge = bridge.clone();
+        let ok = Arc::clone(&ok);
+        let failed = Arc::clone(&failed);
+        let cancelled = Arc::clone(&cancelled);
+        let control = Arc::clone(&control);
+        handles.push(thread::spawn(move || loop {
+            if cancel.load(Ordering::SeqCst) {
+                cancelled.store(true, Ordering::SeqCst);
+                return;
+            }
+            let Some(reviewer) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else {
+                return;
+            };
+            let prompt = arena_propose_prompt(
+                &annotated_path,
+                &reviewer.name,
+                reviewer.agent_kind.as_deref(),
+                review_md.as_deref(),
+                reviewed_ref_note.as_deref(),
+            );
+            let spec = match super::jobs::arena_job(
+                &config,
+                &reviewer.provider_id,
+                &reviewer.model_id,
+                effort.as_deref(),
+                &storage_dir,
+                &prompt,
+                &repo_root,
+            ) {
+                Ok(spec) => spec,
+                Err(e) => {
+                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, e.to_string());
+                    continue;
+                }
+            };
+            control.emit(&ProgressEvent::ReviewerThinking {
+                reviewer_id: reviewer.id.clone(),
+                round: 1,
+            });
+            match super::jobs::run_arena_job(control.jobs(), limits, &spec, &bridge, "arena_child")
+            {
+                Ok(v) => match er_core::arena::schema::validate_round1_output(&v) {
+                    Ok(out) => {
+                        let _ = save_round_output(&paths, 1, &reviewer.id, &v);
+                        control.emit(&ProgressEvent::ReviewerDone {
+                            reviewer_id: reviewer.id.clone(),
+                            round: 1,
+                            findings_count: out.findings.len(),
+                        });
+                        ok.lock()
+                            .expect("arena lock poisoned")
+                            .push((reviewer.id.clone(), out));
+                    }
+                    Err(e) => {
+                        record_reviewer_failure(&control, &failed, &reviewer.id, 1, e.to_string());
+                    }
+                },
+                Err(super::jobs::JobFailure::Cancelled) => {
+                    cancelled.store(true, Ordering::SeqCst);
+                }
+                Err(super::jobs::JobFailure::Failed(reason)) => {
+                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, reason);
+                }
+            }
+        }));
+    }
+
+    for handle in handles {
+        if handle.join().is_err() {
+            anyhow::bail!("round 1 reviewer thread panicked");
+        }
+    }
+
+    Ok(Round1ParallelOutcome {
+        ok: Arc::try_unwrap(ok)
+            .map_err(|_| anyhow::anyhow!("round1 ok lock"))?
+            .into_inner()
+            .expect("arena lock poisoned"),
+        failed: Arc::try_unwrap(failed)
+            .map_err(|_| anyhow::anyhow!("round1 failed lock"))?
+            .into_inner()
+            .expect("arena lock poisoned"),
+        cancelled: cancelled.load(Ordering::SeqCst),
+    })
+}
+
+pub(super) struct Round2ParallelOutcome {
+    pub(super) ok: Vec<(String, er_core::arena::schema::Round2Output)>,
+    pub(super) failed: Vec<(String, String)>,
+    pub(super) cancelled: bool,
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a poisoned arena lock means a reviewer or supervisor thread already panicked; re-panicking keeps that loud"
+)]
+pub(super) fn run_round2_parallel(
+    ctx: &SupervisorCtx<'_>,
+    patch_path: &str,
+    round: u8,
+    findings_json: &str,
+    reviewers: &[Reviewer],
+    effort: Option<&str>,
+) -> Result<Round2ParallelOutcome> {
+    let SupervisorCtx {
+        control,
+        config,
+        repo_root,
+        paths,
+        reviewed_ref_note,
+        ..
+    } = *ctx;
+    let control = Arc::clone(control);
+    let config = Arc::new(config.clone());
+    let effort = effort.map(|s| s.to_string());
+    let repo_root = repo_root.to_string();
+    let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
+    let patch_path = patch_path.to_string();
+    let findings_json = Arc::new(findings_json.to_string());
+    let cancel = control.cancel_flag();
+    let limits = super::jobs::arena_limits(&config);
+    let bridge = super::jobs::CancelBridge::start(Arc::clone(&cancel));
+    let ok: Arc<Mutex<Vec<(String, er_core::arena::schema::Round2Output)>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let cancelled: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+
+    let paths = paths.clone();
+    let storage_dir = paths.root.to_string_lossy().into_owned();
+    let mut handles = Vec::new();
+    let arena_cap = config.ai_hub.effective_max_concurrent_arena_reviews();
+    let worker_count = reviewers.len().min(arena_cap.max(1));
+    let queue = Arc::new(Mutex::new(
+        reviewers
+            .iter()
+            .cloned()
+            .collect::<std::collections::VecDeque<_>>(),
+    ));
+    for _ in 0..worker_count {
+        let queue = Arc::clone(&queue);
+        let config = Arc::clone(&config);
+        let effort = effort.clone();
+        let repo_root = repo_root.clone();
+        let reviewed_ref_note = reviewed_ref_note.clone();
+        let patch_path = patch_path.clone();
+        let findings_json = Arc::clone(&findings_json);
+        let control = Arc::clone(&control);
+        let paths = paths.clone();
+        let storage_dir = storage_dir.clone();
+        let cancel = Arc::clone(&cancel);
+        let bridge = bridge.clone();
+        let ok = Arc::clone(&ok);
+        let failed = Arc::clone(&failed);
+        let cancelled = Arc::clone(&cancelled);
+        handles.push(thread::spawn(move || loop {
+            if cancel.load(Ordering::SeqCst) {
+                cancelled.store(true, Ordering::SeqCst);
+                return;
+            }
+            let Some(reviewer) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else {
+                return;
+            };
+            let prompt = arena_cross_prompt(
+                &patch_path,
+                &reviewer.id,
+                round,
+                findings_json.as_str(),
+                reviewed_ref_note.as_deref(),
+            );
+            let spec = match super::jobs::arena_job(
+                &config,
+                &reviewer.provider_id,
+                &reviewer.model_id,
+                effort.as_deref(),
+                &storage_dir,
+                &prompt,
+                &repo_root,
+            ) {
+                Ok(spec) => spec,
+                Err(e) => {
+                    record_reviewer_failure(&control, &failed, &reviewer.id, round, e.to_string());
+                    continue;
+                }
+            };
+            control.emit(&ProgressEvent::ReviewerThinking {
+                reviewer_id: reviewer.id.clone(),
+                round,
+            });
+            match super::jobs::run_arena_job(control.jobs(), limits, &spec, &bridge, "arena_child")
+            {
+                Ok(v) => match er_core::arena::schema::validate_round2_output(&v) {
+                    Ok(out) => {
+                        let _ = save_round_output(&paths, round, &reviewer.id, &v);
+                        control.emit(&ProgressEvent::ReviewerDone {
+                            reviewer_id: reviewer.id.clone(),
+                            round,
+                            findings_count: out.ballots.len(),
+                        });
+                        ok.lock()
+                            .expect("arena lock poisoned")
+                            .push((reviewer.id.clone(), out));
+                    }
+                    Err(e) => {
+                        record_reviewer_failure(
+                            &control,
+                            &failed,
+                            &reviewer.id,
+                            round,
+                            e.to_string(),
+                        );
+                    }
+                },
+                Err(super::jobs::JobFailure::Cancelled) => {
+                    cancelled.store(true, Ordering::SeqCst);
+                }
+                Err(super::jobs::JobFailure::Failed(reason)) => {
+                    record_reviewer_failure(&control, &failed, &reviewer.id, round, reason);
+                }
+            }
+        }));
+    }
+
+    for handle in handles {
+        if handle.join().is_err() {
+            anyhow::bail!("round {round} reviewer thread panicked");
+        }
+    }
+
+    Ok(Round2ParallelOutcome {
+        ok: Arc::try_unwrap(ok)
+            .map_err(|_| anyhow::anyhow!("round2 ok lock"))?
+            .into_inner()
+            .expect("arena lock poisoned"),
+        failed: Arc::try_unwrap(failed)
+            .map_err(|_| anyhow::anyhow!("round2 failed lock"))?
+            .into_inner()
+            .expect("arena lock poisoned"),
+        cancelled: cancelled.load(Ordering::SeqCst),
+    })
+}
+
+fn run_supervisor(
+    ctx: &SupervisorCtx<'_>,
+    patch_path: &str,
+    run_id: String,
+    reviewers: Vec<Reviewer>,
+) -> Result<()> {
+    #[cfg(test)]
+    assert!(
+        std::env::var_os("ER_TEST_PANIC_ARENA_SUPERVISOR").is_none(),
+        "simulated arena supervisor panic"
+    );
+    let SupervisorCtx { control, paths, .. } = *ctx;
+    let mut run = load_run(paths)?;
+    let total_rounds = run.config.rounds;
+    let run_effort = run.config.effort.clone();
+
+    macro_rules! bail_cancelled {
+        () => {
+            run.status = RunStatus::Cancelled;
+            run.completed_at = Some(er_core::clock::now_rfc3339());
+            save_run(paths, &run)?;
+            control.set_status(RunStatus::Cancelled);
+            emit(
+                control,
+                &ProgressEvent::RunComplete {
+                    run_id: run_id.clone(),
+                },
+            );
+            return Ok(());
+        };
+    }
+
+    macro_rules! cancelled {
+        () => {
+            if control.is_cancelled() {
+                bail_cancelled!();
+            }
+        };
+    }
+
+    cancelled!();
+    control.set_status(RunStatus::Running { round: 1 });
+    run.status = RunStatus::Running { round: 1 };
+    save_run(paths, &run)?;
+    emit(
+        control,
+        &ProgressEvent::RoundStarted {
+            round: 1,
+            total_rounds,
+        },
+    );
+
+    let round1_started = std::time::Instant::now();
+    cancelled!();
+    let panel = (run.config.run_kind == ArenaRunKind::ReviewFlow)
+        .then(|| super::panel::Panel::new(ctx, patch_path, run_effort.as_deref()));
+    let round1 = match &panel {
+        Some(panel) => panel.round1(&reviewers)?,
+        None => run_round1_parallel(ctx, &reviewers, run_effort.as_deref())?,
+    };
+    er_agent::agent_timing::emit(
+        "arena_round",
+        &[
+            ("round", "1".to_string()),
+            ("reviewers", reviewers.len().to_string()),
+            (
+                "elapsed_ms",
+                round1_started.elapsed().as_millis().to_string(),
+            ),
+        ],
+    );
+    if round1.cancelled {
+        bail_cancelled!();
+    }
+    for (id, reason) in round1.failed {
+        mark_reviewer_failed(&mut run, &id, &reason);
+    }
+    let round1_ok = round1.ok;
+    save_run(paths, &run)?;
+
+    let min_survivors = min_survivors_required(run.reviewers.len());
+    if survivors(&run) < min_survivors {
+        let reasons: Vec<String> = run
+            .reviewers
+            .iter()
+            .filter_map(|r| {
+                if let ReviewerRunStatus::Failed { reason } = &r.status {
+                    Some(format!("{}: {reason}", r.name))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let detail = if reasons.is_empty() {
+            "all reviewers failed".to_string()
+        } else {
+            reasons.join("; ")
+        };
+        anyhow::bail!(
+            "insufficient reviewers after round 1 ({}/{} ok, need {min_survivors}): {detail}",
+            survivors(&run),
+            run.reviewers.len()
+        );
+    }
+
+    run.findings = findings_from_round1(&round1_ok);
+
+    if total_rounds < 2 {
+        finalize_single_round_verdicts(&mut run.findings);
+        if let Some(panel) = &panel {
+            panel.record(&run)?;
+        }
+        run.status = RunStatus::Complete;
+        run.completed_at = Some(er_core::clock::now_rfc3339());
+        control.set_status(RunStatus::Complete);
+        save_run(paths, &run)?;
+        emit(control, &ProgressEvent::RunComplete { run_id });
+        return Ok(());
+    }
+
+    for round in 2..=total_rounds {
+        cancelled!();
+        control.set_status(RunStatus::Running { round });
+        run.status = RunStatus::Running { round };
+        save_run(paths, &run)?;
+        emit(
+            control,
+            &ProgressEvent::RoundStarted {
+                round,
+                total_rounds,
+            },
+        );
+
+        let findings_json = serde_json::to_string(&run.findings)?;
+        let active: Vec<Reviewer> = active_reviewers(&run, &reviewers)
+            .into_iter()
+            .cloned()
+            .collect();
+        let round_started = std::time::Instant::now();
+        cancelled!();
+        let cross_out = match &panel {
+            Some(panel) => panel.cross_round(round, &findings_json, &active)?,
+            None => run_round2_parallel(
+                ctx,
+                patch_path,
+                round,
+                &findings_json,
+                &active,
+                run_effort.as_deref(),
+            )?,
+        };
+        er_agent::agent_timing::emit(
+            "arena_round",
+            &[
+                ("round", round.to_string()),
+                ("reviewers", active.len().to_string()),
+                (
+                    "elapsed_ms",
+                    round_started.elapsed().as_millis().to_string(),
+                ),
+            ],
+        );
+        if cross_out.cancelled {
+            bail_cancelled!();
+        }
+        for (id, reason) in cross_out.failed {
+            mark_reviewer_failed(&mut run, &id, &reason);
+        }
+        let cross_ok = cross_out.ok;
+        severity_from_cross_check(&mut run.findings, &cross_ok, round);
+        save_run(paths, &run)?;
+    }
+
+    if let Some(panel) = &panel {
+        panel.record(&run)?;
+    }
+
+    if matches!(
+        run_arbiter(ctx, &mut run, run_effort.as_deref())?,
+        ArbiterOutcome::Cancelled
+    ) {
+        return Ok(());
+    }
+
+    run.status = RunStatus::Complete;
+    run.completed_at = Some(er_core::clock::now_rfc3339());
+    control.set_status(RunStatus::Complete);
+    save_run(paths, &run)?;
+    emit(control, &ProgressEvent::RunComplete { run_id });
+    Ok(())
+}
+
+struct CloseWorkflowOnExit {
+    workflow: Option<er_store::kinds::workflow_record::ArenaWorkflow>,
+    run_id: String,
+    paths: ArenaPaths,
+}
+
+impl CloseWorkflowOnExit {
+    fn new(
+        workflow: Option<er_store::kinds::workflow_record::ArenaWorkflow>,
+        run_id: String,
+        paths: ArenaPaths,
+    ) -> Self {
+        Self {
+            workflow,
+            run_id,
+            paths,
+        }
+    }
+}
+
+impl Drop for CloseWorkflowOnExit {
+    fn drop(&mut self) {
+        let Some(workflow) = self.workflow.as_ref() else {
+            return;
+        };
+        let outcome = match load_run(&self.paths) {
+            Ok(run) => super::panel::outcome_for(&run),
+            Err(_) => er_core::workflow::WorkflowOutcome::Failed,
+        };
+        let _ = er_store::kinds::workflow_record::end_arena_run(
+            &er_store::layout::store(),
+            workflow,
+            &self.run_id,
+            outcome,
+        );
+    }
+}
+
+pub(super) struct SupervisorCtx<'a> {
+    pub(super) control: &'a Arc<ArenaRunControl>,
+    pub(super) config: &'a ErConfig,
+    pub(super) repo_root: &'a str,
+    pub(super) er_dir: &'a str,
+    pub(super) reviewed_ref_note: Option<&'a str>,
+    pub(super) paths: &'a ArenaPaths,
+}
+
+impl SupervisorCtx<'_> {
+    fn cancelled(&self) -> bool {
+        self.control.is_cancelled()
+    }
+}
+
+enum ArbiterOutcome {
+    Judged,
+    Cancelled,
+}
+
+fn run_arbiter(
+    ctx: &SupervisorCtx<'_>,
+    run: &mut ArenaRun,
+    run_effort: Option<&str>,
+) -> Result<ArbiterOutcome> {
+    let SupervisorCtx {
+        control,
+        config,
+        repo_root,
+        paths,
+        reviewed_ref_note,
+        ..
+    } = *ctx;
+    let round = run.config.rounds;
+
+    if ctx.cancelled() {
+        return cancel_run(ctx, run);
+    }
+
+    let arbiter_ref = &run.config.arbiter;
+    let arbiter_label = arbiter_display_label(&config.ai_hub, arbiter_ref);
+    emit(control, &ProgressEvent::ArbiterStarted { arbiter_label });
+    control.set_status(RunStatus::Running { round });
+    run.status = RunStatus::Running { round };
+    save_run(paths, run)?;
+
+    let summary = json!({ "findings": run.findings });
+    let anchored = std::fs::read_to_string(paths.diff_patch())
+        .map(|raw| {
+            let targets: Vec<HunkTarget> = run
+                .findings
+                .iter()
+                .map(|f| HunkTarget {
+                    path: f.file.clone(),
+                    line: f.line,
+                    hunk: f.hunk_index,
+                })
+                .collect();
+            hunks_for_findings(&raw, &targets)
+        })
+        .unwrap_or_default();
+    let review_md = std::fs::read_to_string(paths.review_md()).ok();
+    let prompt = arena_arbiter_prompt(
+        &summary.to_string(),
+        &anchored,
+        review_md.as_deref(),
+        reviewed_ref_note,
+    );
+    let storage_dir = paths.root.to_string_lossy().into_owned();
+    let spec = match super::jobs::arena_job(
+        config,
+        &arbiter_ref.provider_id,
+        &arbiter_ref.model_id,
+        run_effort,
+        &storage_dir,
+        &prompt,
+        repo_root,
+    ) {
+        Ok(spec) => spec,
+        Err(e) => {
+            emit(
+                control,
+                &ProgressEvent::ReviewerFailed {
+                    reviewer_id: ARBITER_REVIEWER_ID.to_string(),
+                    round,
+                    reason: e.to_string(),
+                },
+            );
+            return Err(e);
+        }
+    };
+    let limits = super::jobs::arena_limits(config);
+    let bridge = super::jobs::CancelBridge::start(control.cancel_flag());
+    emit(
+        control,
+        &ProgressEvent::ReviewerThinking {
+            reviewer_id: ARBITER_REVIEWER_ID.to_string(),
+            round,
+        },
+    );
+    let arbiter_started = std::time::Instant::now();
+    let v = match super::jobs::run_arena_job(control.jobs(), limits, &spec, &bridge, "arena_child")
+    {
+        Ok(v) => v,
+        Err(super::jobs::JobFailure::Cancelled) => return cancel_run(ctx, run),
+        Err(super::jobs::JobFailure::Failed(reason)) => {
+            emit(
+                control,
+                &ProgressEvent::ReviewerFailed {
+                    reviewer_id: ARBITER_REVIEWER_ID.to_string(),
+                    round,
+                    reason: reason.clone(),
+                },
+            );
+            return Err(anyhow::anyhow!("{reason}"));
+        }
+    };
+    er_agent::agent_timing::emit(
+        "arena_round",
+        &[
+            ("round", "arbiter".to_string()),
+            ("reviewers", "1".to_string()),
+            (
+                "elapsed_ms",
+                arbiter_started.elapsed().as_millis().to_string(),
+            ),
+        ],
+    );
+    let r3 = match er_core::arena::schema::validate_round3_output(&v) {
+        Ok(output) => output,
+        Err(e) => {
+            emit(
+                control,
+                &ProgressEvent::ReviewerFailed {
+                    reviewer_id: ARBITER_REVIEWER_ID.to_string(),
+                    round,
+                    reason: e.to_string(),
+                },
+            );
+            return Err(e);
+        }
+    };
+    let _ = save_arbiter_output(paths, &v);
+    apply_round3_verdicts(&mut run.findings, &r3, run.config.auto_accept_threshold);
+    record_arbiter_ballots(&mut run.findings, &r3, ARBITER_REVIEWER_ID);
+    emit(
+        control,
+        &ProgressEvent::ReviewerDone {
+            reviewer_id: ARBITER_REVIEWER_ID.to_string(),
+            round,
+            findings_count: r3.verdicts.len(),
+        },
+    );
+
+    for f in &run.findings {
+        let verdict_str = match &f.verdict {
+            Verdict::Kept => "kept",
+            Verdict::Escalated => "escalated",
+            Verdict::Dropped => "dropped",
+            Verdict::Merged { .. } => "merged",
+            Verdict::Pending => "pending",
+        };
+        emit(
+            control,
+            &ProgressEvent::FindingVerdict {
+                finding_id: f.id.clone(),
+                verdict: verdict_str.to_string(),
+                confidence: f.confidence,
+            },
+        );
+    }
+    Ok(ArbiterOutcome::Judged)
+}
+
+fn cancel_run(ctx: &SupervisorCtx<'_>, run: &mut ArenaRun) -> Result<ArbiterOutcome> {
+    run.status = RunStatus::Cancelled;
+    run.completed_at = Some(er_core::clock::now_rfc3339());
+    save_run(ctx.paths, run)?;
+    ctx.control.set_status(RunStatus::Cancelled);
+    emit(
+        ctx.control,
+        &ProgressEvent::RunComplete {
+            run_id: run.id.clone(),
+        },
+    );
+    Ok(ArbiterOutcome::Cancelled)
+}
+
+fn mark_reviewer_failed(run: &mut ArenaRun, id: &str, reason: &str) {
+    if let Some(r) = run.reviewers.iter_mut().find(|r| r.id == id) {
+        r.status = ReviewerRunStatus::Failed {
+            reason: reason.to_string(),
+        };
+    }
+}
+
+fn finalize_single_round_verdicts(findings: &mut [ArenaFinding]) {
+    for f in findings {
+        if matches!(f.verdict, Verdict::Pending) {
+            f.verdict = Verdict::Kept;
+        }
+        if f.confidence <= 0.0 {
+            f.confidence = 0.75;
+        }
+    }
+}
+
+fn survivors(run: &ArenaRun) -> usize {
+    run.reviewers
+        .iter()
+        .filter(|r| matches!(r.status, ReviewerRunStatus::Ok))
+        .count()
+}
+
+fn active_reviewers<'a>(run: &'a ArenaRun, all: &'a [Reviewer]) -> Vec<&'a Reviewer> {
+    all.iter()
+        .filter(|r| {
+            run.reviewers
+                .iter()
+                .find(|x| x.id == r.id)
+                .map(|x| matches!(x.status, ReviewerRunStatus::Ok))
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
+pub(super) fn resolve_reviewers(config: &ErConfig, refs: &[ReviewerRef]) -> Result<Vec<Reviewer>> {
+    let mut out = Vec::new();
+    for (i, rf) in refs.iter().enumerate() {
+        let provider = config
+            .ai_hub
+            .providers
+            .get(&rf.provider_id)
+            .with_context(|| format!("unknown provider {}", rf.provider_id))?;
+        let model = provider
+            .models
+            .iter()
+            .find(|m| m.id == rf.model_id)
+            .with_context(|| format!("unknown model {}", rf.model_id))?;
+        let agent_kind = rf.agent_kind.clone();
+        let (kind, name, color, icon, tagline) = if let Some(ref ak) = agent_kind {
+            let meta = agent_meta(ak).with_context(|| format!("unknown agent_kind {ak}"))?;
+            let display = format!(
+                "{} · {}",
+                meta.label,
+                model.label.as_deref().unwrap_or(&model.id)
+            );
+            (
+                ReviewerKind::Agent,
+                display,
+                meta.color,
+                meta.icon,
+                meta.description,
+            )
+        } else {
+            (
+                ReviewerKind::Model,
+                model.label.clone().unwrap_or_else(|| model.id.clone()),
+                reviewer_color(i),
+                "cube".to_string(),
+                provider.display_name(&rf.provider_id),
+            )
+        };
+        let id = if let Some(ref ak) = agent_kind {
+            format!("{ak}::{}-{}", rf.provider_id, rf.model_id)
+        } else {
+            format!("{}-{}", rf.provider_id, rf.model_id)
+        };
+        out.push(Reviewer {
+            id,
+            name,
+            kind,
+            provider_id: rf.provider_id.clone(),
+            model_id: rf.model_id.clone(),
+            system_prompt: String::new(),
+            color,
+            icon,
+            tagline,
+            cost_per_1k_in: model.cost_per_1k_in.unwrap_or(0.015),
+            cost_per_1k_out: model.cost_per_1k_out.unwrap_or(0.075),
+            avg_latency_ms: model.avg_latency_ms.unwrap_or(12_000),
+            status: ReviewerRunStatus::Ok,
+            agent_kind,
+        });
+    }
+    Ok(out)
+}
+
+fn reviewer_color(i: usize) -> String {
+    const COLORS: &[&str] = &[
+        "#ff7a2b", "#ff6b6b", "#7f87ff", "#4ec9a4", "#ffc457", "#5fd970",
+    ];
+    COLORS[i % COLORS.len()].to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review_flow::arena::ReviewerRef;
+    use er_core::config::{AiHubConfig, AiModelConfig, AiProviderConfig};
+
+    #[test]
+    fn seeded_fuzzy_overlay_grades_every_producer_for_kept_and_dropped() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let er_dir = dir.path().to_str().unwrap();
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+                dir.path(),
+                json!({
+                    "version":1,"diff_hash":"hash","files":{"src/a.rs":{"risk":"medium","findings":[
+                        {"id":"general-1","severity":"medium","title":"unvalidated input in cache key","description":"Long detailed general claim with supporting evidence","line_start":10}
+                    ]}}
+                }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                dir.path(),
+                er_store::ExpertId::new("security").unwrap(),
+                json!({
+                    "version":1,"expert_id":"security","diff_hash":"hash","files":{"src/a.rs":{"findings":[
+                        {"id":"sec-1","severity":"medium","title":"unvalidated input in cache key.","description":"short","line_start":12}
+                    ]}}
+                }),
+            );
+            let findings = super::super::seeded::dedupe_flow_findings(er_dir, "hash", "", true);
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].line, Some(10));
+            let mut config = ErConfig::default();
+            crate::config::supplement_ai_hub(&mut config.ai_hub);
+            let mut run = super::super::seeded::build_seeded_run(
+                &config,
+                super::super::seeded::SeededRunParams {
+                    id: "seeded".into(),
+                    diff_hash: "hash".into(),
+                    base_branch: "main".into(),
+                    branch_ref: "feature".into(),
+                    scope: ArenaScope::Branch,
+                    arbiter: ReviewerRef {
+                        provider_id: "arbiter".into(),
+                        model_id: "model".into(),
+                        agent_kind: None,
+                    },
+                    lens_providers: std::collections::BTreeMap::new(),
+                    strict_provenance: false,
+                },
+                findings,
+            )
+            .unwrap();
+            for verdict in [Verdict::Kept, Verdict::Dropped] {
+                run.findings[0].verdict = verdict.clone();
+                run.findings[0].confidence = 0.95;
+                let overlay = arbiter_review_from_run(&run, "seeded", "hash");
+                er_store::kinds::arbiter::write_arbiter_review(er_dir, &overlay).unwrap();
+                let state = er_store::kinds::loader::load_ai_state(er_dir, "hash", None);
+                let review = state.review.unwrap();
+                let rows = review.files.iter().flat_map(|(path, file)| {
+                    file.findings
+                        .iter()
+                        .filter(|f| f.is_active())
+                        .map(move |f| (path.as_str(), f))
+                });
+                let visible =
+                    er_core::ai_state::project_visible_findings(rows, &state.arbiter_graded_keys);
+                if verdict == Verdict::Kept {
+                    assert_eq!(visible.len(), 1, "fuzzy child must be merged away");
+                    assert_eq!(visible[0].1.raised_by, vec!["general", "security"]);
+                    assert_eq!(
+                        visible[0].1.providers,
+                        er_core::arena::provenance::providers_for(&run.findings[0], &run.reviewers)
+                    );
+                } else {
+                    assert!(
+                        visible.is_empty(),
+                        "a dropped fuzzy claim must hide every producer"
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn the_arena_review_md_lands_in_the_run_directory() {
+        let git = |root: &std::path::Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        let repo = tempfile::tempdir().unwrap();
+        git(repo.path(), &["init", "-b", "main"]);
+        git(repo.path(), &["config", "user.email", "t@example.invalid"]);
+        git(repo.path(), &["config", "user.name", "Tests"]);
+        std::fs::write(repo.path().join("REVIEW.md"), "base rules").unwrap();
+        std::fs::write(repo.path().join("a.rs"), "a\n").unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-m", "c"]);
+        let storage = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(storage.path()).unwrap();
+        let paths = ArenaPaths::for_run(&root.join("repos/r/prs/pr-1"), "run-1");
+        let raw = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,2 @@\n a\n+b\n";
+
+        er_store::root::with_test_storage_root(&root, || {
+            store_review_md(&paths, &repo.path().to_string_lossy(), "main", raw);
+        });
+
+        let written = std::fs::read_to_string(paths.review_md()).unwrap();
+        assert!(written.contains("base rules"), "{written}");
+        assert_eq!(paths.review_md(), paths.root.join("review-md.md"));
+    }
+
+    #[test]
+    fn effective_arena_rounds_clamps() {
+        assert_eq!(effective_arena_rounds(None), 3);
+        assert_eq!(effective_arena_rounds(Some(0)), 1);
+        assert_eq!(effective_arena_rounds(Some(2)), 2);
+        assert_eq!(effective_arena_rounds(Some(9)), 3);
+    }
+
+    #[test]
+    fn min_survivors_required_scales_with_reviewer_count() {
+        assert_eq!(min_survivors_required(1), 1);
+        assert_eq!(min_survivors_required(2), 2);
+        assert_eq!(min_survivors_required(6), 2);
+    }
+
+    #[test]
+    fn estimate_latency_uses_max_model() {
+        let mut hub = AiHubConfig::default();
+        hub.providers.insert(
+            "p".into(),
+            AiProviderConfig {
+                command: "true".into(),
+                args: vec![],
+                models: vec![
+                    AiModelConfig {
+                        id: "fast".into(),
+                        label: None,
+                        description: None,
+                        args: vec![],
+                        cost_per_1k_in: None,
+                        cost_per_1k_out: None,
+                        avg_latency_ms: Some(5_000),
+                        effort_levels: vec![],
+                        discovered: false,
+                        edited: false,
+                    },
+                    AiModelConfig {
+                        id: "slow".into(),
+                        label: None,
+                        description: None,
+                        args: vec![],
+                        cost_per_1k_in: None,
+                        cost_per_1k_out: None,
+                        avg_latency_ms: Some(20_000),
+                        effort_levels: vec![],
+                        discovered: false,
+                        edited: false,
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        let refs = vec![
+            ReviewerRef {
+                provider_id: "p".into(),
+                model_id: "fast".into(),
+                agent_kind: None,
+            },
+            ReviewerRef {
+                provider_id: "p".into(),
+                model_id: "slow".into(),
+                agent_kind: None,
+            },
+        ];
+        let sec = estimate_latency_sec(&refs, Some(3), &hub);
+        assert!(sec >= 50, "expected slow model to dominate, got {sec}");
+    }
+
+    #[test]
+    fn estimate_cost_uses_selected_models() {
+        let mut hub = AiHubConfig::default();
+        hub.providers.insert(
+            "cheap".into(),
+            AiProviderConfig {
+                command: "true".into(),
+                args: vec![],
+                models: vec![AiModelConfig {
+                    id: "m1".into(),
+                    label: None,
+                    description: None,
+                    args: vec![],
+                    cost_per_1k_in: Some(0.001),
+                    cost_per_1k_out: Some(0.001),
+                    avg_latency_ms: None,
+                    effort_levels: vec![],
+                    discovered: false,
+                    edited: false,
+                }],
+                ..Default::default()
+            },
+        );
+        hub.providers.insert(
+            "dear".into(),
+            AiProviderConfig {
+                command: "true".into(),
+                args: vec![],
+                models: vec![AiModelConfig {
+                    id: "m2".into(),
+                    label: None,
+                    description: None,
+                    args: vec![],
+                    cost_per_1k_in: Some(0.1),
+                    cost_per_1k_out: Some(0.1),
+                    avg_latency_ms: None,
+                    effort_levels: vec![],
+                    discovered: false,
+                    edited: false,
+                }],
+                ..Default::default()
+            },
+        );
+        let cheap = vec![ReviewerRef {
+            provider_id: "cheap".into(),
+            model_id: "m1".into(),
+            agent_kind: None,
+        }];
+        let dear = vec![ReviewerRef {
+            provider_id: "dear".into(),
+            model_id: "m2".into(),
+            agent_kind: None,
+        }];
+        let low = estimate_cost_usd(10_000, &cheap, Some(3), None, &hub);
+        let high = estimate_cost_usd(10_000, &dear, Some(3), None, &hub);
+        assert!(high > low * 5.0);
+    }
+
+    #[test]
+    fn default_arbiter_picks_most_expensive_model() {
+        let mut hub = AiHubConfig::default();
+        hub.providers.insert(
+            "p".into(),
+            AiProviderConfig {
+                command: "true".into(),
+                args: vec![],
+                models: vec![
+                    AiModelConfig {
+                        id: "cheap".into(),
+                        label: None,
+                        description: None,
+                        args: vec![],
+                        cost_per_1k_in: Some(0.001),
+                        cost_per_1k_out: Some(0.001),
+                        avg_latency_ms: None,
+                        effort_levels: vec![],
+                        discovered: false,
+                        edited: false,
+                    },
+                    AiModelConfig {
+                        id: "dear".into(),
+                        label: None,
+                        description: None,
+                        args: vec![],
+                        cost_per_1k_in: Some(0.2),
+                        cost_per_1k_out: Some(0.2),
+                        avg_latency_ms: None,
+                        effort_levels: vec![],
+                        discovered: false,
+                        edited: false,
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        let arb = default_arbiter_from_hub(&hub).expect("arbiter");
+        assert_eq!(arb.model_id, "dear");
+    }
+
+    fn arbiter_provider(models: &[(&str, f32)]) -> AiProviderConfig {
+        AiProviderConfig {
+            models: models
+                .iter()
+                .map(|(id, rate)| AiModelConfig {
+                    id: (*id).into(),
+                    cost_per_1k_in: Some(*rate),
+                    cost_per_1k_out: Some(0.0),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn flow_arbiter_hub() -> AiHubConfig {
+        AiHubConfig {
+            default_provider: Some("beta".into()),
+            providers: [
+                ("alpha".into(), arbiter_provider(&[("a", 9.0)])),
+                (
+                    "beta".into(),
+                    arbiter_provider(&[("z", 1.0), ("b", 2.0), ("a", 2.0)]),
+                ),
+                ("gamma".into(), arbiter_provider(&[("a", 2.0)])),
+            ]
+            .into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn cross_provider_arbiter_excludes_most_common_provider() {
+        let hub = flow_arbiter_hub();
+        let eligible = ["alpha", "beta", "gamma"].map(str::to_string);
+        let finders = ["alpha", "alpha", "beta"].map(str::to_string);
+        let arbiter = cross_provider_arbiter(&hub, &eligible, &finders).unwrap();
+        assert_eq!(arbiter.provider_id, "beta");
+        assert_eq!(arbiter.model_id, "a");
+    }
+
+    #[test]
+    fn cross_provider_arbiter_breaks_finder_and_price_ties_deterministically() {
+        let hub = flow_arbiter_hub();
+        let eligible = ["alpha", "beta", "gamma"].map(str::to_string);
+        let finders = ["beta", "alpha"].map(str::to_string);
+        let arbiter = cross_provider_arbiter(&hub, &eligible, &finders).unwrap();
+        assert_eq!(arbiter.provider_id, "alpha");
+        assert_eq!(arbiter.model_id, "a");
+
+        let hub = AiHubConfig {
+            default_provider: Some("outside".into()),
+            providers: [
+                ("alpha".into(), arbiter_provider(&[("m", 1.0)])),
+                (
+                    "beta".into(),
+                    arbiter_provider(&[("z", 2.0), ("b", 2.0), ("a", 2.0)]),
+                ),
+                ("gamma".into(), arbiter_provider(&[("a", 2.0)])),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        let eligible = ["alpha", "beta", "gamma"].map(str::to_string);
+        let arbiter = cross_provider_arbiter(&hub, &eligible, &[]).unwrap();
+        assert_eq!(arbiter.provider_id, "beta");
+        assert_eq!(arbiter.model_id, "a");
+    }
+
+    #[test]
+    fn cross_provider_arbiter_uses_costliest_model_for_one_provider() {
+        let hub = flow_arbiter_hub();
+        let eligible = ["beta"].map(str::to_string);
+        let arbiter = cross_provider_arbiter(&hub, &eligible, &[]).unwrap();
+        assert_eq!(arbiter.provider_id, "beta");
+        assert_eq!(arbiter.model_id, "a");
+    }
+
+    #[test]
+    fn cross_provider_arbiter_errors_without_eligible_candidates() {
+        let mut hub = flow_arbiter_hub();
+        assert!(cross_provider_arbiter(&hub, &[], &[]).is_err());
+        assert!(cross_provider_arbiter(&hub, &["unknown".into()], &[]).is_err());
+        hub.providers.insert("empty".into(), arbiter_provider(&[]));
+        assert!(cross_provider_arbiter(&hub, &["empty".into()], &[]).is_err());
+    }
+
+    #[test]
+    fn cross_model_arbiter_uses_only_advanced_pairs_and_prefers_another_finder_provider() {
+        let hub = flow_arbiter_hub();
+        let advanced = vec![
+            FlowProvider {
+                provider_id: "alpha".into(),
+                model_id: "a".into(),
+            },
+            FlowProvider {
+                provider_id: "beta".into(),
+                model_id: "z".into(),
+            },
+        ];
+        let finders = ["alpha", "alpha", "beta"].map(str::to_string);
+        let arbiter = cross_model_arbiter(&hub, &advanced, &finders).unwrap();
+        assert_eq!(arbiter.provider_id, "beta");
+        assert_eq!(arbiter.model_id, "z");
+
+        let arbiter = cross_model_arbiter(&hub, &advanced[..1], &finders).unwrap();
+        assert_eq!(arbiter.provider_id, "alpha");
+        assert_eq!(arbiter.model_id, "a");
+        assert!(cross_model_arbiter(&hub, &[], &finders).is_err());
+    }
+}

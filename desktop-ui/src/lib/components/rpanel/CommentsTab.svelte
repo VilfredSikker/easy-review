@@ -1,11 +1,8 @@
 <script lang="ts">
-  import type { AiSnapshot } from "$lib/types";
+  import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
-  import {
-    commentThreadsFromDiff,
-    hiddenGithubHint,
-    unpushedLocalCommentThreads,
-  } from "$lib/commentVisibility";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { commentThreadsFromDiff, hiddenGithubHint } from "$lib/commentVisibility";
   import { navigateToThread } from "$lib/dom";
   import { baseName } from "$lib/shortFileName";
   import { copyReviewExport } from "$lib/stores/quickExport";
@@ -18,6 +15,7 @@
     KIND_LABEL,
     kindCounts,
     lineRange,
+    MAY_HAVE_MOVED,
     panelThreads,
     replyTally,
     threadAudience,
@@ -28,11 +26,11 @@
   import { commentsAuthorFilter } from "./commentsAuthorFilter.svelte";
   import { threadsByAuthor } from "./commentsAuthor";
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
-  import { showOverviewSection } from "$lib/components/overview/overviewNav";
   import PanelActions from "./PanelActions.svelte";
+  import DetachedSection from "./DetachedSection.svelte";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     currentFile: string | null;
   }
 
@@ -51,30 +49,25 @@
     note: "shadow-[inset_2px_0_0_color-mix(in_srgb,var(--color-note)_70%,transparent)]",
   };
 
-  const files = $derived(app.snapshot?.files);
+  const files = $derived(pageView.current?.files);
   const fileOrder = $derived((files ?? []).map((f) => f.path));
 
   // Set from the Overview's reviewer popover. It narrows the counts too, so the
   // chips describe the list on screen.
-  const author = $derived(commentsAuthorFilter.authorFor(reviewPageTabKey(app.snapshot)));
+  const author = $derived(commentsAuthorFilter.authorFor(reviewPageTabKey(pageView.current)));
   const threads = $derived(threadsByAuthor(panelThreads(ai?.threads, app.commentVisibility, files), author));
   // Under an author filter the gap is that filter's doing, not resolved threads.
   const hiddenGithub = $derived(
     author
       ? 0
-      : commentThreadsFromDiff(ai?.threads, files).length - threads.filter((t) => t.kind === "comment").length,
+      : commentThreadsFromDiff(ai?.threads, files).filter((t) => !t.detached).length -
+        threads.filter((t) => t.kind === "comment").length,
   );
   const counts = $derived(kindCounts(threads));
   const rows = $derived(commentRows(threads, rightPanelFilters.kind, fileOrder));
-  const pushable = $derived(unpushedLocalCommentThreads(ai?.threads, files).length);
-
-  const pulling = $derived(app.snapshot?.bg_loading?.gh_comments ?? false);
-  const freshness = $derived.by(() => {
-    if (pulling) return "pulling…";
-    return pushable > 0 ? `${pushable} unpushed` : "synced";
-  });
 
   let manualPulling = $state(false);
+  const freshness = $derived(manualPulling ? "pulling…" : "synced");
   async function pull() {
     manualPulling = true;
     try {
@@ -101,9 +94,11 @@
   }
 </script>
 
+<DetachedSection {ai} tab="comments" />
+
 <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
   <span>{counts.comment} on GitHub · {counts.question + counts.note} private</span>
-  <span class="mono text-[11px] font-normal {pushable > 0 ? 'text-ai' : 'text-add-fg'}">{freshness}</span>
+  <span class="mono text-[11px] font-normal text-add-fg">{freshness}</span>
 </div>
 
 <div class="flex items-center gap-1 flex-wrap text-[11.5px]">
@@ -151,6 +146,9 @@
       <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
         <span class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded shrink-0 {KIND_TEXT[thread.kind]}">{KIND_LABEL[thread.kind]}</span>
         <span class="mono truncate" title={thread.file}>{clip(baseName(thread.file), 20)}:{lineRange(thread.line, thread.line_end)}</span>
+        {#if thread.unverified}
+          <span class="shrink-0 px-1 rounded border border-hairline">{MAY_HAVE_MOVED}</span>
+        {/if}
         <span class="ml-auto shrink-0">{threadAudience(thread.kind)}</span>
       </span>
       <span class="text-[12.5px] leading-snug text-fg {thread.resolved ? 'line-through' : ''}">
@@ -169,10 +167,7 @@
 
 <PanelActions
   actions={[
-    { glyph: "↻", label: "Pull GitHub comments", disabled: pulling || manualPulling, run: () => void pull() },
-    ...(pushable > 0
-      ? [{ glyph: "↑", label: `Push ${pushable} to GitHub…`, title: "Submit as a review or push one by one", run: () => showOverviewSection("branch") }]
-      : []),
+    { glyph: "↻", label: "Pull GitHub comments", disabled: manualPulling, run: () => void pull() },
     { glyph: "⧉", label: "Quick copy export", title: "Copy this list as markdown, ready to paste into a coding agent", run: quickCopy },
     { glyph: "↗", label: "Open export…", run: () => app.setMainView("export-review") },
   ]}

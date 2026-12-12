@@ -5,6 +5,8 @@ import {
   fallbackFindings,
   fallbackThreadsForHunk,
   findingBelongsToHunk,
+  findingMarkLabel,
+  findingPlaceTags,
   findingRendersInline,
   findingReviewSide,
   findingsForDiff,
@@ -19,7 +21,7 @@ import {
   type CommentVisibility,
   type HunkQuery,
 } from "./diffAnnotations";
-import type { FileSnapshot, FlatFinding, HunkSnapshot, LineSnapshot, ThreadSnapshot } from "./types";
+import type { FileView, FlatFinding, HunkView, Line, ThreadView } from "./pageTypes";
 
 const VIS_OFF: CommentVisibility = {
   hideAll: false,
@@ -31,7 +33,7 @@ const VIS_OFF: CommentVisibility = {
   hideNotes: false,
 };
 
-function mkLine(opts: Partial<LineSnapshot> & Pick<LineSnapshot, "kind">): LineSnapshot {
+function mkLine(opts: Partial<Line> & Pick<Line, "kind">): Line {
   return {
     old_num: null,
     new_num: null,
@@ -40,12 +42,13 @@ function mkLine(opts: Partial<LineSnapshot> & Pick<LineSnapshot, "kind">): LineS
   };
 }
 
-function mkThread(opts: Partial<ThreadSnapshot> & Pick<ThreadSnapshot, "id" | "file" | "line">): ThreadSnapshot {
+function mkThread(opts: Partial<ThreadView> & Pick<ThreadView, "id" | "file" | "line">): ThreadView {
   return {
     kind: "comment",
     source: "local",
-    synced: false,
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: { id: opts.id + ":root", author: "me", kind: "you", timestamp: "", body_markdown: "" },
     replies: [],
@@ -58,6 +61,9 @@ function mkFinding(opts: Partial<FlatFinding> & Pick<FlatFinding, "id" | "file">
   return {
     line: null,
     hunk_index: null,
+    place: "original",
+    original_line: null,
+    earlier_review: false,
     severity: "med",
     confidence: "tentative",
     lens_category: "",
@@ -67,6 +73,8 @@ function mkFinding(opts: Partial<FlatFinding> & Pick<FlatFinding, "id" | "file">
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
     title: "t",
     message_markdown: "",
     promoted_to: null,
@@ -75,7 +83,7 @@ function mkFinding(opts: Partial<FlatFinding> & Pick<FlatFinding, "id" | "file">
   };
 }
 
-function mkHunk(opts: Partial<HunkSnapshot> & Pick<HunkSnapshot, "new_start" | "new_count" | "lines">): HunkSnapshot {
+function mkHunk(opts: Partial<HunkView> & Pick<HunkView, "new_start" | "new_count" | "lines">): HunkView {
   return {
     header: "@@",
     old_start: opts.new_start,
@@ -85,7 +93,7 @@ function mkHunk(opts: Partial<HunkSnapshot> & Pick<HunkSnapshot, "new_start" | "
   };
 }
 
-function mkFile(path: string, hunks: HunkSnapshot[]): FileSnapshot {
+function mkFile(path: string, hunks: HunkView[]): FileView {
   return {
     path,
     status: "modified",
@@ -103,15 +111,12 @@ function mkFile(path: string, hunks: HunkSnapshot[]): FileSnapshot {
   };
 }
 
-// ---- Fixtures ----
-
 const FILE = "src/foo.ts";
 
-// Hunk: new lines 10..14 (5 lines). Includes a del/add pair at new_num=11.
-const hunkLines: LineSnapshot[] = [
+const hunkLines: Line[] = [
   mkLine({ kind: "context", old_num: 9, new_num: 10, text: "ctx" }),
-  mkLine({ kind: "del", old_num: 10, new_num: null, text: "old" }),       // del at old=10 (renders as 10)
-  mkLine({ kind: "add", old_num: null, new_num: 11, text: "new" }),       // add at new=11 (lineNum=11)
+  mkLine({ kind: "del", old_num: 10, new_num: null, text: "old" }),
+  mkLine({ kind: "add", old_num: null, new_num: 11, text: "new" }),
   mkLine({ kind: "context", old_num: 11, new_num: 12, text: "ctx2" }),
   mkLine({ kind: "add", old_num: null, new_num: 13, text: "added" }),
 ];
@@ -120,7 +125,7 @@ const hunk = mkHunk({ new_start: 10, new_count: 4, lines: hunkLines });
 function hunkQuery(
   idx: AnnotationIndex,
   vis: CommentVisibility = VIS_OFF,
-  lines: LineSnapshot[] = hunkLines,
+  lines: Line[] = hunkLines,
 ): HunkQuery {
   return { idx, filePath: FILE, hunkIndex: 0, hunkLines: lines, mode: "branch", vis };
 }
@@ -131,11 +136,11 @@ const staleThread = mkThread({ id: "t3", file: FILE, line: 13, stale: true });
 const fallbackThread = mkThread({ id: "t4", file: FILE, line: 999 });
 const ownedThread = mkThread({ id: "tOwned", file: FILE, line: 13 });
 
-function buildFixture(): { ai: { threads: ThreadSnapshot[]; findings: FlatFinding[] }; files: FileSnapshot[] } {
+function buildFixture(): { ai: { threads: ThreadView[]; findings: FlatFinding[] }; files: FileView[] } {
   const findings: FlatFinding[] = [
     mkFinding({ id: "f-line-12", file: FILE, line: 12, hunk_index: 0 }),
     mkFinding({ id: "f-line-13", file: FILE, line: 13, hunk_index: 0 }),
-    mkFinding({ id: "f-del-only", file: FILE, line: 10, hunk_index: 0 }), // del-only, no new_num match in hunk
+    mkFinding({ id: "f-del-only", file: FILE, line: 10, hunk_index: 0 }),
     mkFinding({ id: "f-hunk", file: FILE, line: null, hunk_index: 0 }),
     mkFinding({ id: "f-owned", file: FILE, line: 13, hunk_index: 0, thread_id: "tOwned" }),
     mkFinding({ id: "f-outside", file: FILE, line: 999, hunk_index: 0 }),
@@ -147,7 +152,15 @@ function buildFixture(): { ai: { threads: ThreadSnapshot[]; findings: FlatFindin
   };
 }
 
-// ---- Tests ----
+describe("findingMarkLabel", () => {
+  it("shows the wire mark and computes none", () => {
+    const f = (opts: Partial<FlatFinding>) => mkFinding({ id: "f", file: "a.ts", ...opts });
+    expect(findingMarkLabel(f({ severity: "high", mark: "nit" }))).toBe("Nit");
+    expect(findingMarkLabel(f({ severity: "low", mark: "important" }))).toBe("Important");
+    expect(findingMarkLabel(f({ mark: "pre-existing" }))).toBe("Pre-existing");
+    expect(findingMarkLabel(f({ severity: "high", pre_existing: true, mark: null }))).toBeNull();
+  });
+});
 
 describe("findingsForDiff", () => {
   const active = mkFinding({ id: "active", file: FILE, line: 1 });
@@ -187,7 +200,6 @@ describe("findingsForDiff", () => {
 
     expect(findingsForDiff(graded, gated).map((f) => f.id)).toEqual(["tent"]);
 
-    // The open gate hides nothing.
     expect(findingsForDiff(graded, open).map((f) => f.id)).toEqual(["tent", "info"]);
   });
 
@@ -204,9 +216,9 @@ describe("buildAnnotationIndex", () => {
     const { ai, files } = buildFixture();
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
 
-    expect(idx.findingsByFileLine.get(`${FILE}:13`)?.length).toBe(2); // f-line-13, f-owned
+    expect(idx.findingsByFileLine.get(`${FILE}:13`)?.length).toBe(2);
     expect(idx.findingsByFileLine.get(`${FILE}:12`)?.length).toBe(1);
-    expect(idx.findingsByFile.get(FILE)?.length).toBe(1); // f-hunk
+    expect(idx.findingsByFile.get(FILE)?.length).toBe(1);
 
     expect(idx.threadMap.get("t1")?.line).toBe(13);
     expect(idx.threadMap.get("tOwned")?.id).toBe("tOwned");
@@ -301,8 +313,6 @@ describe("findingsForLine", () => {
   });
 
   it("skipDelDuplicate drops del-row findings when a matching new_num exists", () => {
-    // line 13 is added (kind=add). With skipDelDuplicate=true and hunk having a
-    // new_num=13 line, the candidates should be filtered out.
     const { ai, files } = buildFixture();
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
     const out = findingsForLine(hunkQuery(idx), 13, true);
@@ -324,8 +334,6 @@ describe("findingRendersInline", () => {
   });
 
   it("del-only finding (line not in new_num set) still renders inline at the del row", () => {
-    // Line 10 appears as del (old_num=10, kind=del). Since no add line has new_num=10,
-    // the suppression branch doesn't fire, so it renders.
     const { ai } = buildFixture();
     const f = ai.findings.find((x) => x.id === "f-del-only")!;
     expect(findingRendersInline(f, FILE, 0, hunkLines, "branch")).toBe(true);
@@ -358,9 +366,7 @@ describe("hunkLevelFindings", () => {
 
 describe("fallbackFindings", () => {
   it("returns line-anchored findings whose line is NOT rendered (e.g. outside hunk range)", () => {
-    // We need a finding inside the new_start..new_start+new_count range but not rendered.
-    // Build a small hunk that omits new_num=12 in lines.
-    const sparseLines: LineSnapshot[] = [
+    const sparseLines: Line[] = [
       mkLine({ kind: "context", old_num: 9, new_num: 10, text: "" }),
       mkLine({ kind: "context", old_num: 12, new_num: 13, text: "" }),
     ];
@@ -368,7 +374,7 @@ describe("fallbackFindings", () => {
     const findings: FlatFinding[] = [
       mkFinding({ id: "fb", file: FILE, line: 12, hunk_index: 0 }),
     ];
-    const files: FileSnapshot[] = [mkFile(FILE, [sparseHunk])];
+    const files: FileView[] = [mkFile(FILE, [sparseHunk])];
     const idx = buildAnnotationIndex({ threads: [], findings }, files, "branch", VIS_OFF);
     const out = fallbackFindings(hunkQuery(idx, VIS_OFF, sparseLines), sparseHunk);
     expect(out.map((f) => f.id)).toEqual(["fb"]);
@@ -381,7 +387,7 @@ describe("findingsForSplitRow", () => {
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
     const out = findingsForSplitRow(hunkQuery(idx), 13, 13);
     const ids = out.map((f) => f.id);
-    expect(ids).toEqual(["f-line-13", "f-owned"]); // each appears once
+    expect(ids).toEqual(["f-line-13", "f-owned"]);
   });
 });
 
@@ -391,7 +397,6 @@ describe("threadsForLine", () => {
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
 
     const all = threadsForLine(hunkQuery(idx), 13);
-    // baseThread (t1), resolvedThread (t2), staleThread (t3); tOwned excluded.
     expect(all.map((t) => t.id).sort()).toEqual(["t1", "t2", "t3"]);
 
     const hideResolved = threadsForLine(hunkQuery(idx, { ...VIS_OFF, hideResolved: true }), 13);
@@ -415,11 +420,11 @@ describe("threadsForLine", () => {
 
   it("places multi-line threads at line_end, not line_start", () => {
     const rangeThread = mkThread({ id: "t-range", file: FILE, line: 11, line_end: 13 });
-    const hunkWithRange: HunkSnapshot = {
+    const hunkWithRange: HunkView = {
       ...hunk,
       threads: [rangeThread],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: FILE,
       status: "modified",
       additions: 1,
@@ -446,8 +451,8 @@ describe("threadsForLine", () => {
   it("side=old returns only LEFT threads; side=new returns only RIGHT", () => {
     const left = mkThread({ id: "t-left", file: FILE, line: 13, side: "LEFT" });
     const right = mkThread({ id: "t-right", file: FILE, line: 13, side: "RIGHT" });
-    const hunkWithSides: HunkSnapshot = { ...hunk, threads: [left, right] };
-    const file: FileSnapshot = {
+    const hunkWithSides: HunkView = { ...hunk, threads: [left, right] };
+    const file: FileView = {
       path: FILE,
       status: "modified",
       additions: 1,
@@ -477,7 +482,7 @@ describe("findingReviewSide", () => {
 
   it("uses old for a del-only line", () => {
     const f = mkFinding({ id: "f-del", file: FILE, line: 42 });
-    const lines: LineSnapshot[] = [
+    const lines: Line[] = [
       mkLine({ kind: "del", old_num: 42, text: "gone" }),
       mkLine({ kind: "add", old_num: null, new_num: 43, text: "here" }),
     ];
@@ -491,7 +496,7 @@ describe("findingReviewSide", () => {
 
   it("prefers new when the same number exists as del and add", () => {
     const f = mkFinding({ id: "f-both", file: FILE, line: 10 });
-    const lines: LineSnapshot[] = [
+    const lines: Line[] = [
       mkLine({ kind: "del", old_num: 10, text: "gone" }),
       mkLine({ kind: "add", old_num: null, new_num: 10, text: "here" }),
     ];
@@ -503,7 +508,7 @@ describe("fallbackThreadsForHunk", () => {
   it("returns visible threads not anchored to any rendered line", () => {
     const { ai, files } = buildFixture();
     const idx = buildAnnotationIndex(ai, files, "branch", VIS_OFF);
-    const rendered = new Set<number>([13]); // t1/t2/t3 match line 13
+    const rendered = new Set<number>([13]);
     const out = fallbackThreadsForHunk(hunkQuery(idx), rendered);
     expect(out.map((t) => t.id)).toEqual(["t4"]);
   });
@@ -542,7 +547,7 @@ describe("annotationVersion", () => {
     const v1 = annotationVersion(a.ai, a.files, "branch", VIS_OFF);
     const file = a.files[0];
     const h0 = file.hunks[0];
-    const updated: FileSnapshot = { ...file, hunks: [{ ...h0, threads: [...h0.threads, mkThread({ id: "perHunkOnly", file: FILE, line: 11 })] }] };
+    const updated: FileView = { ...file, hunks: [{ ...h0, threads: [...h0.threads, mkThread({ id: "perHunkOnly", file: FILE, line: 11 })] }] };
     const v2 = annotationVersion(a.ai, [updated], "branch", VIS_OFF);
     expect(v1).not.toBe(v2);
   });
@@ -587,5 +592,41 @@ describe("annotationVersion", () => {
     const v1 = annotationVersion(a.ai, a.files, "branch", VIS_OFF, { agentFilter: "all", severityFilter: "all" });
     const v2 = annotationVersion(a.ai, a.files, "branch", VIS_OFF, { agentFilter: "all", severityFilter: "high" });
     expect(v1).not.toBe(v2);
+  });
+});
+
+describe("reattached findings", () => {
+  it("detached finding is not drawn inline", () => {
+    const detached = mkFinding({ id: "gone", file: FILE, line: null, hunk_index: null, place: "detached", original_line: 13 });
+    const placed = mkFinding({ id: "moved", file: FILE, line: 13, hunk_index: 0, place: "moved", original_line: 8 });
+    const idx = buildAnnotationIndex({ threads: [], findings: [detached, placed] }, [mkFile(FILE, [hunk])], "branch", VIS_OFF);
+    expect(idx.findingMap.has("gone")).toBe(false);
+    expect(idx.findingsByFile.get(FILE)).toBeUndefined();
+    expect(findingsForLine(hunkQuery(idx), 13, false).map((f) => f.id)).toEqual(["moved"]);
+  });
+
+  it("unverified finding is drawn with its tag", () => {
+    const unverified = mkFinding({ id: "maybe", file: FILE, line: 12, hunk_index: 0, place: "unverified", original_line: 12 });
+    const idx = buildAnnotationIndex({ threads: [], findings: [unverified] }, [mkFile(FILE, [hunk])], "branch", VIS_OFF);
+    expect(findingsForLine(hunkQuery(idx), 12, false).map((f) => f.id)).toEqual(["maybe"]);
+    expect(findingPlaceTags(unverified)).toEqual(["may have moved"]);
+    expect(findingPlaceTags({ place: "outside_hunks", earlier_review: false })).toEqual(["outside diff"]);
+    expect(findingPlaceTags({ place: "moved", earlier_review: false })).toEqual([]);
+  });
+
+  it("finding from an earlier review carries its tag", () => {
+    const earlier = mkFinding({ id: "prof", file: FILE, line: 12, hunk_index: 0, earlier_review: true });
+    const idx = buildAnnotationIndex({ threads: [], findings: [earlier] }, [mkFile(FILE, [hunk])], "branch", VIS_OFF);
+    expect(findingsForLine(hunkQuery(idx), 12, false).map((f) => f.id)).toEqual(["prof"]);
+    expect(findingPlaceTags(earlier)).toEqual(["from an earlier review"]);
+  });
+
+  it("moves the annotation version when a finding's place changes at the same line", () => {
+    const original = mkFinding({ id: "f", file: FILE, line: 12, hunk_index: 0 });
+    const unverified = { ...original, place: "unverified" as const };
+    const files = [mkFile(FILE, [hunk])];
+    expect(annotationVersion({ threads: [], findings: [original] }, files, "branch", VIS_OFF)).not.toBe(
+      annotationVersion({ threads: [], findings: [unverified] }, files, "branch", VIS_OFF),
+    );
   });
 });

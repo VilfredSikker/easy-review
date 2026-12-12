@@ -1,8 +1,11 @@
 import { tick } from "svelte";
-import { invoke } from "@tauri-apps/api/core";
+import { asErError } from "$lib/protocol/client";
 import { app } from "$lib/stores/app.svelte";
+import { pageView } from "$lib/stores/pageView.svelte";
 import { diffNav } from "$lib/stores/diffNav.svelte";
 import { reviewPage } from "$lib/stores/reviewPage.svelte";
+import { openSource as openFile } from "$lib/tabCommands";
+import type { FileView } from "$lib/pageTypes";
 
 /** ⌘-click (Ctrl-click off macOS) asks for the source rather than the diff,
  *  as the branch bar's links did before the top bar replaced it. */
@@ -10,13 +13,13 @@ export function wantsSource(e: MouseEvent | KeyboardEvent | undefined): boolean 
   return !!e && (e.metaKey || e.ctrlKey);
 }
 
-async function openSource(idx: number): Promise<void> {
-  await app.cmd("select_file", { idx });
+async function openSource(file: FileView): Promise<void> {
+  await app.cmd("select_file", { idx: file.source_index });
   try {
-    const res = await invoke<{ kind: string; target: string }>("open_source");
+    const res = await openFile("open_source", { path: file.path, line: file.hunks[0]?.new_start ?? null });
     if (res.kind === "needs_checkout") app.showToast("info", "Create editable worktree to open locally");
   } catch (err) {
-    app.showToast("error", `Open source: ${err}`);
+    app.showToast("error", `Open source: ${asErError(err).message}`);
   }
 }
 
@@ -26,9 +29,9 @@ async function openSource(idx: number): Promise<void> {
  * the editor, else the file on GitHub) and leaves the Overview where it is.
  */
 export async function openOverviewFile(path: string, e?: MouseEvent): Promise<void> {
-  const file = app.snapshot?.files.find((f) => f.path === path);
+  const file = pageView.current?.files.find((f) => f.path === path);
   if (!file) return;
-  if (wantsSource(e)) return openSource(file.source_index);
+  if (wantsSource(e)) return openSource(file);
   reviewPage.show("diff");
   await tick();
   await app.cmd("select_file", { idx: file.source_index });

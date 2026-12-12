@@ -1,4 +1,4 @@
-import type { FileSnapshot } from "$lib/types";
+import type { FileView } from "$lib/pageTypes";
 
 export type FileStatusIconKind = "pencil" | "plus-circle" | "minus-circle" | "alert";
 
@@ -11,7 +11,7 @@ export interface FileStatusDisplay {
 }
 
 /** TUI glyphs + desktop tree status SVG kinds. */
-export function fileStatusDisplay(status: FileSnapshot["status"]): FileStatusDisplay {
+export function fileStatusDisplay(status: FileView["status"]): FileStatusDisplay {
   switch (status) {
     case "added":
       return { glyph: "+", icon: "plus-circle", className: "text-add-fg", title: "New file" };

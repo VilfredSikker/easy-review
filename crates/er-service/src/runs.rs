@@ -1,0 +1,682 @@
+//! The run planners. Each reads one tab's published content and the settings
+//! view, prepares the bucket and queues the agent on the task host. Planning
+//! runs git, so a front end calls these off its loop (ADR 0074).
+
+pub mod diagram;
+pub mod fix;
+pub mod note;
+pub mod scoped;
+
+use er_agent::prompts;
+use er_core::experts::ReviewerKind;
+use er_core::scoped::{apply_scoped_review, ScopedRunStamp};
+use std::sync::Arc;
+
+use crate::agent_jobs::agent_prompt;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::tab_identity::DiffMode;
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
+use er_protocol::ErError;
+
+use crate::content::TabContent;
+use crate::tab_identity::tour_bucket_er_dir;
+use crate::tasks::{self, refused, Launch, TaskHooks, TaskHost};
+
+pub struct RunTab<'a> {
+    pub host: &'a TaskHost,
+    pub hooks: &'a TaskHooks,
+    pub content: &'a TabContent,
+}
+
+pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
+    let content = run.content;
+    let scope = review_scope(content, scope)?;
+    let er_dir = content.context.er_dir.clone();
+    admit(&er_dir)?;
+    let raw = filtered(review_raw(&run.hooks.ports, content, &scope)?, content);
+    if raw.trim().is_empty() {
+        return Err(refused("Nothing to review"));
+    }
+    bucket_dir(&er_dir, None)
+        .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
+    let diff_hash = review_inputs(
+        &run.hooks.ports,
+        content,
+        &(run.hooks.config)(),
+        &er_dir,
+        &raw,
+    )?;
+    let target = target(content, er_dir, scope);
+    let prompt = prompts::build_review_prompt_prepared_diff(
+        &target.scope,
+        &target.er_dir,
+        &target.base_branch,
+        &target.branch_label,
+        &diff_hash,
+        None,
+    );
+    queue(run, "review", "review", target, prompt, None)
+}
+
+pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
+    let content = run.content;
+    let id = content.tab.identity();
+    let er_dir = tour_bucket_er_dir(&id, &*run.hooks.ports.git)
+        .unwrap_or_else(|| content.context.er_dir.clone());
+    // No admission check: a tour prepares its own diff and writes only
+    // `tour.json`, so it can run beside a review flow.
+    let diff_dir = er_store::kinds::prepared_inputs::tour_input_dir(&er_dir);
+    bucket_dir(&er_dir, Some(below_bucket(&er_dir, &diff_dir)))
+        .map_err(|e| refused(format!("Failed to create tour managed directory: {e}")))?;
+    let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
+    if raw.trim().is_empty() {
+        return Err(refused("Nothing to tour"));
+    }
+    let diff_hash = er_store::kinds::prepared_inputs::ensure_diff_artifacts(&diff_dir, &raw)
+        .map_err(refused)?;
+    let scope_label = if id.tour_context_is_pr() {
+        "PR diff"
+    } else {
+        "branch diff"
+    };
+    let prompt = prompts::build_tour_prompt_split_dirs(
+        scope_label,
+        &diff_dir,
+        &er_dir,
+        "tour.json",
+        &diff_hash,
+    );
+    let target = target(content, er_dir, "branch".to_string());
+    queue(
+        run,
+        tasks::TOUR_TASK_KIND,
+        tasks::TOUR_TASK_KIND,
+        target,
+        prompt,
+        None,
+    )
+}
+
+/// The prompt names the repo, not a diff.
+pub fn importance(run: &RunTab<'_>) -> Result<(), ErError> {
+    let content = run.content;
+    if content.tab.identity().is_remote() {
+        return Err(refused(
+            "Ranking importance needs a local clone of this repo",
+        ));
+    }
+    if content.tab.repo_root.is_empty() {
+        return Err(refused(
+            "Open a repository first — there is nothing to rank",
+        ));
+    }
+    let er_dir = content.context.er_dir.clone();
+    admit(&er_dir)?;
+    let prompt =
+        prompts::build_importance_prompt(&content.diff.meta.rules_key, &content.tab.repo_root);
+    let target = target(content, er_dir, "branch".to_string());
+    queue(
+        run,
+        prompts::IMPORTANCE_TASK_KIND,
+        "importance",
+        target,
+        prompt,
+        None,
+    )
+}
+
+pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErError> {
+    if er_core::experts::expert_by_id(expert_id).is_none() {
+        return Err(refused(format!("Unknown expert: {expert_id}")));
+    }
+    let content = run.content;
+    let scope = review_scope(content, scope)?;
+    let er_dir = content.context.er_dir.clone();
+    admit(&er_dir)?;
+    bucket_dir(&er_dir, None)
+        .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
+    let raw = review_raw(&run.hooks.ports, content, &scope)?;
+    if raw.trim().is_empty() {
+        return Err(refused("Nothing to review"));
+    }
+    let raw = filtered(raw, content);
+    let diff_hash = review_inputs(
+        &run.hooks.ports,
+        content,
+        &(run.hooks.config)(),
+        &er_dir,
+        &raw,
+    )?;
+    let prompt = prompts::build_expert_review_prompt_prepared_diff(
+        &scope, &er_dir, expert_id, &diff_hash, None,
+    );
+    let reviewer = ReviewerKind::Expert(expert_id.to_string());
+    spawn_reviewer(
+        run.host,
+        run.hooks,
+        &reviewer,
+        target(content, er_dir, scope),
+        prompt,
+        ScopedLaunch::default(),
+        false,
+    )
+    .map_err(refused)
+}
+
+pub fn professor(run: &RunTab<'_>) -> Result<(), ErError> {
+    let mode = run.content.tab.mode;
+    if run.content.context.is_remote {
+        return Err(refused(
+            "Professor is local-only in v1 — checkout the PR first",
+        ));
+    }
+    if !matches!(
+        mode,
+        DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged
+    ) {
+        return Err(refused("Professor not available in this mode"));
+    }
+    let (er_dir, diff_hash) = prepared_view(run)?;
+    let prompt = prompts::build_professor_review_prompt_prepared_diff(
+        mode.git_mode(),
+        &er_dir,
+        None,
+        None,
+        &diff_hash,
+    );
+    lens(run, &ReviewerKind::Professor, er_dir, prompt)
+}
+
+pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
+    if run.content.context.is_remote {
+        return Err(refused(
+            "Triage is local-only in v1 — checkout the PR first",
+        ));
+    }
+    let (er_dir, diff_hash) = prepared_view(run)?;
+    let mode = run.content.tab.mode;
+    let prompt =
+        prompts::build_triage_review_prompt_prepared_diff(mode.git_mode(), &er_dir, &diff_hash);
+    lens(run, &ReviewerKind::Triage, er_dir, prompt)
+}
+
+fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
+    let content = run.content;
+    let er_dir = content.context.er_dir.clone();
+    admit(&er_dir)?;
+    bucket_dir(&er_dir, None)
+        .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
+    let scope = content.tab.mode.fetch_scope();
+    let raw = filtered(review_raw(&run.hooks.ports, content, scope)?, content);
+    if raw.trim().is_empty() {
+        return Err(refused("Nothing to review"));
+    }
+    let config = (run.hooks.config)();
+    let hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &raw)?;
+    Ok((er_dir, hash))
+}
+
+fn lens(
+    run: &RunTab<'_>,
+    reviewer: &ReviewerKind,
+    er_dir: String,
+    prompt: String,
+) -> Result<(), ErError> {
+    let scope = run.content.tab.mode.fetch_scope().to_string();
+    let target = target(run.content, er_dir, scope);
+    spawn_reviewer(
+        run.host,
+        run.hooks,
+        reviewer,
+        target,
+        prompt,
+        ScopedLaunch::default(),
+        false,
+    )
+    .map_err(refused)
+}
+
+/// Through the agent launcher, as the tab commands run. The comments
+/// are the tab's own: its actor relocated them at its last load.
+pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
+    let content = run.content;
+    let scope = review_scope(content, scope)?;
+    if content.context.is_remote {
+        return Err(refused(
+            "Validate review is local-only. Check out the PR locally first.",
+        ));
+    }
+    let er_dir = content.context.er_dir.clone();
+    admit(&er_dir)?;
+    let has_review = er_store::kinds::review::review_file_exists(&er_dir);
+    let comment_count = github_comment_count(
+        content.ai.state.github_comments.as_ref(),
+        &content.context.comments_dir,
+    );
+    if !has_review && comment_count == 0 {
+        return Err(refused(
+            "Nothing to validate. Run AI review or add GitHub comments first.",
+        ));
+    }
+    let raw = review_raw(&run.hooks.ports, content, &scope)?;
+    if raw.trim().is_empty() {
+        return Err(refused("Nothing to validate"));
+    }
+    let diff_hash =
+        er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
+    let ports = &run.hooks.ports;
+    let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
+    let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
+    er_store::kinds::prepared_inputs::write_review_md(&er_dir, review_md.as_deref())
+        .map_err(refused)?;
+    let target = target(content, er_dir.clone(), scope.clone());
+    // Told before the launch, so a validation that fails at once tells its
+    // failure after it, never under it.
+    let message = match (has_review, comment_count) {
+        (true, n) if n > 0 => format!("Validation started (review + {n} comments)"),
+        (true, _) => "Validation started (review)".to_string(),
+        (false, n) => format!("Validation started ({n} comments)"),
+    };
+    (run.hooks.notify)(message, false);
+    if has_review {
+        let (review, validation) = validation_inputs(&er_dir);
+        let prompt = prompts::build_validate_prompt_prepared_diff(
+            &scope,
+            &er_dir,
+            &diff_hash,
+            review.as_ref(),
+            validation.as_ref(),
+        );
+        agent(run, target.clone(), "validate", &prompt)?;
+    }
+    if comment_count > 0 {
+        let prompt =
+            prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
+        agent(run, target, "validate-comments", &prompt)?;
+    }
+    Ok(())
+}
+
+pub fn selection(config: &ErConfig) -> AiSelection {
+    let hub = &config.ai_hub;
+    let saved = hub.resolve_default_selection(&config.agent);
+    let provider = hub.resolve_provider_id(saved.provider_id.as_deref());
+    let model = provider
+        .as_deref()
+        .and_then(|provider| hub.resolve_model_id(provider, saved.model_id.as_deref()));
+    let effort = er_core::config::resolve_effort_for_model(
+        hub,
+        &config.agent,
+        provider.as_deref(),
+        model.as_deref(),
+        saved.effort.as_deref(),
+        None,
+    );
+    AiSelection {
+        provider_id: provider,
+        model_id: model,
+        effort,
+    }
+}
+
+pub(crate) fn agent(
+    run: &RunTab<'_>,
+    target: BackgroundTaskTarget,
+    name: &str,
+    prompt: &str,
+) -> Result<(), ErError> {
+    let content = run.content;
+    let config = (run.hooks.config)();
+    let (repo_root, er_dir) = (target.repo_root.clone(), target.er_dir.clone());
+    tasks::hold_agent(run.host, run.hooks, target, name, |log_tx| {
+        agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
+            name,
+            prompt,
+            repo_root,
+            er_dir,
+            is_remote: content.context.is_remote,
+            remote_repo: content.tab.remote_repo.clone(),
+            config: &config,
+            selection: selection(&config),
+            git: run.hooks.ports.git.clone(),
+            github: run.hooks.ports.github.clone(),
+            log_tx,
+        })
+    })
+    .map(|_| ())
+    .map_err(refused)
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ScopedLaunch {
+    pub(crate) stamp: Option<ScopedRunStamp>,
+    pub(crate) inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
+}
+
+/// Queues one finding lens, under its task kind and command name; `quiet`
+/// leaves its start for the caller to tell.
+pub(crate) fn spawn_reviewer(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    reviewer: &ReviewerKind,
+    target: BackgroundTaskTarget,
+    prompt: String,
+    scoped: ScopedLaunch,
+    quiet: bool,
+) -> Result<(), String> {
+    let ScopedLaunch { stamp, inputs } = scoped;
+    let (kind, name, stamp) = match reviewer {
+        ReviewerKind::Triage => (
+            er_core::triage::triage_task_kind(),
+            "triage".to_string(),
+            None,
+        ),
+        ReviewerKind::General => ("review".to_string(), "review".to_string(), stamp),
+        ReviewerKind::Professor => (
+            er_core::professor::professor_task_kind(),
+            "professor".to_string(),
+            stamp,
+        ),
+        ReviewerKind::Expert(id) => {
+            let def = er_core::experts::expert_by_id(id)
+                .ok_or_else(|| format!("unknown expert: {id}"))?;
+            (
+                er_core::experts::expert_task_kind(id),
+                format!("expert-{}", def.id),
+                stamp,
+            )
+        }
+    };
+    crate::review_flow::arena::check_bucket_admission(&target.er_dir).map_err(|e| e.to_string())?;
+    let launch = Launch {
+        quiet,
+        scoped_inputs: inputs,
+        ..launch((hooks.config)(), &kind, &name, target, prompt, stamp)
+    };
+    tasks::enqueue(host, hooks, launch).map(|_| ())
+}
+
+fn queue(
+    run: &RunTab<'_>,
+    kind: &str,
+    name: &str,
+    target: BackgroundTaskTarget,
+    prompt: String,
+    stamp: Option<ScopedRunStamp>,
+) -> Result<(), ErError> {
+    let launch = launch((run.hooks.config)(), kind, name, target, prompt, stamp);
+    tasks::enqueue(run.host, run.hooks, launch)
+        .map(|_| ())
+        .map_err(refused)
+}
+
+pub(crate) fn launch(
+    config: Arc<ErConfig>,
+    kind: &str,
+    name: &str,
+    target: BackgroundTaskTarget,
+    prompt: String,
+    scoped_stamp: Option<ScopedRunStamp>,
+) -> Launch {
+    Launch {
+        kind: kind.to_string(),
+        command_name: name.to_string(),
+        target,
+        prompt,
+        prepared_diff: true,
+        host_write_diagram: None,
+        scoped_stamp,
+        scoped_inputs: None,
+        selection: selection(&config),
+        config,
+        quiet: false,
+    }
+}
+
+pub(crate) fn target(content: &TabContent, er_dir: String, scope: String) -> BackgroundTaskTarget {
+    let tab = &content.tab;
+    BackgroundTaskTarget {
+        repo_root: tab.repo_root.clone(),
+        er_dir,
+        branch_label: tab
+            .local_branch_view
+            .clone()
+            .unwrap_or_else(|| tab.current_branch.clone()),
+        base_branch: tab.base_branch.clone(),
+        scope,
+        pr_number: tab.pr_number,
+        remote_repo: tab.remote_repo.clone(),
+        managed_local: tab.remote_repo.is_none(),
+    }
+}
+
+pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, ErError> {
+    resolve_review_scope_in(scope, content.tab.mode).map_err(refused)
+}
+
+pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::io::Result<()> {
+    let store = er_store::layout::store();
+    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
+    match below {
+        None => store.create_bucket_dir(&scope),
+        Some(dir) => {
+            let dir = er_store::RelPath::new(dir).map_err(std::io::Error::other)?;
+            store.create_scratch_dir(&scope, &dir)
+        }
+    }
+}
+
+fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {
+    let dir = std::path::Path::new(dir);
+    dir.strip_prefix(er_dir).unwrap_or(dir)
+}
+
+pub(crate) fn admit(er_dir: &str) -> Result<(), ErError> {
+    crate::review_flow::arena::check_bucket_admission(er_dir).map_err(|e| refused(e.to_string()))
+}
+
+pub(crate) fn review_raw(
+    ports: &Ports,
+    content: &TabContent,
+    scope: &str,
+) -> Result<String, ErError> {
+    crate::flow_view::review_raw_diff(ports, content, scope).map_err(|e| refused(e.to_string()))
+}
+
+pub fn filtered(raw: String, content: &TabContent) -> String {
+    let id = content.tab.identity();
+    let ignore = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+        id.repo_root,
+        id.remote_repo,
+    );
+    if ignore.is_empty() {
+        raw
+    } else {
+        er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
+    }
+}
+
+pub fn review_inputs(
+    ports: &Ports,
+    content: &TabContent,
+    config: &ErConfig,
+    er_dir: &str,
+    raw: &str,
+) -> Result<String, ErError> {
+    let rules = crate::flow_view::review_rules(content, config);
+    let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
+    let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw);
+    er_store::kinds::prepared_inputs::ensure_review_inputs(
+        er_dir,
+        raw,
+        rules.as_rules(),
+        review_md.as_deref(),
+    )
+    .map_err(refused)
+}
+
+pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, String> {
+    let resolved = if scope == "current" {
+        match mode {
+            DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged => mode.git_mode().to_string(),
+            // Guide (tour) reviews the branch diff it was built from.
+            DiffMode::PrDiff | DiffMode::Tour => "branch".to_string(),
+            _ => {
+                return Err(format!(
+                    "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
+                    mode.git_mode()
+                ));
+            }
+        }
+    } else if scope == "pr" {
+        "branch".to_string()
+    } else if matches!(scope, "branch" | "unstaged" | "staged") {
+        if matches!(scope, "unstaged" | "staged") && mode == DiffMode::PrDiff {
+            return Err(
+                "Unstaged/Staged review not available in PR Diff — switch to Unstaged or Staged view"
+                    .to_string(),
+            );
+        }
+        scope.to_string()
+    } else {
+        return Err(format!("Invalid review scope: {scope}"));
+    };
+    Ok(resolved)
+}
+
+fn validation_inputs(
+    er_dir: &str,
+) -> (
+    Option<er_core::review::ErReview>,
+    Option<er_core::validation::ValidationReview>,
+) {
+    let Some(base) = er_store::layout::read_found::<er_core::review::ErReview>(er_dir, ()) else {
+        return (None, None);
+    };
+    let mut review = Some(base);
+    if let Some(overlay) = er_store::layout::read_found::<er_core::scoped::ScopedReview>(er_dir, ())
+    {
+        apply_scoped_review(&mut review, &overlay);
+    }
+    let validation =
+        er_store::layout::read_found::<er_core::validation::ValidationReview>(er_dir, ());
+    (review, validation)
+}
+
+fn github_comment_count(
+    loaded: Option<&er_core::annotations::ErGithubComments>,
+    comments_dir: &str,
+) -> usize {
+    if let Some(gc) = loaded {
+        return er_core::comments::count_eligible_github_comments(gc);
+    }
+    let store = er_store::layout::store();
+    if let Ok(scope) = er_store::Scope::dir(comments_dir) {
+        if let Ok(er_store::Loaded::Found(stored)) =
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)
+        {
+            return er_core::comments::count_eligible_github_comments(&stored.value);
+        }
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_review_scope_accepts_pr_diff_mode() {
+        let mode = DiffMode::PrDiff;
+        assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
+        assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
+        assert_eq!(resolve_review_scope_in("pr", mode).unwrap(), "branch");
+    }
+
+    #[test]
+    fn validate_prompt_lists_scoped_findings() {
+        const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "created_at": "t0",
+                    "files": {
+                        "src/a.rs": { "risk": "medium", "findings": [
+                            { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
+                        ] },
+                        "src/b.rs": { "risk": "medium", "findings": [
+                            { "id": "b1", "severity": "medium", "title": "Already dropped",
+                              "line_start": 2, "confidence": "dropped" }
+                        ] }
+                    }
+                }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "created_at": "t1",
+                    "files": { "src/a.rs": { "risk": "medium", "findings": [
+                        { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 }
+                    ] } },
+                    "scope_paths": ["src/a.rs"],
+                    "base_diff_hash": HASH,
+                    "base_created_at": "t0",
+                    "host_stamped": true
+                }),
+            );
+            let old_key = er_core::identity::finding_key("src/a.rs", Some(1), "Old A");
+            let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::validation::ValidationReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "review_created_at": "t0",
+                    "created_at": "t1",
+                    "outcomes": [{ "key": new_key, "file": "src/a.rs", "result": "persists" }]
+                }),
+            );
+
+            let er_dir = path.to_str().unwrap();
+            let (review, validation) = validation_inputs(er_dir);
+            let prompt = prompts::build_validate_prompt_prepared_diff(
+                "branch",
+                er_dir,
+                HASH,
+                review.as_ref(),
+                validation.as_ref(),
+            );
+
+            assert!(prompt.contains(&new_key), "{prompt}");
+            assert!(prompt.contains("New A"), "the scoped row is listed");
+            assert!(!prompt.contains(&old_key), "the replaced row is gone");
+            let dropped_key =
+                er_core::identity::finding_key("src/b.rs", Some(2), "Already dropped");
+            assert!(
+                !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
+                "inactive rows are not validated"
+            );
+            assert!(prompt.contains("t0"), "the review generation is named");
+        });
+    }
+
+    #[test]
+    fn validate_inputs_are_empty_without_a_review() {
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let (review, validation) = validation_inputs(dir.path().to_str().unwrap());
+            assert!(review.is_none());
+            assert!(validation.is_none());
+        });
+    }
+
+    #[test]
+    fn resolve_review_scope_accepts_tour_mode() {
+        // Guide (tour) reviews the branch diff it was regrouped from.
+        let mode = DiffMode::Tour;
+        assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
+        assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
+    }
+}

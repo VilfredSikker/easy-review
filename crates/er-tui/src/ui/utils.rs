@@ -4,7 +4,6 @@ pub fn horizontal_rule(width: usize) -> String {
     "\u{2500}".repeat(width.min(300))
 }
 
-/// Simple word-wrap helper.
 /// Uses `chars().count()` for the width check so multi-byte UTF-8 strings
 /// are measured in characters, not bytes.
 /// Preserves leading whitespace on the first segment of each line.
@@ -19,7 +18,6 @@ pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
             result.push(String::new());
             continue;
         }
-        // Capture leading whitespace to preserve indentation
         let indent = line.strip_suffix(line.trim_start()).unwrap_or("");
         let indent_chars = indent.chars().count();
 
@@ -28,12 +26,10 @@ pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
         for word in line.split_whitespace() {
             let word_len = word.chars().count();
             if word_len > max_width {
-                // Flush current line before breaking the long word
                 if !current.is_empty() {
                     result.push(current);
                     current = String::new();
                 }
-                // Break the word into max_width chunks
                 let mut chars = word.chars().peekable();
                 while chars.peek().is_some() {
                     let chunk: String = chars.by_ref().take(max_width).collect();
@@ -42,7 +38,6 @@ pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
                 is_first_segment = false;
             } else if current.is_empty() {
                 if is_first_segment && indent_chars > 0 {
-                    // Prepend original indentation on the first segment
                     current = format!("{}{}", indent, word);
                 } else {
                     current = word.to_string();
@@ -68,8 +63,6 @@ pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
-/// Calculate a centered rectangle within an area.
-/// Shared utility used by overlay and settings popups.
 pub fn centered_rect(width: u16, height: u16, r: Rect) -> Rect {
     let vertical = Layout::default()
         .direction(Direction::Vertical)
@@ -115,7 +108,6 @@ mod tests {
     #[test]
     fn wraps_at_max_width() {
         let result = word_wrap("    aaa bbb ccc", 10);
-        // "    aaa" = 7 chars, fits; adding " bbb" = 11, doesn't fit
         assert_eq!(result, vec!["    aaa", "bbb ccc"]);
     }
 
@@ -125,23 +117,20 @@ mod tests {
         assert_eq!(result, vec![""]);
     }
 
-    // ── centered_rect ──
-
     #[test]
     fn centered_rect_in_larger_area() {
         let area = Rect::new(0, 0, 100, 40);
         let result = centered_rect(50, 10, area);
         assert_eq!(result.width, 50);
         assert_eq!(result.height, 10);
-        assert_eq!(result.x, 25); // (100 - 50) / 2
-        assert_eq!(result.y, 15); // (40 - 10) / 2
+        assert_eq!(result.x, 25);
+        assert_eq!(result.y, 15);
     }
 
     #[test]
     fn centered_rect_popup_larger_than_area_clamps() {
         let area = Rect::new(0, 0, 20, 10);
         let result = centered_rect(40, 20, area);
-        // saturating_sub returns 0, so offset is 0 — starts at top-left
         assert_eq!(result.x, 0);
         assert_eq!(result.y, 0);
     }
@@ -152,7 +141,6 @@ mod tests {
         let result = centered_rect(0, 0, area);
         assert_eq!(result.width, 0);
         assert_eq!(result.height, 0);
-        // Should be centered at (50, 20)
         assert_eq!(result.x, 50);
         assert_eq!(result.y, 20);
     }

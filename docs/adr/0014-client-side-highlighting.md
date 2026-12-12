@@ -1,5 +1,9 @@
 # Snapshots carry plain text; highlighting is the consumer's job
 
+_Area: desktop-protocol._
+
+_Amended by ADR 0072: the desktop has no snapshot and no `poll`; it reads versioned resources._
+
 Diff line snapshots ship line numbers, kind, and text — no spans. The desktop highlights client-side in a web worker (`desktop-ui/src/lib/highlightWorker.ts`) with a 50-file LRU cache, while the TUI keeps syntect in Rust. Serializing spans over IPC dominated snapshot cost: every poll paid to ship coloring the consumer could derive itself, and spans multiplied a payload already throttled by a line budget. Span generation must not return to the snapshot builder.
 
 ## Consequences

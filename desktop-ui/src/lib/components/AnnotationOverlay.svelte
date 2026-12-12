@@ -1,45 +1,40 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { readAnnotationScreenshot } from "$lib/stores/annotationReads";
   import type { ComponentProps } from "svelte";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { annotationMatchesPage } from "$lib/stores/browserUrl";
   import AnnotationComposer from "./AnnotationComposer.svelte";
-  import type { UiAnnotation, UiDomContext } from "$lib/types";
+  import type { UiAnnotation, UiDomContext } from "$lib/pageTypes";
 
   interface Props {
-    /** Width of the iframe (used to position pins). */
     width: number;
-    /** Height of the iframe. */
     height: number;
     /** Native review webview is above the overlay; the page script handles hover/click. */
     pageHandlesAnnotate?: boolean;
     /** Hovered DOM element info from the content script (annotation mode only). */
     hoveredEl?: { selector: string | null; rect: { left: number; top: number; width: number; height: number }; element_context?: string | null; dom_context?: UiDomContext | null } | null;
-    /** Live bounding rect from a DOM query for the currently-hovered annotation pin. */
     livePinRect?: { left: number; top: number; width: number; height: number } | null;
-    /** Live bounding rects for all visible annotations, keyed by annotation id. */
     allPinRects?: Record<string, { left: number; top: number; width: number; height: number } | null>;
     /** Called when the user hovers a pin; parent queries the live DOM for its rect. */
     onHoverPin?: (selector: string | null) => void;
-    /** Called on click to fire an immediate hover query at the given coords. */
     queryHoverAt?: (x: number, y: number) => void;
-    /** Called when overlay-owned hover state should be cleared. */
     onPointerLeave?: () => void;
+    onDeletePin?: (id: string) => void;
     /** Returns the iframe's bounding rect so screenshots can be cropped. */
     getIframeRect?: () => DOMRect | null;
-    /** Called when the user submits a new annotation. */
     onSubmit: ComponentProps<typeof AnnotationComposer>["onSave"];
   }
 
-  const { width, height, pageHandlesAnnotate = false, hoveredEl = null, livePinRect = null, allPinRects = {}, onHoverPin, queryHoverAt, onPointerLeave, getIframeRect, onSubmit }: Props = $props();
+  const { width, height, pageHandlesAnnotate = false, hoveredEl = null, livePinRect = null, allPinRects = {}, onHoverPin, queryHoverAt, onPointerLeave, onDeletePin, getIframeRect, onSubmit }: Props = $props();
 
   const overlayCapturesPointer = $derived(
     browser.annotateMode && !pageHandlesAnnotate,
   );
 
   const annotations: UiAnnotation[] = $derived(
-    (app.snapshot?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url)),
+    (pageView.current?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url)),
   );
 
   let composer = $state<{
@@ -51,7 +46,6 @@
     element_context: string | null;
     dom_context: UiDomContext | null;
     text: string;
-    /** Cached PNG data URL from a successful screen-capture, attached on save. */
     screenshotDataUrl: string | null;
   } | null>(null);
 
@@ -172,18 +166,19 @@
     onPointerLeave?.();
   });
 
-  /** Lazy thumbnails for pin hover, keyed by screenshot_path. */
   const pinThumbs = $state<Record<string, string>>({});
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request-dedupe cache, never read reactively; pinThumbs carries the state
   const pinRequested = new Set<string>();
   function ensurePinThumb(path: string | null | undefined) {
     if (!path || pinThumbs[path] || pinRequested.has(path)) return;
     pinRequested.add(path);
-    invoke<string>("read_annotation_screenshot", { path })
+    readAnnotationScreenshot(path)
       .then((d) => {
         if (d) pinThumbs[path] = d;
       })
-      .catch(() => {});
+      .catch(() => {
+        pinRequested.delete(path);
+      });
   }
 
   $effect(() => {
@@ -206,16 +201,23 @@
     browser.scrollToId = a.id;
   }
 
-  function deletePin(e: MouseEvent, a: UiAnnotation) {
+  function deletePin(e: Event, a: UiAnnotation) {
     e.stopPropagation();
-    app.cmd("delete_ui_annotation", { id: a.id });
+    if (onDeletePin) onDeletePin(a.id);
+    else app.cmd("delete_ui_annotation", { id: a.id });
+  }
+
+  function onPinKeydown(e: KeyboardEvent, a: UiAnnotation) {
+    if (e.key !== "Delete" && e.key !== "Backspace") return;
+    e.preventDefault();
+    expandedPinId = null;
+    deletePin(e, a);
   }
 
   function annotationTooltipText(a: UiAnnotation) {
     return a.element_context ? `${a.element_context}\n${a.text}` : a.text;
   }
 
-  // When a hoveredEl result arrives and there's a pending native click, resolve it.
   $effect(() => {
     if (!pendingNativeClick || !hoveredEl?.rect) return;
     if (pendingNativeClickTimer !== null) { clearTimeout(pendingNativeClickTimer); pendingNativeClickTimer = null; }
@@ -235,7 +237,6 @@
     onPointerLeave?.();
   });
 
-  // When hovering a pin, ask the parent to query the live DOM for its current rect.
   $effect(() => {
     if (hoveredPinId) {
       const a = annotations.find((x) => x.id === hoveredPinId);
@@ -275,7 +276,6 @@
   onpointerleave={onOverlayPointerLeave}
   onclick={onOverlayClick}
 >
-  <!-- DOM element highlight while in annotation mode (from content script hover query) -->
   {#if browser.annotateMode && hoverRect && !composer && !pageHandlesAnnotate}
     {@const hr = hoverRect}
     <div
@@ -351,6 +351,7 @@
         title={a.stale ? `stale — ${a.text}` : a.text}
         onmouseenter={() => { hoveredPinId = a.id; }}
         onmouseleave={() => { hoveredPinId = null; }}
+        onkeydown={(e) => onPinKeydown(e, a)}
         onclick={(e) => {
           e.stopPropagation();
           onPinClick(a);

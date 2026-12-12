@@ -1,22 +1,14 @@
 <script module lang="ts">
-  /** `neutral` is metadata; the rest borrow the status tokens so the tint says what the word means. */
-  export type PillTone =
-    | "neutral"
-    | "info"
-    | "success"
-    | "warning"
-    | "risk-high"
-    | "risk-med"
-    | "risk-low";
+  export type * from "$lib/pillTone";
 </script>
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { PillTone } from "$lib/pillTone";
 
   interface Props {
     children: Snippet;
     tone?: PillTone;
-    /** Color of the leading dot. `null` = no dot. */
     dot?: string | null;
     title?: string;
   }

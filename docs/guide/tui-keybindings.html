@@ -90,6 +90,7 @@
         <tr><td><kbd>r</kbd></td><td>Reply to the focused comment, question, or finding</td></tr>
         <tr><td><kbd>e</kbd></td><td>Edit the focused comment (your own, top-level) — otherwise opens the file in <code>$EDITOR</code></td></tr>
         <tr><td><kbd>x</kbd></td><td>Delete the focused comment (with confirmation)</td></tr>
+        <tr><td><kbd>x</kbd></td><td>Answer the focused AI finding: <kbd>f</kbd> fixed, <kbd>w</kbd> wrong, <kbd>i</kbd> intentional, <kbd>m</kbd> doesn't matter, <kbd>n</kbd> or <kbd>Esc</kbd> cancel</td></tr>
       </tbody>
     </table>
 
@@ -116,7 +117,6 @@
       <thead><tr><th>Key</th><th>Action</th></tr></thead>
       <tbody>
         <tr><td><kbd>G</kbd></td><td>Pull PR comments from GitHub</td></tr>
-        <tr><td><kbd>g</kbd> → <em>Push comments to GitHub</em></td><td>Push local comments — then <kbd>r</kbd> publishes them as one review, <kbd>i</kbd> as individual comments, <kbd>n</kbd> cancels</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>Git push the branch to the remote (Staged mode)</td></tr>
       </tbody>
     </table>
@@ -162,7 +162,7 @@
       <thead><tr><th>Key</th><th>Action</th></tr></thead>
       <tbody>
         <tr><td><kbd>]</kbd> / <kbd>[</kbd></td><td>Next / previous tab</td></tr>
-        <tr><td><kbd>x</kbd></td><td>Close the current tab (when no comment is focused)</td></tr>
+        <tr><td><kbd>x</kbd></td><td>Close the current tab (when no comment or finding is focused)</td></tr>
         <tr><td><kbd>o</kbd></td><td>Open hub — another repo, worktrees, remote PRs, compare base</td></tr>
       </tbody>
     </table>
@@ -181,7 +181,7 @@
     <div class="callout note">
       <span class="ico">◆</span>
       <div><p>Some keys are context-dependent: <kbd>c</kbd> comments everywhere except Staged mode, where it commits;
-      <kbd>x</kbd> deletes a focused comment but closes the tab when nothing is focused; <kbd>e</kbd> edits a focused
+      <kbd>x</kbd> deletes a focused comment, answers a focused finding, and closes the tab when nothing is focused; <kbd>e</kbd> edits a focused
       comment of your own but otherwise opens the file in your editor. The bottom bar and the <kbd>?</kbd> help hub
       always reflect what is available right now.</p></div>
     </div>

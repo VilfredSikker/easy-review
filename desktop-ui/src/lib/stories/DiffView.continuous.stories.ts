@@ -6,7 +6,7 @@ import {
   fileExperimentTemplate,
   richSnapshot,
 } from "./fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/types";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/DiffView (continuous)",
@@ -17,10 +17,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Build a small hunk for the otherwise hunk-less fixture files so the
-// continuous-scroll story has real content for all three files.
-function makeHunk(label: string, startLine: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [
+function makeHunk(label: string, startLine: number): HunkView {
+  const lines: Line[] = [
     { old_num: startLine, new_num: startLine, kind: "context", text: `// ${label} — context`, spans: [{ text: `// ${label} — context`, color: "" }] },
     { old_num: null, new_num: startLine + 1, kind: "add", text: `  added line in ${label}`, spans: [{ text: `  added line in ${label}`, color: "" }] },
     { old_num: startLine + 1, new_num: null, kind: "del", text: `  removed line in ${label}`, spans: [{ text: `  removed line in ${label}`, color: "" }] },
@@ -37,19 +35,18 @@ function makeHunk(label: string, startLine: number): HunkSnapshot {
   };
 }
 
-const variantWithHunks: FileSnapshot = {
+const variantWithHunks: FileView = {
   ...fileVariantWarningCopy,
   hunks: [makeHunk("variant-warning", 40), makeHunk("variant-warning #2", 100)],
 };
-const templateWithHunks: FileSnapshot = {
+const templateWithHunks: FileView = {
   ...fileExperimentTemplate,
   hunks: [makeHunk("experiment-template", 12)],
 };
 
-/** Three files in one continuous scroll — sticky per-file headers, hunks visible for each. */
 export const ThreeFileScroll: Story = {
   args: (() => {
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files: [fileMediaCombobox, variantWithHunks, templateWithHunks],
       selected_file: 0,
@@ -60,12 +57,7 @@ export const ThreeFileScroll: Story = {
   })(),
 };
 
-/**
- * 30-file scroll for exercising the per-file virtualization. Off-screen files
- * render a height-estimated stub, mount lazily when they enter the ±1
- * viewport window, and un-mount once they leave it.
- */
-function makeBigFile(idx: number): FileSnapshot {
+function makeBigFile(idx: number): FileView {
   const path = `src/generated/file-${String(idx).padStart(2, "0")}.ts`;
   return {
     path,
@@ -86,9 +78,9 @@ function makeBigFile(idx: number): FileSnapshot {
 
 export const LargeDiff: Story = {
   args: (() => {
-    const files: FileSnapshot[] = [];
+    const files: FileView[] = [];
     for (let i = 0; i < 30; i++) files.push(makeBigFile(i));
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files,
       selected_file: 0,

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { GithubStatusSnapshot } from "$lib/types";
+  import type { GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { anchoredMenuPosition } from "$lib/anchoredMenu";
   import AnchoredMenu from "$lib/components/ui/AnchoredMenu.svelte";
   import {
@@ -22,13 +23,13 @@
   } from "$lib/prMergeBox";
 
   interface Props {
-    github: GithubStatusSnapshot;
+    github: GithubStatusRecord;
   }
 
   const { github }: Props = $props();
 
   const model = $derived(mergeBoxModel(github));
-  const prDiffHead = $derived(app.snapshot?.pr_diff_head_oid ?? null);
+  const prDiffHead = $derived(pageView.current?.pr_diff_head_oid ?? null);
   const headNote = $derived(mergeHeadNote(github, prDiffHead));
 
   // ── Menus (fixed: the right panel clips overflow) ──────────────────────
@@ -40,7 +41,6 @@
     return anchoredMenuPosition(el.getBoundingClientRect(), window.innerWidth);
   }
 
-  // ── Merge method, remembered per repo ───────────────────────────────────
   const methodKey = $derived(`er.mergeMethod.${github.owner}/${github.repo}`);
   let rememberedMethod = $state<string | null>(null);
   $effect(() => {
@@ -62,7 +62,6 @@
     }
   }
 
-  // ── Running actions ────────────────────────────────────────────────────
   let busy = $state<PrActionKind | null>(null);
   let confirming = $state<PrActionRequest | null>(null);
   // The PR the confirm was built for; the backend refuses if it is no longer
@@ -148,7 +147,6 @@
 </script>
 
 <div class="rounded-md border {tone.border} bg-card" data-testid="merge-box">
-  <!-- Headline -->
   <div class="flex items-start gap-2 px-2 py-1.5">
     <span class="mt-[5px] w-1.5 h-1.5 rounded-full shrink-0 {tone.dot}"></span>
     <div class="flex-1 min-w-0">
@@ -178,7 +176,6 @@
   {#if model.canWrite}
     <div class="border-t border-hairline px-2 py-1.5 flex flex-col gap-1.5">
       {#if confirming}
-        <!-- Confirm step -->
         <div class="text-[11px] text-fg-1">{confirmLabel(confirming, github)}</div>
         {#if confirming.kind === "merge"}
           {#if !confirming.auto}
@@ -215,7 +212,6 @@
           >Cancel</button>
         </div>
       {:else if merge}
-        <!-- Merge split button -->
         <div class="flex items-center gap-1.5 flex-wrap">
           <div class="inline-flex rounded overflow-hidden">
             <button

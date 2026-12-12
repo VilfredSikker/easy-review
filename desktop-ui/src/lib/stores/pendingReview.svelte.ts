@@ -1,12 +1,21 @@
-import { invoke } from "@tauri-apps/api/core";
+import { untrack } from "svelte";
 import { app } from "./app.svelte";
+import { pageView } from "./pageView.svelte";
+import { addPendingReviewComment, getPendingReview, removePendingReviewComment } from "./githubResource.svelte";
+import { RecentPendingReviews } from "$lib/recentPendingReviews";
+import type { PageView } from "$lib/pageTypes";
+import { resolveActivePrNumber } from "$lib/prUrl";
 import {
   addedToast,
   decisionEvent,
   initialDecision,
+  pendingReviewKey,
+  pendingReviewNumber,
   pendingThreadIds,
+  samePendingReview,
   submittedToast,
   type PendingReview,
+  type PendingReviewScope,
   type ReviewDecision,
   type ReviewLineTarget,
 } from "$lib/reviewSubmit";
@@ -18,9 +27,11 @@ import {
  * each change is a network round trip that can be refused (ADR 0049).
  */
 class PendingReviewStore {
+  private readonly recent = new RecentPendingReviews<PendingReview>();
+  private full: string | null = null;
   review = $state<PendingReview | null>(null);
-  /** The PR `review` was read for (`pendingReviewKey`). */
   key = $state<string | null>(null);
+  tab = $state<number | null>(null);
   loading = $state(false);
   busy = $state(false);
   error = $state<string | null>(null);
@@ -41,36 +52,50 @@ class PendingReviewStore {
     return this.threadIds.has(threadId);
   }
 
-  /** Follow the active PR. A different PR drops the old draft and its summary. */
-  follow(key: string | null): void {
-    if (key === this.key) return;
+  follow(key: string | null, tab: number | null): void {
+    if (key === this.key && tab === this.tab) return;
+    const carried = samePendingReview(this.scope, { tab, key });
+    if (tab !== this.tab) this.full = null;
+    if (key && !key.startsWith("#")) this.full = key;
     this.key = key;
+    this.tab = tab;
+    if (carried) return;
     this.review = null;
     this.error = null;
     this.summary = "";
     this.open = false;
-    if (key) void this.refresh();
+    const held = key && !key.startsWith("#") ? this.recent.get(key) : undefined;
+    if (held) this.review = held;
+    else if (key) void this.refresh();
+  }
+
+  private hold(scope: PendingReviewScope, review: PendingReview): void {
+    if (!scope.key || pendingReviewNumber(scope.key) !== review.pr_number) return;
+    if (scope.key && !scope.key.startsWith("#")) this.recent.put(scope.key, review);
+    if (samePendingReview(scope, this.scope)) this.review = review;
+  }
+
+  private get scope(): PendingReviewScope {
+    return { tab: this.tab, key: this.key, full: this.full };
   }
 
   async refresh(): Promise<void> {
-    const key = this.key;
-    if (!key) return;
+    const scope = this.scope;
+    if (!scope.key) return;
     this.loading = true;
     try {
-      const review = await invoke<PendingReview>("get_pending_review");
-      if (this.key === key) {
-        this.review = review;
-        this.error = null;
-      }
+      const review = await getPendingReview();
+      this.hold(scope, review);
+      if (samePendingReview(scope, this.scope)) this.error = null;
     } catch (e) {
-      if (this.key === key) this.error = String(e);
+      if (samePendingReview(scope, this.scope)) this.error = String(e);
     } finally {
-      if (this.key === key) this.loading = false;
+      if (samePendingReview(scope, this.scope)) this.loading = false;
     }
   }
 
   show(): void {
-    this.decision = initialDecision(app.snapshot?.github);
+    this.decision = initialDecision(pageView.current?.github);
     this.open = true;
     void this.refresh();
   }
@@ -82,11 +107,11 @@ class PendingReviewStore {
 
   /** "Start a review" / "Add review comment". True when GitHub took it. */
   async add(target: ReviewLineTarget, text: string): Promise<boolean> {
-    const key = this.key;
+    const scope = this.scope;
     this.busy = true;
     try {
-      const review = await invoke<PendingReview>("add_pending_review_comment", { target, text });
-      if (this.key === key) this.review = review;
+      const review = await addPendingReviewComment(target, text);
+      this.hold(scope, review);
       app.showToast("success", addedToast(review.comments.length), undefined, {
         action: { label: "Review", onClick: () => this.show() },
       });
@@ -117,11 +142,11 @@ class PendingReviewStore {
   }
 
   async remove(commentId: string): Promise<void> {
-    const key = this.key;
+    const scope = this.scope;
     this.busy = true;
     try {
-      const review = await invoke<PendingReview>("remove_pending_review_comment", { commentId });
-      if (this.key === key) this.review = review;
+      const review = await removePendingReviewComment(commentId);
+      this.hold(scope, review);
       void app.cmd("pull_github_comments", { force: true });
     } catch (e) {
       app.showToast("error", String(e));
@@ -133,11 +158,16 @@ class PendingReviewStore {
   async submit(): Promise<void> {
     const decision = this.decision;
     const count = this.count;
+    const key = this.key;
     this.busy = true;
     try {
       await app.cmd(
         "submit_pending_review",
-        { mode: decisionEvent(decision), summary: this.summary },
+        {
+          mode: decisionEvent(decision),
+          summary: this.summary,
+          expectedHead: pageView.current?.built_from_head_oid ?? pageView.current?.pr_diff_head_oid ?? "",
+        },
         { throwOnError: true },
       );
     } catch {
@@ -146,6 +176,7 @@ class PendingReviewStore {
     } finally {
       this.busy = false;
     }
+    if (key) this.recent.forget(key);
     this.open = false;
     this.summary = "";
     app.showToast("success", submittedToast(decision, count));
@@ -155,3 +186,15 @@ class PendingReviewStore {
 }
 
 export const pendingReview = new PendingReviewStore();
+
+export function followActivePendingReview(view: () => PageView | null, tab: () => number | null): void {
+  const key = $derived.by(() => {
+    const current = view();
+    return pendingReviewKey(resolveActivePrNumber(current), current?.github);
+  });
+  $effect(() => {
+    const next = key;
+    const active = tab();
+    untrack(() => pendingReview.follow(next, active));
+  });
+}

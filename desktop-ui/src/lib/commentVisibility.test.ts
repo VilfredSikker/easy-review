@@ -8,22 +8,25 @@ import {
   kindShown,
   toggleCommentFilter,
   toggleKindShown,
-  unpushedLocalCommentThreads,
   visibleCommentThreads,
 } from "./commentVisibility";
-import type { ThreadSnapshot } from "./types";
+import type { ThreadView } from "./pageTypes";
+import { buildAnnotationIndex, threadsForLine } from "./diffAnnotations";
+import { panelThreads } from "./components/rpanel/commentsPanel";
+import { detachedRows } from "./components/rpanel/detachedSection";
 
 function thread(
-  partial: Partial<ThreadSnapshot> & Pick<ThreadSnapshot, "id" | "kind">,
-): ThreadSnapshot {
+  partial: Partial<ThreadView> & Pick<ThreadView, "id" | "kind">,
+): ThreadView {
   return {
     file: "a.ts",
     line: 1,
     line_end: null,
     side: "RIGHT",
     source: "github",
-    synced: true,
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: {
       id: partial.id,
@@ -112,37 +115,6 @@ describe("visibleCommentThreads", () => {
   });
 });
 
-describe("unpushedLocalCommentThreads", () => {
-  it("counts own unpushed comments, not GitHub threads already on the PR", () => {
-    // Symptom: Push as review showed "7 comments" when the user had 3 local
-    // drafts and 4 existing GitHub comments.
-    const mixed = [
-      thread({ id: "l1", kind: "comment", source: "local", synced: false }),
-      thread({ id: "l2", kind: "comment", source: "local", synced: false }),
-      thread({ id: "l3", kind: "comment", source: "local", synced: false }),
-      thread({ id: "g1", kind: "comment", source: "github", synced: true }),
-      thread({ id: "g2", kind: "comment", source: "github", synced: true }),
-      thread({ id: "g3", kind: "comment", source: "github", synced: true }),
-      thread({ id: "g4", kind: "comment", source: "github", synced: true }),
-    ];
-    expect(commentThreads(mixed)).toHaveLength(7);
-    expect(unpushedLocalCommentThreads(mixed).map((t) => t.id)).toEqual([
-      "l1",
-      "l2",
-      "l3",
-    ]);
-  });
-
-  it("does not count local comments that are already synced", () => {
-    const mixed = [
-      thread({ id: "draft", kind: "comment", source: "local", synced: false }),
-      thread({ id: "pushed", kind: "comment", source: "local", synced: true }),
-      thread({ id: "gh", kind: "comment", source: "github", synced: true }),
-    ];
-    expect(unpushedLocalCommentThreads(mixed).map((t) => t.id)).toEqual(["draft"]);
-  });
-});
-
 describe("toggleCommentFilter", () => {
   it("clears hideAll when toggling hide outdated so the click can reveal comments", () => {
     const next = toggleCommentFilter(
@@ -211,7 +183,6 @@ describe("toggleKindShown", () => {
     const next = { ...STUCK_HIDE_ALL, ...toggleKindShown(STUCK_HIDE_ALL, "hideComments") };
     expect(next.hideAll).toBe(false);
     expect(kindShown(next, "hideComments")).toBe(true);
-    // The other kinds were on underneath hideAll, so they come back too.
     expect(kindShown(next, "hideQuestions")).toBe(true);
   });
 
@@ -250,5 +221,43 @@ describe("hiddenGithubHint", () => {
     expect(hiddenGithubHint(2, DEFAULT_COMMENT_VISIBILITY)).toBe(
       "2 GitHub comments hidden (resolved or outdated). Show them from the display menu.",
     );
+  });
+});
+
+describe("Hide outdated hides only comments er cannot place", () => {
+  const reattached = thread({ id: "c-moved", kind: "comment", line: 7, stale: false, detached: false });
+  const unplaced = thread({ id: "c-gone", kind: "comment", line: 3, stale: true, detached: true });
+  const vis = { ...DEFAULT_COMMENT_VISIBILITY };
+  const hunk = {
+    header: "@@",
+    old_start: 1,
+    old_count: 10,
+    new_start: 1,
+    new_count: 10,
+    lines: [],
+    threads: [reattached, unplaced],
+  };
+  const file = { path: "a.ts", hunks: [hunk] } as unknown as Parameters<typeof buildAnnotationIndex>[1][number];
+
+  it("keeps Hide outdated on by default", () => {
+    expect(DEFAULT_COMMENT_VISIBILITY.hideOutdated).toBe(true);
+  });
+
+  it("reattached outdated comment is drawn in the diff with Hide outdated on", () => {
+    const idx = buildAnnotationIndex({ threads: [reattached, unplaced], findings: [] }, [file], "branch", vis);
+    const q = { idx, filePath: "a.ts", hunkIndex: 0, hunkLines: [], mode: "branch", vis };
+    expect(threadsForLine(q, 7).map((t) => t.id)).toEqual(["c-moved"]);
+    expect(threadsForLine(q, 3)).toEqual([]);
+  });
+
+  it("reattached outdated comment is listed in the Comments tab with Hide outdated on", () => {
+    expect(panelThreads([reattached, unplaced], vis).map((t) => t.id)).toEqual(["c-moved"]);
+  });
+
+  it("comment er cannot place is hidden by Hide outdated and listed under Could not reattach", () => {
+    expect(visibleCommentThreads([reattached, unplaced], vis).map((t) => t.id)).toEqual(["c-moved"]);
+    const detached = [{ kind: "comment", id: "c-gone", file: "a.ts", original_line: 3, reason: "line_gone", near: null, title: "hi" }];
+    const rows = detachedRows({ detached, threads: [reattached, unplaced], findings: [] }, "comments");
+    expect(rows.map((r) => r.id)).toEqual(["c-gone"]);
   });
 });

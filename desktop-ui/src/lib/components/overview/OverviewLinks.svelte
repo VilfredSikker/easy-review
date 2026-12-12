@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { GhCommentSummary } from "$lib/types";
+  import type { GhCommentSummary } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { browser } from "$lib/stores/browser.svelte";
+  import { browserView } from "$lib/stores/tabsResource.svelte";
   import { copyToClipboard } from "$lib/clipboard";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import { ACTION_LABEL, extractPrLinks, openGithubRef, type PrLink, type PrLinkAction, type PrLinkKind } from "$lib/prLinks";
@@ -12,9 +13,7 @@
     comments?: readonly GhCommentSummary[];
     owner?: string;
     repo?: string;
-    /** The PR on screen, so a link back to it is not listed. */
     number?: number;
-    /** Override what a row's button does; the defaults reach the app's own flows. */
     onAction?: (action: PrLinkAction, link: PrLink, e: MouseEvent) => void;
   }
 
@@ -23,8 +22,8 @@
   const links = $derived(extractPrLinks({ body: body ?? "", comments, owner, repo, number }));
 
   async function openInSplit(url: string) {
-    await browser.setUrl(url, { navigate: true });
-    if (browser.layout === "hidden") await browser.setLayout("split");
+    const tab = browserView.tab;
+    await browser.openUrl(url, browser.layout === "hidden" ? "split" : browser.layout, tab);
   }
 
   function run(action: PrLinkAction, link: PrLink, e: MouseEvent) {

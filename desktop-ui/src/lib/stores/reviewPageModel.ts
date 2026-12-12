@@ -1,11 +1,12 @@
 // The review page (Overview / Tour / Diff) is shell state, not a diff mode:
 // Overview is a frontend-only page, and Tour and Diff are the engine's own
 // `DiffMode::Tour` and the mode it returns to. Keeping Overview out of the
-// engine's mode set is what ADR 0006 asks for, so this module translates a page
+// engine's mode set is what ADR 0068 asks for, so this module translates a page
 // into a main view plus, at most, one `set_mode`.
 
-import type { AppSnapshot, TabSummary } from "../types";
-import type { MainViewMode } from "./app.svelte";
+import { detectedPrNumber, type DetectView } from "../sidebarReads";
+import type { PageView, FeatureFlagsView, TabSummary } from "../pageTypes";
+import type { MainViewMode } from "$lib/viewMode";
 
 export type ReviewPage = "overview" | "tour" | "diff";
 
@@ -14,20 +15,15 @@ export interface SetModeArgs {
   prNumber?: number | null;
 }
 
-type ModeSnapshot = Pick<
-  AppSnapshot,
-  "mode" | "tour" | "features" | "detected_pr_number" | "github" | "pr"
->;
+type ModeView = Pick<PageView, "mode" | "tour" | "features" | "github" | "pr"> & DetectView;
 
-/** The main views that show a review page; every other main view replaces it. */
 export function isReviewMainView(view: MainViewMode): boolean {
   return view === "overview" || view === "diff";
 }
 
-/** The page on screen, or null while a non-review main view (Settings, Export…) is up. */
 export function currentReviewPage(
   view: MainViewMode,
-  mode: AppSnapshot["mode"] | undefined,
+  mode: PageView["mode"] | undefined,
 ): ReviewPage | null {
   if (view === "overview") return "overview";
   if (view !== "diff") return null;
@@ -42,12 +38,12 @@ export function currentReviewPage(
  */
 export function reviewPageAvailable(
   page: ReviewPage,
-  snap: ModeSnapshot | null,
+  features: Pick<FeatureFlagsView, "viewTour"> | null | undefined,
   overviewRendered = false,
 ): boolean {
   if (page === "overview") return overviewRendered;
   if (page !== "tour") return true;
-  return snap?.features?.viewTour ?? true;
+  return features?.viewTour ?? true;
 }
 
 /**
@@ -56,12 +52,12 @@ export function reviewPageAvailable(
  * (`tour_is_pr`, ADR 0025), not to whatever mode preceded it, so a PR tour
  * never drops the reader into the local branch diff.
  */
-export function setModeArgsFor(page: ReviewPage, snap: ModeSnapshot): SetModeArgs | null {
+export function setModeArgsFor(page: ReviewPage, snap: ModeView): SetModeArgs | null {
   if (page === "tour") return snap.mode === "tour" ? null : { mode: "tour" };
   if (page === "overview" || snap.mode !== "tour") return null;
   if (snap.tour?.scope === "pr") {
     const prNumber =
-      snap.detected_pr_number ?? snap.github?.number ?? snap.pr?.number ?? null;
+      detectedPrNumber(snap) ?? snap.github?.number ?? snap.pr?.number ?? null;
     return { mode: "pr_diff", prNumber };
   }
   return { mode: "branch" };
@@ -72,7 +68,7 @@ export function setModeArgsFor(page: ReviewPage, snap: ModeSnapshot): SetModeArg
  * `idx`. Two tabs on the same target share a key; they would also share a
  * review, so sharing the remembered page is harmless.
  */
-export function reviewPageTabKey(snap: Pick<AppSnapshot, "tabs" | "active_tab"> | null): string | null {
+export function reviewPageTabKey(snap: Pick<PageView, "tabs" | "active_tab"> | null): string | null {
   if (!snap) return null;
   const tab: TabSummary | undefined =
     snap.tabs.find((t) => t.is_active) ?? snap.tabs[snap.active_tab];
@@ -120,7 +116,6 @@ export class ReviewPageMemory {
   }
 }
 
-/** How a review page's component sits in the shell: on screen, kept but hidden, or unmounted. */
 export type ReviewLayer = "shown" | "hidden" | "absent";
 
 export interface ReviewLayers {

@@ -5,7 +5,9 @@ import {
   elaborateTitle,
   kindStyle,
   lineRangeLabel,
+  messageDeleteCommand,
   sendToAgentButton,
+  threadDeleteCommand,
   threadActions,
   type ThreadActionInput,
 } from "./annotationActions";
@@ -28,7 +30,6 @@ describe("card labels", () => {
 
 const base: ThreadActionInput = {
   kind: "comment",
-  synced: false,
   resolved: false,
   promoted: false,
   documentAnchored: false,
@@ -39,11 +40,7 @@ describe("threadActions", () => {
   test("a comment keeps a short row and moves the rest to overflow", () => {
     const a = threadActions(base);
     expect(a.primary).toEqual(["reply", "resolve"]);
-    expect(a.overflow).toEqual(["copy", "push", "edit", "validate", "delete"]);
-  });
-
-  test("a synced comment has nothing to push", () => {
-    expect(threadActions({ ...base, synced: true }).overflow).not.toContain("push");
+    expect(a.overflow).toEqual(["copy", "edit", "validate", "delete"]);
   });
 
   test("a question carries the AI actions and Promote", () => {
@@ -137,5 +134,33 @@ describe("AI action tooltips", () => {
   test("Ask AI answers locally", () => {
     expect(askAiTitle("question")).toContain("answer");
     expect(askAiTitle("note")).toContain("not posted to GitHub");
+  });
+});
+
+describe("delete routing", () => {
+  const you = { kind: "you" as const };
+  const them = { kind: "human" as const };
+  const ai = { kind: "ai" as const };
+
+  test("a posted comment of yours is deleted on GitHub", () => {
+    expect(threadDeleteCommand({ kind: "comment", github_id: 7, root: you })).toBe("delete_github_comment");
+  });
+
+  test("someone else's posted comment cannot be deleted", () => {
+    expect(threadDeleteCommand({ kind: "comment", github_id: 7, root: them })).toBeNull();
+    expect(threadActions({ ...base, kind: "comment", resolved: true, deletable: false }).overflow).not.toContain("delete");
+  });
+
+  test("an unposted comment, a question and a note are deleted locally", () => {
+    expect(threadDeleteCommand({ kind: "comment", github_id: null, root: you })).toBe("delete_thread");
+    expect(threadDeleteCommand({ kind: "question", github_id: null, root: you })).toBe("delete_thread");
+    expect(threadDeleteCommand({ kind: "note", github_id: null, root: you })).toBe("delete_thread");
+  });
+
+  test("on a posted thread, your reply goes to GitHub, an AI reply stays local, another's is not deletable", () => {
+    const posted = { kind: "comment" as const, github_id: 7 };
+    expect(messageDeleteCommand(posted, you)).toBe("delete_github_comment");
+    expect(messageDeleteCommand(posted, ai)).toBe("delete_thread");
+    expect(messageDeleteCommand(posted, them)).toBeNull();
   });
 });

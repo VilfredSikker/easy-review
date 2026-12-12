@@ -1,4 +1,4 @@
-import type { AiProviderInfo, ConfigHubField, ProjectSnapshot, SettingsTab } from "$lib/types";
+import type { AiProviderInfo, ConfigHubField, ProjectView, SettingsTab } from "$lib/pageTypes";
 import { groupInboxFields } from "./inboxGroups";
 import { tierLabel, type RiskFileRow, type RiskRuleRow } from "./riskRules";
 import {
@@ -17,8 +17,6 @@ import {
  * layouts below, so the nav never points at a tab whose rows hide the match.
  */
 
-/** What one row shows: its label, its description, and the controls it
- *  carries that a reader might search for (a button's label). */
 export interface RowCopy {
   label?: string;
   description?: string;
@@ -37,7 +35,6 @@ export const WATCHED_DESCRIPTIONS: DescriptionOverrides = {
 };
 
 export const COMMAND_KEYS = [
-  "commands.summary",
   "commands.test",
   "commands.lint",
   "commands.typecheck",
@@ -49,12 +46,11 @@ export const COMMAND_DESCRIPTIONS: DescriptionOverrides = {
   "summary.push_to_pr": "Write the review summary into the PR description.",
 };
 
-export const AGENT_KEYS = ["agent.command", "agent.args", "agent.effort"] as const;
+export const AGENT_KEYS = ["agent.command", "agent.args"] as const;
 
 export const AGENT_DESCRIPTIONS: DescriptionOverrides = {
   "agent.command": "The CLI that runs review agents.",
   "agent.args": "Arguments passed to it. {prompt} is replaced by the task.",
-  "agent.effort": "Effort the agent CLI is asked for, separate from the default model's.",
 };
 
 export const CONCURRENCY_KEYS = [
@@ -104,12 +100,11 @@ export const GENERAL_ROWS = {
   uninstall: {
     label: "Uninstall Easy Review",
     description:
-      "Removes config, review data, legacy cache and installed apps. Your repos are untouched; only Easy Review's own files are deleted.",
+      "Removes config, review data, caches and installed apps. Your repos are untouched; only Easy Review's own files are deleted.",
     keywords: ["Show what will be removed"],
   },
 } satisfies Record<string, RowCopy>;
 
-/** The desktop diff display (Settings → General), the values the display menu flips. */
 export const DISPLAY_LAYOUT_ROWS = {
   split: { label: "Split view", description: "Old and new side by side instead of one unified column." },
   wrap: { label: "Wrap long lines", description: "Wrap long lines instead of scrolling each panel sideways." },
@@ -150,8 +145,6 @@ export const AI_ROWS = {
   },
 } satisfies Record<string, RowCopy>;
 
-/** The model groups editor lays out cards rather than rows, so its section
- *  matches on these. */
 export const MODEL_GROUP_KEYWORDS = ["Fast", "Standard", "Advanced", "Add model"];
 
 export function riskRows(defaultTier: string) {
@@ -167,7 +160,6 @@ export function riskRows(defaultTier: string) {
   } satisfies Record<string, RowCopy>;
 }
 
-/** The rule table and the changed-files list sit outside any row. */
 export function riskKeywords(rules: RiskRuleRow[], files: RiskFileRow[]): string[] {
   return [
     ...rules.flatMap((r) => [r.pattern, r.label ?? ""]),
@@ -176,41 +168,36 @@ export function riskKeywords(rules: RiskRuleRow[], files: RiskFileRow[]): string
 }
 
 export const PROJECT_ROWS = {
-  location: { label: "Location" },
-  autoTriage: { label: "Auto-triage", description: "Triage new and updated open PRs while the app is open." },
-  runTriage: { label: "Run triage", description: "Which PRs start a triage run." },
-  ownPrs: { label: "Include my own PRs", description: "Also triage PRs you opened." },
   sizeLimit: {
     label: "Size limit",
-    description: "Skip triage when the filtered diff is larger than this. Empty means no limit.",
+    description: "PRs over this size skip triage. Ignored paths don't count.",
+  },
+  sizeLimitNoRemote: {
+    label: "Size limit",
+    description: "Only pull requests are triaged, and this project has no GitHub remote.",
   },
   ignore: {
-    label: "Review ignore patterns",
-    description: "Paths reviewers never see, in triage and full reviews. REVIEW.md on the base branch can add more.",
+    label: "Ignored paths",
+    description: "Files matching these patterns are left out of triage and every review. REVIEW.md on the base branch can add more.",
+    keywords: ["Ignore patterns"],
   },
 } satisfies Record<string, RowCopy>;
 
 /** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
-export function projectRows(project: ProjectSnapshot): RowCopy[] {
-  const rows: RowCopy[] = [PROJECT_ROWS.location];
-  if (project.remote) {
-    rows.push(PROJECT_ROWS.autoTriage);
-    if (project.auto_triage) rows.push(PROJECT_ROWS.runTriage, PROJECT_ROWS.ownPrs);
-    rows.push(PROJECT_ROWS.sizeLimit);
-  }
-  rows.push({ ...PROJECT_ROWS.ignore, keywords: project.review_ignore_globs ?? [] });
-  return rows;
+export function projectRows(project: ProjectView): RowCopy[] {
+  return [
+    project.remote ? PROJECT_ROWS.sizeLimit : PROJECT_ROWS.sizeLimitNoRemote,
+    { ...PROJECT_ROWS.ignore, keywords: [...PROJECT_ROWS.ignore.keywords, ...(project.review_ignore_globs ?? [])] },
+  ];
 }
 
-/** Searchable text per tab, as the rows and section titles render it. */
 export type SettingsSearchIndex = Record<SettingsTab, string[]>;
 
 export interface SearchInputs {
   general: ConfigHubField[];
   terminal: ConfigHubField[];
   providers?: AiProviderInfo[];
-  /** The project the Projects tab opens on. */
-  project?: ProjectSnapshot | null;
+  project?: ProjectView | null;
   riskRules?: RiskRuleRow[];
   riskFiles?: RiskFileRow[];
   riskDefault?: string;
@@ -294,8 +281,6 @@ export function buildSearchIndex(inputs: SearchInputs): SettingsSearchIndex {
   };
 }
 
-/** How many indexed terms on each tab match, so the nav can point at the tab
- * holding a setting the open tab does not. */
 export function tabMatchCounts(index: SettingsSearchIndex, query: string): Record<SettingsTab, number> {
   const count = (terms: string[]) => (query.trim() ? terms.filter((t) => matchesQuery(query, t)).length : 0);
   return {

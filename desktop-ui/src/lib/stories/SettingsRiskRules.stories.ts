@@ -20,7 +20,6 @@ const rules: RiskRuleRow[] = [
 ];
 
 const noop = () => {
-  /* storybook stub */
 };
 
 export const Declared: Story = {

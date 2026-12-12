@@ -3,7 +3,7 @@
 
 import { parseMarkdown, renderInline } from "./markdown";
 import { filesByPillar } from "./pillarFiles";
-import type { FileSnapshot, PillarSnapshot } from "./types";
+import type { FileView, Pillar } from "./pageTypes";
 
 /** What the render model needs to place one pillar-header row. */
 export interface PillarHeaderSpec {
@@ -24,8 +24,8 @@ export interface PillarHeaderSpec {
  * drawn file borrows the next pillar's anchor, keeping headers in tour order.
  */
 export function pillarHeaderSpecs(
-  pillars: readonly PillarSnapshot[],
-  files: readonly FileSnapshot[],
+  pillars: readonly Pillar[],
+  files: readonly FileView[],
 ): PillarHeaderSpec[] {
   if (pillars.length === 0) return [];
   const owned = new Map<string, string | null>();
@@ -101,7 +101,7 @@ export function nextPillarId(order: readonly string[], current: string | null): 
 
 /** A rail row: a pillar's file, or a related file nested under it. */
 export interface RailFile {
-  file: FileSnapshot;
+  file: FileView;
   /** Related-file kind (test, style, story, snapshot); null for a primary. */
   relatedKind: string | null;
 }
@@ -121,8 +121,8 @@ export interface RailPillar {
  * with an earlier one appear only under the first, matching the column.
  */
 export function railPillars(
-  pillars: readonly PillarSnapshot[],
-  files: readonly FileSnapshot[],
+  pillars: readonly Pillar[],
+  files: readonly FileView[],
 ): RailPillar[] {
   const owner = new Map<string, string>();
   for (const g of filesByPillar(pillars, files)) {

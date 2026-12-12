@@ -8,9 +8,10 @@ const page = read("SettingsPage.svelte");
 const risk = read("RiskRulesSection.svelte");
 
 describe("SettingsPage risk rules", () => {
-  it("reads the merged rule table off the settings payload", () => {
-    expect(page).toContain("riskRules = settings.riskRules ?? [];");
-    expect(page).toContain("riskFiles = settings.riskFiles ?? [];");
+  it("reads the merged rule table from the risk commands, for the paths it names", () => {
+    expect(page).toContain("riskResource.load(target, paths)");
+    expect(page).toContain("riskRules = resolved.rules;");
+    expect(page).toContain("riskFiles = resolved.files;");
   });
 
   it("writes rules through the engine's one patch key", () => {
@@ -35,6 +36,20 @@ describe("SettingsPage risk rules", () => {
 describe("SettingsPage scope", () => {
   it("says config is global and lives in managed app data (ADR 0005)", () => {
     expect(page).toContain("No repo-local config.");
+  });
+});
+
+describe("SettingsPage config notice", () => {
+  it("asks the backend to reload settings once, when the page opens", () => {
+    expect(page.match(/settingsResource\.open\(\)/g)?.length).toBe(1);
+    expect(page).toContain("async function reload() {\n    try {\n      await Promise.all([settingsResource.open(), loadRisk()]);");
+  });
+
+  it("does not reload settings on an AI pick, so the unread-values toast does not repeat", () => {
+    expect(page).toContain("onreload={refresh}");
+    expect(page).not.toContain("onreload={reload}");
+    const refresh = page.slice(page.indexOf("async function refresh()"), page.indexOf("function validateText"));
+    expect(refresh).not.toContain("settingsResource.open");
   });
 });
 

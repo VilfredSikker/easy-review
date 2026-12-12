@@ -1,4 +1,4 @@
-import type { ThreadSnapshot } from "$lib/types";
+import type { ThreadView } from "$lib/pageTypes";
 import { visibleCommentThreads, type CommentVisibility } from "$lib/commentVisibility";
 
 /**
@@ -7,15 +7,17 @@ import { visibleCommentThreads, type CommentVisibility } from "$lib/commentVisib
  * question and note. The tab count, the collapsed rail and the list share it.
  */
 export function panelThreads(
-  threads: ThreadSnapshot[] | null | undefined,
+  threads: ThreadView[] | null | undefined,
   visibility: CommentVisibility,
   files?: Parameters<typeof visibleCommentThreads>[2],
-): ThreadSnapshot[] {
+): ThreadView[] {
   const github = visibleCommentThreads(threads, visibility, files);
-  return [...github, ...(threads ?? []).filter((t) => t.kind !== "comment")];
+  return [...github, ...(threads ?? []).filter((t) => t.kind !== "comment")].filter((t) => !t.detached);
 }
 
-export type ThreadKind = ThreadSnapshot["kind"];
+export const MAY_HAVE_MOVED = "may have moved";
+
+export type ThreadKind = ThreadView["kind"];
 export type KindFilter = "all" | ThreadKind;
 
 export const KIND_FILTERS: readonly { id: KindFilter; label: string }[] = [
@@ -33,7 +35,7 @@ export const KIND_LABEL: Record<ThreadKind, string> = {
 
 export type KindCounts = Record<KindFilter, number>;
 
-export function kindCounts(threads: readonly ThreadSnapshot[]): KindCounts {
+export function kindCounts(threads: readonly ThreadView[]): KindCounts {
   const counts: KindCounts = { all: threads.length, comment: 0, question: 0, note: 0 };
   for (const t of threads) counts[t.kind]++;
   return counts;
@@ -45,10 +47,10 @@ export function kindCounts(threads: readonly ThreadSnapshot[]): KindCounts {
  * hid it) sorts after every listed one rather than jumping to the top.
  */
 export function commentRows(
-  threads: readonly ThreadSnapshot[],
+  threads: readonly ThreadView[],
   kind: KindFilter,
   fileOrder: readonly string[],
-): ThreadSnapshot[] {
+): ThreadView[] {
   const rank = new Map(fileOrder.map((path, i) => [path, i]));
   const fileRank = (path: string) => rank.get(path) ?? fileOrder.length;
   return threads
@@ -62,7 +64,6 @@ export function commentRows(
     );
 }
 
-/** `12` or `12–18`: the lines a thread is anchored to. */
 export function lineRange(line: number, lineEnd?: number | null): string {
   return lineEnd != null && lineEnd !== line ? `${line}–${lineEnd}` : String(line);
 }
@@ -72,7 +73,7 @@ export interface ReplyTally {
   ai: number;
 }
 
-export function replyTally(thread: Pick<ThreadSnapshot, "replies">): ReplyTally {
+export function replyTally(thread: Pick<ThreadView, "replies">): ReplyTally {
   return { replies: thread.replies.length, ai: thread.replies.filter((r) => r.kind === "ai").length };
 }
 
@@ -81,7 +82,6 @@ export function threadAudience(kind: ThreadKind): string {
   return kind === "comment" ? "GitHub" : "only you";
 }
 
-/** First line of a markdown body, flattened for a one-line row. */
 export function threadExcerpt(body: string, max = 110): string {
   const flat = body.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 2)}…` : flat;

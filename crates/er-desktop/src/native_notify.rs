@@ -2,9 +2,17 @@
 //!
 //! macOS posts through `UNUserNotificationCenter` so banners still appear while
 //! Easy Review is focused. Other platforms use `tauri-plugin-notification`
-//! from `commands.rs`.
+//! from this module.
 
+use std::sync::{Arc, Mutex};
+
+#[cfg(not(target_os = "macos"))]
+use tauri_plugin_notification::NotificationExt;
+
+use er_service::app_records::inbox::InboxItem;
 use tauri::AppHandle;
+
+use crate::state::DesktopState;
 
 pub fn initialize(app: &AppHandle) {
     imp::initialize(app);
@@ -82,7 +90,7 @@ mod imp {
                 completion: &block2::DynBlock<dyn Fn()>,
             ) {
                 if let Some(handle) = APP_HANDLE.get() {
-                    if let Some(window) = handle.get_webview_window("main") {
+                    if let Some(window) = handle.get_window("main") {
                         let _ = window.show();
                         let _ = window.set_focus();
                     }
@@ -176,4 +184,59 @@ mod imp {
     use super::AppHandle;
 
     pub fn initialize(_app: &AppHandle) {}
+}
+
+fn show_native_notification(app: Option<&tauri::AppHandle>, title: &str, body: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        crate::native_notify::show(title, body)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        match app {
+            Some(app) => app
+                .notification()
+                .builder()
+                .title(title)
+                .body(body)
+                .show()
+                .is_ok(),
+            None => {
+                log::debug!("native notification skipped (no AppHandle yet)");
+                false
+            }
+        }
+    }
+}
+
+/// The owner's notifier: shows an item the owner decided to notify, through
+/// the app handle once setup has stored it.
+pub fn native_notifier(
+    app_handle_state: Arc<Mutex<Option<tauri::AppHandle>>>,
+) -> impl Fn(&InboxItem) -> bool + Send + Sync + 'static {
+    move |item| maybe_send_native_notification(&app_handle_state, item)
+}
+
+/// Shows `item`, and answers whether it was shown.
+fn maybe_send_native_notification(
+    app_handle_state: &Arc<Mutex<Option<tauri::AppHandle>>>,
+    item: &InboxItem,
+) -> bool {
+    let handle = app_handle_state.lock().ok().and_then(|g| g.clone());
+    show_native_notification(handle.as_ref(), &item.title, &item.body)
+}
+
+/// Shows a test banner, or says how to get one when the system would not.
+pub(crate) fn show_test_notification(state: &DesktopState) -> Result<(), String> {
+    let handle = state.tauri_app_handle.lock().ok().and_then(|g| g.clone());
+    if show_native_notification(handle.as_ref(), "Easy Review", "Test notification") {
+        Ok(())
+    } else {
+        Err(
+            "Could not send a native notification. Launch the installed Easy Review.app \
+             and enable notifications in System Settings."
+                .into(),
+        )
+    }
 }

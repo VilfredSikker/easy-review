@@ -6,27 +6,27 @@
 </script>
 
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { readAnnotationScreenshot } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { browser } from "$lib/stores/browser.svelte";
+  import { browserView } from "$lib/stores/tabsResource.svelte";
   import { annotationMatchesPage, pageKey, urlPath } from "$lib/stores/browserUrl";
   import { dismissBrowserAnnotationComposerNow } from "$lib/stores/keyboard";
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
 
-  /** Only annotations for the URL currently loaded in the review browser. */
   const annotations = $derived.by(() => {
     if (!browser.open) return [];
     const url = browser.url.trim();
     if (!url) return [];
-    return (app.snapshot?.ui_annotations ?? []).filter((a) =>
+    return (pageView.current?.ui_annotations ?? []).filter((a) =>
       annotationMatchesPage(a.url, url),
     );
   });
 
   const pageLabel = $derived(urlPath(pageKey(browser.url) || browser.url));
 
-  /** Lazy-loaded thumbnails keyed by screenshot_path. */
   const thumbs = $state<Record<string, string>>({});
 
   function ensureThumb(path: string | null) {
@@ -38,14 +38,16 @@
     }
     if (requestedScreenshots.has(path)) return;
     requestedScreenshots.add(path);
-    invoke<string>("read_annotation_screenshot", { path })
+    readAnnotationScreenshot(path)
       .then((dataUrl) => {
         if (dataUrl) {
           thumbnailCache.set(path, dataUrl);
           thumbs[path] = dataUrl;
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        requestedScreenshots.delete(path);
+      });
   }
 
   $effect(() => {
@@ -62,18 +64,21 @@
     });
   });
 
-  async function focusPin(id: string, url: string) {
-    if (url.startsWith("http")) {
-      await browser.setUrl(url);
-    } else if (url.startsWith("/")) {
-      try {
-        const current = new URL(pageKey(browser.url || "http://localhost:5173"));
-        await browser.setUrl(`${current.protocol}//${current.host}${url}`);
-      } catch {
-        return;
-      }
+  function onCurrentOrigin(path: string): string | null {
+    try {
+      const current = new URL(pageKey(browser.url || "http://localhost:5173"));
+      return `${current.protocol}//${current.host}${path}`;
+    } catch {
+      return null;
     }
-    await browser.setLayout("split");
+  }
+
+  async function focusPin(id: string, url: string) {
+    const tab = browserView.tab;
+    const target = url.startsWith("/") ? onCurrentOrigin(url) : url;
+    if (target === null) return;
+    if (target.startsWith("http")) await browser.openUrl(target, "split", tab);
+    else await browser.setLayout("split", tab);
     browser.highlightPinId = id;
     browser.scrollToId = id;
   }

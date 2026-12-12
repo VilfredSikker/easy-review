@@ -3,23 +3,23 @@
   import { hasColoredSyntaxSpans } from "$lib/highlightPlan";
   import { mergeWordDiffWithSyntax, type RenderSegment } from "$lib/mergeWordDiffWithSyntax";
   import { splitSegmentsByIdentifier, type RefSegment } from "$lib/referenceHighlight";
-  import { app } from "$lib/stores/app.svelte";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { themeByName } from "$lib/themes";
-  import type { SpanSnapshot } from "$lib/types";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import type { SpanView } from "$lib/pageTypes";
   import type { Span as WordSpan } from "$lib/wordDiff";
 
   interface Props {
     text: string;
     wordSpans: WordSpan[] | null;
-    syntaxSpans: SpanSnapshot[] | undefined;
+    syntaxSpans: SpanView[] | undefined;
     changedBgClass: string;
     /** Diff background this line renders on — drives syntax contrast correction. */
     kind: DiffBgKind;
   }
   const { text, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();
 
-  const theme = $derived(themeByName(app.snapshot?.theme));
+  const theme = $derived(themeByName(sessionResource.theme));
 
   const coloredSyntaxSpans = $derived(
     hasColoredSyntaxSpans(syntaxSpans) ? syntaxSpans : undefined,

@@ -21,29 +21,61 @@ const state = {
   overviewRendered: false,
   arenaOverlayOpen: false,
   inTour: false,
+  annotateMode: false,
+  browserVisible: false,
 };
 let visiblePath: string | null = null;
 
+const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: async (cmd: string) => {
     calls.push(`invoke:${cmd}`);
     return { kind: "opened", target: "" };
   },
 }));
+const tauriWindow = await import("@tauri-apps/api/window");
 mock.module("@tauri-apps/api/window", () => ({
+  ...tauriWindow,
   getCurrentWindow: () => ({ close: log("window.close") }),
+}));
+const baseSnapshot = {
+  active_tab: 1,
+  tabs: [{}, {}],
+  selected_file: 0,
+  files: [
+    { path: "a.ts", source_index: 0, reviewed: false, hunks: [] },
+    { path: "b.ts", source_index: 1, reviewed: true, hunks: [] },
+  ],
+};
+const collapsedFiles = ["a.ts", "b.ts", "c.ts", "lib/x.ts"].map((path, source_index) => ({
+  path,
+  source_index,
+  reviewed: false,
+}));
+let snapshot = baseSnapshot;
+mock.module("./pageView.svelte", () => ({
+  pageView: {
+    get current() {
+      return snapshot;
+    },
+    overlay: () => {},
+    readTabs: () => {},
+  },
+}));
+mock.module("./tabsResource.svelte", () => ({
+  tabsResource: {
+    tabs: [
+      { idx: 0, is_active: false },
+      { idx: 1, is_active: true },
+    ],
+    active: 1,
+    activeKey: null,
+  },
 }));
 mock.module("./app.svelte", () => ({
   app: {
-    snapshot: {
-      active_tab: 1,
-      tabs: [{}, {}],
-      selected_file: 0,
-      files: [
-        { path: "a.ts", source_index: 0, reviewed: false },
-        { path: "b.ts", source_index: 1, reviewed: true },
-      ],
-    },
+    routeCmds: () => {},
     cmd: (name: string, args?: Record<string, unknown>) => {
       const arg =
         args && "idx" in args ? `:${String(args.idx)}` : args && "path" in args ? `:${String(args.path)}` : "";
@@ -92,7 +124,13 @@ mock.module("./terminal.svelte", () => ({
 }));
 mock.module("./browser.svelte", () => ({
   browser: {
-    layout: "hidden",
+    get layout() {
+      return state.browserVisible ? "split" : "hidden";
+    },
+    get annotateMode() {
+      return state.annotateMode;
+    },
+    setAnnotateMode: (v: boolean) => calls.push(`browser.setAnnotateMode:${v}`),
     cycleLayout: log("browser.cycleLayout"),
     setLayout: (l: string) => calls.push(`browser.setLayout:${l}`),
   },
@@ -113,8 +151,9 @@ mock.module("./commandPalette.svelte", () => ({
     },
   },
 }));
+const collapsed = new Set<string>();
 mock.module("$lib/stores/fileTreeCollapse.svelte", () => ({
-  fileTreeCollapse: { collapsed: new Set<string>() },
+  fileTreeCollapse: { collapsed },
 }));
 // Spied, not module-mocked: bun keeps a module mock for the whole run, which
 // left diffNav.test.ts holding this stub. Spies are restored in afterAll.
@@ -127,7 +166,8 @@ spyOn(diffNav, "scrollToNextPillar").mockImplementation(() => {
   return true;
 });
 // The Tour has drawn only a.ts, so j there stays put where the tree would move on.
-spyOn(diffNav, "drawnFilePaths").mockImplementation(() => ["a.ts"]);
+let drawnPaths = ["a.ts"];
+spyOn(diffNav, "drawnFilePaths").mockImplementation(() => drawnPaths);
 spyOn(diffNav, "visibleFilePath").mockImplementation(() => visiblePath);
 mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
 mock.module("./reviewPage.svelte", () => ({
@@ -182,7 +222,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { initKeyboard } = await import("./keyboard");
+const { initKeyboard, fileStep } = await import("./keyboard");
 initKeyboard();
 
 interface KeyInit {
@@ -196,7 +236,6 @@ interface KeyInit {
   inTerminal?: boolean;
 }
 
-/** Dispatch one keydown; returns the calls it made and whether it prevented default. */
 function press(init: KeyInit): { calls: string[]; prevented: boolean } {
   calls.length = 0;
   let prevented = false;
@@ -226,6 +265,9 @@ function press(init: KeyInit): { calls: string[]; prevented: boolean } {
 beforeEach(() => {
   for (const k of Object.keys(state) as (keyof typeof state)[]) state[k] = false;
   visiblePath = null;
+  collapsed.clear();
+  drawnPaths = ["a.ts"];
+  snapshot = baseSnapshot;
 });
 
 describe("Escape precedence", () => {
@@ -252,6 +294,34 @@ describe("Escape precedence", () => {
       calls: ["overlay.dismissTopModal", "refHighlight.clear"],
       prevented: true,
     });
+  });
+
+  it("still blurs a field when annotation mode is on but the browser is hidden", () => {
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "field.blur"],
+      prevented: true,
+    });
+  });
+
+  it("ends annotation mode before blurring a field, after the modals and overlays", () => {
+    state.browserVisible = true;
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "browser.setAnnotateMode:false"],
+      prevented: true,
+    });
+    state.dismissTopModal = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal"], prevented: true });
+    state.dismissTopModal = false;
+    state.paletteOpen = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: [], prevented: false });
+  });
+
+  it("leaves Escape alone for annotation mode when it is off", () => {
+    expect(press({ key: "Escape" }).calls).not.toContain("browser.setAnnotateMode:false");
   });
 
   it("then blurs a focused field", () => {
@@ -334,9 +404,32 @@ describe("modifier shortcuts", () => {
     expect(press({ key: "t", metaKey: true, inTerminal: true }).calls).toEqual(["terminal.toggle"]);
   });
 
-  it("Cmd+Shift+T opens a tab, Cmd+W closes the active one", () => {
+  it("Cmd+Shift+T opens a tab", () => {
     expect(press({ key: "t", metaKey: true, shiftKey: true }).calls).toEqual(["cmd:new_tab"]);
-    expect(press({ key: "w", metaKey: true }).calls).toEqual(["cmd:close_tab:1"]);
+  });
+
+  it("Cmd+W, Cmd+Shift+W, Ctrl+Tab and Ctrl+Shift+Tab are left to the native menu everywhere", () => {
+    const owned = [
+      { key: "w", metaKey: true },
+      { key: "W", metaKey: true, shiftKey: true },
+      { key: "Tab", ctrlKey: true },
+      { key: "Tab", ctrlKey: true, shiftKey: true },
+    ];
+    for (const init of owned) {
+      for (const where of [{}, { inField: true }, { inTerminal: true }]) {
+        expect(press({ ...init, ...where })).toEqual({ calls: [], prevented: false });
+      }
+    }
+  });
+
+  it("Cmd+W closes no tab from the page, so the menu's close is the only one", () => {
+    expect(press({ key: "w", metaKey: true }).calls).toEqual([]);
+    state.modalOpen = true;
+    expect(press({ key: "w", metaKey: true }).calls).toEqual([]);
+  });
+
+  it("Ctrl+W stays the page's and the terminal's", () => {
+    expect(press({ key: "w", ctrlKey: true, inTerminal: true })).toEqual({ calls: [], prevented: false });
   });
 
   it("Cmd+digit selects a tab, and swallows an out-of-range digit without preventDefault", () => {
@@ -356,9 +449,9 @@ describe("panel toggles", () => {
     expect(press({ key: "\\" }).calls).toEqual(["togglePanel:tree"]);
   });
 
-  it("] steps to the next pillar in the Tour; Cmd+] still toggles the panel there", () => {
+  it("] and [ toggle the panels in the Tour too, never stepping pillars", () => {
     state.inTour = true;
-    expect(press({ key: "]" })).toEqual({ calls: ["diffNav.scrollToNextPillar"], prevented: true });
+    expect(press({ key: "]" })).toEqual({ calls: ["rightRail.toggle"], prevented: true });
     expect(press({ key: "]", metaKey: true }).calls).toEqual(["rightRail.toggle"]);
     expect(press({ key: "[" }).calls).toEqual(["togglePanel:left"]);
   });
@@ -434,5 +527,21 @@ describe("bare keys", () => {
     expect(press({ key: "d" }).calls).toEqual([]);
     state.modalOpen = false;
     expect(press({ key: "d", altKey: true }).calls).toEqual([]);
+  });
+});
+
+describe("fileStep", () => {
+  const asFiles = collapsedFiles as unknown as Parameters<typeof fileStep>[0]["files"];
+  const underCollapsed = { selected_file: 3, files: asFiles };
+  const order = ["a.ts", "b.ts", "c.ts"];
+  const step = (dir: 1 | -1, o: string[] = order, snap = underCollapsed) => fileStep(snap, o, dir)?.path ?? null;
+
+  it("snaps a selection the order does not hold to the order's first file", () => {
+    expect([step(1), step(-1)]).toEqual(["a.ts", "a.ts"]);
+  });
+
+  it("skips a Tour path the view lacks", () => {
+    const onA = { selected_file: 0, files: asFiles };
+    expect(step(1, ["a.ts", "gone.ts"], onA)).toBe("a.ts");
   });
 });

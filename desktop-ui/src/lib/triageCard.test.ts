@@ -16,9 +16,9 @@ import {
   triageFreshness,
   verdictLabel,
 } from "./triageCard";
-import type { TriageReviewUpdate, TriageSnapshot } from "./types";
+import type { PeopleNeededView, TriageReviewUpdate, TriageView } from "./pageTypes";
 
-function makeTriage(overrides: Partial<TriageSnapshot> = {}): TriageSnapshot {
+function makeTriage(overrides: Partial<TriageView> = {}): TriageView {
   return {
     fresh: true,
     first_impression: "",
@@ -80,6 +80,35 @@ describe("summaryPills", () => {
     ]);
     // The guard's evidence is one hover away, since the pill is one word.
     expect(pills[2]?.title).toBe("feature_flag reportsPage · src/+layout.svelte:182");
+  });
+
+  it("puts the people needed pill first, with its reasons on hover", () => {
+    const pills = summaryPills(
+      makeTriage({
+        approx_risk: "medium",
+        reach: "broad",
+        files_changed: 3,
+        people_needed: {
+          level: "two",
+          reasons: ["medium risk", "bob is not a trusted author"],
+          paths_checked: true,
+        },
+      }),
+    );
+    expect(pills.map((p) => p.label)).toEqual(["2 people", "medium risk", "broad reach", "3 files"]);
+    expect(pills[0]).toEqual({
+      label: "2 people",
+      tone: "warning",
+      title: "People needed\nmedium risk\nbob is not a trusted author",
+    });
+  });
+
+  it("names each people needed level, unknown included", () => {
+    const pill = (level: PeopleNeededView["level"]) =>
+      summaryPills(makeTriage({ people_needed: { level, reasons: [], paths_checked: true } }))[0];
+    expect(pill("none")).toMatchObject({ label: "no person", tone: "success" });
+    expect(pill("one")).toMatchObject({ label: "1 person", tone: "neutral" });
+    expect(pill("unknown")).toMatchObject({ label: "people unknown", tone: "neutral" });
   });
 
   it("leaves out what the triage did not record", () => {
