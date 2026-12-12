@@ -2,7 +2,7 @@
 
 > Done when: every follow-up merged into staging through one goal PR, or stopped with findings on the board
 > Repo `VilfredSikker/easy-review`, base `staging`. Kept: commit (epic default). Mirror: none.
-> Written by the lead only. Last update: 2026-12-11T21:22Z.
+> Written by the lead only. Last update: 2026-12-12T11:33Z.
 
 ## How to resume
 
@@ -20,7 +20,7 @@
 | ER-260 | Reword 'current code' in agent prompts and export text | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1133 |  |
 | ER-262 | Keep a pin bubble click from being lost to a re-render | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1135 |  |
 | ER-263 | Browser tests need a newer Playwright headless shell | sonnet | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1131 |  |
-| ER-258 | Tell the user when a people_needed entry cannot be read | opus | 🔧 fixing |  | toast repeats on AI pick; user_risk fix staged |
+| ER-258 | Tell the user when a people_needed entry cannot be read | opus | ✅ done | https://github.com/VilfredSikker/easy-review/pull/1136 | toast repeats on AI pick; user_risk fix staged |
 
 ## Waiting on the owner
 
@@ -53,3 +53,9 @@
 - 21:22Z Local gate under the real HOME fails 5 card_asks context tests: global diff.external=difft; tests call git diff without --no-ext-diff. Board ER-275.
 - 21:22Z er-tui an_accepted_flow_lands_both_findings_in_the_review flaked once under load; already tracked by ER-267 (PR #1134) in another session.
 - 21:22Z ER-258: toast fix done (SettingsPage refresh() for AiSettings), gates green, but commit blocked: 1Password failed to fill whole buffer. user_risk fix staged, toast fix unstaged.
+
+### 2026-12-12
+
+- 11:13Z ER-258 merged (#1136).
+- 11:15Z ER-258 merged (#1136) after review at ac641c7cb (verdict merge; user_risk mutation confirmed). All seven follow-ups merged. Follow-ups added: ER-272, ER-275.
+- 11:32Z Goal PR #1126 merged into staging at a303552cb. Clones and temp dirs removed.
