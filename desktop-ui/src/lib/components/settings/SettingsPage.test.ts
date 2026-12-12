@@ -39,6 +39,20 @@ describe("SettingsPage scope", () => {
   });
 });
 
+describe("SettingsPage config notice", () => {
+  it("asks the backend to reload settings once, when the page opens", () => {
+    expect(page.match(/settingsResource\.open\(\)/g)?.length).toBe(1);
+    expect(page).toContain("async function reload() {\n    try {\n      await Promise.all([settingsResource.open(), loadRisk()]);");
+  });
+
+  it("does not reload settings on an AI pick, so the unread-values toast does not repeat", () => {
+    expect(page).toContain("onreload={refresh}");
+    expect(page).not.toContain("onreload={reload}");
+    const refresh = page.slice(page.indexOf("async function refresh()"), page.indexOf("function validateText"));
+    expect(refresh).not.toContain("settingsResource.open");
+  });
+});
+
 describe("SettingsPage review fixes", () => {
   it("closes the add-rule form once a rule lands", () => {
     expect(risk).toContain("editing = null;\n      adding = false;\n      return null;");

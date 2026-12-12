@@ -7,6 +7,7 @@ pub mod provider_view;
 mod settings_coverage;
 #[cfg(test)]
 mod tests;
+mod unread;
 
 use anyhow::Result;
 use er_core::config::{AiHubConfig, ErConfig};
@@ -181,7 +182,10 @@ fn parse_config_document(
     Ok((table, config))
 }
 
-fn load_pair(path: &std::path::Path, adopt: bool) -> (ErConfig, Option<ConfigLoadError>) {
+fn load_pair(
+    path: &std::path::Path,
+    adopt: bool,
+) -> (ErConfig, Option<ConfigLoadError>, Option<String>) {
     let (table, mut config) = match parse_config_document(path) {
         Ok(pair) => {
             if adopt {
@@ -206,19 +210,29 @@ fn load_pair(path: &std::path::Path, adopt: bool) -> (ErConfig, Option<ConfigLoa
                     backup,
                     backup_error,
                 }),
+                None,
             );
         }
     };
+    let notice = unread::unread_notice(path, &table);
     let error = agents::reconcile_on_load(path, table, &mut config, adopt);
     supplement_ai_hub(&mut config.ai_hub);
-    (config, error)
+    (config, error, notice)
 }
 
 pub fn load_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
-    load_pair(path, false)
+    let (config, error, _) = load_pair(path, false);
+    (config, error)
 }
 
 pub fn adopt_config_from(path: &std::path::Path) -> (ErConfig, Option<ConfigLoadError>) {
+    let (config, error, _) = load_pair(path, true);
+    (config, error)
+}
+
+pub fn adopt_config_noting(
+    path: &std::path::Path,
+) -> (ErConfig, Option<ConfigLoadError>, Option<String>) {
     load_pair(path, true)
 }
 

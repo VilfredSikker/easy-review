@@ -118,6 +118,35 @@ fn a_refused_save_shows_once_and_raises_the_banner() {
     });
 }
 
+#[test]
+fn a_config_value_that_could_not_be_read_is_told_once_at_start() {
+    let repo = fixture(1);
+    let (storage, config_dir) = (temp(), temp());
+    let path = path_of(&repo);
+    std::fs::write(
+        config_dir.path().join("config.toml"),
+        "[people_needed.broken]\ntrusted_authors = \"alice\"\n",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell_on(
+            super::tests::test_ports(),
+            &plan(&args(&path)),
+            config_dir.path(),
+        );
+        settle(&mut shell, loaded);
+        let told: Vec<&String> = shell
+            .told
+            .iter()
+            .filter(|message| {
+                message.starts_with("config.toml ")
+                    && message.contains("people_needed.broken.trusted_authors")
+            })
+            .collect();
+        assert_eq!(told.len(), 1, "{:?}", shell.told);
+    });
+}
+
 fn refused_write(shell: &mut Shell) -> String {
     let before = revision(shell);
     shell.send_settings(SettingsCommand::ApplyConfigPatch {
