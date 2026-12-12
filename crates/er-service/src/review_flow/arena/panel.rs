@@ -569,6 +569,7 @@ mod tests {
             base_branch: "main".into(),
             raw_diff: "diff --git a/x b/x\n".into(),
             reviewed_ref_note: None,
+            review_md: None,
         }
     }
 

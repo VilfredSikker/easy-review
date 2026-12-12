@@ -320,6 +320,58 @@ fn a_stage_launch_submits_a_job_spec() {
 }
 
 #[test]
+fn an_arena_start_on_a_remote_tab_without_a_clone_gets_its_review_md() {
+    let dir = tempfile::tempdir().unwrap();
+    let bucket = dir.path().join("bucket");
+    std::fs::create_dir_all(&bucket).unwrap();
+    let bucket = bucket.to_string_lossy().into_owned();
+    let not_a_repo = dir.path().join("opened-from");
+    std::fs::create_dir_all(&not_a_repo).unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let ports = Ports {
+            git: Arc::new(FakeGit::default()),
+            github: Arc::new(
+                FakeGitHub::default()
+                    .with_pr_diff_remote(Ok(RAW.to_string()))
+                    .with_file_at_ref(Ok(b"skip vendor/".to_vec())),
+            ),
+        };
+        let handle = spawn(WorkspaceDeps::new(ports).with_jobs(Arc::new(RecordingSink::default())));
+        let mut arena = arena_context(&bucket);
+        arena.tab.is_remote = true;
+        arena.tab.repo_root = not_a_repo.to_string_lossy().into_owned();
+        arena.tab.remote_repo = Some("o/r".to_string());
+        arena.tab.pr_number = Some(1);
+        arena.tab.local_branch_view = None;
+        let params = ArenaStartParams {
+            title: None,
+            reviewers: vec![fake_ref(), fake_ref()],
+            scope: ArenaScope::Branch,
+            files: None,
+            rounds: Some(1),
+            arbiter: Some(fake_ref()),
+            confirm: true,
+            agent_kind: None,
+            effort: None,
+        };
+        let reply = handle
+            .send_and_wait_with(
+                Command::Arena(ArenaCommand::StartRun { arena, params }),
+                DEADLINE,
+            )
+            .unwrap();
+        let Reply::ArenaStarted { run_ids } = reply else {
+            panic!("unexpected reply {reply:?}");
+        };
+        wait_terminal(&bucket, &run_ids[0]);
+
+        let paths = ArenaPaths::for_run(Path::new(&bucket), &run_ids[0]);
+        let written = std::fs::read_to_string(paths.review_md()).unwrap_or_default();
+        assert!(written.contains("skip vendor/"), "{written:?}");
+    });
+}
+
+#[test]
 fn a_workspace_load_spawns_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let bucket_path = dir.path().join("bucket");

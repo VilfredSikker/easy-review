@@ -499,6 +499,7 @@ fn a_renamed_file_applies_at_its_working_path() -> anyhow::Result<()> {
             .collect();
         content.diff = std::sync::Arc::new(crate::content::DiffSection {
             revision: content.diff.revision,
+            load_revision: content.diff.load_revision,
             files,
             meta: std::sync::Arc::clone(&content.diff.meta),
             expanded: content.diff.expanded.clone(),

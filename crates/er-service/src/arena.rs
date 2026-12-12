@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use er_core::arena::model::{ArenaRunKind, ArenaRunSummary, ArenaScope, ReviewerRef, RunStatus};
+use er_core::tab_identity::{DiffMode, TabIdentity};
 use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
 use er_store::kinds::workflow_record::ArenaWorkflow;
@@ -66,12 +67,32 @@ fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, Wo
     })
 }
 
-fn inputs(arena: &ArenaContext, raw_diff: String) -> ArenaRunInputs {
+// ADR 0046
+fn review_md(ports: &Ports, arena: &ArenaContext, raw_diff: &str) -> Option<String> {
+    let tab = &arena.tab;
+    let id = TabIdentity {
+        repo_root: &tab.repo_root,
+        current_branch: &arena.branch_ref,
+        base_branch: &tab.base_branch,
+        mode: DiffMode::Branch,
+        tour_is_pr: false,
+        remote_repo: tab.remote_repo.as_deref(),
+        pr_number: tab.pr_number,
+        local_branch_view: tab.local_branch_view.as_deref(),
+        pr_head_ref: tab.pr_head_ref.as_deref(),
+        checkout_root: tab.checkout_root.as_deref(),
+    };
+    let source = crate::review_flow::driver::review_md_source(ports, &id);
+    er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw_diff)
+}
+
+fn inputs(ports: &Ports, arena: &ArenaContext, raw_diff: String) -> ArenaRunInputs {
     ArenaRunInputs {
         repo_root: arena.tab.repo_root.clone(),
         er_dir: arena.tab.er_dir.clone(),
         branch_ref: arena.branch_ref.clone(),
         base_branch: arena.tab.base_branch.clone(),
+        review_md: review_md(ports, arena, &raw_diff),
         raw_diff,
         reviewed_ref_note: None,
     }
@@ -208,7 +229,7 @@ pub(crate) fn run(
             let run_id = arena::start_arena_run(
                 controls,
                 config,
-                inputs(&arena, raw),
+                inputs(deps.ports(), &arena, raw),
                 params,
                 Some(workflow),
             )
@@ -226,14 +247,16 @@ pub(crate) fn run(
             let run_ids = arena::start_arena_batch(
                 controls,
                 config,
-                inputs(&arena, raw),
+                inputs(deps.ports(), &arena, raw),
                 params,
                 Some(workflow),
             )
             .map_err(|error| failed("start the arena runs", error))?;
             Ok(Reply::ArenaStarted { run_ids })
         }
-        ArenaCommand::ValidateFindings { arena } => validate_findings(controls, &arena),
+        ArenaCommand::ValidateFindings { arena } => {
+            validate_findings(deps.ports(), controls, &arena)
+        }
         ArenaCommand::AcceptFindings {
             arena,
             run_id,
@@ -320,6 +343,7 @@ fn unavailable_review_diff(why: &str) -> WorkspaceError {
 }
 
 fn validate_findings(
+    ports: &Ports,
     controls: &ArenaRunControls,
     arena: &ArenaContext,
 ) -> Result<Reply, WorkspaceError> {
@@ -327,6 +351,7 @@ fn validate_findings(
     arena::check_bucket_admission(&er_dir).map_err(|error| failed("admit the run", error))?;
     let (raw, diff_hash) = review_time_diff(&er_dir, &arena.review_hash)?;
     let workflow = standalone_workflow(&er_dir, &raw)?;
+    let review_md = review_md(ports, arena, &raw);
     let params = SeededStartParams {
         er_dir,
         branch_ref: arena.branch_ref.clone(),
@@ -340,6 +365,7 @@ fn validate_findings(
         source_lenses: None,
         lens_providers: std::collections::BTreeMap::new(),
         reviewed_ref_note: None,
+        review_md,
         changes_only: None,
     };
     let run_id = arena::start_seeded_run(

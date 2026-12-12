@@ -21,6 +21,7 @@ struct FakeState {
     current_branch: Option<Result<String, GitError>>,
     detect_base_branch: Option<Result<String, GitError>>,
     diff_raw: Option<Result<String, GitError>>,
+    diff_raw_by_mode: HashMap<String, Result<String, GitError>>,
     diff_raw_file: Option<Result<String, GitError>>,
     diff_raw_range: Option<Result<String, GitError>>,
     diff_checkout_against_base: Option<Result<String, GitError>>,
@@ -134,6 +135,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_diff_raw(self, value: Result<String, GitError>) -> Self {
         self.lock().diff_raw = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_diff_raw_for_mode(self, mode: &str, value: Result<String, GitError>) -> Self {
+        self.lock().diff_raw_by_mode.insert(mode.to_string(), value);
         self
     }
 
@@ -443,7 +450,12 @@ impl Git for FakeGit {
             let state = self.record(format!(
                 "diff_raw(mode={mode:?}, base={base:?}, repo_root={repo_root:?}, head_ref={head_ref:?})"
             ));
-            (state.diff_raw.clone(), state.diff_raw_hook.clone())
+            let answer = state
+                .diff_raw_by_mode
+                .get(mode)
+                .cloned()
+                .or_else(|| state.diff_raw.clone());
+            (answer, state.diff_raw_hook.clone())
         };
         if let Some(hook) = hook.0 {
             hook();
