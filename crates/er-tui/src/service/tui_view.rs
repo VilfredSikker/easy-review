@@ -927,7 +927,7 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             mtime_cache: &content.diff.meta.stamps.mtimes,
             panel_scroll: state.panel_scroll,
             review_cursor: state.review_cursor,
-            branch_diff_hash: &content.diff.meta.branch_diff_hash,
+            review_diff_hash: content.review_diff_hash(),
             visible_watched: watched.visible(watched_shown, &state.search_query),
             selected_watched,
             selected_watched_index: watched.selected,

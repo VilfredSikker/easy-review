@@ -97,7 +97,7 @@ pub struct TabView<'a> {
     pub mtime_cache: &'a HashMap<String, std::time::SystemTime>,
     pub panel_scroll: u16,
     pub review_cursor: usize,
-    pub branch_diff_hash: &'a str,
+    pub review_diff_hash: &'a str,
     pub visible_watched: Vec<(usize, &'a WatchedFile)>,
     pub selected_watched: Option<&'a WatchedFile>,
     pub selected_watched_index: Option<usize>,

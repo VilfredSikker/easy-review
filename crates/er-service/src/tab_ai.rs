@@ -16,6 +16,18 @@ pub struct TabAiLoad<'a> {
     pub branch_diff_hash: &'a str,
 }
 
+// ADR 0004
+pub fn review_diff_hash<'a>(
+    identity: &TabIdentity<'_>,
+    diff_hash: &'a str,
+    branch_diff_hash: &'a str,
+) -> &'a str {
+    match identity.review_bucket() {
+        ReviewBucket::Staged | ReviewBucket::Unstaged => diff_hash,
+        _ => branch_diff_hash,
+    }
+}
+
 pub fn assemble_tab_ai(
     ai: &mut AiState,
     load: &TabAiLoad<'_>,
