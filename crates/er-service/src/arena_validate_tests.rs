@@ -192,6 +192,96 @@ fn validate_after_the_tree_moved_hands_the_arbiter_the_review_time_diff() {
     });
 }
 
+fn validated_review_md(ports: Ports, arena: ArenaContext) -> String {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    let bucket = dir.path().join("bucket");
+    std::fs::create_dir_all(&bucket).unwrap();
+    let bucket_str = bucket.to_string_lossy().into_owned();
+    let arena = ArenaContext {
+        tab: TabContext {
+            er_dir: bucket_str.clone(),
+            comments_dir: bucket_str.clone(),
+            ..arena.tab
+        },
+        buckets: vec![bucket_str.clone()],
+        ..arena
+    };
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let hash =
+            er_store::kinds::prepared_inputs::ensure_diff_artifacts(&bucket_str, REVIEWED).unwrap();
+        write_expert(&bucket, &hash);
+
+        let handle = spawn(WorkspaceDeps::new(ports).with_jobs(Arc::new(QuietSink::default())));
+        let reply = validate(&handle, arena).unwrap();
+        let Reply::ArenaValidating {
+            run_id: Some(run_id),
+        } = reply
+        else {
+            panic!("unexpected reply {reply:?}");
+        };
+        wait_terminal(&bucket, &run_id);
+        std::fs::read_to_string(ArenaPaths::for_run(&bucket, &run_id).review_md())
+            .unwrap_or_default()
+    })
+}
+
+#[test]
+fn validate_on_a_remote_tab_without_a_clone_reads_review_md_through_github() {
+    let not_a_repo = tempfile::tempdir().unwrap();
+    let mut arena = context("");
+    arena.tab.is_remote = true;
+    arena.tab.repo_root = not_a_repo.path().to_string_lossy().into_owned();
+    arena.tab.remote_repo = Some("o/r".to_string());
+    arena.tab.pr_number = Some(1);
+    arena.tab.local_branch_view = None;
+    let github = Arc::new(FakeGitHub::default().with_file_at_ref(Ok(b"skip vendor/".to_vec())));
+    let ports = Ports {
+        git: Arc::new(FakeGit::default()),
+        github: github.clone(),
+    };
+
+    let written = validated_review_md(ports, arena);
+
+    assert!(written.contains("skip vendor/"), "{written:?}");
+    assert!(
+        github
+            .calls()
+            .iter()
+            .any(|call| call.contains("repo_slug=\"o/r\"") && call.contains("git_ref=\"main\"")),
+        "{:?}",
+        github.calls()
+    );
+}
+
+#[test]
+fn validate_on_a_local_tab_reads_review_md_at_the_base() {
+    let git = Arc::new(
+        FakeGit::default()
+            .with_paths_present_at(Ok(vec!["REVIEW.md".to_string()]))
+            .with_read_blob(Ok(b"local rules".to_vec())),
+    );
+    let ports = Ports {
+        git: git.clone(),
+        github: Arc::new(FakeGitHub::default()),
+    };
+
+    let not_a_repo = tempfile::tempdir().unwrap();
+    let mut arena = context("");
+    arena.tab.repo_root = not_a_repo.path().to_string_lossy().into_owned();
+
+    let written = validated_review_md(ports, arena);
+
+    assert!(written.contains("local rules"), "{written:?}");
+    assert!(
+        git.calls()
+            .iter()
+            .any(|call| call.starts_with("read_blob(") && call.contains("main:REVIEW.md")),
+        "{:?}",
+        git.calls()
+    );
+}
+
 #[test]
 fn validate_without_the_review_time_diff_says_so() {
     let _serial = er_agent::agent_slots::test_serial();

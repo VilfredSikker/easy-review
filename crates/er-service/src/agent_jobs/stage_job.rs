@@ -177,8 +177,13 @@ impl StageJob {
             selection.effort.as_deref(),
             effort_override,
         );
+        let read_only_label = read_only_run_label(kind, host_write_diagram.is_some());
         if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
             validate_importance_user_config(family, &config_args)?;
+        } else if let Some(label) = read_only_label {
+            if family == CliFamily::Claude {
+                validate_claude_read_only_user_config(label, &config_args)?;
+            }
         }
         er_agent::argv::inject_provider_effort(
             family,
@@ -215,18 +220,10 @@ impl StageJob {
                 Some(storage_dir.as_str()),
             )
         };
+        if readonly_run && family == CliFamily::Claude {
+            inject_claude_read_only_ceiling(&mut config_args);
+        }
         if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
-            if family == CliFamily::Claude {
-                config_args.splice(
-                    0..0,
-                    [
-                        "--tools".to_string(),
-                        IMPORTANCE_READ_ONLY_TOOLS.join(","),
-                        "--disallowedTools".to_string(),
-                        MCP_DENY_RULE.to_string(),
-                    ],
-                );
-            }
             validate_importance_launch(
                 family,
                 &config_args,
@@ -235,6 +232,10 @@ impl StageJob {
                     .then_some(effort.as_deref())
                     .flatten(),
             )?;
+        } else if let Some(label) = read_only_label {
+            if family == CliFamily::Claude {
+                validate_claude_read_only_launch(label, &config_args)?;
+            }
         }
 
         std::fs::create_dir_all(&target.er_dir)?;
@@ -330,11 +331,7 @@ impl StageJob {
         }
 
         if is_claude_compatible {
-            let allowed = if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
-                IMPORTANCE_READ_ONLY_TOOLS
-            } else {
-                claude_allowed_tools(readonly_run, prepared_diff)
-            };
+            let allowed = claude_allowed_tools(readonly_run, prepared_diff);
             for rule in allowed.iter().rev() {
                 agent_args.insert(0, rule.to_string());
                 agent_args.insert(0, "--allowedTools".to_string());
@@ -343,8 +340,10 @@ impl StageJob {
             agent_args.insert(0, "--disallowedTools".to_string());
         }
 
-        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND && family == CliFamily::Claude {
-            validate_importance_launch(family, &agent_args, None, None)?;
+        if family == CliFamily::Claude {
+            if let Some(label) = read_only_run_label(&kind, host_write_diagram.is_some()) {
+                validate_claude_read_only_launch(label, &agent_args)?;
+            }
         }
 
         let debug_args = debug_agent_log_enabled().then(|| {
@@ -563,17 +562,9 @@ pub(crate) fn background_job_kind(kind: &str) -> er_agent::job::JobKind {
 }
 
 pub(crate) const CLONE_DENY_RULE: &str = "Bash(git clone*)";
-pub(crate) const IMPORTANCE_READ_ONLY_TOOLS: &[&str] = &["Read", "Glob", "Grep"];
+pub(crate) const READ_ONLY_TOOL_CEILING: &[&str] = &["Read", "Glob", "Grep"];
 pub(crate) const MCP_DENY_RULE: &str = "mcp__*";
 
-pub(crate) const DIAGRAM_READ_ONLY_TOOLS: &[&str] = &[
-    "Read",
-    "Bash(grep *)",
-    "Bash(rg *)",
-    "Bash(git grep*)",
-    "Bash(git show*)",
-    "Bash(git log*)",
-];
 pub(crate) const WRITABLE_PREPARED_DIFF_TOOLS: &[&str] = &[
     "Read",
     "Write",
@@ -608,12 +599,37 @@ pub(crate) fn background_run_is_read_only(task_kind: &str, host_write_diagram: b
     host_write_diagram || task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND
 }
 
+pub(crate) fn read_only_run_label(
+    task_kind: &str,
+    host_write_diagram: bool,
+) -> Option<&'static str> {
+    if task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
+        Some("Importance")
+    } else if host_write_diagram {
+        Some("Diagram")
+    } else {
+        None
+    }
+}
+
+pub(crate) fn inject_claude_read_only_ceiling(args: &mut Vec<String>) {
+    args.splice(
+        0..0,
+        [
+            "--tools".to_string(),
+            READ_ONLY_TOOL_CEILING.join(","),
+            "--disallowedTools".to_string(),
+            MCP_DENY_RULE.to_string(),
+        ],
+    );
+}
+
 pub(crate) fn claude_allowed_tools(
     read_only: bool,
     prepared_diff: bool,
 ) -> &'static [&'static str] {
     if read_only {
-        DIAGRAM_READ_ONLY_TOOLS
+        READ_ONLY_TOOL_CEILING
     } else if prepared_diff {
         WRITABLE_PREPARED_DIFF_TOOLS
     } else {
@@ -721,45 +737,7 @@ pub(crate) fn validate_importance_launch(
                 );
             }
         }
-        CliFamily::Claude => {
-            let values = |flag: &str| -> Vec<&str> {
-                args.iter().enumerate().filter_map(|(i, arg)| {
-                    if arg == flag {
-                        args.get(i + 1).map(String::as_str)
-                    } else {
-                        arg.strip_prefix(&format!("{flag}="))
-                    }
-                }).collect()
-            };
-            let tools = values("--tools");
-            if tools.len() != 1 || tools[0] != IMPORTANCE_READ_ONLY_TOOLS.join(",")
-                || args.iter().filter(|arg| *arg == "--tools" || arg.starts_with("--tools=")).count() != 1
-                || !values("--disallowedTools").contains(&MCP_DENY_RULE)
-            {
-                anyhow::bail!("Importance requires the engine's Claude read-only tool ceiling and MCP denial");
-            }
-            for flag in ["--allowedTools", "--allowed-tools"] {
-                if values(flag).iter().any(|tool| !IMPORTANCE_READ_ONLY_TOOLS.contains(tool)) {
-                    anyhow::bail!("Importance rejects Claude tool autoapproval outside its read-only ceiling");
-                }
-            }
-            for flag in ["--disallowedTools", "--disallowed-tools"] {
-                if values(flag).iter().any(|rule| ![MCP_DENY_RULE, CLONE_DENY_RULE].contains(rule)) {
-                    anyhow::bail!("Importance rejects unexpected Claude tool-denial overrides");
-                }
-            }
-            let overrides = [
-                "--permission-mode",
-                "--dangerously-skip-permissions",
-                "--allow-dangerously-skip-permissions",
-                "--settings",
-                "--setting-sources",
-                "--plugin-dir",
-            ];
-            if overrides.iter().any(|flag| has(flag) || has_split(flag)) {
-                anyhow::bail!("Importance rejects Claude permission and tool-list overrides");
-            }
-        }
+        CliFamily::Claude => validate_claude_read_only_launch("Importance", args)?,
         CliFamily::OpenCode => {
             if has("--permission") || has("--config") || has("-c") || has("--agent") {
                 anyhow::bail!("Importance rejects OpenCode permission/config overrides");
@@ -831,25 +809,7 @@ pub(crate) fn validate_importance_user_config(
         {
             anyhow::bail!("Importance rejects Cursor write and config overrides");
         }
-        CliFamily::Claude
-            if [
-                "--permission-mode",
-                "--dangerously-skip-permissions",
-                "--allow-dangerously-skip-permissions",
-                "--allowedTools",
-                "--allowed-tools",
-                "--tools",
-                "--disallowedTools",
-                "--disallowed-tools",
-                "--settings",
-                "--setting-sources",
-                "--plugin-dir",
-            ]
-            .iter()
-            .any(|flag| has(flag)) =>
-        {
-            anyhow::bail!("Importance rejects Claude permission and tool-list overrides");
-        }
+        CliFamily::Claude => validate_claude_read_only_user_config("Importance", args)?,
         CliFamily::OpenCode
             if ["--permission", "--config", "-c", "--agent"]
                 .iter()
@@ -858,6 +818,96 @@ pub(crate) fn validate_importance_user_config(
             anyhow::bail!("Importance rejects OpenCode permission/config overrides");
         }
         _ => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_claude_read_only_launch(label: &str, args: &[String]) -> Result<()> {
+    let has = |flag: &str| {
+        args.iter()
+            .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
+    };
+    let has_split = |flag: &str| {
+        args.iter()
+            .enumerate()
+            .any(|(i, arg)| arg == flag && args.get(i + 1).is_some())
+    };
+    let values = |flag: &str| -> Vec<&str> {
+        args.iter()
+            .enumerate()
+            .filter_map(|(i, arg)| {
+                if arg == flag {
+                    args.get(i + 1).map(String::as_str)
+                } else {
+                    arg.strip_prefix(&format!("{flag}="))
+                }
+            })
+            .collect()
+    };
+    let tools = values("--tools");
+    if tools.len() != 1
+        || tools[0] != READ_ONLY_TOOL_CEILING.join(",")
+        || args
+            .iter()
+            .filter(|arg| *arg == "--tools" || arg.starts_with("--tools="))
+            .count()
+            != 1
+        || !values("--disallowedTools").contains(&MCP_DENY_RULE)
+    {
+        anyhow::bail!("{label} requires the engine's Claude read-only tool ceiling and MCP denial");
+    }
+    for flag in ["--allowedTools", "--allowed-tools"] {
+        if values(flag)
+            .iter()
+            .any(|tool| !READ_ONLY_TOOL_CEILING.contains(tool))
+        {
+            anyhow::bail!("{label} rejects Claude tool autoapproval outside its read-only ceiling");
+        }
+    }
+    for flag in ["--disallowedTools", "--disallowed-tools"] {
+        if values(flag)
+            .iter()
+            .any(|rule| ![MCP_DENY_RULE, CLONE_DENY_RULE].contains(rule))
+        {
+            anyhow::bail!("{label} rejects unexpected Claude tool-denial overrides");
+        }
+    }
+    let overrides = [
+        "--permission-mode",
+        "--dangerously-skip-permissions",
+        "--allow-dangerously-skip-permissions",
+        "--settings",
+        "--setting-sources",
+        "--plugin-dir",
+    ];
+    if overrides.iter().any(|flag| has(flag) || has_split(flag)) {
+        anyhow::bail!("{label} rejects Claude permission and tool-list overrides");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_claude_read_only_user_config(label: &str, args: &[String]) -> Result<()> {
+    let has = |flag: &str| {
+        args.iter()
+            .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
+    };
+    if [
+        "--permission-mode",
+        "--dangerously-skip-permissions",
+        "--allow-dangerously-skip-permissions",
+        "--allowedTools",
+        "--allowed-tools",
+        "--tools",
+        "--disallowedTools",
+        "--disallowed-tools",
+        "--settings",
+        "--setting-sources",
+        "--plugin-dir",
+    ]
+    .iter()
+    .any(|flag| has(flag))
+    {
+        anyhow::bail!("{label} rejects Claude permission and tool-list overrides");
     }
     Ok(())
 }
@@ -1151,13 +1201,24 @@ mod tests {
 
             let specs = sink.specs.lock().unwrap();
             let args = &specs.first().expect("nothing was submitted").provider.args;
-            let allowed: Vec<&str> = args
-                .iter()
-                .enumerate()
-                .filter(|(_, arg)| *arg == "--allowedTools")
-                .filter_map(|(i, _)| args.get(i + 1).map(String::as_str))
-                .collect();
-            assert_eq!(allowed, DIAGRAM_READ_ONLY_TOOLS, "{args:?}");
+            let values = |flag: &str| -> Vec<&str> {
+                args.iter()
+                    .enumerate()
+                    .filter(|(_, arg)| *arg == flag)
+                    .filter_map(|(i, _)| args.get(i + 1).map(String::as_str))
+                    .collect()
+            };
+            assert_eq!(values("--allowedTools"), READ_ONLY_TOOL_CEILING, "{args:?}");
+            assert_eq!(values("--tools"), ["Read,Glob,Grep"], "{args:?}");
+            assert!(
+                !args.iter().any(|arg| arg.starts_with("--tools=")),
+                "{args:?}"
+            );
+            assert!(
+                values("--disallowedTools").contains(&MCP_DENY_RULE),
+                "{args:?}"
+            );
+            validate_claude_read_only_launch("Diagram", args).expect("the spawned diagram argv");
         });
     }
 
@@ -1263,7 +1324,7 @@ mod tests {
 
     #[test]
     fn importance_refuses_claude_permission_and_tool_overrides() {
-        let tools = IMPORTANCE_READ_ONLY_TOOLS.join(",");
+        let tools = READ_ONLY_TOOL_CEILING.join(",");
         assert_importance_refuses(
             CliFamily::Claude,
             &["--tools", &tools, "--disallowedTools", MCP_DENY_RULE],
@@ -1275,6 +1336,219 @@ mod tests {
                 &["--settings", "/tmp/settings.json"],
             ],
         );
+    }
+
+    fn strings(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| (*arg).to_string()).collect()
+    }
+
+    fn diagram_request<'a>(
+        tmp: &std::path::Path,
+        target: &'a BackgroundTaskTarget,
+        config: &'a ErConfig,
+        selection: &'a AiSelection,
+    ) -> StageJobRequest<'a> {
+        StageJobRequest {
+            kind: "diagram:flow",
+            command_name: "diagram",
+            target,
+            execution_root: None,
+            prompt: "draw".into(),
+            prepared_diff: true,
+            host_write_diagram: Some(HostWriteDiagram {
+                output_path: tmp.join("diagrams/d1.json"),
+                kind: "flow".into(),
+                diff_hash: er_core::hash::compute_diff_hash(DIFF),
+                custom_prompt: None,
+            }),
+            scoped_stamp: None,
+            scoped_inputs: None,
+            staging: None,
+            config,
+            selection,
+        }
+    }
+
+    #[test]
+    fn a_host_written_diagram_on_claude_refuses_a_configured_tool_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let mut config = claude_config();
+            config.agent.args = strings(&["--tools", "Read,Write", "--print", "{prompt}"]);
+            let selection = AiSelection::default();
+            let ports = er_github::ports::Ports::for_test();
+            let Err(err) = StageJob::prepare(
+                diagram_request(tmp.path(), &target, &config, &selection),
+                &ports.git,
+                &ports.github,
+            ) else {
+                panic!("a configured --tools widened the diagram ceiling");
+            };
+            assert_eq!(
+                err.to_string(),
+                "Diagram rejects Claude permission and tool-list overrides"
+            );
+        });
+    }
+
+    #[test]
+    fn readonly_branches_share_the_ceiling() {
+        assert_eq!(claude_allowed_tools(true, false), READ_ONLY_TOOL_CEILING);
+        assert_eq!(claude_allowed_tools(true, true), READ_ONLY_TOOL_CEILING);
+        for tool in READ_ONLY_TOOL_CEILING {
+            assert!(
+                !["Write", "Edit", "NotebookEdit"].contains(tool) && !tool.starts_with("Bash"),
+                "{tool} widens the read-only ceiling"
+            );
+        }
+    }
+
+    #[test]
+    fn read_only_label_matches_read_only_switch() {
+        for (kind, host_write, label) in [
+            (
+                er_agent::prompts::IMPORTANCE_TASK_KIND,
+                false,
+                Some("Importance"),
+            ),
+            ("diagram:flow", true, Some("Diagram")),
+            ("review", false, None),
+            ("expert:security", false, None),
+        ] {
+            assert_eq!(read_only_run_label(kind, host_write), label, "{kind}");
+            assert_eq!(
+                read_only_run_label(kind, host_write).is_some(),
+                background_run_is_read_only(kind, host_write),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn diagram_claude_ceiling_passes_after_injection() {
+        let mut args = strings(&["--print", "{prompt}"]);
+        inject_claude_read_only_ceiling(&mut args);
+        for rule in claude_allowed_tools(true, true).iter().rev() {
+            args.insert(0, rule.to_string());
+            args.insert(0, "--allowedTools".to_string());
+        }
+        args.insert(0, CLONE_DENY_RULE.to_string());
+        args.insert(0, "--disallowedTools".to_string());
+        assert_eq!(
+            args.iter().filter(|arg| *arg == "--tools").count(),
+            1,
+            "{args:?}"
+        );
+        validate_claude_read_only_launch("Diagram", &args)
+            .expect("the engine's own diagram launch");
+    }
+
+    #[test]
+    fn diagram_claude_rejects_widening() {
+        let ceiling = READ_ONLY_TOOL_CEILING.join(",");
+        let rejected: [Vec<&str>; 9] = [
+            vec![
+                "--tools",
+                "Read,Glob,Grep,Bash",
+                "--disallowedTools",
+                MCP_DENY_RULE,
+            ],
+            vec![
+                "--tools",
+                &ceiling,
+                "--tools",
+                &ceiling,
+                "--disallowedTools",
+                MCP_DENY_RULE,
+            ],
+            vec![
+                "--tools",
+                &ceiling,
+                "--tools=Write",
+                "--disallowedTools",
+                MCP_DENY_RULE,
+            ],
+            vec!["--tools", &ceiling],
+            vec![
+                "--tools",
+                &ceiling,
+                "--disallowedTools",
+                MCP_DENY_RULE,
+                "--permission-mode",
+                "acceptEdits",
+            ],
+            vec![
+                "--tools",
+                &ceiling,
+                "--disallowedTools",
+                MCP_DENY_RULE,
+                "--allowedTools",
+                "Write",
+            ],
+            vec![
+                "--tools",
+                &ceiling,
+                "--disallowedTools",
+                MCP_DENY_RULE,
+                "--disallowedTools",
+                "Read",
+            ],
+            vec![
+                "--tools",
+                &ceiling,
+                "--disallowedTools",
+                MCP_DENY_RULE,
+                "--dangerously-skip-permissions",
+            ],
+            vec![
+                "--tools",
+                &ceiling,
+                "--disallowedTools",
+                MCP_DENY_RULE,
+                "--settings=/tmp/s.json",
+            ],
+        ];
+        for args in &rejected {
+            let err = validate_claude_read_only_launch("Diagram", &strings(args))
+                .expect_err(&format!("{args:?} was accepted"));
+            assert!(err.to_string().starts_with("Diagram "), "{err}");
+        }
+        let importance =
+            validate_importance_launch(CliFamily::Claude, &strings(&rejected[4]), None, None)
+                .expect_err("Importance accepted a permission override");
+        assert_eq!(
+            importance.to_string(),
+            "Importance rejects Claude permission and tool-list overrides"
+        );
+    }
+
+    #[test]
+    fn diagram_claude_rejects_configured_overrides() {
+        for flag in [
+            "--permission-mode",
+            "--dangerously-skip-permissions",
+            "--allow-dangerously-skip-permissions",
+            "--allowedTools",
+            "--allowed-tools",
+            "--tools",
+            "--disallowedTools",
+            "--disallowed-tools",
+            "--settings",
+            "--setting-sources",
+            "--plugin-dir",
+        ] {
+            for args in [strings(&[flag, "x"]), vec![format!("{flag}=x")]] {
+                let err = validate_claude_read_only_user_config("Diagram", &args)
+                    .expect_err(&format!("{args:?} was accepted"));
+                assert_eq!(
+                    err.to_string(),
+                    "Diagram rejects Claude permission and tool-list overrides"
+                );
+            }
+        }
+        validate_claude_read_only_user_config("Diagram", &strings(&["--print", "{prompt}"]))
+            .expect("plain provider args");
     }
 
     #[test]

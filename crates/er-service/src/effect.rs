@@ -11,7 +11,7 @@ use std::sync::Arc;
 use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_core::diff_load;
 use er_core::preview_key::StampSource;
-use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tab_identity::{DiffMode, ResolvedTab, ReviewBucket};
 use er_core::tab_refresh::compute_stale_files;
 use er_core::tabs_record::TabDescriptor;
 use er_git::diff_load::parse_lazy_file;
@@ -529,9 +529,14 @@ pub(crate) fn load_tab(
             .and_then(|ai| ai.reattachment.file_hashes.clone()),
         Shown::Fresh(_) => hashed_raw.map(er_core::hash::compute_per_file_hashes),
     };
+    // ADR 0004
+    let reviewed_raw = match id.review_bucket() {
+        ReviewBucket::Staged | ReviewBucket::Unstaged => Some(raw),
+        _ => branch_raw,
+    };
     if state.is_stale {
-        if let Some(branch_raw) = branch_raw {
-            compute_stale_files(&mut state, branch_raw);
+        if let Some(reviewed_raw) = reviewed_raw {
+            compute_stale_files(&mut state, reviewed_raw);
         }
     }
 

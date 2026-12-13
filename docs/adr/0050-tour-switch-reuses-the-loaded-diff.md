@@ -2,6 +2,8 @@
 
 _Area: findings._
 
+_Amended by ADR 0129: a kept diff takes the files lazily parsed while the switch loaded._
+
 The Tour regroups the diff of the view it was entered from, so switching between the two used to re-run `git diff` (or `gh pr diff`, a network round trip), re-parse it and re-hash it, only to show bytes already in memory. A switch between the Tour and its source view now keeps the loaded diff when every input the service compares is unchanged: the fetch scope, whether the PR's parity diff is read, whether the raw diff is the branch diff, the repo, the branch, the base and PR head refs, the PR number, the branch view, the checkout root, and the commits the head and base refs resolved to when the diff was loaded. The service compares the held content's inputs with the switched tab's after the load has resolved the checkout again, and resolves the two commits on every load of a Branch, PR or Tour view of a local repo. The commits are held in memory with the loaded diff and are never written.
 
 What is kept is the diff section itself, at its revision: the files a lazy diff has parsed since, the per-file hashes and the preview stamps carry over, and so does the hunk hash each row names, so the desktop's hunk cache answers the Tour from what the Diff view fetched. The AI state, the reviewed marks, the PR section and the freshness are still read again, because the two views read different buckets. On the desktop a file's laid-out block is keyed without its position in the list, so the Tour's order reuses the blocks the Diff view built; a file with findings is keyed by the view too, since the Branch view places findings by hunk and the others by line.

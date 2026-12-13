@@ -41,8 +41,12 @@ diff --git a/src/lib.rs b/src/lib.rs
 ";
 
 fn ports() -> Ports {
-    let git: Arc<dyn er_git::Git> =
-        Arc::new(FakeGit::default().with_diff_against_branch(Ok(RAW.to_string())));
+    let git: Arc<dyn er_git::Git> = Arc::new(
+        FakeGit::default()
+            .with_diff_against_branch(Ok(RAW.to_string()))
+            .with_paths_present_at(Ok(vec!["REVIEW.md".to_string()]))
+            .with_read_blob(Ok(b"flow rules".to_vec())),
+    );
     let github: Arc<dyn er_github::GitHub> = Arc::new(FakeGitHub::default());
     Ports { git, github }
 }
@@ -283,6 +287,20 @@ fn a_deep_flow_runs_on_the_actor_with_live_progress_and_events() {
         let snapshot =
             crate::read_flow_run(&run.handle.view(), &run.config, &bucket, &run_id).unwrap();
         assert_eq!(snapshot.run.id, run_id);
+    });
+}
+
+#[test]
+fn a_deep_flow_hands_its_review_md_to_the_arena_run() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let run = run_deep_flow(dir.path());
+
+        let paths =
+            crate::review_flow::arena::ArenaPaths::for_run(Path::new(&run.bucket), &run.run_id);
+        let written = std::fs::read_to_string(paths.review_md()).unwrap_or_default();
+        assert!(written.contains("flow rules"), "{written:?}");
     });
 }
 

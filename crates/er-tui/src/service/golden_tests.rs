@@ -63,6 +63,7 @@ impl Scene {
         let diff = &self.content.diff;
         self.content.diff = Arc::new(DiffSection {
             revision: diff.revision,
+            load_revision: diff.load_revision,
             files: files.into_iter().map(Arc::new).collect(),
             meta: Arc::clone(&diff.meta),
             expanded: Default::default(),
@@ -92,6 +93,7 @@ impl Scene {
         };
         self.content.diff = Arc::new(DiffSection {
             revision: diff.revision,
+            load_revision: diff.load_revision,
             files: diff.files.clone(),
             meta: Arc::new(meta),
             expanded: Default::default(),
@@ -136,6 +138,7 @@ fn scene(loaded: &TabContent, settings: &er_service::SettingsView) -> Scene {
     let files = er_core::diff::parse_diff(crate::golden::RAW_DIFF);
     content.diff = Arc::new(DiffSection {
         revision: content.diff.revision,
+        load_revision: content.diff.load_revision,
         files: files.into_iter().map(Arc::new).collect(),
         meta: Arc::clone(&content.diff.meta),
         expanded: Default::default(),

@@ -82,6 +82,7 @@ fn a_failed_supervisor_start_marks_the_run_failed() {
                 base_branch: "main".to_string(),
                 raw_diff: SAMPLE_DIFF.to_string(),
                 reviewed_ref_note: None,
+                review_md: None,
             },
             ArenaStartParams {
                 title: Some("start failure".to_string()),
