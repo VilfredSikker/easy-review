@@ -1206,6 +1206,105 @@ fn a_kept_tour_switch_places_a_finding_on_a_file_parsed_while_it_loaded() -> any
     Ok(())
 }
 
+fn renamed_questions(rows: &[(&str, &str)]) -> AiState {
+    let rows: Vec<Value> = rows
+        .iter()
+        .map(|(id, file)| {
+            let mut row = private_row(id, OLD_LINE, ANCHORED);
+            row["file"] = json!(file);
+            row
+        })
+        .collect();
+    let mut state = AiState::default();
+    state.questions = Some(
+        serde_json::from_value(json!({ "version": 1, "diff_hash": OLD_HEAD, "questions": rows }))
+            .unwrap_or_else(|e| panic!("{e}")),
+    );
+    state
+}
+
+fn renamed_lazy_state(ai: AiState) -> anyhow::Result<(WorkspaceState, TabKey)> {
+    let mut loaded = loaded_tab("/repo");
+    let mut stub = er_core::diff::parse::parse_diff(RENAMED)
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no file"))?;
+    stub.hunks.clear();
+    loaded.diff.set_files(vec![stub]);
+    loaded.diff.meta_mut().lazy = true;
+    loaded.diff.meta_mut().raw = RENAMED.to_string();
+    loaded.context.diff_hash = "new".to_string();
+    loaded.ai = ai;
+    let mut state = WorkspaceState::new();
+    let key = TabKey::next();
+    state
+        .apply_patch(ContentPatch::Loaded {
+            key,
+            since: None,
+            loaded,
+        })
+        .map_err(|refused| anyhow::anyhow!("{refused}"))?;
+    Ok((state, key))
+}
+
+fn renamed_parse_patch(key: TabKey, content: &crate::TabContent) -> ContentPatch {
+    let files: Vec<(usize, er_core::diff::DiffFile)> = er_core::diff::parse::parse_diff(RENAMED)
+        .into_iter()
+        .take(1)
+        .map(|file| (0, file))
+        .collect();
+    let ports = Ports {
+        git: branch_git(RENAMED),
+        github: Arc::new(FakeGitHub::default()),
+    };
+    ContentPatch::Parsed {
+        key,
+        since: content.diff.revision,
+        ai: content.parsed_ai(&files, &ports),
+        files,
+        expanded: Vec::new(),
+    }
+}
+
+fn kept_switch_over_a_renamed_parse(
+    rows: &[(&str, &str)],
+) -> anyhow::Result<Vec<(String, u64, bool)>> {
+    let (mut state, key) = renamed_lazy_state(renamed_questions(rows))?;
+    let snapshot = state.view().tabs[&key].clone();
+    apply(&mut state, renamed_parse_patch(key, &snapshot))?;
+
+    let over_stubs = snapshot.reattached_at(&std::collections::BTreeSet::new(), None);
+    let mut loaded = loaded_tab("/repo");
+    loaded.tab.mode = DiffMode::Tour;
+    loaded.diff = LoadedDiff::Kept(Arc::clone(&snapshot.diff));
+    loaded.context.diff_hash = "new".to_string();
+    loaded.ai = over_stubs.state;
+    loaded.reattachment = over_stubs.reattachment;
+    let switch = ContentPatch::Loaded {
+        key,
+        since: Some(snapshot.generation()),
+        loaded,
+    };
+    apply(&mut state, switch)?;
+    Ok(question_lines(&state, key))
+}
+
+#[test]
+fn a_kept_tour_switch_places_a_question_filed_under_a_renamed_files_old_path() -> anyhow::Result<()>
+{
+    let lines = kept_switch_over_a_renamed_parse(&[("q-old", "src/old.rs")])?;
+    assert_eq!(lines, at_new(&["q-old"]));
+    Ok(())
+}
+
+#[test]
+fn a_kept_tour_switch_places_a_question_filed_under_a_renamed_files_new_path() -> anyhow::Result<()>
+{
+    let lines = kept_switch_over_a_renamed_parse(&[("q-new", "src/a.rs")])?;
+    assert_eq!(lines, at_new(&["q-new"]));
+    Ok(())
+}
+
 const RENAMED: &str = "\
 diff --git a/src/old.rs b/src/a.rs
 similarity index 90%
