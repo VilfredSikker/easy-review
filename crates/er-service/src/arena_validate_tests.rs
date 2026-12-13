@@ -255,6 +255,47 @@ fn validate_on_a_remote_tab_without_a_clone_reads_review_md_through_github() {
 }
 
 #[test]
+fn validate_on_a_remote_tab_with_a_clone_reads_review_md_at_origin_base() {
+    let git = Arc::new(
+        FakeGit::default()
+            .with_paths_present_at(Ok(vec!["REVIEW.md".to_string()]))
+            .with_read_blob(Ok(b"remote rules".to_vec())),
+    );
+    let github = Arc::new(
+        FakeGitHub::default().with_get_repo_info(Ok(("o".to_string(), "r".to_string()))),
+    );
+    let ports = Ports {
+        git: git.clone(),
+        github,
+    };
+
+    let not_a_repo = tempfile::tempdir().unwrap();
+    let mut arena = context("");
+    arena.tab.is_remote = true;
+    arena.tab.repo_root = not_a_repo.path().to_string_lossy().into_owned();
+    arena.tab.remote_repo = Some("o/r".to_string());
+    arena.tab.pr_number = Some(1);
+    arena.tab.local_branch_view = None;
+
+    let written = validated_review_md(ports, arena);
+
+    assert!(written.contains("remote rules"), "{written:?}");
+    let calls = git.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.starts_with("read_blob(") && call.contains("origin/main:REVIEW.md")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.starts_with("read_blob(") && !call.contains("origin/main:")),
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn validate_on_a_local_tab_reads_review_md_at_the_base() {
     let git = Arc::new(
         FakeGit::default()
