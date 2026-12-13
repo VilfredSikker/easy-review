@@ -145,6 +145,11 @@ pub fn apply_validation(review: &mut ErReview, validation: &ValidationReview) ->
                         finding.hunk_index = Some(hunk_index);
                     }
                     if let Some(line_start) = patch.line_start {
+                        if finding.line_start != Some(line_start) {
+                            finding.line_content.clear();
+                            finding.context_before.clear();
+                            finding.context_after.clear();
+                        }
                         finding.line_start = Some(line_start);
                     }
                     if let Some(line_end) = patch.line_end {
@@ -276,6 +281,42 @@ mod tests {
         assert_eq!(row.line_start, Some(9));
         assert_eq!(row.line_end, Some(11));
         assert!(row.is_active());
+    }
+
+    #[test]
+    fn a_moved_anchor_drops_the_text_stamped_for_the_old_line() {
+        let mut stamped = finding("a1", "Bug", 3);
+        stamped.line_content = "old text".to_string();
+        stamped.context_before = vec!["above".to_string()];
+        stamped.context_after = vec!["below".to_string()];
+        let mut review = sample_review(vec![(
+            "src/a.rs",
+            vec![stamped.clone(), {
+                let mut other = stamped;
+                other.title = "Other".to_string();
+                other
+            }],
+        )]);
+        let mut shifted = outcome(
+            finding_key("src/a.rs", Some(3), "Bug"),
+            ValidationResult::Shifted,
+        );
+        shifted.patch.line_start = Some(9);
+        let mut same_line = outcome(
+            finding_key("src/a.rs", Some(3), "Other"),
+            ValidationResult::Persists,
+        );
+        same_line.patch.line_start = Some(3);
+        apply_validation(&mut review, &validation(vec![shifted, same_line]));
+        let rows = &review.files["src/a.rs"].findings;
+        assert_eq!(rows[0].line_start, Some(9));
+        assert!(rows[0].line_content.is_empty());
+        assert!(rows[0].context_before.is_empty() && rows[0].context_after.is_empty());
+        assert_eq!(
+            rows[1].line_content, "old text",
+            "a patch to the same line keeps the stamp"
+        );
+        assert_eq!(rows[1].context_before, ["above"]);
     }
 
     #[test]

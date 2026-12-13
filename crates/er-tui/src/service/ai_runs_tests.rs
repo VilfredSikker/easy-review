@@ -350,7 +350,7 @@ pub(super) fn notice(shell: &Shell) -> String {
 /// Whether the status line has shown a message holding `text`. A task's
 /// notice can replace it in the tick it lands in, so the current message
 /// alone can miss it.
-fn told(shell: &Shell, text: &str) -> bool {
+pub(super) fn told(shell: &Shell, text: &str) -> bool {
     shell.told.iter().any(|message| message.contains(text))
 }
 

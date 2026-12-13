@@ -542,7 +542,27 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
     } else {
         return Err(format!("Invalid review scope: {scope}"));
     };
+    if matches!(mode, DiffMode::Unstaged | DiffMode::Staged) && resolved != mode.git_mode() {
+        let switch_to = if resolved == "branch" {
+            "All changes or PR Diff".to_string()
+        } else {
+            format!("{} view", view_label(&resolved))
+        };
+        return Err(format!(
+            "{} review not available in {} view — switch to {switch_to}",
+            view_label(&resolved),
+            view_label(mode.git_mode()),
+        ));
+    }
     Ok(resolved)
+}
+
+fn view_label(scope: &str) -> &'static str {
+    match scope {
+        "unstaged" => "Unstaged",
+        "staged" => "Staged",
+        _ => "Branch",
+    }
 }
 
 fn validation_inputs(

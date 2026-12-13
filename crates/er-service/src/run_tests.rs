@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::tab_key::TabKey;
+use er_core::tab_identity::DiffMode;
 use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_git::FakeGit;
 use er_github::ports::Ports;
@@ -57,6 +58,14 @@ fn gated_ports(closed: Arc<AtomicBool>) -> Ports {
 }
 
 fn loaded(host: &ServiceHost, repo: &str) -> anyhow::Result<(TabKey, Arc<TabContent>)> {
+    loaded_in(host, repo, None)
+}
+
+fn loaded_in(
+    host: &ServiceHost,
+    repo: &str,
+    mode: Option<DiffMode>,
+) -> anyhow::Result<(TabKey, Arc<TabContent>)> {
     let tab = TabDescriptor {
         kind: TabKind::Working,
         repo_root: repo.to_string(),
@@ -80,7 +89,7 @@ fn loaded(host: &ServiceHost, repo: &str) -> anyhow::Result<(TabKey, Arc<TabCont
     let load = Command::LoadTab {
         key,
         tab: tab.clone(),
-        mode: None,
+        mode,
     };
     host.post(&tab.workspace_key(), load).recv_timeout(WAIT)??;
     let content = host
@@ -460,4 +469,70 @@ fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
         );
         Ok(())
     })
+}
+
+#[test]
+fn a_staged_or_unstaged_tab_refuses_a_review_of_another_diff() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_repo(|dir, repo| {
+            let agent = Agent::in_dir(dir);
+            let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+            let (key, content) = loaded_in(&host, repo, Some(mode))?;
+            assert_eq!(content.tab.mode, mode);
+            let bucket = content.context.er_dir.clone();
+            assert!(
+                bucket.ends_with(mode.git_mode()),
+                "{bucket} is the view's bucket"
+            );
+            let refusal = format!(
+                "Branch review not available in {} view — switch to All changes or PR Diff",
+                if mode == DiffMode::Staged {
+                    "Staged"
+                } else {
+                    "Unstaged"
+                }
+            );
+            let mut answers = Vec::new();
+            for scope in ["branch", "pr"] {
+                let review = RunRequest::Review {
+                    scope: scope.into(),
+                };
+                answers.push(
+                    host.run(key, review)
+                        .recv_timeout(WAIT)?
+                        .map_err(|e| e.message),
+                );
+                let start = crate::FlowRequest::Start {
+                    scope: scope.into(),
+                    full: false,
+                };
+                answers.push(
+                    host.flow(key, start)
+                        .recv_timeout(WAIT)?
+                        .map(|_| ())
+                        .map_err(|error| match error {
+                            crate::WorkspaceError::Failed(message) => message,
+                            other => format!("{other:?}"),
+                        }),
+                );
+            }
+            let queued: Vec<_> = (host.tasks().rows().into_iter())
+                .filter(|row| row.er_dir == bucket)
+                .map(|row| row.kind)
+                .collect();
+            let prepared = std::path::Path::new(&bucket).join("diff-tmp").exists();
+            for row in host.tasks().rows() {
+                host.tasks().stop(&row.id);
+            }
+            crate::test_support::open_gate(&agent.first);
+            crate::test_support::open_gate(&agent.second);
+            for answer in answers {
+                assert_eq!(answer, Err(refusal.clone()));
+            }
+            assert!(queued.is_empty(), "a refused review queued {queued:?}");
+            assert!(!prepared, "a refused review prepared its diff in {bucket}");
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
