@@ -1007,7 +1007,7 @@ fn render_ai_summary<'a>(
 
     if let Some(ref triage) = ai.triage {
         let triage_stale =
-            !er_service::front_end::ai::triage_is_fresh(triage, tab.branch_diff_hash);
+            !er_service::front_end::ai::triage_is_fresh(triage, tab.review_diff_hash);
         let tag = if triage_stale { " [stale]" } else { "" };
         lines.push(Line::from(vec![Span::styled(
             format!(" Triage verdict{tag}"),

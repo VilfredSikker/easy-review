@@ -83,6 +83,7 @@ fn step_back_card(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire:
 
 fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnnotations {
     let ai = &content.ai.state;
+    let review_hash = content.review_diff_hash();
     let branch_diff_hash = content.context.branch_diff_hash.as_str();
     let (active, resolved, dropped) = projected_findings(ai);
     let (mut high, mut med, mut low) = (0, 0, 0);
@@ -112,9 +113,9 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
     let file_risks = ai.review.as_ref().map(file_risks).unwrap_or_default();
     let triage = ai.triage.as_ref().map(|t| {
         let review = ai.review.as_ref();
-        let mut triage = triage(t, branch_diff_hash, people);
+        let mut triage = triage(t, review_hash, people);
         triage.review_update = triage_review_update(
-            review.is_some_and(|r| r.diff_hash == branch_diff_hash),
+            review.is_some_and(|r| r.diff_hash == review_hash),
             review.map_or("", |r| r.created_at.as_str()),
             &triage.priority_files,
             [&findings, &resolved_findings, &dropped_findings],
@@ -124,7 +125,7 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
     });
     wire::AiAnnotations {
         fresh: !ai.is_stale,
-        stale_reason: stale_reason(ai, branch_diff_hash),
+        stale_reason: stale_reason(ai, review_hash),
         summary_markdown: ai.summary.clone(),
         agent_summaries: ai.agent_summaries.clone().into_iter().collect(),
         high,
@@ -160,7 +161,7 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
         ),
         triage,
         checklist: ai.checklist.as_ref().map(|c| wire::Checklist {
-            fresh: c.diff_hash == branch_diff_hash,
+            fresh: c.diff_hash == review_hash,
             items: c
                 .items
                 .iter()
@@ -243,14 +244,14 @@ fn detached(ai: &AiState) -> Vec<wire::DetachedItem> {
         .collect()
 }
 
-fn stale_reason(ai: &AiState, branch_diff_hash: &str) -> Option<String> {
+fn stale_reason(ai: &AiState, review_hash: &str) -> Option<String> {
     if !ai.is_stale {
         return None;
     }
-    if branch_diff_hash.is_empty() {
+    if review_hash.is_empty() {
         return Some("Current diff hash is unavailable; refresh the diff.".to_string());
     }
-    let differs = |hash: Option<&String>| hash.is_some_and(|h| h != branch_diff_hash);
+    let differs = |hash: Option<&String>| hash.is_some_and(|h| h != review_hash);
     let reason = if differs(ai.review.as_ref().map(|r| &r.diff_hash)) {
         "Review was generated for an older diff. Re-run or validate the review."
     } else if differs(ai.order.as_ref().map(|o| &o.diff_hash))
@@ -602,10 +603,10 @@ fn message(
 
 fn triage(
     t: &er_core::triage::TriageReview,
-    branch_diff_hash: &str,
+    review_hash: &str,
     people: PeopleFacts<'_>,
 ) -> wire::Triage {
-    let fresh = er_core::triage::triage_is_fresh(t, branch_diff_hash);
+    let fresh = er_core::triage::triage_is_fresh(t, review_hash);
     wire::Triage {
         fresh,
         first_impression: t.first_impression.clone(),

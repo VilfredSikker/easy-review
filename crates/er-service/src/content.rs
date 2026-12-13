@@ -80,6 +80,14 @@ impl TabContent {
         preview_inputs(&self.tab, &self.diff.meta, self.history.as_deref())
     }
 
+    pub fn review_diff_hash(&self) -> &str {
+        crate::tab_ai::review_diff_hash(
+            &self.tab.identity(),
+            &self.context.diff_hash,
+            &self.context.branch_diff_hash,
+        )
+    }
+
     pub(crate) fn from_loaded(key: TabKey, loaded: LoadedTab, revision: u64) -> Self {
         Self {
             key,

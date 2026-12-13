@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use er_core::config::ErConfig;
 use er_core::review::ErFileReview;
 use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;
@@ -186,39 +187,47 @@ fn a_stale_review_reports_per_file_staleness() -> anyhow::Result<()> {
     })
 }
 
-#[test]
-fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> {
+fn load_view_over_branch(
+    repo: &str,
+    mode: DiffMode,
+) -> anyhow::Result<(WorkspaceHandle, TabKey, String)> {
     let branch = RAW
         .replace("-a-old", "-a-base")
         .replace("-b-old", "-b-base");
+    let git = Arc::new(
+        FakeGit::default()
+            .with_is_merge_in_progress(false)
+            .with_current_branch(Ok("feature".to_string()))
+            .with_diff_shortstat((0, 0, 0))
+            .with_diff_raw(Ok(branch))
+            .with_diff_raw_for_mode(mode.git_mode(), Ok(RAW.to_string())),
+    );
+    let handle = actor_over(git);
+    let key = TabKey::next();
+    handle.send_and_wait_with(
+        Command::LoadTab {
+            key,
+            tab: working_tab(repo),
+            mode: Some(mode),
+        },
+        WAIT,
+    )?;
+    let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+    assert!(
+        Path::new(&er_dir)
+            .file_name()
+            .and_then(|name| name.to_str())
+            == Some(mode.git_mode()),
+        "{er_dir} is the view's bucket"
+    );
+    Ok((handle, key, er_dir))
+}
+
+#[test]
+fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> {
     for mode in [DiffMode::Staged, DiffMode::Unstaged] {
         with_root(|repo| {
-            let git = Arc::new(
-                FakeGit::default()
-                    .with_is_merge_in_progress(false)
-                    .with_current_branch(Ok("feature".to_string()))
-                    .with_diff_shortstat((0, 0, 0))
-                    .with_diff_raw(Ok(branch.clone()))
-                    .with_diff_raw_for_mode(mode.git_mode(), Ok(RAW.to_string())),
-            );
-            let handle = actor_over(git);
-            let key = TabKey::next();
-            handle.send_and_wait_with(
-                Command::LoadTab {
-                    key,
-                    tab: working_tab(repo),
-                    mode: Some(mode),
-                },
-                WAIT,
-            )?;
-            let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
-            assert!(
-                std::path::Path::new(&er_dir)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    == Some(mode.git_mode()),
-                "{er_dir} is the view's bucket"
-            );
+            let (handle, key, er_dir) = load_view_over_branch(repo, mode)?;
             let staging = tempfile::tempdir()?;
             stage_review(staging.path(), &RAW.replace("+b-new", "+b-before"))?;
             crate::agent_jobs::job_commit::commit_contract(
@@ -242,6 +251,51 @@ fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> 
                 .collect();
             stale.sort_unstable();
             assert_eq!(stale, ["src/b.rs"], "{mode:?}");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_staged_review_of_the_shown_diff_is_fresh() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_root(|repo| {
+            let (handle, key, er_dir) = load_view_over_branch(repo, mode)?;
+            let staging = tempfile::tempdir()?;
+            stage_review(staging.path(), RAW)?;
+            crate::agent_jobs::job_commit::commit_contract(
+                er_agent::agent_runtime::ArtifactContract::Review,
+                &staging.path().to_string_lossy(),
+                &er_dir,
+                None,
+                &er_store::layout::store(),
+            )?;
+            write_sidecar_json::<er_core::triage::TriageReview>(
+                Path::new(&er_dir),
+                json!({ "version": 1, "diff_hash": er_core::hash::compute_diff_hash(RAW),
+                    "verdict": { "primary": "general" } }),
+            );
+            handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+            let reloaded = content_of(&handle.view(), key)?;
+            assert!(
+                !reloaded.ai.state.is_stale,
+                "{mode:?} after a sidecar reload"
+            );
+
+            handle.send_and_wait_with(refresh(key), WAIT)?;
+
+            let content = content_of(&handle.view(), key)?;
+            assert_ne!(
+                content.context.branch_diff_hash, content.context.diff_hash,
+                "the branch diff differs from the {mode:?} diff"
+            );
+            assert!(!content.ai.state.is_stale, "{mode:?} after a load");
+            let ai = crate::annotations_resource(&content, &ErConfig::default()).ai;
+            assert!(ai.fresh, "{mode:?}");
+            assert_eq!(ai.stale_reason, None, "{mode:?}");
+            assert!(ai.checklist.is_some_and(|c| c.fresh), "{mode:?} checklist");
+            assert!(ai.triage.is_some_and(|t| t.fresh), "{mode:?} triage");
             Ok(())
         })?;
     }

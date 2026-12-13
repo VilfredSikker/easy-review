@@ -394,7 +394,7 @@ pub(crate) fn load_tab(
     let reload = |stamp: &SidecarStamp, diff_hash: &str, branch_diff_hash: &str| {
         let mut state = er_store::kinds::loader::load_ai_state_with_arbiter(
             &er_dir,
-            branch_diff_hash,
+            crate::tab_ai::review_diff_hash(&id, diff_hash, branch_diff_hash),
             id.storage_branch_scope(),
             stamp.arbiter.as_deref(),
         );
@@ -812,7 +812,7 @@ pub(crate) fn reload_ai(
         let id = content.tab.identity();
         let mut state = er_store::kinds::loader::load_ai_state_with_arbiter(
             er_dir,
-            &content.context.branch_diff_hash,
+            content.review_diff_hash(),
             id.storage_branch_scope(),
             stamp.arbiter.as_deref(),
         );
