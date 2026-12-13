@@ -261,9 +261,8 @@ fn validate_on_a_remote_tab_with_a_clone_reads_review_md_at_origin_base() {
             .with_paths_present_at(Ok(vec!["REVIEW.md".to_string()]))
             .with_read_blob(Ok(b"remote rules".to_vec())),
     );
-    let github = Arc::new(
-        FakeGitHub::default().with_get_repo_info(Ok(("o".to_string(), "r".to_string()))),
-    );
+    let github =
+        Arc::new(FakeGitHub::default().with_get_repo_info(Ok(("o".to_string(), "r".to_string()))));
     let ports = Ports {
         git: git.clone(),
         github,
