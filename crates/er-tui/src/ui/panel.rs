@@ -1854,6 +1854,33 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_triage_is_judged_against_the_branch_diff_not_the_view_diff() {
+        use er_core::tab_identity::DiffMode;
+        let mut scene = crate::service::golden_tests::section_scene();
+        scene.content.tab.mode = DiffMode::Branch;
+        scene.content.context.diff_hash = "view-hash".to_string();
+        scene.content.context.branch_diff_hash = "branch-hash".to_string();
+        let triage = serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "branch-hash",
+            "verdict": {"primary": "general", "confidence": "high"},
+        }))
+        .unwrap();
+        scene.ai(|state| state.triage = Some(triage));
+        scene.state.panel = Some(PanelContent::AiSummary);
+
+        let fresh = drawn_summary(&scene);
+        assert!(fresh.contains("Triage verdict"), "{fresh}");
+        assert!(!fresh.contains("Triage verdict [stale]"), "fresh: {fresh}");
+
+        scene.content.context.branch_diff_hash = "edited-branch-hash".to_string();
+        let edited = drawn_summary(&scene);
+        assert!(
+            edited.contains("Triage verdict [stale]"),
+            "edited: {edited}"
+        );
+    }
+
+    #[test]
     fn round_line_shows_kind_and_not_posted() {
         use er_service::front_end::ai::ReviewRound;
         let mut round: ReviewRound = serde_json::from_value(serde_json::json!({
