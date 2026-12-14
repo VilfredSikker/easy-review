@@ -127,10 +127,14 @@ impl FlowRunner {
                 };
                 started.map(|()| host.started_bucket())
             }
-            FlowCommand::Rerun { context, er_dir } => {
+            FlowCommand::Rerun {
+                context,
+                er_dir,
+                scope,
+            } => {
                 host.take_context(context);
                 flows
-                    .rerun_review_flow(host, &er_dir)
+                    .rerun_review_flow(host, &er_dir, &scope)
                     .map(|()| Reply::FlowChanged { er_dir })
             }
             FlowCommand::Confirm { context, er_dir } => {
