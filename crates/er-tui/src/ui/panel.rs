@@ -1807,6 +1807,52 @@ mod tests {
         }
     }
 
+    fn drawn_summary(scene: &crate::service::golden_tests::Scene) -> String {
+        use ratatui::{backend::TestBackend, Terminal};
+        let screen = crate::service::golden_tests::screen_of(scene);
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+        terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(100)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
+            .collect()
+    }
+
+    #[test]
+    fn a_staged_or_unstaged_triage_is_stale_against_that_views_own_diff() {
+        use er_core::tab_identity::DiffMode;
+        for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+            let mut scene = crate::service::golden_tests::section_scene();
+            scene.content.tab.mode = mode;
+            scene.content.context.diff_hash = "view-hash".to_string();
+            scene.content.context.branch_diff_hash = "branch-hash".to_string();
+            let triage = serde_json::from_value(serde_json::json!({
+                "version": 1, "diff_hash": "view-hash",
+                "verdict": {"primary": "general", "confidence": "high"},
+            }))
+            .unwrap();
+            scene.ai(|state| state.triage = Some(triage));
+            scene.state.panel = Some(PanelContent::AiSummary);
+
+            let fresh = drawn_summary(&scene);
+            assert!(fresh.contains("Triage verdict"), "{mode:?}: {fresh}");
+            assert!(
+                !fresh.contains("Triage verdict [stale]"),
+                "{mode:?} fresh: {fresh}"
+            );
+
+            scene.content.context.diff_hash = "edited-view-hash".to_string();
+            let edited = drawn_summary(&scene);
+            assert!(
+                edited.contains("Triage verdict [stale]"),
+                "{mode:?} edited: {edited}"
+            );
+        }
+    }
+
     #[test]
     fn round_line_shows_kind_and_not_posted() {
         use er_service::front_end::ai::ReviewRound;
