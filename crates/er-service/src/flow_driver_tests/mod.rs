@@ -84,7 +84,7 @@ impl Harness {
     pub(super) fn rerun(&self, er_dir: &str) -> Result<()> {
         let mut guard = self.flows();
         let Flows { flows, host } = &mut *guard;
-        flows.rerun_review_flow(host, er_dir)
+        flows.rerun_review_flow(host, er_dir, "branch")
     }
 
     pub(super) fn cancel(&self, er_dir: &str) -> bool {

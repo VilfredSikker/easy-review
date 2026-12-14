@@ -517,17 +517,18 @@ pub fn review_inputs(
 }
 
 pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, String> {
+    let unavailable = || {
+        format!(
+            "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
+            mode.git_mode()
+        )
+    };
     let resolved = if scope == "current" {
         match mode {
             DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged => mode.git_mode().to_string(),
             // Guide (tour) reviews the branch diff it was built from.
             DiffMode::PrDiff | DiffMode::Tour => "branch".to_string(),
-            _ => {
-                return Err(format!(
-                    "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
-                    mode.git_mode()
-                ));
-            }
+            _ => return Err(unavailable()),
         }
     } else if scope == "pr" {
         "branch".to_string()
@@ -542,7 +543,12 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
     } else {
         return Err(format!("Invalid review scope: {scope}"));
     };
-    if matches!(mode, DiffMode::Unstaged | DiffMode::Staged) && resolved != mode.git_mode() {
+    let own = match mode {
+        DiffMode::History => return Err(unavailable()),
+        DiffMode::Unstaged | DiffMode::Staged => mode.git_mode(),
+        _ => "branch",
+    };
+    if resolved != own {
         let switch_to = if resolved == "branch" {
             "All changes or PR Diff".to_string()
         } else {
@@ -551,7 +557,7 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
         return Err(format!(
             "{} review not available in {} view — switch to {switch_to}",
             view_label(&resolved),
-            view_label(mode.git_mode()),
+            mode_label(mode),
         ));
     }
     Ok(resolved)
@@ -562,6 +568,19 @@ fn view_label(scope: &str) -> &'static str {
         "unstaged" => "Unstaged",
         "staged" => "Staged",
         _ => "Branch",
+    }
+}
+
+const fn mode_label(mode: DiffMode) -> &'static str {
+    match mode {
+        DiffMode::Branch => "All changes",
+        DiffMode::Unstaged => "Unstaged",
+        DiffMode::Staged => "Staged",
+        DiffMode::History => "History",
+        DiffMode::Conflicts => "Conflicts",
+        DiffMode::Hidden => "Hidden",
+        DiffMode::PrDiff => "PR Diff",
+        DiffMode::Tour => "Guide",
     }
 }
 

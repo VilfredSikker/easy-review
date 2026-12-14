@@ -100,20 +100,23 @@ impl ReviewFlows {
         self.start_review_flow_inner(host, scope, None, true)
     }
 
-    pub fn rerun_review_flow(&mut self, host: &mut dyn ReviewFlowHost, er_dir: &str) -> Result<()> {
+    pub fn rerun_review_flow(
+        &mut self,
+        host: &mut dyn ReviewFlowHost,
+        er_dir: &str,
+        scope: &str,
+    ) -> Result<()> {
         let store = er_store::layout::store();
-        let scope = er_store::Scope::dir(er_dir)?;
-        let record = er_store::kinds::workflow_record::load(&store, &scope)?
+        let bucket = er_store::Scope::dir(er_dir)?;
+        let record = er_store::kinds::workflow_record::load(&store, &bucket)?
             .ok_or_else(|| anyhow::anyhow!("no workflow record exists for this bucket"))?;
         if !record.resumable() {
             bail!("this review has no stage that can be resumed");
         }
         let current = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir).unwrap_or_default();
         match rerun_plan(&record, &current) {
-            Some(plan) => {
-                self.start_review_flow_inner(host, "branch", Some((&record, &plan)), false)
-            }
-            None => self.start_review_flow(host, "branch"),
+            Some(plan) => self.start_review_flow_inner(host, scope, Some((&record, &plan)), false),
+            None => self.start_review_flow(host, scope),
         }
     }
 

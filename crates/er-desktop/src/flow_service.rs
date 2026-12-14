@@ -141,7 +141,6 @@ pub enum Control {
     },
     Confirm,
     Decline,
-    /// A re-run reviews the branch view, as the driver's resume does.
     Rerun,
     Cancel,
     RunStandard,
@@ -170,10 +169,15 @@ pub fn run(
         Control::Decline => FlowCommand::Decline {
             er_dir: er_dir.clone(),
         },
-        Control::Rerun => FlowCommand::Rerun {
-            context: context(desktop, tab, Some("branch")),
-            er_dir: er_dir.clone(),
-        },
+        Control::Rerun => {
+            let scope = er_service::runs::resolve_review_scope_in("current", tab.content.tab.mode)
+                .map_err(failed)?;
+            FlowCommand::Rerun {
+                context: context(desktop, tab, Some(&scope)),
+                er_dir: er_dir.clone(),
+                scope,
+            }
+        }
         Control::Cancel => FlowCommand::Cancel {
             er_dir: er_dir.clone(),
         },
