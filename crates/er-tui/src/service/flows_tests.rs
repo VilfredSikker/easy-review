@@ -230,9 +230,10 @@ fn the_flow_rows_cancel_and_decline() {
         flow_until(&mut shell, "Deep asks to confirm", |live| {
             live.flow.state == FlowState::AwaitingConfirmation
         });
+        shell.told.clear();
         choose(&mut shell, 'a', "Cancel Deep review");
-        settle(&mut shell, |shell| notice(shell).starts_with("Deep review"));
-        assert_eq!(notice(&shell), "Deep review declined");
+        settle(&mut shell, |shell| told(shell, "Deep review declined"));
+        assert!(told(&shell, "Deep review declined"), "{:?}", shell.told);
         let declined = live(&shell).is_none_or(|live| {
             live.flow.arena_run_id.is_none() && live.flow.state != FlowState::AwaitingConfirmation
         });
