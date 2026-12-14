@@ -601,3 +601,15 @@ fn a_tab_on_the_branch_bucket_refuses_a_staged_or_unstaged_review() -> anyhow::R
     }
     Ok(())
 }
+
+#[test]
+fn a_history_tab_refuses_every_review() -> anyhow::Result<()> {
+    refused_in(
+        DiffMode::History,
+        &["branch", "pr", "staged", "unstaged"],
+        &|_| {
+            "AI review not available in history view — switch to All changes, PR Diff, Unstaged, or Staged"
+                .to_string()
+        },
+    )
+}

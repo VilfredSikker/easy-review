@@ -517,17 +517,18 @@ pub fn review_inputs(
 }
 
 pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, String> {
+    let unavailable = || {
+        format!(
+            "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
+            mode.git_mode()
+        )
+    };
     let resolved = if scope == "current" {
         match mode {
             DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged => mode.git_mode().to_string(),
             // Guide (tour) reviews the branch diff it was built from.
             DiffMode::PrDiff | DiffMode::Tour => "branch".to_string(),
-            _ => {
-                return Err(format!(
-                    "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
-                    mode.git_mode()
-                ));
-            }
+            _ => return Err(unavailable()),
         }
     } else if scope == "pr" {
         "branch".to_string()
@@ -543,6 +544,7 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
         return Err(format!("Invalid review scope: {scope}"));
     };
     let own = match mode {
+        DiffMode::History => return Err(unavailable()),
         DiffMode::Unstaged | DiffMode::Staged => mode.git_mode(),
         _ => "branch",
     };
