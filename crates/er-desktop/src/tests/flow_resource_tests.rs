@@ -441,3 +441,49 @@ fn the_flow_module_names_no_app() {
         }
     }
 }
+
+#[test]
+fn a_rerun_on_a_staged_tab_reviews_the_staged_view() {
+    with_storage(|dir| {
+        let sink = Arc::new(HoldingSink::default());
+        let state = flow_state(dir, local_ports(), Arc::clone(&sink));
+        let tab = open(&state, dir.path(), "a");
+        let staged = content_routes::set_tab_mode(&state, tab.0, "staged", DiffMode::Staged, None);
+        assert!(staged.is_ok(), "{staged:?}");
+        wait_until("the staged view to load", || {
+            state
+                .service
+                .tab_content(tab.0, &tab.1)
+                .is_some_and(|c| c.tab.mode == DiffMode::Staged)
+        });
+        let er_dir = bucket(&state, &tab);
+        let record = serde_json::json!({
+            "version": 1, "diff_hash": "hash", "started_at": "t0",
+            "kind": "deep",
+            "stages": [
+                { "id": "triage", "stage": "triage", "label": "Triage",
+                  "status": "complete", "diff_hash": "hash" },
+                { "id": "finding:security", "stage": "finding", "label": "Security",
+                  "status": "interrupted", "diff_hash": "hash" }
+            ]
+        });
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+            Path::new(&er_dir),
+            record,
+        );
+
+        let wire = er_service::wire_tab_key(tab.0);
+        let bucket_named = er_dir.clone();
+        let rerun = super::on_a_thread(&state, "flow rerun", move |state| {
+            let tab = crate::arena_service::tab(state, Some(wire))?;
+            flow_service::run(state, &tab, bucket_named, Control::Rerun)
+        });
+
+        assert!(rerun.is_ok(), "{rerun:?}");
+        assert!(
+            recovered(&state, &tab.1, &er_dir),
+            "no flow on the staged bucket"
+        );
+        sink.release();
+    });
+}

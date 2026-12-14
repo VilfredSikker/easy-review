@@ -251,10 +251,14 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
             er_dir,
         },
         FlowRequest::Decline { er_dir } => FlowCommand::Decline { er_dir },
-        FlowRequest::Rerun { er_dir } => FlowCommand::Rerun {
-            context: context(Some("branch")),
-            er_dir,
-        },
+        FlowRequest::Rerun { er_dir } => {
+            let scope = runs::review_scope(content, "current")?;
+            FlowCommand::Rerun {
+                context: context(Some(&scope)),
+                er_dir,
+                scope,
+            }
+        }
         FlowRequest::Cancel { er_dir } => FlowCommand::Cancel { er_dir },
         FlowRequest::RunStandard { er_dir } => FlowCommand::RunStandard {
             context: context(None),

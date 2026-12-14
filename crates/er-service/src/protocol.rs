@@ -536,6 +536,7 @@ pub enum FlowCommand {
     Rerun {
         context: FlowContext,
         er_dir: String,
+        scope: String,
     },
     Confirm {
         context: FlowContext,

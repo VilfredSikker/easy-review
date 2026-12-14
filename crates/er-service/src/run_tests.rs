@@ -613,3 +613,74 @@ fn a_history_tab_refuses_every_review() -> anyhow::Result<()> {
         },
     )
 }
+
+fn interrupted_deep(bucket: &str) {
+    let record = serde_json::json!({
+        "version": 1, "diff_hash": "hash", "started_at": "t0",
+        "kind": "deep",
+        "stages": [
+            { "id": "triage", "stage": "triage", "label": "Triage",
+              "status": "complete", "diff_hash": "hash" },
+            { "id": "finding:security", "stage": "finding", "label": "Security",
+              "status": "interrupted", "diff_hash": "hash" }
+        ]
+    });
+    std::fs::create_dir_all(bucket).unwrap_or_else(|e| panic!("bucket: {e}"));
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+        std::path::Path::new(bucket),
+        record,
+    );
+}
+
+#[test]
+fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_repo(|dir, repo| {
+            let agent = Agent::in_dir(dir);
+            let prompt = dir.join("prompt");
+            let script = format!(
+                r#"printf '%s' "$1" > "{}"; n=0; while [ ! -e "{}" ] && [ -d "{}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done"#,
+                prompt.display(),
+                agent.first.display(),
+                agent.settings.display(),
+            );
+            let config = agent.write_script_config(&script);
+            let one = r#"{ provider_id = "gated", model_id = "one" }"#;
+            let models = format!(
+                "\n[ai_hub.review_models]\nfast = [{one}]\nstandard = [{one}]\nadvanced = [{one}]\n"
+            );
+            let written = std::fs::read_to_string(&config)?;
+            std::fs::write(&config, format!("{written}{models}"))?;
+            let host = ServiceHost::new(gated_ports(Arc::default()), config);
+            let (key, content) = loaded_in(&host, repo, Some(mode))?;
+            let bucket = content.context.er_dir.clone();
+            interrupted_deep(&bucket);
+
+            let rerun = crate::FlowRequest::Rerun {
+                er_dir: bucket.clone(),
+            };
+            let answer = host
+                .flow(key, rerun)
+                .recv_timeout(WAIT)?
+                .map(|_| ())
+                .map_err(|error| format!("{error:?}"));
+            let deadline = Instant::now() + WAIT;
+            while answer.is_ok() && !prompt.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let asked = std::fs::read_to_string(&prompt).unwrap_or_default();
+            for row in host.tasks().rows() {
+                host.tasks().stop(&row.id);
+            }
+            crate::test_support::open_gate(&agent.first);
+            crate::test_support::open_gate(&agent.second);
+            assert_eq!(answer, Ok(()), "a re-run in {mode:?}");
+            assert!(
+                asked.contains(&format!("for scope `{}`", mode.git_mode())),
+                "the triage prompt names another scope: {asked}"
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
