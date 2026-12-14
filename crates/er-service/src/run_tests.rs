@@ -536,3 +536,68 @@ fn a_staged_or_unstaged_tab_refuses_a_review_of_another_diff() -> anyhow::Result
     }
     Ok(())
 }
+
+fn refused_in(
+    mode: DiffMode,
+    scopes: &[&str],
+    refusal: &dyn Fn(&str) -> String,
+) -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, content) = loaded_in(&host, repo, Some(mode))?;
+        assert_eq!(content.tab.mode, mode);
+        let bucket = content.context.er_dir.clone();
+        let mut answers = Vec::new();
+        for scope in scopes {
+            let review = RunRequest::Review {
+                scope: (*scope).into(),
+            };
+            let answer = host.run(key, review).recv_timeout(WAIT)?;
+            answers.push((*scope, answer.map_err(|e| e.message)));
+            let start = crate::FlowRequest::Start {
+                scope: (*scope).into(),
+                full: false,
+            };
+            let answer = host.flow(key, start).recv_timeout(WAIT)?;
+            answers.push((
+                *scope,
+                answer.map(|_| ()).map_err(|error| match error {
+                    crate::WorkspaceError::Failed(message) => message,
+                    other => format!("{other:?}"),
+                }),
+            ));
+        }
+        let queued: Vec<_> = (host.tasks().rows().into_iter())
+            .filter(|row| row.er_dir == bucket)
+            .map(|row| row.kind)
+            .collect();
+        let prepared = std::path::Path::new(&bucket).join("diff-tmp").exists();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        for (scope, answer) in answers {
+            assert_eq!(answer, Err(refusal(scope)), "{scope} in {mode:?}");
+        }
+        assert!(queued.is_empty(), "a refused review queued {queued:?}");
+        assert!(!prepared, "a refused review prepared its diff in {bucket}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_tab_on_the_branch_bucket_refuses_a_staged_or_unstaged_review() -> anyhow::Result<()> {
+    for (mode, view) in [(DiffMode::Branch, "All changes"), (DiffMode::Tour, "Guide")] {
+        refused_in(mode, &["staged", "unstaged"], &|scope| {
+            let label = if scope == "staged" {
+                "Staged"
+            } else {
+                "Unstaged"
+            };
+            format!("{label} review not available in {view} view — switch to {label} view")
+        })?;
+    }
+    Ok(())
+}
