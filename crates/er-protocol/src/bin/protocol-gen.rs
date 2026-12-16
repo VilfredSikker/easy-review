@@ -6,8 +6,8 @@ use std::process::ExitCode;
 
 use er_protocol::{
     Ack, AvailableBranches, Branch, Branches, Command, ErError, ExportOptions, LineCommits, Notice,
-    OpenSource, Project, ProjectReviewSettingsPatch, Projects, Resource, ResourceChanged,
-    ResourceKey, ResourceVersion, TabKey, Tabs, Versioned,
+    OpenSource, PageMessage, Project, ProjectReviewSettingsPatch, Projects, Resource,
+    ResourceChanged, ResourceKey, ResourceVersion, TabKey, Tabs, Versioned,
 };
 use ts_rs::{Config, TS};
 
@@ -59,6 +59,7 @@ fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
     OpenSource::export_all(&cfg)?;
     LineCommits::export_all(&cfg)?;
     ExportOptions::export_all(&cfg)?;
+    PageMessage::export_all(&cfg)?;
     Ok(())
 }
 
