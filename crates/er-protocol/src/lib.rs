@@ -2,6 +2,7 @@
 
 mod annotations;
 mod arena;
+mod browser_page;
 mod command;
 mod diff;
 mod direct;
@@ -30,6 +31,14 @@ pub use annotations::{
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,
     ArenaRunProgress, ArenaRunRow, ArenaRunStatus, ArenaRuns,
+};
+pub use browser_page::{
+    decode_page_message, AnchorUpdatePayload, BrowserAnchor, BrowserAnchorState, BrowserLimitation,
+    BrowserLocator, BrowserPoint, BrowserRect, BrowserSize, BrowserTarget, CaptureReadyPayload,
+    ExitAnnotatePayload, HelloPayload, HoverPayload, LegacyComposerSubmitPayload, LocationPayload,
+    PageDecodeError, PageMessage, ReadyPayload, RegionSelectPayload, SelectPayload,
+    ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_COORDINATE, MAX_DOM_CONTEXT_BYTES,
+    MAX_ENVELOPE_BYTES, MAX_REVIEWER_TEXT_BYTES, MAX_STRING_BYTES,
 };
 pub use command::{
     Ack, AnchorUpdate, Command, Disposition, LineTarget, NewUiAnnotation,
