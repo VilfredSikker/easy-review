@@ -1,5 +1,3 @@
-/* Project rules UI: write down a decision so the map stops reporting it as broken.
-   A rule allows references from one part to another (optionally of one kind), with the reason in words. */
 const PRJF = { open: null };
 function prjInspHtml(it) {
   if (it.boundary || it.from.startsWith('g:') || it.to.startsWith('g:')) return '';

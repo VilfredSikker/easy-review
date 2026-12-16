@@ -1,7 +1,3 @@
-/* Claude chat: a drawer on every tab for planning and finding improvements.
-   Claude reads the map through tools (overview, a level in detail, evidence, search, the existing advice, the library),
-   shows what it means on the Map or the Drawing (highlight), proposes changes as previews that you accept into the
-   design or discard, and writes tasks into a list that the Plan tab shows and that copies as .scratch issues. */
 const CHT = { open: false, tab: 'chat', msgs: null, tasks: null, snap: null, busy: false, ctl: null, status: '', live: '', cards: [], sample: null, ready: false };
 const chKey = k => `er-${k}:` + state.snap;
 function chLoad() { if (CHT.snap === state.snap && CHT.msgs) return; CHT.snap = state.snap; try { CHT.msgs = JSON.parse(localStorage.getItem(chKey('chat')) || '[]'); } catch (_) { CHT.msgs = []; } try { CHT.tasks = JSON.parse(localStorage.getItem(chKey('tasks')) || '[]'); } catch (_) { CHT.tasks = []; } }
@@ -9,21 +5,19 @@ function chSave() { try { localStorage.setItem(chKey('chat'), JSON.stringify(CHT
 async function chInit() { if (CHT.ready) return CHT.sample; CHT.ready = true; try { CHT.sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch (_) { CHT.sample = null; } return CHT.sample; }
 const chLevelName = l => fullName(l) || ((S.repo ? S.repo.name : S.label) + ' (whole system)');
 const chId = p => 'k' + Math.random().toString(36).slice(2, 8);
-function chResolve(ref, level) { // a part reference from Claude: a map id, a name at a level, or a name anywhere
+function chResolve(ref, level) {
   const r = String(ref || '').trim(); if (byId[r]) return r; const low = r.toLowerCase(), within = l => (byId[l] && byId[l].children || []).filter(c => !c.virtual);
   if (level != null && byId[level]) { const c = within(level).find(c => c.name.toLowerCase() === low || c.id.toLowerCase().endsWith('/' + low)); if (c) return c.id; }
   const all = Object.values(byId).filter(n => n.id && !n.virtual), hit = all.find(n => n.name.toLowerCase() === low) || all.find(n => n.id.toLowerCase().endsWith(low)); return hit ? hit.id : null;
 }
 function chWithLevel(level, fn) { const save = [VW, PT, state.path]; try { state.path = level; VW = view(level, null); PT = patterns(VW); return fn(); } finally { [VW, PT, state.path] = save; } }
 
-/* ───────── tools: read ───────── */
 function tOverview() {
   const levels = sysLevels().map(l => chWithLevel(l, () => { const own = [...VW.items.values()].filter(i => !i.boundary && i.w > 0), ex = own.filter(i => i.cat === 'break' || i.cat === 'bend'); return { level: l || '(root)', name: chLevelName(l), parts: (byId[l].children || []).filter(c => !c.virtual && c.kind !== 'external').length, exceptions: ex.length, tangles: VW.tangles.length, patterns: PT.list.filter(p => p.st !== 'neutral').map(p => `${p.name}: ${p.st}`).slice(0, 6) }; }));
   const root = byId[''], outs = (root.children || []).filter(c => c.kind === 'external').map(c => c.name), r = S.repo || {};
   const d = dsDoc(), designed = dsLevels();
   return { repo: r.name || S.label, branch: r.branch, commit: (r.commit || S.ver || '').slice(0, 10), import: chImportId(), model: S.root && S.root.source ? S.root.source.kind : 'hand-built', layersAtRoot: layerList(root), outsideSystems: outs, functionalLinesOnly: state.func, levels, designedLevels: designed.map(l => chLevelName(l)), tasks: CHT.tasks.length, currentlyViewing: { tab: state.mode, view: state.view, level: state.path || '(root)' } };
 }
-/* what identifies an import, so two people comparing numbers can tell whether they read the same one */
 function chImportId() { const r = S.repo || {}, x = S.extractor || {}; return { commit: (r.commit || '').slice(0, 10) || S.ver, uncommittedChanges: !!r.dirty, extractedAt: r.generatedAt || null, extractor: x.version ? x.version + (x.sha ? ' · ' + String(x.sha).slice(0, 10) : '') : 'unknown (older than version stamps)', note: r.dirty ? 'This import includes uncommitted local changes, so another import of the same commit can differ.' : undefined }; }
 function tLevel({ level }) {
   const l = chResolve(level, '') ?? (level === '' || level === '(root)' ? '' : null); const lv = l == null ? '' : byId[l] && byId[l].children ? l : parentOf(l);
@@ -60,7 +54,6 @@ function tAdvice() {
 }
 function tPattern({ id }) { const p = PL_BY[String(id)] || plFind(String(id)); if (!p) throw new Error('No such pattern'); return { id: p.id, name: p.name, summary: p.sum, how: p.how, flow: p.flow, use: p.use, overkill: p.avoid, cost: p.cost, door: p.door + '-way: ' + p.doorWhy, lean: p.lean, roles: PL_ROLES[p.id] ? PL_ROLES[p.id].roles.map(r => r[0] + (r[2] ? '[]' : '')) : null, rules: PL_ROLES[p.id] ? PL_ROLES[p.id].rules.map(r => r.why) : null, sources: p.src.map(r => `${PL_SRC[r[0]].a}, ${PL_SRC[r[0]].t}: ${r[1]}`) }; }
 
-/* ───────── tools: show, propose, tasks ───────── */
 function tShow({ level, parts, label, view: vw }) {
   const lv = level == null || level === '' || level === '(root)' ? '' : chResolve(level); if (lv == null || !byId[lv]) throw new Error('Unknown level: ' + level);
   const at = byId[lv].children ? lv : parentOf(lv), ids = (parts || []).map(p => chResolve(p, at)).filter(Boolean).map(id => childAt(id, at)).filter(id => id && id !== at);
@@ -145,7 +138,6 @@ async function chAsk(text) {
   CHT.busy = false; CHT.ctl = null; CHT.live = ''; CHT.cards = []; chSave(); chRender();
 }
 
-/* ───────── drawer ───────── */
 function chCardHtml(c) {
   if (c.type === 'show') return `<div class="ch-card show"><span class="ch-k">Shown</span><span>${esc(c.label || c.parts.map(id => byId[id] ? byId[id].name : id).join(', '))}</span><button type="button" class="linkbtn" data-chshow='${esc(JSON.stringify({ level: c.level, parts: c.parts, label: c.label, view: c.view }))}'>Show again</button></div>`;
   if (c.type === 'rule') { const added = prjRules().some(r => r.from === c.from && r.to === c.to && (r.kind || '') === c.kind); return `<div class="ch-card show"><span class="ch-k">${added ? 'Rule added' : 'Rule suggested'}</span><span>${esc(nameOf(c.from))} → ${esc(nameOf(c.to))}${c.kind ? ' (' + esc(c.kind) + ')' : ''}: ${esc(c.why)}</span>${added ? '' : `<button type="button" class="linkbtn" data-prjrule='${esc(JSON.stringify({ from: c.from, to: c.to, kind: c.kind, why: c.why }))}'>Add rule</button>`}</div>`; }
@@ -179,12 +171,10 @@ function chRender() {
 }
 function chRenderLive() { const el = $('chLive'); if (!el) { chRender(); return; } el.innerHTML = `<p class="note">${esc(CHT.status)}</p>${CHT.live ? bMd(CHT.live) : ''}${CHT.cards.map(chCardHtml).join('')}`; const b = $('chBody'); if (b) b.scrollTop = b.scrollHeight; }
 function chToggle(open) { CHT.open = open == null ? !CHT.open : open; try { localStorage.setItem('er-chat-open', CHT.open ? '1' : '0'); } catch (_) {} if (CHT.open) chInit().then(() => chRender()); chRender(); }
-/* the Plan tab lists the tasks */
 function chPlanHtml() {
   chLoad(); const ts = CHT.tasks.filter(t => t.status !== 'done'); if (!ts.length) return '';
   return `<section class="phase"><div class="phase-h"><span class="no" style="background:var(--sanc);color:#fff">T</span><div class="stack" style="gap:2px;max-width:62ch"><h2>Tasks <span class="note" style="font-weight:400">· ${ts.length} open</span></h2><p>Written with Claude in the chat. Open the chat's Tasks tab to change them.</p></div><div class="after"><button type="button" class="openbtn" data-chopen="tasks">Open tasks</button></div></div>${ts.map(t => `<div class="pstep"><div class="t"><b>${esc(t.title)}</b><span class="sz">${esc(t.size)}</span><span class="note">${esc(t.status)}${t.level ? ' · ' + esc(chLevelName(t.level)) : ''}</span></div>${t.why ? `<p>${esc(t.why)}</p>` : ''}${t.steps.length ? `<ol class="steps">${t.steps.map((s, i) => `<li><i>${i + 1}</i><span style="color:var(--tx)">${esc(s)}</span></li>`).join('')}</ol>` : ''}</div>`).join('')}</section>`;
 }
-/* the Map shows what Claude pointed at */
 function chMapTags(L, level) {
   const h = CHT.hlMap; if (!h || h.level !== level || !L) return ''; const rs = h.ids.map(id => L.pos[id]).filter(Boolean); if (!rs.length) return '';
   return `<g class="ch-hl">${rs.map(r => `<rect x="${r.x - 6}" y="${r.y - 6}" width="${r.w + 12}" height="${r.h + 12}" rx="12"/>`).join('')}</g>`;
