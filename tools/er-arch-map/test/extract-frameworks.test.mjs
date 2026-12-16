@@ -1,6 +1,3 @@
-// er-arch-extract: files frameworks load by where they sit (routes, middleware, Django app modules, Go package siblings,
-// Nuxt auto-imports) are live; one truly unused file per framework is still found.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +16,6 @@ function extract(files) {
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'fixture');
   const out = path.join(dir, 'out.er-arch.json'); execFileSync(process.execPath, [script, dir, '-o', out], { stdio: 'pipe' });
   const j = JSON.parse(fs.readFileSync(out, 'utf8')), idx = (rel) => j.files.findIndex((f) => f[0] === rel);
-  // live: an entry point, or the target of a reference from another file
   const live = (rel) => j.entries.includes(idx(rel)) || j.edges.some((e) => e[1] === idx(rel) && e[0] !== idx(rel));
   return { j, live };
 }
@@ -88,7 +84,6 @@ test('Astro and Remix: pages, routes, middleware, content config, root and entry
   for (const f of ['app/root.tsx', 'app/entry.server.tsx', 'app/entry.client.tsx', 'app/routes/_index.tsx']) assert.ok(r.live(f), f);
 });
 
-// one fixture per convention: every listed file is live, and `dead` is the one file nothing uses
 const cases = {
   'Python console scripts': [{ 'pyproject.toml': '[project]\nname = "tool"\n[project.scripts]\nmytool = "tool.cli:main"\n', 'tool/__init__.py': '', 'tool/cli.py': 'from tool.core import run\ndef main(): run()\n', 'tool/core.py': 'def run(): ...\n', 'tool/dead.py': 'x = 1\n' }, ['tool/cli.py', 'tool/core.py'], 'tool/dead.py'],
   'Celery tasks': [{ 'pyproject.toml': '[project]\nname = "w"\ndependencies = ["celery"]\n', 'billing/__init__.py': '', 'billing/tasks.py': 'def charge(): ...\n', 'billing/dead.py': 'y = 2\n' }, ['billing/tasks.py'], 'billing/dead.py'],

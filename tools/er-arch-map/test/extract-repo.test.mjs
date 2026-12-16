@@ -1,5 +1,3 @@
-// er-arch-extract records which commit it read and where that commit can be found again.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
