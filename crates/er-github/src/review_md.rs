@@ -38,12 +38,27 @@ pub fn collect(
             repo_slug,
             base_ref,
         } => {
-            let bytes = github
-                .file_at_ref(repo_slug, "REVIEW.md", base_ref, MAX_FILE_BYTES)
-                .ok()?;
-            let files = read_text(bytes)
-                .map(|t| vec![("REVIEW.md".to_string(), t)])
-                .unwrap_or_default();
+            let changed: Vec<String> = er_core::diff::parse_diff_headers(raw_diff)
+                .into_iter()
+                .map(|h| h.path)
+                .collect();
+            let candidates = candidate_paths(&changed);
+            let files = match github.files_at_ref(repo_slug, base_ref, &candidates, MAX_FILE_BYTES)
+            {
+                Ok(found) => found
+                    .into_iter()
+                    .filter_map(|(path, text)| Some((path, read_text(text.into_bytes())?)))
+                    .collect(),
+                Err(error) => {
+                    log::debug!("REVIEW.md batch read failed, falling back to root: {error}");
+                    github
+                        .file_at_ref(repo_slug, "REVIEW.md", base_ref, MAX_FILE_BYTES)
+                        .ok()
+                        .and_then(read_text)
+                        .map(|text| vec![("REVIEW.md".to_string(), text)])
+                        .unwrap_or_default()
+                }
+            };
             (base_ref, files)
         }
     };
@@ -53,6 +68,7 @@ pub fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{FakeGitHub, GhError};
     use er_core::review_md::MAX_TOTAL_BYTES;
     use std::path::Path;
     use std::process::Command;
@@ -97,6 +113,13 @@ mod tests {
     fn src(root: &Path) -> ReviewMdSource {
         ReviewMdSource::Git {
             repo_root: root.to_string_lossy().into_owned(),
+            base_ref: "main".into(),
+        }
+    }
+
+    fn gh_src() -> ReviewMdSource {
+        ReviewMdSource::Gh {
+            repo_slug: "acme/app".into(),
             base_ref: "main".into(),
         }
     }
@@ -229,5 +252,139 @@ mod tests {
         .unwrap();
         assert!(out.len() <= MAX_TOTAL_BYTES + 512);
         assert!(out.ends_with("more REVIEW.md files not included)"));
+    }
+
+    #[test]
+    fn collect_reads_remote_ancestors_from_one_batch() {
+        let fake = std::sync::Arc::new(FakeGitHub::default().with_files_at_ref(Ok(vec![
+            ("REVIEW.md".to_string(), "root rules".to_string()),
+            ("svc/REVIEW.md".to_string(), "svc rules".to_string()),
+        ])));
+        let ports = crate::ports::Ports::with_github(fake.clone());
+        let out = collect(
+            &*ports.git,
+            &*ports.github,
+            &gh_src(),
+            &diff_for("svc/x.rs"),
+        )
+        .unwrap();
+        let root = out.find("root rules").unwrap();
+        let svc = out.find("svc rules").unwrap();
+        assert!(root < svc, "{out}");
+        let calls = fake.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("files_at_ref("))
+                .count(),
+            1,
+            "{calls:?}"
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.contains("paths=[\"REVIEW.md\", \"svc/REVIEW.md\"]")),
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|call| call.starts_with("file_at_ref(")),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn collect_falls_back_to_root_when_the_batch_fails() {
+        let fake = std::sync::Arc::new(
+            FakeGitHub::default()
+                .with_files_at_ref(Err(GhError::NotFound {
+                    message: "batch failed".into(),
+                }))
+                .with_file_at_ref(Ok(b"root rules".to_vec())),
+        );
+        let ports = crate::ports::Ports::with_github(fake.clone());
+        let out = collect(
+            &*ports.git,
+            &*ports.github,
+            &gh_src(),
+            &diff_for("svc/x.rs"),
+        )
+        .unwrap();
+        assert!(out.contains("root rules"), "{out}");
+        assert_eq!(out.matches("## ").count(), 1, "{out}");
+        assert!(!out.contains("svc/REVIEW.md"), "{out}");
+        let calls = fake.calls();
+        assert!(
+            calls.iter().any(|call| call.starts_with("file_at_ref(")),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn collect_does_not_fall_back_when_the_batch_is_empty() {
+        let fake = std::sync::Arc::new(
+            FakeGitHub::default()
+                .with_files_at_ref(Ok(Vec::new()))
+                .with_file_at_ref(Ok(b"root rules".to_vec())),
+        );
+        let ports = crate::ports::Ports::with_github(fake.clone());
+        assert_eq!(
+            collect(
+                &*ports.git,
+                &*ports.github,
+                &gh_src(),
+                &diff_for("svc/x.rs")
+            ),
+            None
+        );
+        let calls = fake.calls();
+        assert!(
+            !calls.iter().any(|call| call.starts_with("file_at_ref(")),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn collect_is_none_when_the_batch_and_the_root_fail() {
+        let fake = std::sync::Arc::new(
+            FakeGitHub::default()
+                .with_files_at_ref(Err(GhError::NotFound {
+                    message: "batch failed".into(),
+                }))
+                .with_file_at_ref(Err(GhError::NotFound {
+                    message: "root missing".into(),
+                })),
+        );
+        let ports = crate::ports::Ports::with_github(fake);
+        assert_eq!(
+            collect(
+                &*ports.git,
+                &*ports.github,
+                &gh_src(),
+                &diff_for("svc/x.rs")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn collect_batches_at_most_sixty_four_candidates() {
+        let fake = std::sync::Arc::new(FakeGitHub::default().with_files_at_ref(Ok(Vec::new())));
+        let ports = crate::ports::Ports::with_github(fake.clone());
+        let raw: String = (0..100)
+            .map(|index| diff_for(&format!("d{index:03}/x.rs")))
+            .collect();
+        assert_eq!(collect(&*ports.git, &*ports.github, &gh_src(), &raw), None);
+        let calls = fake.calls();
+        let batch: Vec<&String> = calls
+            .iter()
+            .filter(|call| call.starts_with("files_at_ref("))
+            .collect();
+        assert_eq!(batch.len(), 1, "{calls:?}");
+        assert_eq!(batch[0].matches("REVIEW.md").count(), 64, "{}", batch[0]);
+        assert!(
+            batch[0].contains("paths=[\"REVIEW.md\", \"d000/REVIEW.md\""),
+            "{}",
+            batch[0]
+        );
     }
 }
