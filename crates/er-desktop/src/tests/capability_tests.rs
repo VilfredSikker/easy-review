@@ -82,6 +82,11 @@ fn a_local_capability_is_scoped_by_webview_not_window() {
             cap.get("windows").is_none(),
             "{name} names windows, which also covers the review children in that window"
         );
+        assert_eq!(
+            cap.get("webviews"),
+            Some(&serde_json::json!(["main"])),
+            "{name} grants more than the main webview"
+        );
     }
 }
 
