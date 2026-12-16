@@ -79,6 +79,7 @@ pub fn finding_is_escalated(ai: &AiState, path: &str, finding: &Finding) -> bool
         ai.arbiter_verdicts.get(&crate::identity::finding_key(
             path,
             finding.line_start,
+            finding.hunk_index,
             &finding.title
         )),
         Some((ArbiterRuling::Escalated, _))

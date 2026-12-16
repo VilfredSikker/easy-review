@@ -106,7 +106,7 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         );
         let before = std::fs::read_to_string(&review_path).unwrap();
 
-        let id = finding_key("src/a.rs", Some(10), "unchecked user input");
+        let id = finding_key("src/a.rs", Some(10), None, "unchecked user input");
         let arbiter_output = json!({
             "verdicts": [{
                 "finding_id": id,
