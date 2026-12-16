@@ -108,6 +108,30 @@ mod tests {
         "+line3\n",
     );
 
+    const RENAME: &str = "diff --git a/old.rs b/new.rs\nsimilarity index 90%\nrename from old.rs\nrename to new.rs\n--- a/old.rs\n+++ b/new.rs\n@@ -1,1 +1,2 @@\n a\n+b\n";
+
+    #[test]
+    fn a_rename_is_keyed_by_its_new_path() {
+        let hashes = compute_per_file_hashes(RENAME);
+        let mut keys: Vec<&str> = hashes.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec!["new.rs"]);
+        assert!(compute_per_file_hash(RENAME, "new.rs").is_some());
+    }
+
+    #[test]
+    fn a_rename_and_a_new_file_at_the_old_path_keep_two_hashes() {
+        let diff = format!(
+            "{RENAME}diff --git a/old.rs b/old.rs\nnew file mode 100644\n--- /dev/null\n+++ b/old.rs\n@@ -0,0 +1 @@\n+fresh\n"
+        );
+        let hashes = compute_per_file_hashes(&diff);
+        assert_eq!(hashes.len(), 2);
+        let mut keys: Vec<&str> = hashes.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec!["new.rs", "old.rs"]);
+        assert_ne!(hashes["new.rs"], hashes["old.rs"]);
+    }
+
     #[test]
     fn compute_diff_hash_empty_string_returns_known_sha256() {
         let hash = compute_diff_hash("");
