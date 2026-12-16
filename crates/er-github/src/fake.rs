@@ -82,6 +82,7 @@ struct FakeState {
     pr_diff: Option<Result<String, GhError>>,
     commit_shas_remote: Option<Result<(String, String), GhError>>,
     file_at_ref: Option<Result<Vec<u8>, GhError>>,
+    files_at_ref: Option<Result<Vec<(String, String)>, GhError>>,
     pr_commits: Option<Result<Vec<CommitInfo>, GhError>>,
     pr_base_branch_and_commits: Option<Result<(String, Vec<CommitInfo>), GhError>>,
     commits_remote: Option<Result<Vec<CommitInfo>, GhError>>,
@@ -514,6 +515,12 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_file_at_ref(self, value: Result<Vec<u8>, GhError>) -> Self {
         self.lock().file_at_ref = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_files_at_ref(self, value: Result<Vec<(String, String)>, GhError>) -> Self {
+        self.lock().files_at_ref = Some(value);
         self
     }
 
@@ -1405,6 +1412,21 @@ impl GitHub for FakeGitHub {
         .file_at_ref
         .clone()
         .unwrap_or_else(|| Err(unscripted("file_at_ref")))
+    }
+
+    fn files_at_ref(
+        &self,
+        repo_slug: &str,
+        git_ref: &str,
+        paths: &[String],
+        max_bytes_each: usize,
+    ) -> Result<Vec<(String, String)>, GhError> {
+        self.record(format!(
+            "files_at_ref(repo_slug={repo_slug:?}, git_ref={git_ref:?}, paths={paths:?}, max_bytes={max_bytes_each:?})"
+        ))
+        .files_at_ref
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("files_at_ref")))
     }
 
     fn pr_commits(
