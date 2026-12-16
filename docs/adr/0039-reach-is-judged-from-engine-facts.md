@@ -1,5 +1,7 @@
 # Reach is judged by the agent from facts the engine computes
 
+_Area: findings._
+
 ## Context
 
 A diff's risk depends on more than whether its code is right. A feature built

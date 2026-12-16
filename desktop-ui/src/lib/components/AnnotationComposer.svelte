@@ -1,7 +1,6 @@
 <script module lang="ts">
-  import type { UiDomContext } from "$lib/types";
+  import type { UiDomContext } from "$lib/pageTypes";
 
-  /** What a saved annotation carries to `onSave`. */
   export type AnnotationSubmission = {
     bbox: [number, number, number, number];
     selector: string | null;
@@ -13,8 +12,8 @@
 </script>
 
 <script lang="ts">
-  import { app } from "$lib/stores/app.svelte";
   import { registerBrowserAnnotationComposerDismiss } from "$lib/stores/keyboard";
+  import { screenshotTooLarge } from "$lib/screenshotLimit";
 
   export type AnnotationComposerState = {
     x: number;
@@ -98,7 +97,12 @@
       composer = null;
       return;
     }
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
+    // The workspace refuses it too; stopping here keeps the note.
+    const tooLarge = screenshotTooLarge(composer.screenshotDataUrl);
+    if (tooLarge !== null) {
+      captureError = tooLarge;
+      return;
+    }
     onSave({
       bbox: [composer.x, composer.y, composer.w, composer.h],
       selector: composer.selector,
@@ -169,6 +173,7 @@
 
   function clearScreenshot() {
     if (composer) composer.screenshotDataUrl = null;
+    captureError = null;
   }
 </script>
 

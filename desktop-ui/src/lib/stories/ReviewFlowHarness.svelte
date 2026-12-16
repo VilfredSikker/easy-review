@@ -1,13 +1,13 @@
 <script lang="ts">
-  import type { ReviewFlowSnapshot } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
-  import AiReviewCard from "$lib/components/AiReviewCard.svelte";
+  import type { ReviewFlowRecord } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import ReviewFlowStrip from "$lib/components/rpanel/ReviewFlowStrip.svelte";
   import TriageCard from "$lib/components/TriageCard.svelte";
   import { aiWithFindings, richSnapshot, triageBroadGuarded } from "./fixtures";
 
-  let { flow, showTriage = true }: { flow: ReviewFlowSnapshot | null; showTriage?: boolean } = $props();
+  let { flow, showTriage = true }: { flow: ReviewFlowRecord | null; showTriage?: boolean } = $props();
   $effect(() => {
-    app.snapshot = {
+    pageView.current = {
       ...richSnapshot,
       review_flow: flow,
       ai: { ...aiWithFindings, triage: showTriage ? triageBroadGuarded : null },
@@ -17,5 +17,5 @@
 
 <div class="flex max-w-md flex-col gap-3">
   {#if showTriage}<TriageCard triage={triageBroadGuarded} />{/if}
-  <AiReviewCard ai={{ ...aiWithFindings, triage: showTriage ? triageBroadGuarded : null }} />
+  <ReviewFlowStrip />
 </div>

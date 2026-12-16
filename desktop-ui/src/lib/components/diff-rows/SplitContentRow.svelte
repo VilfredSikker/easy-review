@@ -18,9 +18,7 @@
     rowIdx: number;
     annotationIndex: AnnotationIndex;
     commentVisibility: CommentVisibility;
-    /** Cell column capacity when word wrap is on; null = no wrap (in-panel pan). */
     wrapCols?: number | null;
-    /** Mark lines colour of the commit behind each side's line; null leaves the add/del bar. */
     commitColorLeft?: string | null;
     commitColorRight?: string | null;
   }
@@ -110,7 +108,6 @@
   data-row-identity={row.identity}
   data-row-idx={rowIdx}
 >
-  <!-- Left gutter -->
   <div
     class="leading-6 text-right gutter {left ? lineClass(left.kind) : 'diff-empty'} {selLeft(leftLn) ? 'is-selected' : ''} {commitColorLeft ? 'commit-mark' : ''}"
     style={commitColorLeft ? `--cc:${commitColorLeft}` : undefined}
@@ -125,7 +122,6 @@
       <span class="pr-2">{left?.old_num ?? ""}</span>
     {/if}
   </div>
-  <!-- Left code -->
   <div
     class="leading-6 pr-3 {cellWs} {left ? lineClass(left.kind) : 'diff-empty'} {selLeft(leftLn) ? 'is-selected' : ''}"
     style={left ? undefined : "padding-left: 0.75rem"}
@@ -152,7 +148,6 @@
       <span>&nbsp;</span>
     {/if}
   </div>
-  <!-- Right gutter -->
   <div
     class="leading-6 text-right gutter {right ? lineClass(right.kind) : 'diff-empty'} {selRight(rightLn) ? 'is-selected' : ''} {commitColorRight ? 'commit-mark' : ''}"
     style={commitColorRight ? `--cc:${commitColorRight}` : undefined}
@@ -167,7 +162,6 @@
       <span class="pr-2">{right?.new_num ?? ""}</span>
     {/if}
   </div>
-  <!-- Right code -->
   <div
     class="leading-6 pr-3 {cellWs} {right ? lineClass(right.kind) : 'diff-empty'} {selRight(rightLn) ? 'is-selected' : ''}"
     style={right ? undefined : "padding-left: 0.75rem"}

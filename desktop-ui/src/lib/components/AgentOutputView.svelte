@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { listReviewRevisions, readReviewJson } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { copyToClipboard } from "$lib/clipboard";
 
   interface RevisionSummary {
@@ -16,27 +18,27 @@
   let selectedRevisionId = $state<string>("");
   let lastRevisionsTab = $state(-1);
 
-  const commands = $derived(app.snapshot?.agent_commands ?? []);
-  const log = $derived(app.snapshot?.agent_log ?? []);
+  const commands = $derived(pageView.current?.agent_commands ?? []);
+  const log = $derived(pageView.current?.agent_log ?? []);
 
   async function loadRevisions() {
-    revisions = await invoke<RevisionSummary[]>("list_review_revisions");
+    revisions = await listReviewRevisions();
     const preferred = revisions.find((r) => r.active) ?? revisions[0];
     selectedRevisionId = preferred?.revision_id ?? "";
   }
 
   async function copyReviewJson() {
     try {
-      const content = await invoke<string>("read_review_json", { revisionId: selectedRevisionId || null });
+      const content = await readReviewJson();
       await copyToClipboard(content);
-      app.showToast("success", `Copied review.json (${content.length} bytes)`);
+      app.showToast("success", `Copied findings JSON (${content.length} bytes)`);
     } catch {
-      app.showToast("error", "No review.json found for selected revision");
+      app.showToast("error", "No review found for the selected revision");
     }
   }
 
   $effect(() => {
-    const tab = app.snapshot?.active_tab ?? -1;
+    const tab = tabsResource.tabs.length > 0 ? tabsResource.active : -1;
     if (tab === lastRevisionsTab) return;
     lastRevisionsTab = tab;
     void loadRevisions();
@@ -54,7 +56,7 @@
       </select>
     {/if}
     <button type="button" class="ml-auto px-2 py-1 text-xs border border-border rounded hover:bg-hover" onclick={copyReviewJson}>
-      Copy review.json
+      Copy findings JSON
     </button>
     <button type="button" class="px-2 py-1 text-xs border border-border rounded hover:bg-hover" onclick={() => app.setMainView("diff")}>
       Back to diff

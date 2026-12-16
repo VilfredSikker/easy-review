@@ -1,0 +1,28 @@
+[package]
+name = "er-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Agent process runtime and slot pool for easy-review"
+
+[features]
+# Compiles the test-only hooks that dependents' tests use across the crate
+# boundary. Production builds leave them out; dependents enable it from their
+# dev-dependencies.
+test-support = []
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true
+er-core = { path = "../er-core" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+er-agent = { path = ".", features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

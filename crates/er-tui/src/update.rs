@@ -1,25 +1,30 @@
 //! Release check for the status-bar hint, and the `er update` self-install.
-//! The decisions live in `er_engine::release_update`; this module only fetches.
+//! The decisions live in `er_core::release_update`; this module only fetches.
 
+use crate::release_install;
 use anyhow::{anyhow, bail, Context, Result};
-use er_engine::release_update::{self, LatestRelease};
+use er_service::front_end::release_update::{self, LatestRelease};
 use std::io::Read;
 use std::time::Duration;
 
 fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(timeout)
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
         .user_agent(concat!("easy-review-tui/", env!("CARGO_PKG_VERSION")))
-        .build()
+        .build();
+    ureq::Agent::new_with_config(config)
 }
 
 fn fetch_latest() -> Result<LatestRelease> {
-    let body = agent(Duration::from_secs(8))
+    let mut resp = agent(Duration::from_secs(8))
         .get(release_update::RELEASES_LATEST_API)
-        .set("Accept", "application/vnd.github+json")
+        .header("Accept", "application/vnd.github+json")
         .call()
-        .context("GitHub releases request failed")?
-        .into_string()?;
+        .context("GitHub releases request failed")?;
+    let body = resp
+        .body_mut()
+        .read_to_string()
+        .context("read GitHub releases body")?;
     release_update::parse_latest_release(&body)
 }
 
@@ -29,7 +34,7 @@ fn download(url: &str) -> Result<Vec<u8>> {
         .call()
         .with_context(|| format!("download {url}"))?;
     let mut bytes = Vec::new();
-    resp.into_reader().read_to_end(&mut bytes)?;
+    resp.into_body().into_reader().read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -47,12 +52,11 @@ pub fn spawn_background_check() -> std::sync::mpsc::Receiver<String> {
         return rx;
     }
     std::thread::spawn(move || {
-        let cache = release_update::check_cache_path();
-        let release = match release_update::load_cached_release(&cache, release_update::CHECK_TTL) {
+        let release = match release_update::load_cached_release(release_update::CHECK_TTL) {
             Some(r) => r,
             None => match fetch_latest() {
                 Ok(r) => {
-                    let _ = release_update::save_cached_release(&cache, &r);
+                    let _ = release_update::save_cached_release(&r);
                     r
                 }
                 Err(_) => return,
@@ -65,8 +69,6 @@ pub fn spawn_background_check() -> std::sync::mpsc::Receiver<String> {
     rx
 }
 
-/// `er update`: download the latest release for this platform, verify it
-/// against the release's SHA256SUMS, and swap it in for the running binary.
 pub fn run() -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let exe = std::env::current_exe()?.canonicalize()?;
@@ -97,18 +99,12 @@ pub fn run() -> Result<()> {
     let work = tempfile::tempdir()?;
     let archive_path = work.path().join(&asset);
     std::fs::write(&archive_path, &archive)?;
-    let status = std::process::Command::new("tar")
-        .arg("-xzf")
-        .arg(&archive_path)
-        .arg("-C")
-        .arg(work.path())
-        .status()
-        .context("run tar")?;
+    let status = crate::os_launch::extract_tar_gz(&archive_path, work.path()).context("run tar")?;
     if !status.success() {
         bail!("tar could not extract {asset}");
     }
-    release_update::replace_executable(&exe, &work.path().join("er"))?;
-    let _ = release_update::save_cached_release(&release_update::check_cache_path(), &release);
+    release_install::replace_executable(&exe, &work.path().join("er"))?;
+    let _ = release_update::save_cached_release(&release);
 
     println!(
         "Updated er {current} → {} at {}",

@@ -32,7 +32,6 @@ const EXT_TO_LANG: Record<string, string> = {
   go: "go",
 };
 
-/** Map a file path to a Shiki language id, or `null` when highlighting should be skipped. */
 export function langForPath(path: string): string | null {
   const base = path.split(/[/\\]/).pop() ?? path;
   const dot = base.lastIndexOf(".");

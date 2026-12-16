@@ -3,7 +3,7 @@ import OverviewFindings from "$lib/components/overview/OverviewFindings.svelte";
 import OverviewTour from "$lib/components/overview/OverviewTour.svelte";
 import OverviewActivity from "$lib/components/overview/OverviewActivity.svelte";
 import EmptyBucket from "$lib/components/overview/EmptyBucket.svelte";
-import type { AiSnapshot, TourSnapshot } from "$lib/types";
+import type { Ai, TourView } from "$lib/pageTypes";
 import {
   aiEmpty,
   aiWithFindings,
@@ -14,7 +14,7 @@ import {
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
-const reviewed: AiSnapshot = {
+const reviewed: Ai = {
   ...aiWithFindings,
   review_created_at: minutesAgo(19),
   findings: aiWithFindings.findings.map((f, i) => ({
@@ -29,7 +29,7 @@ const reviewed: AiSnapshot = {
   ],
 };
 
-const tour: TourSnapshot = {
+const tour: TourView = {
   available: true,
   fresh: true,
   scope: "pr",

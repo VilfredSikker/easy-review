@@ -22,7 +22,6 @@
   let msgEl = $state<HTMLDivElement | null>(null);
   let overflowing = $state(false);
 
-  // Check overflow after render or when expanded toggles
   $effect(() => {
     expanded; // track
     if (!msgEl) return;
@@ -37,7 +36,6 @@
   /** Success/info wrap inside the card instead of nowrap (avoids horizontal scrollbar). */
   const wrapsText = $derived(toast.kind === "success" || toast.kind === "info");
 
-  /** Line-clamp styles: multiline toasts clamp to 3 lines until expanded. */
   const clamp = $derived.by(() => {
     if (!isMultiline) {
       return { overflowY: "hidden", maxHeight: undefined, lineClamp: undefined };
@@ -137,7 +135,6 @@
     ? 'pb-3'
     : 'pb-2.5'} rounded-[10px] bg-ink-800 border border-ink-500/40 shadow-[0_12px_32px_rgba(0,0,0,0.28)] font-mono text-xs motion-safe:animate-[toast-in_180ms_ease-out] items-start"
 >
-  <!-- Kind icon -->
   <span class="shrink-0 w-5 h-5 rounded-md grid place-items-center {ks.iconClass} {ks.chipClass}">
     {#if toast.kind === "progress"}
       <span
@@ -151,9 +148,7 @@
     {/if}
   </span>
 
-  <!-- Body -->
   <div class="flex-1 min-w-0 flex flex-col gap-1.5">
-    <!-- Message text -->
     <div
       bind:this={msgEl}
       style:overflow-wrap="anywhere"
@@ -172,7 +167,6 @@
       <div class="text-muted leading-[1.4] -mt-1" style:overflow-wrap="anywhere">{parts.detail}</div>
     {/if}
 
-    <!-- Footer: action + show-more + copy (only when multiline or action present) -->
     {#if isMultiline || toast.action}
       <div class="flex items-center gap-2">
         {#if toast.action}

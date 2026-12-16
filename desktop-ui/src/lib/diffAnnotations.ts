@@ -12,13 +12,14 @@ import {
   type AgentFilter,
 } from "$lib/aiReviewAgents";
 import type {
-  AiSnapshot,
+  Ai,
   Confidence,
-  FileSnapshot,
+  FileView,
   FlatFinding,
-  LineSnapshot,
-  ThreadSnapshot,
-} from "$lib/types";
+  Line,
+  ThreadView,
+} from "$lib/pageTypes";
+import type { FindingMark } from "$lib/protocol/generated/FindingMark";
 import {
   ALL_VISIBLE,
   type CommentVisibility,
@@ -33,12 +34,13 @@ export interface AnnotationIndex {
   findingsByFile: Map<string, FlatFinding[]>;
   /** finding id → finding. Fast lookup for flat model row dispatch. */
   findingMap: Map<string, FlatFinding>;
+  findingFiles: Set<string>;
   /** thread id → thread snapshot. Includes both ai.threads and per-hunk threads. */
-  threadMap: Map<string, ThreadSnapshot>;
+  threadMap: Map<string, ThreadView>;
   /** Thread IDs owned by a finding (rendered inside the finding card, not as standalone thread). */
   findingThreadIds: Set<string>;
-  /** `${path}#${hunkIdx}` → ThreadSnapshot[] from `file.hunks[].threads`. */
-  threadsByHunk: Map<string, ThreadSnapshot[]>;
+  /** `${path}#${hunkIdx}` → ThreadView[] from `file.hunks[].threads`. */
+  threadsByHunk: Map<string, ThreadView[]>;
   /** Per-file thread anchor ranges for persistent multi-line highlights. */
   threadRangesByFile: Map<string, ThreadAnchorRange[]>;
   /** Stable hash; see annotationVersion. */
@@ -52,18 +54,18 @@ export interface ThreadAnchorRange {
   side: "old" | "new";
 }
 
-export function threadAnchorEnd(t: ThreadSnapshot): number {
+export function threadAnchorEnd(t: ThreadView): number {
   if (t.line_end != null && t.line_end > t.line) return t.line_end;
   return t.line;
 }
 
-export function threadReviewSide(t: ThreadSnapshot): "old" | "new" {
+export function threadReviewSide(t: ThreadView): "old" | "new" {
   return t.side === "LEFT" ? "old" : "new";
 }
 
 /** Split-view pane for a finding. New-side if the line has a new_num; old-side
  *  only when it is a del-only line. No line → new (matches unset thread side). */
-export function findingReviewSide(f: FlatFinding, hunkLines: LineSnapshot[]): "old" | "new" {
+export function findingReviewSide(f: FlatFinding, hunkLines: Line[]): "old" | "new" {
   if (f.line === null) return "new";
   if (hunkLines.some((l) => l.new_num === f.line)) return "new";
   if (hunkLines.some((l) => l.kind === "del" && l.old_num === f.line)) return "old";
@@ -71,7 +73,7 @@ export function findingReviewSide(f: FlatFinding, hunkLines: LineSnapshot[]): "o
 }
 
 export function lineInThreadAnchorRange(
-  t: ThreadSnapshot,
+  t: ThreadView,
   line: number,
   side: "old" | "new" | null,
 ): boolean {
@@ -82,13 +84,10 @@ export function lineInThreadAnchorRange(
   return line >= start && line <= hi;
 }
 
-/** Minimal AiSnapshot subset used by the helpers. */
-type AiInput = Pick<AiSnapshot, "threads" | "findings">;
+type AiInput = Pick<Ai, "threads" | "findings">;
 
-/** An `AiInput` plus the resolved rows the snapshot carries in their own array. */
 export type AiWithResolved = AiInput & { resolved_findings?: FlatFinding[] };
 
-/** Which findings the viewer has asked to see. */
 export type FindingView = {
   showResolved: boolean;
   minTrust: Confidence;
@@ -106,6 +105,28 @@ export const TRUST_RANK: Record<Confidence, number> = {
   informational: 2,
   dropped: 3,
 };
+
+const FINDING_MARK_LABEL: Record<FindingMark, string> = {
+  important: "Important",
+  nit: "Nit",
+  "pre-existing": "Pre-existing",
+};
+
+export function findingMarkLabel(finding: Pick<FlatFinding, "mark">): string | null {
+  return finding.mark === null ? null : FINDING_MARK_LABEL[finding.mark];
+}
+
+export function findingPlaceTags(finding: Pick<FlatFinding, "place" | "earlier_review">): string[] {
+  const tags: string[] = [];
+  if (finding.earlier_review) tags.push("from an earlier review");
+  if (finding.place === "unverified") tags.push("may have moved");
+  if (finding.place === "outside_hunks") tags.push("outside diff");
+  return tags;
+}
+
+export function findingDrawable(finding: Pick<FlatFinding, "place">): boolean {
+  return finding.place !== "detached";
+}
 
 const CONFIDENCE_GLYPH: Record<Confidence, string> = {
   confirmed: "✓",
@@ -158,16 +179,15 @@ export interface HunkQuery {
   idx: AnnotationIndex;
   filePath: string;
   hunkIndex: number;
-  hunkLines: LineSnapshot[];
+  hunkLines: Line[];
   mode: string;
   vis?: CommentVisibility;
 }
 
-function lineNum(line: LineSnapshot): number | null {
+function lineNum(line: Line): number | null {
   return line.new_num ?? line.old_num;
 }
 
-/** Non-cryptographic deterministic string hash (djb2). */
 function hashStr(s: string): number {
   let h = 5381;
   for (let i = 0; i < s.length; i++) {
@@ -179,18 +199,20 @@ function hashStr(s: string): number {
 function findingVersion(f: FlatFinding): number {
   return hashStr(f.id) + (f.thread_id ? hashStr(f.thread_id) : 0) +
     (f.arbiter_verdict ? hashStr(f.arbiter_verdict) : 0) +
-    hashStr(`${f.file}:${f.line}:${f.hunk_index}`);
+    hashStr(`${f.file}:${f.line}:${f.hunk_index}:${f.place}:${f.earlier_review}`);
 }
 
 export function annotationVersion(
   ai: AiInput,
-  files: FileSnapshot[],
+  files: FileView[],
   mode: string,
   vis: CommentVisibility,
   { agentFilter = ALL_REVIEWERS, severityFilter = "all" }: AnnotationFilters = {},
 ): number {
   let h = 17;
-  for (const t of ai.threads) h = (h * 31 + hashStr(t.id) + (t.resolved ? 1 : 0) + (t.stale ? 2 : 0)) | 0;
+  for (const t of ai.threads) {
+    h = (h * 31 + hashStr(t.id) + (t.resolved ? 1 : 0) + (t.stale ? 2 : 0) + (t.unverified ? 4 : 0)) | 0;
+  }
   for (const f of ai.findings) h = (h * 31 + findingVersion(f)) | 0;
   h = (h * 31 + files.length) | 0;
   for (const file of files) {
@@ -222,13 +244,13 @@ function visibleFindingsFor(
 ): FlatFinding[] {
   if (visibility.hideFindings) return [];
   return filterByAgent(findings, agentFilter).filter(
-    (f) => severityFilter === "all" || f.severity === severityFilter,
+    (f) => findingDrawable(f) && (severityFilter === "all" || f.severity === severityFilter),
   );
 }
 
 export function buildAnnotationIndex(
   ai: AiInput,
-  files: FileSnapshot[],
+  files: FileView[],
   mode: string,
   visibility: CommentVisibility,
   filters: AnnotationFilters = {},
@@ -249,10 +271,10 @@ export function buildAnnotationIndex(
     }
   }
 
-  const threadMap = new Map<string, ThreadSnapshot>();
+  const threadMap = new Map<string, ThreadView>();
   for (const t of ai.threads) threadMap.set(t.id, t);
 
-  const threadsByHunk = new Map<string, ThreadSnapshot[]>();
+  const threadsByHunk = new Map<string, ThreadView[]>();
   for (const file of files) {
     for (let i = 0; i < file.hunks.length; i++) {
       const hunk = file.hunks[i];
@@ -265,8 +287,10 @@ export function buildAnnotationIndex(
 
   const findingMap = new Map<string, FlatFinding>();
   const findingThreadIds = new Set<string>();
+  const findingFiles = new Set<string>();
   for (const f of visibleFindings) {
     findingMap.set(f.id, f);
+    findingFiles.add(f.file);
   }
   for (const f of ai.findings) {
     if (f.thread_id) findingThreadIds.add(f.thread_id);
@@ -290,6 +314,7 @@ export function buildAnnotationIndex(
     findingsByFileLine,
     findingsByFile,
     findingMap,
+    findingFiles,
     threadMap,
     findingThreadIds,
     threadsByHunk,
@@ -337,7 +362,7 @@ export function findingRendersInline(
   f: FlatFinding,
   filePath: string,
   hunkIndex: number,
-  hunkLines: LineSnapshot[],
+  hunkLines: Line[],
   mode: string,
 ): boolean {
   if (f.file !== filePath || f.line === null) return false;
@@ -400,12 +425,11 @@ export function findingsForSplitRow(
   return out;
 }
 
-/** Apply CommentVisibility + findingThreadIds gates to a per-hunk thread list. */
 function visibleThreads(
-  threads: ThreadSnapshot[],
+  threads: ThreadView[],
   findingThreadIds: Set<string>,
   vis: CommentVisibility,
-): ThreadSnapshot[] {
+): ThreadView[] {
   if (vis.hideAll) return [];
   return threads.filter(
     (t) =>
@@ -422,7 +446,7 @@ export function threadsForLine(
   q: HunkQuery,
   line: number,
   side: "old" | "new" | null = null,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const { idx, filePath, hunkIndex, vis = ALL_VISIBLE } = q;
   const threads = idx.threadsByHunk.get(`${filePath}#${hunkIndex}`) ?? [];
   return visibleThreads(threads, idx.findingThreadIds, vis).filter((t) => {
@@ -454,7 +478,7 @@ export function lineHasAnchorRangeHighlight(
 export function fallbackThreadsForHunk(
   q: HunkQuery,
   renderedLineNums: Set<number>,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const { idx, filePath, hunkIndex, vis = ALL_VISIBLE } = q;
   const threads = idx.threadsByHunk.get(`${filePath}#${hunkIndex}`) ?? [];
   return visibleThreads(threads, idx.findingThreadIds, vis).filter((t) => {
@@ -466,9 +490,9 @@ export function fallbackThreadsForHunk(
 /** Exposed for callers that need the visibility filter against a raw thread list
  *  (e.g. DiffView's current template that filters `hunk.threads` directly). */
 export function applyThreadVisibility(
-  threads: ThreadSnapshot[],
+  threads: ThreadView[],
   findingThreadIds: Set<string>,
   vis: CommentVisibility,
-): ThreadSnapshot[] {
+): ThreadView[] {
   return visibleThreads(threads, findingThreadIds, vis);
 }

@@ -1,15 +1,19 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import type { AiSnapshot, Confidence, FlatFinding } from "$lib/types";
+  import { revealErFolder } from "$lib/tabCommands";
+  import { readReviewJson } from "$lib/stores/annotationReads";
+  import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
-  import { confidenceGlyph } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { navigateToFinding } from "$lib/dom";
   import { copyToClipboard } from "$lib/clipboard";
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { baseName } from "$lib/shortFileName";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
+  import { FIX_FINDINGS_COMMAND, SEND_TO_AGENT_COMMAND } from "$lib/annotationActions";
   import {
     ALL_REVIEWERS,
     EMPTY_FINDINGS_STATUS,
@@ -21,9 +25,16 @@
   import ArenaPanelCard from "$lib/components/arena/ArenaPanelCard.svelte";
   import {
     arbiterSummary,
+    detachedFindingsLine,
+    emptyFindingsStatus,
+    notPostedSummary,
+    recurringSummary,
+    roundSummary,
     findingLens,
     findingLocation,
     findingsPanelView,
+    openFindingsLabel,
+    openFindingsTone,
     scopeToReviewer,
     SEVERITIES,
     showEscalationDetails,
@@ -33,9 +44,12 @@
   import { rightPanelFilters } from "./panelFilters.svelte";
   import PanelActions from "./PanelActions.svelte";
   import ReviewFlowStrip from "./ReviewFlowStrip.svelte";
+  import StepBackCard from "./StepBackCard.svelte";
+  import DetachedSection from "./DetachedSection.svelte";
+  import { detachedCount } from "./detachedSection";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     currentFile: string | null;
   }
 
@@ -49,6 +63,11 @@
 
   const SEV_TEXT = { high: "text-risk-high", med: "text-risk-med", low: "text-risk-low" } as const;
   const SEV_DOT = { high: "bg-risk-high", med: "bg-risk-med", low: "bg-risk-low" } as const;
+  function markTone(finding: FlatFinding): string {
+    if (finding.mark === "pre-existing") return "text-pre-existing";
+    if (finding.mark === "nit") return "text-fg-3";
+    return SEV_TEXT[finding.severity];
+  }
 
   // The gate in force: the reader's override, else the engine's default for
   // this review — tighter once an arbiter has graded it.
@@ -66,6 +85,9 @@
     }),
   );
   const arbiterLine = $derived(ai ? arbiterSummary(ai) : null);
+  const notPostedLine = $derived(ai ? notPostedSummary(ai) : null);
+  const recurringLine = $derived(ai ? recurringSummary(ai) : null);
+  const roundLine = $derived(roundSummary(ai?.round));
   const droppedFindings = $derived(ai?.dropped_findings ?? []);
   let showDropped = $state(false);
   let expandedFindingId = $state<string | null>(null);
@@ -92,6 +114,8 @@
   const leadWithNoFindings = $derived(
     !!summary && showEmptyFindingsStatus(view.openCount === 0, summary),
   );
+  const detachedFindings = $derived(detachedCount(ai, "findings"));
+  const emptyStatus = $derived(emptyFindingsStatus(detachedFindings));
   let summaryOpen = $state(false);
   const summaryExpanded = $derived(summaryOpen || view.openCount === 0);
 
@@ -103,10 +127,10 @@
       app.showToast("error", e instanceof Error ? e.message : String(e));
     }
   }
-  const flowActive = $derived(app.snapshot?.review_flow != null);
+  const flowActive = $derived(pageView.current?.review_flow != null);
 
-  const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
-  const activeTab = $derived(app.snapshot?.tabs.find((tab) => tab.is_active));
+  const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
   const hasExpertFindings = $derived((ai?.findings ?? []).some((f) => f.expert_label != null));
   const canValidateGeneralReview = $derived(
     !!ai?.has_review_json && !!reviewScope && !!activeTab && activeTab.kind !== "remote_pr",
@@ -128,9 +152,30 @@
     app.showToast("info", `Validation pass started: re-reading code for ${view.openCount} open findings`);
   }
 
+  const openCounts = $derived(ai?.open ?? null);
+  const fixRunning = $derived(
+    (pageView.current?.agent_commands ?? []).some(
+      (c) => (c.name === FIX_FINDINGS_COMMAND || c.name === SEND_TO_AGENT_COMMAND) && c.status === "running",
+    ),
+  );
+  const canFix = $derived(
+    (openCounts?.must_fix ?? 0) > 0 && !!activeTab && activeTab.kind !== "remote_pr" && !fixRunning,
+  );
+  const fixHint = $derived.by(() => {
+    if (activeTab?.kind === "remote_pr") return "Check out this PR locally to have an agent fix its findings";
+    if (fixRunning) return "An agent is already editing this tab's working tree";
+    if ((openCounts?.must_fix ?? 0) === 0) return "No open must-fix findings";
+    return "Hand the open must-fix findings to the agent to fix in the working tree";
+  });
+
+  function fixFindings() {
+    if (!canFix) return;
+    void app.cmd("fix_findings", {});
+  }
+
   async function copyFindingsJson() {
     try {
-      const raw = await invoke<string>("read_review_json", { revisionId: null });
+      const raw = await readReviewJson();
       const review = JSON.parse(raw) as {
         diff_hash?: string;
         diff_scope?: string;
@@ -150,7 +195,7 @@
       app.showToast("success", `Copied ${count} findings as JSON`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      app.showToast("error", msg.includes("review.json") ? "No review.json found" : msg);
+      app.showToast("error", msg.includes("No review") ? "No review found" : msg);
     }
   }
 
@@ -166,6 +211,8 @@
   }
 </script>
 
+<DetachedSection {ai} tab="findings" />
+
 {#if !hasReview}
   <div class="grid gap-2.5 justify-items-start py-4 px-1">
     <b class="text-[12.5px] font-semibold text-fg">Nothing in this view yet</b>
@@ -176,7 +223,10 @@
   </div>
 {:else}
   <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
-    <span>{view.openCount} findings across {view.fileCount} files</span>
+    <span>{view.openCount} findings across {view.fileCount} files{#if detachedFindings > 0}<span class="text-warning"> · {detachedFindingsLine(detachedFindings)}</span>{/if}</span>
+    {#if openCounts}
+      <span class="mono text-[11px] font-normal ml-auto {openFindingsTone(openCounts)}">{openFindingsLabel(openCounts)}</span>
+    {/if}
     {#if ai?.fresh}
       <span class="mono text-[11px] font-normal text-add-fg">fresh</span>
     {:else}
@@ -186,6 +236,10 @@
       >stale</span>
     {/if}
   </div>
+
+  {#if ai?.step_back}
+    <StepBackCard card={ai.step_back} />
+  {/if}
 
   {#if flowActive}
     <ReviewFlowStrip />
@@ -221,7 +275,7 @@
   {#if summary}
     <div class="grid gap-1 text-[12px] text-fg-2">
       {#if leadWithNoFindings}
-        <b class="text-[12px] font-medium text-add-fg">{EMPTY_FINDINGS_STATUS}</b>
+        <b class="text-[12px] font-medium {emptyStatus.tone}">{emptyStatus.text}</b>
       {/if}
       {#if summaryExpanded}
         <div class="max-h-80 overflow-y-auto">
@@ -296,8 +350,11 @@
     {/if}
   </div>
 
-  {#if view.gatedCount > 0 || arbiterLine || (ai?.arbiter_unmatched ?? 0) > 0}
+  {#if view.gatedCount > 0 || roundLine || arbiterLine || notPostedLine || recurringLine || (ai?.arbiter_unmatched ?? 0) > 0}
     <div class="grid gap-0.5 text-[11px] text-fg-3 -mt-1.5">
+      {#if roundLine}
+        <span data-testid="review-round-line">{roundLine}</span>
+      {/if}
       {#if view.gatedCount > 0}
         <span>{view.gatedCount} below the confidence gate</span>
       {/if}
@@ -308,15 +365,20 @@
           {ai.arbiter_unmatched} arbiter verdict{ai.arbiter_unmatched === 1 ? "" : "s"} no longer apply — re-run validation
         </span>
       {/if}
-      {#if arbiterLine}
+      {#each [arbiterLine, notPostedLine].filter(Boolean) as line (line)}
         <button
           type="button"
           class="text-left {droppedFindings.length > 0 ? 'hover:text-fg' : 'cursor-default'}"
           disabled={droppedFindings.length === 0}
           onclick={() => (showDropped = !showDropped)}
         >
-          {arbiterLine}{#if droppedFindings.length > 0}<span class="ml-1 underline decoration-dotted">{showDropped ? "hide" : "show"}</span>{/if}
+          {line}{#if droppedFindings.length > 0}<span class="ml-1 underline decoration-dotted">{showDropped ? "hide" : "show"}</span>{/if}
         </button>
+      {/each}
+      {#if recurringLine}
+        <span>{recurringLine}</span>
+      {/if}
+      {#if arbiterLine || notPostedLine}
         {#if showDropped}
           {#each droppedFindings as dropped (dropped.id)}
             <button type="button" class="text-left opacity-70 hover:opacity-100" onclick={() => navigateToFinding(dropped)}>
@@ -328,66 +390,88 @@
     </div>
   {/if}
 
-  <div class="grid gap-0.5 -mx-1.5">
-    {#each view.rows as finding (finding.id)}
-      {@const here = currentFile === finding.file}
-      <div class="group relative">
-        <button
-          type="button"
-          onclick={() => navigateToFinding(finding)}
-          class="relative w-full grid gap-[3px] px-2 py-[7px] pr-16 rounded-[7px] text-left hover:bg-hover
-            {here ? 'bg-accent/8' : ''} {finding.resolved ? 'opacity-50' : ''}"
-        >
-          {#if here}<span class="absolute left-0 top-2 bottom-2 w-0.5 rounded bg-accent"></span>{/if}
-          <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
-            <i class="w-1.5 h-1.5 rounded-[2px] shrink-0 {SEV_DOT[finding.severity]}"></i>
-            <span class="mono truncate" title={finding.file}>{findingLocation(baseName(finding.file), finding.line)}</span>
-            <span
-              class="mono text-[10px] w-3.5 h-3.5 inline-grid place-items-center rounded-[3px] border border-border shrink-0"
-              title="Confidence: {finding.confidence}"
-            >{confidenceGlyph(finding.confidence)}</span>
-            <span class="ml-auto truncate">{findingLens(finding)}</span>
-          </span>
-          <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
-          {#if finding.arbiter_verdict === "escalated"}
-            <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
+  {#snippet findingRow(finding: FlatFinding)}
+    {@const here = currentFile === finding.file}
+    <div class="group relative">
+      <button
+        type="button"
+        onclick={() => navigateToFinding(finding)}
+        class="relative w-full grid gap-[3px] px-2 py-[7px] pr-16 rounded-[7px] text-left hover:bg-hover
+          {here ? 'bg-accent/8' : ''} {finding.resolved ? 'opacity-50' : ''}"
+      >
+        {#if here}<span class="absolute left-0 top-2 bottom-2 w-0.5 rounded bg-accent"></span>{/if}
+        <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
+          <i class="w-1.5 h-1.5 rounded-[2px] shrink-0 {SEV_DOT[finding.severity]}"></i>
+          <span class="mono truncate" title={finding.file}>{findingLocation(baseName(finding.file), finding.line)}</span>
+          <span
+            class="mono text-[10px] w-3.5 h-3.5 inline-grid place-items-center rounded-[3px] border border-border shrink-0"
+            title="Confidence: {finding.confidence}"
+          >{confidenceGlyph(finding.confidence)}</span>
+          {#if finding.mark}
+            <span class="shrink-0 font-medium {markTone(finding)}">{findingMarkLabel(finding)}</span>
           {/if}
-        </button>
-        {#if finding.arbiter_verdict === "escalated"}
-          <button
-            type="button"
-            aria-expanded={expandedFindingId === finding.id}
-            class="px-2 pb-1 text-[11px] text-fg-3 hover:text-fg"
-            onclick={() => (expandedFindingId = expandedFindingId === finding.id ? null : finding.id)}
-          >{expandedFindingId === finding.id ? "Hide details" : "Show details"}</button>
+          <span class="ml-auto truncate">{findingLens(finding)}</span>
+        </span>
+        {#if findingPlaceTags(finding).length > 0}
+          <span class="flex flex-wrap gap-1 text-[10.5px] text-fg-3">
+            {#each findingPlaceTags(finding) as tag (tag)}
+              <span class="px-1 rounded border border-hairline">{tag}</span>
+            {/each}
+          </span>
         {/if}
+        <span class="text-[12.5px] font-medium leading-snug text-fg {finding.resolved ? 'line-through' : ''}">{finding.title}</span>
+        {#if finding.arbiter_verdict === "escalated"}
+          <span class="w-fit rounded bg-warning/14 px-1 text-[11px] text-warning" title="The verifier escalated this finding for review">Escalated</span>
+        {/if}
+      </button>
+      {#if finding.arbiter_verdict === "escalated"}
         <button
           type="button"
-          onclick={() => setResolved(finding, !finding.resolved)}
-          title={finding.resolved ? "Reopen this finding" : "Mark this finding fixed"}
-          class="absolute top-1.5 right-1 px-1.5 py-px rounded-[5px] mono text-[10.5px] text-fg-3 bg-surface border border-hairline
-            opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fg transition-opacity"
-        >{finding.resolved ? "Reopen" : "Resolve"}</button>
-        {#if showEscalationDetails(finding, expandedFindingId)}
-          <div class="px-2 pb-2 text-[12px] leading-relaxed text-fg-2">
-            <MarkdownText text={finding.message_markdown} />
-            {#if finding.arbiter_rationale}
-              <p class="mb-1 mt-2 font-medium text-fg">Why it was escalated</p>
-              <MarkdownText text={finding.arbiter_rationale} />
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <p class="px-1 py-3 text-[12px] text-fg-3">No findings pass this filter.</p>
+          aria-expanded={expandedFindingId === finding.id}
+          class="px-2 pb-1 text-[11px] text-fg-3 hover:text-fg"
+          onclick={() => (expandedFindingId = expandedFindingId === finding.id ? null : finding.id)}
+        >{expandedFindingId === finding.id ? "Hide details" : "Show details"}</button>
+      {/if}
+      <button
+        type="button"
+        onclick={() => setResolved(finding, !finding.resolved)}
+        title={finding.resolved ? "Reopen this finding" : "Mark this finding fixed"}
+        class="absolute top-1.5 right-1 px-1.5 py-px rounded-[5px] mono text-[10.5px] text-fg-3 bg-surface border border-hairline
+          opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fg transition-opacity"
+      >{finding.resolved ? "Reopen" : "Resolve"}</button>
+      {#if showEscalationDetails(finding, expandedFindingId)}
+        <div class="px-2 pb-2 text-[12px] leading-relaxed text-fg-2">
+          <MarkdownText text={finding.message_markdown} />
+          {#if finding.arbiter_rationale}
+            <p class="mb-1 mt-2 font-medium text-fg">Why it was escalated</p>
+            <MarkdownText text={finding.arbiter_rationale} />
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/snippet}
+
+  <div class="grid gap-0.5 -mx-1.5">
+    {#each view.ownRows as finding (finding.id)}
+      {@render findingRow(finding)}
     {/each}
+    {#if view.preExistingRows.length > 0}
+      <span class="px-2 pt-2 text-[11px] font-medium text-fg-3">Pre-existing ({view.preExistingRows.length})</span>
+      {#each view.preExistingRows as finding (finding.id)}
+        {@render findingRow(finding)}
+      {/each}
+    {/if}
+    {#if view.rows.length === 0}
+      <p class="px-1 py-3 text-[12px] text-fg-3">No findings pass this filter.</p>
+    {/if}
   </div>
 
   <PanelActions
     actions={[
       { glyph: "✓", label: "Validate findings", title: validateHint, disabled: !canValidate, run: validate },
-      { glyph: "⧉", label: "Copy findings JSON", title: "Copy findings from review.json for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
-      { glyph: "▢", label: "Reveal review files", title: "Open the review files folder", run: () => void invoke("reveal_er_folder").catch(() => {}) },
+      { glyph: "⚒", label: "Fix open findings", title: fixHint, disabled: !canFix, run: fixFindings },
+      { glyph: "⧉", label: "Copy findings JSON", title: "Copy the projected findings for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
+      { glyph: "▢", label: "Reveal review files", title: "Open the review files folder", run: () => void revealErFolder().catch(() => {}) },
       { glyph: "×", label: "Clear review", title: "Delete this view's review: its findings and summary", run: () => void clearReview() },
     ]}
   />

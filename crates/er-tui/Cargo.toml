@@ -11,7 +11,11 @@ name = "er"
 path = "src/main.rs"
 
 [dependencies]
-er-engine = { path = "../er-engine" }
+# The engine's types and the TUI's own effects come through the service's
+# `front_end` module, so this manifest names no other workspace crate.
+er-service = { path = "../er-service", features = ["watch"] }
+# The builders' wire types.
+er-protocol = { path = "../er-protocol" }
 
 # TUI
 ratatui = "0.30"
@@ -20,16 +24,26 @@ crossterm = "0.29"
 # CLI
 clap = { version = "4", features = ["derive"] }
 
-tui-textarea-2 = { version = "0.10.2", default-features = false, features = ["crossterm"] }
+tui-textarea-2 = { version = "0.13", default-features = false, features = ["crossterm"] }
+
+# Syntax highlighting of the diff view
+syntect = "5"
+two-face = "0.5.1"
 
 # Shared (needed for types crossing the boundary, e.g. serde derives, anyhow::Result)
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 
-# `er update` and the status-bar release check (HTTP stays out of er-engine, ADR 0026)
-ureq = { version = "2", default-features = false, features = ["tls"] }
+# `er update` and the status-bar release check (HTTP stays out of the engine crates, ADR 0026)
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
+
+[dev-dependencies]
+# The gated fake agent, the adapter fixtures and the planning worker (ADR 0067).
+er-service = { path = "../er-service", features = ["test-support"] }
+# The manifest test reads every form of a dependency table.
+toml.workspace = true
 
 [lints]
 workspace = true

@@ -19,7 +19,7 @@ See [`../_shared/REF_RESOLUTION.md`](../_shared/REF_RESOLUTION.md).
 
 - Question: Answer and discuss only. Do not edit code until the user approves a change.
 - Note: Apply the requested change unless the note is stale.
-- Finding: Validate against the current code. Fix only when explicitly requested.
+- Finding: Validate against the code under review. Fix only when explicitly requested.
 - Resolved: Take no action.
 - Stale: Reason about whether it still applies and where, then ask before acting on it.
 
@@ -66,14 +66,14 @@ bucket and should not be mixed with the local workflow.
 1. **`pr_feedback_get`** first (unless user gave `type` + `id` explicitly).
 2. Classify the selected item and act on it per **Handling rules** above. What
    that means in practice:
-   - **Question** — answer from the current code and review context, citing
+   - **Question** — answer from the code under review and review context, citing
      files and lines. Recommend a change in the reply when one is warranted,
      then wait for the user.
    - **Note** — inspect the target worktree, make the requested change, and run
      the narrowest relevant checks. Preserve unrelated work. If the note is
      ambiguous or requires a broader change than the user authorized, stop and
      ask for direction.
-   - **Finding** — reply with whether it still holds against the current code,
+   - **Finding** — reply with whether it still holds against the code under review,
      and the evidence for that verdict.
 3. **`pr_feedback_reply`** after acting:
 

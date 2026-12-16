@@ -45,10 +45,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * Interactive playground — use the Controls panel to toggle every panel,
- * the terminal drawer, and fire toasts via the bottom-left button bar.
- */
 export const Playground: Story = {
   args: {
     leftRail: "expanded",
@@ -60,9 +56,6 @@ export const Playground: Story = {
   },
 };
 
-/**
- * All panels open, terminal visible.
- */
 export const AllPanelsOpen: Story = {
   args: {
     leftRail: "expanded",
@@ -74,9 +67,6 @@ export const AllPanelsOpen: Story = {
   },
 };
 
-/**
- * Right rail collapsed to the narrow icon strip — shows CollapsedRightRail.
- */
 export const RightRailCollapsed: Story = {
   args: {
     leftRail: "expanded",
@@ -88,9 +78,6 @@ export const RightRailCollapsed: Story = {
   },
 };
 
-/**
- * Terminal drawer open with the mock prompt visible.
- */
 export const TerminalOpen: Story = {
   args: {
     leftRail: "expanded",
@@ -102,31 +89,18 @@ export const TerminalOpen: Story = {
   },
 };
 
-/**
- * The PR head moved on origin: Stale pill in the view bar and the stale banner under it.
- */
 export const StalePr: Story = {
   args: { ...Playground.args, shellState: "stale" },
 };
 
-/**
- * A local PR tab's local branch view: the banner says how the worktree differs from the PR head.
- */
 export const LocalBranch: Story = {
   args: { ...Playground.args, shellState: "local" },
 };
 
-/**
- * Tour with no tour for this view, while the PR diff view holds one.
- */
 export const TourEmpty: Story = {
   args: { ...Playground.args, shellState: "tour-empty" },
 };
 
-/**
- * Minimal chrome — left sidebar hidden, file tree collapsed, right panel hidden.
- * Maximum diff viewport.
- */
 export const MinimalChromeOnly: Story = {
   args: {
     leftRail: "hidden",

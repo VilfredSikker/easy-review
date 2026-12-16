@@ -1,11 +1,7 @@
-import { snapshotViewIdentity } from "./snapshotChrome";
-import type { AppSnapshot, FileSnapshot, ThreadSnapshot } from "./types";
+import { viewIdentity as identityOf } from "./viewIdentity";
+import type { PageView, FileView, ThreadView } from "./pageTypes";
 
-export const ADD_THREAD_COMMANDS = [
-  "add_comment",
-  "add_question",
-  "add_note",
-] as const;
+export const ADD_THREAD_COMMANDS = ["add_question", "add_note"] as const;
 
 export type AddThreadCommand = (typeof ADD_THREAD_COMMANDS)[number];
 
@@ -22,7 +18,7 @@ export interface OptimisticThread {
   id: string;
   hunkIdx: number;
   filePath: string;
-  thread: ThreadSnapshot;
+  thread: ThreadView;
   viewIdentity: string;
 }
 
@@ -37,6 +33,14 @@ export function nextOptimisticId(opts?: { now?: number; prefix?: string }): stri
   const now = opts?.now ?? Date.now();
   const prefix = opts?.prefix ?? "opt";
   return `${prefix}-${now}-${seq}`;
+}
+
+/**
+ * The client id a GitHub comment create carries. A retry reuses it so the
+ * backend can reconcile instead of posting twice.
+ */
+export function newCommentClientId(): string {
+  return nextOptimisticId({ prefix: "c" });
 }
 
 function asNumber(value: unknown): number | null {
@@ -56,8 +60,7 @@ function pick(args: Record<string, unknown>, camel: string, snake: string): unkn
   return args[camel] ?? args[snake];
 }
 
-function threadKind(command: AddThreadCommand): ThreadSnapshot["kind"] {
-  if (command === "add_comment") return "comment";
+function threadKind(command: AddThreadCommand): ThreadView["kind"] {
   if (command === "add_note") return "note";
   return "question";
 }
@@ -85,10 +88,10 @@ export function parseAddThreadArgs(
   };
 }
 
-const OPTIMISTIC_ID_PREFIX: Record<AddThreadCommand, string> = {
-  add_comment: "c",
-  add_note: "n",
-  add_question: "q",
+const KIND_ID_PREFIX: Record<ThreadView["kind"], string> = {
+  comment: "c",
+  note: "n",
+  question: "q",
 };
 
 export function buildOptimisticThread(
@@ -98,19 +101,37 @@ export function buildOptimisticThread(
   filePath: string,
   opts?: { nowIso?: string; id?: string },
 ): OptimisticThread {
-  const id = opts?.id ?? nextOptimisticId({ prefix: OPTIMISTIC_ID_PREFIX[command] });
+  return buildOptimisticThreadForKind(
+    threadKind(command),
+    parsed,
+    viewIdentity,
+    filePath,
+    opts,
+  );
+}
+
+/** A thread of an explicit kind, for a local reply that creates a comment thread. */
+export function buildOptimisticThreadForKind(
+  kind: ThreadView["kind"],
+  parsed: ParsedAddThread,
+  viewIdentity: string,
+  filePath: string,
+  opts?: { nowIso?: string; id?: string },
+): OptimisticThread {
+  const id = opts?.id ?? nextOptimisticId({ prefix: KIND_ID_PREFIX[kind] });
   const timestamp = opts?.nowIso ?? new Date().toISOString();
   const line = parsed.lineNum ?? 0;
-  const thread: ThreadSnapshot = {
+  const thread: ThreadView = {
     id,
-    kind: threadKind(command),
+    kind,
     file: filePath,
     line,
     line_end: parsed.lineNumEnd,
     side: parsed.side,
     source: "local",
-    synced: false,
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: {
       id,
@@ -121,20 +142,20 @@ export function buildOptimisticThread(
     },
     replies: [],
     promoted_to: null,
+    github_id: null,
   };
   return { id, hunkIdx: parsed.hunkIdx, filePath, thread, viewIdentity };
 }
 
-function fileForPending(snap: AppSnapshot, pending: OptimisticThread): FileSnapshot | undefined {
+function fileForPending(snap: PageView, pending: OptimisticThread): FileView | undefined {
   return snap.files.find((f) => f.path === pending.filePath);
 }
 
-function bumpAiCounts(snap: AppSnapshot, kind: ThreadSnapshot["kind"], delta: number): void {
+function bumpAiCounts(snap: PageView, kind: ThreadView["kind"], delta: number): void {
   const clamp = (n: number) => Math.max(0, n + delta);
   if (kind === "comment") {
     snap.ai.comments = clamp(snap.ai.comments);
     snap.ai.local_comment_count = clamp(snap.ai.local_comment_count);
-    snap.ai.unpushed = clamp(snap.ai.unpushed);
   } else if (kind === "question") {
     snap.ai.questions = clamp(snap.ai.questions);
   } else {
@@ -142,13 +163,13 @@ function bumpAiCounts(snap: AppSnapshot, kind: ThreadSnapshot["kind"], delta: nu
   }
 }
 
-function bumpFileCounts(file: FileSnapshot, kind: ThreadSnapshot["kind"], delta: number): void {
+function bumpFileCounts(file: FileView, kind: ThreadView["kind"], delta: number): void {
   const clamp = (n: number) => Math.max(0, n + delta);
   if (kind === "comment") file.comment_count = clamp(file.comment_count);
   else if (kind === "question") file.question_count = clamp(file.question_count);
 }
 
-const KIND_ORDER: Record<ThreadSnapshot["kind"], number> = {
+const KIND_ORDER: Record<ThreadView["kind"], number> = {
   question: 0,
   note: 1,
   comment: 2,
@@ -162,9 +183,9 @@ const KIND_ORDER: Record<ThreadSnapshot["kind"], number> = {
  * hits instead of rebuilding every row.
  */
 export function insertThreadInKindOrder(
-  threads: ThreadSnapshot[],
-  thread: ThreadSnapshot,
-): ThreadSnapshot[] {
+  threads: ThreadView[],
+  thread: ThreadView,
+): ThreadView[] {
   const rank = KIND_ORDER[thread.kind] ?? KIND_ORDER.comment;
   let at = threads.length;
   for (let i = 0; i < threads.length; i++) {
@@ -178,7 +199,7 @@ export function insertThreadInKindOrder(
   return next;
 }
 
-export function applyOptimisticThread(snap: AppSnapshot, pending: OptimisticThread): void {
+export function applyOptimisticThread(snap: PageView, pending: OptimisticThread): void {
   const already = snap.ai.threads.some((t) => t.id === pending.id);
   if (!already) {
     snap.ai.threads = insertThreadInKindOrder(snap.ai.threads, pending.thread);
@@ -195,7 +216,7 @@ export function applyOptimisticThread(snap: AppSnapshot, pending: OptimisticThre
   }
 }
 
-export function removeOptimisticThread(snap: AppSnapshot, pending: OptimisticThread): void {
+export function removeOptimisticThread(snap: PageView, pending: OptimisticThread): void {
   const inAi = snap.ai.threads.some((t) => t.id === pending.id);
   const file = fileForPending(snap, pending);
   const inHunk = Boolean(
@@ -217,10 +238,10 @@ export function removeOptimisticThread(snap: AppSnapshot, pending: OptimisticThr
 }
 
 export function reapplyOptimisticThreads(
-  snap: AppSnapshot,
+  snap: PageView,
   pending: OptimisticThread[],
 ): void {
-  const identity = snapshotViewIdentity(snap);
+  const identity = identityOf(snap);
   for (const p of pending) {
     if (p.viewIdentity !== identity) continue;
     if (snap.ai.threads.some((t) => t.id === p.id)) continue;

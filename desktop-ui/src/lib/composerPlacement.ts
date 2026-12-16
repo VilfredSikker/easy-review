@@ -10,15 +10,12 @@
  *  - {@link foldRowExtras}: how the space it occupies enters the row geometry.
  */
 
-/** Minimum shape the anchor scan needs from a flat row. */
 export interface AnchorScanRow {
   filePath: string;
 }
 
 export interface ComposerAnchorQuery {
-  /** Flat model rows, in render order. */
   rows: readonly AnchorScanRow[];
-  /** First row belonging to the anchor file. */
   startRow: number;
   filePath: string;
   /** Last line of the selection, on the selection's own side. */

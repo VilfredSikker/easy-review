@@ -1,25 +1,39 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
   import { browser, pageKey } from "$lib/stores/browser.svelte";
+  import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
+  import { copyToClipboard } from "$lib/clipboard";
+  import { ConfirmGate } from "$lib/confirmGate";
   import {
-    annotationMatchesPage,
-    BLANK_BROWSER_URL,
-    fromProxyUrl,
-    sameBrowserUrl,
-    toProxyUrl,
-  } from "$lib/stores/browserUrl";
+    handlePinDeletePayload,
+    PinDeleteConfirm,
+    type PinDeleteTarget,
+  } from "$lib/pinDelete";
+  import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
+  import { exportOptions } from "$lib/stores/exportOptions.svelte";
+  import { exportReview } from "$lib/tabCommands";
   import {
+    browserBack,
     browserEnsure,
+    browserForward,
     browserHide,
+    browserMenu,
+    browserNavigate,
     browserReload,
     browserSendToPage,
     browserSetAnnotateMode,
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
-  import type { UiDomContext } from "$lib/types";
+  import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
+  import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
+  import type { UiDomContext } from "$lib/pageTypes";
+  import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationOverlay from "./AnnotationOverlay.svelte";
+  import PinDeleteConfirmBar from "./PinDeleteConfirmBar.svelte";
   import type { AnnotationSubmission } from "./AnnotationComposer.svelte";
   import {
     composerSubmission,
@@ -36,110 +50,299 @@
   } from "$lib/stores/keyboard";
   import { overlay } from "$lib/stores/overlay.svelte";
 
-  const activeTabIdx = $derived(app.snapshot?.active_tab ?? 0);
+  let clearPageArmed = $state(false);
+  let clearAllArmed = $state(false);
+  const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
+  const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
+  let pinDeleteTarget = $state<PinDeleteTarget | null>(null);
+  let pinDeleteReady = $state(false);
+  let pinDeleteTab: TabKey | null = null;
+  let pinDeleteReadyTimer: ReturnType<typeof setTimeout> | null = null;
+  const pinDelete = new PinDeleteConfirm(
+    (t) => {
+      pinDeleteTarget = t;
+      refreshPinDeleteReady();
+      if (t !== null) {
+        pinDeleteTab = tabsResource.activeKey;
+        sendPinDeletePending(true, pinDeleteTab);
+      } else if (pinDeleteTab !== null) {
+        sendPinDeletePending(false, pinDeleteTab);
+        pinDeleteTab = null;
+      }
+    },
+    (id) => {
+      if (browser.highlightPinId === id) browser.highlightPinId = null;
+      if (browser.scrollToId === id) browser.scrollToId = null;
+      void app.cmd("delete_ui_annotation", { id });
+    },
+  );
+  const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
 
   let urlInput = $state(browser.url);
   /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
   let urlBarFocused = $state(false);
-  let lastUrlSyncTab = $state(-1);
+  let urlEl = $state<HTMLInputElement | null>(null);
+  const iconBtn =
+    "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
+  const hasPage = $derived(
+    activeTab !== null && browser.url.trim() !== "" && browser.url !== BLANK_BROWSER_URL,
+  );
+  const addressParts = $derived(splitAddress(urlInput));
+  const pageAnnotationCount = $derived(
+    (pageView.current?.ui_annotations ?? []).filter((a) =>
+      annotationMatchesPage(a.url, browser.url),
+    ).length,
+  );
+  const pageHasAnnotations = $derived(pageAnnotationCount > 0);
+  const pagePins = () =>
+    (pageView.current?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url));
+  const copyable = (a: { stale?: boolean }) => !(exportOptions.prefs.onlyUnresolved && a.stale);
+  const copyablePageCount = $derived(
+    (pageView.current?.ui_annotations ?? []).filter(
+      (a) => annotationMatchesPage(a.url, browser.url) && copyable(a),
+    ).length,
+  );
+  const copyableTotal = $derived((pageView.current?.ui_annotations ?? []).filter(copyable).length);
+  const reloadUrl = $derived(browser.url.trim() || urlInput.trim());
+  const canReload = $derived(
+    activeTab !== null && reloadUrl !== "" && reloadUrl !== BLANK_BROWSER_URL,
+  );
+
+  function openMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    void browserMenu(r.left, r.bottom + 4, {
+      tipsOn: browser.showAnnotationTooltips,
+      canClearPage: pageHasAnnotations,
+      canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0,
+      canCopyPage: copyablePageCount > 0,
+      canCopyAll: copyableTotal > 0,
+      canCopyLink: hasPage,
+      confirmClearPage: clearPageArmed,
+      confirmClearAll: clearAllArmed,
+    }, onMenuAction).catch((err) => console.warn("[er] browser menu failed", err));
+  }
+
+  function resetPendingClear() {
+    clearPageGate.reset();
+    clearAllGate.reset();
+    pinDelete.cancel("page");
+  }
+
+  function sendPinDeletePending(pending: boolean, tab: TabKey | null) {
+    if (tab === null) return;
+    browserSendToPage({ __er_pin_delete_pending: pending }, tab).catch(() => {});
+  }
+
+  function syncPinDeletePendingToPage() {
+    sendPinDeletePending(pinDeleteTarget !== null && pinDeleteTab === activeTab, activeTab);
+  }
+
+  function refreshPinDeleteReady() {
+    if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
+    pinDeleteReadyTimer = null;
+    pinDeleteReady = pinDelete.ready;
+    const at = pinDelete.readyAt;
+    if (!pinDeleteReady && at !== null) {
+      pinDeleteReadyTimer = setTimeout(refreshPinDeleteReady, Math.max(0, at - Date.now()));
+    }
+  }
+
+  function onPinDeletePointer(x: number, y: number) {
+    if (pinDelete.readyAt !== null) return;
+    pinDelete.pointer(x, y);
+    refreshPinDeleteReady();
+  }
+
+  function onPinDeleteRefused(id: string, retryInMs: number) {
+    const pin = pagePins().find((a) => a.id === id);
+    if (!pin) return;
+    void sendToPage({
+      __er_show_popover: true,
+      box: [pin.box_x, pin.box_y, pin.box_w, pin.box_h],
+      viewport: [pin.viewport_w, pin.viewport_h],
+      selector: pin.selector ?? null,
+      text: `Try again in ${Math.ceil(retryInMs / 1000)}s`,
+      ms: 2500,
+    });
+  }
+
+  function requestPinDelete(id: string) {
+    pinDelete.request(pagePins(), id, "host");
+  }
+
+  function confirmPinDelete() {
+    pinDelete.confirm(pagePins());
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (pinDeleteTarget === null || e.key !== "Escape") return;
+    e.preventDefault();
+    pinDelete.cancel("user");
+  }
+
+  function toggleAnnotate() {
+    if (browser.annotateMode) pinDelete.cancel("user");
+    void browser.setAnnotateMode(!browser.annotateMode);
+  }
+
+  const pendingClearScope = $derived(`${activeTab}|${currentPageUrl()}`);
+  $effect(() => {
+    void pendingClearScope;
+    untrack(resetPendingClear);
+  });
+
+  function onMenuAction(action: string) {
+    switch (action) {
+      case "tips":
+        void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips);
+        break;
+      case "clear_page":
+        void clearAnnotationsPage();
+        break;
+      case "clear_all":
+        void clearAnnotationsAll();
+        break;
+      case "copy_page":
+        copyAnnotationsFor("page");
+        break;
+      case "copy_all":
+        copyAnnotationsFor("all");
+        break;
+      case "copy_link":
+        void copyLink();
+        break;
+    }
+  }
+
+  function copyAnnotationsFor(scope: AnnotationCopyScope) {
+    void copyAnnotations(scope, currentPageUrl(), {
+      render: exportReview,
+      copy: copyToClipboard,
+      toast: (kind, message) => app.showToast(kind, message),
+      onlyUnresolved: exportOptions.prefs.onlyUnresolved,
+    });
+  }
+
+  const canOpenExternally = $derived(hasPage && isExternalHttpUrl(currentPageUrl()));
+
+  function openCurrentExternally() {
+    const url = currentPageUrl();
+    if (!isExternalHttpUrl(url)) return;
+    void openExternalUrl(url);
+  }
+
+  async function copyLink() {
+    const url = currentPageUrl();
+    if (!url) return;
+    try {
+      await copyToClipboard(url);
+    } catch (err) {
+      console.warn("[er] copy link failed", err);
+    }
+  }
+  let lastUrlSyncTab = $state<TabKey | null | undefined>(undefined);
   let lastSnapUrl = $state(browser.url);
   /** Native child webview pane (transparent hole in the main UI). */
   let browserPaneEl = $state<HTMLDivElement | null>(null);
   let paneWidth = $state(0);
   let paneHeight = $state(0);
 
-  /** Fallback iframe through `erp://` when native webview is unavailable. */
-  let useProxyFallback = $state(false);
-  let iframeEl = $state<HTMLIFrameElement | null>(null);
-  let iframeSrc = $state(toProxyUrl(browser.url));
-
   let paneLoading = $state(false);
-  let prefillDone = $state(false);
-  /** While set, ignore stale `__er_location` from the page we are leaving. */
-  let pendingNavigationUrl = $state<string | null>(null);
+  let openedTab = $state<TabKey | null>(null);
+  let failure = $state<PaneFailure | null>(null);
+  const shownFailure = $derived(failureFor(failure, activeTab));
 
   async function syncPaneBounds() {
-    if (!browserPaneEl || !nativeWebviewVisible || useProxyFallback) return;
+    const tab = activeTab;
+    if (!browserPaneEl || !nativeWebviewVisible || tab === null) return;
     const rect = browserPaneEl.getBoundingClientRect();
     paneWidth = rect.width;
     paneHeight = rect.height;
     if (rect.width < 1 || rect.height < 1) return;
     try {
-      await browserSetBounds(rect.left, rect.top, rect.width, rect.height, activeTabIdx);
+      await browserSetBounds(rect.left, rect.top, rect.width, rect.height, tab);
     } catch {
       // Native webview not available in web preview / tests.
     }
   }
 
-  async function openNativeBrowser(url: string) {
-    if (!url.trim() || url === BLANK_BROWSER_URL) return;
-    useProxyFallback = false;
-    paneLoading = true;
-    markWaitingForReadiness();
-    try {
-      await browserEnsure(url, activeTabIdx);
-      await syncPaneBounds();
-    } catch (err) {
-      console.warn("[er] native review browser unavailable, using proxy fallback", err);
-      useProxyFallback = true;
-      iframeSrc = toProxyUrl(url);
+  function settle(tab: TabKey, err: unknown, url: string, navigate: boolean) {
+    paneLoading = false;
+    const outcome = paneOutcome(err, tab, url, navigate);
+    if (outcome.kind === "invalid") {
+      app.showToast("error", outcome.message);
+    } else if (outcome.kind === "failed") {
+      console.warn("[er] review browser failed", err);
+      failure = outcome.failure;
+      browserHide().catch(() => {});
     }
   }
 
-  async function navigateBrowser(url: string) {
-    if (!url.trim() || url === BLANK_BROWSER_URL) return;
+  function cleared(tab: TabKey) {
+    if (failure?.tab === tab) failure = null;
+  }
+
+  async function openNativeBrowser(url: string, tab: TabKey) {
     paneLoading = true;
     markWaitingForReadiness();
-    if (useProxyFallback) {
-      iframeSrc = toProxyUrl(url);
-      return;
-    }
     try {
-      // browser_ensure creates the child webview if navigate runs before initial open finishes
-      await browserEnsure(url, activeTabIdx);
+      await browserEnsure(url, tab);
+      cleared(tab);
       await syncPaneBounds();
     } catch (err) {
-      console.warn("[er] native review browser navigation failed, using proxy fallback", err);
-      useProxyFallback = true;
-      iframeSrc = toProxyUrl(url);
+      settle(tab, err, url, false);
     }
   }
 
-  $effect(() => {
-    if (!showBrowserPane || !prefillDone) return;
-    const next = browser.url;
-    if (!next.trim() || next === BLANK_BROWSER_URL) return;
-    if (!useProxyFallback) return;
-    const proxied = toProxyUrl(next);
-    if (!sameBrowserUrl(fromProxyUrl(iframeSrc), fromProxyUrl(proxied))) {
-      paneLoading = true;
-      iframeSrc = proxied;
+  async function navigateBrowser(url: string, tab: TabKey | null = activeTab): Promise<boolean> {
+    if (!url.trim() || url === BLANK_BROWSER_URL || tab === null) return false;
+    paneLoading = true;
+    markWaitingForReadiness();
+    try {
+      await browserNavigate(url, tab);
+      cleared(tab);
+      await syncPaneBounds();
+      return true;
+    } catch (err) {
+      settle(tab, err, url, true);
+      return false;
     }
-  });
+  }
+
+  async function retry() {
+    const shown = shownFailure;
+    if (!shown) return;
+    failure = null;
+    if (shown.navigate) {
+      await navigateBrowser(shown.url, shown.tab);
+    } else {
+      openedTab = null;
+    }
+  }
+
+  function openShownFailureExternally() {
+    if (shownFailure) void openExternalUrl(shownFailure.url);
+  }
 
   $effect(() => {
-    if (!nativeWebviewVisible) {
-      if (!showBrowserPane) prefillDone = false;
-      void browserHide(activeTabIdx);
+    const tab = activeTab;
+    const url = browser.url;
+    const step = paneStep(nativeWebviewVisible, tab, openedTab, url);
+    if (step === "hide") {
+      openedTab = null;
+      browserHide(tab ?? undefined).catch(() => {});
       return;
     }
-    if (prefillDone) return;
-    const url = browser.url.trim();
-    let cancelled = false;
-    void (async () => {
-      if (url && url !== BLANK_BROWSER_URL) {
-        await openNativeBrowser(url);
-      } else {
-        urlInput = "";
-        await browserHide();
-      }
-      if (!cancelled) prefillDone = true;
-    })();
-    return () => {
-      cancelled = true;
-    };
+    if (step === "none" || tab === null) return;
+    openedTab = tab;
+    if (step === "open") {
+      void openNativeBrowser(url.trim(), tab);
+    } else {
+      urlInput = "";
+      browserHide().catch(() => {});
+    }
   });
 
   let loadingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -162,7 +365,6 @@
   } | null>(null);
 
   let livePinRect = $state<{ left: number; top: number; width: number; height: number } | null>(null);
-  let allPinRects = $state<Record<string, { left: number; top: number; width: number; height: number } | null>>({});
 
   type AnnotationReadiness = "waiting" | "ready" | "unsupported";
   let annotationReadiness = $state<AnnotationReadiness>("waiting");
@@ -172,9 +374,6 @@
     waiting: "text-warning bg-warning/15",
   };
 
-  /** Native child webview sits above the Svelte overlay — page script handles pointer. */
-  const pageHandlesAnnotate = $derived(!useProxyFallback);
-
   let composerOpenInPage = $state(false);
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
@@ -182,7 +381,7 @@
   let readinessContextKey = $state<string | null>(null);
 
   function annotationReadinessKey(): string {
-    return `${activeTabIdx}|${browser.url}|${browser.annotateMode}`;
+    return `${activeTab}|${browser.url}|${browser.annotateMode}`;
   }
 
   function clearHoverState() {
@@ -207,16 +406,10 @@
   }
 
   async function sendToPage(payload: Record<string, unknown>): Promise<void> {
-    if (useProxyFallback && iframeEl?.contentWindow) {
-      try {
-        iframeEl.contentWindow.postMessage(payload, "*");
-      } catch {
-        // ignored
-      }
-      return;
-    }
+    const tab = activeTab;
+    if (tab === null) return;
     try {
-      await browserSendToPage(payload, activeTabIdx);
+      await browserSendToPage(payload, tab);
     } catch (err) {
       console.warn("[er] browserSendToPage failed", err);
     }
@@ -229,7 +422,6 @@
   async function clearInPageAnnotationUi() {
     closePageComposer();
     clearHoverState();
-    allPinRects = {};
     if (!showBrowserPane) return;
     await sendToPage({ __er_clear_pins: true });
     await sendToPage({ __er_sync_pins: true, items: [] });
@@ -245,11 +437,7 @@
       void sendToPage({ __er_clear_pins: true });
       return;
     }
-    if (!pageHandlesAnnotate) {
-      void sendToPage({ __er_clear_pins: true });
-      return;
-    }
-    const items = (app.snapshot?.ui_annotations ?? [])
+    const items = (pageView.current?.ui_annotations ?? [])
       .filter((a) => annotationMatchesPage(a.url, browser.url))
       .map((a, i) => ({
         id: a.id,
@@ -283,7 +471,6 @@
     elementContext: string | null,
     selector: string | null = null,
   ) {
-    if (!pageHandlesAnnotate) return;
     void sendToPage({
       __er_show_popover: true,
       box: bbox,
@@ -324,30 +511,21 @@
 
   async function syncAnnotateModeToPage() {
     if (!showBrowserPane) return;
-    const active = browser.annotateMode;
-    if (pageHandlesAnnotate) {
-      try {
-        await browserSetAnnotateMode(active, activeTabIdx);
-      } catch (err) {
-        console.warn("[er] browserSetAnnotateMode failed", err);
-      }
-      return;
+    const tab = activeTab;
+    if (tab === null) return;
+    try {
+      await browserSetAnnotateMode(browser.annotateMode, tab);
+    } catch (err) {
+      console.warn("[er] browserSetAnnotateMode failed", err);
     }
-    await sendToPage({ __er_set_annotate_mode: active });
   }
 
   async function go() {
+    const tab = browserView.tab;
     const target = urlInput.trim();
-    if (!target || target === BLANK_BROWSER_URL) return;
-    paneLoading = true;
-    markWaitingForReadiness();
-    pendingNavigationUrl = target;
-    try {
-      await navigateBrowser(target);
-      await browser.setUrl(target);
-    } catch {
-      pendingNavigationUrl = null;
-    }
+    if (!target || target === BLANK_BROWSER_URL || tab === null) return;
+    if (!(await navigateBrowser(target, tab))) return;
+    await browser.setUrl(target, {}, tab);
   }
 
   async function refresh() {
@@ -355,35 +533,31 @@
     if (!url || url === BLANK_BROWSER_URL) return;
     paneLoading = true;
     markWaitingForReadiness();
-    if (useProxyFallback) {
-      try {
-        iframeEl?.contentWindow?.location.reload();
-      } catch {
-        iframeSrc = toProxyUrl(url);
-      }
-      return;
-    }
+    const tab = activeTab;
+    if (tab === null) return;
     try {
-      await browserReload(activeTabIdx);
+      await browserReload(tab);
     } catch (err) {
       console.warn("[er] browser reload failed, re-navigating", err);
-      await navigateBrowser(url);
+      await navigateBrowser(url, tab);
+    }
+  }
+
+  async function stepHistory(step: typeof browserBack) {
+    const tab = activeTab;
+    if (tab === null || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) return;
+    try {
+      await step(tab);
+    } catch (err) {
+      console.warn("[er] browser history step failed", err);
     }
   }
 
   function applyPageLocation(href: string) {
-    const real = fromProxyUrl(href);
-    if (real === "about:blank") return;
-    const pending = pendingNavigationUrl;
-    if (pending && !sameBrowserUrl(real, pending)) {
-      return;
-    }
-    if (pending && sameBrowserUrl(real, pending)) {
-      pendingNavigationUrl = null;
-    }
-    urlInput = real;
-    if (real !== browser.url) {
-      void browser.setUrl(real);
+    if (href === BLANK_BROWSER_URL) return;
+    urlInput = href;
+    if (href !== browser.url) {
+      void browser.setUrl(href);
     }
   }
 
@@ -400,53 +574,33 @@
   }
 
   // Two-step inline confirm (native confirm() is a no-op in the Tauri webview).
-  let pendingClearPage = $state(false);
-  let pendingClearAll = $state(false);
-  let clearPageTimer: ReturnType<typeof setTimeout> | undefined;
-  let clearAllTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function clearAnnotationsPage() {
-    const all = app.snapshot?.ui_annotations ?? [];
+    const all = pageView.current?.ui_annotations ?? [];
     const onPage = all.filter((a) => annotationMatchesPage(a.url, currentPageUrl()));
     const count = onPage.length;
     if (count === 0) return;
-    if (!pendingClearPage) {
-      pendingClearPage = true;
-      clearTimeout(clearPageTimer);
-      clearPageTimer = setTimeout(() => (pendingClearPage = false), 3000);
+    if (!clearPageGate.armed) {
+      clearPageGate.arm();
       return;
     }
-    clearTimeout(clearPageTimer);
-    pendingClearPage = false;
+    clearPageGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations_for_page", { pageUrl: pageKey(currentPageUrl()) });
     syncPinsToPage();
   }
 
   async function clearAnnotationsAll() {
-    const count = app.snapshot?.ui_annotations?.length ?? 0;
+    const count = pageView.current?.ui_annotations?.length ?? 0;
     if (count === 0) return;
-    if (!pendingClearAll) {
-      pendingClearAll = true;
-      clearTimeout(clearAllTimer);
-      clearAllTimer = setTimeout(() => (pendingClearAll = false), 3000);
+    if (!clearAllGate.armed) {
+      clearAllGate.arm();
       return;
     }
-    clearTimeout(clearAllTimer);
-    pendingClearAll = false;
+    clearAllGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations", {});
     syncPinsToPage();
-  }
-
-  function queryAllAnnotationRects() {
-    const anns = (app.snapshot?.ui_annotations ?? []).filter(
-      (a) => annotationMatchesPage(a.url, browser.url) && a.selector,
-    );
-    allPinRects = {};
-    for (const a of anns) {
-      void sendToPage({ __er_query_rect: true, id: a.id, selector: a.selector });
-    }
   }
 
   function onPaneReady() {
@@ -454,19 +608,11 @@
     clearHoverState();
     void syncPaneBounds();
     requestReanchor();
-    if (pageHandlesAnnotate) {
-      syncPinsToPage();
-    } else {
-      queryAllAnnotationRects();
-    }
-  }
-
-  function onIframeLoad() {
-    onPaneReady();
+    syncPinsToPage();
   }
 
   function requestReanchor() {
-    const items = (app.snapshot?.ui_annotations ?? [])
+    const items = (pageView.current?.ui_annotations ?? [])
       .filter((a) => annotationMatchesPage(a.url, browser.url) && a.selector)
       .map((a) => ({
         id: a.id,
@@ -498,10 +644,6 @@
 
   function onComposerSubmit(data: Record<string, unknown>): boolean {
     if (!data.__er_composer_submit) return false;
-    if (!app.canPaintOptimistic()) {
-      app.explainPaintBlocked();
-      return true;
-    }
     composerOpenInPage = false;
     void submitAnnotation({ ...composerSubmission(data), screenshotDataUrl: null });
     return true;
@@ -521,6 +663,7 @@
         if (browser.layout === "fullscreen") void browser.setLayout("hidden");
         return true;
       case "dismiss-overlay":
+        pinDelete.cancel("page");
         dismissBrowserAnnotationComposerNow();
         return true;
       default:
@@ -530,12 +673,8 @@
 
   function onQueryRectResult(data: Record<string, unknown>): boolean {
     if (!data.__er_query_rect_result) return false;
-    const id = stringField(data, "id");
-    const parsedRect = objectField<PageRect>(data, "rect");
-    if (id === "__pin__") {
-      livePinRect = parsedRect;
-    } else if (id) {
-      allPinRects = { ...allPinRects, [id]: parsedRect };
+    if (stringField(data, "id") === "__pin__") {
+      livePinRect = objectField<PageRect>(data, "rect");
     }
     return true;
   }
@@ -554,6 +693,11 @@
     onComposerSubmit,
     onPageShortcut,
     (data) => {
+      if (data.__er_annotate_off !== true) return false;
+      void browser.setAnnotateMode(false);
+      return true;
+    },
+    (data) => {
       if (!data.__er_composer_cancel) return false;
       closePageComposer();
       clearHoverState();
@@ -569,6 +713,7 @@
       const readyHref = stringField(data, "href");
       if (readyHref) applyPageLocation(readyHref);
       void syncAnnotateModeToPage();
+      syncPinDeletePendingToPage();
       return true;
     },
     (data) => {
@@ -584,6 +729,7 @@
       return true;
     },
     onReanchorResult,
+    (data) => handlePinDeletePayload(data, pinDelete, pagePins(), onPinDeleteRefused),
     (data) => {
       if (data.__er_annotate && browser.annotateMode) {
         browser.pendingIframeClick = iframeClick(data);
@@ -599,13 +745,7 @@
     }
   }
 
-  function onWindowMessage(e: MessageEvent) {
-    const data = e.data as Record<string, unknown> | null;
-    if (!data || typeof data !== "object") return;
-    handleBrowserPayload(data);
-  }
-
-  function submitAnnotation({
+  async function submitAnnotation({
     bbox,
     selector,
     text,
@@ -613,17 +753,25 @@
     elementContext,
     domContext,
   }: AnnotationSubmission) {
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
-    void app.cmd("add_ui_annotation", {
-      url: pageKey(browser.url),
-      selector,
-      bbox,
-      viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
-      text,
-      screenshotDataUrl,
-      elementContext,
-      domContext,
-    });
+    try {
+      await app.cmd(
+        "add_ui_annotation",
+        {
+          url: pageKey(browser.url),
+          selector,
+          bbox,
+          viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
+          text,
+          screenshotDataUrl,
+          elementContext,
+          domContext,
+        },
+        { throwOnError: true },
+      );
+    } catch {
+      // `app.cmd` already reported the failure; nothing saved to show.
+      return;
+    }
     showSavedPopover(bbox, text, elementContext, selector);
     syncPinsToPage();
   }
@@ -632,7 +780,7 @@
   let unlistenBrowser: (() => void) | null = null;
 
   $effect(() => {
-    if (composerOpenInPage && pageHandlesAnnotate) {
+    if (composerOpenInPage) {
       registerBrowserAnnotationComposerDismiss(() => {
         closePageComposer();
         clearHoverState();
@@ -644,7 +792,6 @@
 
   onMount(() => {
     if (browser.annotateMode) markWaitingForReadiness();
-    window.addEventListener("message", onWindowMessage);
     void listenBrowserMessages((payload) => {
       handleBrowserPayload(payload);
       if ((payload as { __er_ready?: boolean }).__er_ready) {
@@ -666,8 +813,9 @@
   });
 
   onDestroy(() => {
-    window.removeEventListener("message", onWindowMessage);
     unlistenBrowser?.();
+    resetPendingClear();
+    if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
     resizeObserver?.disconnect();
     if (readinessTimer !== null) clearTimeout(readinessTimer);
     if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
@@ -678,7 +826,7 @@
   // Sync URL bar from tab state when switching tabs or when committed URL changes
   // (Go, in-page navigation) — never while the user is typing (snapshot polls).
   $effect(() => {
-    const tab = activeTabIdx;
+    const tab = activeTab;
     const snapUrl = browser.url;
     if (tab !== lastUrlSyncTab) {
       lastUrlSyncTab = tab;
@@ -709,13 +857,11 @@
           markWaitingForReadiness();
         }
       }
-      queryAllAnnotationRects();
       syncAnnotateModeToPage();
     }
   });
 
   $effect(() => {
-    if (!pageHandlesAnnotate) return;
     const p = browser.pendingIframeClick;
     if (!p || !browser.annotateMode || composerOpenInPage) return;
     const hovered = hoveredEl;
@@ -745,26 +891,16 @@
     clearHoverState();
   });
 
-  $effect(() => {
-    void useProxyFallback;
-    syncAnnotateModeToPage();
-  });
-
   // Single debounced path for poll/resize-driven pin sync (avoids triple IPC per snapshot).
   $effect(() => {
     if (!showBrowserPane) return;
-    void activeTabIdx;
-    void pageHandlesAnnotate;
+    void activeTab;
     void browser.url;
     void browser.showAnnotationTooltips;
-    void app.snapshot?.ui_annotations?.length;
+    void pageView.current?.ui_annotations?.length;
     void paneWidth;
     void paneHeight;
-    if (pageHandlesAnnotate) {
-      scheduleSyncPins();
-    } else {
-      queryAllAnnotationRects();
-    }
+    scheduleSyncPins();
     return () => {
       if (syncPinsTimer !== null) {
         clearTimeout(syncPinsTimer);
@@ -774,47 +910,123 @@
   });
 
   $effect(() => {
+    pinDelete.retain(pagePins());
+  });
+
+  let annotateWasOn = browser.annotateMode;
+  $effect(() => {
+    const on = browser.annotateMode;
+    if (annotateWasOn && !on) pinDelete.cancel("page");
+    annotateWasOn = on;
+  });
+
+  $effect(() => {
+    if (!showBrowserPane) pinDelete.cancel("gone");
+  });
+
+  $effect(() => {
+    void activeTab;
+    untrack(syncPinDeletePendingToPage);
+  });
+
+  $effect(() => {
     void nativeWebviewVisible;
-    void activeTabIdx;
+    void activeTab;
     void syncPaneBounds();
   });
 
   $effect(() => {
-    void activeTabIdx;
+    void activeTab;
     void browser.url;
     if (showBrowserPane) void syncAnnotateModeToPage();
   });
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 <div
   class="flex flex-col h-full w-full bg-bg border-l border-hairline"
   role="region"
   aria-label="Browser view"
 >
-  <div class="flex items-center gap-1 px-2 py-1.5 border-b border-hairline shrink-0">
-    <input
-      bind:value={urlInput}
-      onfocus={() => { urlBarFocused = true; }}
-      onblur={() => { urlBarFocused = false; }}
-      onkeydown={onUrlKeydown}
-      class="flex-1 min-w-0 h-[26px] bg-surface rounded-[7px] px-2.5 text-[11px] outline-none mono focus:ring-1 focus:ring-accent/50"
-      placeholder="http://localhost:5173"
-      title="Use localhost consistently — cookies differ from 127.0.0.1"
-    />
+  <div class="flex items-center gap-1 px-2 py-1.5 border-b border-hairline shrink-0" data-testid="browser-toolbar">
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded bg-hover hover:opacity-80"
-      onclick={() => void go()}
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => void stepHistory(browserBack)}
+      disabled={!hasPage}
+      title="Back"
+      aria-label="Back"
+      data-testid="browser-back"
     >
-      Go
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13 8H3M7 4L3 8l4 4" />
+      </svg>
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded bg-hover hover:opacity-80"
-      onclick={() => void refresh()}
-      title="Reload page"
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => void stepHistory(browserForward)}
+      disabled={!hasPage}
+      title="Forward"
+      aria-label="Forward"
+      data-testid="browser-forward"
     >
-      Refresh
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 8h10M9 4l4 4-4 4" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => void refresh()}
+      disabled={!canReload}
+      title="Reload page"
+      aria-label="Reload page"
+      data-testid="browser-reload"
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.06M13.5 2.5v3h-3" />
+      </svg>
+    </button>
+    <div
+      class="relative flex-1 min-w-0 h-[26px] bg-surface rounded-full focus-within:ring-1 focus-within:ring-accent/50"
+      data-testid="browser-address"
+    >
+      <input
+        bind:this={urlEl}
+        bind:value={urlInput}
+        onfocus={() => { urlBarFocused = true; }}
+        onblur={() => { urlBarFocused = false; }}
+        onkeydown={onUrlKeydown}
+        class="absolute inset-0 w-full h-full bg-transparent rounded-full px-3 text-[11px] outline-none mono {urlBarFocused || !urlInput.trim() ? '' : 'text-transparent caret-transparent selection:bg-transparent'}"
+        placeholder="http://localhost:5173"
+        aria-label="Address"
+        title="Use localhost consistently — cookies differ from 127.0.0.1"
+      />
+      {#if !urlBarFocused && urlInput.trim()}
+        <div
+          class="absolute inset-0 flex items-center px-3 text-[11px] mono pointer-events-none overflow-hidden whitespace-nowrap"
+          data-testid="browser-address-display"
+        >
+          <span class="truncate min-w-0">
+            <span class="text-fg">{addressParts.host}</span><span class="text-muted">{addressParts.rest}</span>
+          </span>
+        </div>
+      {/if}
+    </div>
+    <button
+      type="button"
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={openCurrentExternally}
+      disabled={!canOpenExternally}
+      title="Open in browser"
+      aria-label="Open in browser"
+      data-testid="browser-open-external"
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
+      </svg>
     </button>
     {#if browser.annotateMode}
       <span
@@ -825,56 +1037,105 @@
     {/if}
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded {browser.annotateMode ? 'bg-accent text-on-accent' : 'bg-hover'}"
-      onclick={() => void browser.setAnnotateMode(!browser.annotateMode)}
-      title="Click elements on the page to leave an annotation"
+      class="{iconBtn} relative text-fg-3"
+      onclick={toggleAnnotate}
+      aria-pressed={browser.annotateMode}
+      title={browser.annotateMode ? "Stop annotating" : "Annotate: click elements on the page to leave a note"}
+      aria-label="Annotate"
+      data-testid="browser-annotate"
     >
-      {browser.annotateMode ? "Annotating…" : "Annotate"}
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H7l-3 2.5V11h-.5a1 1 0 0 1-1-1z" />
+      </svg>
+      {#if pageAnnotationCount > 0}
+        <span
+          class="absolute -right-0.5 -top-0.5 min-w-[14px] rounded-full bg-accent px-1 text-center font-mono text-[9px] leading-[14px] text-on-accent"
+          data-testid="browser-annotation-count"
+        >{pageAnnotationCount}</span>
+      {/if}
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded {browser.showAnnotationTooltips ? 'bg-hover text-fg' : 'hover:bg-hover text-muted'}"
-      onclick={() => void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips)}
-      title="Show note bubbles for all visible annotations"
-      aria-pressed={browser.showAnnotationTooltips}
+      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+      onclick={() => copyAnnotationsFor("page")}
+      disabled={copyablePageCount === 0}
+      title="Copy annotations"
+      aria-label="Copy annotations"
+      data-testid="browser-copy-annotations"
     >
-      Tips
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+      </svg>
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded disabled:opacity-40 {pendingClearPage ? 'bg-error/15 text-error' : 'hover:bg-error/15 text-muted hover:text-error'}"
-      onclick={clearAnnotationsPage}
-      disabled={!(app.snapshot?.ui_annotations ?? []).some((a) =>
-        annotationMatchesPage(a.url, currentPageUrl()),
-      )}
-      title={pendingClearPage ? "Click again to confirm" : "Clear annotations on this page"}
+      class="{iconBtn} text-fg-3"
+      onclick={openMenu}
+      aria-haspopup="menu"
+      title="More actions"
+      aria-label="More actions"
+      data-testid="browser-more"
     >
-      {pendingClearPage ? "Confirm clear?" : "Clear page"}
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <circle cx="3.5" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="12.5" cy="8" r="1.2" />
+      </svg>
     </button>
     <button
       type="button"
-      class="text-xs px-2 py-1 rounded disabled:opacity-40 {pendingClearAll ? 'bg-error/15 text-error' : 'hover:bg-error/15 text-muted hover:text-error'}"
-      onclick={clearAnnotationsAll}
-      disabled={(app.snapshot?.ui_annotations?.length ?? 0) === 0}
-      title={pendingClearAll ? "Click again to confirm" : "Clear all UI annotations on this review tab"}
-    >
-      {pendingClearAll ? "Confirm clear all?" : "Clear all"}
-    </button>
-    <button
-      type="button"
-      class="text-xs px-2 py-1 rounded hover:bg-hover text-muted"
+      class="{iconBtn} text-fg-3"
       onclick={close}
+      title="Close browser view"
       aria-label="Close browser view"
+      data-testid="browser-close"
     >
-      ✕
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+      </svg>
     </button>
   </div>
+
+  {#if pinDeleteTarget}
+    <PinDeleteConfirmBar
+      target={pinDeleteTarget}
+      ready={pinDeleteReady}
+      onConfirm={confirmPinDelete}
+      onCancel={() => pinDelete.cancel("user")}
+      onPointer={onPinDeletePointer}
+    />
+  {/if}
 
   <div
     bind:this={browserPaneEl}
     class="relative flex-1 overflow-hidden bg-transparent pointer-events-none"
   >
-    {#if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
+    {#if shownFailure}
+      <div
+        class="absolute inset-0 z-20 flex items-center justify-center bg-bg pointer-events-auto"
+        role="alert"
+      >
+        <div class="flex max-w-[28rem] flex-col gap-2 px-4 text-xs">
+          <span class="text-error">This page could not open in the review browser.</span>
+          <span class="mono break-all text-fg-2">{shownFailure.url}</span>
+          <span class="text-muted break-words">{shownFailure.message}</span>
+          <div class="flex gap-1.5 pt-1">
+            <button
+              type="button"
+              class="px-2 py-1 rounded bg-hover hover:opacity-80"
+              onclick={() => void retry()}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              class="px-2 py-1 rounded hover:bg-hover text-muted hover:text-fg"
+              onclick={openShownFailureExternally}
+            >
+              Open in browser
+            </button>
+          </div>
+        </div>
+      </div>
+    {:else if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
       <div
         class="absolute inset-0 z-10 flex items-center justify-center bg-surface/80 text-sm text-muted pointer-events-none"
         aria-live="polite"
@@ -889,33 +1150,20 @@
         role="status"
       >
         Annotations need the embedded browser — reload this page or restart Easy Review.
-        {#if useProxyFallback}
-          <span class="block mt-1 text-warning/80">Using proxy fallback; native webview unavailable.</span>
-        {/if}
       </div>
-    {/if}
-
-    {#if useProxyFallback}
-      <iframe
-        bind:this={iframeEl}
-        src={iframeSrc}
-        title="Embedded browser (proxy)"
-        class="absolute inset-0 w-full h-full border-0 bg-white pointer-events-auto"
-        onload={onIframeLoad}
-      ></iframe>
     {/if}
 
     <div class="absolute inset-0 z-30 pointer-events-none">
       <AnnotationOverlay
         width={paneWidth}
         height={paneHeight}
-        {pageHandlesAnnotate}
+        pageHandlesAnnotate
         {hoveredEl}
         {livePinRect}
-        {allPinRects}
         {onHoverPin}
         {queryHoverAt}
         onPointerLeave={clearHoverState}
+        onDeletePin={requestPinDelete}
         getIframeRect={() => browserPaneEl?.getBoundingClientRect() ?? null}
         onSubmit={submitAnnotation}
       />

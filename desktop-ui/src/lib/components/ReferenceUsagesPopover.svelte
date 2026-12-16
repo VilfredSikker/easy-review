@@ -43,7 +43,6 @@
     /** Jump to a usage. The parent expands the file first when it's collapsed,
      *  so the whole usage (with its stable anchor) is handed over, not a row. */
     onJump: (usage: UsageLine) => void;
-    /** Surrounding lines for a usage (shown when a row is expanded). */
     getContext: (u: UsageLine) => UsageContextLine[];
   }
   const { identifier, usages, anchor, onJump, getContext }: Props = $props();
@@ -59,11 +58,8 @@
   let popW = $state(0);
   let popH = $state(0);
   let selectedIdx = $state(0);
-  /** Flat indices with their context lines expanded inline. */
   let expanded = $state(new Set<number>());
 
-  // Reset keyboard selection and expansion whenever the identifier (and thus
-  // the list) changes.
   $effect(() => {
     void identifier;
     selectedIdx = 0;
@@ -116,7 +112,6 @@
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  /** Match emphasis for expanded context lines (popover = identifier mode). */
   function segments(text: string): Array<{ text: string; match: boolean }> {
     const ranges = findMatchRanges(text, identifier, refHighlight.matchOptions);
     if (ranges.length === 0) return [{ text, match: false }];

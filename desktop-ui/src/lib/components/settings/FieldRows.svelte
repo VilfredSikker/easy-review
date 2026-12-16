@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ConfigFieldValue } from "$lib/types";
+  import type { ConfigFieldValue } from "$lib/pageTypes";
   import Toggle from "./Toggle.svelte";
   import OptionGroup from "./OptionGroup.svelte";
   import SettingsTextField from "./SettingsTextField.svelte";
@@ -10,8 +10,6 @@
   interface Props {
     fields: ConfigValueField[];
     warnings?: Record<string, string | null>;
-    /** Per-key description overrides, where the page words a row differently
-     *  from the engine's catalog. */
     descriptions?: Record<string, string>;
     onpatch: (key: string, value: ConfigFieldValue) => Promise<void>;
   }

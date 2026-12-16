@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { ArenaFinding, ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaFinding, ArenaRunView } from "$lib/types/arena";
   import { arenaStats, finalTruthFindings, pendingAcceptanceFindings } from "$lib/arena/projections";
   import { basename, severityTone, verdictLabel, verdictPillClass } from "$lib/arena/display";
 
   import { arena } from "$lib/stores/arena.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     selectedId: string | null;
     onSelect: (id: string) => void;
     flowAcceptance?: boolean;
@@ -141,6 +141,9 @@
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="text-[12px] font-medium text-[var(--arena-fg)]">{f.title}</span>
                   <span class={verdictPillClass(f.verdict)}>{verdictLabel(f.verdict)}</span>
+                  {#if f.pre_existing}
+                    <span class="arena-pill arena-pill--pre-existing" title="A real bug this change did not introduce">Pre-existing</span>
+                  {/if}
                   <span class="mono text-[10px] text-[var(--arena-fg-subtle)]"
                     >{Math.round(f.confidence * 100)}%</span
                   >

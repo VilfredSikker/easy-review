@@ -9,19 +9,17 @@
   import { hangingIndentStyle } from "$lib/lineWrap";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
   import DiffLineContent from "./DiffLineContent.svelte";
-  import type { LineSnapshot } from "$lib/types";
+  import type { Line } from "$lib/pageTypes";
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "content-unified" }>;
-    line: LineSnapshot;
-    partner: LineSnapshot | null;
+    line: Line;
+    partner: Line | null;
     filePath: string;
     rowIdx: number;
     annotationIndex: AnnotationIndex;
     commentVisibility: CommentVisibility;
-    /** Cell column capacity when word wrap is on; null = no wrap (in-panel pan). */
     wrapCols?: number | null;
-    /** Mark lines colour of the commit behind this line; null leaves the add/del bar. */
     commitColor?: string | null;
   }
   const {

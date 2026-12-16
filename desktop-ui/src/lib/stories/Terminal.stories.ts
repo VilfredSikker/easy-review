@@ -1,9 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import TerminalHarness from "./TerminalHarness.svelte";
 
-// Storybook has no Tauri runtime, so we can't spawn a real PTY. The harness
-// renders a raw xterm.js instance pre-filled with fixture bytes — enough to
-// verify the visual style without invoking the Rust side.
 const meta = {
   title: "Components/Terminal",
   component: TerminalHarness,
@@ -26,9 +23,6 @@ export const WithMockedOutput: Story = {
   },
 };
 
-// Visual-only mock of the new toolbar (branch label + insert-checkout button +
-// close). The harness renders a static toolbar above the xterm so reviewers
-// can eyeball spacing/tokens without a real PTY.
 export const WithCheckoutToolbar: Story = {
   args: {
     branch: "feat/terminal-drawer",

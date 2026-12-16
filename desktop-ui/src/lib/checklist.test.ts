@@ -5,9 +5,9 @@ import {
   checklistProgress,
   groupChecklistItems,
 } from "./checklist";
-import type { ChecklistItemSnapshot } from "./types";
+import type { ChecklistItemView } from "./pageTypes";
 
-function item(overrides: Partial<ChecklistItemSnapshot> = {}): ChecklistItemSnapshot {
+function item(overrides: Partial<ChecklistItemView> = {}): ChecklistItemView {
   return {
     id: "c-1",
     text: "An outcome worth confirming",
@@ -46,14 +46,10 @@ describe("groupChecklistItems", () => {
     ];
     const groups = groupChecklistItems(items);
 
-    // schema precedes auth in the canonical order; the two entries with no
-    // canonical position follow both, in file order.
     expect(groups.map((g) => g.category)).toEqual(["schema", "auth", "correctness", ""]);
     expect(CHECKLIST_CATEGORY_ORDER.indexOf("schema")).toBeLessThan(
       CHECKLIST_CATEGORY_ORDER.indexOf("auth"),
     );
-    // Two items sharing an unknown category stay in one group, in the order the
-    // generator wrote them.
     const custom = groups.find((g) => g.category === "correctness")!;
     expect(custom.rows.map((r) => r.item.id)).toEqual(["custom-1", "custom-2"]);
   });

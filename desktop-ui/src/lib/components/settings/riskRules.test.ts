@@ -32,7 +32,6 @@ describe("risk rule drafts", () => {
   it("refuses an empty pattern and a project rule with no repo", () => {
     expect(draftProblem(draft({ pattern: "  " }), "er", [])).toContain("pattern");
     expect(draftProblem(draft(), "", [])).toContain("repo");
-    // A user rule applies everywhere, so it needs no repo.
     expect(draftProblem(draft({ source: "user" }), "", [])).toBeNull();
   });
 
@@ -40,7 +39,6 @@ describe("risk rule drafts", () => {
     const rules = [rule("db/**", "project")];
     expect(draftProblem(draft(), "er", rules)).toContain("already");
     expect(draftProblem(draft({ source: "user" }), "er", rules)).toBeNull();
-    // Editing a rule in place is not a clash with itself.
     expect(draftProblem(draft(), "er", rules, "db/**")).toBeNull();
   });
 

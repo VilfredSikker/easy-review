@@ -1,4 +1,4 @@
-import type { ConfigFieldValue, ConfigHubField } from "$lib/types";
+import type { ConfigFieldValue, ConfigHubField } from "$lib/pageTypes";
 
 type BoolField = Extract<ConfigHubField, { kind: "bool" }>;
 
@@ -81,8 +81,6 @@ export function inboxOnCount(groups: InboxGroup[]): { on: number; total: number 
   return { on: all.filter((f) => f.value).length, total: all.length };
 }
 
-/** Whether the group's All/None button turns everything on (some switch is off)
- * or everything off (every switch is on). */
 export function groupAllOn(group: InboxGroup): boolean {
   return switchesOf(group.rows).every((f) => f.value);
 }

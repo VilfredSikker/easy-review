@@ -42,11 +42,47 @@ _Avoid_: view mode, screen
 One independent review target, with its own diff, selection, and artifacts.
 _Avoid_: session, workspace, pane
 
+**Tab key**:
+A tab's identity for the life of the process, given when the tab is built and
+never saved. Two open tabs on the same target have different keys, and a
+restored tab gets a new one.
+_Avoid_: tab id, tab index
+
+**Workspace**:
+The state one actor owns for a single repo/worktree: the PR targets opened in
+it, which one is active, and the content of each tab loaded in it, by tab key.
+The actor is its only writer; readers get an immutable view published per
+revision.
+_Avoid_: tab (a tab is a review target), project, session
+
+**Resource**:
+A versioned piece of published state with one writer. The writer stamps a new
+version each time it replaces the content, and a reader that holds an older
+version refetches it.
+_Avoid_: snapshot, slice, model
+
+**Record**:
+State the backend holds and builds a resource or a wire type from, saved or
+in memory. The record and the type a reader receives keep different names,
+so code that maps one into the other reads plainly.
+_Avoid_: snapshot, state
+
+**Notice**:
+A message the backend tells the person once, such as a settings editor's
+soft warning. It has no resource to refetch, so it travels as its own event,
+and the frontend shows each one once.
+_Avoid_: notification (a native OS alert), toast (how a notice is shown)
+
 **Finding**:
 A remark an AI review produced about a specific place in the diff. Findings
 belong to the AI that wrote them; a person reads them and acts, and does not
 edit them.
 _Avoid_: issue, comment, annotation
+
+**Code fix**:
+The lines a finding says to replace and the lines that replace them, offered
+only while they match the code.
+_Avoid_: patch (validation's word), suggestion (the prose field), autofix
 
 **Lens**:
 Who produced a finding — an expert id, `general`, `professor`, or `arbiter`. A
@@ -65,6 +101,19 @@ for claims a validation pass disproved. A producer grades its own finding; an
 arbiter pass replaces that grade with one from something that read the code, so
 the number means different things depending on whether that pass has run.
 _Avoid_: severity, priority, score
+
+**Pre-existing**:
+A flag on a finding saying the bug is real but the change did not introduce it,
+so it is drawn apart from the change's own findings. It records who wrote the
+bug, not how sure the reviewer is.
+_Avoid_: legacy, old bug, outside diff
+
+**Mark**:
+The one word a finding is drawn with: Important, Nit or Pre-existing. It is
+worked out once from the Pre-existing flag and then the severity, and never
+stored, so both front ends draw the same word for the same finding. Professor
+insights and mentorship praise carry none, since all of them would read Nit.
+_Avoid_: label, tag, badge
 
 **Gate**:
 The lowest Confidence a view will draw, and the ordering that compares the two
@@ -92,8 +141,10 @@ _Avoid_: PR comment, review comment, thread
 
 **Document anchor**:
 Where a question or note made from the desktop Preview sits when its line is
-outside the diff: a line of the whole file, with no hunk. It never follows
-edits and is never stale. See ADR 0041.
+outside the diff: a line of the whole file, with no hunk. It will follow edits
+to the file's text, never the hunks, and be Detached when its line is edited
+away or repeats with nothing to single it out. It never gains a hunk. See ADRs 0041
+and 0114.
 _Avoid_: preview comment, off-diff comment
 
 **Promote**:
@@ -103,16 +154,24 @@ _Avoid_: publish, share, export
 
 **Reviewed**:
 A file the reviewer has finished with. Reviewed files are hidden or dimmed, and
-the mark is cleared automatically when that file's diff changes, so the mark
-never outlives the content it was given to.
+the status is cleared automatically when that file's diff changes, so it never
+outlives the content it was given to.
 _Avoid_: approved, done, checked
 
 **Stale**:
-Said of an artifact whose diff has moved since it was produced. Two distinct
-conditions share the word and are tracked separately: a *finding* is stale when
-the diff it was generated against no longer matches, and a *comment* is stale
-when the line it was anchored to can no longer be found.
+Said of an artifact whose diff has moved since it was produced: a *finding* or
+a tour generated against a diff that no longer matches, or an approval whose
+commit is older than the PR head. It says nothing about whether an anchor can
+still be found; that is Detached. The stored anchor value `lost` and the wire
+field `stale` keep their names.
 _Avoid_: outdated, invalid, expired
+
+**Detached**:
+An annotation whose anchor can no longer be found in the current diff or file,
+of any kind: finding, question, note or comment. The stored anchor value `lost`
+and the wire field `stale` on a comment keep their names. See ADR 0114, which
+lands with the ER-188 PRs.
+_Avoid_: outdated, lost, orphaned
 
 **Tour**:
 A guided walkthrough that reorders a diff into a narrative. A tour is bound to
@@ -128,7 +187,14 @@ _Avoid_: section, chapter, group
 A review run in which several reviewers work the same diff independently and
 their findings are then judged against each other. Chosen when a single pass is
 not trusted enough to act on.
-_Avoid_: panel, tribunal, multi-review
+_Avoid_: tribunal, multi-review
+
+**Panel**:
+The reviewer stage of an arena run: each reviewer is one agent job working the
+same diff, and its rounds cross-check the findings before the arbiter rules.
+The panel is a stage of the workflow, not another name for the whole arena. See
+[`docs/adr/0061`](./docs/adr/0061-panel-runs-reviewers-as-jobs.md).
+_Avoid_: review board, jury, tribunal
 
 **Triage**:
 A cheap first pass that classifies a diff and recommends where to look, without
@@ -149,11 +215,43 @@ rulings beside the findings rather than editing them, so the disagreement stays
 legible. See [`docs/adr/0035`](./docs/adr/0035-arbiter-verdict-overlay.md).
 _Avoid_: judge, validator, moderator
 
+**Disposition**:
+How a person answered a finding they dismissed or resolved: fixed, wrong,
+intentional, or doesn't matter, with an optional reason. er keeps it beside
+the findings, and it outlives the finding it answered. See
+[`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
+_Avoid_: outcome, answer, verdict, ruling, response, resolution
+
+**Review round**:
+One counted Review of a view, from the flow's start to its end. Rounds are the
+generations a dismissed or promoted claim is kept from coming back in. After the
+first, a round re-checks only the files whose diff moved (a changes-only round).
+See [`docs/adr/0107`](./docs/adr/0107-review-rounds-converge.md).
+_Avoid_: pass, iteration, cycle, bare "round"
+
+**Step back**:
+The item er shows instead of starting a Review once three Review rounds in a
+row each left an Important finding open. It lists the defect patterns those
+rounds kept raising; "Review everything again" starts a round past it.
+_Avoid_: round limit, cooldown
+
+**Defect pattern**:
+The mistake a finding is one instance of, named in a few words, so the same
+mistake made in several places reads as one claim with its sites.
+_Avoid_: class, bug type
+
 **Review flow**:
 The default AI review whose triage picks a depth and lenses, whose finders run,
 and whose arbiter grades their findings. A run is bound to its starting diff
 hash. Deep requires cost confirmation and explicit result acceptance.
 _Avoid_: pipeline, auto-review, full review
+
+**Workflow record**:
+The durable `workflow.json` for a review bucket: one stage per planned piece of
+work with its status, the artifact it wrote, and the diff generation it ran
+against. It lets a crash leave the finished stages readable and the rest
+offered for a re-run. See [`docs/adr/0060`](./docs/adr/0060-workflow-record.md).
+_Avoid_: flow state, checkpoint, resume file
 
 **Depth**:
 The review spend chosen by triage: Quick, Standard, or Deep. It is distinct
@@ -178,8 +276,7 @@ _Avoid_: importance (the earlier name), priority, weight, blast radius
 **Tier**:
 How closely a file needs reading: `high`, `med`, `low`, or `ai`. A risk rule
 sets it; `ai` means no rule fixed one, and the review rates the file from what
-its change does. The older spellings `foundational`, `isolated` and `normal`
-read as `high`, `low` and `ai`.
+its change does.
 _Avoid_: level, rank, class, importance
 
 **Reach**:
@@ -196,6 +293,14 @@ feature flag, a permission check, a config switch, a route nothing links to
 yet. It counts toward reach only with evidence, meaning the `path:line` where
 it is checked. Distinct from a **Gate**, which is a confidence policy.
 _Avoid_: gate, flag (a flag is one kind of guard)
+
+**People needed**:
+How many people should read a change before it merges: no person, one person,
+two people, or unknown. Worked out from the triage, the changed paths, the
+author and per-repo rules; unknown when triage gave no usable risk. It is a
+label for the reader and changes nothing else. See
+[`docs/adr/0109`](./docs/adr/0109-people-needed-is-a-display-label.md).
+_Avoid_: tier, risk tier, approval level, level
 
 **File kind**:
 What a changed file is for review accounting: `production`, `test`,

@@ -1,4 +1,4 @@
-import type { FilterSuggestionSnapshot } from "./types";
+import type { FilterSuggestionView } from "./pageTypes";
 
 /** `kind:te`, `-kind:`, `+kind:code` — the draft is mid-way through one kind. */
 const KIND_DRAFT = /^([+-]?)kind:([a-z]*)$/i;
@@ -10,9 +10,9 @@ const KIND_DRAFT = /^([+-]?)kind:([a-z]*)$/i;
  *  sign so `-kind:` offers excludes. Anything else: none, so the live file
  *  list below stays in view. */
 export function visibleSuggestions(
-  all: FilterSuggestionSnapshot[],
+  all: FilterSuggestionView[],
   draft: string,
-): FilterSuggestionSnapshot[] {
+): FilterSuggestionView[] {
   const trimmed = draft.trim();
   if (trimmed.length === 0) return all;
   const m = KIND_DRAFT.exec(trimmed);
@@ -33,8 +33,7 @@ export function moveHighlight(current: number, count: number, dir: 1 | -1): numb
   return (current + dir + count) % count;
 }
 
-/** Small-caps tag in the dropdown's first column. */
-export function suggestionLabel(s: Pick<FilterSuggestionSnapshot, "kind">): string {
+export function suggestionLabel(s: Pick<FilterSuggestionView, "kind">): string {
   return s.kind === "history" ? "RECENT" : s.kind.toUpperCase();
 }
 

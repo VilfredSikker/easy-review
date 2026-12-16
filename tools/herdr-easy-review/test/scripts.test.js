@@ -75,9 +75,6 @@ describe("open.sh", () => {
   });
 
   it("cds to the workspace checkout before execing er", () => {
-    // Herdr starts plugin panes in the plugin directory. Without an explicit
-    // cd, `er` walks up to the plugin's own git repo (easy-review on
-    // release/herdr-plugin when the plugin is linked from this tree).
     const reviewDir = path.join(tmp, "show-deprecation-banner-for-plates");
     fs.mkdirSync(reviewDir);
     const out = runBash("open.sh", {
@@ -210,7 +207,6 @@ describe("open-pr.sh", () => {
       /plugin pane open --plugin easy-review --entrypoint review --placement tab --focus --env HERDR_PLUGIN_CLICKED_URL=https:\/\/github\.com\/acme\/repo\/pull\/42/,
     );
     assert.match(herdr, /tab rename tab-review-1 Review/);
-    // Action must not exec er itself — the pane (open.sh) owns the TUI.
     assert.equal(readLog(erLog), "");
   });
 

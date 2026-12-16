@@ -1,21 +1,20 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
   import OverviewView from "$lib/components/overview/OverviewView.svelte";
   import { reviewLayers, type ReviewLayers } from "$lib/stores/reviewPageModel";
-  import type { AppSnapshot } from "$lib/types";
+  import type { PageView } from "$lib/pageTypes";
   import { applyTheme } from "$lib/themes";
 
   interface Props {
-    snapshot: AppSnapshot;
-    /** True draws the shell's layering; false remounts each page, as before F1. */
+    snapshot: PageView;
     keepMounted: boolean;
   }
   const { snapshot, keepMounted }: Props = $props();
 
   $effect(() => {
-    app.snapshot = snapshot;
+    pageView.current = snapshot;
     applyTheme(snapshot.theme);
   });
 
@@ -33,7 +32,6 @@
 
   const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-  /** Median time from asking for the diff to the second frame after it, over 7 returns. */
   async function measure() {
     result = "";
     const samples: number[] = [];

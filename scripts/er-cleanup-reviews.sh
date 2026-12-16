@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-#
-# Remove .er/review.json and related AI artifacts.
-#
-# Usage: scripts/er-cleanup-reviews
 
 set -euo pipefail
 

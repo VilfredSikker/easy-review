@@ -1,8 +1,7 @@
 import type { CrossFileFlatRow } from "./diffRenderModel";
 import type { DocumentBlock } from "./documentPreview";
-import type { FileSnapshot, LineSnapshot } from "./types";
+import type { FileView, Line } from "./pageTypes";
 
-/** A rendered block and the flat rows of raw lines it sits beside. */
 export interface SideBlockSpan {
   key: string;
   filePath: string;
@@ -13,11 +12,10 @@ export interface SideBlockSpan {
    *  break or the file end, so padding lands after trailing blank lines,
    *  deleted lines and comment cards rather than in the middle of them. */
   lastRow: number;
-  /** True when any of its lines is added in this diff. */
   changed: boolean;
 }
 
-function newSideLine(row: CrossFileFlatRow, file: FileSnapshot): LineSnapshot | null {
+function newSideLine(row: CrossFileFlatRow, file: FileView): Line | null {
   if (row.type !== "content-unified") return null;
   const line = file.hunks[row.hunkIdx]?.lines[row.lineIdx];
   if (!line || line.kind === "del" || line.kind === "fold" || line.new_num === null) return null;
@@ -37,7 +35,7 @@ export function sideBlockSpans(
   blocks: readonly DocumentBlock[],
   rows: readonly CrossFileFlatRow[],
   startRow: number,
-  file: FileSnapshot,
+  file: FileView,
 ): SideBlockSpan[] {
   const spans: SideBlockSpan[] = [];
   let blockIdx = 0;

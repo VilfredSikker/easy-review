@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import DiffViewHarness from "./DiffViewHarness.svelte";
 import { richSnapshot } from "./fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/types";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/File map ruler",
@@ -12,11 +12,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function line(kind: LineSnapshot["kind"], o: number | null, n: number | null, text: string): LineSnapshot {
+function line(kind: Line["kind"], o: number | null, n: number | null, text: string): Line {
   return { old_num: o, new_num: n, kind, text, spans: [{ text, color: "" }] };
 }
 
-function hunk(label: string, start: number): HunkSnapshot {
+function hunk(label: string, start: number): HunkView {
   return {
     header: `@@ -${start},3 +${start},3 @@ ${label}`,
     old_start: start,
@@ -33,9 +33,9 @@ function hunk(label: string, start: number): HunkSnapshot {
   };
 }
 
-const DIRS = ["src/lib/stores", "src/lib/components", "crates/er-engine/src", "docs/adr"];
+const DIRS = ["src/lib/stores", "src/lib/components", "crates/er-service/src", "docs/adr"];
 
-function file(i: number): FileSnapshot {
+function file(i: number): FileView {
   return {
     path: `${DIRS[i % DIRS.length]}/module-${String(i).padStart(2, "0")}.ts`,
     status: "modified",
@@ -53,14 +53,10 @@ function file(i: number): FileSnapshot {
   };
 }
 
-/** Twenty-four files, some reviewed and some annotated. The ruler keeps its
- *  own strip left of the column, so its ticks never land on line numbers or
- *  code; scrolled into a file, the sticky header runs beside the strip, and
- *  the hovered list opens over that header rather than behind it. */
 export const ManyFiles: Story = {
   args: (() => {
     const files = Array.from({ length: 24 }, (_, i) => file(i));
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files,
       selected_file: 0,

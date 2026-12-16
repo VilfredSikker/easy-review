@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AppSnapshot, TabSummary } from "../types";
+import type { PageView, TabSummary } from "../pageTypes";
 import {
   ReviewPageMemory,
   currentReviewPage,
@@ -17,13 +17,16 @@ function snap(over: Partial<ModeSnap> = {}): ModeSnap {
     tour: undefined,
     features: undefined,
     detected_pr_number: null,
+    tabs: [],
+    active_tab: 0,
+    branch: "",
     github: null,
     pr: null,
     ...over,
   } as ModeSnap;
 }
 
-function tour(scope: "pr" | "branch"): AppSnapshot["tour"] {
+function tour(scope: "pr" | "branch"): PageView["tour"] {
   return { available: true, fresh: true, scope, title: "", overviewMarkdown: "", pillars: [] };
 }
 
@@ -85,15 +88,15 @@ describe("setModeArgsFor", () => {
 describe("reviewPageAvailable", () => {
   it("hides Tour only when the view is disabled", () => {
     const off = snap({ features: { viewTour: false } as ModeSnap["features"] });
-    expect(reviewPageAvailable("tour", off)).toBe(false);
-    expect(reviewPageAvailable("diff", off)).toBe(true);
-    expect(reviewPageAvailable("tour", snap())).toBe(true);
+    expect(reviewPageAvailable("tour", off.features)).toBe(false);
+    expect(reviewPageAvailable("diff", off.features)).toBe(true);
+    expect(reviewPageAvailable("tour", snap().features)).toBe(true);
     expect(reviewPageAvailable("tour", null)).toBe(true);
   });
 
   it("hides Overview until a page that renders it has registered", () => {
-    expect(reviewPageAvailable("overview", snap())).toBe(false);
-    expect(reviewPageAvailable("overview", snap(), true)).toBe(true);
+    expect(reviewPageAvailable("overview", snap().features)).toBe(false);
+    expect(reviewPageAvailable("overview", snap().features, true)).toBe(true);
   });
 });
 

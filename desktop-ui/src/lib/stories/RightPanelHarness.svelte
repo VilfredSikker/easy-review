@@ -1,21 +1,20 @@
 <script lang="ts">
-  import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { rightPanelTab, type RightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import RightPanel from "$lib/components/RightPanel.svelte";
   import CollapsedRightRail from "$lib/components/CollapsedRightRail.svelte";
-  import type { AppSnapshot } from "$lib/types";
+  import type { PageView } from "$lib/pageTypes";
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     tab?: RightPanelTab;
     collapsed?: boolean;
   }
 
   const { snapshot, tab = "findings", collapsed = false }: Props = $props();
 
-  // The panel reads the global store, as it does in the app.
   $effect(() => {
-    app.snapshot = snapshot;
+    pageView.current = snapshot;
   });
   $effect(() => {
     rightPanelTab.set(tab);

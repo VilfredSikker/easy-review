@@ -1,15 +1,15 @@
-import type { AppSnapshot, CommitSummary, FileSnapshot } from "./types";
+import type { PageView, CommitSummary, FileView } from "./pageTypes";
 
-type DiffModeName = AppSnapshot["mode"];
+type DiffModeName = PageView["mode"];
 
 /**
  * The files the diff column draws. Hiding reviewed files is a presentation
  * filter over the snapshot, never the engine's unreviewed-only filter: that one
  * rebuilds `files` on every checkmark, which the reviewed-revision path exists
- * to avoid (ADR 0016). The Tour keeps its files, because its pillar layout is
+ * to avoid (ADR 0072). The Tour keeps its files, because its pillar layout is
  * built from the full list and a reviewed file there is already collapsed.
  */
-export function visibleDiffFiles<F extends Pick<FileSnapshot, "reviewed">>(
+export function visibleDiffFiles<F extends Pick<FileView, "reviewed">>(
   files: F[],
   hideReviewed: boolean,
   mode: DiffModeName,
@@ -25,7 +25,7 @@ export function visibleDiffFiles<F extends Pick<FileSnapshot, "reviewed">>(
  * under Hide reviewed removes it before the scroll runs, and its rows are gone
  * with it; without a target the reader ends up part-way into the next file.
  */
-export function nextVisibleFile<F extends Pick<FileSnapshot, "path">>(
+export function nextVisibleFile<F extends Pick<FileView, "path">>(
   ordered: readonly F[],
   visible: readonly F[],
   path: string,
@@ -93,7 +93,7 @@ export function commitNote(
   return null;
 }
 
-export function reviewedCount(files: readonly Pick<FileSnapshot, "reviewed">[]): number {
+export function reviewedCount(files: readonly Pick<FileView, "reviewed">[]): number {
   let n = 0;
   for (const f of files) if (f.reviewed) n++;
   return n;

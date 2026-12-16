@@ -13,9 +13,7 @@
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
 
   interface Props {
-    /** Total individual match ranges (possibly capped). */
     total: number;
-    /** True when the match list was truncated at the cap. */
     capped: boolean;
     /** Current match index (−1 = none yet). */
     activeIdx: number;

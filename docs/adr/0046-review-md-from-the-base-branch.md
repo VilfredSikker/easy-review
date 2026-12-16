@@ -1,5 +1,7 @@
 # REVIEW.md is read from the base branch and handed to the reviewers
 
+_Area: findings._
+
 A team had no way to tell er's AI reviewers what matters in its repo: which paths to skip, what "important" means here, how many nits are too many. No prompt named a `REVIEW.md`, other agent CLIs never saw one, and a remote review with no clone got nothing.
 
 er reads `REVIEW.md` at the repo root and in each ancestor folder of a changed file, at the base ref, with `git ls-tree` and `git cat-file` (ADR 0001). With no local clone it reads only the root file with `gh api …/contents/REVIEW.md?ref=<base>` (ADR 0026). It never reads the working tree or the PR head, so a change cannot edit the rules it is reviewed under. The text goes to `review-md.md` in the view bucket and, for arena runs, inline into the prompt. Only the exact name `REVIEW.md` counts.

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { ArenaFinding, Verdict } from "$lib/types/arena";
-import type { HunkSnapshot } from "$lib/types";
+import type { HunkView } from "$lib/pageTypes";
 import { ARBITER_ROUND } from "./arenaView";
-import { MOCK_ARENA_SNAPSHOT } from "./mockRun";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import {
   evidenceExcerpt,
   lensNames,
@@ -122,7 +122,7 @@ describe("splitReasoning", () => {
 });
 
 describe("evidenceExcerpt", () => {
-  const hunks: Pick<HunkSnapshot, "lines">[] = [
+  const hunks: Pick<HunkView, "lines">[] = [
     {
       lines: [
         { old_num: 8, new_num: 8, kind: "context", text: "a" },

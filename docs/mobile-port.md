@@ -27,7 +27,7 @@ Both front ends already review a remote PR with no clone: a PR tab reads the PR'
 
 ## What transfers, what drops
 
-Transfers inside `er-engine`: unified diff parsing with compaction and lazy per-file parsing; comment anchor resolution (hunk content match) and merge; the sidecar set with staleness by diff hash; the snapshot DTOs the desktop frontend consumes (ADR 0006).
+Transfers inside the Rust crates (er-core, er-git, er-store, er-service): unified diff parsing with compaction and lazy per-file parsing; comment anchor resolution (hunk content match) and merge; the sidecar set with staleness by diff hash; the snapshot DTOs the desktop frontend consumes (ADR 0006).
 
 Dropping tracked branches removes whole subsystems: file watch, staging / commit / history, worktrees, open-in-editor, watched files, conflict mode, branch tracking.
 
@@ -39,7 +39,7 @@ Two things do not transfer. GitHub I/O is `gh` subprocesses (below). The fronten
 
 ### 1. GitHub access: `gh` is not portable (highest)
 
-Every GitHub operation in `er-engine` spawns `gh`: PR diff, metadata, checks, review threads, comment create/reply/delete, review submission. ADR 0026 records why, and that a hosted front end can share the engine only up to this boundary.
+Every GitHub operation in `er-github` spawns `gh`: PR diff, metadata, checks, review threads, comment create/reply/delete, review submission. ADR 0026 records why, and that a hosted front end can share the Rust core only up to this boundary.
 
 Mobile must:
 
@@ -50,17 +50,17 @@ Mobile must:
 
 Remote-tab logic needs no change. The transport layer is new surface area, and the largest single piece.
 
-### 2. Where `er-engine` runs: three viable architectures
+### 2. Where the Rust core runs: three viable architectures
 
 | Approach | Pros | Cons |
 |----------|------|------|
-| **A. Cloud API** (Rust service hosting the engine) | Maximum parity with desktop; keeps diff parse, anchors, sidecar rules; AI can run server-side | Hosting, auth, latency, privacy/compliance |
+| **A. Cloud API** (Rust service hosting er-service) | Maximum parity with desktop; keeps diff parse, anchors, sidecar rules; AI can run server-side | Hosting, auth, latency, privacy/compliance |
 | **B. Rust core on device** (UniFFI / FFI into iOS/Android) | Offline-friendly; no server | Heavy build pipeline; still no `gh` or agent CLI on device |
 | **C. Native app + reimplemented logic** | Best platform UX | Duplicates diff parse, sync and AI loading — drift risk |
 
 **Pragmatic path:** start with **A** for parity and speed.
 
-`er-api` is a deferred extraction, not an existing crate: `sync.rs` and `er-engine`'s Cargo comment name it as a headless consumer, and nothing implements it. The contract worth porting is the engine's own state model plus the snapshot and revision-event protocol (ADR 0006, ADR 0011, ADR 0012); mobile would be another consumer of it over HTTP/WebSocket instead of Tauri IPC.
+`er-api` is a deferred extraction, not an existing crate, and nothing implements it. The contract worth porting is the service's own state model plus the snapshot and revision-event protocol (ADR 0006, ADR 0011, ADR 0012); mobile would be another consumer of it over HTTP/WebSocket instead of Tauri IPC.
 
 ### 3. AI review: read vs run (product decision)
 
@@ -76,7 +76,7 @@ Options, cheapest first:
 
 ### 4. Storage and sync (medium)
 
-Managed storage root is `$ER_STORAGE_ROOT`, or the platform app-data directory plus `easy-review`. A PR's artifacts live in `<storage_root>/repos/<owner-repo>/prs/pr-<N>/`; the repo `.er/` is debug-only (`ER_REPO_LOCAL=1`), and the one-time migration out of it never ran (ADR 0003).
+Managed storage root is `$ER_STORAGE_ROOT` as given, or the platform app-data directory plus `easy-review/v1`. A PR's artifacts live in `<storage_root>/repos/<owner-repo>-<8 hex>/prs/pr-<N>/` (take the folder from `pr_resolve`'s `bucket_path`); nothing is read from a repo `.er/` (ADR 0003).
 
 Mobile needs:
 
@@ -108,7 +108,7 @@ Mobile has no always-on process:
 - Commit composer, staging, watch mode, export-to-agent
 - Multi-worktree tabs, tracked branches, local-agent inbox
 
-Worth keeping if the API supports it: submit review (approve / comment) and push comments.
+Worth keeping if the API supports it: submit a review decision (approve / comment) and post comments as they are created.
 
 ---
 
@@ -155,7 +155,7 @@ Estimated relative effort (rough): GitHub API layer 35% · mobile diff/comment U
 - [ ] Decide native vs cross-platform, and thin GitHub client vs hosted engine API
 - [ ] Decide the AI strategy: read-only sidecars vs cloud-run review vs on-device model API
 - [ ] Design the GitHub REST/GraphQL module that replaces the `gh` subprocesses — see [github-sync-architecture.md](./github-sync-architecture.md) (deferred design reference) and ADR 0026
-- [ ] Spec the snapshot and revision-event contract as the mobile API, drawn from the engine's state model (ADR 0006, ADR 0011)
+- [ ] Spec the snapshot and revision-event contract as the mobile API, drawn from the engine's state model (ADR 0006, replaced by ADR 0068; ADR 0011, replaced by ADR 0072)
 - [ ] Spec the touch diff UI: virtualized hunks, lazy files, inline threads and findings
 - [ ] Define per-PR sandbox paths, and optional cross-device sync for questions, comments and review output
 - [ ] Record v1 exclusions: watch, branches, editor, browser, terminal, commit

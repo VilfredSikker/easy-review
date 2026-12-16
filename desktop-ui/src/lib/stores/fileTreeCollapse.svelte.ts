@@ -12,7 +12,6 @@ class FileTreeCollapseStore {
     this.collapsed = toggled(this.collapsed, folderPath);
   }
 
-  /** Expand every ancestor folder row for `filePath`. */
   expandAncestorsOf(filePath: string) {
     if (!filePath.includes("/")) return;
     const ancestors = [...this.collapsed].filter((folderPath) =>

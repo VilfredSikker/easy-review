@@ -2,24 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "browser-remote",
   "description": "Review browser child webviews — dev servers and arbitrary http(s) pages for annotation IPC",
-  "webviews": [
-    "review-browser-0",
-    "review-browser-1",
-    "review-browser-2",
-    "review-browser-3",
-    "review-browser-4",
-    "review-browser-5",
-    "review-browser-6",
-    "review-browser-7",
-    "review-browser-8",
-    "review-browser-9",
-    "review-browser-10",
-    "review-browser-11",
-    "review-browser-12",
-    "review-browser-13",
-    "review-browser-14",
-    "review-browser-15"
-  ],
+  "webviews": ["review-browser-*"],
   "remote": {
     "urls": [
       "http://localhost:*",

@@ -1,14 +1,18 @@
 <script lang="ts">
-  import type { AiSnapshot } from "$lib/types";
+  import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
-  import { panelThreads } from "./rpanel/commentsPanel";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { scopeToReviewer } from "./rpanel/findingsPanel";
+  import { panelTabCounts } from "./rpanel/tabCounts";
+  import { detachedTabLabel } from "./rpanel/detachedSection";
+  import { commentsAuthorFilter } from "./rpanel/commentsAuthorFilter.svelte";
+  import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
   import { useReviewerFilterSync } from "./rpanel/reviewerFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import type { RightPanelTab } from "$lib/stores/rightPanelTab.svelte";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     onExpand: (tab: RightPanelTab) => void;
   }
 
@@ -19,19 +23,26 @@
   // Scoped to the reviewer filter, as the Findings tab and the diff are.
   useReviewerFilterSync(() => ai);
   const scopedFindings = $derived(scopeToReviewer(ai, aiReviewFilter.filter).open);
-  const totalFindings = $derived(scopedFindings.length);
+  const counts = $derived(
+    panelTabCounts(
+      ai,
+      aiReviewFilter.filter,
+      app.commentVisibility,
+      pageView.current?.files,
+      commentsAuthorFilter.authorFor(reviewPageTabKey(pageView.current)),
+    ),
+  );
+  const totalFindings = $derived(counts.findings);
   const worstSeverity = $derived.by((): "high" | "med" | "low" | null => {
     const findings = scopedFindings;
     if (findings.some((f) => f.severity === "high")) return "high";
     if (findings.some((f) => f.severity === "med")) return "med";
     return findings.length > 0 ? "low" : null;
   });
-  const threadCount = $derived(
-    panelThreads(ai?.threads, app.commentVisibility, app.snapshot?.files).length,
-  );
-  const fileCount = $derived(app.snapshot?.files.length ?? 0);
+  const threadCount = $derived(counts.comments);
+  const fileCount = $derived(pageView.current?.files.length ?? 0);
 
-  const github = $derived(app.snapshot?.github ?? null);
+  const github = $derived(pageView.current?.github ?? null);
   const checksStatus = $derived.by((): "success" | "failure" | "pending" | null => {
     const checks = github?.checks;
     if (!checks || checks.length === 0) return null;
@@ -57,18 +68,29 @@
   const atom = "relative w-8 h-8 rounded-lg flex items-center justify-center hover:bg-hover transition-colors";
   const badge =
     "absolute -top-0.5 -right-0.5 min-w-3.5 h-3.5 px-0.5 flex items-center justify-center text-[8px] font-bold rounded-full border-2 border-surface";
+  const detachedBadge =
+    "absolute -bottom-0.5 -right-0.5 min-w-3.5 h-3.5 px-0.5 flex items-center justify-center text-[8px] font-bold rounded-full border-2 border-surface bg-warning/20 text-warning";
 </script>
 
 <aside
   class="w-11 shrink-0 bg-surface border-l border-hairline flex flex-col items-center py-2 gap-1 overflow-hidden"
   aria-label="Right panel, collapsed"
 >
-  <button type="button" title="Findings — expand panel" aria-label="Findings" onclick={() => onExpand("findings")} class={atom}>
+  <button
+    type="button"
+    title="Findings — expand panel"
+    aria-label={["Findings", detachedTabLabel(counts.findingsDetached)].filter(Boolean).join(", ")}
+    onclick={() => onExpand("findings")}
+    class={atom}
+  >
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="text-finding">
       <path d="M12 2l2.4 7.2H22l-6.2 4.5 2.4 7.2L12 17l-6.2 3.9 2.4-7.2L2 9.2h7.6z"/>
     </svg>
     {#if totalFindings > 0}
       <span class="{badge} {findingBadgeClass}">{totalFindings}</span>
+    {/if}
+    {#if counts.findingsDetached > 0}
+      <span class="{detachedBadge}" title={detachedTabLabel(counts.findingsDetached)}>+{counts.findingsDetached}</span>
     {/if}
   </button>
 
@@ -81,12 +103,21 @@
     {/if}
   </button>
 
-  <button type="button" title="Comments — expand panel" aria-label="Comments" onclick={() => onExpand("comments")} class={atom}>
+  <button
+    type="button"
+    title="Comments — expand panel"
+    aria-label={["Comments", detachedTabLabel(counts.commentsDetached)].filter(Boolean).join(", ")}
+    onclick={() => onExpand("comments")}
+    class={atom}
+  >
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-comment">
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
     </svg>
     {#if threadCount > 0}
       <span class="{badge} bg-comment/20 text-comment">{threadCount}</span>
+    {/if}
+    {#if counts.commentsDetached > 0}
+      <span class="{detachedBadge}" title={detachedTabLabel(counts.commentsDetached)}>+{counts.commentsDetached}</span>
     {/if}
   </button>
 

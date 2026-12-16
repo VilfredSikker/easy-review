@@ -14,7 +14,6 @@
  * rows apply must match the arithmetic the model predicts with.
  */
 
-/** Columns taken by the diff marker prefix rendered before the code text ("+ " / "- " / "  "). */
 export const CODE_PREFIX_COLS = 2;
 
 /** Narrowest code column we ever wrap at — guards against degenerate layouts. */
@@ -27,7 +26,6 @@ export const MIN_CONTINUATION_COLS = 16;
 /** CSS `tab-size` default — app.css doesn't override it. */
 const TAB_WIDTH = 8;
 
-/** Leading whitespace characters (spaces/tabs), mirroring the hanging-indent rule. */
 export function leadingWhitespaceChars(text: string): number {
   let n = 0;
   while (n < text.length && (text[n] === " " || text[n] === "\t")) n++;
@@ -84,13 +82,11 @@ export function codeCellWidthPx(bandWidthPx: number, gutterPx: number, split: bo
   return Math.max(0, cellW - CELL_HPAD_PX);
 }
 
-/** Column capacity of a code cell, or null until both widths are measured. */
 export function wrapColsForWidth(cellWidthPx: number, charWPx: number): number | null {
   if (cellWidthPx <= 0 || charWPx <= 0) return null;
   return Math.max(MIN_WRAP_COLS, Math.floor(cellWidthPx / charWPx));
 }
 
-/** Visual line count of one code line wrapped at `wrapCols` columns. */
 export function wrappedLineCount(text: string, wrapCols: number): number {
   const total = lineTotalCols(text);
   if (total <= wrapCols) return 1;
