@@ -3,10 +3,11 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::tab_identity::DiffMode;
+use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::app_registry::AppCommand;
@@ -25,6 +26,13 @@ diff --git a/src/a.rs b/src/a.rs
  a-one
 -a-old
 +a-new
+diff --git a/src/b.rs b/src/b.rs
+--- a/src/b.rs
++++ b/src/b.rs
+@@ -1,2 +1,2 @@
+ b-one
+-b-old
++b-new
 ";
 
 /// A git port whose `read_blob`, which a review's planning reads the base's
@@ -50,6 +58,14 @@ fn gated_ports(closed: Arc<AtomicBool>) -> Ports {
 }
 
 fn loaded(host: &ServiceHost, repo: &str) -> anyhow::Result<(TabKey, Arc<TabContent>)> {
+    loaded_in(host, repo, None)
+}
+
+fn loaded_in(
+    host: &ServiceHost,
+    repo: &str,
+    mode: Option<DiffMode>,
+) -> anyhow::Result<(TabKey, Arc<TabContent>)> {
     let tab = TabDescriptor {
         kind: TabKind::Working,
         repo_root: repo.to_string(),
@@ -73,7 +89,7 @@ fn loaded(host: &ServiceHost, repo: &str) -> anyhow::Result<(TabKey, Arc<TabCont
     let load = Command::LoadTab {
         key,
         tab: tab.clone(),
-        mode: None,
+        mode,
     };
     host.post(&tab.workspace_key(), load).recv_timeout(WAIT)??;
     let content = host
@@ -89,7 +105,7 @@ fn with_repo(
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo)?;
     let repo_text = repo.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || {
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
         test(dir.path(), &repo_text)
     })
 }
@@ -212,7 +228,7 @@ fn an_acceptance_goes_to_the_actor_holding_the_flow() -> anyhow::Result<()> {
     host.handle_for("/b");
     let flow = crate::LiveReviewFlow {
         er_dir: "/flows/a".into(),
-        flow: er_engine::ai::review_flow::ReviewFlow::new("hash"),
+        flow: er_core::review_flow::ReviewFlow::new("hash"),
         draining: false,
         run_targets: Vec::new(),
         rerun_stages: Vec::new(),
@@ -274,14 +290,14 @@ fn a_professor_run_queues_the_professor_lens() -> anyhow::Result<()> {
 #[test]
 fn a_triage_run_queues_the_triage_lens() -> anyhow::Result<()> {
     let (kinds, prepared) = lens_run(RunRequest::Triage)?;
-    assert_eq!(kinds, [er_engine::ai::triage_task_kind()]);
+    assert_eq!(kinds, [er_core::triage::triage_task_kind()]);
     assert!(prepared, "no prepared diff in the bucket");
     Ok(())
 }
 
 #[test]
-fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<()> {
-    let mut seen = (None, false);
+fn a_scoped_run_leaves_the_full_diff_in_the_bucket_for_validate() -> anyhow::Result<()> {
+    let mut seen = (None, false, None);
     with_repo(|dir, repo| {
         let agent = Agent::in_dir(dir);
         let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
@@ -300,10 +316,14 @@ fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<(
         )
         .map_err(|error| anyhow::anyhow!(error.message))?;
         let ran = crate::runs::scoped::scoped(&run, ask);
-        let bucket = std::path::Path::new(&content.context.er_dir);
+        let er_dir = content.context.er_dir.clone();
+        let bucket = std::path::Path::new(&er_dir);
         seen = (
-            std::fs::read_to_string(bucket.join("review-files.txt")).ok(),
+            std::fs::read_to_string(bucket.join("diff-tmp")).ok(),
             bucket.join("scoped/experts").is_dir(),
+            crate::arena::review_time_diff(&er_dir, &er_core::hash::compute_diff_hash(RAW))
+                .ok()
+                .map(|(_, hash)| hash),
         );
         for row in host.tasks().rows() {
             host.tasks().stop(&row.id);
@@ -312,8 +332,13 @@ fn a_scoped_run_writes_its_file_list_and_overlay_directory() -> anyhow::Result<(
         crate::test_support::open_gate(&agent.second);
         ran.map_err(|error| anyhow::anyhow!(error.message))
     })?;
-    assert_eq!(seen.0.as_deref(), Some("src/a.rs\n"));
+    assert_eq!(seen.0.as_deref(), Some(RAW));
     assert!(seen.1, "no scoped/experts directory in the bucket");
+    assert_eq!(
+        seen.2.as_deref(),
+        Some(er_core::hash::compute_diff_hash(RAW).as_str()),
+        "Validate refuses the bucket's diff after a scoped run"
+    );
     Ok(())
 }
 
@@ -323,7 +348,7 @@ fn the_lenses_refuse_what_the_app_refuses() -> anyhow::Result<()> {
         let host = ServiceHost::new(gated_ports(Arc::default()), dir.join("config.toml"));
         let (_, content) = loaded(&host, repo)?;
         let mut history = (*content).clone();
-        history.tab.mode = er_engine::tab_identity::DiffMode::History;
+        history.tab.mode = er_core::tab_identity::DiffMode::History;
         let mut remote = (*content).clone();
         remote.context.is_remote = true;
         let hooks = host.task_hooks();
@@ -371,7 +396,7 @@ fn a_flow_acceptance_reaches_the_actor_holding_the_flow() -> anyhow::Result<()> 
         drop(holder.send(Command::Hold));
         let flow = crate::LiveReviewFlow {
             er_dir: "/flows/a".into(),
-            flow: er_engine::ai::review_flow::ReviewFlow::new("hash"),
+            flow: er_core::review_flow::ReviewFlow::new("hash"),
             draining: false,
             run_targets: Vec::new(),
             rerun_stages: Vec::new(),
@@ -406,7 +431,7 @@ fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
         let agent = Agent::in_dir(dir);
         let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
         let (_, content) = loaded(&host, repo)?;
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&content.context.er_dir),
             serde_json::json!({"version": 1, "diff_hash": "h", "files": {}}),
         );
@@ -444,4 +469,218 @@ fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
         );
         Ok(())
     })
+}
+
+#[test]
+fn a_staged_or_unstaged_tab_refuses_a_review_of_another_diff() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_repo(|dir, repo| {
+            let agent = Agent::in_dir(dir);
+            let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+            let (key, content) = loaded_in(&host, repo, Some(mode))?;
+            assert_eq!(content.tab.mode, mode);
+            let bucket = content.context.er_dir.clone();
+            assert!(
+                bucket.ends_with(mode.git_mode()),
+                "{bucket} is the view's bucket"
+            );
+            let refusal = format!(
+                "Branch review not available in {} view — switch to All changes or PR Diff",
+                if mode == DiffMode::Staged {
+                    "Staged"
+                } else {
+                    "Unstaged"
+                }
+            );
+            let mut answers = Vec::new();
+            for scope in ["branch", "pr"] {
+                let review = RunRequest::Review {
+                    scope: scope.into(),
+                };
+                answers.push(
+                    host.run(key, review)
+                        .recv_timeout(WAIT)?
+                        .map_err(|e| e.message),
+                );
+                let start = crate::FlowRequest::Start {
+                    scope: scope.into(),
+                    full: false,
+                };
+                answers.push(
+                    host.flow(key, start)
+                        .recv_timeout(WAIT)?
+                        .map(|_| ())
+                        .map_err(|error| match error {
+                            crate::WorkspaceError::Failed(message) => message,
+                            other => format!("{other:?}"),
+                        }),
+                );
+            }
+            let queued: Vec<_> = (host.tasks().rows().into_iter())
+                .filter(|row| row.er_dir == bucket)
+                .map(|row| row.kind)
+                .collect();
+            let prepared = std::path::Path::new(&bucket).join("diff-tmp").exists();
+            for row in host.tasks().rows() {
+                host.tasks().stop(&row.id);
+            }
+            crate::test_support::open_gate(&agent.first);
+            crate::test_support::open_gate(&agent.second);
+            for answer in answers {
+                assert_eq!(answer, Err(refusal.clone()));
+            }
+            assert!(queued.is_empty(), "a refused review queued {queued:?}");
+            assert!(!prepared, "a refused review prepared its diff in {bucket}");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+fn refused_in(
+    mode: DiffMode,
+    scopes: &[&str],
+    refusal: &dyn Fn(&str) -> String,
+) -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, content) = loaded_in(&host, repo, Some(mode))?;
+        assert_eq!(content.tab.mode, mode);
+        let bucket = content.context.er_dir.clone();
+        let mut answers = Vec::new();
+        for scope in scopes {
+            let review = RunRequest::Review {
+                scope: (*scope).into(),
+            };
+            let answer = host.run(key, review).recv_timeout(WAIT)?;
+            answers.push((*scope, answer.map_err(|e| e.message)));
+            let start = crate::FlowRequest::Start {
+                scope: (*scope).into(),
+                full: false,
+            };
+            let answer = host.flow(key, start).recv_timeout(WAIT)?;
+            answers.push((
+                *scope,
+                answer.map(|_| ()).map_err(|error| match error {
+                    crate::WorkspaceError::Failed(message) => message,
+                    other => format!("{other:?}"),
+                }),
+            ));
+        }
+        let queued: Vec<_> = (host.tasks().rows().into_iter())
+            .filter(|row| row.er_dir == bucket)
+            .map(|row| row.kind)
+            .collect();
+        let prepared = std::path::Path::new(&bucket).join("diff-tmp").exists();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        for (scope, answer) in answers {
+            assert_eq!(answer, Err(refusal(scope)), "{scope} in {mode:?}");
+        }
+        assert!(queued.is_empty(), "a refused review queued {queued:?}");
+        assert!(!prepared, "a refused review prepared its diff in {bucket}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_tab_on_the_branch_bucket_refuses_a_staged_or_unstaged_review() -> anyhow::Result<()> {
+    for (mode, view) in [(DiffMode::Branch, "All changes"), (DiffMode::Tour, "Guide")] {
+        refused_in(mode, &["staged", "unstaged"], &|scope| {
+            let label = if scope == "staged" {
+                "Staged"
+            } else {
+                "Unstaged"
+            };
+            format!("{label} review not available in {view} view — switch to {label} view")
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_history_tab_refuses_every_review() -> anyhow::Result<()> {
+    refused_in(
+        DiffMode::History,
+        &["branch", "pr", "staged", "unstaged"],
+        &|_| {
+            "AI review not available in history view — switch to All changes, PR Diff, Unstaged, or Staged"
+                .to_string()
+        },
+    )
+}
+
+fn interrupted_deep(bucket: &str) {
+    let record = serde_json::json!({
+        "version": 1, "diff_hash": "hash", "started_at": "t0",
+        "kind": "deep",
+        "stages": [
+            { "id": "triage", "stage": "triage", "label": "Triage",
+              "status": "complete", "diff_hash": "hash" },
+            { "id": "finding:security", "stage": "finding", "label": "Security",
+              "status": "interrupted", "diff_hash": "hash" }
+        ]
+    });
+    std::fs::create_dir_all(bucket).unwrap_or_else(|e| panic!("bucket: {e}"));
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+        std::path::Path::new(bucket),
+        record,
+    );
+}
+
+#[test]
+fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_repo(|dir, repo| {
+            let agent = Agent::in_dir(dir);
+            let prompt = dir.join("prompt");
+            let script = format!(
+                r#"printf '%s' "$1" > "{}"; n=0; while [ ! -e "{}" ] && [ -d "{}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done"#,
+                prompt.display(),
+                agent.first.display(),
+                agent.settings.display(),
+            );
+            let config = agent.write_script_config(&script);
+            let one = r#"{ provider_id = "gated", model_id = "one" }"#;
+            let models = format!(
+                "\n[ai_hub.review_models]\nfast = [{one}]\nstandard = [{one}]\nadvanced = [{one}]\n"
+            );
+            let written = std::fs::read_to_string(&config)?;
+            std::fs::write(&config, format!("{written}{models}"))?;
+            let host = ServiceHost::new(gated_ports(Arc::default()), config);
+            let (key, content) = loaded_in(&host, repo, Some(mode))?;
+            let bucket = content.context.er_dir.clone();
+            interrupted_deep(&bucket);
+
+            let rerun = crate::FlowRequest::Rerun {
+                er_dir: bucket.clone(),
+            };
+            let answer = host
+                .flow(key, rerun)
+                .recv_timeout(WAIT)?
+                .map(|_| ())
+                .map_err(|error| format!("{error:?}"));
+            let deadline = Instant::now() + WAIT;
+            while answer.is_ok() && !prompt.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let asked = std::fs::read_to_string(&prompt).unwrap_or_default();
+            for row in host.tasks().rows() {
+                host.tasks().stop(&row.id);
+            }
+            crate::test_support::open_gate(&agent.first);
+            crate::test_support::open_gate(&agent.second);
+            assert_eq!(answer, Ok(()), "a re-run in {mode:?}");
+            assert!(
+                asked.contains(&format!("for scope `{}`", mode.git_mode())),
+                "the triage prompt names another scope: {asked}"
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }

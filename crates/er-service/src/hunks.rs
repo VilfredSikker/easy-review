@@ -3,7 +3,7 @@
 //! tab's annotations and never a file's hash.
 
 use er_core::diff::{DiffFile, LineType};
-use er_engine::file_rows::{file_lines_key, stub_key};
+use er_core::file_rows::{file_lines_key, stub_key};
 use er_protocol as wire;
 
 use crate::content::TabContent;

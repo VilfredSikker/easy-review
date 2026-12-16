@@ -4,12 +4,13 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use er_core::annotations::{ErNotes, ErQuestions, PrivateAnnotation};
+use er_core::annotations::{LineAnchor, WrittenPayload};
 use er_core::clock::now_rfc3339;
 use er_core::hash::compute_diff_hash;
 use er_core::review::{Finding, RiskLevel};
-use er_engine::ai::annotation_store;
-use er_engine::ai::{append_finding_response, load_ai_state};
-use er_engine::annotations::{LineAnchor, WrittenPayload};
+use er_store::kinds::annotation_store;
+use er_store::kinds::finding_responses::append_finding_response;
+use er_store::kinds::loader::load_ai_state;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrFindingItem {
@@ -20,12 +21,18 @@ pub struct PrFindingItem {
     pub title: String,
     pub description: String,
     pub suggestion: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub improved_code: Option<String>,
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
     pub line_end: Option<usize>,
     pub confidence: String,
     pub resolved: bool,
     pub outside_diff: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_existing: bool,
     pub responses: Vec<er_core::review::AiResponse>,
     /// `review`, `professor`, or `expert:<id>`.
     pub source: String,
@@ -60,8 +67,8 @@ pub struct PrFeedbackResolve {
 
 #[cfg(test)]
 fn resolve_pr_er_dir(owner: &str, repo: &str, pr: u64) -> Result<String> {
-    let slug = er_engine::github::owner_repo_storage_slug(owner, repo);
-    let er_dir = er_engine::storage::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
+    let slug = er_core::slug::repo_storage_slug(owner, repo);
+    let er_dir = er_store::layout::resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
     if er_dir.is_empty() {
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");
     }
@@ -79,9 +86,7 @@ fn pr_diff_hash(er_dir: &str) -> String {
             return compute_diff_hash(&content);
         }
     }
-    if let Some(review) =
-        er_engine::store_registry::read_found::<er_core::review::ErReview>(er_dir, ())
-    {
+    if let Some(review) = er_store::layout::read_found::<er_core::review::ErReview>(er_dir, ()) {
         if !review.diff_hash.is_empty() {
             return review.diff_hash;
         }
@@ -90,14 +95,14 @@ fn pr_diff_hash(er_dir: &str) -> String {
         return String::new();
     };
     if let Ok(er_store::Loaded::Found(stored)) =
-        er_engine::ai::annotation_store::load_questions(&store, &scope)
+        er_store::kinds::annotation_store::load_questions(&store, &scope)
     {
         if !stored.value.diff_hash.is_empty() {
             return stored.value.diff_hash;
         }
     }
     if let Ok(er_store::Loaded::Found(stored)) =
-        er_engine::ai::annotation_store::load_notes(&store, &scope)
+        er_store::kinds::annotation_store::load_notes(&store, &scope)
     {
         if !stored.value.diff_hash.is_empty() {
             return stored.value.diff_hash;
@@ -157,27 +162,27 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
         title: f.title.clone(),
         description: f.description.clone(),
         suggestion: f.suggestion.clone(),
+        existing_code: f.existing_code.clone(),
+        improved_code: f.improved_code.clone(),
         hunk_index: f.hunk_index,
         line_start: f.line_start,
         line_end: f.line_end,
         confidence: format!("{:?}", f.confidence).to_ascii_lowercase(),
         resolved: f.resolved,
         outside_diff: f.outside_diff,
+        pre_existing: f.pre_existing,
         responses: f.responses.clone(),
         source: finding_source(&f.lens),
     }
 }
 
 fn store_for(er_dir: &str) -> Result<(er_store::ArtifactStore, er_store::Scope)> {
-    Ok((
-        er_engine::store_registry::store(),
-        er_store::Scope::dir(er_dir)?,
-    ))
+    Ok((er_store::layout::store(), er_store::Scope::dir(er_dir)?))
 }
 
 fn load_questions(er_dir: &str) -> Result<ErQuestions> {
     let (store, scope) = store_for(er_dir)?;
-    match er_engine::ai::annotation_store::load_questions(&store, &scope)? {
+    match er_store::kinds::annotation_store::load_questions(&store, &scope)? {
         er_store::Loaded::Found(stored) => Ok(stored.value),
         er_store::Loaded::Absent => Ok(ErQuestions {
             version: 1,
@@ -185,7 +190,7 @@ fn load_questions(er_dir: &str) -> Result<ErQuestions> {
             questions: Vec::new(),
         }),
         er_store::Loaded::Unreadable(reason) => {
-            let path = er_engine::ai::annotation_store::path_of::<ErQuestions>(&store, &scope)?;
+            let path = er_store::kinds::annotation_store::path_of::<ErQuestions>(&store, &scope)?;
             bail!("parse corrupt annotation at {}: {reason:?}", path.display())
         }
     }
@@ -193,7 +198,7 @@ fn load_questions(er_dir: &str) -> Result<ErQuestions> {
 
 fn load_notes(er_dir: &str) -> Result<ErNotes> {
     let (store, scope) = store_for(er_dir)?;
-    match er_engine::ai::annotation_store::load_notes(&store, &scope)? {
+    match er_store::kinds::annotation_store::load_notes(&store, &scope)? {
         er_store::Loaded::Found(stored) => Ok(stored.value),
         er_store::Loaded::Absent => Ok(ErNotes {
             version: 1,
@@ -201,7 +206,7 @@ fn load_notes(er_dir: &str) -> Result<ErNotes> {
             notes: Vec::new(),
         }),
         er_store::Loaded::Unreadable(reason) => {
-            let path = er_engine::ai::annotation_store::path_of::<ErNotes>(&store, &scope)?;
+            let path = er_store::kinds::annotation_store::path_of::<ErNotes>(&store, &scope)?;
             bail!("parse corrupt annotation at {}: {reason:?}", path.display())
         }
     }
@@ -360,7 +365,7 @@ fn mcp_reply(
     text: &str,
     author: &str,
 ) -> Result<String> {
-    let id = er_engine::ai::annotation_store::new_annotation_id(kind.prefix());
+    let id = er_core::annotations::new_annotation_id(kind.prefix());
     write_thread_reply(ThreadReply {
         er_dir,
         kind,
@@ -507,6 +512,7 @@ fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<Priv
         promoted_to: None,
         finding_ref: place.finding_ref.clone(),
         ai_action: place.ai_action.clone(),
+        blob_id: None,
     })
 }
 
@@ -689,7 +695,7 @@ pub(crate) fn resolve_thread_row(
 mod tests {
     use super::*;
     use er_core::review::{Confidence, ErFileReview, ErReview, Finding};
-    use er_engine::test_support::write_sidecar;
+    use er_store::sidecar_fixtures::write_sidecar;
     use std::collections::HashMap;
 
     /// The source label comes from `lens`, which holds the flat producer
@@ -709,7 +715,7 @@ mod tests {
 
     fn with_storage_root<F: FnOnce()>(f: F) {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), f);
+        er_store::root::with_test_storage_root(dir.path(), f);
     }
 
     fn sample_question(id: &str) -> PrivateAnnotation {
@@ -736,6 +742,7 @@ mod tests {
             promoted_to: None,
             finding_ref: None,
             ai_action: None,
+            blob_id: None,
         }
     }
 
@@ -812,10 +819,14 @@ mod tests {
                 line_start: None,
                 line_end: None,
                 line_content: String::new(),
-                stale: false,
+                place: er_core::attach::Place::Original,
                 suggestion: String::new(),
+                existing_code: None,
+                improved_code: None,
+                fix_anchor: er_core::review::FixAnchor::NoFix,
                 related_files: vec![],
                 outside_diff: false,
+                pre_existing: false,
                 confidence: Confidence::default(),
                 verification_plan: String::new(),
                 evidence: vec![],
@@ -824,6 +835,12 @@ mod tests {
                 resolved_note: String::new(),
                 resolved_at: String::new(),
                 promoted_to: None,
+                pattern: String::new(),
+                sites: Vec::new(),
+                recurring: false,
+                earlier_review: false,
+                context_before: Vec::new(),
+                context_after: Vec::new(),
             };
             let review = ErReview {
                 version: 1,
@@ -851,6 +868,58 @@ mod tests {
             assert_eq!(feedback.findings.len(), 1);
             assert_eq!(feedback.findings[0].responses[0].text, "Confirmed.");
         });
+    }
+
+    #[test]
+    fn feedback_carries_the_pre_existing_flag_and_omits_it_when_false() {
+        let finding = |pre_existing: bool| -> Finding {
+            serde_json::from_value(serde_json::json!({
+                "id": "f1",
+                "severity": "high",
+                "title": "Bug",
+                "pre_existing": pre_existing,
+            }))
+            .unwrap()
+        };
+
+        let flagged = finding_to_item("a.rs", &finding(true));
+        assert!(flagged.pre_existing);
+        let json = serde_json::to_value(&flagged).unwrap();
+        assert_eq!(json["pre_existing"], serde_json::Value::Bool(true));
+
+        let plain = finding_to_item("a.rs", &finding(false));
+        assert!(!plain.pre_existing);
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("pre_existing").is_none(), "{json}");
+    }
+
+    #[test]
+    fn feedback_carries_fix_fields_and_omits_them_when_none() {
+        let fixed: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f1",
+            "severity": "high",
+            "title": "Bug",
+            "line_start": 4,
+            "existing_code": "let a = b[i];",
+            "improved_code": "let a = b.get(i);",
+        }))
+        .unwrap();
+        let item = finding_to_item("a.rs", &fixed);
+        assert_eq!(item.existing_code.as_deref(), Some("let a = b[i];"));
+        assert_eq!(item.improved_code.as_deref(), Some("let a = b.get(i);"));
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["existing_code"], "let a = b[i];");
+        assert_eq!(json["improved_code"], "let a = b.get(i);");
+
+        let plain: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f2",
+            "severity": "low",
+            "title": "Nit",
+        }))
+        .unwrap();
+        let json = serde_json::to_value(finding_to_item("a.rs", &plain)).unwrap();
+        assert!(json.get("existing_code").is_none(), "{json}");
+        assert!(json.get("improved_code").is_none(), "{json}");
     }
 
     #[test]

@@ -1,4 +1,6 @@
 import type { Ai, PageView } from "../pageTypes";
+import { profileStart } from "../perf/span";
+import { countKept, rebuildView } from "./viewShare";
 
 export type ViewOverlay = (view: PageView) => PageView;
 
@@ -21,6 +23,8 @@ const EMPTY_AI: Ai = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   file_risks: [],
   resolved_findings: [],
   dropped_findings: [],
@@ -31,6 +35,7 @@ const EMPTY_AI: Ai = {
   checklist: null,
   diagrams: [],
   diagram_presets: [],
+  detached: [],
 };
 
 function emptyView(tabs: Pick<PageView, "tabs" | "active_tab">): PageView {
@@ -69,10 +74,17 @@ class PageViewStore {
   private tabs = $state<() => Pick<PageView, "tabs" | "active_tab"> | null>(() => null);
   private overlays = $state<ViewOverlay[]>([]);
   private pinned = $state<{ view: PageView | null } | null>(null);
+  private last: PageView | null = null;
   private readonly shown = $derived.by(() => {
     if (this.pinned) return this.pinned.view;
     const tabs = this.tabs();
-    return tabs && this.overlays.reduce((view, overlay) => overlay(view), emptyView(tabs));
+    if (!tabs) return (this.last = null);
+    const end = profileStart("page_view_rebuild");
+    const prev = this.last;
+    const { view, changed } = rebuildView(prev, this.overlays, emptyView(tabs));
+    this.last = view;
+    end?.({ changed: changed.length, files: view.files.length, files_kept: countKept(prev?.files, view.files) });
+    return view;
   });
 
   get current(): PageView | null {

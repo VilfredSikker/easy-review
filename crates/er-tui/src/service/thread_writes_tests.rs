@@ -2,15 +2,16 @@
 //! `ReplyToThread`, `UpdateThreadMessage` and `DeleteThread`, and the AI
 //! hub's layer rows act on the tab's view.
 
+use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 
 use crossterm::event::KeyCode;
-use er_engine::ai::ErQuestions;
-use er_engine::test_support::read_sidecar;
+use er_core::annotations::ErQuestions;
+use er_store::sidecar_fixtures::read_sidecar;
 
 use std::sync::Arc;
 
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 
 use super::loop_tests::{Gate, GatedGit};
 use super::parity::assert_json;
@@ -57,7 +58,7 @@ fn reply_and_delete_write_and_draw_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         let mut hl = Highlighter::new();
         let typed = |text: &str| {
@@ -102,7 +103,7 @@ fn a_reply_in_flight_is_sent_once() {
     let repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let start = plan(&args(vec![path_of(&repo)]));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let gate = Arc::new(Gate::default());
         let ports = Ports {
             git: Arc::new(GatedGit(Arc::clone(&gate))),
@@ -134,7 +135,7 @@ fn a_reply_that_never_answers_frees_the_composer() {
     let repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let start = plan(&args(vec![path_of(&repo)]));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let gate = Arc::new(Gate::default());
         let ports = Ports {
             git: Arc::new(GatedGit(Arc::clone(&gate))),
@@ -169,7 +170,7 @@ fn a_reply_that_never_answers_frees_the_composer() {
 fn a_delete_that_never_answers_says_so() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let tab = active_key(&shell);
@@ -189,7 +190,7 @@ fn a_delete_that_never_answers_says_so() {
 fn an_edit_changes_the_text_and_keeps_the_row_and_its_anchor() {
     let repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let tab = active_key(&shell);
@@ -231,7 +232,7 @@ fn an_edit_changes_the_text_and_keeps_the_row_and_its_anchor() {
 fn a_paused_edit_leaves_the_next_question_new() {
     let repo = fixture(2);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.handle_key(key(KeyCode::Char('q')));
@@ -261,7 +262,7 @@ fn a_paused_edit_leaves_the_next_question_new() {
 fn a_whitespace_body_is_refused_and_kept() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let tab = active_key(&shell);
@@ -300,7 +301,7 @@ fn the_hub_layer_rows_act_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = both_on(&flag_repo, storage.path());
         seed_notes(&mut shell, false, "A note");
         let mut hl = Highlighter::new();

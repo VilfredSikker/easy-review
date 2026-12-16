@@ -20,26 +20,26 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
+use crate::agent_jobs::stage_job::{staging_for, StageJob, StageJobRequest};
 use anyhow::{anyhow, bail, Context, Result};
+use er_agent::jobs::{JobLimits, JobSink};
 use er_core::arena::model::RunStatus;
-use er_engine::ai::review_flow::{FlowTaskStatus, ReviewFlow};
-use er_engine::ai::WorkflowHolder;
-use er_engine::arena::{
-    self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
-};
-use er_engine::config::{AiSelection, ErConfig};
-use er_engine::jobs::{JobLimits, JobSink};
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{
-    flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
-    ReviewFlows, StageCompletion,
-};
-use er_engine::stage_job::{staging_for, StageJob, StageJobRequest};
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::review_flow::{FlowTaskStatus, ReviewFlow};
+use er_core::task_target::BackgroundTaskTarget;
+use er_core::workflow::WorkflowHolder;
+use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;
 use crate::handle::{ActorMsg, WorkspaceError};
 use crate::protocol::{AcceptanceDiff, FlowCommand, FlowContext, Reply};
+use crate::review_flow::arena::{
+    self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
+};
+use crate::review_flow::driver::{
+    flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
+    ReviewFlows, RoundRefused, StageCompletion,
+};
 use crate::workspace::LiveReviewFlow;
 
 #[cfg(test)]
@@ -114,16 +114,27 @@ impl FlowRunner {
         let mut guard = self.lock();
         let Flows { flows, host } = &mut *guard;
         let result = match command {
-            FlowCommand::Start { context, scope } => {
+            FlowCommand::Start {
+                context,
+                scope,
+                full,
+            } => {
                 host.take_context(context);
-                flows
-                    .start_review_flow(host, &scope)
-                    .map(|()| host.started_bucket())
+                let started = if full {
+                    flows.start_full_review_flow(host, &scope)
+                } else {
+                    flows.start_review_flow(host, &scope)
+                };
+                started.map(|()| host.started_bucket())
             }
-            FlowCommand::Rerun { context, er_dir } => {
+            FlowCommand::Rerun {
+                context,
+                er_dir,
+                scope,
+            } => {
                 host.take_context(context);
                 flows
-                    .rerun_review_flow(host, &er_dir)
+                    .rerun_review_flow(host, &er_dir, &scope)
                     .map(|()| Reply::FlowChanged { er_dir })
             }
             FlowCommand::Confirm { context, er_dir } => {
@@ -163,7 +174,10 @@ impl FlowRunner {
             }
         };
         self.send_update(flows, host);
-        result.map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
+        result.map_err(|error| match error.downcast_ref::<RoundRefused>() {
+            Some(refused) => WorkspaceError::RoundRefused(*refused),
+            None => WorkspaceError::Failed(format!("{error:#}")),
+        })
     }
 
     /// Queues one advance of every flow. Ticks that land while one is queued
@@ -199,7 +213,7 @@ impl FlowRunner {
             if host.leases.contains_key(bucket) {
                 continue;
             }
-            let Some(record) = er_engine::workflow_recovery::reconcile_workflow_record(bucket)
+            let Some(record) = er_store::kinds::workflow_record::reconcile_workflow_record(bucket)
             else {
                 continue;
             };
@@ -244,18 +258,18 @@ fn project(flows: &ReviewFlows) -> Vec<LiveReviewFlow> {
 }
 
 fn resume_plan(er_dir: &str, flow: &ReviewFlow) -> Vec<String> {
-    use er_engine::ai::review_flow::FlowState;
+    use er_core::review_flow::FlowState;
     if !matches!(flow.state, FlowState::Interrupted { .. }) {
         return Vec::new();
     }
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let Ok(scope) = er_store::Scope::dir(er_dir) else {
         return Vec::new();
     };
-    let Ok(Some(record)) = er_engine::ai::workflow_record::load(&store, &scope) else {
+    let Ok(Some(record)) = er_store::kinds::workflow_record::load(&store, &scope) else {
         return Vec::new();
     };
-    let current = er_engine::ai::prepared_diff::diff_tmp_hash(er_dir).unwrap_or_default();
+    let current = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir).unwrap_or_default();
     rerun_plan(&record, &current)
         .map(|plan| plan.stage_ids().into_iter().map(str::to_owned).collect())
         .unwrap_or_default()
@@ -344,7 +358,7 @@ impl ServiceFlowHost {
     }
 
     fn new_panel_runs(&mut self, flows: &ReviewFlows) -> Vec<(String, String)> {
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let mut fresh = Vec::new();
         for er_dir in flows.buckets() {
             let Some(run_id) = flows
@@ -360,7 +374,7 @@ impl ServiceFlowHost {
             let Ok(scope) = er_store::Scope::dir(er_dir) else {
                 continue;
             };
-            if er_engine::ai::panel_run::load(&store, &scope)
+            if er_store::kinds::panel_run::load(&store, &scope)
                 .is_some_and(|record| record.run_id == key.1)
             {
                 self.panel_runs_seen.insert(key.clone());
@@ -417,7 +431,7 @@ impl ReviewFlowHost for ServiceFlowHost {
         let sequence = self.next_lease;
         self.next_lease = sequence.wrapping_add(1).max(1);
         let scope = er_store::Scope::dir(er_dir)?;
-        let guard = er_engine::store_registry::store()
+        let guard = er_store::layout::store()
             .lease(
                 &scope,
                 er_store::DEFAULT_LOCK_TIMEOUT,
@@ -461,6 +475,8 @@ impl ReviewFlowHost for ServiceFlowHost {
         prompt: String,
         config: ErConfig,
         selection: AiSelection,
+        scoped_stamp: Option<er_core::scoped::ScopedRunStamp>,
+        scoped_inputs: Option<std::sync::Arc<er_core::prepared_diff::ScopedInputs>>,
     ) -> Result<String> {
         if target.repo_root.is_empty() && target.remote_repo.is_none() {
             bail!("Open a repository or PR first — nothing to review yet");
@@ -485,12 +501,14 @@ impl ReviewFlowHost for ServiceFlowHost {
                 prompt,
                 prepared_diff: true,
                 host_write_diagram: None,
-                scoped_stamp: None,
+                scoped_stamp,
+                scoped_inputs,
                 staging,
                 config: &config,
                 selection: &selection,
             },
-            self.deps.ports(),
+            &self.deps.ports().git,
+            &self.deps.ports().github,
         )?;
         let limits = JobLimits {
             slot_cap: self.config.ai_hub.effective_max_concurrent_reviews(),
@@ -636,7 +654,7 @@ pub fn read_flow_run(
             .find(|(id, _)| id == run_id)
             .map(|(_, target)| target)
     });
-    er_engine::review_flow_driver::flow_run_results(
+    crate::review_flow::driver::flow_run_results(
         live.map(|live| &live.flow),
         target,
         er_dir,

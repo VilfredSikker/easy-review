@@ -2,6 +2,8 @@
 
 _Area: storage._
 
+_Amended by ADR 0115: `er::sidecar_fs` and its grow-only deny list are replaced by `er::disk_access`, a shrink-only allow list of the files that may reach the disk._
+
 ## Context
 
 The store carried two modes into the 1.0.0 work. Agent-written kinds were
@@ -49,3 +51,4 @@ so.
 - **A kind is read when it appears in a function that also makes a store read.** Most keys are bound to a local before use, so detection is per function. A store-reading function's return type counts as read, because a loader returns the kind it loaded; a type that appears only as a parameter does not, or a signature mention could satisfy the check.
 - **A text artifact is used only when a `RelPath` literal reaches `read_text` or `write_text`,** directly or through a local. `delete_text` on a host file is cleanup, not a use.
 - **`er::sidecar_fs` fails a `std::fs`, `fs::`, `File::` or `OpenOptions::` call in a file on its deny list.** Those files read and write sidecars through `er_store::ArtifactStore`, which owns the envelope, the lock and the tmp-plus-rename write. Test code is exempt so a test can stage a broken file on disk. The deny list only grows, and an entry with no findings is not stale, because a migration may add a file before its calls exist. An entry whose file is missing is an error, so moving or deleting a guarded file cannot silently drop the guard.
+- **An update that edits a value in place leaves an unreadable file alone.** `store.update` hands its closure `None` for an unreadable file, the same as for an absent one, and refuses a `NewerVersion` file before the closure runs. The finding writes (`sidecar_update` for the lens files, `update_overlay_files` for a scoped overlay) read both as not holding the finding and go on to the next file. A scoped run's host stamp and `workflow_record::update` return an "is unreadable" error instead. None of them rewrites the bytes. A writer that builds a fresh value, such as `workflow_record::begin_arena_run`, still replaces a malformed file as above.

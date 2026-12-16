@@ -103,3 +103,19 @@ fn a_load_keeps_the_branch_pr_only_while_the_branch_holds() -> Result<(), PatchR
     assert_eq!(pr.pr_number, None);
     Ok(())
 }
+
+#[test]
+fn a_branch_pr_moves_the_annotations_version() -> Result<(), PatchRefused> {
+    let mut state = WorkspaceState::new();
+    let key = TabKey::next();
+    state.apply_patch(ContentPatch::Loaded {
+        key,
+        since: None,
+        loaded: loaded_tab("/repo"),
+    })?;
+    let before = crate::annotations_version(&state.view().tabs[&key]);
+    state.apply_patch(branch_pr(key, "feature"))?;
+    let after = crate::annotations_version(&state.view().tabs[&key]);
+    assert!(after > before, "the PR author arrived at version {before}");
+    Ok(())
+}

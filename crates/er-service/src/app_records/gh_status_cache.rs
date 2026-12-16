@@ -87,8 +87,8 @@ fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEn
 /// mismatch, or a corrupt record all yield `Ok(None)` so a bad record never
 /// crashes startup.
 pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
-    let key = er_engine::store_registry::app_key::<PersistedGhStatusFile>()?;
-    let parsed = match er_engine::store_registry::store().read(&key)? {
+    let key = er_store::layout::app_key::<PersistedGhStatusFile>()?;
+    let parsed = match er_store::layout::store().read(&key)? {
         Loaded::Found(stored) => stored.value,
         Loaded::Absent | Loaded::Unreadable(_) => return Ok(None),
     };
@@ -103,14 +103,14 @@ pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
 
 /// Persist the GitHub-status cache. Best-effort: failures are logged.
 pub fn save_persisted_gh_status_cache(cache: &Arc<Mutex<GithubStatusCache>>) {
-    let Ok(key) = er_engine::store_registry::app_key::<PersistedGhStatusFile>() else {
+    let Ok(key) = er_store::layout::app_key::<PersistedGhStatusFile>() else {
         return;
     };
     let cache_map = cache.lock().ok().map(|g| g.clone()).unwrap_or_default();
     let payload = PersistedGhStatusFile {
         entries: build_persisted_entries(&cache_map),
     };
-    if let Err(e) = er_engine::store_registry::store().write(&key, &payload) {
+    if let Err(e) = er_store::layout::store().write(&key, &payload) {
         log::error!("[gh-status-cache] failed to persist GitHub status cache: {e}");
     }
 }
@@ -177,6 +177,8 @@ mod tests {
             is_draft: false,
             title: format!("PR #{number}"),
             body: "## Summary\ntest PR".to_string(),
+            body_gaps: Vec::new(),
+            failed_checks: Vec::new(),
             author: "alice".to_string(),
             head_ref: "feature-branch".to_string(),
             base_ref: "main".to_string(),
@@ -238,6 +240,69 @@ mod tests {
     }
 
     #[test]
+    fn a_record_stored_before_body_gaps_and_failed_checks_still_loads() {
+        let mut value = serde_json::to_value(make_snapshot("acme", "widgets", 7)).unwrap();
+        let fields = value.as_object_mut().unwrap();
+        assert!(fields.remove("body_gaps").is_some());
+        assert!(fields.remove("failed_checks").is_some());
+        let loaded: GithubStatusRecord = serde_json::from_value(value).unwrap();
+        assert!(loaded.body_gaps.is_empty());
+        assert!(loaded.failed_checks.is_empty());
+    }
+
+    #[test]
+    fn status_entry_without_review_commit_loads() {
+        let tmp = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let mut entry = serde_json::to_value(make_snapshot("acme", "widgets", 7)).unwrap();
+            entry["reviewers"] = serde_json::json!([
+                {"reviewer": "bob", "is_team": false, "requested": false, "state": "APPROVED"}
+            ]);
+            let file = serde_json::json!({
+                "kind": "gh-status-cache", "version": 2, "diff_hash": null,
+                "producer": "host", "written_at": "2026-01-01T00:00:00Z",
+                "payload": {"entries": [{"key": ["acme", "widgets", 7], "entry": entry}]}
+            });
+            let path = er_store::layout::app_path::<PersistedGhStatusFile>().expect("record path");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file.to_string()).unwrap();
+
+            let loaded = load_persisted_gh_status_cache()
+                .expect("load")
+                .expect("an old cache loads");
+            let reviewer = &loaded[&("acme".to_string(), "widgets".to_string(), 7)].reviewers[0];
+            assert_eq!(reviewer.state.as_deref(), Some("APPROVED"));
+            assert_eq!(reviewer.commit_oid, None);
+        });
+    }
+
+    #[test]
+    fn a_review_commit_survives_the_cache_and_an_absent_one_is_not_written() {
+        let mut record = make_snapshot("acme", "widgets", 7);
+        record.reviewers = vec![
+            crate::app_records::sidebar::GhReviewerSummary {
+                reviewer: "bob".into(),
+                is_team: false,
+                requested: false,
+                state: Some("APPROVED".into()),
+                commit_oid: Some("abc1234".into()),
+            },
+            crate::app_records::sidebar::GhReviewerSummary {
+                reviewer: "carol".into(),
+                is_team: false,
+                requested: true,
+                state: None,
+                commit_oid: None,
+            },
+        ];
+        let value = serde_json::to_value(&record).unwrap();
+        assert_eq!(value["reviewers"][0]["commit_oid"], "abc1234");
+        assert!(value["reviewers"][1].get("commit_oid").is_none());
+        let loaded: GithubStatusRecord = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.reviewers[0].commit_oid.as_deref(), Some("abc1234"));
+    }
+
+    #[test]
     fn a_fetch_that_started_earlier_cannot_overwrite_a_later_one() {
         let cache = Mutex::new(GithubStatusCache::new());
         let key = ("race-owner".to_string(), "race-repo".to_string(), 1);
@@ -259,7 +324,7 @@ mod tests {
     #[test]
     fn round_trip_preserves_entries() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let mut cache: GithubStatusCache = HashMap::new();
             cache.insert(
                 ("myorg".to_string(), "myrepo".to_string(), 42),
@@ -294,8 +359,7 @@ mod tests {
     }
 
     fn write_raw_envelope(version: u32) {
-        let path =
-            er_engine::store_registry::app_path::<PersistedGhStatusFile>().expect("record path");
+        let path = er_store::layout::app_path::<PersistedGhStatusFile>().expect("record path");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             path,
@@ -309,7 +373,7 @@ mod tests {
     #[test]
     fn schema_mismatch_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             write_raw_envelope(2 + 99);
             assert!(load_persisted_gh_status_cache().expect("load").is_none());
         });
@@ -318,7 +382,7 @@ mod tests {
     #[test]
     fn a_version_one_cache_file_is_dropped() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             write_raw_envelope(1);
             assert!(load_persisted_gh_status_cache().expect("load").is_none());
         });

@@ -116,7 +116,13 @@ fn config(desktop: &DesktopState) -> Option<Arc<er_service::SettingsView>> {
     desktop.service.settings_if_started().map(|s| s.view())
 }
 
-fn settings_revision(desktop: &DesktopState) -> u64 {
+pub(super) fn settings_config(
+    desktop: &DesktopState,
+) -> Arc<er_service::front_end::config::ErConfig> {
+    config(desktop).map_or_else(Default::default, |view| Arc::clone(&view.config))
+}
+
+pub(super) fn settings_revision(desktop: &DesktopState) -> u64 {
     config(desktop).map_or(0, |view| view.revision)
 }
 
@@ -417,9 +423,10 @@ fn kick_meta_refresh(desktop: &DesktopState, root: String) {
 
 fn refresh_status_after_sync(desktop: &DesktopState, key: Option<(String, String, u64)>) {
     if let Some((owner, repo, number)) = key {
+        let github = Arc::clone(&desktop.ports.github);
         desktop
             .app_owner
-            .kick_github_status_refresh(owner, repo, number);
+            .kick_github_status_refresh(github, owner, repo, number);
     }
 }
 

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use super::*;
@@ -190,18 +190,18 @@ fn ui_annotation_writes_sent_together_each_land() {
     );
 }
 
-fn tabs_on(bucket: &str, seq: u64) -> BTreeMap<er_engine::TabKey, Arc<TabContent>> {
+fn tabs_on(bucket: &str, seq: u64) -> BTreeMap<crate::tab_key::TabKey, Arc<TabContent>> {
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     loaded.context.er_dir = bucket.to_string();
     loaded.ui = UiRows {
         rows: vec![ann("ui-loaded")],
         seq,
     };
-    let key = er_engine::TabKey::next();
+    let key = crate::tab_key::TabKey::next();
     BTreeMap::from([(key, Arc::new(TabContent::from_loaded(key, *loaded, 1)))])
 }
 
-fn ids(tabs: &BTreeMap<er_engine::TabKey, Arc<TabContent>>) -> Vec<String> {
+fn ids(tabs: &BTreeMap<crate::tab_key::TabKey, Arc<TabContent>>) -> Vec<String> {
     let content = tabs.values().next().unwrap();
     content.ui.rows.iter().map(|a| a.id.clone()).collect()
 }
@@ -265,7 +265,7 @@ fn a_saved_screenshot_reads_back_byte_for_byte() {
     let row = load_ui_annotations(&bucket);
     assert_eq!(row[0].screenshot_path.as_deref(), Some(path.as_str()));
 
-    let read = er_engine::storage::with_test_storage_root(tmp.path(), || {
+    let read = er_store::root::with_test_storage_root(tmp.path(), || {
         read_annotation_screenshot(&bucket, &path)
     });
     assert_eq!(decode_data_url_png(&read.unwrap()), Some(bytes));
@@ -282,7 +282,7 @@ fn a_screenshot_path_outside_the_bucket_is_refused() {
     let beside = beside.to_string_lossy().into_owned();
 
     let read = |path: &str| {
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             read_annotation_screenshot(&bucket, path)
         })
     };
@@ -297,7 +297,7 @@ fn a_screenshot_path_outside_the_bucket_is_refused() {
 #[test]
 fn a_clear_removes_the_cleared_rows_screenshots() {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), || {
+    er_store::root::with_test_storage_root(tmp.path(), || {
         let bucket = tmp.path().to_string_lossy().into_owned();
         let deps = deps();
         write(&deps, &bucket, added("ui-shot")).unwrap();

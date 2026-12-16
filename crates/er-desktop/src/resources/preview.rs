@@ -28,7 +28,25 @@ pub fn file_preview(
     context: &str,
 ) -> Result<(u64, Resource), ErError> {
     let entry = super::diff::listed(desktop, wire)?;
-    document(desktop, &entry, path, context).map(|preview| (0, Resource::FilePreview(preview)))
+    let preview = document(desktop, &entry, path, context)?;
+    place_document_threads(desktop, &entry, &preview);
+    Ok((0, Resource::FilePreview(preview)))
+}
+
+fn place_document_threads(desktop: &DesktopState, entry: &TabEntry, preview: &FilePreview) {
+    let needs =
+        loaded(desktop, entry).is_ok_and(|content| content.needs_document_text(&preview.path));
+    if !needs {
+        return;
+    }
+    let _ = super::content_routes::write_on_key(desktop, entry.key, None, |content| {
+        Ok(er_service::Command::PlaceDocumentThreads {
+            context: content.context.clone(),
+            file: preview.path.clone(),
+            preview_key: preview.preview_key.clone(),
+            source: preview.text.clone(),
+        })
+    });
 }
 
 pub fn image_preview(

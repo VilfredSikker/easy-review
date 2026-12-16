@@ -27,7 +27,7 @@ target dirs. Cargo aliases, per-crate dev loops, desktop dev, and signing live i
   usual answer.
 - **`ER_DEBUG=1 er` keeps each agent run's full transcript in `debug-agent.log`
   in the er dir.** It no longer writes a log for git diff calls.
-  (`crates/er-engine/src/stage_job.rs`)
+  (`crates/er-service/src/agent_jobs/stage_job.rs`)
 
 ## GitHub repo metadata
 

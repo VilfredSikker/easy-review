@@ -64,7 +64,7 @@ fn a_write_during_the_read_leaves_the_stamp_behind_it() -> anyhow::Result<()> {
     let bucket = dir.path().to_string_lossy().into_owned();
     std::fs::write(dir.path().join("questions.json"), "{}")?;
 
-    er_engine::storage::with_test_storage_root(dir.path().join("store"), || {
+    er_store::root::with_test_storage_root(dir.path().join("store"), || {
         let (stamp, ()) = read_stamped(vec![bucket.clone()], |_| {
             let later = std::time::SystemTime::now() + Duration::from_secs(60);
             let path = Path::new(&bucket).join("questions.json");
@@ -134,5 +134,24 @@ fn a_reload_that_cannot_start_lets_the_next_one_run() -> anyhow::Result<()> {
         matches!(done.recv_timeout(WAIT), Ok(ActorMsg::Reloaded(_))),
         "the next reload read nothing"
     );
+    Ok(())
+}
+
+#[test]
+fn a_review_rounds_write_moves_the_ai_stamp() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let bucket = dir.path().join("bucket");
+    std::fs::create_dir_all(&bucket)?;
+    let bucket = bucket.to_string_lossy().into_owned();
+
+    er_store::root::with_test_storage_root(dir.path(), || {
+        let (before, ()) = read_stamped(vec![bucket.clone()], |_| {});
+        er_store::kinds::review_rounds::update_review_rounds(&bucket, |rounds| {
+            rounds.step_back = Some(er_core::review_rounds::StepBack::default());
+        })
+        .unwrap();
+        let (now, ()) = read_stamped(vec![bucket], |_| {});
+        assert!(before.moved_to(&now), "the step-back write moved nothing");
+    });
     Ok(())
 }

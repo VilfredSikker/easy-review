@@ -44,3 +44,23 @@ precedence within a table and its per-repo keying stand.
   kinds; `config.toml` no longer changes when importance runs.
 - Existing `[risk]` entries written by the old job keep winning until the user
   clears them.
+- The artifact is keyed by the repo, as the prompt names it, because ranking is
+  refused on remote-only tabs: an importance run always has a checkout.
+- The table is read from the shared decoder's final text, not the raw stdout,
+  because a stream-json run carries it inside its result event.
+
+## The importance launch is read-only
+
+The worker writes nothing itself, so the agent must not either. The policy is
+checked on the final argv, after the config's arguments are added and before the
+prompt is substituted into it, so it sees every flag the CLI will get and no
+diff text.
+
+- **Claude auto-approval rules add to the settings Claude inherits.** An
+  `--allowedTools` list cannot narrow them, so only `--tools` stops an inherited
+  Write, Edit or Bash grant; importance sets it to Read, Glob and Grep.
+- **MCP tools are outside `--tools`**, so importance also denies `mcp__*`.
+- **Permission and config overrides in the user's config are refused before er
+  adds its trusted model flags.** The launch check then knows every override it
+  sees is er's own, such as Codex's `-c model_reasoning_effort`.
+- A custom CLI family is refused: its read-only policy is unknown.

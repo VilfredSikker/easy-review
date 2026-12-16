@@ -1,6 +1,6 @@
 @@@ 01 frame Enter
 | feature · feature (vs main)  +6 -6
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                         AI OFF    Claude / Sonnet 5.5   0/3 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                 AI OFF   2 open   Claude / Sonnet 5.5   0/3 reviewed
 | FILES (3)                     │  ~ src/f000.rs  +2 -2                                             ● AI findings: OFF
 | ~ f000.rs     ◆1 ▪1    +2 -2  │
 | ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@
@@ -29,7 +29,7 @@
 |                               │  22   22 │ let line_21 = 21;
 |                               │  23   23 │ let line_22 = 22;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles bc9045f253753437
+|styles e6c7a949b7761927
 @@@ 02 frame Enter < 01
 02| FILES (3)                     │  ~ src/f000.rs  +2 -2                                             ● Comments: hidden
 @@@ 03 frame Enter < 01
@@ -53,20 +53,20 @@
 26|                               │  25   25 │ let line_24 = 24;
 27|                               │  26   26 │ let line_25 = 25;
 28|                               │  27   27 │ let line_26 = 26;
-30|styles 4eed849631541a13
+30|styles 47bc077cf59cc023
 @@@ 04 frame Enter < 03
 02| FILES (3)                     │  ~ src/f000.rs  +2 -2                                             ● Resolved: hidden
-30|styles f8b8196b37c76dfc
+30|styles f01017991720854c
 @@@ 05 frame Enter < 03
 02| FILES (3)                     │  ~ src/f000.rs  +2 -2                             ● Confidence: informational hidden
-30|styles 6448580146ae3a5c
+30|styles fe40512193ef3cac
 @@@ 06 frame Enter < 03
 02| FILES (3)                     │  ~ src/f000.rs  +2 -2                                   ● Confidence: confirmed only
-30|styles 5fac2f85854c3320
+30|styles 8c7c406b4f385030
 @@@ 07 frame Enter < 01
 02| FILES (3)                     │  ~ src/f000.rs  +2 -2                                           ● Questions: visible
-30|styles 48a8562a08a97cbb
+30|styles 2a6f01fde568286b
 @@@ 08 frame Enter < 01
-01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/3 reviewed
+01|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                  AI ON   2 open   Claude / Sonnet 5.5   0/3 reviewed
 02| FILES (3) · 2 findings        │  ~ src/f000.rs  +2 -2                                              ● AI findings: ON
-30|styles eb07fe637794adca
+30|styles ad3a0732c3dd26da

@@ -1,6 +1,7 @@
 import { annotationCounts, type AnnotationCounts } from "./annotationCounts";
 import { commentThreadsFromDiff } from "./commentVisibility";
 import { themeByName } from "./themes";
+import type { ReviewPage } from "./stores/reviewPageModel";
 import type { PageView, GithubStatusRecord } from "./pageTypes";
 
 /**
@@ -70,4 +71,9 @@ export function displayMenuCounts(snapshot: CountView | null | undefined): Annot
     ...ai.threads.filter((t) => t.kind !== "comment"),
   ];
   return annotationCounts(threads, ai.findings, ai.resolved_findings);
+}
+
+export function rightPanelToggleText(page: ReviewPage | null): { label: string; title: string } {
+  if (page === "overview") return { label: "Toggle details panel", title: "Details panel (])" };
+  return { label: "Toggle findings panel", title: "Findings & risks panel (])" };
 }

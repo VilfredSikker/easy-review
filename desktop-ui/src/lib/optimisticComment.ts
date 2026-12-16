@@ -130,6 +130,8 @@ export function buildOptimisticThreadForKind(
     side: parsed.side,
     source: "local",
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: {
       id,

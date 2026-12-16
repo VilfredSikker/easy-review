@@ -21,16 +21,22 @@ const state = {
   overviewRendered: false,
   arenaOverlayOpen: false,
   inTour: false,
+  annotateMode: false,
+  browserVisible: false,
 };
 let visiblePath: string | null = null;
 
+const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: async (cmd: string) => {
     calls.push(`invoke:${cmd}`);
     return { kind: "opened", target: "" };
   },
 }));
+const tauriWindow = await import("@tauri-apps/api/window");
 mock.module("@tauri-apps/api/window", () => ({
+  ...tauriWindow,
   getCurrentWindow: () => ({ close: log("window.close") }),
 }));
 const baseSnapshot = {
@@ -118,7 +124,13 @@ mock.module("./terminal.svelte", () => ({
 }));
 mock.module("./browser.svelte", () => ({
   browser: {
-    layout: "hidden",
+    get layout() {
+      return state.browserVisible ? "split" : "hidden";
+    },
+    get annotateMode() {
+      return state.annotateMode;
+    },
+    setAnnotateMode: (v: boolean) => calls.push(`browser.setAnnotateMode:${v}`),
     cycleLayout: log("browser.cycleLayout"),
     setLayout: (l: string) => calls.push(`browser.setLayout:${l}`),
   },
@@ -284,6 +296,34 @@ describe("Escape precedence", () => {
     });
   });
 
+  it("still blurs a field when annotation mode is on but the browser is hidden", () => {
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "field.blur"],
+      prevented: true,
+    });
+  });
+
+  it("ends annotation mode before blurring a field, after the modals and overlays", () => {
+    state.browserVisible = true;
+    state.annotateMode = true;
+    state.focusedField = true;
+    expect(press({ key: "Escape" })).toEqual({
+      calls: ["overlay.dismissTopModal", "browser.setAnnotateMode:false"],
+      prevented: true,
+    });
+    state.dismissTopModal = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal"], prevented: true });
+    state.dismissTopModal = false;
+    state.paletteOpen = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: [], prevented: false });
+  });
+
+  it("leaves Escape alone for annotation mode when it is off", () => {
+    expect(press({ key: "Escape" }).calls).not.toContain("browser.setAnnotateMode:false");
+  });
+
   it("then blurs a focused field", () => {
     state.focusedField = true;
     expect(press({ key: "Escape" })).toEqual({
@@ -364,9 +404,32 @@ describe("modifier shortcuts", () => {
     expect(press({ key: "t", metaKey: true, inTerminal: true }).calls).toEqual(["terminal.toggle"]);
   });
 
-  it("Cmd+Shift+T opens a tab, Cmd+W closes the active one", () => {
+  it("Cmd+Shift+T opens a tab", () => {
     expect(press({ key: "t", metaKey: true, shiftKey: true }).calls).toEqual(["cmd:new_tab"]);
-    expect(press({ key: "w", metaKey: true }).calls).toEqual(["cmd:close_tab:1"]);
+  });
+
+  it("Cmd+W, Cmd+Shift+W, Ctrl+Tab and Ctrl+Shift+Tab are left to the native menu everywhere", () => {
+    const owned = [
+      { key: "w", metaKey: true },
+      { key: "W", metaKey: true, shiftKey: true },
+      { key: "Tab", ctrlKey: true },
+      { key: "Tab", ctrlKey: true, shiftKey: true },
+    ];
+    for (const init of owned) {
+      for (const where of [{}, { inField: true }, { inTerminal: true }]) {
+        expect(press({ ...init, ...where })).toEqual({ calls: [], prevented: false });
+      }
+    }
+  });
+
+  it("Cmd+W closes no tab from the page, so the menu's close is the only one", () => {
+    expect(press({ key: "w", metaKey: true }).calls).toEqual([]);
+    state.modalOpen = true;
+    expect(press({ key: "w", metaKey: true }).calls).toEqual([]);
+  });
+
+  it("Ctrl+W stays the page's and the terminal's", () => {
+    expect(press({ key: "w", ctrlKey: true, inTerminal: true })).toEqual({ calls: [], prevented: false });
   });
 
   it("Cmd+digit selects a tab, and swallows an out-of-range digit without preventDefault", () => {
@@ -386,9 +449,9 @@ describe("panel toggles", () => {
     expect(press({ key: "\\" }).calls).toEqual(["togglePanel:tree"]);
   });
 
-  it("] steps to the next pillar in the Tour; Cmd+] still toggles the panel there", () => {
+  it("] and [ toggle the panels in the Tour too, never stepping pillars", () => {
     state.inTour = true;
-    expect(press({ key: "]" })).toEqual({ calls: ["diffNav.scrollToNextPillar"], prevented: true });
+    expect(press({ key: "]" })).toEqual({ calls: ["rightRail.toggle"], prevented: true });
     expect(press({ key: "]", metaKey: true }).calls).toEqual(["rightRail.toggle"]);
     expect(press({ key: "[" }).calls).toEqual(["togglePanel:left"]);
   });

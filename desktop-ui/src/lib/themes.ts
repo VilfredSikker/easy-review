@@ -420,6 +420,7 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
 
     "--color-tree-selected": alpha(t.blue, 0.14),
     "--color-finding": t.cyan,
+    "--color-pre-existing": t.purple,
 
     ...Object.fromEntries(
       commitSeriesFor(t).map((c, i) => [`--color-commit-${i + 1}`, c]),

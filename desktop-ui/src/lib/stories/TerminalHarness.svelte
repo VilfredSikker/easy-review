@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { Terminal as XTerm } from "@xterm/xterm";
+  import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
+  import { clampGrid } from "$lib/terminalFit";
 
   interface Props {
     fixture: string;
@@ -12,21 +14,34 @@
 
   let el = $state<HTMLDivElement | null>(null);
   let term: XTerm | null = null;
+  let obs: ResizeObserver | null = null;
 
   onMount(() => {
     if (!el) return;
     term = new XTerm({
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: 13,
+      lineHeight: 1.2,
       cursorBlink: true,
       theme: { background: "#0e0e0e", foreground: "#e6e6e6", cursor: "#ff6a3d" },
     });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
     term.open(el);
-    term.resize(100, 20);
-    term.write(fixture);
+    const refit = () => {
+      const grid = clampGrid(fit.proposeDimensions());
+      if (grid && term) term.resize(grid.cols, grid.rows);
+      term?.scrollToBottom();
+    };
+    refit();
+    term.write(fixture, () => term?.scrollToBottom());
+    obs = new ResizeObserver(refit);
+    obs.observe(el);
+    void document.fonts.ready.then(refit);
   });
 
   onDestroy(() => {
+    obs?.disconnect();
     term?.dispose();
     term = null;
   });
@@ -45,5 +60,7 @@
       </button>
     </div>
   {/if}
-  <div bind:this={el} style="flex: 1; min-height: 0; padding: 8px;"></div>
+  <div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 14px;">
+    <div bind:this={el} style="width: 100%; height: 100%; overflow: hidden;"></div>
+  </div>
 </div>

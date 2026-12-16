@@ -4,8 +4,13 @@
 
 use er_protocol::ErError;
 
+use std::sync::Arc;
+
+use er_core::prepared_diff::ScopedInputs;
+
 use super::{
     admit, bucket_dir, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab,
+    ScopedLaunch,
 };
 use crate::tasks::refused;
 
@@ -55,20 +60,32 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     if raw.trim().is_empty() {
         return Err(refused("Nothing to review"));
     }
-    let id = content.tab.identity();
-    let (scoped_files, scope_paths, diff_body) =
-        scoped_diff(&er_dir, raw, paths, id.repo_root, id.remote_repo).map_err(refused)?;
+    let mut scope_paths = paths;
+    scope_paths.sort();
+    scope_paths.dedup();
+    let inputs = scoped_inputs(&er_dir, &raw, &scope_paths).map_err(refused)?;
+    let full = super::filtered(raw, content);
     let config = (run.hooks.config)();
-    let diff_hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &diff_body)?;
-    let stamps = if scoped_files {
-        scope_stamps(&er_dir, &scope_paths, &reviewers)
+    let full_hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &full)?;
+    let diff_hash = inputs.as_ref().map_or_else(
+        || full_hash.clone(),
+        |inputs| inputs.diff_hash().to_string(),
+    );
+    let stamps = if inputs.is_some() {
+        let mut stamps = scope_stamps(&er_dir, &scope_paths, &reviewers, None);
+        advance_unmoved_overlays(&er_dir, &mut stamps, &full_hash);
+        stamps
     } else {
         Default::default()
     };
     let (started, skipped) = spawn_scoped_reviewers(
         &mut |reviewer, target, prompt, stamp| {
+            let scoped = ScopedLaunch {
+                stamp,
+                inputs: inputs.clone(),
+            };
             // The run's own message below is its one notice.
-            spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, stamp, true)
+            spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, scoped, true)
         },
         target(content, er_dir, scope),
         &reviewers,
@@ -86,45 +103,29 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     let message = scoped_message(
         &started,
         &skipped,
-        scoped_files.then_some(scope_paths.len()),
+        inputs.is_some().then_some(scope_paths.len()),
     );
     (run.hooks.notify)(message, false);
     Ok(())
 }
 
-fn scoped_diff(
+fn scoped_inputs(
     er_dir: &str,
-    raw: String,
-    paths: Vec<String>,
-    repo_root: &str,
-    remote_repo: Option<&str>,
-) -> Result<(bool, Vec<String>, String), String> {
-    let scoped_files = !paths.is_empty();
-    let mut scope_paths = paths;
-    scope_paths.sort();
-    scope_paths.dedup();
-    let diff_body = if scoped_files {
-        let filtered = er_core::diff::filter_raw_diff_by_paths(&raw, &scope_paths);
-        if filtered.trim().is_empty() {
-            return Err("No diff for selected files".to_string());
-        }
-        let manifest = scope_paths.join("\n");
-        super::write_bucket_scratch(er_dir, "review-files.txt", &format!("{manifest}\n"))
-            .map_err(|e| format!("Failed to write review-files.txt: {e}"))?;
-        // The agent writes only its lens's overlay; the host stamps the
-        // scope and the base identity on exit.
-        bucket_dir(er_dir, Some(std::path::Path::new("scoped/experts")))
-            .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
-        filtered
-    } else {
-        let ignore = er_engine::projects_pins::review_ignore_globs_for_repo(repo_root, remote_repo);
-        if ignore.is_empty() {
-            raw
-        } else {
-            er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
-        }
-    };
-    Ok((scoped_files, scope_paths, diff_body))
+    raw: &str,
+    scope_paths: &[String],
+) -> Result<Option<Arc<ScopedInputs>>, String> {
+    if scope_paths.is_empty() {
+        return Ok(None);
+    }
+    let filtered = er_core::diff::filter_raw_diff_by_paths(raw, scope_paths);
+    if filtered.trim().is_empty() {
+        return Err("No diff for selected files".to_string());
+    }
+    // The agent writes only its lens's overlay; the host stamps the
+    // scope and the base identity on exit.
+    bucket_dir(er_dir, Some(std::path::Path::new("scoped/experts")))
+        .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
+    Ok(Some(Arc::new(ScopedInputs::new(&filtered, scope_paths))))
 }
 
 fn scoped_message(started: &[String], skipped: &[String], file_count: Option<usize>) -> String {
@@ -150,15 +151,16 @@ fn scoped_message(started: &[String], skipped: &[String], file_count: Option<usi
 
 /// Per-lens stamps for a scoped run: the sorted selected paths, the base
 /// file's identity captured before the agent starts, and the overlay bytes.
-fn scope_stamps(
+pub(crate) fn scope_stamps(
     er_dir: &str,
     scope_paths: &[String],
     reviewer_kinds: &[String],
-) -> std::collections::HashMap<String, er_engine::ai::ScopedRunStamp> {
+    advances_to: Option<&str>,
+) -> std::collections::HashMap<String, er_core::scoped::ScopedRunStamp> {
     use er_core::experts::ReviewerKind;
 
     let er_path = std::path::Path::new(er_dir);
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let Ok(scope) = er_store::Scope::dir(er_dir) else {
         return std::collections::HashMap::new();
     };
@@ -203,20 +205,67 @@ fn scope_stamps(
                 )
             }
         };
-        let Some(overlay_path) = er_engine::ai::scoped_overlay_path(&command_name) else {
+        let Some(overlay_path) = er_store::kinds::scoped_stamp::scoped_overlay_path(&command_name)
+        else {
             continue;
         };
         stamps.insert(
             kind.clone(),
-            er_engine::ai::ScopedRunStamp {
+            er_core::scoped::ScopedRunStamp {
                 scope_paths: scope_paths.to_vec(),
                 base_diff_hash: base.0,
                 base_created_at: base.1,
                 previous_overlay: previous_overlay(&store, &scope, &er_path.join(&overlay_path)),
+                advances_to: advances_to.map(str::to_string),
             },
         );
     }
     stamps
+}
+
+// ADR 0107
+pub(crate) fn advance_unmoved_overlays(
+    er_dir: &str,
+    stamps: &mut std::collections::HashMap<String, er_core::scoped::ScopedRunStamp>,
+    full_hash: &str,
+) {
+    let store = er_store::layout::store();
+    let Ok(scope) = er_store::Scope::dir(er_dir) else {
+        return;
+    };
+    for (kind, stamp) in stamps.iter_mut() {
+        if overlay_diff_hash(&store, &scope, kind).as_deref() == Some(full_hash) {
+            stamp.advances_to = Some(full_hash.to_string());
+        }
+    }
+}
+
+fn overlay_diff_hash(
+    store: &er_store::ArtifactStore,
+    scope: &er_store::Scope,
+    kind: &str,
+) -> Option<String> {
+    use er_core::experts::ReviewerKind;
+    use er_core::scoped::{ScopedExpertReview, ScopedProfessorReview, ScopedReview};
+
+    let (hash, _) = match er_core::experts::parse_reviewer_kind(kind)? {
+        ReviewerKind::Triage => return None,
+        ReviewerKind::General => base_identity(store, scope, (), |overlay: &ScopedReview| {
+            (&overlay.diff_hash, &overlay.created_at)
+        }),
+        ReviewerKind::Professor => {
+            base_identity(store, scope, (), |overlay: &ScopedProfessorReview| {
+                (&overlay.diff_hash, &overlay.created_at)
+            })
+        }
+        ReviewerKind::Expert(id) => base_identity(
+            store,
+            scope,
+            er_store::ExpertId::new(&id).ok()?,
+            |overlay: &ScopedExpertReview| (&overlay.diff_hash, &overlay.created_at),
+        ),
+    };
+    (!hash.is_empty()).then_some(hash)
 }
 
 fn previous_overlay(
@@ -251,22 +300,22 @@ fn base_identity<T: er_store::Artifact>(
 
 type SpawnReviewer<'a> = dyn FnMut(
         &er_core::experts::ReviewerKind,
-        er_engine::task_target::BackgroundTaskTarget,
+        er_core::task_target::BackgroundTaskTarget,
         String,
-        Option<er_engine::ai::ScopedRunStamp>,
+        Option<er_core::scoped::ScopedRunStamp>,
     ) -> Result<(), String>
     + 'a;
 
 fn spawn_scoped_reviewers(
     spawn: &mut SpawnReviewer<'_>,
-    target: er_engine::task_target::BackgroundTaskTarget,
+    target: er_core::task_target::BackgroundTaskTarget,
     reviewer_kinds: &[String],
     focus_prompt: Option<&str>,
     diff_hash: &str,
-    stamps: &std::collections::HashMap<String, er_engine::ai::ScopedRunStamp>,
+    stamps: &std::collections::HashMap<String, er_core::scoped::ScopedRunStamp>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
+    use er_agent::prompts;
     use er_core::experts::ReviewerKind;
-    use er_engine::ai::prompts;
 
     let scope = target.scope.as_str();
     let er_dir = target.er_dir.as_str();
@@ -277,7 +326,7 @@ fn spawn_scoped_reviewers(
     for kind in reviewer_kinds {
         let parsed = er_core::experts::parse_reviewer_kind(kind)
             .ok_or_else(|| format!("Unknown reviewer: {kind}"))?;
-        let label = er_engine::ai::list_ai_reviewers()
+        let label = er_core::experts::list_ai_reviewers()
             .into_iter()
             .find(|r| r.kind == *kind)
             .map(|r| r.label)
@@ -291,7 +340,7 @@ fn spawn_scoped_reviewers(
                 spawn(&parsed, target.clone(), prompt, None)
             }
             ReviewerKind::General => {
-                let overlay = er_engine::ai::scoped_overlay_path("review");
+                let overlay = er_store::kinds::scoped_stamp::scoped_overlay_path("review");
                 let prompt = prompts::append_file_scope_if_present(
                     prompts::build_review_prompt_prepared_diff(
                         scope,
@@ -307,7 +356,8 @@ fn spawn_scoped_reviewers(
                 spawn(&parsed, target.clone(), prompt, stamp)
             }
             ReviewerKind::Expert(id) => {
-                let overlay = er_engine::ai::scoped_overlay_path(&format!("expert-{id}"));
+                let overlay =
+                    er_store::kinds::scoped_stamp::scoped_overlay_path(&format!("expert-{id}"));
                 let prompt = prompts::append_file_scope_if_present(
                     prompts::build_expert_review_prompt_prepared_diff(
                         scope,
@@ -322,7 +372,7 @@ fn spawn_scoped_reviewers(
                 spawn(&parsed, target.clone(), prompt, stamp)
             }
             ReviewerKind::Professor => {
-                let overlay = er_engine::ai::scoped_overlay_path("professor");
+                let overlay = er_store::kinds::scoped_stamp::scoped_overlay_path("professor");
                 let prompt = prompts::append_file_scope_if_present(
                     prompts::build_professor_review_prompt_prepared_diff(
                         scope,

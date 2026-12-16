@@ -1,11 +1,12 @@
+use er_service::test_support::{er_agent, er_core};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ai::review_flow::FlowState;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_core::review_flow::FlowState;
 use er_protocol::{Ack, Command, ErError, Resource, ResourceKey, ReviewFlowAction, ReviewFlowJob};
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{LiveReviewFlow, WorkspaceDeps};
 
 use super::arena_resource_tests::{local_ports, open, wait_until, HoldingSink};
@@ -48,6 +49,7 @@ fn start(state: &DesktopState, tab: TabKey, er_dir: String) -> Result<Ack, ErErr
         er_dir,
         action: ReviewFlowAction::Start {
             scope: "current".into(),
+            full: false,
         },
     };
     send(state, "flow start", command)
@@ -142,7 +144,7 @@ fn live_jobs_counts_a_change_of_a_flow_alone() {
 fn the_flow_wire_names_no_app() {
     let source = include_str!("../resources/flows.rs");
     let body = source.split("#[cfg(test)]").next().unwrap_or(source);
-    for app in ["er_engine::app", "AppState", ".app.lock(", "state.app"] {
+    for app in ["AppState", ".app.lock(", "state.app"] {
         assert!(!body.contains(app), "resources/flows.rs names {app}");
     }
 }
@@ -156,8 +158,22 @@ fn each_flow_action_names_its_own_control() {
         (
             ReviewFlowAction::Start {
                 scope: "current".into(),
+                full: false,
             },
-            Step::Control(Control::Start("current".into())),
+            Step::Control(Control::Start {
+                scope: "current".into(),
+                full: false,
+            }),
+        ),
+        (
+            ReviewFlowAction::Start {
+                scope: "current".into(),
+                full: true,
+            },
+            Step::Control(Control::Start {
+                scope: "current".into(),
+                full: true,
+            }),
         ),
         (ReviewFlowAction::Confirm, Step::Control(Control::Confirm)),
         (ReviewFlowAction::Decline, Step::Control(Control::Decline)),
@@ -189,7 +205,7 @@ fn deep_config() -> String {
         "case \"$1\" in".to_owned(),
         format!(
             "*triage.json*) {}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{{\"primary\":\"arena\",\"experts\":[\"security\"]}}}}' \"$h\" > \"$out/triage.json\" ;;",
-            er_engine::test_support::STAGING_PREAMBLE
+            er_agent::test_support::STAGING_PREAMBLE
         ),
         r#"*) printf '{"findings":[],"ballots":[],"verdicts":[]}' ;;"#.to_owned(),
         "esac".to_owned(),
@@ -231,8 +247,9 @@ fn flow_until(
 }
 
 fn add_kept_finding(er_dir: &str, run_id: &str) {
-    let paths = er_engine::arena::ArenaPaths::for_run(Path::new(er_dir), run_id);
-    let mut run = er_engine::arena::load_run(&paths).unwrap_or_else(|e| panic!("{e:#}"));
+    let paths = er_service::review_flow::arena::ArenaPaths::for_run(Path::new(er_dir), run_id);
+    let mut run =
+        er_service::review_flow::arena::load_run(&paths).unwrap_or_else(|e| panic!("{e:#}"));
     let finding = serde_json::json!({
         "id": "kept", "file": "src/f0.rs", "line": 1, "title": "A kept finding",
         "body": "body", "severity_by_round": {}, "raised_by": [], "verdict": "kept",
@@ -240,7 +257,7 @@ fn add_kept_finding(er_dir: &str, run_id: &str) {
     });
     run.findings
         .push(serde_json::from_value(finding).unwrap_or_else(|e| panic!("{e}")));
-    er_engine::arena::save_run(&paths, &run).unwrap_or_else(|e| panic!("{e:#}"));
+    er_service::review_flow::arena::save_run(&paths, &run).unwrap_or_else(|e| panic!("{e:#}"));
 }
 
 #[test]
@@ -267,6 +284,7 @@ fn a_deep_flow_run_is_read_on_er_fetch_from_another_tab_and_accepted_on_er_send(
 
         let started = control(ReviewFlowAction::Start {
             scope: "current".into(),
+            full: false,
         });
         assert!(started.is_ok(), "{started:?}");
         flow_until(

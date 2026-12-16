@@ -5,7 +5,7 @@
 A terminal TUI for reviewing git diffs, built for the case where an AI writes
 code faster than a person can read it. Fast, navigable, live-updating — the
 point is following AI-generated changes as they land. A Tauri/Svelte desktop app
-shares the same `er-engine` core and reviews the same sidecars.
+shares the same Rust crates and reviews the same sidecars.
 
 Binary name is `er`. Run it from any git repo.
 
@@ -45,7 +45,7 @@ citing one by number beats restating it.
 ```bash
 just install     # cargo install --path crates/er-tui → ~/.cargo/bin/er
 just run         # dev build, run from the current git repo
-just test        # er-engine, er-tui, er-git, er-github, er-store
+just test        # every crate but er-desktop and er-lint-gate
 ```
 
 Prefer `just` — it is a thin front-end over `scripts/`, which own the split
@@ -56,6 +56,8 @@ While editing, check with `cargo check -p <crate>` and run tests once it
 compiles: a full test build per edit costs minutes and gigabytes. The disk
 rules are under "`target/` hygiene" in `docs/DEVELOPMENT.md`.
 
+Parallel agents: see "Several agents in one session" in `docs/DEVELOPMENT.md`.
+
 `cargo install --path .` does **not** work: the root `Cargo.toml` is a virtual
 manifest with no package, so cargo refuses before building anything.
 
@@ -64,25 +66,23 @@ debugging.
 
 ## Branching & release
 
-- **Bug fixes** go to `main`.
-- **Everything else** is developed on, and merged into, the current release
-  branch. Resolve it rather than hardcoding it — a pinned version is the one
-  that just shipped by the time anyone reads it:
+- **Until 1.0.0 ships, everything goes to `staging`**, bug fixes included
+  (ADR 0103). `release/v1.0.0` is retired; do not target it.
+- **Work that spans many PRs** (a drain wave, a Feature Board project) goes
+  through a goal branch, `goal/<name>`: task PRs merge into it, and it
+  merges into `staging` in one PR, opened early so CI runs on every push.
+- **After 1.0.0**, bug fixes go to `main` and everything else to the current
+  release branch (ADR 0027). Resolve that branch rather than hardcoding it:
 
   ```bash
   git fetch origin --quiet   # remote refs go stale, and a failed fetch is silent
   git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/v*' \
-    | grep -v '^origin/release/v1\.0\.0$' | sort -V | tail -1
+    | sort -V | tail -1
   ```
 
-- **`release/v1.0.0` is the breaking-release epic**, run from
-  `docs/epics/1.0.0/` on that branch, which is why the resolver skips it.
-  Target it only when that epic's STATUS names your PR. Remove the `grep`
-  when 1.0.0 ships.
 - Release branches ship with release notes.
 
-This is intent, not an enforced gate — CI does not check the change type, and
-docs and release chores do land on `main`.
+This is intent, not an enforced gate: CI does not check where a PR points.
 
 ## Things that will bite
 

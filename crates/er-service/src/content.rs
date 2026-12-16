@@ -14,22 +14,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::tab_key::TabKey;
+use er_core::ai_state::AiState;
+use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
-use er_engine::ai::{self, AiState};
-use er_engine::annotations::WrittenPayload;
-use er_engine::gh_stack::{StackInfo, StackSource};
-use er_engine::history::ScrollerCommit;
-use er_engine::preview_key::{PreviewKeyInputs, PreviewStamps};
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
-use er_engine::TabKey;
+use er_core::preview_key::{file_preview_key, file_text_key, PreviewKeyInputs, PreviewStamps};
+use er_core::status::FileStatus;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_git::history::ScrollerCommit;
 use er_git::CommitInfo;
+use er_github::gh_stack::{StackInfo, StackSource};
 use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
+use crate::file_texts::{current_path, KeptText, KeptTexts, TextSource};
 use crate::freshness::Freshness;
 use crate::protocol::TabContext;
 use crate::tab_pr::still_reads;
+use crate::tab_refresh::{AnchorOwner, Attach, Reattachment};
 use crate::ui_annotations::{UiRows, UiSection};
+use er_github::ports::Ports;
 
 #[derive(Clone)]
 pub struct TabContent {
@@ -60,10 +64,10 @@ impl TabContent {
     /// The latest revision of any section. A load is applied only over the
     /// content it started from, so a write that landed meanwhile survives. A
     /// sidecar reload is no write: the load reads the sidecars too.
-    /// A stack lookup is no write either: the load keeps the newer stack.
+    /// Nor is a stack lookup or a lazy parse that expands nothing (ADR 0129).
     pub fn generation(&self) -> u64 {
         self.diff
-            .revision
+            .load_revision
             .max(self.reviewed.revision)
             .max(self.ai.written)
             .max(self.mode_revision)
@@ -73,24 +77,15 @@ impl TabContent {
     /// The inputs this content's preview keys read. Only History names its
     /// commit, so the other views key the same before and after a visit to it.
     pub fn preview_key_inputs(&self) -> PreviewKeyInputs<'_> {
-        let history_commit = self
-            .history
-            .as_ref()
-            .filter(|_| self.tab.mode == DiffMode::History)
-            .and_then(|history| history.selected.as_deref());
-        PreviewKeyInputs {
-            repo_root: &self.tab.repo_root,
-            remote_repo: self.tab.remote_repo.as_deref(),
-            mode: self.tab.mode,
-            checkout_root: self.tab.checkout_root.as_deref(),
-            preview_head_oid: self.diff.meta.preview_head_oid.as_deref(),
-            history_commit,
-            raw: Some(&self.diff.meta.raw),
-            diff_hash: &self.diff.meta.diff_hash,
-            headers: &self.diff.meta.headers,
-            mtimes: &self.diff.meta.stamps.mtimes,
-            blob_ids: &self.diff.meta.stamps.blob_ids,
-        }
+        preview_inputs(&self.tab, &self.diff.meta, self.history.as_deref())
+    }
+
+    pub fn review_diff_hash(&self) -> &str {
+        crate::tab_ai::review_diff_hash(
+            &self.tab.identity(),
+            &self.context.diff_hash,
+            &self.context.branch_diff_hash,
+        )
     }
 
     pub(crate) fn from_loaded(key: TabKey, loaded: LoadedTab, revision: u64) -> Self {
@@ -100,13 +95,7 @@ impl TabContent {
             context: loaded.context,
             pr_refs_fetched: loaded.pr_refs_fetched,
             mode_revision: revision,
-            diff: Arc::new(DiffSection {
-                revision,
-                files: loaded.diff.files.into_iter().map(Arc::new).collect(),
-                meta: Arc::new(loaded.diff.meta),
-                expanded: loaded.diff.expanded,
-                context: loaded.diff.context,
-            }),
+            diff: loaded.diff.section(revision),
             reviewed: Arc::new(ReviewedSection {
                 revision,
                 marks: loaded.marks,
@@ -116,6 +105,7 @@ impl TabContent {
                 revision,
                 written: revision,
                 state: loaded.ai,
+                reattachment: Arc::new(loaded.reattachment),
                 stamp: loaded.ai_stamp,
                 extras: loaded.ai_extras,
             }),
@@ -141,12 +131,160 @@ impl TabContent {
         }
     }
 
-    fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
+    pub(crate) fn attach_over<'a>(
+        &'a self,
+        files: &'a [Arc<DiffFile>],
+        ports: Option<&'a Ports>,
+    ) -> Attach<'a, Arc<DiffFile>> {
+        self.attach_with(files, &self.ai.reattachment.texts, ports)
+    }
+
+    pub(crate) fn attach_with<'a>(
+        &'a self,
+        files: &'a [Arc<DiffFile>],
+        kept: &'a KeptTexts,
+        ports: Option<&'a Ports>,
+    ) -> Attach<'a, Arc<DiffFile>> {
+        Attach {
+            files,
+            lazy: self.diff.meta.lazy,
+            current_hash: &self.context.diff_hash,
+            file_hashes: self.ai.reattachment.file_hashes.clone(),
+            owner: AnchorOwner::of(&self.tab, &self.context.er_dir, &self.context.comments_dir),
+            texts: TextSource {
+                inputs: self.preview_key_inputs(),
+                tab: &self.tab,
+                kept,
+                ports,
+            },
+        }
+    }
+
+    pub fn needs_document_text(&self, file: &str) -> bool {
+        let state = &self.ai.state;
+        let documents = state
+            .questions
+            .iter()
+            .flat_map(|questions| &questions.questions)
+            .chain(state.notes.iter().flat_map(|notes| &notes.notes))
+            .any(|row| {
+                row.in_reply_to.is_none()
+                    && row.is_document_anchor()
+                    && current_path(&self.diff.files, &row.file).as_deref() == Some(file)
+            });
+        documents
+            && self.ai.reattachment.texts.get(file).is_none_or(|kept| {
+                kept.text.is_none() || kept.key != file_text_key(&self.preview_key_inputs(), file)
+            })
+    }
+
+    pub(crate) fn shows_document(&self, file: &str, preview_key: &str) -> bool {
+        let key = file_preview_key(&self.preview_key_inputs(), file);
+        !key.is_empty() && key == preview_key
+    }
+
+    pub(crate) fn placing_document(&self, file: &str, source: &str) -> ContentPatch {
+        let mut kept = self.ai.reattachment.texts.clone();
+        let handed = self
+            .diff
+            .files
+            .iter()
+            .find(|diff_file| diff_file.path == file)
+            .map(|diff_file| {
+                self.attach_with(&self.diff.files, &kept, None)
+                    .texts
+                    .kept_text(diff_file, source)
+            })
+            .unwrap_or_else(|| KeptText {
+                key: file_text_key(&self.preview_key_inputs(), file),
+                text: Some(Arc::from(source)),
+                blob_id: None,
+            });
+        kept.insert(file.to_string(), handed);
+        let mut state = self.ai.state.clone();
+        let reattachment = self
+            .attach_with(&self.diff.files, &kept, None)
+            .in_memory(&mut state);
+        ContentPatch::Ai {
+            key: self.key,
+            since: self.ai.revision,
+            ai: Box::new(ReloadedAi {
+                state,
+                reattachment,
+                stamp: self.ai.stamp.clone(),
+                extras: self.ai.extras.clone(),
+                diff_revision: self.diff.revision,
+            }),
+        }
+    }
+
+    pub(crate) fn reattached_at(
+        &self,
+        paths: &BTreeSet<String>,
+        ports: Option<&Ports>,
+    ) -> ReloadedAi {
+        let files: Vec<Arc<DiffFile>> = self
+            .diff
+            .files
+            .iter()
+            .map(|file| {
+                if paths.contains(&file.path) {
+                    Arc::clone(file)
+                } else {
+                    Arc::new(DiffFile {
+                        hunks: Vec::new(),
+                        compacted: false,
+                        ..DiffFile::clone(file)
+                    })
+                }
+            })
+            .collect();
+        let mut attach = self.attach_over(&files, ports);
+        attach.lazy = true;
+        let mut state = self.ai.state.clone();
+        let mut reattachment = attach.in_memory(&mut state);
+        reattachment.plan = self.ai.reattachment.plan.clone().merged(reattachment.plan);
+        let mut texts = self.ai.reattachment.texts.clone();
+        texts.extend(reattachment.texts);
+        reattachment.texts = texts;
+        ReloadedAi {
+            state,
+            reattachment,
+            stamp: self.ai.stamp.clone(),
+            extras: self.ai.extras.clone(),
+            diff_revision: self.diff.revision,
+        }
+    }
+
+    pub(crate) fn parsed_ai(&self, files: &[(usize, DiffFile)], ports: &Ports) -> Box<ParsedAi> {
+        let paths = parsed_paths(files);
+        let ai = annotates(&self.ai.state, &paths).then(|| {
+            self.with_parsed(files.to_vec(), &[], self.diff.revision)
+                .reattached_at(&paths, Some(ports))
+        });
+        Box::new(ParsedAi {
+            since: self.ai.revision,
+            ai,
+        })
+    }
+
+    fn reattached_everywhere(&self) -> ReloadedAi {
+        let paths = self
+            .diff
+            .files
+            .iter()
+            .map(|file| file.path.clone())
+            .collect();
+        self.reattached_at(&paths, None)
+    }
+
+    pub(crate) fn with_ai(&self, ai: ReloadedAi, revision: u64) -> Self {
         Self {
             ai: Arc::new(AiSection {
                 revision,
                 written: self.ai.written,
                 state: ai.state,
+                reattachment: Arc::new(ai.reattachment),
                 stamp: ai.stamp,
                 extras: ai.extras,
             }),
@@ -174,6 +312,7 @@ impl TabContent {
         }
         let mut state = self.ai.state.clone();
         payload.clone().adopt(&mut state);
+        er_core::attach::apply_anchor_plan(&mut state, &self.ai.reattachment.plan);
         let stamp = self
             .ai
             .stamp
@@ -183,6 +322,7 @@ impl TabContent {
                 revision,
                 written: revision,
                 state,
+                reattachment: Arc::clone(&self.ai.reattachment),
                 stamp,
                 extras: self.ai.extras.clone(),
             }),
@@ -212,7 +352,7 @@ impl TabContent {
     /// This content with lazy files parsed. Only the parsed files get new
     /// `Arc`s; the rest are shared with the previous section. An expanded
     /// file stays expanded across the next loads.
-    fn with_parsed(
+    pub(crate) fn with_parsed(
         &self,
         parsed: Vec<(usize, DiffFile)>,
         expanded: &[String],
@@ -226,9 +366,15 @@ impl TabContent {
         }
         let mut kept = self.diff.expanded.clone();
         kept.extend(expanded.iter().cloned());
+        let load_revision = if expanded.is_empty() {
+            self.diff.load_revision
+        } else {
+            revision
+        };
         Self {
             diff: Arc::new(DiffSection {
                 revision,
+                load_revision,
                 files,
                 meta: Arc::clone(&self.diff.meta),
                 expanded: kept,
@@ -257,6 +403,7 @@ impl TabContent {
         let next = Self {
             diff: Arc::new(DiffSection {
                 revision,
+                load_revision: revision,
                 files,
                 meta: Arc::clone(&self.diff.meta),
                 expanded: kept,
@@ -282,6 +429,7 @@ impl TabContent {
             return Self {
                 diff: Arc::new(DiffSection {
                     revision,
+                    load_revision: revision,
                     files,
                     meta: Arc::clone(&self.diff.meta),
                     expanded: self.diff.expanded.clone(),
@@ -312,6 +460,7 @@ impl fmt::Debug for TabContent {
 
 pub struct DiffSection {
     pub revision: u64,
+    pub load_revision: u64,
     pub files: Vec<Arc<DiffFile>>,
     pub meta: Arc<DiffMeta>,
     pub expanded: BTreeSet<String>,
@@ -348,6 +497,13 @@ pub struct DiffMeta {
     /// Conflicts while it holds.
     pub merge_active: bool,
     pub unresolved: usize,
+    pub oids: DiffOids,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiffOids {
+    pub head: Option<String>,
+    pub base: Option<String>,
 }
 
 #[derive(Debug)]
@@ -381,6 +537,7 @@ pub struct AiSection {
     /// The revision of the last load or write, which a reload keeps.
     pub written: u64,
     pub state: AiState,
+    pub reattachment: Arc<Reattachment>,
     pub stamp: SidecarStamp,
     pub extras: AiExtras,
 }
@@ -439,24 +596,27 @@ pub struct SidecarStamp {
 /// accept answers no patch, so the tick reads `accepted-findings.json` into
 /// the AI section; the arena's run files stay out, so a run's progress moves
 /// nothing.
-const STAMPED_BESIDE: [&str; 3] = [
+const STAMPED_BESIDE: [&str; 4] = [
     "arbiter.json",
     "finding-promotions.json",
     "accepted-findings.json",
+    "review-rounds.json",
 ];
 
 impl SidecarStamp {
     fn read(dirs: Vec<String>) -> Self {
         let mut files = BTreeMap::new();
         for dir in &dirs {
-            files.extend(ai::er_mtimes(dir));
+            files.extend(er_store::mtime::er_mtimes(dir));
             files.extend(STAMPED_BESIDE.iter().filter_map(|name| {
                 let path = Path::new(dir).join(name);
                 let mtime = std::fs::metadata(&path).ok()?.modified().ok()?;
                 Some((path, mtime))
             }));
         }
-        let arbiter = dirs.first().and_then(|dir| ai::arbiter_overlay_stamp(dir));
+        let arbiter = dirs
+            .first()
+            .and_then(|dir| er_store::kinds::arbiter::arbiter_overlay_stamp(dir));
         Self {
             dirs,
             files,
@@ -514,6 +674,7 @@ pub(crate) struct LoadedTab {
     pub marks: HashMap<String, String>,
     pub file_hashes: HashMap<String, String>,
     pub ai: AiState,
+    pub reattachment: Reattachment,
     pub ai_stamp: SidecarStamp,
     pub ai_extras: AiExtras,
     pub pr: LoadedPr,
@@ -524,11 +685,84 @@ pub(crate) struct LoadedTab {
     pub ui: UiRows,
 }
 
-pub(crate) struct LoadedDiff {
-    pub files: Vec<DiffFile>,
-    pub meta: DiffMeta,
-    pub expanded: BTreeSet<String>,
-    pub context: HashMap<String, usize>,
+pub(crate) enum LoadedDiff {
+    Fresh {
+        files: Vec<Arc<DiffFile>>,
+        meta: Arc<DiffMeta>,
+        expanded: BTreeSet<String>,
+        context: HashMap<String, usize>,
+    },
+    Kept(Arc<DiffSection>),
+}
+
+impl LoadedDiff {
+    pub(crate) fn meta(&self) -> &DiffMeta {
+        match self {
+            Self::Fresh { meta, .. } => meta,
+            Self::Kept(diff) => &diff.meta,
+        }
+    }
+
+    pub(crate) fn files(&self) -> &[Arc<DiffFile>] {
+        match self {
+            Self::Fresh { files, .. } => files,
+            Self::Kept(diff) => &diff.files,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_files(&mut self, next: Vec<DiffFile>) {
+        if let Self::Fresh { files, .. } = self {
+            *files = next.into_iter().map(Arc::new).collect();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn meta_mut(&mut self) -> &mut DiffMeta {
+        match self {
+            Self::Fresh { meta, .. } => {
+                Arc::get_mut(meta).unwrap_or_else(|| panic!("a shared meta"))
+            }
+            Self::Kept(_) => panic!("a kept diff has no meta of its own"),
+        }
+    }
+
+    fn carry_parses(&mut self, held: &Arc<DiffSection>) -> BTreeSet<String> {
+        let Self::Kept(kept) = self else {
+            return BTreeSet::new();
+        };
+        if !Arc::ptr_eq(&kept.meta, &held.meta) || kept.load_revision != held.load_revision {
+            return BTreeSet::new();
+        }
+        let carried = kept
+            .files
+            .iter()
+            .zip(&held.files)
+            .filter(|(kept, held)| !Arc::ptr_eq(kept, held))
+            .map(|(_, held)| held.as_ref());
+        let paths = annotated_paths(carried);
+        *kept = Arc::clone(held);
+        paths
+    }
+
+    fn section(self, revision: u64) -> Arc<DiffSection> {
+        match self {
+            Self::Fresh {
+                files,
+                meta,
+                expanded,
+                context,
+            } => Arc::new(DiffSection {
+                revision,
+                load_revision: revision,
+                files,
+                meta,
+                expanded,
+                context,
+            }),
+            Self::Kept(diff) => diff,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -543,8 +777,15 @@ pub(crate) struct LoadedPr {
 
 pub(crate) struct ReloadedAi {
     pub state: AiState,
+    pub reattachment: Reattachment,
     pub stamp: SidecarStamp,
     pub extras: AiExtras,
+    pub diff_revision: u64,
+}
+
+pub(crate) struct ParsedAi {
+    pub since: u64,
+    pub ai: Option<ReloadedAi>,
 }
 
 /// What an effect changed in the tabs' content. The actor applies it after
@@ -564,6 +805,7 @@ pub(crate) enum ContentPatch {
         since: u64,
         files: Vec<(usize, DiffFile)>,
         expanded: Vec<String>,
+        ai: Box<ParsedAi>,
     },
     /// Parsed or expanded files compacted again, over the diff section at
     /// revision `since`.
@@ -632,7 +874,7 @@ pub(crate) enum ContentPatch {
     /// before it, leaves the rows of a newer one.
     Ui {
         er_dir: String,
-        rows: Vec<er_engine::ai::UiAnnotation>,
+        rows: Vec<er_store::kinds::ui_annotations::UiAnnotation>,
         seq: u64,
     },
     Dropped {
@@ -819,7 +1061,14 @@ pub(crate) fn apply(
                 held.seq > loaded.ui.seq && tabs[&key].context.er_dir == loaded.context.er_dir
             });
             let newer_rows = newer_rows.cloned();
+            let carried = tabs
+                .get(&key)
+                .map(|content| loaded.diff.carry_parses(&content.diff))
+                .unwrap_or_default();
             let mut content = TabContent::from_loaded(key, *loaded, revision);
+            if annotates(&content.ai.state, &carried) {
+                content = content.with_ai(content.reattached_at(&carried, None), revision);
+            }
             if let Some(held) = newer_rows {
                 content.ui = held;
             }
@@ -830,10 +1079,22 @@ pub(crate) fn apply(
             key,
             files,
             expanded,
+            ai,
             ..
         } => {
             if let Some(content) = tabs.get_mut(&key) {
-                *content = Arc::new(content.with_parsed(files, &expanded, revision));
+                let paths = parsed_paths(&files);
+                let parsed = content.with_parsed(files, &expanded, revision);
+                let ParsedAi { since, ai } = *ai;
+                let parsed = match ai {
+                    Some(ai) if since == content.ai.revision => parsed.with_ai(ai, revision),
+                    None if since == content.ai.revision => parsed,
+                    _ if annotates(&parsed.ai.state, &paths) => {
+                        parsed.with_ai(parsed.reattached_at(&paths, None), revision)
+                    }
+                    _ => parsed,
+                };
+                *content = Arc::new(parsed);
             }
             0
         }
@@ -845,7 +1106,13 @@ pub(crate) fn apply(
         }
         ContentPatch::Ai { key, since, ai } => {
             if let Some(content) = tabs.get_mut(&key).filter(|c| c.ai.revision == since) {
-                *content = Arc::new(content.with_ai(*ai, revision));
+                let moved = ai.diff_revision != content.diff.revision;
+                let next = content.with_ai(*ai, revision);
+                *content = Arc::new(if moved {
+                    next.with_ai(next.reattached_everywhere(), revision)
+                } else {
+                    next
+                });
             }
             0
         }
@@ -973,5 +1240,65 @@ pub(crate) fn apply(
             .into_iter()
             .map(|patch| apply(tabs, patch, revision))
             .sum(),
+    }
+}
+
+fn parsed_paths(files: &[(usize, DiffFile)]) -> BTreeSet<String> {
+    annotated_paths(files.iter().map(|(_, file)| file))
+}
+
+fn annotated_paths<'a>(files: impl Iterator<Item = &'a DiffFile>) -> BTreeSet<String> {
+    files
+        .flat_map(|file| match &file.status {
+            FileStatus::Renamed(old) => vec![file.path.clone(), old.clone()],
+            _ => vec![file.path.clone()],
+        })
+        .collect()
+}
+
+fn annotates(state: &AiState, paths: &BTreeSet<String>) -> bool {
+    let AiState {
+        questions,
+        notes,
+        github_comments,
+        review,
+        ..
+    } = state;
+    let private = questions
+        .iter()
+        .flat_map(|questions| &questions.questions)
+        .chain(notes.iter().flat_map(|notes| &notes.notes))
+        .any(|row| paths.contains(&row.file));
+    let comments = github_comments
+        .iter()
+        .flat_map(|comments| &comments.comments)
+        .any(|comment| paths.contains(&comment.file));
+    let findings = review
+        .iter()
+        .flat_map(|review| review.files.keys())
+        .any(|path| paths.contains(path));
+    private || comments || findings
+}
+
+pub(crate) fn preview_inputs<'a>(
+    tab: &'a ResolvedTab,
+    meta: &'a DiffMeta,
+    history: Option<&'a HistorySection>,
+) -> PreviewKeyInputs<'a> {
+    let history_commit = history
+        .filter(|_| tab.mode == DiffMode::History)
+        .and_then(|history| history.selected.as_deref());
+    PreviewKeyInputs {
+        repo_root: &tab.repo_root,
+        remote_repo: tab.remote_repo.as_deref(),
+        mode: tab.mode,
+        checkout_root: tab.checkout_root.as_deref(),
+        preview_head_oid: meta.preview_head_oid.as_deref(),
+        history_commit,
+        raw: Some(&meta.raw),
+        diff_hash: &meta.diff_hash,
+        headers: &meta.headers,
+        mtimes: &meta.stamps.mtimes,
+        blob_ids: &meta.stamps.blob_ids,
     }
 }

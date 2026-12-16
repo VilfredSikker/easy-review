@@ -116,6 +116,9 @@ function backend() {
     if (command === "er_send") {
       version += 1;
       const sent = args.command as Command;
+      if (sent.kind === "patch_project_review_settings" && sent.project === "broken") {
+        throw Object.assign(new Error("disk full"), { kind: "io" });
+      }
       if (sent.kind === "save_pr") {
         saved.unshift(sent.number);
         return { changed: [{ key: prsKey("Acme/A"), version }], created: null } as T;
@@ -233,6 +236,16 @@ describe("ProjectsAdapter", () => {
       project: "a",
       patch: { autoTriageMaxDiffKb: 12, reviewIgnoreGlobAdd: null, reviewIgnoreGlobRemove: null },
     });
+  });
+
+  it("rejects a review-settings change the store refused, after reporting it once", async () => {
+    const { projects, reported } = adapter();
+    let failed = false;
+    await projects.patchReviewSettings("broken", { reviewIgnoreGlobAdd: "*.lock" }).catch(() => {
+      failed = true;
+    });
+    expect(failed).toBe(true);
+    expect(reported.map((r) => r.command)).toEqual(["patch_project_review_settings"]);
   });
 
   it("marks the branch the active tab views as current in the active project", async () => {

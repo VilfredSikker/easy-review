@@ -21,6 +21,7 @@ import { rightRail } from "$lib/stores/rightRail.svelte";
 import { reviewPage, type ReviewPage } from "./reviewPage.svelte";
 import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
+import { isMenuOwnedKey } from "$lib/menuOwnedKeys";
 
 /** Bare digits pick the review page, in the order the shell lists them. */
 const REVIEW_PAGE_KEYS: Partial<Record<string, ReviewPage>> = { "1": "overview", "2": "tour", "3": "diff" };
@@ -92,10 +93,7 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (e.key === "]" || e.code === "BracketRight") {
-    // The Tour gives bare `]` to the next pillar, as its rail footer says;
-    // Cmd+] still reaches the right panel there.
-    if (!e.metaKey && !e.ctrlKey && reviewPage.current === "tour") diffNav.scrollToNextPillar();
-    else rightRail.toggle();
+    rightRail.toggle();
     e.preventDefault();
     return true;
   }
@@ -209,6 +207,10 @@ function handleEscape(e: KeyboardEvent): boolean {
     dismissBrowserAnnotationComposer();
     return handled(e);
   }
+  if (browser.annotateMode && browser.layout !== "hidden") {
+    void browser.setAnnotateMode(false);
+    return handled(e);
+  }
   if (blurActiveField()) return handled(e);
   return false;
 }
@@ -226,6 +228,7 @@ function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
 
 /** Checked in order; the first that returns true ends the keydown. */
 const GLOBAL_SHORTCUTS: Shortcut[] = [
+  isMenuOwnedKey,
   handleEscape,
   (e) => {
     if (!(e.ctrlKey && e.key === "q")) return false;
@@ -292,13 +295,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
     if (!withMod(e) || !e.shiftKey || !isLetter(e, "t") || inField) return false;
     e.preventDefault();
     app.cmd("new_tab");
-    return true;
-  },
-  (e, { inField }) => {
-    if (!withMod(e) || e.shiftKey || !isLetter(e, "w") || inField) return false;
-    e.preventDefault();
-    const idx = tabsResource.active;
-    app.cmd("close_tab", { idx });
     return true;
   },
   selectTabByDigit,

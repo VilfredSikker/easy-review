@@ -32,15 +32,26 @@ pub fn open_vscode_at(repo_root: &str, file_path: &Path, line_num: usize) -> any
     Ok(())
 }
 
+pub fn external_http_target(url: &str) -> Result<String, String> {
+    let parsed = url::Url::parse(url.trim()).map_err(|e| format!("not a web address: {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" if parsed.host_str().is_some() => Ok(parsed.to_string()),
+        scheme => Err(format!(
+            "only http and https addresses open externally, not {scheme}"
+        )),
+    }
+}
+
 /// Open an http(s) URL in the system default browser (shared by the Tauri
 /// command and the nav policy).
 pub fn open_external_url(url: &str) -> Result<(), String> {
+    let url = external_http_target(url)?;
     let result = if cfg!(target_os = "macos") {
-        Command::new("open").arg(url).spawn()
+        Command::new("open").arg(&url).spawn()
     } else if cfg!(target_os = "linux") {
-        Command::new("xdg-open").arg(url).spawn()
+        Command::new("xdg-open").arg(&url).spawn()
     } else {
-        Command::new("cmd").args(["/c", "start", url]).spawn()
+        Command::new("explorer").arg(&url).spawn()
     };
     result.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -69,4 +80,33 @@ pub fn reveal_path(target: &Path) -> Result<(), String> {
         Command::new("explorer").arg(arg).spawn()
     };
     result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_addresses_pass_and_are_normalised() {
+        assert_eq!(
+            external_http_target(" http://localhost:5173/a?x=1 "),
+            Ok("http://localhost:5173/a?x=1".to_string())
+        );
+        assert!(external_http_target("https://example.com").is_ok());
+    }
+
+    #[test]
+    fn anything_else_is_refused_before_a_launcher_runs() {
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "vscode://open",
+            "calc.exe",
+            "",
+            "http://",
+        ] {
+            assert!(external_http_target(url).is_err(), "{url}");
+            assert!(open_external_url(url).is_err(), "{url}");
+        }
+    }
 }

@@ -4,6 +4,7 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { PendingReview, ReviewLineTarget } from "$lib/reviewSubmit";
 import { app } from "./app.svelte";
 import { GithubWrites, reviewLine } from "./githubWrites";
+import { pageView } from "./pageView.svelte";
 import { resources } from "./resourceStore";
 import { tabsResource } from "./tabsResource.svelte";
 
@@ -37,7 +38,10 @@ export async function getPendingReview(): Promise<PendingReview> {
 export async function addPendingReviewComment(target: ReviewLineTarget, text: string): Promise<PendingReview> {
   const tab = sentTab();
   if (tab === null) throw new Error("No GitHub PR detected for the active tab");
-  await asText(() => githubWrites.send({ kind: "add_pending_review_comment", tab, target: reviewLine(target), body: text }));
+  const expectedHead = pageView.current?.built_from_head_oid ?? pageView.current?.pr_diff_head_oid ?? "";
+  await asText(() =>
+    githubWrites.send({ kind: "add_pending_review_comment", tab, target: reviewLine(target), body: text, expectedHead }),
+  );
   return getPendingReview();
 }
 

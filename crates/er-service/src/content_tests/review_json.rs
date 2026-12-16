@@ -1,23 +1,28 @@
 use std::path::Path;
 
+use er_core::config::ErConfig;
 use er_core::review::ErFileReview;
-use er_engine::ai::{self};
-use er_engine::test_support::write_sidecar_json;
+use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;
 
 use super::*;
 use crate::review_json_resource;
 
 fn read_from_bucket(er_dir: &str, branch_diff_hash: &str) -> Option<String> {
-    let overlay = ai::arbiter_overlay_stamp(er_dir);
-    let state = ai::load_ai_state_with_arbiter(er_dir, branch_diff_hash, None, overlay.as_deref());
+    let overlay = er_store::kinds::arbiter::arbiter_overlay_stamp(er_dir);
+    let state = er_store::kinds::loader::load_ai_state_with_arbiter(
+        er_dir,
+        branch_diff_hash,
+        None,
+        overlay.as_deref(),
+    );
     let review = state.review?;
     let mut visible = review.clone();
     visible.files = review
         .files
         .iter()
         .map(|(path, file)| {
-            let rows = ai::project_visible_findings(
+            let rows = er_core::ai_state::project_visible_findings(
                 file.findings.iter().map(|finding| (path.as_str(), finding)),
                 &state.arbiter_graded_keys,
             );
@@ -38,7 +43,7 @@ fn write_review(er_dir: &Path, hash: &str) {
         json!({ "id": id, "severity": "high", "title": "same claim", "line_start": 2,
             "lens": lens, "raised_by": [lens] })
     };
-    write_sidecar_json::<ai::ErReview>(
+    write_sidecar_json::<er_core::review::ErReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "created_at": "t0",
@@ -53,7 +58,7 @@ fn write_review(er_dir: &Path, hash: &str) {
             }
         }),
     );
-    write_sidecar_json::<ai::ScopedReview>(
+    write_sidecar_json::<er_core::scoped::ScopedReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "created_at": "t1",
@@ -66,16 +71,16 @@ fn write_review(er_dir: &Path, hash: &str) {
             "host_stamped": true
         }),
     );
-    let resolved = ai::identity::finding_key("src/b.rs", Some(3), "Resolved B");
-    write_sidecar_json::<ai::ValidationReview>(
+    let resolved = er_core::identity::finding_key("src/b.rs", Some(3), "Resolved B");
+    write_sidecar_json::<er_core::validation::ValidationReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "review_created_at": "t0", "created_at": "t1",
             "outcomes": [{ "key": resolved, "file": "src/b.rs", "result": "resolved" }]
         }),
     );
-    let claim = ai::identity::finding_key("src/b.rs", Some(2), "same claim");
-    write_sidecar_json::<ai::arbiter::ArbiterReview>(
+    let claim = er_core::identity::finding_key("src/b.rs", Some(2), "same claim");
+    write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         er_dir,
         json!({
             "version": 1, "diff_hash": hash, "run_id": "run-1",
@@ -105,7 +110,7 @@ fn the_review_json_from_the_loaded_section_matches_the_bucket_read() -> anyhow::
         // Parsed, since `files` is a hash map and two serialize in their own order.
         let parsed = |text: &str| serde_json::from_str::<serde_json::Value>(text);
         assert_eq!(parsed(&json)?, parsed(&old)?);
-        let review: ai::ErReview = serde_json::from_str(&json)?;
+        let review: er_core::review::ErReview = serde_json::from_str(&json)?;
         let titles = |path: &str| -> Vec<String> {
             review.files[path]
                 .findings
@@ -121,4 +126,178 @@ fn the_review_json_from_the_loaded_section_matches_the_bucket_read() -> anyhow::
         );
         Ok(())
     })
+}
+
+fn stage_review(staging: &Path, diff: &str) -> anyhow::Result<()> {
+    std::fs::create_dir_all(staging)?;
+    std::fs::write(staging.join("diff-tmp"), diff)?;
+    let hash = er_core::hash::compute_diff_hash(diff);
+    let files = [
+        (
+            "review.json",
+            json!({ "version": 1, "diff_hash": hash, "created_at": "t0", "files": {} }),
+        ),
+        (
+            "order.json",
+            json!({ "version": 1, "diff_hash": hash, "order": [] }),
+        ),
+        (
+            "checklist.json",
+            json!({ "version": 1, "diff_hash": hash, "items": [] }),
+        ),
+    ];
+    for (name, value) in files {
+        std::fs::write(staging.join(name), value.to_string())?;
+    }
+    std::fs::write(staging.join("summary.md"), "# Summary\n")?;
+    Ok(())
+}
+
+#[test]
+fn a_stale_review_reports_per_file_staleness() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(git(RAW));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        let staging = tempfile::tempdir()?;
+        let reviewed_diff = RAW.replace("+b-new", "+b-before");
+        stage_review(staging.path(), &reviewed_diff)?;
+        crate::agent_jobs::job_commit::commit_contract(
+            er_agent::agent_runtime::ArtifactContract::Review,
+            &staging.path().to_string_lossy(),
+            &er_dir,
+            None,
+            &er_store::layout::store(),
+        )?;
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert!(content.ai.state.is_stale, "the review's diff moved");
+        let stale: Vec<&str> = content
+            .ai
+            .state
+            .stale_files
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(stale, ["src/b.rs"]);
+        Ok(())
+    })
+}
+
+fn load_view_over_branch(
+    repo: &str,
+    mode: DiffMode,
+) -> anyhow::Result<(WorkspaceHandle, TabKey, String)> {
+    let branch = RAW
+        .replace("-a-old", "-a-base")
+        .replace("-b-old", "-b-base");
+    let git = Arc::new(
+        FakeGit::default()
+            .with_is_merge_in_progress(false)
+            .with_current_branch(Ok("feature".to_string()))
+            .with_diff_shortstat((0, 0, 0))
+            .with_diff_raw(Ok(branch))
+            .with_diff_raw_for_mode(mode.git_mode(), Ok(RAW.to_string())),
+    );
+    let handle = actor_over(git);
+    let key = TabKey::next();
+    handle.send_and_wait_with(
+        Command::LoadTab {
+            key,
+            tab: working_tab(repo),
+            mode: Some(mode),
+        },
+        WAIT,
+    )?;
+    let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+    assert!(
+        Path::new(&er_dir)
+            .file_name()
+            .and_then(|name| name.to_str())
+            == Some(mode.git_mode()),
+        "{er_dir} is the view's bucket"
+    );
+    Ok((handle, key, er_dir))
+}
+
+#[test]
+fn a_staged_review_judges_files_against_the_staged_diff() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_root(|repo| {
+            let (handle, key, er_dir) = load_view_over_branch(repo, mode)?;
+            let staging = tempfile::tempdir()?;
+            stage_review(staging.path(), &RAW.replace("+b-new", "+b-before"))?;
+            crate::agent_jobs::job_commit::commit_contract(
+                er_agent::agent_runtime::ArtifactContract::Review,
+                &staging.path().to_string_lossy(),
+                &er_dir,
+                None,
+                &er_store::layout::store(),
+            )?;
+            handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+
+            handle.send_and_wait_with(refresh(key), WAIT)?;
+
+            let content = content_of(&handle.view(), key)?;
+            let mut stale: Vec<&str> = content
+                .ai
+                .state
+                .stale_files
+                .iter()
+                .map(String::as_str)
+                .collect();
+            stale.sort_unstable();
+            assert_eq!(stale, ["src/b.rs"], "{mode:?}");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_staged_review_of_the_shown_diff_is_fresh() -> anyhow::Result<()> {
+    for mode in [DiffMode::Staged, DiffMode::Unstaged] {
+        with_root(|repo| {
+            let (handle, key, er_dir) = load_view_over_branch(repo, mode)?;
+            let staging = tempfile::tempdir()?;
+            stage_review(staging.path(), RAW)?;
+            crate::agent_jobs::job_commit::commit_contract(
+                er_agent::agent_runtime::ArtifactContract::Review,
+                &staging.path().to_string_lossy(),
+                &er_dir,
+                None,
+                &er_store::layout::store(),
+            )?;
+            write_sidecar_json::<er_core::triage::TriageReview>(
+                Path::new(&er_dir),
+                json!({ "version": 1, "diff_hash": er_core::hash::compute_diff_hash(RAW),
+                    "verdict": { "primary": "general" } }),
+            );
+            handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+            let reloaded = content_of(&handle.view(), key)?;
+            assert!(
+                !reloaded.ai.state.is_stale,
+                "{mode:?} after a sidecar reload"
+            );
+
+            handle.send_and_wait_with(refresh(key), WAIT)?;
+
+            let content = content_of(&handle.view(), key)?;
+            assert_ne!(
+                content.context.branch_diff_hash, content.context.diff_hash,
+                "the branch diff differs from the {mode:?} diff"
+            );
+            assert!(!content.ai.state.is_stale, "{mode:?} after a load");
+            let ai = crate::annotations_resource(&content, &ErConfig::default()).ai;
+            assert!(ai.fresh, "{mode:?}");
+            assert_eq!(ai.stale_reason, None, "{mode:?}");
+            assert!(ai.checklist.is_some_and(|c| c.fresh), "{mode:?} checklist");
+            assert!(ai.triage.is_some_and(|t| t.fresh), "{mode:?} triage");
+            Ok(())
+        })?;
+    }
+    Ok(())
 }

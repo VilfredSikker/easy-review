@@ -255,6 +255,7 @@ pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Res
         key,
         force,
         adopt_head_oid: None,
+        background: false,
     };
     cleared(send(state, &active.tab, command)?)
 }
@@ -281,6 +282,7 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
         key,
         force: true,
         adopt_head_oid,
+        background: false,
     };
     let reviewed_cleared = cleared(send(state, &active.tab, command)?)?;
     // The refresh may have resolved the base again.
@@ -318,6 +320,8 @@ pub(crate) fn routed_mode(mode: &str) -> Option<DiffMode> {
     }
 }
 
+const SWITCH_TRIES: u8 = 3;
+
 /// Shows `key` in `mode`, under the same feature gate as the active tab's
 /// switch.
 pub(crate) fn set_tab_mode(
@@ -332,19 +336,39 @@ pub(crate) fn set_tab_mode(
         return Err(format!("'{name}' view is disabled in settings"));
     }
     let entry = listed(state, key)?;
-    let content = content_of(state, &entry)?;
-    if content.tab.mode != mode {
-        send(
-            state,
-            &entry.tab,
-            Command::SetDiffMode {
-                key,
-                mode,
-                pr_number,
-            },
-        )?;
+    if let Ok(mut view) = state.view.lock() {
+        view.ask_mode(key, mode);
     }
-    Ok(())
+    let mut tries = 0;
+    loop {
+        if content_of(state, &entry)?.tab.mode == mode {
+            return Ok(());
+        }
+        let command = Command::SetDiffMode {
+            key,
+            mode,
+            pr_number,
+        };
+        match send(state, &entry.tab, command) {
+            Err(error)
+                if er_service::refused_as_moved(&error) && !still_asked(state, key, mode) =>
+            {
+                return Ok(());
+            }
+            Err(error) if tries < SWITCH_TRIES && er_service::refused_as_moved(&error) => {
+                tries += 1;
+            }
+            sent => return sent.map(drop),
+        }
+    }
+}
+
+fn still_asked(state: &DesktopState, key: TabKey, mode: DiffMode) -> bool {
+    state
+        .view
+        .lock()
+        .ok()
+        .is_none_or(|view| view.mode_asked(key) == Some(mode))
 }
 
 pub(crate) fn select_tab_commit(

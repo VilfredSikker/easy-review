@@ -4,6 +4,10 @@ _Area: findings._
 
 _Amends ADR 0047._
 
+_Amended by ADR 0114: expert and professor findings from an earlier head will be kept and marked, not dropped, until that lens runs again._
+
+_Amended by ADR 0107: a changes-only review round's overlays move the review to the current diff when every file outside their scope is unchanged._
+
 ## Context
 
 A scoped re-review re-checks a subset of files and must not speak for the rest
@@ -53,3 +57,7 @@ its verdict is orphaned (ADR 0035 accepts the same trade for moved rows). The
 scoped run's own `diff_hash` is the hash of the filtered diff; the merged review
 keeps the base's hash and identity, so a scoped re-review never claims the whole
 diff is fresh.
+
+## Choices that would surprise a reader
+
+- **A finding write looks in the overlay first.** A reply, resolve or edit finds its row in the lens's scoped overlay, within the overlay's `scope_paths`, before it opens the full lens file, and stops there when the overlay holds it. The overlay's row is the one the loader shows for that path, so writing the full file's row instead would change a row nobody sees.

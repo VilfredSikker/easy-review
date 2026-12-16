@@ -285,7 +285,7 @@ Instruments: `crates/er-agent/src/agent_timing.rs`, off unless `ER_AGENT_TIMING=
 Slot waits are recorded inside `SlotPool::acquire` so every spawn path is covered
 without touching each one; per-run phase splits come from the spawn sites; rounds
 are timed in `run_supervisor`. Harnesses:
-`crates/er-engine/tests/arena_timing.rs` (full supervisor, fake provider) and the
+`crates/er-service/tests/arena_timing.rs` (full supervisor, fake provider) and the
 `harness_measures_a_real_spawn` unit test in `arena/adapter.rs`.
 
 ### An agent is not CPU-bound
@@ -777,7 +777,7 @@ asks for them to be approved separately, so they have not been touched.
 ## Verification
 
 - **Measurement is the gate.** `ER_AGENT_TIMING=1` and re-run
-  `cargo test -p er-engine --test arena_timing -- --nocapture` after each phase;
+  `cargo test -p er-service --test arena_timing -- --nocapture` after each phase;
   the harness asserts within-round concurrency and round additivity, so a
   scheduler change that serialises reviewers or overlaps rounds fails it.
 - Watch-event cost: with `ER_DESKTOP_PROFILE_POLL=1 ER_LOG=profile`, a single save

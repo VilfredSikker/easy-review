@@ -602,10 +602,10 @@ pub fn should_remember_skipped_author(
 }
 
 pub fn load_inbox_state() -> InboxState {
-    let Ok(key) = er_engine::store_registry::app_key::<InboxFile>() else {
+    let Ok(key) = er_store::layout::app_key::<InboxFile>() else {
         return InboxState::default();
     };
-    let Ok(Loaded::Found(stored)) = er_engine::store_registry::store().read(&key) else {
+    let Ok(Loaded::Found(stored)) = er_store::layout::store().read(&key) else {
         return InboxState::default();
     };
     let file = stored.value;
@@ -621,7 +621,7 @@ pub fn load_inbox_state() -> InboxState {
 }
 
 pub(crate) fn save_inbox_state(handle: &InboxHandle) {
-    let Ok(key) = er_engine::store_registry::app_key::<InboxFile>() else {
+    let Ok(key) = er_store::layout::app_key::<InboxFile>() else {
         return;
     };
     let snapshot = match handle.lock() {
@@ -640,7 +640,7 @@ pub(crate) fn save_inbox_state(handle: &InboxHandle) {
         last_refresh_ms: snapshot.last_refresh_ms,
         seen_notification_ids: snapshot.seen_notification_ids,
     };
-    if let Err(e) = er_engine::store_registry::store().write(&key, &payload) {
+    if let Err(e) = er_store::layout::store().write(&key, &payload) {
         log::error!("[inbox] failed to persist inbox state: {e}");
     }
 }
@@ -652,7 +652,7 @@ mod tests {
     #[test]
     fn inbox_round_trip_through_store() {
         let tmp = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(tmp.path(), || {
+        er_store::root::with_test_storage_root(tmp.path(), || {
             let handle: InboxHandle = Arc::new(Mutex::new(InboxState::default()));
             {
                 let mut state = handle.lock().unwrap();

@@ -3,8 +3,8 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
-use er_engine::config::ErConfig;
-use er_engine::ports::Ports;
+use er_core::config::ErConfig;
+use er_github::ports::Ports;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
@@ -20,6 +20,7 @@ pub enum RunRequest {
     Review { scope: String },
     Expert { scope: String, expert_id: String },
     Validate { scope: String },
+    Fix { finding_ids: Option<Vec<String>> },
     Tour,
     Importance,
     Professor,
@@ -37,6 +38,7 @@ pub enum FlowRequest {
     /// `scope` resolved as a review resolves it on the tab's view.
     Start {
         scope: String,
+        full: bool,
     },
     Confirm {
         er_dir: String,
@@ -187,6 +189,7 @@ fn planned(run: &RunTab<'_>, request: RunRequest) -> Result<(), ErError> {
         RunRequest::Review { scope } => runs::review(run, &scope),
         RunRequest::Expert { scope, expert_id } => runs::expert(run, &scope, &expert_id),
         RunRequest::Validate { scope } => runs::validate(run, &scope),
+        RunRequest::Fix { finding_ids } => runs::fix::fix_findings(run, finding_ids.as_deref()),
         RunRequest::Tour => runs::tour(run),
         RunRequest::Importance => runs::importance(run),
         RunRequest::Professor => runs::professor(run),
@@ -235,11 +238,12 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
     } = inputs;
     let context = |scope| flow_context(ports, content, Arc::clone(config), scope);
     Ok(match request {
-        FlowRequest::Start { scope } => {
+        FlowRequest::Start { scope, full } => {
             let scope = runs::review_scope(content, &scope)?;
             FlowCommand::Start {
                 context: context(Some(&scope)),
                 scope,
+                full,
             }
         }
         FlowRequest::Confirm { er_dir } => FlowCommand::Confirm {
@@ -247,10 +251,14 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
             er_dir,
         },
         FlowRequest::Decline { er_dir } => FlowCommand::Decline { er_dir },
-        FlowRequest::Rerun { er_dir } => FlowCommand::Rerun {
-            context: context(Some("branch")),
-            er_dir,
-        },
+        FlowRequest::Rerun { er_dir } => {
+            let scope = runs::review_scope(content, "current")?;
+            FlowCommand::Rerun {
+                context: context(Some(&scope)),
+                er_dir,
+                scope,
+            }
+        }
         FlowRequest::Cancel { er_dir } => FlowCommand::Cancel { er_dir },
         FlowRequest::RunStandard { er_dir } => FlowCommand::RunStandard {
             context: context(None),

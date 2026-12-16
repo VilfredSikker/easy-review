@@ -1,10 +1,11 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use er_core::tab_identity::DiffMode;
 use er_protocol::{Command, ErErrorKind};
 use er_service::app_records::SidebarOwner;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::AppCommand;
 
 use super::annotation_write_tests::view;
@@ -15,28 +16,33 @@ use crate::resources::content_routes;
 use crate::state::DesktopState;
 use er_service::app_records::sidebar::PrInfo;
 
-fn github() -> Arc<er_engine::github::FakeGitHub> {
-    Arc::new(
-        er_engine::github::FakeGitHub::default()
-            .with_pr_diff(Ok(raw_diff()))
-            .with_pr_commits(Ok(Vec::new()))
-            .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
-            .with_run_pr_action(Ok(()))
-            .with_post_general(Ok(er_engine::github::CreatedComment {
-                id: 501,
-                created_at: "2026-01-01T00:00:00Z".into(),
-                author: "you".into(),
-            })),
-    )
+fn github() -> er_github::FakeGitHub {
+    er_github::FakeGitHub::default()
+        .with_pr_diff(Ok(raw_diff()))
+        .with_pr_commits(Ok(Vec::new()))
+        .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
+        .with_run_pr_action(Ok(()))
+        .with_post_general(Ok(er_github::CreatedComment {
+            id: 501,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            author: "you".into(),
+        }))
 }
 
-fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_engine::github::FakeGitHub)) {
+fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_github::FakeGitHub)) {
+    with_pr_tab_over(github(), test);
+}
+
+fn with_pr_tab_over(
+    fake: er_github::FakeGitHub,
+    test: impl FnOnce(&DesktopState, TabKey, &er_github::FakeGitHub),
+) {
     with_storage(|dir| {
-        let fake = github();
+        let fake = Arc::new(fake);
         let git: Arc<dyn er_git::Git> =
             Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
-        let gh: Arc<dyn er_engine::github::GitHub> = fake.clone();
-        let state = state_over(dir, er_engine::ports::Ports { git, github: gh });
+        let gh: Arc<dyn er_github::GitHub> = fake.clone();
+        let state = state_over(dir, er_github::Ports { git, github: gh });
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
         let tab = TabDescriptor {
@@ -66,7 +72,7 @@ fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_engine::github::Fake
     });
 }
 
-fn posts(github: &er_engine::github::FakeGitHub) -> usize {
+fn posts(github: &er_github::FakeGitHub) -> usize {
     github
         .calls()
         .iter()
@@ -203,7 +209,11 @@ fn the_comment_tick_syncs_the_active_pr() {
     with_pr_tab(|state, _, github| {
         let before = github.calls().len();
         let ticked = on_a_thread(state, "the comment tick", |state| {
-            crate::comment_tick::tick(state, &mut Default::default())
+            crate::comment_tick::tick(
+                state,
+                &mut Default::default(),
+                crate::cadence::TODAY.comments,
+            )
         });
         let (pr, _) = ticked.unwrap_or_else(|| panic!("the tick skipped"));
         assert_eq!(pr, ("acme".into(), "widgets".into(), 7));
@@ -224,7 +234,7 @@ fn an_edit_of_a_posted_comment_reaches_github_first() {
         let content = state.service.tab_content(key, &tab);
         let dir = content.map(|c| c.context.comments_dir.clone());
         let dir = dir.unwrap_or_else(|| panic!("not loaded"));
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErGithubComments>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
             std::path::Path::new(&dir),
             serde_json::json!({
                 "version": 1, "diff_hash": "older",
@@ -255,12 +265,136 @@ fn an_edit_of_a_posted_comment_reaches_github_first() {
             .filter(|call| call.starts_with("update_review_comment("))
             .collect();
         assert_eq!(edits.len(), 1, "{edits:?}");
-        let rows = er_engine::test_support::read_sidecar::<er_engine::ai::ErGithubComments>(
+        let rows = er_store::sidecar_fixtures::read_sidecar::<er_core::annotations::ErGithubComments>(
             std::path::Path::new(&dir),
         );
         assert_eq!(
             rows.comments[0].comment, "posted",
             "a refused edit changed the row"
         );
+    });
+}
+
+#[test]
+fn a_delete_of_a_posted_comment_reaches_github() {
+    with_pr_tab(|state, key, github| {
+        let tabs = state.service.registry().tabs_view();
+        let entry = tabs.tabs.iter().find(|entry| entry.key == key);
+        let tab = entry.map(|entry| entry.descriptor.clone());
+        let tab = tab.unwrap_or_else(|| panic!("no tab"));
+        let content = state.service.tab_content(key, &tab);
+        let dir = content.map(|c| c.context.comments_dir.clone());
+        let dir = dir.unwrap_or_else(|| panic!("not loaded"));
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            std::path::Path::new(&dir),
+            serde_json::json!({
+                "version": 1, "diff_hash": "older",
+                "github": {"pr_number": 7, "owner": "acme", "repo": "widgets"},
+                "comments": [{
+                    "id": "gh-12", "file": "src/f0.rs", "hunk_index": 0, "line_start": 1,
+                    "comment": "posted", "author": "You", "source": "github", "github_id": 12
+                }]
+            }),
+        );
+        let reload = er_service::Command::ReloadSidecars { key };
+        let reloaded = state
+            .service
+            .send_and_wait(&crate::service::actor_key(&tab), reload);
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let delete = Command::DeleteGithubComment {
+            tab: er_service::wire_tab_key(key),
+            view: view(state, key),
+            id: "gh-12".into(),
+        };
+
+        let _ = send(state, "delete", delete);
+
+        let deletes = github.calls();
+        let deletes: Vec<_> = deletes
+            .iter()
+            .filter(|call| call.starts_with("delete_comment("))
+            .collect();
+        assert_eq!(deletes.len(), 1, "{deletes:?}");
+    });
+}
+
+fn pending_reads(github: &er_github::FakeGitHub) -> (usize, usize) {
+    let read = |calls: Vec<String>| {
+        calls
+            .iter()
+            .filter(|call| call.starts_with("pending_review("))
+            .count()
+    };
+    (read(github.calls()), read(github.background_calls()))
+}
+
+fn read_pending(state: &DesktopState, tab: er_protocol::TabKey) -> er_protocol::PendingReview {
+    match crate::resources::github_writes::pending_review(state, tab) {
+        Ok((_, er_protocol::Resource::PendingReview(review))) => *review,
+        other => panic!("not a pending review: {other:?}"),
+    }
+}
+
+#[test]
+fn a_hundred_pending_review_reads_make_one_background_github_call() {
+    with_pr_tab(|state, key, github| {
+        github.set_pending_review(Ok(er_github::PendingReview {
+            review_id: Some(9),
+            ..Default::default()
+        }));
+        let tab = er_service::wire_tab_key(key);
+        for _ in 0..100 {
+            assert_eq!(read_pending(state, tab).review_id, Some(9));
+        }
+        assert_eq!(pending_reads(github), (1, 1));
+    });
+}
+
+#[test]
+fn a_failed_pending_review_write_reads_github_again() {
+    with_pr_tab(|state, key, github| {
+        github.set_pending_review(Ok(er_github::PendingReview::default()));
+        let tab = er_service::wire_tab_key(key);
+        assert_eq!(read_pending(state, tab).review_id, None);
+        let removed = send(
+            state,
+            "remove pending",
+            Command::RemovePendingReviewComment {
+                tab,
+                comment_id: "c1".into(),
+            },
+        );
+        assert!(removed.is_err(), "the fake scripts no removal: {removed:?}");
+        github.set_pending_review(Ok(er_github::PendingReview {
+            review_id: Some(3),
+            ..Default::default()
+        }));
+        assert_eq!(read_pending(state, tab).review_id, Some(3));
+        assert_eq!(pending_reads(github), (2, 2));
+    });
+}
+
+#[test]
+fn a_pending_review_write_leaves_its_read_back_for_the_next_read() {
+    let fake = github().with_pending_review_remove_comment(Ok(()));
+    with_pr_tab_over(fake, |state, key, github| {
+        github.set_pending_review(Ok(er_github::PendingReview {
+            review_id: Some(3),
+            ..Default::default()
+        }));
+        let tab = er_service::wire_tab_key(key);
+        assert_eq!(read_pending(state, tab).review_id, Some(3));
+        github.set_pending_review(Ok(er_github::PendingReview::default()));
+        let removed = send(
+            state,
+            "remove pending",
+            Command::RemovePendingReviewComment {
+                tab,
+                comment_id: "c1".into(),
+            },
+        );
+        assert!(removed.is_ok(), "{removed:?}");
+        assert_eq!(read_pending(state, tab).review_id, None);
+        assert_eq!(pending_reads(github), (2, 1));
     });
 }

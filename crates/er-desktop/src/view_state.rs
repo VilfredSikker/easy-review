@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 
 /// Shared handle in `DesktopState`.
@@ -29,6 +30,7 @@ pub struct DesktopViewState {
     /// move, which `diff(tab)`'s version adds so a filter change moves it.
     filters: HashMap<TabKey, TabFilter>,
     filter_clock: u64,
+    modes_asked: HashMap<TabKey, DiffMode>,
 }
 
 impl DesktopViewState {
@@ -80,6 +82,15 @@ impl DesktopViewState {
         self.tabs.retain(|key, _| live.contains(key));
         self.browser_revisions.retain(|key, _| live.contains(key));
         self.filters.retain(|key, _| live.contains(key));
+        self.modes_asked.retain(|key, _| live.contains(key));
+    }
+
+    pub fn ask_mode(&mut self, key: TabKey, mode: DiffMode) {
+        self.modes_asked.insert(key, mode);
+    }
+
+    pub fn mode_asked(&self, key: TabKey) -> Option<DiffMode> {
+        self.modes_asked.get(&key).copied()
     }
 
     /// The tab's filter; a tab that never set one lists every file.
@@ -263,14 +274,33 @@ mod tests {
     ];
     const VIEW_TYPES: [&str; 2] = ["BrowserLayout", "PanelsVisible"];
 
-    #[test]
-    fn the_engine_state_has_no_desktop_view_fields() {
-        let engine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../er-engine/src");
+    fn crate_sources(except: &[&str]) -> Vec<std::path::PathBuf> {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        rust_files(&engine, &mut files);
+        for entry in std::fs::read_dir(&crates).expect("read crates").flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let src = entry.path().join("src");
+            if !except.contains(&name.as_str()) && src.is_dir() {
+                rust_files(&src, &mut files);
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn no_other_crate_names_a_front_end_view_field() {
+        let files = crate_sources(&["er-desktop"]);
+        assert!(
+            files.iter().any(|f| f.ends_with("er-core/src/lib.rs")),
+            "other crates' sources found"
+        );
         for path in &files {
-            let src = std::fs::read_to_string(path).expect("read engine source");
+            let src = std::fs::read_to_string(path).expect("read crate source");
+            let wire = path.to_string_lossy().contains("/er-protocol/");
             for ident in VIEW_FIELDS.iter().chain(&VIEW_TYPES) {
+                if wire && *ident == "BrowserLayout" {
+                    continue;
+                }
                 assert!(
                     !has_ident(production(&src), ident),
                     "{} still names desktop view state `{ident}`",
@@ -278,9 +308,13 @@ mod tests {
                 );
             }
         }
-        // D20's TUI layout group is in er-tui's `TuiView`.
+        let files = crate_sources(&["er-tui"]);
+        assert!(
+            files.iter().any(|f| f.ends_with("er-desktop/src/lib.rs")),
+            "other crates' sources found"
+        );
         for path in &files {
-            let src = std::fs::read_to_string(path).expect("read engine source");
+            let src = std::fs::read_to_string(path).expect("read crate source");
             for gone in ["file_tree_width", "panel_width"] {
                 assert!(
                     !has_ident(production(&src), gone),

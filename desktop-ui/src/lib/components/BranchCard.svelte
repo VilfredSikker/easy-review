@@ -360,7 +360,7 @@
 
     <div class="flex items-center gap-1.5 text-[11px] min-w-0">
       <span class="text-muted shrink-0">base</span>
-      <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate max-w-[80px]">{base}</span>
+      <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate max-w-[45%]">{base}</span>
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-muted shrink-0">
         <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
       </svg>
@@ -516,7 +516,7 @@
           {#if github.labels.length > 0}
             <div class="flex flex-wrap gap-1">
               {#each github.labels as label (label)}
-                <span class="text-[10px] px-1.5 py-0.5 rounded border border-hairline text-fg-3">{label}</span>
+                <span title={label} class="max-w-full truncate text-[10px] px-1.5 py-0.5 rounded border border-hairline text-fg-3">{label}</span>
               {/each}
             </div>
           {/if}

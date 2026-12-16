@@ -25,8 +25,9 @@ pub fn annotations(
     let Some(content) = loaded(desktop, wire)? else {
         return Ok((0, Resource::Annotations(Box::default())));
     };
-    let annotations = er_service::annotations_resource(&content);
-    let version = er_service::annotations_version(&content);
+    let config = super::diff::settings_config(desktop);
+    let annotations = er_service::annotations_resource(&content, &config);
+    let version = content_version(desktop, &content);
     Ok((version, Resource::Annotations(Box::new(annotations))))
 }
 
@@ -35,7 +36,11 @@ pub fn annotations_version(desktop: &DesktopState, key: TabKey, tab: &TabDescrip
     desktop
         .service
         .tab_content(key, tab)
-        .map_or(0, |content| er_service::annotations_version(&content))
+        .map_or(0, |content| content_version(desktop, &content))
+}
+
+pub fn content_version(desktop: &DesktopState, content: &TabContent) -> u64 {
+    er_service::annotations_version(content) + super::diff::settings_revision(desktop)
 }
 
 /// `ui_annotations(tab)` from the rows the tab's workspace published for its

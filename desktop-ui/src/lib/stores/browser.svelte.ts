@@ -6,6 +6,7 @@ import { app } from "./app.svelte";
 import { browserView } from "./tabsResource.svelte";
 import { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath } from "./browserUrl";
 import type { UiDomContext } from "$lib/pageTypes";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
 export { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath };
 
 export type BrowserLayout = "hidden" | "split" | "fullscreen";
@@ -52,12 +53,18 @@ class BrowserStore {
     dom_context?: UiDomContext | null;
   } | null>(null);
 
-  async setLayout(layout: BrowserLayout) {
-    await app.cmd("update_tab_browser", { layout });
+  private async update(tab: TabKey | null, args: Record<string, unknown>) {
+    if (tab === null) return;
+    await app.cmd("update_tab_browser", { tab, ...args });
   }
 
-  async cycleLayout() {
-    await app.cmd("cycle_tab_browser_layout");
+  async setLayout(layout: BrowserLayout, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { layout });
+  }
+
+  async cycleLayout(tab: TabKey | null = browserView.tab) {
+    if (tab === null) return;
+    await app.cmd("cycle_tab_browser_layout", { tab });
   }
 
   toggleOpen() {
@@ -65,23 +72,27 @@ class BrowserStore {
   }
 
   /** Persist tab URL. Pass `navigate: true` to also load it in the review webview. */
-  async setUrl(next: string, opts?: { navigate?: boolean }) {
-    await app.cmd("update_tab_browser", {
+  async setUrl(next: string, opts?: { navigate?: boolean }, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, {
       url: next,
       navigate: opts?.navigate ?? false,
     });
   }
 
-  async setAnnotateMode(v: boolean) {
-    await app.cmd("update_tab_browser", { annotate: v });
+  async openUrl(url: string, layout: BrowserLayout = "split", tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { layout, url, navigate: true });
   }
 
-  async setShowAnnotationTooltips(v: boolean) {
-    await app.cmd("update_tab_browser", { tooltips: v });
+  async setAnnotateMode(v: boolean, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { annotate: v });
   }
 
-  async setSplitRatio(r: number) {
-    await app.cmd("update_tab_browser", { splitRatio: r });
+  async setShowAnnotationTooltips(v: boolean, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { tooltips: v });
+  }
+
+  async setSplitRatio(r: number, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { splitRatio: r });
   }
 }
 

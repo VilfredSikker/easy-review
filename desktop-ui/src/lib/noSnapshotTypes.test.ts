@@ -5,7 +5,7 @@ import { join } from "node:path";
 // CONTEXT.md lists "snapshot" under Avoid for a resource. The page's types
 // are views of resources, so no declared type may end in `Snapshot`.
 // Variables and functions such as `tourSnapshot` are not declarations of a
-// type and pass. No generated binding is exempt: er-engine's
+// type and pass. No generated binding is exempt: er-core's
 // `ArenaRunSnapshot` has none, and a binding named that way would fail here.
 const SRC = join(import.meta.dir, "..");
 // A declaration starts a line or follows `;`, a brace or a tag's `>`, which

@@ -4,18 +4,21 @@
 //! list. Every agent is the gated `/bin/sh` fake, which answers a
 //! Deep flow by its prompt and ends on its own.
 
+use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
-use er_engine::ai::accepted_findings::AcceptedFindings;
-use er_engine::ai::review_flow::FlowState;
-use er_engine::ai::PanelContent;
-use er_engine::test_support::{read_sidecar, STAGING_PREAMBLE, WRITE_TRIAGE_SIDECAR};
+use er_agent::test_support::{STAGING_PREAMBLE, WRITE_TRIAGE_SIDECAR};
+use er_core::accepted_findings::AcceptedFindings;
+use er_core::ai_state::PanelContent;
+use er_core::annotations::ErQuestions;
+use er_core::review_flow::FlowState;
 use er_service::test_support::{open_gate, Agent};
 use er_service::LiveReviewFlow;
+use er_store::sidecar_fixtures::{read_sidecar, write_sidecar_json};
 
-use super::ai_runs_tests::{choose, notice};
+use super::ai_runs_tests::{choose, notice, told};
 use super::parity::assert_frame;
 use super::shell::Shell;
 use super::tests::{
@@ -117,6 +120,23 @@ fn enter_both(shell: &mut Shell) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
+fn write_outside_question(shell: &Shell) {
+    let content = shell
+        .active_content()
+        .unwrap_or_else(|| panic!("no content"));
+    write_sidecar_json::<ErQuestions>(
+        Path::new(&content.context.er_dir),
+        serde_json::json!({
+            "version": 1,
+            "diff_hash": content.context.branch_diff_hash,
+            "questions": [{
+                "id": "q1", "file": "src/f000.rs", "hunk_index": 0, "line_start": 1,
+                "line_content": "c", "text": "outside", "resolved": false
+            }]
+        }),
+    );
+}
+
 /// No TUI module drives a flow on the engine's driver or reads a run on the
 /// loop: the host builds each request and reads the results.
 #[test]
@@ -146,17 +166,21 @@ fn flag_on_flows_go_through_the_host() {
 fn an_accepted_flow_lands_both_findings_in_the_review() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let _agent = flow_agent(storage.path(), false);
         let mut shell = flow_shell(&repo, storage.path());
+        shell.told.clear();
         choose(&mut shell, 'a', "Review");
         flow_until(&mut shell, "Deep asks to confirm", |live| {
             live.flow.state == FlowState::AwaitingConfirmation
         });
-        assert_eq!(notice(&shell), "Review started");
+        assert!(told(&shell, "Review started"), "{:?}", shell.told);
+        shell.told.clear();
         choose(&mut shell, 'a', "Review");
         flow_until(&mut shell, "the flow is done", done);
-        assert_eq!(notice(&shell), "Deep review started");
+        write_outside_question(&shell);
+        settle(&mut shell, |shell| notice(shell) == "✓ AI data refreshed");
+        assert!(told(&shell, "Deep review started"), "{:?}", shell.told);
 
         choose(&mut shell, 'a', "Review");
         let open = |shell: &Shell| matches!(shell.view().overlay, Some(Overlay::FlowResults(_)));
@@ -164,12 +188,13 @@ fn an_accepted_flow_lands_both_findings_in_the_review() {
         for code in [KeyCode::Char(' '), KeyCode::Char('j'), KeyCode::Char(' ')] {
             shell.handle_key(key(code));
         }
+        shell.told.clear();
         shell.handle_key(key(KeyCode::Char('a')));
         let accepted = settle_within(&mut shell, FLOW_WAIT, |shell| {
-            notice(shell).starts_with("Accepted") || notice(shell).starts_with("Could not")
+            told(shell, "Accepted") || told(shell, "Could not")
         });
-        assert!(accepted, "no answer: {}", notice(&shell));
-        assert_eq!(notice(&shell), "Accepted 2 finding(s)");
+        assert!(accepted, "no answer: {:?}", shell.told);
+        assert!(told(&shell, "Accepted 2 finding(s)"), "{:?}", shell.told);
         let dir = er_dir(&shell);
         let stored = read_sidecar::<AcceptedFindings>(Path::new(&dir));
         let accepted = serde_json::to_string(&stored).unwrap_or_else(|e| panic!("{e}"));
@@ -183,7 +208,7 @@ fn an_accepted_flow_lands_both_findings_in_the_review() {
 fn the_flow_rows_cancel_and_decline() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = flow_agent(storage.path(), true);
         let _release = Release(agent.first.clone());
         let mut shell = flow_shell(&repo, storage.path());
@@ -205,9 +230,10 @@ fn the_flow_rows_cancel_and_decline() {
         flow_until(&mut shell, "Deep asks to confirm", |live| {
             live.flow.state == FlowState::AwaitingConfirmation
         });
+        shell.told.clear();
         choose(&mut shell, 'a', "Cancel Deep review");
-        settle(&mut shell, |shell| notice(shell).starts_with("Deep review"));
-        assert_eq!(notice(&shell), "Deep review declined");
+        settle(&mut shell, |shell| told(shell, "Deep review declined"));
+        assert!(told(&shell, "Deep review declined"), "{:?}", shell.told);
         let declined = live(&shell).is_none_or(|live| {
             live.flow.arena_run_id.is_none() && live.flow.state != FlowState::AwaitingConfirmation
         });
@@ -220,7 +246,7 @@ fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let agent = flow_agent(storage.path(), true);
         let _release = Release(agent.first.clone());
         let mut shell = flow_shell(&flag_repo, storage.path());
@@ -260,7 +286,7 @@ fn an_interrupted_flow_shows_and_reruns_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let _agent = flow_agent(storage.path(), false);
         // The record goes in the bucket before the start that loads it.
         let first = flow_shell(&flag_repo, storage.path());
@@ -303,7 +329,7 @@ fn interrupted_record(bucket: &Path) {
         "stages": [{ "id": "triage", "stage": "triage", "label": "Triage",
                      "status": "running", "diff_hash": "hash" }]
     });
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::workflow_record::WorkflowRecord>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
         bucket, record,
     );
 }
@@ -313,7 +339,7 @@ fn the_drops_row_lists_like_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = flow_shell(&flag_repo, storage.path());
         let content = shell
             .active_content()
@@ -350,18 +376,19 @@ fn dropped_review(dir: &str, hash: &str) {
         serde_json::json!({"id": id, "severity": "medium", "title": format!("Finding {id}"),
             "hunk_index": 0, "line_start": line, "confidence": "tentative"})
     };
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         dir,
         serde_json::json!({"version": 1, "diff_hash": hash, "files": {
             "src/f000.rs": {"risk": "medium", "findings": [finding("f1", 4), finding("f2", 5)]}
         }}),
     );
     let verdict = |id: &str, line: usize, verdict: &str| {
-        let key = er_engine::ai::finding_key("src/f000.rs", Some(line), &format!("Finding {id}"));
+        let key =
+            er_core::identity::finding_key("src/f000.rs", Some(line), &format!("Finding {id}"));
         serde_json::json!({"id": key, "file": "src/f000.rs", "verdict": verdict,
             "confidence": "tentative"})
     };
-    er_engine::test_support::write_sidecar_json::<er_engine::ai::ArbiterReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         dir,
         serde_json::json!({"version": 1, "diff_hash": hash,
             "verdicts": [verdict("f1", 4, "kept"), verdict("f2", 5, "dropped")]}),
@@ -369,7 +396,7 @@ fn dropped_review(dir: &str, hash: &str) {
 }
 
 fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
-    use er_engine::review_flow_driver::{ReviewFlowResultFinding, ReviewFlowResults};
+    use er_service::review_flow::driver::{ReviewFlowResultFinding, ReviewFlowResults};
     let finding = |(id, selectable): &(&str, bool)| ReviewFlowResultFinding {
         id: (*id).into(),
         file: "src/f000.rs".into(),
@@ -378,7 +405,7 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
         body: String::new(),
         confidence: 0.5,
         raised_by: vec!["general".into()],
-        verdict: er_engine::arena::Verdict::Kept,
+        verdict: er_service::review_flow::arena::Verdict::Kept,
         accepted: !selectable,
         selectable: *selectable,
     };
@@ -394,25 +421,24 @@ fn results_of(findings: &[(&str, bool)]) -> super::flows::Results {
 fn the_progress_keys_only_move_and_scroll() {
     use super::flows::{progress_key, Progress, Then};
     use crate::input::keys::OverlayAction as O;
-    let mut flow = er_engine::ai::review_flow::ReviewFlow::new("hash");
+    let mut flow = er_core::review_flow::ReviewFlow::new("hash");
     for id in ["a", "b"] {
-        flow.tasks
-            .push(er_engine::ai::review_flow::FlowTaskProgress {
-                id: id.into(),
-                stage: er_engine::ai::review_flow::FlowTaskStage::Finding,
-                lens: None,
-                label: id.into(),
-                purpose: String::new(),
-                provider_id: String::new(),
-                provider_label: String::new(),
-                model_id: String::new(),
-                model_label: String::new(),
-                status: er_engine::ai::review_flow::FlowTaskStatus::Running,
-                error: None,
-                background_task_id: None,
-                round: None,
-                total_rounds: None,
-            });
+        flow.tasks.push(er_core::review_flow::FlowTaskProgress {
+            id: id.into(),
+            stage: er_core::review_flow::FlowTaskStage::Finding,
+            lens: None,
+            label: id.into(),
+            purpose: String::new(),
+            provider_id: String::new(),
+            provider_label: String::new(),
+            model_id: String::new(),
+            model_label: String::new(),
+            status: er_core::review_flow::FlowTaskStatus::Running,
+            error: None,
+            background_task_id: None,
+            round: None,
+            total_rounds: None,
+        });
     }
     let mut progress = Progress::new("/captured/bucket".into(), flow);
     for action in [
@@ -473,4 +499,34 @@ fn accept_sends_the_captured_bucket_and_sorted_ids() {
         ("/captured/bucket", "run-7")
     );
     assert_eq!(finding_ids, ["a", "b"]);
+}
+
+#[test]
+fn a_refused_round_lands_as_the_outcome_it_is() {
+    use super::flows::Ask;
+    use er_service::review_flow::driver::RoundRefused;
+    use er_service::WorkspaceError;
+
+    let landed = |ask: Ask, refusal| ask.landed(Err(WorkspaceError::RoundRefused(refusal))).0;
+
+    for ask in [Ask::Start, Ask::Rerun] {
+        let unchanged = landed(ask.clone(), RoundRefused::NothingChanged { round: 2 });
+        assert!(
+            unchanged
+                .as_deref()
+                .is_some_and(|said| said.starts_with("Up to date") && said.contains("round 2")),
+            "{ask:?}: {unchanged:?}"
+        );
+        let at_cap = landed(ask.clone(), RoundRefused::StepBack { after_round: 3 });
+        assert!(
+            at_cap
+                .as_deref()
+                .is_some_and(|said| said.starts_with("Step back") && said.contains("round 3")),
+            "{ask:?}: {at_cap:?}"
+        );
+    }
+    let failed = Ask::Start
+        .landed(Err(WorkspaceError::Failed("no".into())))
+        .0;
+    assert_eq!(failed.as_deref(), Some("Review: no"));
 }

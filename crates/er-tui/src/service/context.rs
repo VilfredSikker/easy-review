@@ -1,5 +1,5 @@
 //! The context-line keys and the automatic pick (P71.3). The counts come
-//! from `er_engine::git`; the service fetches the file.
+//! from `er_core::diff`; the service fetches the file.
 
 use er_service::front_end::git::{self, DiffFile, DEFAULT_CONTEXT_LINES};
 use er_service::front_end::tab_identity::DiffMode;
@@ -17,6 +17,10 @@ fn send(key: TabKey, state: &mut TabViewState, path: &str, lines: usize) -> Comm
     state.context_sent.insert(path.to_string(), lines);
     let path = path.to_string();
     Command::SetFileContext { key, path, lines }
+}
+
+pub fn widen(key: TabKey, state: &mut TabViewState, path: &str, lines: usize) -> Command {
+    send(key, state, path, lines)
 }
 
 /// `+` or `-` on the selected file, with its guards: the command to

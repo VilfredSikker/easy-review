@@ -29,7 +29,7 @@ export const SETTINGS_TABS: SettingsTabMeta[] = [
   {
     id: "projects",
     label: "Projects",
-    blurb: "Per-project triage, size limits and review ignore patterns.",
+    blurb: "What reviewers skip in each project: oversized pull requests and ignored paths.",
     icon: "▤",
   },
   { id: "terminal", label: "Terminal", blurb: "TUI (er) only: view modes, display and key hints.", icon: "›_" },

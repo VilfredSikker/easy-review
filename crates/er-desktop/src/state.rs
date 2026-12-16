@@ -44,6 +44,7 @@ pub struct DesktopState {
     /// How many times the tab rows' values from outside their descriptors
     /// have moved.
     pub live_tabs: LiveTabs,
+    pub pending_reviews: crate::resources::pending_reviews::PendingReviews,
 }
 
 /// A count of the changes seen in the live runs and review flows `jobs`

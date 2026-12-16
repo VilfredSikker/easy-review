@@ -73,6 +73,46 @@ const withBots: PageView = {
 
 export const BotComments: Story = { args: { snapshot: withBots } };
 
+const longToken = "x".repeat(140);
+const longBranch = "feature/very-long-branch-name-that-keeps-going-" + "segment-".repeat(14) + "end";
+const longBody = `${prBody}
+
+https://example.com/${"path/".repeat(30)}file.html
+
+\`\`\`ts
+const veryLongLine = "${"abcdefghij".repeat(20)}";
+\`\`\`
+
+| a | b | c | d | e | f | g | h |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ${longToken} | ${longToken} | 1 | 2 | 3 | 4 | 5 | 6 |
+`;
+
+const longContentSnapshot: PageView = {
+  ...onPr,
+  github: onPr.github && {
+    ...onPr.github,
+    title: `Fix ${longToken}`,
+    head_ref: longBranch,
+    base_ref: "release/" + "base-".repeat(20),
+    body: longBody,
+    labels: [longToken],
+    checks: [
+      ...onPr.github.checks,
+      { name: `ci / ${longToken}`, status: "COMPLETED", conclusion: "FAILURE", url: "https://example.com", started_at: null, completed_at: null, duration_secs: 3725, description: longToken },
+    ],
+    reviewers: [
+      ...(onPr.github.reviewers ?? []),
+      { reviewer: longToken, is_team: false, requested: false, state: "CHANGES_REQUESTED" },
+    ],
+    recent_comments: [
+      { author: "maria-c", body: `${longToken}\n\n${longBody}`, created_at: minutesAgo(5), url: "https://example.com/c" },
+    ],
+  },
+};
+
+export const LongContent: Story = { args: { snapshot: longContentSnapshot } };
+
 export const Narrow: Story = {
   args: { snapshot: onPr },
   parameters: { viewport: { defaultViewport: "mobile2" } },

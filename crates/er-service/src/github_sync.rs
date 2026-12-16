@@ -4,19 +4,17 @@
 //! on the actor thread. A sync's sidecar write happens in `apply`, never in
 //! the effect, so the actor is the one writer of the pulled comments.
 
+use er_core::annotations::WrittenPayload;
 use er_core::diff::parse_diff;
-use er_engine::ai;
-use er_engine::annotations::WrittenPayload;
-use er_engine::github_post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
-use er_engine::store_registry;
-use er_engine::sync::{
-    apply_comment_sync, fetch_comment_sync, CommentSyncContext, FetchedCommentSync,
-};
 use er_store::{ArtifactStore, Scope};
 
 use crate::actor::WorkspaceDeps;
-use crate::annotations::{failed, fetch_raw};
+use crate::annotations::{failed, fetch_raw_with};
 use crate::content::ContentPatch;
+use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
+use crate::github_posts::sync::{
+    apply_comment_sync, fetch_comment_sync, CommentSyncContext, FetchedCommentSync,
+};
 use crate::handle::WorkspaceError;
 use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
@@ -128,8 +126,15 @@ pub(crate) fn post_context(ctx: &TabContext) -> CommentPostContext {
 /// The tab's PR, resolved through the ports the way a comment create
 /// resolves it.
 pub(crate) fn pr_target(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<PrRef, WorkspaceError> {
-    let ports = deps.ports();
-    let pr = resolve_post_target_with(&*ports.github, &*ports.git, &post_context(ctx)).map_err(
+    pr_target_with(deps, &*deps.ports().github, ctx)
+}
+
+pub(crate) fn pr_target_with(
+    deps: &WorkspaceDeps,
+    github: &dyn er_github::GitHub,
+    ctx: &TabContext,
+) -> Result<PrRef, WorkspaceError> {
+    let pr = resolve_post_target_with(github, &*deps.ports().git, &post_context(ctx)).map_err(
         |error| match error {
             GitHubPostError::NotPosted(message) => WorkspaceError::Failed(message),
             other => WorkspaceError::Failed(other.to_string()),
@@ -142,6 +147,58 @@ pub(crate) fn pr_target(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<PrRef,
     })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DiffKey {
+    owner: String,
+    repo: String,
+    number: u64,
+    scope: String,
+    base_branch: String,
+    tab_diff_hash: String,
+}
+
+const DIFFS_KEPT: usize = 8;
+
+static DIFFS_AT_HEAD: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::VecDeque<(DiffKey, String, String)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn diff_comes_from_github(ctx: &TabContext) -> bool {
+    ctx.remote_repo.is_some()
+        || (ctx.local_branch_view.is_some()
+            && ctx.checkout_root.is_none()
+            && ctx.pr_number.is_some())
+}
+
+fn diff_at_head(
+    key: DiffKey,
+    head: &str,
+    fetch: impl FnOnce() -> Result<String, WorkspaceError>,
+) -> Result<String, WorkspaceError> {
+    let kept = |diffs: &std::collections::VecDeque<(DiffKey, String, String)>| {
+        diffs
+            .iter()
+            .find(|(k, h, _)| *k == key && h == head)
+            .map(|(_, _, raw)| raw.clone())
+    };
+    let lock = || {
+        DIFFS_AT_HEAD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some(raw) = kept(&lock()) {
+        return Ok(raw);
+    }
+    let raw = fetch()?;
+    let mut diffs = lock();
+    diffs.retain(|(k, _, _)| *k != key);
+    diffs.push_back((key, head.to_string(), raw.clone()));
+    while diffs.len() > DIFFS_KEPT {
+        diffs.pop_front();
+    }
+    Ok(raw)
+}
+
 /// Reads the tab's PR comments and overview. The diff the comments anchor to
 /// is read here through the ports, so the command carries only the tab.
 pub(crate) fn fetch_sync(
@@ -149,9 +206,29 @@ pub(crate) fn fetch_sync(
     context: TabContext,
     source: SyncSource,
 ) -> Result<Fetched, WorkspaceError> {
-    let pr = pr_target(deps, &context)?;
-    let raw = fetch_raw(deps, &context)?;
-    let anchor_hash = ai::compute_diff_hash(&raw);
+    let ports = match source {
+        SyncSource::Background { .. } => deps.ports().background(),
+        SyncSource::Manual { .. } => deps.ports().clone(),
+    };
+    let github = ports.github.clone();
+    let pr = pr_target_with(deps, &*github, &context)?;
+    let raw = match &source {
+        SyncSource::Background {
+            head_oid: Some(head),
+        } if diff_comes_from_github(&context) => {
+            let key = DiffKey {
+                owner: pr.owner.clone(),
+                repo: pr.repo.clone(),
+                number: pr.number,
+                scope: context.scope.clone(),
+                base_branch: context.base_branch.clone(),
+                tab_diff_hash: context.branch_diff_hash.clone(),
+            };
+            diff_at_head(key, head, || fetch_raw_with(&ports, &context))?
+        }
+        _ => fetch_raw_with(&ports, &context)?,
+    };
+    let anchor_hash = er_core::hash::compute_diff_hash(&raw);
     // The fetched diff is the branch diff on a branch tab; a staged or
     // unstaged tab keeps the branch hash it was given.
     let diff_hash = if context.scope == "branch" || context.branch_diff_hash.is_empty() {
@@ -159,14 +236,15 @@ pub(crate) fn fetch_sync(
     } else {
         context.branch_diff_hash.clone()
     };
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = Scope::dir(&context.comments_dir)
         .map_err(|error| failed("open the comments bucket", error))?;
-    let comments_path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &scope)
-        .map_err(|error| failed("resolve the comments file", error))?
-        .to_string_lossy()
-        .into_owned();
-    let github = deps.ports().github.clone();
+    let comments_path = er_store::kinds::annotation_store::path_of::<
+        er_core::annotations::ErGithubComments,
+    >(&store, &scope)
+    .map_err(|error| failed("resolve the comments file", error))?
+    .to_string_lossy()
+    .into_owned();
     let sync = CommentSyncContext {
         owner: pr.owner,
         repo_name: pr.repo,
@@ -187,10 +265,10 @@ pub(crate) fn fetch_sync(
             }
             true
         }
-        SyncSource::Background => false,
+        SyncSource::Background { .. } => false,
     };
     let fetched = fetch_comment_sync(&sync, use_cache)?;
-    if source == SyncSource::Background {
+    if matches!(source, SyncSource::Background { .. }) {
         // This read supersedes any cached bundle, so a manual pull within the
         // bundle's lifetime cannot go back to an older one.
         github.invalidate_comments();
@@ -201,4 +279,70 @@ pub(crate) fn fetch_sync(
         fetched,
         store,
     })))
+}
+
+#[cfg(test)]
+mod diff_at_head_tests {
+    use super::*;
+
+    fn key(n: u64) -> DiffKey {
+        DiffKey {
+            owner: "diff-at-head".into(),
+            repo: "r".into(),
+            number: n,
+            scope: "branch".into(),
+            base_branch: "main".into(),
+            tab_diff_hash: "h1".into(),
+        }
+    }
+
+    #[test]
+    fn a_diff_is_read_once_per_head() {
+        let mut reads = 0;
+        let mut read = |raw: &str| {
+            reads += 1;
+            Ok::<_, WorkspaceError>(raw.to_string())
+        };
+        assert_eq!(diff_at_head(key(1), "a", || read("one")).unwrap(), "one");
+        assert_eq!(diff_at_head(key(1), "a", || read("two")).unwrap(), "one");
+        assert_eq!(
+            diff_at_head(key(1), "b", || read("three")).unwrap(),
+            "three"
+        );
+        assert_eq!(reads, 2);
+    }
+
+    #[test]
+    fn a_retargeted_base_reads_again_at_the_same_head() {
+        let mut reads = 0;
+        let mut read = |raw: &str| {
+            reads += 1;
+            Ok::<_, WorkspaceError>(raw.to_string())
+        };
+        assert_eq!(diff_at_head(key(3), "a", || read("old")).unwrap(), "old");
+        let retargeted = DiffKey {
+            base_branch: "release".into(),
+            ..key(3)
+        };
+        assert_eq!(
+            diff_at_head(retargeted.clone(), "a", || read("new")).unwrap(),
+            "new"
+        );
+        let reloaded = DiffKey {
+            tab_diff_hash: "h2".into(),
+            ..retargeted
+        };
+        assert_eq!(
+            diff_at_head(reloaded, "a", || read("newer")).unwrap(),
+            "newer"
+        );
+        assert_eq!(reads, 3);
+    }
+
+    #[test]
+    fn a_failed_read_is_not_kept() {
+        let failed = diff_at_head(key(2), "a", || Err(WorkspaceError::Failed("no".into())));
+        assert!(failed.is_err());
+        assert_eq!(diff_at_head(key(2), "a", || Ok("ok".into())).unwrap(), "ok");
+    }
 }

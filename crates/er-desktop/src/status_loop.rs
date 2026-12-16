@@ -1,4 +1,4 @@
-//! The 30 s GitHub status loop's pick of the PR it refreshes.
+//! The GitHub status loop's pick of the PR it refreshes.
 
 /// The active tab's PR, as its card shows it. Read from the registry, the
 /// tab's content and the PR cache.

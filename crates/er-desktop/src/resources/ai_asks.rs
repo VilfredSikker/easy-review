@@ -80,7 +80,7 @@ fn on_finding(
     let tab = crate::arena_service::tab(desktop, Some(wire))?;
     let annotations = ResourceChanged {
         key: ResourceKey::Annotations { tab: wire },
-        version: ResourceVersion(er_service::annotations_version(&tab.content)),
+        version: ResourceVersion(super::annotations::content_version(desktop, &tab.content)),
     };
     Ok(Ack {
         changed: vec![annotations, jobs(desktop)],

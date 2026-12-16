@@ -135,8 +135,4 @@
 30|styles 901977808d555cbc
 @@@ 16 json expr
 |""
-@@@ 17 json history
-|[
-|  "*.rs,*.py,*.go,*.java,*.sql,*.ts",
-|  "-f000"
-|]
+@@@ 17 json history < 13

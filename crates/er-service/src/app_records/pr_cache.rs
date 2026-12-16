@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::projects;
-use crate::app_records::sidebar::PrInfo;
+use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};
 use anyhow::Result;
 use er_store::{Artifact, Loaded};
 
@@ -40,8 +40,8 @@ pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store
 pub type PersistedPrCache = (HashMap<String, Vec<PrInfo>>, HashMap<String, u64>);
 
 pub fn load_persisted_pr_cache() -> Result<Option<PersistedPrCache>> {
-    let key = er_engine::store_registry::app_key::<PersistedPrCacheFile>()?;
-    let parsed = match er_engine::store_registry::store().read(&key)? {
+    let key = er_store::layout::app_key::<PersistedPrCacheFile>()?;
+    let parsed = match er_store::layout::store().read(&key)? {
         Loaded::Found(stored) => stored.value,
         Loaded::Absent | Loaded::Unreadable(_) => return Ok(None),
     };
@@ -55,7 +55,7 @@ pub fn load_persisted_pr_cache() -> Result<Option<PersistedPrCache>> {
 }
 
 pub fn save_persisted_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAtMap) {
-    let Ok(key) = er_engine::store_registry::app_key::<PersistedPrCacheFile>() else {
+    let Ok(key) = er_store::layout::app_key::<PersistedPrCacheFile>() else {
         return;
     };
     let cache_map = cache.lock().ok().map(|g| g.clone()).unwrap_or_default();
@@ -73,7 +73,7 @@ pub fn save_persisted_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAt
         })
         .collect();
     let payload = PersistedPrCacheFile { entries };
-    if let Err(e) = er_engine::store_registry::store().write(&key, &payload) {
+    if let Err(e) = er_store::layout::store().write(&key, &payload) {
         log::error!("[pr-cache] failed to persist PR cache: {e}");
     }
 }
@@ -122,6 +122,98 @@ pub(crate) fn patch_pr_head_oid(
     }
     pr.head_oid = head_oid.to_string();
     true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ListedFacts {
+    slug: String,
+    number: u64,
+    state: String,
+    is_draft: bool,
+    review_decision: Option<String>,
+    my_review: Option<(String, String)>,
+}
+
+impl ListedFacts {
+    pub(crate) fn of(status: &GithubStatusRecord, me: Option<&str>) -> Self {
+        let my_review = me.and_then(|login| {
+            status
+                .reviewers
+                .iter()
+                .find(|r| !r.is_team && r.reviewer.eq_ignore_ascii_case(login))
+                .and_then(|r| r.state.clone())
+                .map(|state| (login.to_string(), state))
+        });
+        Self {
+            slug: projects::normalize_remote_slug(&format!("{}/{}", status.owner, status.repo)),
+            number: status.number,
+            state: status.state.clone(),
+            is_draft: status.is_draft,
+            review_decision: status.review_decision.clone(),
+            my_review,
+        }
+    }
+}
+
+// ADR 0126
+pub(crate) fn patch_listed_facts(
+    cache: &PrCacheMap,
+    fetched_at: &PrCacheFetchedAtMap,
+    facts: &ListedFacts,
+    began_ms: u64,
+) -> bool {
+    let listed_at = fetched_at.lock().map(|g| g.clone()).unwrap_or_default();
+    let changed = {
+        let Ok(mut cache) = cache.lock() else {
+            return false;
+        };
+        let rows = cache
+            .iter_mut()
+            .filter(|(remote, _)| projects::normalize_remote_slug(remote) == facts.slug)
+            .filter(|(remote, _)| listed_at.get(*remote).is_none_or(|at| *at <= began_ms))
+            .flat_map(|(_, prs)| prs.iter_mut())
+            .filter(|pr| pr.number == facts.number);
+        let mut changed = false;
+        for pr in rows {
+            changed |= patch_row(pr, facts);
+        }
+        changed
+    };
+    if changed {
+        save_persisted_pr_cache(cache, fetched_at);
+    }
+    changed
+}
+
+fn patch_row(pr: &mut PrInfo, facts: &ListedFacts) -> bool {
+    let row = |pr: &PrInfo| {
+        (
+            pr.state.clone(),
+            pr.is_draft,
+            pr.review_decision.clone(),
+            pr.merged_at.clone(),
+            pr.latest_reviewer_states.clone(),
+            pr.approved_by_me,
+        )
+    };
+    let before = row(pr);
+    if !facts.state.is_empty() {
+        pr.state.clone_from(&facts.state);
+    }
+    if pr.state == "MERGED" && pr.merged_at.is_none() {
+        pr.merged_at = Some(er_core::clock::now_rfc3339());
+    }
+    pr.is_draft = facts.is_draft;
+    pr.review_decision.clone_from(&facts.review_decision);
+    if let Some((login, state)) = &facts.my_review {
+        let states = &mut pr.latest_reviewer_states;
+        match states.iter().position(|(reviewer, _)| reviewer == login) {
+            Some(at) => states[at].1.clone_from(state),
+            None => states.push((login.clone(), state.clone())),
+        }
+        pr.approved_by_me = state == "APPROVED";
+    }
+    before != row(pr)
 }
 
 pub(crate) fn cache_pr(
@@ -188,33 +280,37 @@ pub(crate) fn refresh_pr_cache_for_remote(
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
     on_change: &ChangeHook,
-) -> bool {
+) -> Result<(), String> {
     let t = std::time::Instant::now();
     let result = fetch_prs_for_remote(github, remote, cache);
     let ms = t.elapsed().as_millis();
-    let success = result.is_some();
-    if let Some(ref prs) = result {
-        on_change(
-            "pr_list_fetch",
-            &[
-                ("count", prs.len().to_string()),
-                ("remote", remote.to_string()),
-                ("ms", ms.to_string()),
-            ],
-        );
-    } else {
-        log::warn!("pr_list fetch failed for {} after {}ms", remote, ms);
-    }
+    let (prs, outcome) = match result {
+        Ok(prs) => {
+            on_change(
+                "pr_list_fetch",
+                &[
+                    ("count", prs.len().to_string()),
+                    ("remote", remote.to_string()),
+                    ("ms", ms.to_string()),
+                ],
+            );
+            (Some(prs), Ok(()))
+        }
+        Err(error) => {
+            log::warn!("pr_list fetch failed for {remote} after {ms}ms: {error}");
+            (None, Err(error))
+        }
+    };
     if let Ok(mut guard) = cache.lock() {
-        merge_pr_results(&mut guard, vec![(remote.to_string(), result)]);
+        merge_pr_results(&mut guard, vec![(remote.to_string(), prs)]);
     }
-    if success {
+    if outcome.is_ok() {
         if let Ok(mut fetched_guard) = fetched_at.lock() {
             fetched_guard.insert(remote.to_string(), er_core::clock::now_epoch_ms());
         }
     }
     save_persisted_pr_cache(cache, fetched_at);
-    success
+    outcome
 }
 
 fn refreshable_remotes(file: &projects::ProjectsFile) -> Vec<String> {
@@ -225,14 +321,14 @@ fn refreshable_remotes(file: &projects::ProjectsFile) -> Vec<String> {
         .collect()
 }
 
-/// Refresh PRs for every project with a remote. Fetches all remotes in parallel,
-/// one thread each. Preserves stale cache entries for remotes that fail.
+/// Refresh PRs for every project with a remote, two remotes at a time.
+/// Preserves stale cache entries for remotes that fail.
 pub(crate) fn refresh_pr_cache(
     github: Arc<dyn er_github::GitHub>,
     cache: &PrCacheMap,
     fetched_at: &PrCacheFetchedAtMap,
     on_change: &ChangeHook,
-) -> Vec<String> {
+) -> Vec<(String, String)> {
     let file = projects::load();
     let remotes = refreshable_remotes(&file);
 
@@ -242,26 +338,40 @@ pub(crate) fn refresh_pr_cache(
 
     let t = std::time::Instant::now();
 
-    let handles: Vec<_> = remotes
-        .iter()
-        .map(|remote| {
-            let remote = remote.clone();
-            let cache = Arc::clone(cache);
-            let github = Arc::clone(&github);
-            std::thread::spawn(move || {
-                let rt = std::time::Instant::now();
-                let result = fetch_prs_for_remote(github, &remote, &cache);
-                (remote, result, rt.elapsed().as_millis())
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut fetched: Vec<RemoteFetch> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..PR_LIST_CONCURRENCY.min(remotes.len()))
+            .map(|_| {
+                let github = Arc::clone(&github);
+                let (next, remotes) = (&next, &remotes);
+                scope.spawn(move || {
+                    let mut done = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(remote) = remotes.get(index) else {
+                            break done;
+                        };
+                        let rt = std::time::Instant::now();
+                        let result = fetch_prs_for_remote(Arc::clone(&github), remote, cache);
+                        done.push((index, remote.clone(), result, rt.elapsed().as_millis()));
+                    }
+                })
             })
-        })
-        .collect();
+            .collect();
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok())
+            .flatten()
+            .collect()
+    });
+    fetched.sort_by_key(|(index, ..)| *index);
 
     let mut results: Vec<(String, Option<Vec<PrInfo>>)> = Vec::new();
     let mut refreshed_remotes: Vec<String> = Vec::new();
-    let mut failed_remotes: Vec<String> = Vec::new();
-    for handle in handles {
-        if let Ok((remote, result, ms)) = handle.join() {
-            if let Some(ref prs) = result {
+    let mut failed_remotes: Vec<(String, String)> = Vec::new();
+    for (_, remote, result, ms) in fetched {
+        let prs = match result {
+            Ok(prs) => {
                 on_change(
                     "pr_list_fetch",
                     &[
@@ -271,12 +381,15 @@ pub(crate) fn refresh_pr_cache(
                     ],
                 );
                 refreshed_remotes.push(remote.clone());
-            } else {
-                log::warn!("pr_list fetch failed for {} after {}ms", remote, ms);
-                failed_remotes.push(remote.clone());
+                Some(prs)
             }
-            results.push((remote, result));
-        }
+            Err(error) => {
+                log::warn!("pr_list fetch failed for {remote} after {ms}ms: {error}");
+                failed_remotes.push((remote.clone(), error));
+                None
+            }
+        };
+        results.push((remote, prs));
     }
 
     if let Ok(mut guard) = cache.lock() {
@@ -298,6 +411,10 @@ pub(crate) fn refresh_pr_cache(
     );
     failed_remotes
 }
+
+const PR_LIST_CONCURRENCY: usize = 2;
+
+type RemoteFetch = (usize, String, Result<Vec<PrInfo>, String>, u128);
 
 /// Every open PR is fetched, however old. A stack's lower layers are often
 /// the oldest open PRs, and a single `--state all` window of the newest PRs
@@ -323,13 +440,18 @@ pub fn fetch_prs_for_remote(
     github: Arc<dyn er_github::GitHub>,
     remote: &str,
     cache: &PrCacheMap,
-) -> Option<Vec<PrInfo>> {
+) -> Result<Vec<PrInfo>, String> {
     let previous: Vec<PrInfo> = cache
         .lock()
         .ok()
         .and_then(|g| g.get(remote).cloned())
         .unwrap_or_default();
-    let open = run_pr_list(&*github, remote, "open", OPEN_PR_LIMIT)?;
+    let open = run_pr_list(
+        &*github,
+        remote,
+        er_github::PrListState::Open,
+        OPEN_PR_LIMIT,
+    )?;
 
     let last_closed = CLOSED_FETCHED_AT
         .lock()
@@ -337,7 +459,13 @@ pub fn fetch_prs_for_remote(
         .and_then(|g| g.get(remote).copied());
     let now = er_core::clock::now_epoch_ms();
     let fetched_closed = if closed_fetch_needed(&previous, &open, last_closed, now) {
-        run_pr_list(&*github, remote, "closed", CLOSED_PR_LIMIT)
+        run_pr_list(
+            &*github,
+            remote,
+            er_github::PrListState::Closed,
+            CLOSED_PR_LIMIT,
+        )
+        .ok()
     } else {
         None
     };
@@ -350,7 +478,7 @@ pub fn fetch_prs_for_remote(
         }
         None => cached_closed(previous, &open),
     };
-    Some(merge_open_and_closed(open, closed))
+    Ok(merge_open_and_closed(open, closed))
 }
 
 /// Whether the closed list must be re-fetched: never fetched, older than
@@ -397,111 +525,47 @@ fn merge_open_and_closed(open: Vec<PrInfo>, closed: Vec<PrInfo>) -> Vec<PrInfo> 
     out
 }
 
-/// Fields the cache lists. `statusCheckRollup` is intentionally excluded — it
-/// forces GitHub to aggregate CI checks for every PR and is the dominant cause
-/// of latency (adds ~5s per fetch). Icon colors use reviewDecision, which is
-/// cheap.
-const PR_LIST_FIELDS: &str = "number,title,headRefName,baseRefName,headRefOid,updatedAt,state,isDraft,author,assignees,reviewRequests,reviewDecision,mergedAt,latestReviews";
-
 fn run_pr_list(
     github: &dyn er_github::GitHub,
     remote: &str,
-    state: &str,
+    state: er_github::PrListState,
     limit: usize,
-) -> Option<Vec<PrInfo>> {
-    let out = gh_call(|| github.pr_list_json(remote, state, limit, PR_LIST_FIELDS))?;
-    parse_pr_list(&out)
+) -> Result<Vec<PrInfo>, String> {
+    let (owner, repo) = split_remote(remote)?;
+    let prs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        github.pr_list_summaries(owner, repo, state, limit)
+    }))
+    .map_err(|_| "gh pr list panicked".to_string())?
+    .map_err(|error| error.to_string())?;
+    Ok(prs.into_iter().map(pr_info).collect())
 }
 
-/// One `gh` call's output. A call that panics answers None, as a failed
-/// call does, so its remote counts as failed and the inbox hears of it.
-fn gh_call(call: impl FnOnce() -> Result<Vec<u8>, er_github::GhError>) -> Option<Vec<u8>> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
-        .ok()?
-        .ok()
+fn split_remote(remote: &str) -> Result<(&str, &str), String> {
+    remote
+        .split_once('/')
+        .filter(|(owner, repo)| !owner.is_empty() && !repo.is_empty())
+        .ok_or_else(|| format!("{remote} is not an owner/repo remote"))
 }
 
-fn parse_pr_list(stdout: &[u8]) -> Option<Vec<PrInfo>> {
-    #[derive(serde::Deserialize)]
-    struct Raw {
-        number: u64,
-        title: String,
-        #[serde(rename = "headRefName")]
-        head_ref_name: String,
-        #[serde(default, rename = "baseRefName")]
-        base_ref_name: String,
-        #[serde(default, rename = "headRefOid")]
-        head_ref_oid: String,
-        #[serde(default, rename = "updatedAt")]
-        updated_at: String,
-        state: String,
-        #[serde(rename = "isDraft")]
-        is_draft: bool,
-        author: RawAuthor,
-        #[serde(default)]
-        assignees: Vec<RawLogin>,
-        #[serde(default, rename = "reviewRequests")]
-        review_requests: Vec<RawReviewRequest>,
-        #[serde(default, rename = "reviewDecision")]
-        review_decision: Option<String>,
-        #[serde(default, rename = "mergedAt")]
-        merged_at: Option<String>,
-        #[serde(default, rename = "latestReviews")]
-        latest_reviews: Vec<RawReview>,
+fn pr_info(pr: er_github::PrSummary) -> PrInfo {
+    PrInfo {
+        number: pr.number,
+        title: pr.title,
+        head_ref: pr.head_ref,
+        state: pr.state,
+        is_draft: pr.is_draft,
+        author: pr.author,
+        assignees: pr.assignees,
+        reviewers: pr.requested_reviewers,
+        checks_state: None,
+        review_decision: pr.review_decision,
+        merged_at: pr.merged_at,
+        approved_by_me: false,
+        base_ref: pr.base_ref,
+        head_oid: pr.head_oid,
+        updated_at: pr.updated_at,
+        latest_reviewer_states: pr.latest_reviews,
     }
-    #[derive(serde::Deserialize)]
-    struct RawAuthor {
-        login: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawLogin {
-        login: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawReviewRequest {
-        #[serde(default)]
-        login: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawReview {
-        author: RawAuthor,
-        state: String,
-    }
-
-    let raw: Vec<Raw> = serde_json::from_slice(stdout).ok()?;
-    Some(
-        raw.into_iter()
-            .map(|r| {
-                let latest_reviewer_states = r
-                    .latest_reviews
-                    .into_iter()
-                    .filter_map(|rv| rv.author.login.map(|l| (l, rv.state)))
-                    .collect();
-                PrInfo {
-                    number: r.number,
-                    title: r.title,
-                    head_ref: r.head_ref_name,
-                    state: r.state,
-                    is_draft: r.is_draft,
-                    author: r.author.login.unwrap_or_default(),
-                    assignees: r.assignees.into_iter().map(|a| a.login).collect(),
-                    reviewers: r
-                        .review_requests
-                        .into_iter()
-                        .filter_map(|rr| rr.login)
-                        .collect(),
-                    checks_state: None,
-                    review_decision: r.review_decision,
-                    merged_at: r.merged_at,
-                    approved_by_me: false, // computed in build_projects()
-                    base_ref: r.base_ref_name,
-                    head_oid: r.head_ref_oid,
-                    updated_at: r.updated_at,
-                    latest_reviewer_states,
-                }
-            })
-            .collect(),
-    )
 }
 
 pub(crate) fn fetch_single_pr_for_remote(
@@ -509,103 +573,39 @@ pub(crate) fn fetch_single_pr_for_remote(
     remote: &str,
     pr_number: u64,
 ) -> Result<PrInfo, String> {
-    #[derive(serde::Deserialize)]
-    struct RawAuthor {
-        login: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawLogin {
-        login: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawReviewRequest {
-        #[serde(default)]
-        login: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawReview {
-        author: RawAuthor,
-        state: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct RawPr {
-        number: u64,
-        title: String,
-        #[serde(rename = "headRefName")]
-        head_ref_name: String,
-        #[serde(default, rename = "baseRefName")]
-        base_ref_name: String,
-        #[serde(default, rename = "headRefOid")]
-        head_ref_oid: String,
-        #[serde(default, rename = "updatedAt")]
-        updated_at: String,
-        state: String,
-        #[serde(rename = "isDraft")]
-        is_draft: bool,
-        author: RawAuthor,
-        #[serde(default)]
-        assignees: Vec<RawLogin>,
-        #[serde(default, rename = "reviewRequests")]
-        review_requests: Vec<RawReviewRequest>,
-        #[serde(default, rename = "reviewDecision")]
-        review_decision: Option<String>,
-        #[serde(default, rename = "mergedAt")]
-        merged_at: Option<String>,
-        #[serde(default, rename = "latestReviews")]
-        latest_reviews: Vec<RawReview>,
-    }
-
-    let out = github
-        .pr_view_json(
-            Some(remote),
-            None,
-            pr_number,
-            "number,title,headRefName,baseRefName,headRefOid,updatedAt,state,isDraft,author,assignees,reviewRequests,reviewDecision,mergedAt,latestReviews",
-        )
-        .map_err(|e| format!("Failed to fetch PR #{pr_number} for {remote}: {e}"))?;
-    let raw: RawPr = serde_json::from_slice(&out)
-        .map_err(|e| format!("Failed to parse gh pr view output for {remote}#{pr_number}: {e}"))?;
-    let latest_reviewer_states = raw
-        .latest_reviews
-        .into_iter()
-        .filter_map(|rv| rv.author.login.map(|l| (l, rv.state)))
-        .collect();
-    Ok(PrInfo {
-        number: raw.number,
-        title: raw.title,
-        head_ref: raw.head_ref_name,
-        state: raw.state,
-        is_draft: raw.is_draft,
-        author: raw.author.login.unwrap_or_default(),
-        assignees: raw.assignees.into_iter().map(|a| a.login).collect(),
-        reviewers: raw
-            .review_requests
-            .into_iter()
-            .filter_map(|rr| rr.login)
-            .collect(),
-        checks_state: None,
-        review_decision: raw.review_decision,
-        merged_at: raw.merged_at,
-        approved_by_me: false,
-        base_ref: raw.base_ref_name,
-        head_oid: raw.head_ref_oid,
-        updated_at: raw.updated_at,
-        latest_reviewer_states,
-    })
+    let (owner, repo) = split_remote(remote)?;
+    github
+        .pr_summary(owner, repo, pr_number)
+        .map(pr_info)
+        .map_err(|e| format!("Failed to fetch PR #{pr_number} for {remote}: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn github_pr_json() -> &'static [u8] {
-        br#"{"number":7,"title":"Tidy up","headRefName":"feat/x","baseRefName":"main","headRefOid":"abc123","updatedAt":"2026-01-02T03:04:05Z","state":"OPEN","isDraft":false,"author":{"login":"alice"},"assignees":[{"login":"bob"}],"reviewRequests":[{"login":"carol"}],"reviewDecision":"APPROVED","mergedAt":null,"latestReviews":[{"author":{"login":"dan"},"state":"APPROVED"}]}"#
+    fn summary() -> er_github::PrSummary {
+        er_github::PrSummary {
+            number: 7,
+            title: "Tidy up".into(),
+            head_ref: "feat/x".into(),
+            base_ref: "main".into(),
+            head_oid: "abc123".into(),
+            updated_at: "2026-01-02T03:04:05Z".into(),
+            state: "OPEN".into(),
+            is_draft: false,
+            author: "alice".into(),
+            assignees: vec!["bob".into()],
+            requested_reviewers: vec!["carol".into()],
+            review_decision: Some("APPROVED".into()),
+            merged_at: None,
+            latest_reviews: vec![("dan".into(), "APPROVED".into())],
+        }
     }
 
     #[test]
-    fn fetch_single_pr_for_remote_parses_the_handle_output() {
-        let github =
-            er_github::FakeGitHub::default().with_pr_view_json(Ok(github_pr_json().to_vec()));
+    fn fetch_single_pr_for_remote_maps_the_summary() {
+        let github = er_github::FakeGitHub::default().with_pr_summary(Ok(summary()));
 
         let pr = fetch_single_pr_for_remote(&github, "o/r", 7).unwrap();
 
@@ -624,24 +624,28 @@ mod tests {
         );
         assert_eq!(
             github.calls(),
-            vec![format!(
-                "pr_view_json(repo_slug=Some({:?}), dir=None, number=7, fields={:?})",
-                "o/r",
-                "number,title,headRefName,baseRefName,headRefOid,updatedAt,state,isDraft,author,assignees,reviewRequests,reviewDecision,mergedAt,latestReviews"
-            )]
+            vec![r#"pr_summary(owner="o", repo="r", number=7)"#.to_string()]
         );
     }
 
     #[test]
     fn fetch_single_pr_for_remote_prefixes_a_gh_error() {
         let github =
-            er_github::FakeGitHub::default().with_pr_view_json(Err(er_github::GhError::NotFound {
+            er_github::FakeGitHub::default().with_pr_summary(Err(er_github::GhError::NotFound {
                 message: "nope".into(),
             }));
 
         let error = fetch_single_pr_for_remote(&github, "o/r", 7).unwrap_err();
 
         assert_eq!(error, "Failed to fetch PR #7 for o/r: nope");
+    }
+
+    #[test]
+    fn a_remote_that_is_not_owner_repo_is_refused_without_a_call() {
+        let github = er_github::FakeGitHub::default();
+
+        assert!(fetch_single_pr_for_remote(&github, "nope", 7).is_err());
+        assert!(github.calls().is_empty());
     }
 
     fn make_pr(number: u64, head_ref: &str) -> PrInfo {
@@ -672,38 +676,35 @@ mod tests {
     }
 
     #[test]
-    fn run_pr_list_parses_a_scripted_list() {
-        let json = br#"[{"number":1506,"title":"Stack bottom","headRefName":"a","baseRefName":"main","headRefOid":"abc","updatedAt":"2026-09-10T12:30:43Z","state":"OPEN","isDraft":false,"author":{"login":"will"},"assignees":[],"reviewRequests":[],"reviewDecision":null,"mergedAt":null,"latestReviews":[{"author":{"login":"bo"},"state":"APPROVED"}]}]"#;
+    fn run_pr_list_asks_for_the_summary_window() {
         let github =
-            Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())));
+            Arc::new(er_github::FakeGitHub::default().with_pr_list_summaries(Ok(vec![summary()])));
 
-        let prs = run_pr_list(&*github, "o/r", "open", 30).expect("a scripted list");
+        let prs = run_pr_list(&*github, "o/r", er_github::PrListState::Open, 30)
+            .expect("a scripted list");
 
         assert_eq!(prs.len(), 1);
-        assert_eq!(prs[0].number, 1506);
-        assert_eq!(prs[0].author, "will");
-        let call = &github.calls()[0];
-        assert!(
-            call.starts_with("pr_list_json(repo_slug=\"o/r\", state=\"open\", limit=30"),
-            "{call}"
+        assert_eq!(prs[0].number, 7);
+        assert_eq!(
+            github.calls(),
+            vec![r#"pr_list_summaries(owner="o", repo="r", state=Open, limit=30)"#.to_string()]
         );
     }
 
     #[test]
-    fn a_gh_call_that_panics_answers_none() {
-        assert_eq!(gh_call(|| Ok(b"[]".to_vec())), Some(b"[]".to_vec()));
-        assert_eq!(gh_call(|| panic!("gh died")), None);
-    }
-
-    #[test]
-    fn run_pr_list_returns_none_when_the_handle_errors() {
-        let github = Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Err(
-            er_github::GhError::NotFound {
-                message: "nope".into(),
+    fn run_pr_list_passes_the_handles_error_through() {
+        let github = Arc::new(er_github::FakeGitHub::default().with_pr_list_summaries(Err(
+            er_github::GhError::RateLimited {
+                reset_epoch_secs: None,
+                kind: er_github::RateKind::Exhausted,
+                message: String::new(),
             },
         )));
 
-        assert!(run_pr_list(&*github, "o/r", "closed", 10).is_none());
+        assert_eq!(
+            run_pr_list(&*github, "o/r", er_github::PrListState::Closed, 10).err(),
+            Some("GitHub rate limit reached, try again later.".to_string())
+        );
     }
 
     #[test]
@@ -792,21 +793,6 @@ mod tests {
             vec![9],
             "open entries come from the fresh list; #8 reopened"
         );
-    }
-
-    #[test]
-    fn parse_pr_list_reads_gh_json() {
-        let json = br#"[{"number":1506,"title":"Stack bottom","headRefName":"a","baseRefName":"main","headRefOid":"abc","updatedAt":"2026-09-10T12:30:43Z","state":"OPEN","isDraft":false,"author":{"login":"will"},"assignees":[],"reviewRequests":[],"reviewDecision":null,"mergedAt":null,"latestReviews":[{"author":{"login":"bo"},"state":"APPROVED"}]}]"#;
-        let prs = parse_pr_list(json).expect("parses");
-        assert_eq!(prs.len(), 1);
-        assert_eq!(prs[0].head_ref, "a");
-        assert_eq!(prs[0].base_ref, "main");
-        assert_eq!(prs[0].author, "will");
-        assert_eq!(
-            prs[0].latest_reviewer_states,
-            vec![("bo".to_string(), "APPROVED".to_string())]
-        );
-        assert!(parse_pr_list(b"not json").is_none());
     }
 
     #[test]

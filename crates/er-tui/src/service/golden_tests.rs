@@ -1,7 +1,8 @@
+use er_service::test_support::{er_core, er_git, er_store};
 use std::sync::Arc;
 
-use er_engine::config::ErConfig;
-use er_engine::tab_identity::DiffMode;
+use er_core::tab_identity::DiffMode;
+use er_service::front_end::config::ErConfig;
 use er_service::{DiffSection, TabContent};
 use ratatui::buffer::Buffer;
 use ratatui::{backend::TestBackend, Terminal};
@@ -10,7 +11,7 @@ use super::agent_log::Jobs;
 use super::tests::{fixture, loaded, path_of, settle, shell};
 use super::tui_view::{self, Frame, Mode, Overlay, TabViewState, TuiView};
 use crate::ui::highlight::Highlighter;
-use er_engine::ai::PanelContent;
+use er_core::ai_state::PanelContent;
 
 pub(crate) struct Scene {
     pub(crate) view: TuiView,
@@ -32,14 +33,15 @@ impl Scene {
         view
     }
 
-    pub(crate) fn ai(&mut self, edit: impl FnOnce(&mut er_engine::ai::AiState)) {
+    pub(crate) fn ai(&mut self, edit: impl FnOnce(&mut er_core::ai_state::AiState)) {
         let ai = &self.content.ai;
         let mut state = ai.state.clone();
         edit(&mut state);
         self.content.ai = Arc::new(er_service::AiSection {
-            revision: ai.revision,
+            revision: ai.revision + 1,
             written: ai.written,
             state,
+            reattachment: Arc::clone(&ai.reattachment),
             stamp: ai.stamp.clone(),
             extras: ai.extras.clone(),
         });
@@ -57,10 +59,11 @@ impl Scene {
         });
     }
 
-    pub(crate) fn files(&mut self, files: Vec<er_engine::git::DiffFile>) {
+    pub(crate) fn files(&mut self, files: Vec<er_core::diff::DiffFile>) {
         let diff = &self.content.diff;
         self.content.diff = Arc::new(DiffSection {
             revision: diff.revision,
+            load_revision: diff.load_revision,
             files: files.into_iter().map(Arc::new).collect(),
             meta: Arc::clone(&diff.meta),
             expanded: Default::default(),
@@ -86,9 +89,11 @@ impl Scene {
             committed_unpushed: meta.committed_unpushed,
             merge_active: active,
             unresolved,
+            oids: meta.oids.clone(),
         };
         self.content.diff = Arc::new(DiffSection {
             revision: diff.revision,
+            load_revision: diff.load_revision,
             files: diff.files.clone(),
             meta: Arc::new(meta),
             expanded: Default::default(),
@@ -130,9 +135,10 @@ fn scene(loaded: &TabContent, settings: &er_service::SettingsView) -> Scene {
     content.tab.pr_number = None;
     content.tab.local_branch_view = None;
     content.tab.checkout_root = None;
-    let files = er_engine::git::parse_diff(crate::golden::RAW_DIFF);
+    let files = er_core::diff::parse_diff(crate::golden::RAW_DIFF);
     content.diff = Arc::new(DiffSection {
         revision: content.diff.revision,
+        load_revision: content.diff.load_revision,
         files: files.into_iter().map(Arc::new).collect(),
         meta: Arc::clone(&content.diff.meta),
         expanded: Default::default(),
@@ -192,7 +198,7 @@ fn with_loaded(run: impl FnOnce(&TabContent, &er_service::SettingsView)) {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = super::startup::Args {
             paths: vec![path],
             ..super::startup::Args::default()
@@ -222,6 +228,7 @@ fn check(fixtures: &[Fixture]) {
                 (fixture.build)(&mut scene);
                 // The loop follows the tour each tick.
                 super::tour::follow(&mut scene.state.tour, &scene.content);
+                scene.state.detached.follow(&scene.content);
                 let drawn = draw(&scene, fixture.width, fixture.height, &mut hl);
                 crate::golden::differs(fixture.name, &drawn)
             })
@@ -359,8 +366,8 @@ const PANES: &[Fixture] = &[
     }),
 ];
 
-fn watched_file(path: &str, hours: u64, size: u64) -> er_engine::git::WatchedFile {
-    er_engine::git::WatchedFile {
+fn watched_file(path: &str, hours: u64, size: u64) -> er_git::WatchedFile {
+    er_git::WatchedFile {
         path: path.into(),
         modified: std::time::SystemTime::now() - std::time::Duration::from_hours(hours),
         size,
@@ -369,12 +376,12 @@ fn watched_file(path: &str, hours: u64, size: u64) -> er_engine::git::WatchedFil
 
 fn snapshot_changed() -> crate::screen::watched::SnapshotDiff {
     let snapshot = "diff --git a/.env.local b/.env.local\n--- a/.env.local\n+++ b/.env.local\n@@ -1,1 +1,2 @@\n KEY=1\n+TOKEN=abc\n";
-    let file = er_engine::git::parse_diff(snapshot).into_iter().next();
+    let file = er_core::diff::parse_diff(snapshot).into_iter().next();
     crate::screen::watched::SnapshotDiff::Changed(file)
 }
 
 fn history(scene: &mut Scene, age: &str) {
-    let commit = er_engine::git::CommitInfo {
+    let commit = er_core::commit::CommitInfo {
         hash: "a".repeat(40),
         short_hash: "aaaaaaa".into(),
         subject: "Validate the token audience".into(),
@@ -494,7 +501,7 @@ const CHROME: &[Fixture] = &[
         scene.overlay(Overlay::Copy(hub));
     }),
     fixture_of("overlay_worktrees", 90, 20, |scene| {
-        let worktree = |path: &str, branch: &str| er_engine::git::Worktree {
+        let worktree = |path: &str, branch: &str| er_git::Worktree {
             path: path.into(),
             branch: branch.into(),
             head: "abc1234".into(),
@@ -566,7 +573,12 @@ const CHROME: &[Fixture] = &[
         hub.selected = hub
             .items
             .iter()
-            .position(|item| matches!(item, er_engine::config::ConfigItem::StringEdit { .. }))
+            .position(|item| {
+                matches!(
+                    item,
+                    er_service::front_end::config::ConfigItem::StringEdit { .. }
+                )
+            })
             .unwrap_or(0);
         super::config_hub::act(&mut hub, OverlayAction::ActivateSetting, &view);
         let typed = hub
@@ -582,7 +594,7 @@ const CHROME: &[Fixture] = &[
         scene.overlay(Overlay::ConfigHub(hub));
     }),
     fixture_of("overlay_flow_progress", 90, 20, |scene| {
-        use er_engine::ai::review_flow::*;
+        use er_core::review_flow::*;
         let mut flow = ReviewFlow::new("hash");
         flow.tasks.push(FlowTaskProgress {
             id: "finder".into(),
@@ -604,7 +616,7 @@ const CHROME: &[Fixture] = &[
         scene.overlay(Overlay::FlowProgress(Box::new(progress)));
     }),
     fixture_of("overlay_flow_results", 100, 24, |scene| {
-        use er_engine::review_flow_driver::{ReviewFlowResultFinding, ReviewFlowResults};
+        use er_service::review_flow::driver::{ReviewFlowResultFinding, ReviewFlowResults};
         let finding = |id: &str, title: &str, accepted| ReviewFlowResultFinding {
             id: id.into(),
             file: "src/auth.rs".into(),
@@ -613,7 +625,7 @@ const CHROME: &[Fixture] = &[
             body: "The audience is read before the token is validated.".into(),
             confidence: 0.82,
             raised_by: vec!["security".into()],
-            verdict: er_engine::arena::Verdict::Kept,
+            verdict: er_service::review_flow::arena::Verdict::Kept,
             accepted,
             selectable: !accepted,
         };
@@ -634,7 +646,7 @@ const CHROME: &[Fixture] = &[
         let draft = &mut scene.state.draft;
         draft.file = "src/auth.rs".into();
         draft.line = Some(2);
-        draft.kind = er_engine::ai::CommentType::Question;
+        draft.kind = er_core::comments::CommentType::Question;
         draft.textarea = vec!["Why read the audience first?".to_string()].into();
     }),
     fixture_of("input_confirm", 100, 10, |scene| {
@@ -656,6 +668,11 @@ const CHROME: &[Fixture] = &[
     fixture_of("input_base_branch", 100, 10, |scene| {
         scene.view.input_mode = Mode::BaseBranch;
         scene.view.base_input = "develop".into();
+    }),
+    fixture_of("input_dismiss_reason", 100, 10, |scene| {
+        scene.view.input_mode =
+            Mode::DismissReason(er_service::front_end::ai::DispositionKind::Intentional);
+        scene.view.base_input = "guarded upstream".into();
     }),
 ];
 
@@ -703,4 +720,48 @@ fn the_flag_path_draws_the_panes_goldens() {
 #[test]
 fn the_flag_path_draws_the_chrome_goldens() {
     check(CHROME);
+}
+
+#[test]
+fn the_screen_carries_the_tabs_people_needed_rules() {
+    use er_service::front_end::config::{PeopleNeededConfig, PeopleNeededRepoConfig};
+    let mut scene = section_scene();
+    let triage: er_service::front_end::ai::TriageReview =
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h",
+            "diff_stats": { "approx_risk": "low" },
+            "reach": { "level": "isolated" },
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let key = scene.content.diff.meta.rules_key.clone();
+    scene.config.people_needed = PeopleNeededConfig {
+        repos: [(
+            key,
+            PeopleNeededRepoConfig {
+                trusted_authors: vec!["hubot".to_string()],
+                always_human: Default::default(),
+            },
+        )]
+        .into(),
+    };
+    let pr = &scene.content.pr;
+    scene.content.pr = Arc::new(er_service::PrSection {
+        revision: pr.revision,
+        pr_number: Some(7),
+        overview: Some(
+            serde_json::from_value(serde_json::json!({
+                "number": 7, "title": "t", "body": "", "state": "OPEN", "author": "hubot",
+                "url": "", "base_branch": "main", "head_branch": "feature",
+                "checks": [], "reviewers": []
+            }))
+            .unwrap_or_else(|e| panic!("{e}")),
+        ),
+        commits: Vec::new(),
+        head_oid: None,
+        stack: None,
+        branch: None,
+    });
+    let screen = screen_of(&scene);
+    let label = screen.data.people.label(&triage, true);
+    assert_eq!(label.level_str(), "none", "{label:?}");
 }

@@ -100,6 +100,16 @@ pub fn send_note(
     })
 }
 
+pub fn fix_findings(
+    desktop: &DesktopState,
+    wire: Option<er_protocol::TabKey>,
+    finding_ids: Option<Vec<String>>,
+) -> Result<(), ErError> {
+    on(desktop, wire, |run| {
+        er_service::runs::fix::fix_findings(run, finding_ids.as_deref())
+    })
+}
+
 /// Runs `plan` on the tab `wire` names, else the registry's active one, on
 /// the desktop's task host.
 fn on(

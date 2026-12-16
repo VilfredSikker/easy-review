@@ -303,6 +303,16 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             write_inbox(desktop, |owner| owner.clear_read_inbox_items(&ids))?;
         }
         Command::RefreshNotifications => refresh_prs(desktop, None)?,
+        Command::RefreshPrStatus {
+            owner,
+            repo,
+            number,
+        } => desktop.app_owner.kick_github_status_refresh(
+            Arc::clone(&desktop.ports.github),
+            owner,
+            repo,
+            number,
+        ),
         Command::TestNativeNotification => {
             crate::native_notify::show_test_notification(desktop).map_err(|message| ErError {
                 kind: ErErrorKind::Refused,
@@ -346,7 +356,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::PrefetchPrOpen { .. }
         | Command::PrefetchRemotePrOpen { .. }
         | Command::UpdateTabBrowser { .. }
-        | Command::CycleTabBrowserLayout
+        | Command::CycleTabBrowserLayout { .. }
         | Command::SetDiffMode { .. }
         | Command::ChangeBase { .. }
         | Command::SetFilter { .. }
@@ -367,12 +377,14 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::UpdateThreadMessage { .. }
         | Command::DeleteThread { .. }
         | Command::ResolveThread { .. }
+        | Command::DeleteGithubComment { .. }
         | Command::PromoteToNote { .. }
         | Command::PromoteToComment { .. }
         | Command::PromoteFindingToComment { .. }
         | Command::ReplyToFinding { .. }
         | Command::DismissFinding { .. }
         | Command::SetFindingResolved { .. }
+        | Command::ApplyFindingFix { .. }
         | Command::RemoveFindingThread { .. }
         | Command::UpdateFindingResponse { .. }
         | Command::DeleteFindingResponse { .. }
@@ -403,6 +415,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunScopedReview { .. }
         | Command::RunValidate { .. }
         | Command::SendNoteToAgent { .. }
+        | Command::FixFindings { .. }
         | Command::RunPrTriage { .. }
         | Command::RunBranchTriage { .. }
         | Command::CancelQueuedTask { .. }
@@ -496,10 +509,11 @@ fn kick_pr_list_refresh(
     owner.kick_pr_list_refresh(github, remote, move |failed| {
         let prefs = prefs();
         let (owner, revision) = (&desktop.app_owner, &desktop.desktop_revision);
-        for remote in failed {
-            crate::app_owner::startup::sweep_inbox(owner, revision, &prefs, Some(remote));
+        let github = &*desktop.ports.github;
+        for failure in failed {
+            crate::app_owner::startup::sweep_inbox(owner, github, revision, &prefs, Some(failure));
         }
-        crate::app_owner::startup::sweep_inbox(owner, revision, &prefs, None);
+        crate::app_owner::startup::sweep_inbox(owner, github, revision, &prefs, None);
         crate::profile_log::bump_desktop_revision(&desktop.desktop_revision, reason);
     });
     Ok(())
@@ -719,7 +733,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
             .filter_map(|entry| {
                 let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
                 let version = er_service::ui_annotations_version(&content);
-                let annotations = er_service::annotations_version(&content);
+                let annotations = super::annotations::content_version(desktop, &content);
                 Some([
                     (Watched::UiAnnotations(entry.key), version),
                     (Watched::Annotations(entry.key), annotations),

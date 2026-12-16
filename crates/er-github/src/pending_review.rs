@@ -257,6 +257,7 @@ impl CliGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError> {
@@ -283,7 +284,7 @@ impl CliGitHub {
                 ];
                 self.run_gh(&args, None, None)?;
             }
-            None => self.submit_review_remote(owner, repo, pr, &[], event, body)?,
+            None => self.submit_review_remote(owner, repo, pr, expected_head, &[], event, body)?,
         }
         Ok(count)
     }
@@ -320,11 +321,12 @@ pub fn gh_pending_review_submit(
     owner: &str,
     repo: &str,
     pr: u64,
+    expected_head: &str,
     event: &str,
     body: &str,
 ) -> anyhow::Result<usize> {
     default_handle()
-        .pending_review_submit(owner, repo, pr, event, body)
+        .pending_review_submit(owner, repo, pr, expected_head, event, body)
         .map_err(|error| anyhow::anyhow!("Failed to submit the pending review: {error}"))
 }
 

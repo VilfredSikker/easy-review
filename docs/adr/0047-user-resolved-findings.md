@@ -6,6 +6,8 @@ _Amends ADR 0009._
 
 _Amended by ADR 0059: the validate pass writes `validation.json` instead of rewriting `review.json`._
 
+_Amended by ADR 0105: resolving records a Fixed Disposition that outlives the finding, and reopening retracts it._
+
 ADR 0009 left a person one way to act on a finding they are done with: remove it. That loses the record of what the review claimed, so a fixed finding and a wrong one look the same afterwards — both gone. The review redesign keeps a resolved finding visible, dimmed and struck through, and counts it apart from the open ones.
 
 So a person can now set a finding's `resolved` flag, and clear it again (`resolve_finding` / `unresolve_finding`, through `set_finding_resolved` in `finding_cleanup.rs`). Only the status fields move — `resolved` and `resolved_at`. The title, description, severity and evidence stay as the AI wrote them, so ADR 0009's rule still holds: a person reacts to a finding and never rewrites its claim. Dismiss stays a removal, for a finding the person thinks is wrong.

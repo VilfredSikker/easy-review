@@ -126,7 +126,9 @@
     <p>
       AI findings render as inline cards with a severity badge and an agent pill (Security, Performance, Professor, …),
       their own reply thread, and a control to promote them into GitHub comments. Threads carry the same resolved and
-      stale markers as in the terminal, and a finding you no longer want can be dismissed from the review.
+      stale markers as in the terminal. Dismissing a finding asks how you answered it, with an optional reason:
+      <em>Fixed it</em> resolves the finding, which stays listed, dimmed; <em>It's wrong</em>, <em>It's intentional</em>
+      and <em>Doesn't matter</em> remove it from the review. er keeps a record of each answer.
     </p>
 
     <h2>Embedded browser &amp; page annotations</h2>
@@ -229,7 +231,9 @@
         <tr><td><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>Open the export view</td></tr>
         <tr><td><kbd>Cmd</kbd>+<kbd>T</kbd></td><td>Toggle the terminal drawer (also the backtick key)</td></tr>
         <tr><td><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></td><td>New tab</td></tr>
-        <tr><td><kbd>Cmd</kbd>+<kbd>W</kbd></td><td>Close the current tab</td></tr>
+        <tr><td><kbd>Cmd</kbd>+<kbd>W</kbd></td><td>Close the current tab (the last tab stays open)</td></tr>
+        <tr><td><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Close the window</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Next / previous tab, wrapping around; works from text fields, the terminal and the browser pane</td></tr>
         <tr><td><kbd>Cmd</kbd>+<kbd>1</kbd>…<kbd>9</kbd></td><td>Jump to tab N</td></tr>
         <tr><td><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td>Open a PR by URL</td></tr>
         <tr><td><kbd>Cmd</kbd>+<kbd>R</kbd></td><td>Force refresh (fetch from remote)</td></tr>

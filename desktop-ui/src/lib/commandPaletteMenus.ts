@@ -3,6 +3,7 @@
 // own provider picker and reviewer view.
 
 import { app } from "$lib/stores/app.svelte";
+import { runPerfToggle, windowPerfHook } from "$lib/perf/monitor";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { tabsResource } from "$lib/stores/tabsResource.svelte";
 import { arena } from "$lib/stores/arena.svelte";
@@ -14,6 +15,7 @@ import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
 import { reviewPage, type ReviewPage } from "$lib/stores/reviewPage.svelte";
 import { terminal } from "$lib/stores/terminal.svelte";
 import { copyToClipboard } from "$lib/clipboard";
+import { githubCallLogOn, githubUsageReport, toggleGithubCallLog } from "$lib/githubUsage";
 import { asErError } from "$lib/protocol/client";
 import { exportReviewToFile } from "$lib/stores/quickExport";
 import { openSource, selectedSource } from "$lib/tabCommands";
@@ -147,6 +149,38 @@ function logItems(r: PaletteRunners): CommandItem[] {
       group: "Actions",
       run: () => r.dismissLocal(() => app.clearLogs()),
     },
+    {
+      id: "toggle-perf-log",
+      label: "Toggle performance log",
+      description: "Switch the main-thread stall log on or off; reloads the window",
+      group: "Actions",
+      run: () =>
+        r.dismissLocal(() => runPerfToggle(windowPerfHook(), (message) => app.showToast("error", message))),
+    },
+    {
+      id: "copy-github-usage",
+      label: "Copy GitHub usage",
+      description: "The gh calls this session made, per shape and caller, with rate-limit samples",
+      group: "Actions",
+      run: () =>
+        r.dismissLocal(() => {
+          void githubUsageReport()
+            .then((report) => copyToClipboard(report).then(() => app.showToast("success", "GitHub usage copied")))
+            .catch((e) => app.showToast("error", `GitHub usage: ${asErError(e).message}`));
+        }),
+    },
+    {
+      id: "toggle-github-call-log",
+      label: githubCallLogOn() ? "Turn off GitHub call log" : "Turn on GitHub call log",
+      description: "Write one line per gh call to the app log file",
+      group: "Actions",
+      run: () =>
+        r.dismissLocal(() => {
+          void toggleGithubCallLog()
+            .then((on) => app.showToast("info", on ? "GitHub call log on" : "GitHub call log off"))
+            .catch((e) => app.showToast("error", `GitHub call log: ${asErError(e).message}`));
+        }),
+    },
   ];
 }
 
@@ -198,14 +232,12 @@ function pageItems(r: PaletteRunners): CommandItem[] {
 export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     ...pageItems(r),
-    // Outside the Tour `]` toggles the right panel, so the row would lie there.
     ...(reviewPage.current === "tour"
       ? [
           {
             id: "next-pillar",
             label: "Next pillar",
             group: "Navigate" as const,
-            kbd: "]",
             run: () => r.dismissLocal(() => void diffNav.scrollToNextPillar()),
           },
         ]

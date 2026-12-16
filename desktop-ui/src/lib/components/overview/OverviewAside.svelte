@@ -19,6 +19,7 @@
   import BranchCard from "$lib/components/BranchCard.svelte";
   import CommentsCard from "$lib/components/CommentsCard.svelte";
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
+  import { olderApprovalNote } from "$lib/reviewerComments";
   import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
   import { overviewSectionId } from "./overviewNav";
   import OverviewSection from "./OverviewSection.svelte";
@@ -97,7 +98,7 @@
   >{initials(name)}</span>
 {/snippet}
 
-<aside class="grid content-start gap-6 min-w-0" aria-label="Pull request details" data-testid="overview-aside">
+<aside class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(260px,1fr))] content-start gap-x-8 gap-y-6 border-t border-line pt-8 min-[1100px]:grid-cols-[minmax(0,1fr)] min-[1100px]:border-t-0 min-[1100px]:pt-0" aria-label="Pull request details" data-testid="overview-aside">
   {#if github && status}
     <OverviewSection name="aside-status" title="Status">
       <h3 class={h3}>Status</h3>
@@ -122,6 +123,7 @@
         </span>
       </div>
       {#each reviewers as reviewer (reviewer.reviewer)}
+        {@const olderNote = olderApprovalNote(reviewer, github?.head_oid)}
         <div class="flex min-w-0 items-center gap-2">
           {@render avatar(reviewer.reviewer)}
           <span class="truncate" title={reviewer.reviewer}>{reviewer.reviewer}</span>
@@ -133,6 +135,9 @@
             onShowInPanel={showInPanel}
           />
         </div>
+        {#if olderNote}
+          <div class="mono -mt-1 truncate pl-[26px] text-[11px] text-warning" data-testid="older-approval" title={olderNote}>{olderNote}</div>
+        {/if}
       {/each}
     </div>
   </OverviewSection>
@@ -143,7 +148,7 @@
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>
-      <div class="grid gap-3">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-3">
         <BranchCard
           branch={identity.branch}
           base={identity.base}

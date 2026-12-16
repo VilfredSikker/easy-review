@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { approveGate, displayMenuCounts, themeToggleTarget } from "./viewBarModel";
+import { approveGate, displayMenuCounts, rightPanelToggleText, themeToggleTarget } from "./viewBarModel";
 import type { PageView, FlatFinding, GithubStatusRecord, ThreadView } from "./pageTypes";
 
 describe("themeToggleTarget", () => {
@@ -73,5 +73,14 @@ describe("displayMenuCounts", () => {
 
   test("is all zero before a snapshot", () => {
     expect(displayMenuCounts(null).comments).toBe(0);
+  });
+});
+
+describe("rightPanelToggleText", () => {
+  test("names the details panel on the Overview and the findings panel elsewhere", () => {
+    expect(rightPanelToggleText("overview").label).toBe("Toggle details panel");
+    expect(rightPanelToggleText("diff").label).toBe("Toggle findings panel");
+    expect(rightPanelToggleText("tour").label).toBe("Toggle findings panel");
+    expect(rightPanelToggleText(null).label).toBe("Toggle findings panel");
   });
 });

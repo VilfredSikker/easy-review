@@ -153,25 +153,18 @@ impl CliGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
-        let args = head_oid_args(pr, None);
-        let out = self.gh_ok(&args, Some(repo_root))?;
-        let commit_id = out.trim().to_string();
-        if commit_id.is_empty() {
-            return Err(GhError::Local {
-                message: "Failed to get HEAD SHA: empty output".to_string(),
-            });
-        }
         self.post_pr_review(
             owner,
             repo,
             pr,
             ReviewSubmission {
-                commit_id: &commit_id,
+                commit_id,
                 event,
                 body,
                 comments,
@@ -180,29 +173,26 @@ impl CliGitHub {
         )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the review inputs travel together and match the wrapper's signature"
+    )]
     pub(crate) fn submit_review_remote(
         &self,
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
-        let args = head_oid_args(pr, Some(&format!("{owner}/{repo}")));
-        let out = self.gh_ok(&args, None)?;
-        let commit_id = out.trim().to_string();
-        if commit_id.is_empty() {
-            return Err(GhError::Local {
-                message: "Failed to get HEAD SHA: empty output".to_string(),
-            });
-        }
         self.post_pr_review(
             owner,
             repo,
             pr,
             ReviewSubmission {
-                commit_id: &commit_id,
+                commit_id,
                 event,
                 body,
                 comments,
@@ -221,17 +211,22 @@ pub fn gh_pr_head_oid_remote(owner: &str, repo: &str, pr: u64) -> anyhow::Result
         })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the review inputs travel together and match the wrapper's signature"
+)]
 pub fn gh_pr_submit_review(
     owner: &str,
     repo: &str,
     pr: u64,
+    commit_id: &str,
     comments: &[ReviewBatchEntry],
     repo_root: &str,
     event: &str,
     body: &str,
 ) -> anyhow::Result<()> {
     default_handle()
-        .submit_review(owner, repo, pr, comments, repo_root, event, body)
+        .submit_review(owner, repo, pr, commit_id, comments, repo_root, event, body)
         .map_err(|error| match error {
             GhError::Local { .. } => anyhow::Error::from(error),
             error => anyhow::anyhow!("Failed to submit review: {error}"),
@@ -242,12 +237,13 @@ pub fn gh_pr_submit_review_remote(
     owner: &str,
     repo: &str,
     pr: u64,
+    commit_id: &str,
     comments: &[ReviewBatchEntry],
     event: &str,
     body: &str,
 ) -> anyhow::Result<()> {
     default_handle()
-        .submit_review_remote(owner, repo, pr, comments, event, body)
+        .submit_review_remote(owner, repo, pr, commit_id, comments, event, body)
         .map_err(|error| match error {
             GhError::Local { .. } => anyhow::Error::from(error),
             error => anyhow::anyhow!("Failed to submit review: {error}"),
@@ -301,12 +297,37 @@ mod tests {
             side: "RIGHT".into(),
         }];
         github
-            .submit_review("o", "r", 7, &comments, "/root", "COMMENT", "body")
+            .submit_review(
+                "o",
+                "r",
+                7,
+                "reviewed1",
+                &comments,
+                "/root",
+                "COMMENT",
+                "body",
+            )
             .unwrap();
         let payloads = runner.payloads.lock().unwrap();
         assert_eq!(payloads.len(), 1);
-        assert!(payloads[0].contains("abc123"), "{}", payloads[0]);
+        let sent: serde_json::Value = serde_json::from_str(&payloads[0]).unwrap();
+        assert_eq!(sent["commit_id"], "reviewed1");
+        assert!(!payloads[0].contains("abc123"), "{}", payloads[0]);
         assert!(payloads[0].contains("a.rs"), "{}", payloads[0]);
         assert!(payloads[0].contains("hey"), "{}", payloads[0]);
+    }
+
+    #[test]
+    fn a_decision_is_posted_to_the_reviews_api_at_the_reviewed_commit() {
+        let runner = std::sync::Arc::new(CapturingRunner::default());
+        let github = crate::CliGitHub::new(runner.clone());
+        github
+            .submit_review_remote("o", "r", 7, "reviewed1", &[], "APPROVE", "")
+            .unwrap();
+        let payloads = runner.payloads.lock().unwrap();
+        assert_eq!(payloads.len(), 1);
+        let sent: serde_json::Value = serde_json::from_str(&payloads[0]).unwrap();
+        assert_eq!(sent["commit_id"], "reviewed1");
+        assert_eq!(sent["event"], "APPROVE");
     }
 }

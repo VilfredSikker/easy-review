@@ -197,6 +197,13 @@ async fn change(
     .await
 }
 
+fn tab_label(app: &AppHandle, tab_idx: usize) -> Option<String> {
+    let desktop = app.try_state::<crate::state::DesktopState>()?;
+    let key = desktop.service.registry().tabs_view().key_at(tab_idx)?;
+    app.try_state::<crate::browser_registry::BrowserRegistry>()?
+        .label(key)
+}
+
 fn prepare(
     app: &AppHandle,
     tab_idx: usize,
@@ -211,7 +218,12 @@ fn prepare(
         return Ok(None);
     }
     let Some(url) = url else {
-        let label = crate::browser_webview::webview_label(tab_idx);
+        let label = tab_label(app, tab_idx).ok_or_else(|| {
+            error(
+                ErErrorKind::NotFound,
+                "browser child not found; parked metadata discarded",
+            )
+        })?;
         return app.get_webview(&label).map(Some).ok_or_else(|| {
             mac::forget(&label);
             error(
@@ -257,10 +269,10 @@ pub async fn browser_probe_focus(
             "focus probe is available only to the main shell",
         ));
     }
-    if app
-        .get_webview(&crate::browser_webview::webview_label(tab_idx))
-        .is_none()
-    {
+    let Some(label) = tab_label(&app, tab_idx) else {
+        return Err(error(ErErrorKind::NotFound, "browser child not found"));
+    };
+    if app.get_webview(&label).is_none() {
         return Err(error(ErErrorKind::NotFound, "browser child not found"));
     }
     if let Some(delay) = delay_ms {
@@ -617,7 +629,8 @@ fn nav_child(
     close: bool,
 ) -> Result<Option<tauri::Webview>, ErError> {
     if let Some(tab_idx) = tab_idx {
-        let label = crate::browser_webview::webview_label(tab_idx);
+        let label = tab_label(app, tab_idx)
+            .ok_or_else(|| error(ErErrorKind::NotFound, "browser child not found"))?;
         return app
             .get_webview(&label)
             .map(Some)
@@ -784,14 +797,24 @@ fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 
 fn snapshot_target(label: &str) -> Result<(), String> {
     let review = label
-        .strip_prefix(crate::browser_webview::REVIEW_BROWSER_LABEL_PREFIX)
+        .strip_prefix(crate::browser_registry::REVIEW_BROWSER_LABEL_PREFIX)
         .and_then(|rest| rest.strip_prefix('-'))
-        .is_some_and(|index| !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()));
+        .is_some_and(|rest| {
+            let mut parts = rest.split('-');
+            let (key, generation) = (parts.next(), parts.next());
+            parts.next().is_none()
+                && key.is_some_and(|key| {
+                    !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_digit())
+                })
+                && generation.is_some_and(|generation| {
+                    !generation.is_empty() && generation.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        });
     if review || [WORLD_LABEL, FIXTURE_LABEL, NAV_LABEL].contains(&label) {
         Ok(())
     } else {
         Err(format!(
-            "label must be {WORLD_LABEL}, {FIXTURE_LABEL}, {NAV_LABEL} or review-browser-N"
+            "label must be {WORLD_LABEL}, {FIXTURE_LABEL}, {NAV_LABEL} or review-browser-<key>-<generation>"
         ))
     }
 }
@@ -1615,15 +1638,18 @@ mod tests {
             WORLD_LABEL,
             FIXTURE_LABEL,
             NAV_LABEL,
-            "review-browser-0",
-            "review-browser-12",
+            "review-browser-1-1",
+            "review-browser-12-3",
         ] {
             assert!(snapshot_target(label).is_ok(), "{label}");
         }
         for label in [
             "main",
             "review-browser-",
-            "review-browser-x",
+            "review-browser-1",
+            "review-browser-x-1",
+            "review-browser-1-x",
+            "review-browser-1-2-3",
             "review-browser0",
         ] {
             assert!(snapshot_target(label).is_err(), "{label}");

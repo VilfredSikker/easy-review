@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::process::Command;
 
+use crate::review_flow::arena::{load_run, save_run, ArenaPaths};
+use crate::review_flow::driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
 use er_core::arena::model::{ArenaRun, ArenaRunKind, RunStatus};
-use er_engine::ai::review_flow::{FlowState, ReviewFlow};
-use er_engine::arena::{load_run, save_run, ArenaPaths};
-use er_engine::config::ErConfig;
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
-use er_engine::tab_identity::{DiffMode, TabIdentity};
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::config::ErConfig;
+use er_core::review_flow::{FlowState, ReviewFlow};
+use er_core::tab_identity::{DiffMode, TabIdentity};
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -53,14 +53,23 @@ fn fresh_diff(target: &BackgroundTaskTarget) -> String {
         pr_head_ref: None,
         checkout_root: Some(&target.repo_root),
     };
-    let raw = er_engine::diff_load::fetch_raw(&Ports::cli(), &id, "branch", false).unwrap();
-    filtered_review_diff(&raw, &target.repo_root, None)
+    let raw = er_github::diff_load::fetch_raw(
+        &*Ports::cli().git,
+        &*Ports::cli().github,
+        &id,
+        "branch",
+        false,
+    )
+    .unwrap();
+    let globs =
+        crate::app_records::projects::pins::review_ignore_globs_for_repo(&target.repo_root, None);
+    filtered_review_diff(&raw, &globs)
 }
 
 fn with_fixture(f: impl FnOnce(&Fixture)) {
     let repo = tempfile::tempdir().unwrap();
     let storage = repo.path().to_path_buf();
-    er_engine::storage::with_test_storage_root(storage, || f(&fixture(repo)));
+    er_store::root::with_test_storage_root(storage, || f(&fixture(repo)));
 }
 
 fn fixture(repo: TempDir) -> Fixture {
@@ -216,7 +225,7 @@ fn acceptance_recovers_an_interrupted_history_run_in_the_captured_bucket() {
         with_fixture(|fixture| {
             let paths = historical_run(fixture, "interrupted", status.clone());
             let before = std::fs::read(paths.run_json()).unwrap();
-            er_engine::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
+            crate::review_flow::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
             assert_eq!(std::fs::read(paths.run_json()).unwrap(), before);
 
             assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
@@ -240,7 +249,7 @@ fn recovery_preserves_registered_running_and_terminal_writers() {
             fixture
                 .harness
                 .reconcile(std::slice::from_ref(&fixture.er_dir));
-            er_engine::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
+            crate::review_flow::arena::list_summaries(Path::new(&fixture.er_dir), None).unwrap();
             assert_eq!(std::fs::read(paths.run_json()).unwrap(), before);
             let error = fixture.with_lease(|| fixture.accept(&["kept"]).unwrap_err());
             assert!(already_in_use(&error), "{error:#}");
@@ -372,7 +381,7 @@ fn persisted_flow_run_cannot_use_generic_acceptance_after_restart() {
         save_run(&paths, &run).unwrap();
         let run_before = std::fs::read(paths.run_json()).unwrap();
 
-        let result = er_engine::arena::accept_findings(
+        let result = crate::review_flow::arena::accept_findings(
             Path::new(&fixture.er_dir),
             &fixture.run_id,
             Some(vec!["kept".into()]),
@@ -396,7 +405,7 @@ fn a_run_snapshot_keeps_a_seeded_verification_and_writes_nothing() {
         run.config.run_kind = ArenaRunKind::Seeded;
         save_run(&paths, &run).unwrap();
         let run_before = std::fs::read(paths.run_json()).unwrap();
-        let snapshot = er_engine::arena::run_snapshot_with_status(
+        let snapshot = crate::review_flow::arena::run_snapshot_with_status(
             &ErConfig::default(),
             None,
             Path::new(&fixture.er_dir),
@@ -419,7 +428,7 @@ fn seed_old_overlay(fixture: &Fixture) -> Vec<u8> {
     })).unwrap());
     run.findings[0].raised_by = vec!["deep-finder".into()];
     save_run(&paths, &run).unwrap();
-    er_engine::test_support::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         Path::new(&fixture.er_dir),
         json!({
             "version": 1, "diff_hash": run.diff_hash, "run_id": "old-quick",
@@ -430,7 +439,7 @@ fn seed_old_overlay(fixture: &Fixture) -> Vec<u8> {
         }),
     );
     let bytes = std::fs::read(Path::new(&fixture.er_dir).join("arbiter.json")).unwrap();
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(&fixture.er_dir),
         json!({
             "version":1,"diff_hash":run.diff_hash,"files":{"file.txt":{"risk":"medium","findings":[
@@ -448,11 +457,11 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
         seed_old_overlay(fixture);
         fixture.accept(&["kept"]).unwrap();
         let run = load_run(&fixture.paths()).unwrap();
-        let state = er_engine::ai::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
         let review = state.review.unwrap();
         let rows = &review.files["file.txt"].findings;
         assert_eq!(
-            er_engine::ai::project_visible_findings(
+            er_core::ai_state::project_visible_findings(
                 rows.iter()
                     .filter(|f| f.is_active())
                     .map(|f| ("file.txt", f)),
@@ -473,7 +482,7 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
             .find(|f| f.id == "unrelated")
             .unwrap()
             .is_active());
-        let mut later = er_engine::ai::load_arbiter_review(&fixture.er_dir).unwrap();
+        let mut later = er_store::kinds::arbiter::load_arbiter_review(&fixture.er_dir).unwrap();
         assert!(
             later.run_id.is_empty(),
             "mixed rulings do not belong to the old Quick run"
@@ -486,8 +495,8 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
             }))
             .unwrap(),
         );
-        er_engine::ai::write_arbiter_review(&fixture.er_dir, &later).unwrap();
-        let state = er_engine::ai::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        er_store::kinds::arbiter::write_arbiter_review(&fixture.er_dir, &later).unwrap();
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
         assert!(!state.review.unwrap().files["file.txt"]
             .findings
             .iter()
@@ -554,7 +563,7 @@ fn run_save_failure_restores_superseded_overlay_byte_for_byte() {
 fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     with_fixture(|fixture| {
         let review_path = Path::new(&fixture.er_dir).join("review.json");
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&fixture.er_dir),
             json!({"version":1,"diff_hash":"old-generation","files":{"legacy.rs":{"risk":"medium","findings":[{"id":"legacy","severity":"medium","title":"Old generation finding"}]}}}),
         );
@@ -566,8 +575,8 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
             old_review,
             "acceptance writes the artifact, not review.json"
         );
-        let artifact: er_engine::ai::accepted_findings::AcceptedFindings =
-            er_engine::test_support::read_sidecar(Path::new(&fixture.er_dir));
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
         assert_eq!(artifact.findings.len(), 1);
         let row = &artifact.findings[0];
         assert_eq!(row.finding.id, format!("arena-{}-kept", fixture.run_id));
@@ -591,6 +600,39 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
     });
 }
 
+#[test]
+fn acceptance_stamps_line_content_and_context_from_the_runs_diff() {
+    with_fixture(|fixture| {
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &fresh_diff(&fixture.target))
+            .unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
+        let finding = &artifact.findings[0].finding;
+        assert_eq!(finding.line_content, "feature");
+        assert_eq!(finding.context_before, ["base"]);
+        assert_eq!(finding.line_start, Some(2));
+    });
+}
+
+#[test]
+fn acceptance_stamps_nothing_from_a_run_diff_whose_hash_moved() {
+    with_fixture(|fixture| {
+        let moved = fresh_diff(&fixture.target).replace("+feature", "+other");
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &moved).unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let artifact: er_core::accepted_findings::AcceptedFindings =
+            er_store::sidecar_fixtures::read_sidecar(Path::new(&fixture.er_dir));
+        let finding = &artifact.findings[0].finding;
+        assert_eq!(finding.line_content, "");
+        assert!(finding.context_before.is_empty());
+    });
+}
+
 /// Acceptance used to re-stamp the general review's diff hash with the
 /// run's, marking a review from another generation as matching this diff
 /// (ADR 0035). The accepted row is visible and the review stays stale.
@@ -598,7 +640,7 @@ fn acceptance_uses_the_captured_bucket_and_leaves_review_alone() {
 fn acceptance_does_not_restamp_the_general_review() {
     with_fixture(|fixture| {
         let review_path = Path::new(&fixture.er_dir).join("review.json");
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&fixture.er_dir),
             json!({
                 "version": 1,
@@ -614,7 +656,7 @@ fn acceptance_does_not_restamp_the_general_review() {
             "acceptance leaves review.json byte-identical"
         );
         let run = load_run(&fixture.paths()).unwrap();
-        let state = er_engine::ai::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
         let review = state.review.expect("the general review still loads");
         assert_eq!(
             review.diff_hash, "older-generation",
@@ -698,8 +740,8 @@ fn run_save_failure_rolls_back_a_new_accepted_findings_artifact() {
 fn run_save_failure_restores_a_previous_accepted_findings_artifact_byte_for_byte() {
     with_fixture(|fixture| {
         let paths = fixture.paths();
-        er_engine::test_support::write_sidecar_json::<
-            er_engine::ai::accepted_findings::AcceptedFindings,
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
         >(
             Path::new(&fixture.er_dir),
             json!({
@@ -723,5 +765,43 @@ fn run_save_failure_restores_a_previous_accepted_findings_artifact_byte_for_byte
         assert!(save_refused(&error), "{error:#}");
         assert_eq!(std::fs::read(artifact_path).unwrap(), original);
         assert!(load_run(&paths).unwrap().accepted_finding_ids.is_empty());
+    });
+}
+
+#[test]
+fn acceptance_replaces_the_deep_round() {
+    use er_core::review_rounds::{ReviewRound, RoundKind};
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+    with_fixture(|fixture| {
+        let hash = load_run(&fixture.paths()).unwrap().diff_hash;
+        let recorded = ReviewRound {
+            n: 1,
+            kind: RoundKind::Full,
+            depth: er_core::review_flow::FlowDepth::Deep,
+            diff_hash: hash.clone(),
+            started_at: "2026-10-23T00:00:00Z".to_string(),
+            finished_at: "2026-10-23T00:01:00Z".to_string(),
+            passed: true,
+            ..ReviewRound::default()
+        };
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds.push(recorded.clone());
+            rounds.rounds_to_pass = Some(1);
+        })
+        .unwrap();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds.len(), 1, "acceptance replaces the round");
+        let round = &rounds.rounds[0];
+        assert_eq!(round.n, 1);
+        assert_eq!(round.depth, er_core::review_flow::FlowDepth::Deep);
+        assert_eq!(round.started_at, recorded.started_at);
+        assert_ne!(round.finished_at, recorded.finished_at);
+        assert_eq!(round.blocking_open, 1);
+        assert!(!round.passed);
+        assert_eq!(round.patterns, ["Kept finding"]);
+        assert_eq!(rounds.rounds_to_pass, None, "the round no longer passes");
     });
 }

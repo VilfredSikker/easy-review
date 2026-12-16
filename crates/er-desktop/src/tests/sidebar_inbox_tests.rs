@@ -1,3 +1,4 @@
+use er_service::test_support::{er_git, er_github, er_store};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ use er_service::app_records::AppOwner;
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 fn item(id: &str, kind: &str, created_at_ms: u64, read_at_ms: Option<u64>) -> InboxItem {
@@ -145,9 +146,9 @@ fn a_mark_read_moves_the_inbox_in_its_ack() {
 fn every_inbox_command_reaches_the_sidebar_owner() {
     with_storage(|dir| {
         let mut state = inbox_fixture(dir);
-        state.ports = er_engine::ports::Ports {
+        state.ports = er_github::Ports {
             git: std::sync::Arc::new(er_git::FakeGit::default()),
-            github: std::sync::Arc::new(er_engine::github::FakeGitHub::default()),
+            github: std::sync::Arc::new(er_github::FakeGitHub::default()),
         };
 
         let ids = vec!["merged".to_string(), "ai".to_string()];
@@ -254,7 +255,7 @@ fn register_remote_only(id: &str, remote: &str) {
         remote: Some(remote.to_string()),
         ..Default::default()
     };
-    let saved = er_engine::projects_pins::update(|file| {
+    let saved = er_store::kinds::projects_pins::update(|file| {
         file.projects.push(record);
         Ok(true)
     });

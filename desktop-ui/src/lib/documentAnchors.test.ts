@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { hunkForLines, quotedBody, quoteSourceLines, threadsByBlock } from "./documentAnchors";
+import { MAY_HAVE_MOVED } from "./components/rpanel/commentsPanel";
+import { detachedRows } from "./components/rpanel/detachedSection";
 import { documentTextBlocks, type DocumentBlock } from "./documentPreview";
 import type { FileView, Line, ThreadView } from "./pageTypes";
 
@@ -118,5 +120,33 @@ describe("documentTextBlocks", () => {
     const blocks = documentTextBlocks("one\ntwo\n\n\nthree <b>\n");
     expect(blocks.map((b) => [b.startLine, b.endLine])).toEqual([[1, 2], [5, 5]]);
     expect(blocks[1].segment).toEqual({ kind: "html", html: '<pre class="document-text">three &lt;b&gt;</pre>' });
+  });
+});
+
+describe("reattached document threads", () => {
+  const blocks = [{ startLine: 1, endLine: 1 }, { startLine: 40, endLine: 46 }] as DocumentBlock[];
+
+  it("document thread is drawn at its reattached line", () => {
+    const moved = thread("n-moved", 45, { kind: "note" });
+    expect(threadsByBlock(blocks, [moved], "README.md").get(40)?.map((t) => t.id)).toEqual(["n-moved"]);
+  });
+
+  it("detached document thread is not drawn in Preview", () => {
+    const gone = thread("n-gone", 40, { kind: "note", detached: true, stale: true });
+    expect(threadsByBlock(blocks, [gone], "README.md").size).toBe(0);
+  });
+
+  it("unverified document thread is tagged may have moved", () => {
+    const maybe = thread("q-maybe", 40, { kind: "question", unverified: true });
+    expect(threadsByBlock(blocks, [maybe], "README.md").get(40)?.[0].unverified).toBe(true);
+    expect(MAY_HAVE_MOVED).toBe("may have moved");
+  });
+
+  it("Could not reattach lists a detached document note with Close and Delete", () => {
+    const gone = thread("n-gone", 40, { kind: "note", detached: true, stale: true });
+    const detached = [{ kind: "note", id: "n-gone", file: "README.md", original_line: 40, reason: "line_gone", near: null, title: "Why?" }];
+    const [row] = detachedRows({ detached, threads: [gone], findings: [] }, "comments");
+    expect(row.originalLine).toBe(40);
+    expect(row.actions.map((a) => ("command" in a ? a.command : a.id))).toEqual(["resolve_thread", "delete_thread"]);
   });
 });

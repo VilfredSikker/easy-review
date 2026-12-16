@@ -9,16 +9,16 @@ use crate::app_records::{AppOwner, SidebarOwner};
 
 fn in_storage(test: impl FnOnce()) {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), test);
+    er_store::root::with_test_storage_root(tmp.path(), test);
 }
 
 fn save(projects: Vec<ProjectRecord>) {
-    let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
+    let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
     let file = ProjectsFile {
         projects,
         active_id: None,
     };
-    er_engine::store_registry::store()
+    er_store::layout::store()
         .write_durable(&key, &file)
         .unwrap();
     projects::invalidate_load_cache();

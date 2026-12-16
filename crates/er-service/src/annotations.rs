@@ -8,12 +8,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use er_core::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, WrittenPayload};
+use er_core::comments::CommentType;
 use er_core::diff::{parse_diff, parse_diff_headers, DiffFile};
-use er_engine::ai::{self, CommentType};
-use er_engine::annotations::{self, AnnotationInput, LineAnchor, ReplyAttribution, WrittenPayload};
-use er_engine::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
-use er_engine::session_store;
-use er_engine::store_registry;
+use er_core::status::FileStatus;
+use er_github::diff_fetch::{fetch_branch_scope_raw, BranchScopeFetchInputs};
+use er_github::preview_read::diff_text_blob_id;
+use er_store::kinds::session;
 use er_store::{ArtifactStore, Loaded, Scope};
 
 use crate::actor::WorkspaceDeps;
@@ -35,7 +36,7 @@ fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
 
 static MARKS_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// `session_store::update_reviewed`, with a sequence taken while the bucket's
+/// `session::update_reviewed`, with a sequence taken while the bucket's
 /// lock is held, so the sequences follow the order the writes saved in.
 pub(crate) fn update_marks(
     store: &ArtifactStore,
@@ -43,7 +44,7 @@ pub(crate) fn update_marks(
     change: impl FnOnce(&mut HashMap<String, String>) -> usize,
 ) -> Result<Marks, WorkspaceError> {
     let mut seq = 0;
-    let (changed, map) = session_store::update_reviewed(store, scope, |map| {
+    let (changed, map) = session::update_reviewed(store, scope, |map| {
         seq = MARKS_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
         change(map)
     })
@@ -89,7 +90,7 @@ pub(crate) fn fetch_raw(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<String
 }
 
 pub(crate) fn fetch_raw_with(
-    ports: &er_engine::ports::Ports,
+    ports: &er_github::ports::Ports,
     ctx: &TabContext,
 ) -> Result<String, WorkspaceError> {
     if ctx.local_branch_view.is_none() && ctx.remote_repo.is_none() {
@@ -104,7 +105,6 @@ pub(crate) fn fetch_raw_with(
             .map_err(|error| failed("fetch the diff", error));
     }
     let inputs = BranchScopeFetchInputs {
-        ports: ports.clone(),
         repo_root: ctx.repo_root.clone(),
         base_branch: ctx.base_branch.clone(),
         local_branch_view: ctx.local_branch_view.clone(),
@@ -113,7 +113,8 @@ pub(crate) fn fetch_raw_with(
         checkout_root: ctx.checkout_root.clone(),
         remote_repo: ctx.remote_repo.clone(),
     };
-    fetch_branch_scope_raw(&ctx.scope, &inputs).map_err(|error| failed("fetch the diff", error))
+    fetch_branch_scope_raw(&*ports.git, &*ports.github, &ctx.scope, &inputs)
+        .map_err(|error| failed("fetch the diff", error))
 }
 
 fn kind_to_comment_type(kind: AnnotationKind) -> CommentType {
@@ -130,7 +131,7 @@ fn branch_diff_hash(ctx: &TabContext, raw: &str) -> String {
     if !ctx.branch_diff_hash.is_empty() {
         return ctx.branch_diff_hash.clone();
     }
-    ai::compute_diff_hash(raw)
+    er_core::hash::compute_diff_hash(raw)
 }
 
 fn parent_document_anchor(
@@ -140,11 +141,11 @@ fn parent_document_anchor(
 ) -> Option<LineAnchor> {
     let id = reply_to?;
     let scope = Scope::dir(&ctx.er_dir).ok()?;
-    let questions = match ai::annotation_store::load_questions(store, &scope).ok()? {
+    let questions = match er_store::kinds::annotation_store::load_questions(store, &scope).ok()? {
         Loaded::Found(stored) => stored.value.questions,
         _ => Vec::new(),
     };
-    let notes = match ai::annotation_store::load_notes(store, &scope).ok()? {
+    let notes = match er_store::kinds::annotation_store::load_notes(store, &scope).ok()? {
         Loaded::Found(stored) => stored.value.notes,
         _ => Vec::new(),
     };
@@ -219,7 +220,7 @@ fn add_private(
     client_id: Option<String>,
     reply_to: Option<String>,
     finding_ref: Option<String>,
-    document_anchor: Option<LineAnchor>,
+    document: Option<DocumentText<'_>>,
     attribution: ReplyAttribution,
 ) -> Written<String> {
     if body.trim().is_empty() {
@@ -230,9 +231,14 @@ fn add_private(
     let raw = fetch_raw(deps, ctx)?;
     let files = parse_diff(&raw);
     let file_data: Option<&DiffFile> = files.iter().find(|file| file.path == target.file);
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let hash = branch_diff_hash(ctx, &raw);
     let parent_anchor = parent_document_anchor(&store, ctx, reply_to.as_deref());
+    let deleted = file_data.is_some_and(|file| file.status == FileStatus::Deleted);
+    let blob_id = document.as_ref().and_then(|document| {
+        diff_text_blob_id(&raw, &target.file, deleted, document.source.as_bytes())
+    });
+    let document_anchor = document.map(|document| document.anchor);
     let input = AnnotationInput {
         kind,
         file: &target.file,
@@ -250,13 +256,14 @@ fn add_private(
         file_data,
         document_anchor,
         parent_document_anchor: parent_anchor,
+        blob_id,
         er_dir: &ctx.er_dir,
         comments_dir: &ctx.comments_dir,
     };
     if let (Some(parent_id), Some(thread)) = (input.reply_to.as_deref(), thread_kind(kind)) {
         return write_reply(ctx, &input, parent_id, thread);
     }
-    let written = annotations::write_annotation(&store, &input)
+    let written = er_store::kinds::annotation_store::write_annotation(&store, &input)
         .map_err(|error| failed("write the annotation", error))?;
     let dir = match written.payload {
         WrittenPayload::Comments(_) => &ctx.comments_dir,
@@ -355,13 +362,18 @@ pub(crate) fn add_document_thread(
         None,
         None,
         None,
-        Some(anchor),
+        Some(DocumentText { anchor, source }),
         ReplyAttribution::default(),
     )
 }
 
+pub(crate) struct DocumentText<'a> {
+    anchor: LineAnchor,
+    source: &'a str,
+}
+
 fn thread_placement(
-    state: &ai::AiState,
+    state: &er_core::ai_state::AiState,
     parent_id: &str,
 ) -> Result<(AnnotationTarget, CommentType), WorkspaceError> {
     let missing = || WorkspaceError::Failed(format!("Thread not found: {parent_id}"));
@@ -425,7 +437,7 @@ pub(crate) fn reply_to_thread(
     body: &str,
     client_id: Option<String>,
 ) -> Written<String> {
-    let state = ai::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+    let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     let (target, kind) = thread_placement(&state, parent_id)?;
     add_private(
         deps,
@@ -447,62 +459,71 @@ pub(crate) fn update_thread_message(ctx: &TabContext, id: &str, body: &str) -> W
     if text.is_empty() {
         return Err(WorkspaceError::Failed("Message cannot be empty".into()));
     }
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = bucket_scope(&ctx.er_dir)?;
     let id_owned = id.to_string();
     if id.starts_with("q-") {
-        let updated = ai::annotation_store::update_questions(&store, &scope, move |current| {
-            let mut questions =
-                current.ok_or_else(|| anyhow::anyhow!("the questions file is missing"))?;
-            let row = questions
-                .questions
-                .iter_mut()
-                .find(|q| q.id == id_owned)
-                .ok_or_else(|| anyhow::anyhow!("Thread message not found"))?;
-            if row.author == "ai" {
-                anyhow::bail!("Cannot edit AI-generated text");
-            }
-            if !row.author.is_empty() && row.author != "You" {
-                anyhow::bail!("Can only edit your own messages");
-            }
-            row.text = text;
-            Ok::<_, anyhow::Error>(questions)
-        })
-        .map_err(|error| failed("update the question", error))?;
-        let path = ai::annotation_store::path_of::<ai::ErQuestions>(&store, &scope)
-            .map_err(|error| failed("resolve the questions path", error))?;
+        let updated =
+            er_store::kinds::annotation_store::update_questions(&store, &scope, move |current| {
+                let mut questions =
+                    current.ok_or_else(|| anyhow::anyhow!("the questions file is missing"))?;
+                let row = questions
+                    .questions
+                    .iter_mut()
+                    .find(|q| q.id == id_owned)
+                    .ok_or_else(|| anyhow::anyhow!("Thread message not found"))?;
+                if row.author == "ai" {
+                    anyhow::bail!("Cannot edit AI-generated text");
+                }
+                if !row.author.is_empty() && row.author != "You" {
+                    anyhow::bail!("Can only edit your own messages");
+                }
+                row.text = text;
+                Ok::<_, anyhow::Error>(questions)
+            })
+            .map_err(|error| failed("update the question", error))?;
+        let path = er_store::kinds::annotation_store::path_of::<er_core::annotations::ErQuestions>(
+            &store, &scope,
+        )
+        .map_err(|error| failed("resolve the questions path", error))?;
         Ok((
             path.to_string_lossy().into_owned(),
             sidecar(&ctx.er_dir, WrittenPayload::Questions(updated.value)),
         ))
     } else if id.starts_with("n-") {
-        let updated = ai::annotation_store::update_notes(&store, &scope, move |current| {
-            let mut notes = current.ok_or_else(|| anyhow::anyhow!("the notes file is missing"))?;
-            let row = notes
-                .notes
-                .iter_mut()
-                .find(|n| n.id == id_owned)
-                .ok_or_else(|| anyhow::anyhow!("Thread message not found"))?;
-            if row.author == "ai" {
-                anyhow::bail!("Cannot edit AI-generated text");
-            }
-            if !row.author.is_empty() && row.author != "You" {
-                anyhow::bail!("Can only edit your own messages");
-            }
-            row.text = text;
-            Ok::<_, anyhow::Error>(notes)
-        })
-        .map_err(|error| failed("update the note", error))?;
-        let path = ai::annotation_store::path_of::<ai::ErNotes>(&store, &scope)
-            .map_err(|error| failed("resolve the notes path", error))?;
+        let updated =
+            er_store::kinds::annotation_store::update_notes(&store, &scope, move |current| {
+                let mut notes =
+                    current.ok_or_else(|| anyhow::anyhow!("the notes file is missing"))?;
+                let row = notes
+                    .notes
+                    .iter_mut()
+                    .find(|n| n.id == id_owned)
+                    .ok_or_else(|| anyhow::anyhow!("Thread message not found"))?;
+                if row.author == "ai" {
+                    anyhow::bail!("Cannot edit AI-generated text");
+                }
+                if !row.author.is_empty() && row.author != "You" {
+                    anyhow::bail!("Can only edit your own messages");
+                }
+                row.text = text;
+                Ok::<_, anyhow::Error>(notes)
+            })
+            .map_err(|error| failed("update the note", error))?;
+        let path = er_store::kinds::annotation_store::path_of::<er_core::annotations::ErNotes>(
+            &store, &scope,
+        )
+        .map_err(|error| failed("resolve the notes path", error))?;
         Ok((
             path.to_string_lossy().into_owned(),
             sidecar(&ctx.er_dir, WrittenPayload::Notes(updated.value)),
         ))
     } else {
         let scope = bucket_scope(&ctx.comments_dir)?;
-        let updated =
-            ai::annotation_store::update_github_comments(&store, &scope, move |current| {
+        let updated = er_store::kinds::annotation_store::update_github_comments(
+            &store,
+            &scope,
+            move |current| {
                 let mut comments =
                     current.ok_or_else(|| anyhow::anyhow!("the comments file is missing"))?;
                 let row = comments
@@ -518,10 +539,13 @@ pub(crate) fn update_thread_message(ctx: &TabContext, id: &str, body: &str) -> W
                 }
                 row.comment = text;
                 Ok::<_, anyhow::Error>(comments)
-            })
-            .map_err(|error| failed("update the comment", error))?;
-        let path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &scope)
-            .map_err(|error| failed("resolve the comments path", error))?;
+            },
+        )
+        .map_err(|error| failed("update the comment", error))?;
+        let path = er_store::kinds::annotation_store::path_of::<
+            er_core::annotations::ErGithubComments,
+        >(&store, &scope)
+        .map_err(|error| failed("resolve the comments path", error))?;
         Ok((
             path.to_string_lossy().into_owned(),
             sidecar(&ctx.comments_dir, WrittenPayload::Comments(updated.value)),
@@ -530,55 +554,67 @@ pub(crate) fn update_thread_message(ctx: &TabContext, id: &str, body: &str) -> W
 }
 
 pub(crate) fn delete_thread(ctx: &TabContext, id: &str) -> Written<String> {
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let id_owned = id.to_string();
     if id.starts_with("q-") {
         let scope = bucket_scope(&ctx.er_dir)?;
-        let updated = ai::annotation_store::update_questions(&store, &scope, move |current| {
-            let mut questions =
-                current.ok_or_else(|| anyhow::anyhow!("the questions file is missing"))?;
-            questions.questions.retain(|q| {
-                q.id != id_owned && q.in_reply_to.as_deref() != Some(id_owned.as_str())
-            });
-            Ok::<_, anyhow::Error>(questions)
-        })
-        .map_err(|error| failed("delete the question", error))?;
-        let path = ai::annotation_store::path_of::<ai::ErQuestions>(&store, &scope)
-            .map_err(|error| failed("resolve the questions path", error))?;
+        let updated =
+            er_store::kinds::annotation_store::update_questions(&store, &scope, move |current| {
+                let mut questions =
+                    current.ok_or_else(|| anyhow::anyhow!("the questions file is missing"))?;
+                questions.questions.retain(|q| {
+                    q.id != id_owned && q.in_reply_to.as_deref() != Some(id_owned.as_str())
+                });
+                Ok::<_, anyhow::Error>(questions)
+            })
+            .map_err(|error| failed("delete the question", error))?;
+        let path = er_store::kinds::annotation_store::path_of::<er_core::annotations::ErQuestions>(
+            &store, &scope,
+        )
+        .map_err(|error| failed("resolve the questions path", error))?;
         Ok((
             path.to_string_lossy().into_owned(),
             sidecar(&ctx.er_dir, WrittenPayload::Questions(updated.value)),
         ))
     } else if id.starts_with("n-") {
         let scope = bucket_scope(&ctx.er_dir)?;
-        let updated = ai::annotation_store::update_notes(&store, &scope, move |current| {
-            let mut notes = current.ok_or_else(|| anyhow::anyhow!("the notes file is missing"))?;
-            notes.notes.retain(|n| {
-                n.id != id_owned && n.in_reply_to.as_deref() != Some(id_owned.as_str())
-            });
-            Ok::<_, anyhow::Error>(notes)
-        })
-        .map_err(|error| failed("delete the note", error))?;
-        let path = ai::annotation_store::path_of::<ai::ErNotes>(&store, &scope)
-            .map_err(|error| failed("resolve the notes path", error))?;
+        let updated =
+            er_store::kinds::annotation_store::update_notes(&store, &scope, move |current| {
+                let mut notes =
+                    current.ok_or_else(|| anyhow::anyhow!("the notes file is missing"))?;
+                notes.notes.retain(|n| {
+                    n.id != id_owned && n.in_reply_to.as_deref() != Some(id_owned.as_str())
+                });
+                Ok::<_, anyhow::Error>(notes)
+            })
+            .map_err(|error| failed("delete the note", error))?;
+        let path = er_store::kinds::annotation_store::path_of::<er_core::annotations::ErNotes>(
+            &store, &scope,
+        )
+        .map_err(|error| failed("resolve the notes path", error))?;
         Ok((
             path.to_string_lossy().into_owned(),
             sidecar(&ctx.er_dir, WrittenPayload::Notes(updated.value)),
         ))
     } else {
         let scope = bucket_scope(&ctx.comments_dir)?;
-        let updated =
-            ai::annotation_store::update_github_comments(&store, &scope, move |current| {
+        let updated = er_store::kinds::annotation_store::update_github_comments(
+            &store,
+            &scope,
+            move |current| {
                 let mut comments =
                     current.ok_or_else(|| anyhow::anyhow!("the comments file is missing"))?;
                 comments.comments.retain(|c| {
                     c.id != id_owned && c.in_reply_to.as_deref() != Some(id_owned.as_str())
                 });
                 Ok::<_, anyhow::Error>(comments)
-            })
-            .map_err(|error| failed("delete the comment", error))?;
-        let path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &scope)
-            .map_err(|error| failed("resolve the comments path", error))?;
+            },
+        )
+        .map_err(|error| failed("delete the comment", error))?;
+        let path = er_store::kinds::annotation_store::path_of::<
+            er_core::annotations::ErGithubComments,
+        >(&store, &scope)
+        .map_err(|error| failed("resolve the comments path", error))?;
         Ok((
             path.to_string_lossy().into_owned(),
             sidecar(&ctx.comments_dir, WrittenPayload::Comments(updated.value)),
@@ -587,8 +623,7 @@ pub(crate) fn delete_thread(ctx: &TabContext, id: &str) -> Written<String> {
 }
 
 pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
-    let store = store_registry::store();
-    let id_owned = id.to_string();
+    let store = er_store::layout::store();
     for (kind, what) in [
         (ThreadKind::Question, "question"),
         (ThreadKind::Note, "note"),
@@ -598,10 +633,12 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
         if let ResolveOutcome::Resolved { updated, .. } = outcome {
             let scope = bucket_scope(&ctx.er_dir)?;
             let path = match kind {
-                ThreadKind::Question => {
-                    ai::annotation_store::path_of::<ai::ErQuestions>(&store, &scope)
-                }
-                ThreadKind::Note => ai::annotation_store::path_of::<ai::ErNotes>(&store, &scope),
+                ThreadKind::Question => er_store::kinds::annotation_store::path_of::<
+                    er_core::annotations::ErQuestions,
+                >(&store, &scope),
+                ThreadKind::Note => er_store::kinds::annotation_store::path_of::<
+                    er_core::annotations::ErNotes,
+                >(&store, &scope),
             }
             .map_err(|error| failed(&format!("resolve the {what}s path"), error))?;
             let patch = updated.map_or_else(
@@ -611,8 +648,19 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
             return Ok((path.to_string_lossy().into_owned(), patch));
         }
     }
+    set_github_row_resolved(ctx, id, true)
+}
+
+pub(crate) fn set_github_row_resolved(
+    ctx: &TabContext,
+    id: &str,
+    resolved: bool,
+) -> Written<String> {
+    let store = er_store::layout::store();
+    let id_owned = id.to_string();
     let gc_scope = bucket_scope(&ctx.comments_dir)?;
-    if let Ok(Loaded::Found(stored)) = ai::annotation_store::load_github_comments(&store, &gc_scope)
+    if let Ok(Loaded::Found(stored)) =
+        er_store::kinds::annotation_store::load_github_comments(&store, &gc_scope)
     {
         if stored.value.comments.iter().any(|c| c.id == id) {
             let mut patch = ContentPatch::Several(Vec::new());
@@ -620,16 +668,16 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
                 .value
                 .comments
                 .iter()
-                .any(|c| c.id == id && !c.resolved)
+                .any(|c| c.id == id && c.resolved != resolved)
             {
-                let updated = ai::annotation_store::update_github_comments(
+                let updated = er_store::kinds::annotation_store::update_github_comments(
                     &store,
                     &gc_scope,
                     move |current| {
                         let mut comments =
                             current.ok_or_else(|| anyhow::anyhow!("the comments file vanished"))?;
                         if let Some(row) = comments.comments.iter_mut().find(|c| c.id == id_owned) {
-                            row.resolved = true;
+                            row.resolved = resolved;
                         }
                         Ok::<_, anyhow::Error>(comments)
                     },
@@ -637,8 +685,10 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
                 .map_err(|error| failed("resolve the comment", error))?;
                 patch = sidecar(&ctx.comments_dir, WrittenPayload::Comments(updated.value));
             }
-            let path = ai::annotation_store::path_of::<ai::ErGithubComments>(&store, &gc_scope)
-                .map_err(|error| failed("resolve the comments path", error))?;
+            let path = er_store::kinds::annotation_store::path_of::<
+                er_core::annotations::ErGithubComments,
+            >(&store, &gc_scope)
+            .map_err(|error| failed("resolve the comments path", error))?;
             return Ok((path.to_string_lossy().into_owned(), patch));
         }
     }
@@ -651,9 +701,9 @@ pub(crate) fn promote_to_note(
     question_id: &str,
     body: Option<String>,
 ) -> Written<String> {
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let q_scope = bucket_scope(&ctx.er_dir)?;
-    let questions = match ai::annotation_store::load_questions(&store, &q_scope) {
+    let questions = match er_store::kinds::annotation_store::load_questions(&store, &q_scope) {
         Ok(Loaded::Found(stored)) => stored.value,
         Ok(_) => return Err(WorkspaceError::Failed("No questions loaded".into())),
         Err(error) => return Err(failed("load the questions", error)),
@@ -671,7 +721,7 @@ pub(crate) fn promote_to_note(
         source.file.clone()
     };
     let anchor = if source.is_document_anchor() {
-        ai::promote::PromotionAnchor {
+        er_core::promote::PromotionAnchor {
             line_content: source.line_content.clone(),
             context_before: source.context_before.clone(),
             context_after: source.context_after.clone(),
@@ -687,7 +737,7 @@ pub(crate) fn promote_to_note(
             source.line_start,
             Some(source.side.as_str()),
         );
-        ai::promote::PromotionAnchor {
+        er_core::promote::PromotionAnchor {
             line_content: line_anchor.line_content,
             context_before: line_anchor.context_before,
             context_after: line_anchor.context_after,
@@ -695,12 +745,18 @@ pub(crate) fn promote_to_note(
             hunk_header: line_anchor.hunk_header,
         }
     };
-    let note =
-        ai::promote::promote_to_note(&source, &thread, body, file, anchor, ctx.diff_hash.clone());
+    let note = er_core::promote::promote_to_note(
+        &source,
+        &thread,
+        body,
+        file,
+        anchor,
+        ctx.diff_hash.clone(),
+    );
     let note_id = note.id.clone();
     let branch_hash = ctx.branch_diff_hash.clone();
-    let notes = ai::annotation_store::update_notes(&store, &q_scope, move |current| {
-        let mut notes = current.unwrap_or_else(|| ai::ErNotes {
+    let notes = er_store::kinds::annotation_store::update_notes(&store, &q_scope, move |current| {
+        let mut notes = current.unwrap_or_else(|| er_core::annotations::ErNotes {
             version: 1,
             diff_hash: branch_hash.clone(),
             notes: Vec::new(),
@@ -711,15 +767,16 @@ pub(crate) fn promote_to_note(
     })
     .map_err(|error| failed("write the note", error))?;
     let source_id = question_id.to_string();
-    let questions = ai::annotation_store::update_questions(&store, &q_scope, move |current| {
-        let mut questions =
-            current.ok_or_else(|| anyhow::anyhow!("the questions file is missing"))?;
-        questions
-            .questions
-            .retain(|q| q.id != source_id && q.in_reply_to.as_deref() != Some(source_id.as_str()));
-        Ok::<_, anyhow::Error>(questions)
-    })
-    .map_err(|error| failed("remove the promoted question", error))?;
+    let questions =
+        er_store::kinds::annotation_store::update_questions(&store, &q_scope, move |current| {
+            let mut questions =
+                current.ok_or_else(|| anyhow::anyhow!("the questions file is missing"))?;
+            questions.questions.retain(|q| {
+                q.id != source_id && q.in_reply_to.as_deref() != Some(source_id.as_str())
+            });
+            Ok::<_, anyhow::Error>(questions)
+        })
+        .map_err(|error| failed("remove the promoted question", error))?;
     Ok((
         note_id,
         ContentPatch::Several(vec![
@@ -764,7 +821,7 @@ pub(crate) fn reply_to_finding(
     if ai_assist {
         return ai_follow_up_thread(deps, ctx, &state, &target, finding_id, client_id);
     }
-    if let Some(root_id) = ai::find_finding_thread_root(&state, finding_id) {
+    if let Some(root_id) = er_core::ai_state::find_finding_thread_root(&state, finding_id) {
         // A retry after the root landed and its reply did not carries the
         // root's own id; the reply then takes a fresh one.
         let client_id = client_id.filter(|id| *id != root_id);
@@ -819,11 +876,14 @@ pub(crate) fn reply_to_finding(
 /// where [`add_private`] writes a finding's thread root. A tab whose PR
 /// bucket differs from its private one (a local PR tab in Branch view) would
 /// otherwise miss the root and write another one on every reply.
-fn finding_thread_state(ctx: &TabContext) -> ai::AiState {
-    let mut state = ai::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
+fn finding_thread_state(ctx: &TabContext) -> er_core::ai_state::AiState {
+    let mut state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     if ctx.comments_dir != ctx.er_dir {
         state.github_comments = Scope::dir(&ctx.comments_dir).ok().and_then(|scope| {
-            match ai::annotation_store::load_github_comments(&store_registry::store(), &scope) {
+            match er_store::kinds::annotation_store::load_github_comments(
+                &er_store::layout::store(),
+                &scope,
+            ) {
                 Ok(Loaded::Found(stored)) => Some(stored.value),
                 _ => None,
             }
@@ -838,12 +898,12 @@ fn finding_thread_state(ctx: &TabContext) -> ai::AiState {
 fn ai_follow_up_thread(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
-    state: &ai::AiState,
+    state: &er_core::ai_state::AiState,
     target: &AnnotationTarget,
     finding_id: &str,
     client_id: Option<String>,
 ) -> Written<(String, String)> {
-    if let Some(root_id) = ai::find_finding_thread_root(state, finding_id) {
+    if let Some(root_id) = er_core::ai_state::find_finding_thread_root(state, finding_id) {
         return Ok(((root_id, String::new()), ContentPatch::Several(Vec::new())));
     }
     let (root_id, patch) = add_private(
@@ -901,7 +961,7 @@ fn reviewed_paths(diff_paths: &HashSet<String>, pillar_paths: Vec<String>) -> Ve
 pub(crate) fn bulk_review_pillar(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
-    tour: Option<&ai::ErTour>,
+    tour: Option<&er_core::tour::ErTour>,
     pillar_id: &str,
     reviewed: bool,
 ) -> Written<usize> {
@@ -930,12 +990,12 @@ pub(crate) fn bulk_review_pillar(
             .unwrap_or_default()
     };
     let paths = reviewed_paths(&diff_paths, paths);
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = bucket_scope(&ctx.er_dir)?;
     let marks = update_marks(&store, &scope, |map| {
         let mut changed = 0usize;
         for path in paths {
-            let hash = ai::compute_per_file_hash(&raw, &path).unwrap_or_default();
+            let hash = er_core::hash::compute_per_file_hash(&raw, &path).unwrap_or_default();
             if annotations::apply_reviewed(map, &path, hash, reviewed) {
                 changed += 1;
             }
@@ -957,9 +1017,9 @@ pub(crate) fn toggle_reviewed(
             "{path} is not in the active diff"
         )));
     }
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = bucket_scope(&ctx.er_dir)?;
-    let hash = ai::compute_per_file_hash(&raw, path).unwrap_or_default();
+    let hash = er_core::hash::compute_per_file_hash(&raw, path).unwrap_or_default();
     let marks = update_marks(&store, &scope, |map| {
         let reviewed = !map.contains_key(path);
         usize::from(annotations::apply_reviewed(map, path, hash, reviewed))
@@ -978,9 +1038,9 @@ pub(crate) fn mark_reviewed(
     if !headers.iter().any(|header| header.path == path) {
         return Ok((0, ContentPatch::Several(Vec::new())));
     }
-    let store = store_registry::store();
+    let store = er_store::layout::store();
     let scope = bucket_scope(&ctx.er_dir)?;
-    let hash = ai::compute_per_file_hash(&raw, path).unwrap_or_default();
+    let hash = er_core::hash::compute_per_file_hash(&raw, path).unwrap_or_default();
     let marks = update_marks(&store, &scope, |map| {
         usize::from(annotations::apply_reviewed(map, path, hash, reviewed))
     })?;

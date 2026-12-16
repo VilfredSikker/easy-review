@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ai::AiState;
-use er_engine::ports::Ports;
-use er_engine::tab_identity::{DiffMode, ResolvedTab};
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use crate::tab_key::TabKey;
+use er_core::ai_state::AiState;
+use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::actor::WorkspaceDeps;
@@ -19,11 +19,18 @@ use crate::{spawn, WorkspaceHandle};
 
 mod branch_pr;
 mod context;
+mod finding_fix;
+mod fix_anchors;
 mod gaps;
 mod hunks;
+mod parse_under_switch;
+mod reattach;
+mod recent_prs;
 mod review_json;
 mod reviewed;
 mod stamps;
+mod suggestions;
+mod tour_switch;
 mod worktree;
 mod worktrees;
 
@@ -93,6 +100,7 @@ pub(crate) fn refresh(key: TabKey) -> Command {
         key,
         force: false,
         adopt_head_oid: None,
+        background: false,
     }
 }
 
@@ -101,7 +109,7 @@ fn with_root(test: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<()
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo)?;
     let repo = repo.to_string_lossy().into_owned();
-    er_engine::storage::with_process_test_storage_root(dir.path().join("storage"), || test(&repo))
+    er_store::root::with_process_test_storage_root(dir.path().join("storage"), || test(&repo))
 }
 
 fn content_of(view: &WorkspaceView, key: TabKey) -> anyhow::Result<Arc<crate::TabContent>> {
@@ -269,10 +277,11 @@ fn a_tab_command_for_a_key_never_loaded_is_refused_before_any_effect() -> anyhow
                 key: TabKey::next(),
                 force: false,
                 adopt_head_oid: None,
+                background: false,
             },
             Command::SetDiffMode {
                 key: TabKey::next(),
-                mode: er_engine::tab_identity::DiffMode::Unstaged,
+                mode: er_core::tab_identity::DiffMode::Unstaged,
                 pr_number: None,
             },
             Command::ParseFiles {
@@ -306,7 +315,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
         let key = TabKey::next();
         load(&handle, key, repo)?;
         let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&er_dir)?;
         let b_hash = er_core::hash::compute_per_file_hash(RAW, "src/b.rs").unwrap_or_default();
         let marks = [
@@ -317,7 +326,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
         .into_iter()
         .map(|(path, hash)| (path.to_string(), hash))
         .collect();
-        er_engine::session_store::save_reviewed(&store, &scope, &marks)?;
+        er_store::kinds::session::save_reviewed(&store, &scope, &marks)?;
 
         let reply = handle.send_and_wait_with(refresh(key), WAIT)?;
 
@@ -328,7 +337,7 @@ fn a_load_clears_moved_and_orphaned_marks_and_saves_them() -> anyhow::Result<()>
                 reviewed_cleared: 2
             }
         );
-        let saved = er_engine::session_store::load_reviewed(&store, &scope)?;
+        let saved = er_store::kinds::session::load_reviewed(&store, &scope)?;
         assert_eq!(saved.len(), 1);
         assert_eq!(saved.get("src/b.rs"), Some(&b_hash));
         let content = content_of(&handle.view(), key)?;
@@ -343,7 +352,7 @@ fn a_tab_load_submits_no_job() -> anyhow::Result<()> {
         let sink = Arc::new(crate::flow_tests::CountingSink::default());
         let git: Arc<dyn er_git::Git> = git(RAW);
         let github: Arc<dyn er_github::GitHub> = Arc::new(FakeGitHub::default());
-        let jobs: Arc<dyn er_engine::jobs::JobSink> = sink.clone();
+        let jobs: Arc<dyn er_agent::jobs::JobSink> = sink.clone();
         let handle = spawn(WorkspaceDeps::new(Ports { git, github }).with_jobs(jobs));
         let key = TabKey::next();
 
@@ -544,9 +553,9 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
             diff_hash: String::new(),
         },
         pr_refs_fetched: false,
-        diff: LoadedDiff {
+        diff: LoadedDiff::Fresh {
             files: Vec::new(),
-            meta: DiffMeta {
+            meta: Arc::new(DiffMeta {
                 headers: Vec::new(),
                 raw: String::new(),
                 lazy: false,
@@ -561,13 +570,15 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
                 committed_unpushed: false,
                 merge_active: false,
                 unresolved: 0,
-            },
+                oids: Default::default(),
+            }),
             expanded: Default::default(),
             context: HashMap::new(),
         },
         marks: HashMap::new(),
         file_hashes: HashMap::new(),
         ai: AiState::default(),
+        reattachment: Default::default(),
         ai_stamp: Default::default(),
         ai_extras: Default::default(),
         pr: Default::default(),
@@ -617,6 +628,7 @@ fn a_patch_from_before_the_tab_moved_is_refused_with_nothing_moved() -> anyhow::
                 since: started_at,
                 files: Vec::new(),
                 expanded: Vec::new(),
+                ai: Box::new(crate::content::ParsedAi { since: 0, ai: None }),
             },
         ),
     ] {
@@ -775,8 +787,10 @@ fn the_diff_resource_keeps_the_mtime_order() {
     };
     let at = |secs: u64| std::time::UNIX_EPOCH + Duration::from_secs(secs);
     let mut loaded = loaded_tab("/repo");
-    loaded.diff.files = vec![file("a.rs"), file("b.rs"), file("c.rs")];
-    loaded.diff.meta.stamps.mtimes = HashMap::from([
+    loaded
+        .diff
+        .set_files(vec![file("a.rs"), file("b.rs"), file("c.rs")]);
+    loaded.diff.meta_mut().stamps.mtimes = HashMap::from([
         ("a.rs".to_string(), at(100)),
         ("b.rs".to_string(), at(300)),
         ("c.rs".to_string(), at(200)),
@@ -811,7 +825,7 @@ fn the_diff_resource_names_both_pr_heads() {
         } else {
             loaded.tab.local_branch_view = Some("feature".to_string());
         }
-        loaded.diff.meta.preview_head_oid = Some("shown-head".to_string());
+        loaded.diff.meta_mut().preview_head_oid = Some("shown-head".to_string());
         loaded.pr.head_oid = Some("built-head".to_string());
         crate::content::TabContent::from_loaded(TabKey::next(), *loaded, 1)
     };
@@ -861,7 +875,7 @@ fn a_run_on_staged_after_a_commit_reads_the_last_commit() -> anyhow::Result<()> 
     let key = TabKey::next();
     let mut loaded = loaded_tab("/repo");
     loaded.tab.mode = DiffMode::Staged;
-    loaded.diff.meta.committed_unpushed = true;
+    loaded.diff.meta_mut().committed_unpushed = true;
     state
         .apply_patch(ContentPatch::Loaded {
             key,

@@ -60,10 +60,10 @@ fn no_desktop_module_writes_the_inbox_or_projects_record() {
         "projects.json",
         "ProjectsFile>()",
         "projects_pins::update",
-        "projects_pins::pin_pr",
-        "projects_pins::unpin_pr",
-        "projects_pins::ensure_project_for_remote",
-        "projects_pins::resolve_project_for_pin",
+        "pins::pin_pr",
+        "pins::unpin_pr",
+        "pins::ensure_project_for_remote",
+        "pins::resolve_project_for_pin",
     ];
     for (path, text) in sources() {
         let code = text

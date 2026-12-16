@@ -64,6 +64,14 @@ export function asErError(e: unknown): ErError {
   return { kind: "internal", message: e instanceof Error ? e.message : String(e) };
 }
 
+export function isNotFound(e: unknown): boolean {
+  return asErError(e).kind === "not_found";
+}
+
+export function isInvalid(e: unknown): boolean {
+  return asErError(e).kind === "invalid";
+}
+
 async function call<T>(run: Invoke, command: string, args: Record<string, unknown>): Promise<T> {
   try {
     return await run<T>(command, args);

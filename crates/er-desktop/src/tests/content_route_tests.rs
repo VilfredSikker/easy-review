@@ -1,8 +1,9 @@
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::sync::Arc;
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_core::tab_identity::DiffMode;
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
 
 use super::{active_key, on_a_thread, review_flow_test_state, ReviewFlowTestDir};
@@ -25,7 +26,7 @@ fn lazy_raw() -> String {
     raw
 }
 
-fn ports() -> er_engine::ports::Ports {
+fn ports() -> er_github::Ports {
     let git: Arc<dyn er_git::Git> = Arc::new(
         er_git::FakeGit::default()
             .with_current_branch(Ok("feature".to_string()))
@@ -35,9 +36,8 @@ fn ports() -> er_engine::ports::Ports {
             .with_is_merge_in_progress(false)
             .with_remote_url(Ok("https://github.com/acme/widgets.git".to_string())),
     );
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    er_engine::ports::Ports { git, github }
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    er_github::Ports { git, github }
 }
 
 struct Fixture {
@@ -46,7 +46,7 @@ struct Fixture {
     active: (TabKey, TabDescriptor),
 }
 
-fn state_over(dir: &ReviewFlowTestDir, ports: er_engine::ports::Ports) -> DesktopState {
+fn state_over(dir: &ReviewFlowTestDir, ports: er_github::Ports) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
     state.service = crate::service::test_host(ports, settings, &state.app_owner);
@@ -92,7 +92,7 @@ fn revision(state: &DesktopState, tab: &(TabKey, TabDescriptor)) -> u64 {
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 type Route = fn(&DesktopState) -> Result<(), String>;
@@ -204,7 +204,7 @@ fn the_backend_tick_brings_an_outside_write_into_the_active_content() {
     with_storage(|dir| {
         let Fixture { state, active, .. } = fixture(dir);
         let loaded = content(&state, &active);
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             std::path::Path::new(&loaded.context.er_dir),
             serde_json::json!({
                 "version": 1,
@@ -266,7 +266,7 @@ fn every_mode_reaches_the_active_content() {
     });
 }
 
-fn ports_with_refs() -> (Arc<er_git::FakeGit>, er_engine::ports::Ports) {
+fn ports_with_refs() -> (Arc<er_git::FakeGit>, er_github::Ports) {
     let fake = Arc::new(
         er_git::FakeGit::default()
             .with_current_branch(Ok("feature".to_string()))
@@ -279,9 +279,8 @@ fn ports_with_refs() -> (Arc<er_git::FakeGit>, er_engine::ports::Ports) {
             .with_fetch(Ok(())),
     );
     let git: Arc<dyn er_git::Git> = fake.clone();
-    let github: Arc<dyn er_engine::github::GitHub> =
-        Arc::new(er_engine::github::FakeGitHub::default());
-    (fake, er_engine::ports::Ports { git, github })
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    (fake, er_github::Ports { git, github })
 }
 
 fn open_one(state: &DesktopState, tab: TabDescriptor) -> (TabKey, TabDescriptor) {
@@ -324,10 +323,10 @@ fn a_branch_sync_fetches_the_base() {
 #[test]
 fn a_pr_sync_adopts_the_listed_head_and_names_its_status() {
     with_storage(|dir| {
-        let github = er_engine::github::FakeGitHub::default()
+        let github = er_github::FakeGitHub::default()
             .with_pr_diff_remote(Ok(lazy_raw()))
             .with_pr_head_oid_remote(Ok("h-fetched".to_string()));
-        let ports = er_engine::ports::Ports {
+        let ports = er_github::Ports {
             git: ports().git,
             github: Arc::new(github),
         };

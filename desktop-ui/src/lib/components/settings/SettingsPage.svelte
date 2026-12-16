@@ -109,6 +109,14 @@
     }
   }
 
+  async function refresh() {
+    try {
+      await loadRisk();
+    } catch (e) {
+      app.showToast("error", `get_config_hub: ${e}`);
+    }
+  }
+
   function validateText(key: string, value: ConfigFieldValue) {
     if (typeof value !== "string") return;
     if (key === "agent.args" && !value.includes("{prompt}")) {
@@ -300,7 +308,7 @@
             {activeEffort}
             warnings={textWarnings}
             onpatch={patch}
-            onreload={reload}
+            onreload={refresh}
           />
         {:else if activeTab === "review"}
           <ReviewSettings
@@ -320,7 +328,7 @@
           <TerminalSettings fields={terminalFields} warnings={textWarnings} onpatch={patch} />
         {/if}
 
-        <p class="mt-2 text-center font-mono text-[11px] text-muted">Settings are saved automatically to managed app data.</p>
+        <p class="min-[880px]:hidden mt-2 text-[11px] text-muted">Settings are saved automatically to managed app data.</p>
       </div>
     {/if}
   </div>

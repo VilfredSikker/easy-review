@@ -1,11 +1,15 @@
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::Duration;
 
-use er_engine::ai::{ErChecklist, ErGithubComments, ErReview, TriageReview};
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::test_support::write_sidecar_json;
-use er_engine::TabKey;
+use er_core::annotations::ErGithubComments;
+use er_core::checklist::ErChecklist;
+use er_core::review::ErReview;
+use er_core::triage::TriageReview;
 use er_protocol::{Annotations, Command, ErErrorKind, PaintedView, Resource, ResourceKey};
+use er_service::front_end::tabs_record::TabDescriptor;
+use er_service::front_end::TabKey;
+use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;
 
 use super::annotation_write_tests::{annotations, view};
@@ -56,7 +60,7 @@ fn seed_artifacts(dir: &Path) {
         }),
     );
     let flows = er_store::DiagramId::new("flows").unwrap_or_else(|e| panic!("{e}"));
-    er_engine::test_support::write_sidecar_json_slot::<er_engine::ai::ErDiagram>(
+    er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::diagram::ErDiagram>(
         dir,
         flows,
         json!({ "version": 1, "diff_hash": "older", "kind": "flows", "title": "Flow", "mermaid": "graph TD; a-->b" }),
@@ -184,6 +188,8 @@ fn writes(key: TabKey, view: &PaintedView) -> Vec<(&'static str, Command, Check)
                 tab,
                 view: view(),
                 finding_id: finding_id(),
+                disposition: er_protocol::Disposition::Wrong,
+                reason: Some("Not reachable".into()),
             },
             |a| finding_ids(a) == (Vec::new(), Vec::new()),
         ),
@@ -207,6 +213,29 @@ fn each_finding_checklist_and_artifact_write_answers() {
             assert!(after > before, "{name} moved no version");
             assert!(check(&now), "{name} left no change: {:?}", now.ai);
         }
+    });
+}
+
+#[test]
+fn apply_finding_fix_routes_to_the_service_check() {
+    with_tab(|state, (key, tab)| {
+        seed(state, key, &tab);
+        let apply = Command::ApplyFindingFix {
+            tab: er_service::wire_tab_key(key),
+            view: view(state, key),
+            finding_id: "f-1".into(),
+        };
+
+        let refused = send(state, "apply_finding_fix", apply);
+
+        let error = refused.err();
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|e| e.message.contains("does not match")),
+            "{error:?}"
+        );
+        assert_eq!(finding_ids(&annotations(state, key).1).0, ["f-1"]);
     });
 }
 
@@ -237,7 +266,7 @@ fn a_review_delete_waits_for_no_review_flow() {
     with_tab(|state, (key, tab)| {
         let er_dir = seed(state, key, &tab);
         let scope = er_store::Scope::dir(&er_dir).unwrap_or_else(|e| panic!("{e}"));
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let lease = store
             .lease(&scope, Duration::ZERO, "review flow")
             .unwrap_or_else(|e| panic!("{e}"));
@@ -330,7 +359,7 @@ fn removing_a_finding_thread_drops_its_pending_ai_reply_from_jobs() {
         seed(state, key, &tab);
         let reply = PendingAiReply {
             started_at_ms: 1,
-            ai_action: Some(er_engine::ai::AI_ACTION_ASK),
+            ai_action: Some(er_core::annotations::AI_ACTION_ASK),
         };
         state.pending_ai_replies.insert("c-1".into(), reply);
         let remove = Command::RemoveFindingThread {
@@ -359,9 +388,9 @@ fn removing_a_finding_thread_drops_its_pending_ai_reply_from_jobs() {
 }
 
 fn stored_first_item_checked(er_dir: &str) -> bool {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir).unwrap_or_else(|e| panic!("{e}"));
-    match er_engine::ai::checklist_store::load_checklist(&store, &scope) {
+    match er_store::kinds::checklist_store::load_checklist(&store, &scope) {
         Ok(er_store::Loaded::Found(stored)) => stored.value.items[0].checked,
         other => panic!("no stored checklist: {other:?}"),
     }

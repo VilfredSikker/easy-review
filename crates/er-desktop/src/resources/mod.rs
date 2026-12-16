@@ -20,6 +20,7 @@ mod host;
 pub mod hunks;
 pub mod jobs;
 pub mod notice;
+pub mod pending_reviews;
 pub mod pr;
 pub mod pr_open_freshness;
 pub mod preview;

@@ -68,12 +68,24 @@ pub trait Git: Send + Sync {
 
     fn blob_oid(&self, root: &str, spec: &str) -> Result<String, GitError>;
     fn read_blob(&self, root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError>;
+    fn read_local_blob(
+        &self,
+        root: &str,
+        spec: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, GitError>;
     fn paths_present_at(
         &self,
         root: &str,
         rev: &str,
         paths: &[String],
     ) -> Result<Vec<String>, GitError>;
+    fn blob_oids_at(
+        &self,
+        root: &str,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, String>, GitError>;
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String>;
 
@@ -251,6 +263,15 @@ impl Git for CliGit {
         crate::status::git_read_blob(root, spec, max_bytes)
     }
 
+    fn read_local_blob(
+        &self,
+        root: &str,
+        spec: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, GitError> {
+        crate::status::git_read_local_blob(root, spec, max_bytes)
+    }
+
     fn paths_present_at(
         &self,
         root: &str,
@@ -258,6 +279,15 @@ impl Git for CliGit {
         paths: &[String],
     ) -> Result<Vec<String>, GitError> {
         crate::status::git_paths_present_at(root, rev, paths)
+    }
+
+    fn blob_oids_at(
+        &self,
+        root: &str,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, String>, GitError> {
+        crate::status::git_blob_oids_at(root, rev, paths)
     }
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {

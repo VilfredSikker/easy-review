@@ -2,13 +2,13 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::review_flow::arena::ArenaRunControls;
+use crate::review_flow::driver::ReviewFlowInputs;
 use anyhow::Result;
-use er_engine::ai::review_flow::ReviewFlow;
-use er_engine::arena::ArenaRunControls;
-use er_engine::config::ErConfig;
-use er_engine::jobs::{JobSink, LocalJobSink};
-use er_engine::ports::Ports;
-use er_engine::review_flow_driver::ReviewFlowInputs;
+use er_agent::jobs::{JobSink, LocalJobSink};
+use er_core::config::ErConfig;
+use er_core::review_flow::ReviewFlow;
+use er_github::ports::Ports;
 
 use super::{FlowRunner, Flows};
 use crate::actor::WorkspaceDeps;
@@ -69,6 +69,12 @@ impl Harness {
         flows.start_review_flow(host, scope)
     }
 
+    pub(super) fn start_full(&self, scope: &str) -> Result<()> {
+        let mut guard = self.flows();
+        let Flows { flows, host } = &mut *guard;
+        flows.start_full_review_flow(host, scope)
+    }
+
     pub(super) fn confirm(&self, er_dir: &str) -> Result<()> {
         let mut guard = self.flows();
         let Flows { flows, host } = &mut *guard;
@@ -78,7 +84,7 @@ impl Harness {
     pub(super) fn rerun(&self, er_dir: &str) -> Result<()> {
         let mut guard = self.flows();
         let Flows { flows, host } = &mut *guard;
-        flows.rerun_review_flow(host, er_dir)
+        flows.rerun_review_flow(host, er_dir, "branch")
     }
 
     pub(super) fn cancel(&self, er_dir: &str) -> bool {

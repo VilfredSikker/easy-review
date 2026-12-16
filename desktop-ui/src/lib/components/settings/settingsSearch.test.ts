@@ -105,12 +105,15 @@ describe("settings search index", () => {
 
   it("indexes the project rows the card shows for that project", () => {
     expect(counts("ignore in ai reviews", { project: project({}) }).projects).toBe(0);
-    expect(counts("size limit", { project: project({}) }).projects).toBe(0);
-    expect(counts("size limit", { project: project({ remote: "o/r" }) }).projects).toBe(1);
+    expect(counts("size limit", { project: project({}) }).projects).toBe(1);
+    expect(counts("no github remote", { project: project({}) }).projects).toBe(1);
+    expect(counts("no github remote", { project: project({ remote: "o/r" }) }).projects).toBe(0);
+    expect(counts("skip triage", { project: project({ remote: "o/r" }) }).projects).toBe(1);
     expect(counts("auto-triage", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("run triage", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("include my own prs", { project: project({ remote: "o/r" }) }).projects).toBe(0);
     expect(counts("*.lock", { project: project({ review_ignore_globs: ["*.lock"] }) }).projects).toBe(1);
+    expect(counts("ignore pattern", { project: project({}) }).projects).toBe(1);
   });
 
   it("indexes risk rules from the table the section shows", () => {

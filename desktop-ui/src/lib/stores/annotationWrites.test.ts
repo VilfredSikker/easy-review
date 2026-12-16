@@ -84,6 +84,7 @@ describe("the annotation writes", () => {
     for (const [command, args] of [
       ["resolve_thread", { id: "q-1" }],
       ["delete_thread", { id: "q-1" }],
+      ["delete_github_comment", { id: "q-1" }],
       ["update_thread_message", { id: "q-1", body: "edited" }],
     ] as const) {
       const done = writes.route(command, args);
@@ -91,7 +92,7 @@ describe("the annotation writes", () => {
       await settle();
       await done;
     }
-    expect(sent.map((c) => c.kind)).toEqual(["resolve_thread", "delete_thread", "update_thread_message"]);
+    expect(sent.map((c) => c.kind)).toEqual(["resolve_thread", "delete_thread", "delete_github_comment", "update_thread_message"]);
   });
 
   it("paint nothing for the finding, checklist, triage and diagram writes, each sent as its command", async () => {
@@ -99,7 +100,7 @@ describe("the annotation writes", () => {
     const finding_ = { findingId: "f-1" };
     const response = { findingId: "f-1", responseId: "r-1" };
     for (const [command, args] of [
-      ["dismiss_finding", finding_],
+      ["dismiss_finding", { ...finding_, disposition: "wrong", reason: "  not reachable " }],
       ["resolve_finding", finding_],
       ["unresolve_finding", finding_],
       ["remove_finding_thread", finding_],
@@ -126,6 +127,35 @@ describe("the annotation writes", () => {
       "delete_diagram",
     ]);
     expect(sent.map((c) => ("resolved" in c ? c.resolved : null)).filter((r) => r !== null)).toEqual([true, false]);
+    expect(sent.find((c) => c.kind === "dismiss_finding")).toMatchObject({ disposition: "wrong", reason: "not reachable" });
+  });
+
+  it("map apply_finding_fix to its command, keyed to the painted view, painting nothing", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("apply_finding_fix", { findingId: "f-1" });
+    expect(writes.paints()).toEqual([]);
+    await settle();
+    await done;
+    expect(sent).toEqual([{ kind: "apply_finding_fix", tab: TAB, view: VIEW, findingId: "f-1" }]);
+  });
+
+  it("send an unedited promote body as null so the service builds it", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("promote_finding_to_comment", { findingId: "f-1", body: null });
+    await settle();
+    await done;
+    expect(sent[0]).toMatchObject({ kind: "promote_finding_to_comment", findingId: "f-1", body: null });
+  });
+
+  it("send a dismiss with no reason as null and refuse one with no disposition", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("dismiss_finding", { findingId: "f-1", disposition: "does_not_matter", reason: "   " });
+    await settle();
+    await done;
+    await writes.route("dismiss_finding", { findingId: "f-1", disposition: "shrug" });
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "dismiss_finding", disposition: "does_not_matter", reason: null });
   });
 
   it("paint nothing for the browser annotation writes, each sent as its command keyed to the painted view", async () => {

@@ -1,8 +1,8 @@
-//! The desktop's artifact registry: the engine's shared kinds plus the three
+//! The desktop's artifact registry: er-service's shared composition plus the three
 //! app records this front end alone writes.
 //!
-//! The three are desktop-only state (D20), so they stay out of `er-engine` and
-//! out of the TUI and MCP compositions. er-service holds them and their
+//! The three are desktop-only state (D20), so they stay out of the shared er-service
+//! composition the TUI and MCP use. er-service holds them and their
 //! registration; only this composition calls it.
 
 use er_service::front_end::store_registry::Registry;
@@ -37,7 +37,7 @@ mod tests {
     #[test]
     fn the_desktop_composition_adds_its_three_records() {
         let registry = registry();
-        for (file, kind) in er_engine::store_registry::expected_kinds() {
+        for (file, kind) in er_service::store_registry::expected_kinds() {
             assert_eq!(
                 registry.kind_for(std::path::Path::new(file)),
                 Some(*kind),
@@ -57,7 +57,7 @@ mod tests {
     /// must not claim them.
     #[test]
     fn the_shared_composition_does_not_claim_desktop_kinds() {
-        let shared = er_engine::store_registry::registry();
+        let shared = er_service::store_registry::registry();
         for (file, _) in DESKTOP_KINDS {
             assert_eq!(shared.kind_for(std::path::Path::new(file)), None, "{file}");
         }

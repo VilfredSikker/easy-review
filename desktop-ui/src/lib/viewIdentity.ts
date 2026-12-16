@@ -37,6 +37,16 @@ export function viewIdentity(view: PageView): string {
   return `${p.active_tab}|${p.repo_root}|${p.pr_number ?? ""}|${p.branch}|${p.mode}`;
 }
 
+function panelMode(view: PageView): string {
+  if (view.mode !== "tour") return view.mode ?? "";
+  return view.tour?.scope === "pr" ? "pr" : "branch";
+}
+
+export function rightPanelIdentity(view: PageView): string {
+  const p = viewParts(view);
+  return `${p.active_tab}|${p.repo_root}|${p.pr_number ?? ""}|${p.branch}|${panelMode(view)}`;
+}
+
 /**
  * The active tab, by its position and what it opens. A PR tab's branch is left
  * out: its head branch fills in after the tab opens.

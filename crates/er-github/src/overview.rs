@@ -3,78 +3,41 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 
 use crate::{default_handle, CliGitHub, GhError};
+pub use er_core::pr_overview::{CiCheck, PrOverviewData, ReviewerStatus};
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct PrOverviewData {
-    pub number: u64,
-    pub title: String,
-    pub body: String,
-    pub state: String,
-    pub author: String,
-    pub url: String,
-    pub base_branch: String,
-    pub head_branch: String,
-    pub checks: Vec<CiCheck>,
-    pub reviewers: Vec<ReviewerStatus>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct CiCheck {
-    pub name: String,
-    pub status: String,
-    pub conclusion: Option<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ReviewerStatus {
-    pub login: String,
-    pub state: String,
-}
-
-fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
-    let mut reviewer_map: HashMap<String, String> = HashMap::new();
+pub(crate) fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
+    let mut reviewer_map: HashMap<String, ReviewerStatus> = HashMap::new();
     for r in reviews_arr {
         if let Some(login) = r["author"]["login"].as_str() {
             let state = r["state"].as_str().unwrap_or("PENDING").to_string();
             if let Some(existing) = reviewer_map.get(login) {
-                if (existing == "APPROVED" || existing == "CHANGES_REQUESTED")
+                if (existing.state == "APPROVED" || existing.state == "CHANGES_REQUESTED")
                     && state == "COMMENTED"
                 {
                     continue;
                 }
             }
-            reviewer_map.insert(login.to_string(), state);
+            reviewer_map.insert(
+                login.to_string(),
+                ReviewerStatus {
+                    login: login.to_string(),
+                    state,
+                    commit_oid: review_commit_oid(r),
+                },
+            );
         }
     }
-    reviewer_map
-        .into_iter()
-        .map(|(login, state)| ReviewerStatus { login, state })
-        .collect()
+    reviewer_map.into_values().collect()
+}
+
+fn review_commit_oid(review: &serde_json::Value) -> Option<String> {
+    non_empty_str(&review["commit"]["oid"])
 }
 
 impl CliGitHub {
     pub(crate) fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         self.run_gh_args(&["pr", "edit", "--body", body], Some(repo_root))
             .map(|_| ())
-    }
-
-    pub(crate) fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError> {
-        let mut args = vec![
-            "pr".to_string(),
-            "review".to_string(),
-            "--approve".to_string(),
-        ];
-        if let (Some(slug), Some(n)) = (remote_repo, pr_number) {
-            args.push("--repo".to_string());
-            args.push(slug.to_string());
-            args.push(n.to_string());
-        }
-        self.run_gh(&args, Some(repo_root), None).map(|_| ())
     }
 }
 
@@ -323,6 +286,7 @@ pub struct PrReviewer {
     pub is_team: bool,
     pub requested: bool,
     pub state: Option<String>,
+    pub commit_oid: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -339,6 +303,7 @@ pub struct PrReview {
     pub state: String,
     pub body: String,
     pub submitted_at: String,
+    pub commit_oid: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -421,6 +386,7 @@ pub fn pr_reviewers(
             is_team: r.is_team,
             requested: true,
             state: None,
+            commit_oid: None,
         })
         .collect();
     let mut ordered: Vec<&PrReview> = reviews
@@ -441,14 +407,16 @@ pub fn pr_reviewers(
                     is_team: false,
                     requested: false,
                     state: None,
+                    commit_oid: None,
                 });
                 out.len() - 1
             }
         };
-        let slot = &mut out[idx].state;
+        let slot = &mut out[idx];
         let decisive = review.state != "COMMENTED";
-        if decisive || slot.is_none() {
-            *slot = Some(review.state.clone());
+        if decisive || slot.state.is_none() {
+            slot.state = Some(review.state.clone());
+            slot.commit_oid = review.commit_oid.clone();
         }
     }
     out
@@ -482,6 +450,7 @@ pub fn parse_pr_reviews(json: &str) -> Result<Vec<PrReview>> {
             state: r["state"].as_str().unwrap_or("").to_string(),
             body: r["body"].as_str().unwrap_or("").to_string(),
             submitted_at: r["submittedAt"].as_str().unwrap_or("").to_string(),
+            commit_oid: review_commit_oid(&r),
         })
         .collect())
 }
@@ -532,7 +501,69 @@ fn check_time(v: &serde_json::Value) -> Option<String> {
 pub struct PrStatusBundle {
     pub overview: PrOverviewFull,
     pub comments: Vec<PrComment>,
+    pub comments_count: usize,
     pub reviews: Vec<PrReview>,
+    pub reviews_count: usize,
+}
+
+pub(crate) const PR_STATUS_RECENT_COMMENTS: usize = 5;
+
+pub(crate) fn pr_status_query() -> String {
+    format!(
+        "query($owner:String!,$name:String!,$number:Int!){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{\
+number title body state isDraft url createdAt reviewDecision mergeable mergeStateStatus \
+headRefName headRefOid baseRefName isCrossRepository author{{login}} autoMergeRequest{{mergeMethod}} \
+labels(first:50){{nodes{{name}}}} \
+reviewRequests(first:50){{nodes{{requestedReviewer{{__typename ...on User{{login}} ...on Bot{{login}} ...on Team{{slug name organization{{login}}}}}}}}}} \
+commits(last:1){{totalCount}} \
+comments(last:{PR_STATUS_RECENT_COMMENTS}){{totalCount nodes{{author{{login}} body createdAt url}}}} \
+reviews(last:100){{totalCount nodes{{author{{login}} state body submittedAt commit{{oid}}}}}}\
+}}}} {}}}",
+        crate::lookup::RATE_LIMIT_FIELDS
+    )
+}
+
+fn team_as_org_slug(mut reviewer: serde_json::Value) -> serde_json::Value {
+    let org = reviewer["organization"]["login"]
+        .as_str()
+        .map(str::to_string);
+    let slug = reviewer["slug"].as_str().map(str::to_string);
+    if let (Some(org), Some(slug)) = (org, slug) {
+        reviewer["slug"] = serde_json::Value::String(format!("{org}/{slug}"));
+    }
+    reviewer
+}
+
+pub fn parse_pr_status(json: &str) -> Result<PrStatusBundle> {
+    let root: serde_json::Value = serde_json::from_str(json).context("invalid PR status JSON")?;
+    let pr = &root["data"]["repository"]["pullRequest"];
+    if !pr.is_object() {
+        anyhow::bail!("GitHub answered no pull request");
+    }
+    let nodes = |key: &str| pr[key]["nodes"].as_array().cloned().unwrap_or_default();
+    let total = |key: &str| pr[key]["totalCount"].as_u64().unwrap_or(0) as usize;
+    let mut flat = pr.clone();
+    flat["labels"] = serde_json::Value::Array(nodes("labels"));
+    flat["reviewRequests"] = serde_json::Value::Array(
+        nodes("reviewRequests")
+            .into_iter()
+            .map(|r| team_as_org_slug(r["requestedReviewer"].clone()))
+            .filter(serde_json::Value::is_object)
+            .collect(),
+    );
+    flat["comments"] = serde_json::Value::Array(nodes("comments"));
+    flat["reviews"] = serde_json::Value::Array(nodes("reviews"));
+    flat["commits"] = serde_json::Value::Null;
+    let flat = flat.to_string();
+    let mut overview = parse_pr_overview(&flat)?;
+    overview.commit_count = total("commits");
+    Ok(PrStatusBundle {
+        overview,
+        comments: parse_pr_comments(&flat)?,
+        comments_count: total("comments"),
+        reviews: parse_pr_reviews(&flat)?,
+        reviews_count: total("reviews"),
+    })
 }
 
 impl CliGitHub {
@@ -542,28 +573,14 @@ impl CliGitHub {
         repo: &str,
         number: u64,
     ) -> Result<PrStatusBundle, GhError> {
-        let repo_slug = format!("{owner}/{repo}");
-        let out = self.run_gh_args(
-            &[
-                "pr",
-                "view",
-                &number.to_string(),
-                "--repo",
-                &repo_slug,
-                "--json",
-                "number,title,body,state,isDraft,author,reviewDecision,mergeable,mergeStateStatus,headRefName,headRefOid,isCrossRepository,autoMergeRequest,baseRefName,labels,url,comments,reviews,createdAt,reviewRequests,commits",
-            ],
-            None,
+        let n = number.to_string();
+        let json = self.graphql(
+            &pr_status_query(),
+            &[("owner", owner), ("name", repo)],
+            &[("number", &n)],
         )?;
-        let json = String::from_utf8_lossy(&out.body);
-        let overview = parse_pr_overview(&json)?;
-        let comments = parse_pr_comments(&json).unwrap_or_default();
-        let reviews = parse_pr_reviews(&json).unwrap_or_default();
-        Ok(PrStatusBundle {
-            overview,
-            comments,
-            reviews,
-        })
+        crate::lookup::log_query_cost("pr status", &json);
+        parse_pr_status(&json).map_err(GhError::from)
     }
 
     pub(crate) fn pr_checks_remote(
@@ -589,7 +606,10 @@ impl CliGitHub {
             Err(error)
                 if matches!(
                     error,
-                    GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. }
+                    GhError::NotInstalled
+                        | GhError::Timeout
+                        | GhError::RateLimited { .. }
+                        | GhError::Tool { status: -1, .. }
                 ) =>
             {
                 return Err(error);
@@ -618,18 +638,12 @@ pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
         .map_err(|error| with_prefix("Failed to update PR body", error))
 }
 
-pub fn gh_pr_approve(
-    repo_root: &str,
-    remote_repo: Option<&str>,
-    pr_number: Option<u64>,
-) -> Result<()> {
-    default_handle()
-        .approve(repo_root, remote_repo, pr_number)
-        .map_err(|error| with_prefix("gh pr approve failed", error))
+pub fn check_run_is_failing(check: &CheckRun) -> bool {
+    conclusion_is_failing(&check.conclusion)
 }
 
-pub fn check_run_is_failing(check: &CheckRun) -> bool {
-    let conclusion = check.conclusion.to_ascii_lowercase();
+pub(crate) fn conclusion_is_failing(conclusion: &str) -> bool {
+    let conclusion = conclusion.to_ascii_lowercase();
     matches!(
         conclusion.as_str(),
         "failure"

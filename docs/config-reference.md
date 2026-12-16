@@ -9,7 +9,7 @@
 | Live config | `<storage_root>/config.toml` |
 | macOS | `~/Library/Application Support/easy-review/v1/config.toml` |
 
-`storage_root` is `$ER_STORAGE_ROOT` as given, or `dirs::data_dir()/easy-review/v1` — the same root that holds review sidecars (`crates/er-engine/src/storage.rs`). Data from an older version stays beside it under `easy-review/` and is not read (ADR 0003).
+`storage_root` is `$ER_STORAGE_ROOT` as given, or `dirs::data_dir()/easy-review/v1` — the same root that holds review sidecars (`crates/er-store/src/root.rs`). Data from an older version stays beside it under `easy-review/` and is not read (ADR 0003).
 
 | Variable | Effect |
 |---|---|
@@ -159,6 +159,6 @@ Sidecars live in managed storage, never in the repo under review: `<storage_root
 | `tour.json` | Guided tour, one per view bucket |
 | `questions.json`, `notes.json`, `github-comments.json`, `reviewed`, `session.json` | the app itself (`docs/adr/0007-three-comment-stores.md`) |
 
-A specialized expert review writes only its own `experts/<id>.json` and never overwrites the general artifacts. At load, a fresh expert sidecar (matching diff hash) merges into the in-memory review as an extra inline banner labeled per expert; the order, checklist and summary panels still require a general review run. Expert ids live in `EXPERTS` in `crates/er-engine/src/ai/experts.rs`.
+A specialized expert review writes only its own `experts/<id>.json` and never overwrites the general artifacts. At load, a fresh expert sidecar (matching diff hash) merges into the in-memory review as an extra inline banner labeled per expert; the order, checklist and summary panels still require a general review run. Expert ids live in `EXPERTS` in `crates/er-core/src/experts.rs`.
 
 Prompts are compiled into the binary — nothing reads a prompt or skill file at runtime (`docs/adr/0023-self-contained-agent-prompts.md`). `skills/REVIEW_RULES.md` and `skills/PROFESSOR_PHILOSOPHY.md` survive only as provenance for that wording.

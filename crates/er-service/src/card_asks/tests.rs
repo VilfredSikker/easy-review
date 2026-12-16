@@ -1,10 +1,11 @@
+use super::run::run_card_ai_subprocess;
+use er_agent::card_job::CardAiInvocation;
 use er_core::annotations::{AI_ACTION_ASK, AI_ACTION_ELABORATE};
-use er_engine::card_job::{run_card_ai_subprocess, CardAiInvocation};
 
 use super::*;
 
 fn with_fake_claude<R>(value: &str, f: impl FnOnce() -> R) -> R {
-    er_engine::test_support::with_var("ER_FAKE_CLAUDE", value, f)
+    er_store::root::with_var("ER_FAKE_CLAUDE", value, f)
 }
 
 #[test]

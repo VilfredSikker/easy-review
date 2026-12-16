@@ -1,10 +1,11 @@
+use er_service::test_support::{er_core, er_git, er_github};
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::{TabDescriptor, TabKind};
-use er_engine::TabKey;
+use er_core::tab_identity::DiffMode;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
+use er_service::front_end::TabKey;
 use er_service::{AppCommand, Command, TabContent};
 
 use super::diff_resource_tests::{state_over, with_storage};
@@ -60,7 +61,7 @@ pub(super) fn canonical(path: &Path) -> std::path::PathBuf {
 }
 
 fn real_state(dir: &ReviewFlowTestDir) -> DesktopState {
-    state_over(dir, er_engine::ports::Ports::cli())
+    state_over(dir, er_github::Ports::cli())
 }
 
 fn branch_view(root: &Path) -> TabDescriptor {
@@ -158,7 +159,7 @@ fn a_branch_checked_out_after_the_load_is_followed() {
             &root,
             &["worktree", "add", "-q", &wt.to_string_lossy(), "feature"],
         );
-        let ports = er_engine::ports::Ports::cli();
+        let ports = er_github::Ports::cli();
         let mut follower = watcher::Follower::default();
         let watched = follower.next(&state.service, &*ports.git);
         let target = watched.and_then(|w| w.target());
@@ -195,7 +196,7 @@ fn a_file_change_refreshes_the_watched_content_and_clears_its_marks() {
         assert!(before.reviewed.marks.contains_key("a.txt"));
         let diff_before = crate::resources::diff::published_version(&state, key, &tab);
 
-        let ports = er_engine::ports::Ports::cli();
+        let ports = er_github::Ports::cli();
         let mut follower = watcher::Follower::default();
         let watched = follower.next(&state.service, &*ports.git);
         assert_eq!(watched.map(|w| w.key), Some(key));
@@ -225,7 +226,7 @@ fn the_watcher_target_is_chosen_from_the_registry() {
         let (tx, rx) = mpsc::channel();
         let service = std::sync::Arc::clone(&state.service);
         std::thread::spawn(move || {
-            let ports = er_engine::ports::Ports::cli();
+            let ports = er_github::Ports::cli();
             let _ = tx.send(watcher::Follower::default().next(&service, &*ports.git));
         });
         let watched = rx
@@ -428,4 +429,270 @@ fn the_probe_never_reads_the_app() {
     for app in ["App", "app_arc", "try_lock"] {
         assert!(!body.contains(app), "the probe reads {app}");
     }
+}
+
+type Answer = mpsc::Sender<Result<er_service::Reply, er_service::WorkspaceError>>;
+
+fn moved() -> Result<er_service::Reply, er_service::WorkspaceError> {
+    let message = "the tab changed while it loaded; refresh it again".to_string();
+    assert!(er_service::refused_as_moved(&message));
+    Err(er_service::WorkspaceError::Failed(message))
+}
+
+fn landed() -> Result<er_service::Reply, er_service::WorkspaceError> {
+    Ok(er_service::Reply::ReviewedChanged { changed: 0 })
+}
+
+fn recorder() -> (watcher::SendRefresh, Arc<Mutex<Vec<Answer>>>) {
+    let sent: Arc<Mutex<Vec<Answer>>> = Arc::default();
+    let record = Arc::clone(&sent);
+    let send: watcher::SendRefresh = Arc::new(move || {
+        let (tx, rx) = mpsc::channel();
+        record.lock().unwrap_or_else(|e| panic!("{e}")).push(tx);
+        rx
+    });
+    (send, sent)
+}
+
+fn answer(
+    sent: &Mutex<Vec<Answer>>,
+    nth: usize,
+    reply: Result<er_service::Reply, er_service::WorkspaceError>,
+) {
+    let tx = sent.lock().unwrap_or_else(|e| panic!("{e}"))[nth].clone();
+    let _ = tx.send(reply);
+}
+
+fn sent_count(sent: &Mutex<Vec<Answer>>) -> usize {
+    sent.lock().unwrap_or_else(|e| panic!("{e}")).len()
+}
+
+fn waiter(refreshes: &Arc<watcher::Refreshes>, key: TabKey) -> mpsc::Receiver<u8> {
+    let refreshes = Arc::clone(refreshes);
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(refreshes.wait(key));
+    });
+    finished
+}
+
+#[test]
+fn a_burst_of_refused_refreshes_posts_its_events_and_at_most_three_resends() {
+    let refreshes = Arc::new(watcher::Refreshes::default());
+    let (send, sent) = recorder();
+    let key = TabKey::next();
+    assert!(refreshes.post(key, Arc::clone(&send)));
+    let waiter = waiter(&refreshes, key);
+    wait_until("the waiter to take the first reply", || {
+        refreshes.awaiting(key)
+    });
+    const BURST: usize = 10;
+    for _ in 1..BURST {
+        assert!(!refreshes.post(key, Arc::clone(&send)));
+    }
+    for nth in 0..BURST {
+        answer(&sent, nth, moved());
+    }
+    for resend in 0..3 {
+        wait_until("a resend", || sent_count(&sent) == BURST + resend + 1);
+        answer(&sent, BURST + resend, moved());
+    }
+    let resent = waiter
+        .recv_timeout(WAIT)
+        .unwrap_or_else(|e| panic!("the waiter did not finish: {e}"));
+    assert_eq!((resent, sent_count(&sent)), (3, BURST + 3));
+}
+
+#[test]
+fn a_refresh_superseded_before_its_refusal_is_not_resent() {
+    let refreshes = Arc::new(watcher::Refreshes::default());
+    let (send, sent) = recorder();
+    let key = TabKey::next();
+    assert!(refreshes.post(key, Arc::clone(&send)));
+    let waiter = waiter(&refreshes, key);
+    wait_until("the waiter to take the first reply", || {
+        refreshes.awaiting(key)
+    });
+    assert!(!refreshes.post(key, Arc::clone(&send)));
+    answer(&sent, 0, moved());
+    answer(&sent, 1, landed());
+    let resent = waiter
+        .recv_timeout(WAIT)
+        .unwrap_or_else(|e| panic!("the waiter did not finish: {e}"));
+    assert_eq!((resent, sent_count(&sent)), (0, 2));
+    assert!(
+        refreshes.post(key, send),
+        "a later refresh starts a new waiter"
+    );
+}
+
+fn held_ports(
+    hold: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
+    entered: mpsc::Sender<()>,
+) -> (er_github::Ports, Arc<er_git::FakeGit>) {
+    let entered = Mutex::new(entered);
+    let git = Arc::new(
+        er_git::FakeGit::default()
+            .with_current_branch(Ok("feature".to_string()))
+            .with_detect_base_branch(Ok("main".to_string()))
+            .with_diff_shortstat((0, 0, 0))
+            .with_diff_raw(Ok(String::new()))
+            .with_is_merge_in_progress(false)
+            .with_diff_raw_hook(move || {
+                let held = hold.lock().unwrap_or_else(|e| panic!("{e}")).take();
+                if let Some(release) = held {
+                    let _ = entered.lock().unwrap_or_else(|e| panic!("{e}")).send(());
+                    let _ = release.recv();
+                }
+            }),
+    );
+    let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+    let ports = er_github::Ports {
+        git: Arc::clone(&git) as Arc<dyn er_service::front_end::Git>,
+        github,
+    };
+    (ports, git)
+}
+
+fn diff_fetches(git: &er_git::FakeGit) -> usize {
+    git.calls()
+        .iter()
+        .filter(|call| call.starts_with("diff_raw("))
+        .count()
+}
+
+#[test]
+fn a_watcher_refresh_moved_by_a_switch_is_sent_again() {
+    with_storage(|dir| {
+        let hold: Arc<Mutex<Option<mpsc::Receiver<()>>>> = Arc::default();
+        let (entered_tx, entered) = mpsc::channel();
+        let (ports, git) = held_ports(Arc::clone(&hold), entered_tx);
+        let state = state_over(dir, ports);
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
+        let key = load(&state, &tab, DiffMode::Branch);
+        let before = diff_fetches(&git);
+
+        let (release, held) = mpsc::channel();
+        *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
+        assert!(watcher::refresh(&state.service, key, &tab, true));
+        entered
+            .recv_timeout(WAIT)
+            .unwrap_or_else(|e| panic!("the refresh never fetched: {e}"));
+        let switch = Command::SetDiffMode {
+            key,
+            mode: DiffMode::Unstaged,
+            pr_number: None,
+        };
+        let switched = state.service.send_and_wait(&actor_key(&tab), switch);
+        assert!(switched.is_ok(), "{switched:?}");
+        let _ = release.send(());
+
+        wait_until("the refused refresh to be sent again", || {
+            diff_fetches(&git) == before + 3
+        });
+    });
+}
+
+#[test]
+fn a_switch_moved_by_a_watcher_refresh_is_sent_again() {
+    with_storage(|dir| {
+        let hold: Arc<Mutex<Option<mpsc::Receiver<()>>>> = Arc::default();
+        let (entered_tx, entered) = mpsc::channel();
+        let (ports, git) = held_ports(Arc::clone(&hold), entered_tx);
+        let state = state_over(dir, ports);
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
+        let key = load(&state, &tab, DiffMode::Unstaged);
+        let before = diff_fetches(&git);
+
+        let (release, held) = mpsc::channel();
+        *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
+        let switched = std::thread::scope(|scope| {
+            let switch = scope
+                .spawn(|| content_routes::set_tab_mode(&state, key, "tour", DiffMode::Tour, None));
+            entered
+                .recv_timeout(WAIT)
+                .unwrap_or_else(|e| panic!("the switch never fetched: {e}"));
+            let refresh = Command::RefreshDiff {
+                key,
+                force: false,
+                adopt_head_oid: None,
+                background: true,
+            };
+            let refreshed = state.service.send_and_wait(&actor_key(&tab), refresh);
+            assert!(refreshed.is_ok(), "{refreshed:?}");
+            let _ = release.send(());
+            switch
+                .join()
+                .unwrap_or_else(|_| panic!("the switch panicked"))
+        });
+
+        assert_eq!(switched, Ok(()));
+        assert_eq!(content(&state, key, &tab).tab.mode, DiffMode::Tour);
+        assert_eq!(diff_fetches(&git), before + 3);
+    });
+}
+
+fn held_switch(
+    then: impl FnOnce(&DesktopState, TabKey, &TabDescriptor),
+) -> (Result<(), String>, DiffMode) {
+    let mut outcome = None;
+    with_storage(|dir| {
+        let hold: Arc<Mutex<Option<mpsc::Receiver<()>>>> = Arc::default();
+        let (entered_tx, entered) = mpsc::channel();
+        let (ports, _git) = held_ports(Arc::clone(&hold), entered_tx);
+        let state = state_over(dir, ports);
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
+        let key = load(&state, &tab, DiffMode::Unstaged);
+
+        let (release, held) = mpsc::channel();
+        *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
+        let switched = std::thread::scope(|scope| {
+            let switch = scope
+                .spawn(|| content_routes::set_tab_mode(&state, key, "tour", DiffMode::Tour, None));
+            entered
+                .recv_timeout(WAIT)
+                .unwrap_or_else(|e| panic!("the switch never fetched: {e}"));
+            then(&state, key, &tab);
+            let _ = release.send(());
+            switch
+                .join()
+                .unwrap_or_else(|_| panic!("the switch panicked"))
+        });
+        outcome = Some((switched, content(&state, key, &tab).tab.mode));
+    });
+    outcome.unwrap_or_else(|| panic!("the storage body never ran"))
+}
+
+#[test]
+fn an_older_switch_moved_by_a_newer_one_is_not_sent_again() {
+    let (switched, shown) = held_switch(|state, key, _| {
+        let newer = content_routes::set_tab_mode(state, key, "staged", DiffMode::Staged, None);
+        assert_eq!(newer, Ok(()));
+    });
+    assert_eq!(switched, Ok(()));
+    assert_eq!(shown, DiffMode::Staged);
+}
+
+#[test]
+fn an_older_switch_is_not_sent_again_after_a_switch_back_to_the_shown_mode() {
+    let (switched, shown) = held_switch(|state, key, tab| {
+        let refresh = Command::RefreshDiff {
+            key,
+            force: false,
+            adopt_head_oid: None,
+            background: true,
+        };
+        let refreshed = state.service.send_and_wait(&actor_key(tab), refresh);
+        assert!(refreshed.is_ok(), "{refreshed:?}");
+        let back = content_routes::set_tab_mode(state, key, "unstaged", DiffMode::Unstaged, None);
+        assert_eq!(back, Ok(()));
+    });
+    assert_eq!(switched, Ok(()));
+    assert_eq!(shown, DiffMode::Unstaged);
 }

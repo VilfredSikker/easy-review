@@ -76,6 +76,11 @@ build-ui:
 storybook:
     cd desktop-ui && bun run storybook
 
+# Check the Overview page for horizontal overflow. Needs Storybook running (just storybook) and CHROMIUM_PATH set to a Chromium binary.
+[group('dev/desktop')]
+check-overview-overflow:
+    cd desktop-ui && bun run scripts/check-overview-overflow.ts
+
 # ══════════════════════════ PRODUCTION · RELEASE · INSTALL ════════════════════════
 # Optimized, shippable artifacts. The desktop trio is build → install → release.
 
@@ -120,10 +125,10 @@ sign-release-desktop *ARGS:
 
 # ──────────────────────────────────── test ───────────────────────────────────────
 
-# Test the TUI + engine (scoped to target/tui — fast, no Tauri build).
+# Test every workspace crate but the desktop and the er-lint-gate tool (target/tui — no Tauri build).
 [group('test')]
 test:
-    ./scripts/er-tui.sh test -p er-engine -p er-tui -p er-git -p er-github -p er-store -p er-protocol
+    ./scripts/er-tui.sh test -p er-core -p er-agent -p er-service -p er-tui -p er-git -p er-github -p er-store -p er-protocol -p er-mcp
 
 # Test the desktop (Tauri) backend.
 [group('test')]
@@ -159,6 +164,13 @@ test-herdr-plugin:
 [group('test')]
 test-ui:
     cd desktop-ui && bun run test
+
+# Browser tests for the desktop frontend: installs the headless shell that
+# matches the pinned Playwright, then runs desktop-ui/browser-tests (bun).
+# PLAYWRIGHT_BROWSERS_PATH picks where the browser lands.
+[group('test')]
+test-ui-browser *ARGS:
+    scripts/browser-tests.sh {{ARGS}}
 
 # Test the entire workspace (slow — compiles Tauri into target/).
 [group('test')]
@@ -242,18 +254,6 @@ comment-gate-prune:
 comment-gate-accept:
     cargo run -q -p er-lint-gate --bin er-comment-gate -- --accept
 
-# er-engine is drained and gains no new file: fail on a .rs file under
-# crates/er-engine/src that er-engine-files.txt does not list, or a listed one
-# that is gone (ADR 0098).
-[group('lint')]
-engine-drain:
-    cargo run -q -p er-lint-gate --bin er-engine-drain
-
-# Drop removed engine files from er-engine-files.txt. Never adds one.
-[group('lint')]
-engine-drain-prune:
-    cargo run -q -p er-lint-gate --bin er-engine-drain -- --prune
-
 # Comment lines per file, most first: where /delete-comments should go next.
 [group('lint')]
 comment-report:
@@ -281,67 +281,41 @@ atomic-tmp-check:
 # All static checks: rustfmt, clippy, the frontend type-check and lint gate,
 # and the citation checks (docs, inline comments, atomic temp names).
 [group('lint')]
-lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate engine-drain atomic-tmp-check
+lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate atomic-tmp-check
 
 # ───────────────────────────────── aggregates ────────────────────────────────────
 
 # Mirror the GitHub CI gate, plus the checks CI does not run: format, the
 # clippy and frontend lint gates, tests, docs, inline comments, atomic temp
-# names, the protocol bindings, headless engine builds.
+# names, the protocol bindings, the headless service build.
 [group('ci')]
-ci: fmt-check clippy lint-ui docs-check comments-check comment-gate engine-drain atomic-tmp-check protocol-check test build-engine-headless build-service-headless check-desktop
-
-# Build the headless engine the way CI does (no UI features, then +highlight).
-[group('ci')]
-build-engine-headless:
-    cargo build -p er-engine --no-default-features
-    cargo build -p er-engine --no-default-features --features highlight
+ci: fmt-check clippy lint-ui docs-check comments-check comment-gate atomic-tmp-check protocol-check test build-service-headless check-desktop
 
 # Build the service the way CI does: its own graph, no Tauri system deps, so a
-# service reference to a `watch`- or `highlight`-gated engine module, which a
-# workspace build turns on for another crate, fails here and nowhere else.
+# service reference to a `watch`-gated module, which a workspace build turns on
+# for another crate, fails here and nowhere else.
 [group('ci')]
 build-service-headless:
     cargo check -p er-service --all-targets
 
 # Check the desktop and the TUI each in its own graph, tests included.
-# Resolver 2 unifies er-engine's features in a workspace build, so only these
-# checks fail when either front end relies on an engine feature (`watch`,
-# `highlight`) that only another crate turns on.
+# Resolver 2 unifies er-service's features in a workspace build, so only these
+# checks fail when either front end relies on a service feature (`watch`) that
+# only another crate turns on.
 [group('ci')]
 check-desktop:
     cargo check -p er-desktop --all-targets
     cargo check -p er-tui --all-targets
 
-# Fast local pre-commit gate: format the tree, clippy, then TUI/engine tests.
+# Fast local pre-commit gate: format the tree, clippy, then the tests.
 [group('ci')]
 verify: fmt clippy test
 
 # ──────────────────────────────── quality ──────────────────────────────────────
-# Code-quality tooling: CRAP metric (crates/er-crap) and mutation testing.
-# See docs/quality-checks.md for the metric definition and conventions.
+# Code-quality tooling: on-demand mutation testing. See docs/quality-checks.md.
 
-# CRAP tool tests (formula, complexity analyzer, LCOV parser, positive + negative gate fixtures).
-[group('quality')]
-crap-test:
-    cargo test -p er-crap
-
-# Compute the CRAP metric for er-engine + er-tui from real coverage and gate on the threshold.
-# Needs `cargo llvm-cov` (install: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview).
-[group('quality')]
-crap:
-    @command -v cargo-llvm-cov >/dev/null || { echo "missing cargo-llvm-cov — install with: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview"; exit 1; }
-    cargo llvm-cov -p er-engine -p er-tui --lcov --output-path lcov.info
-    cargo run -p er-crap -- --lcov lcov.info --path crates/er-engine --path crates/er-tui --fail-above
-
-# CRAP report without failing the gate (informational).
-[group('quality')]
-crap-report:
-    @command -v cargo-llvm-cov >/dev/null || { echo "missing cargo-llvm-cov — install with: cargo binstall cargo-llvm-cov && rustup component add llvm-tools-preview"; exit 1; }
-    cargo llvm-cov -p er-engine -p er-tui --lcov --output-path lcov.info
-    cargo run -p er-crap -- --lcov lcov.info --path crates/er-engine --path crates/er-tui
-
-# Mutation-test the engine on demand; stamps quality/mutants-last-run.txt (not scheduled — see docs/quality-checks.md).
+# Mutation-test er-core and er-store on demand, or the crates named (`just mutants er-agent`).
+# Only the default run stamps quality/mutants-last-run.txt (not scheduled — see docs/quality-checks.md).
 #
 # cargo-mutants exits 2 when mutants survive — the usual result, and the reason a baseline is
 # wanted at all. Two things conspire to swallow it: just stops the recipe on the first failing
@@ -350,9 +324,9 @@ crap-report:
 # are exempt from `set -e`. Only 0 (all caught) and 2 (survivors) count as a completed run;
 # anything else leaves the log alone rather than claiming a baseline never produced.
 [group('quality')]
-mutants:
+mutants *CRATES:
     @command -v cargo-mutants >/dev/null || { echo "missing cargo-mutants — install with: cargo binstall cargo-mutants"; exit 1; }
-    @if cargo mutants -p er-engine; then rc=0; else rc=$?; fi; if [ $rc -eq 0 ] || [ $rc -eq 2 ]; then mkdir -p quality; date +%F > quality/mutants-last-run.txt; echo "Recorded last run in quality/mutants-last-run.txt"; else echo "Did not record a run date: cargo-mutants exited $rc (only 0 = all caught and 2 = survivors are completed runs)."; fi; echo "HTML report: mutants.out/mutants.html"; exit $rc
+    @crates="{{CRATES}}"; stamp=0; if [ -z "$crates" ]; then crates="er-core er-store"; stamp=1; fi; pkgs=""; for c in $crates; do pkgs="$pkgs -p $c"; done; if cargo mutants $pkgs; then rc=0; else rc=$?; fi; if [ $stamp -eq 0 ]; then echo "Did not record a run date: only the default run (er-core, er-store) is recorded."; elif [ $rc -eq 0 ] || [ $rc -eq 2 ]; then mkdir -p quality; date +%F > quality/mutants-last-run.txt; echo "Recorded last run in quality/mutants-last-run.txt"; else echo "Did not record a run date: cargo-mutants exited $rc (only 0 = all caught and 2 = survivors are completed runs)."; fi; echo "HTML report: mutants.out/mutants.html"; exit $rc
 
 # Show the age of the last mutation run; exit 1 when stale (default 30 days).
 [group('quality')]

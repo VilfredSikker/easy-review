@@ -19,10 +19,8 @@ fn project(id: &str, root: &str, remote: Option<&str>) -> ProjectRecord {
 }
 
 fn save(file: &ProjectsFile) {
-    let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-    er_engine::store_registry::store()
-        .write_durable(&key, file)
-        .unwrap();
+    let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+    er_store::layout::store().write_durable(&key, file).unwrap();
     projects::invalidate_load_cache();
 }
 
@@ -69,7 +67,7 @@ fn version(owner: &AppOwner, key: &ResourceKey) -> u64 {
 
 fn in_storage(test: impl FnOnce()) {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), test);
+    er_store::root::with_test_storage_root(tmp.path(), test);
 }
 
 /// A refresh that gives one project's branch a worktree moves that
@@ -347,12 +345,7 @@ fn no_sidebar_resource_says_what_is_active() {
 #[test]
 fn the_owner_never_names_the_app() {
     let text = production_source("src/app_records/app_owner.rs");
-    for name in [
-        "AppState",
-        "er_engine::app",
-        "Mutex<App>",
-        "crate::route_helpers",
-    ] {
+    for name in ["AppState", "Mutex<App>", "crate::route_helpers"] {
         assert!(!text.contains(name), "app_owner.rs names {name}");
     }
 }
@@ -369,7 +362,7 @@ fn an_inbox_write_moves_the_inbox() {
         assert_eq!(owner.inbox(), (0, er_protocol::Inbox::default()));
         assert_eq!(version(&owner, &ResourceKey::Inbox), 0);
 
-        owner.read_inbox_prefs_from(|| Some(er_engine::config::InboxConfig::default()));
+        owner.read_inbox_prefs_from(|| Some(er_core::config::InboxConfig::default()));
         owner.publish();
         let (before, inbox) = owner.inbox();
         assert!(before > 0);
@@ -428,11 +421,11 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
             let names: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
             lock(&hears).push(format!("{kind}: {}", names.join(" ")));
         });
-        let github = |json: &[u8]| -> Arc<dyn er_github::GitHub> {
-            Arc::new(er_github::FakeGitHub::default().with_pr_list_json(Ok(json.to_vec())))
+        let github = || -> Arc<dyn er_github::GitHub> {
+            Arc::new(er_github::FakeGitHub::default().with_pr_list_summaries(Ok(Vec::new())))
         };
 
-        assert!(owner.refresh_prs(github(b"[]")).is_empty());
+        assert!(owner.refresh_prs(github()).is_empty());
         assert_eq!(
             *lock(&heard),
             [
@@ -442,7 +435,7 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
         );
 
         lock(&heard).clear();
-        assert!(owner.refresh_remote_prs(github(b"[]"), "acme/a"));
+        assert_eq!(owner.refresh_remote_prs(github(), "acme/a"), Ok(()));
         assert_eq!(*lock(&heard), ["pr_list_fetch: count remote ms"]);
     });
 }
@@ -563,12 +556,67 @@ fn a_refresh_now_shows_its_status_before_it_returns() {
         owner.publish();
         let clock = owner.status_fetch_revision(&status_key(7));
 
-        owner.refresh_status_now("acme", "widgets", 7);
+        owner.refresh_status_now(&er_github::FakeGitHub::default(), "acme", "widgets", 7);
         let (version, held) = owner.pr_status("acme/widgets", 7);
         assert!(version > 0, "the refresh moved no version");
         assert_eq!(held.status.map(|s| s.title).as_deref(), Some("Closed"));
         assert_eq!(owner.status_fetch_revision(&status_key(7)), clock + 2);
         assert!(!owner.status_fetching(&status_key(7)));
+    });
+}
+
+#[test]
+fn a_read_kick_holds_the_next_read_off_even_when_its_fetch_panics() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        owner.set_status_source(|_, _, _| panic!("the fetch died"));
+        let github: Arc<dyn er_github::GitHub> = Arc::new(er_github::FakeGitHub::default());
+        let key = status_key(7);
+        owner.kick_status_on_read(github, "acme".into(), "widgets".into(), 7);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while owner.status_fetch_revision(&key) < 2 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            owner.status_fetch_revision(&key),
+            2,
+            "the fetch never ended"
+        );
+        assert!(!owner.claim_status_read(&key, std::time::Instant::now()));
+    });
+}
+
+#[test]
+fn a_failed_status_fetch_holds_reads_off_longer_after_each_failure() {
+    in_storage(|| {
+        let owner = Arc::new(owner());
+        owner.set_status_source(|_, _, _| None);
+        let github = er_github::FakeGitHub::default();
+        let key = status_key(7);
+        let start = std::time::Instant::now();
+        assert!(owner.claim_status_read(&key, start));
+
+        assert_eq!(
+            owner.fetch_and_store_github_status(&github, "acme", "widgets", 7),
+            super::StatusFetched::Failed
+        );
+        let after = |secs| start + std::time::Duration::from_secs(secs);
+        assert!(!owner.claim_status_read(&key, after(1)));
+        assert!(!owner.claim_status_read(&key, after(44)));
+        assert!(owner.claim_status_read(&key, after(76)));
+
+        assert_eq!(
+            owner.fetch_and_store_github_status(&github, "acme", "widgets", 7),
+            super::StatusFetched::Failed
+        );
+        assert!(!owner.claim_status_read(&key, after(89)));
+        assert!(owner.claim_status_read(&key, after(151)));
+
+        for _ in 0..8 {
+            owner.fetch_and_store_github_status(&github, "acme", "widgets", 7);
+        }
+        assert!(!owner.claim_status_read(&key, after(224)));
+        assert!(owner.claim_status_read(&key, after(301)));
     });
 }
 
@@ -592,5 +640,258 @@ fn a_status_fetch_moves_only_its_own_revision() {
         assert_eq!(owner.status_fetch_revision(&mine), 2);
         assert_eq!(owner.status_fetch_revision(&other), 2);
         assert_eq!(owner.status_fetched().len(), 2);
+    });
+}
+
+#[test]
+fn a_stored_status_carries_its_template_gaps_to_the_wire() {
+    let mut record = status_of(7, "Widgets");
+    record.body_gaps = vec!["The Problem".into(), "How we fix".into()];
+    assert_eq!(
+        super::github_status(&record, None).body_gaps,
+        vec!["The Problem", "How we fix"]
+    );
+}
+
+fn reviewer(
+    name: &str,
+    state: Option<&str>,
+    commit: Option<&str>,
+) -> crate::app_records::sidebar::GhReviewerSummary {
+    crate::app_records::sidebar::GhReviewerSummary {
+        reviewer: name.into(),
+        is_team: false,
+        requested: false,
+        state: state.map(Into::into),
+        commit_oid: commit.map(Into::into),
+    }
+}
+
+#[test]
+fn github_status_marks_an_approval_on_an_older_commit() {
+    let head = "def5678".repeat(5);
+    let old = "abc1234".repeat(5);
+    let mut record = status_of(7, "Widgets");
+    record.head_oid = head.clone();
+    record.reviewers = vec![
+        reviewer("bob", Some("APPROVED"), Some(&old)),
+        reviewer("carol", Some("APPROVED"), Some(&head)),
+        reviewer("dan", Some("DISMISSED"), Some(&old)),
+        reviewer("erin", Some("APPROVED"), None),
+        reviewer("fay", None, None),
+    ];
+    let wire = super::github_status(&record, None).reviewers;
+    let marked: Vec<(&str, bool)> = wire
+        .iter()
+        .map(|r| (r.reviewer.as_str(), r.covers_older_commit))
+        .collect();
+    assert_eq!(
+        marked,
+        vec![
+            ("bob", true),
+            ("carol", false),
+            ("dan", false),
+            ("erin", false),
+            ("fay", false),
+        ]
+    );
+    assert_eq!(wire[0].commit_oid.as_deref(), Some(old.as_str()));
+}
+
+fn listed_status(
+    state: &str,
+    reviewer: &str,
+    review: Option<&str>,
+) -> crate::app_records::sidebar::GithubStatusRecord {
+    let mut status = status_of(7, "Widgets");
+    status.state = state.into();
+    status.reviewers = vec![crate::app_records::sidebar::GhReviewerSummary {
+        reviewer: reviewer.into(),
+        is_team: false,
+        requested: review.is_none(),
+        state: review.map(Into::into),
+        commit_oid: None,
+    }];
+    status
+}
+
+fn listed_owner() -> AppOwner {
+    save(&ProjectsFile {
+        projects: vec![project("w", "/src/widgets", Some("acme/widgets"))],
+        active_id: None,
+    });
+    let owner = owner();
+    lock(&owner.pr_cache).insert("acme/widgets".into(), vec![pr(7, "feature", "alice")]);
+    owner.publish();
+    assert_eq!(listed(&owner).to_review, vec![7]);
+    owner
+}
+
+fn listed(owner: &AppOwner) -> er_protocol::ProjectPrs {
+    owner.prs("acme/widgets").1.projects.remove(0)
+}
+
+fn store(owner: &AppOwner, status: crate::app_records::sidebar::GithubStatusRecord) -> bool {
+    let ticket = crate::app_records::gh_status_cache::begin_fetch();
+    owner.store_github_status(status_key(7), ticket, status)
+}
+
+#[test]
+fn a_fetched_status_with_my_approval_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let before = version(&owner, &prs_key("acme/widgets"));
+
+        assert!(store(&owner, listed_status("OPEN", "Me", Some("APPROVED"))));
+
+        assert!(version(&owner, &prs_key("acme/widgets")) > before);
+        assert!(listed(&owner).to_review.is_empty());
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.approved_by_me));
+    });
+}
+
+#[test]
+fn a_fetched_status_that_requests_changes_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        assert!(store(
+            &owner,
+            listed_status("OPEN", "me", Some("CHANGES_REQUESTED"))
+        ));
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn a_fetched_merged_status_moves_the_pr_to_recently_merged() {
+    in_storage(|| {
+        let owner = listed_owner();
+
+        assert!(store(
+            &owner,
+            listed_status("MERGED", "bob", Some("APPROVED"))
+        ));
+
+        let lists = listed(&owner);
+        assert!(lists.to_review.is_empty());
+        assert_eq!(lists.recently_merged, vec![7]);
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.state == "MERGED"));
+    });
+}
+
+#[test]
+fn a_status_without_my_review_leaves_the_pr_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let before = version(&owner, &prs_key("acme/widgets"));
+
+        assert!(store(&owner, listed_status("OPEN", "me", None)));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+        assert_eq!(version(&owner, &prs_key("acme/widgets")), before);
+    });
+}
+
+#[test]
+fn a_superseded_status_leaves_the_list_as_it_is() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let older = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(store(
+            &owner,
+            listed_status("OPEN", "bob", Some("APPROVED"))
+        ));
+
+        let stale = listed_status("CLOSED", "me", Some("APPROVED"));
+        assert!(!owner.store_github_status(status_key(7), older, stale));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+    });
+}
+
+#[test]
+fn a_status_for_a_pr_the_list_lacks_adds_no_row() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let mut status = listed_status("MERGED", "me", Some("APPROVED"));
+        status.number = 9;
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(owner.store_github_status(("acme".into(), "widgets".into(), 9), ticket, status));
+
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs.rows.iter().all(|row| row.number == 7));
+    });
+}
+
+#[test]
+fn a_list_refreshed_after_the_status_fetch_began_keeps_its_row() {
+    in_storage(|| {
+        let owner = listed_owner();
+        lock(&owner.pr_fetched_at).insert("acme/widgets".into(), 2_000);
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        let merged = listed_status("MERGED", "me", Some("APPROVED"));
+
+        assert!(owner.store_status_begun(status_key(7), ticket, 1_000, merged.clone()));
+
+        assert_eq!(listed(&owner).to_review, vec![7]);
+        let (_, prs) = owner.prs("acme/widgets");
+        assert!(prs
+            .rows
+            .iter()
+            .any(|row| row.number == 7 && row.state == "OPEN"));
+
+        let ticket = crate::app_records::gh_status_cache::begin_fetch();
+        assert!(owner.store_status_begun(status_key(7), ticket, 3_000, merged));
+        assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn a_just_merged_pr_leads_a_full_recently_merged() {
+    in_storage(|| {
+        let owner = listed_owner();
+        {
+            let mut cache = lock(&owner.pr_cache);
+            let rows = cache.get_mut("acme/widgets").unwrap();
+            for number in 100..130 {
+                let mut row = pr(number, "old", "alice");
+                row.state = "MERGED".into();
+                row.merged_at = Some(format!("2020-01-01T00:00:{:02}Z", number - 100));
+                rows.push(row);
+            }
+        }
+
+        assert!(store(
+            &owner,
+            listed_status("MERGED", "bob", Some("APPROVED"))
+        ));
+
+        let merged = listed(&owner).recently_merged;
+        assert_eq!(
+            merged.len(),
+            crate::app_records::sidebar::RECENTLY_MERGED_LIMIT
+        );
+        assert_eq!(merged.first(), Some(&7));
+    });
+}
+
+#[test]
+fn a_fetched_draft_status_takes_the_pr_off_to_review() {
+    in_storage(|| {
+        let owner = listed_owner();
+        let mut status = listed_status("OPEN", "me", None);
+        status.is_draft = true;
+
+        assert!(store(&owner, status));
+
+        assert!(listed(&owner).to_review.is_empty());
     });
 }

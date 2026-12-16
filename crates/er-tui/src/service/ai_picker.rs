@@ -22,7 +22,7 @@ use crate::screen::view::{HubItem, HubKind};
 
 /// The AI hub's rows with no review flow: a label and
 /// its key hint. `None` is the Advanced header.
-const AI_HUB_ROWS: [Option<(&str, &str)>; 22] = [
+const AI_HUB_ROWS: [Option<(&str, &str)>; 23] = [
     Some(("Review", "")),
     Some(("Triage branch", "")),
     None,
@@ -32,6 +32,7 @@ const AI_HUB_ROWS: [Option<(&str, &str)>; 22] = [
     Some((SPECIALIZED, "")),
     Some(("Professor", "")),
     Some(("Validate review", "")),
+    Some((ai_runs::FIX_FINDINGS, "")),
     Some(("Answer questions", "")),
     Some(("Address notes", "")),
     Some((CHANGE_SELECTION, "")),
@@ -64,6 +65,7 @@ pub struct HubFacts {
     pub(super) has_unanswered: bool,
     pub(super) has_unaddressed: bool,
     pub(super) comment_count: usize,
+    pub(super) open_must_fix: usize,
     flow: FlowFacts,
 }
 
@@ -85,6 +87,7 @@ impl HubFacts {
                 .github_comments
                 .as_ref()
                 .map_or(0, er_service::front_end::ai::count_eligible_github_comments),
+            open_must_fix: er_service::open_findings(ai).0.must_fix,
             flow,
         }
     }

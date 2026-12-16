@@ -43,4 +43,18 @@ describe("BrowserViewAdapter", () => {
     queued.splice(0).at(-1)?.();
     expect(s.released).toEqual(['{"kind":"view","tab":11}']);
   });
+
+  it("names the tab its last read painted until it reads again", () => {
+    const s = store();
+    let active: number | null = 12;
+    const view = new BrowserViewAdapter({ store: s, activeKey: () => active, later: () => {} });
+    expect(view.tab).toBe(12);
+    view.read();
+    active = 11;
+    expect(view.tab).toBe(12);
+    view.read();
+    expect(view.tab).toBe(11);
+    active = null;
+    expect(view.tab).toBe(11);
+  });
 });

@@ -1,5 +1,5 @@
 //! The file watcher on the active tab's root. One refresh per tab is
-//! out at a time; er-engine's `FileWatcher` owns the threads.
+//! out at a time; the service's `FileWatcher` owns the threads.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};

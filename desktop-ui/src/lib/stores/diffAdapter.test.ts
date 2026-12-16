@@ -11,6 +11,8 @@ import type { Hunk } from "$lib/protocol/generated/Hunk";
 import type { PageView, FileView, ThreadView } from "$lib/pageTypes";
 import { DiffAdapter, diffKey, prStale, tabIsStale, wireDiffCommand, type DiffSlice, type HunkSource } from "./diffAdapter";
 import { ResourceStore } from "./resourceStore";
+import { perfState } from "$lib/perf/recorder";
+import { restoreProfileSwitch, useProfileSwitch } from "$lib/perf/testSupport";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -210,6 +212,19 @@ describe("DiffAdapter", () => {
       { kind: "set_filter", tab: KEY, query: "" },
       { kind: "refresh_diff", tab: KEY, sync: true },
     ]);
+  });
+
+  it("times a switch's ack and its refetch apart", async () => {
+    useProfileSwitch("1");
+    try {
+      const { store } = backend([{ version: 1, value: { kind: "diff", ...tabDiff() } }]);
+      await adapter(store).route("set_mode", { mode: "tour" });
+      const kinds = perfState.aggregator.summary(performance.now()).map((r) => r.kind);
+      expect(kinds).toContain("diff_command_ack");
+      expect(kinds).toContain("diff_command_refetch");
+    } finally {
+      restoreProfileSwitch();
+    }
   });
 
   it("maps each of the ten commands", () => {

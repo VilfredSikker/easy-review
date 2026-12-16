@@ -41,6 +41,7 @@ export function joinThreads(hunks: readonly Hunk[], threads: readonly ThreadView
 
 const NONE: readonly ThreadView[] = [];
 const byFile = new WeakMap<readonly ThreadView[], Map<string, ThreadView[]>>();
+let lastGroups = new Map<string, ThreadView[]>();
 const joined = new WeakMap<readonly Hunk[], { threads: readonly ThreadView[]; hunks: HunkView[] }>();
 
 /** The threads on `path`, grouped once per thread list. */
@@ -53,9 +54,18 @@ export function threadsOn(threads: readonly ThreadView[], path: string): readonl
       if (group) group.push(thread);
       else groups.set(thread.file, [thread]);
     }
+    for (const [file, group] of groups) {
+      const prior = lastGroups.get(file);
+      if (prior && sameItems(prior, group)) groups.set(file, prior);
+    }
+    lastGroups = groups;
     byFile.set(threads, groups);
   }
   return groups.get(path) ?? NONE;
+}
+
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
 }
 
 /** `joinThreads`, kept while the hunks and the file's threads are the same arrays, so an unchanged file keeps its rows. */

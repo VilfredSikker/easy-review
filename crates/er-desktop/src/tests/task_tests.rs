@@ -1,10 +1,11 @@
+use er_service::test_support::{er_agent, er_core, er_git, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::task_target::BackgroundTaskTarget;
-use er_engine::TabKey;
+use er_core::task_target::BackgroundTaskTarget;
 use er_protocol::{Command, Resource, ResourceKey, TaskJob};
+use er_service::front_end::TabKey;
 use er_service::test_support::{open_gate, Agent};
 use er_service::WorkspaceDeps;
 
@@ -43,7 +44,7 @@ fn tasking(dir: &ReviewFlowTestDir, cap: usize) -> (DesktopState, Agent) {
 fn tasking_on(
     dir: &ReviewFlowTestDir,
     cap: usize,
-    ports: er_engine::ports::Ports,
+    ports: er_github::Ports,
 ) -> (DesktopState, Agent) {
     let agent = Agent::in_dir(dir.path());
     let path = agent.settings.join("config.toml");
@@ -102,8 +103,9 @@ fn launch(state: &DesktopState, dir: &Path, kind: &str, branch: &str) -> er_serv
         prepared_diff: false,
         host_write_diagram: None,
         scoped_stamp: None,
+        scoped_inputs: None,
         config,
-        selection: er_engine::config::AiSelection {
+        selection: er_service::front_end::config::AiSelection {
             provider_id,
             model_id,
             effort,
@@ -217,7 +219,7 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
         let mut importance = launch(
             &state,
             dir.path(),
-            er_engine::ai::prompts::IMPORTANCE_TASK_KIND,
+            er_agent::prompts::IMPORTANCE_TASK_KIND,
             "feature",
         );
         importance.target.repo_root.clone_from(&tab.repo_root);
@@ -237,12 +239,13 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
             }
         };
         assert_eq!(tier().as_deref(), Some("ai"));
-        let committed = er_engine::config::RiskRuleProposal {
+        use er_service::front_end::config::CommitRiskRuleProposal as _;
+        let committed = er_service::front_end::config::RiskRuleProposal {
             repo: "widgets".into(),
             rules: [("src/f2.rs".to_string(), "low".into())].into(),
             ..Default::default()
         };
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         assert!(committed.commit_to_store("widgets", &store).is_ok());
 
         crate::task_hooks::finish(&state, &importance, Ok(()));
@@ -403,8 +406,10 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
             let kinds: Vec<String> = tasks(&state).into_iter().map(|row| row.kind).collect();
             assert!(kinds.iter().any(|k| k == kind), "{kind}: {kinds:?}");
         }
-        let listed = std::fs::read_to_string(Path::new(&bucket).join("review-files.txt"));
-        assert_eq!(listed.ok().as_deref(), Some("src/f1.rs\n"));
+        assert!(
+            !Path::new(&bucket).join("review-files.txt").exists(),
+            "a scoped run narrowed the bucket instead of its staging"
+        );
         release(&state, &agent);
     });
 }
@@ -654,7 +659,7 @@ fn a_sidebar_triage_queues_on_the_host() {
                 .with_detect_base_branch(Ok("main".to_string()))
                 .with_diff_raw_range(Ok(raw_diff())),
         );
-        state.ports = er_engine::ports::Ports::with_git(git);
+        state.ports = er_github::Ports::with_git(git);
         let root = dir.path().join("a");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
         let root = root.to_string_lossy().into_owned();
@@ -694,7 +699,7 @@ fn a_sidebar_triage_sends_one_notice() {
                 .with_detect_base_branch(Ok("main".to_string()))
                 .with_diff_raw_range(Ok(raw_diff())),
         );
-        state.ports = er_engine::ports::Ports::with_git(git);
+        state.ports = er_github::Ports::with_git(git);
         let root = dir.path().join("a");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
         let root = root.to_string_lossy().into_owned();
@@ -729,7 +734,7 @@ fn the_tick_is_off_the_app() {
 
 fn note(
     state: &DesktopState,
-    (key, tab): &(TabKey, er_engine::tabs_record::TabDescriptor),
+    (key, tab): &(TabKey, er_service::front_end::tabs_record::TabDescriptor),
 ) -> String {
     let content = state
         .service
@@ -814,7 +819,7 @@ fn a_note_goes_to_the_agent_on_a_detached_head() {
                 .with_rev_parse_verify(Ok(Some("b".repeat(40))))
                 .with_is_merge_in_progress(false),
         );
-        let (state, agent) = tasking_on(dir, 50, er_engine::ports::Ports::with_git(git));
+        let (state, agent) = tasking_on(dir, 50, er_github::Ports::with_git(git));
         let tab = open(&state, dir.path(), "a");
         let id = note(&state, &tab);
         let content = state
@@ -872,6 +877,57 @@ fn a_validation_starts_on_the_host() {
 }
 
 #[test]
+fn fix_findings_queues_a_run() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let tab = open(&state, dir.path(), "a");
+        let bucket = bucket(&state, &tab);
+        let review = serde_json::json!({
+            "version": 1,
+            "diff_hash": "h",
+            "created_at": "2026-11-23T00:00:00Z",
+            "files": { "src/f0.rs": { "risk": "high", "findings": [
+                { "id": "f-1", "severity": "high", "title": "Leak", "line_start": 1 },
+                { "id": "f-2", "severity": "low", "title": "Name", "line_start": 2 }
+            ] } }
+        });
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            Path::new(&bucket),
+            review,
+        );
+        let reloaded = state.service.send_and_wait(
+            &crate::service::actor_key(&tab.1),
+            er_service::Command::ReloadSidecars { key: tab.0 },
+        );
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let command = Command::FixFindings {
+            tab: er_service::wire_tab_key(tab.0),
+            finding_ids: None,
+        };
+        let sent = send(&state, "fix_findings", command);
+        assert!(sent.is_ok(), "{sent:?}");
+        let row = tasks(&state)
+            .into_iter()
+            .find(|row| row.kind == er_service::runs::fix::FIX_FINDINGS_COMMAND)
+            .unwrap_or_else(|| panic!("no fix task: {:?}", tasks(&state)));
+        assert_eq!(
+            (row.er_dir.as_str(), row.status.as_str()),
+            (bucket.as_str(), "running")
+        );
+        let again = Command::FixFindings {
+            tab: er_service::wire_tab_key(tab.0),
+            finding_ids: None,
+        };
+        let refused = send(&state, "fix_findings", again).err();
+        assert!(
+            refused.is_some_and(|e| e.message.contains("already fixing findings")),
+            "a second fix waits for the first"
+        );
+        release(&state, &agent);
+    });
+}
+
+#[test]
 fn two_clicks_at_once_queue_one_task() {
     with_storage(|dir| {
         let (state, agent) = tasking(dir, 1);
@@ -912,7 +968,7 @@ impl Launches {
         self.count.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn launch(&self) -> anyhow::Result<er_engine::agent_prompt::AgentPromptRun> {
+    fn launch(&self) -> anyhow::Result<er_service::front_end::agent_prompt::AgentPromptRun> {
         self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(2));
         let (tx, result) = std::sync::mpsc::channel();
@@ -920,8 +976,8 @@ impl Launches {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(tx);
-        Ok(er_engine::agent_prompt::AgentPromptRun {
-            run: er_engine::jobs::AgentRunHandle::new(),
+        Ok(er_service::front_end::agent_prompt::AgentPromptRun {
+            run: er_agent::jobs::AgentRunHandle::new(),
             result,
         })
     }

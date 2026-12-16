@@ -8,16 +8,16 @@
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+use crate::review_flow::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
+use crate::review_flow::driver::ReviewFlowInputs;
+use crate::tab_key::TabKey;
 use er_agent::job::{JobError, JobProgress};
+use er_agent::jobs::{JobId, JobResult, JobSubmission};
 use er_core::arena::model::{ArenaScope, ReviewerRef, Verdict};
-use er_engine::arena::{ArenaBatchStartParams, ArenaDiffPreview, ArenaStartParams};
-use er_engine::config::ErConfig;
-use er_engine::jobs::{JobId, JobResult, JobSubmission};
-use er_engine::review_flow_driver::ReviewFlowInputs;
-use er_engine::tab_identity::DiffMode;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::task_target::BackgroundTaskTarget;
-use er_engine::TabKey;
+use er_core::config::ErConfig;
+use er_core::tab_identity::DiffMode;
+use er_core::tabs_record::TabDescriptor;
+use er_core::task_target::BackgroundTaskTarget;
 
 use crate::freshness::RemoteTips;
 use crate::workspace::WorkspaceTarget;
@@ -89,6 +89,12 @@ pub enum Command {
         body: String,
         source: String,
     },
+    PlaceDocumentThreads {
+        context: TabContext,
+        file: String,
+        preview_key: String,
+        source: String,
+    },
     ReplyToThread {
         context: TabContext,
         parent_id: String,
@@ -126,16 +132,21 @@ pub enum Command {
         ai_assist: bool,
         client_id: Option<String>,
     },
-    /// Remove a finding from the review, with the threads linked to it and
-    /// its promotion entry.
     DismissFinding {
         context: TabContext,
         finding_id: String,
+        disposition: er_core::dispositions::DispositionKind,
+        reason: Option<String>,
     },
     SetFindingResolved {
         context: TabContext,
         finding_id: String,
         resolved: bool,
+    },
+    ApplyFindingFix {
+        context: TabContext,
+        finding_id: String,
+        edit: crate::finding_fix::FixEdit,
     },
     /// Delete the threads linked to a finding; the finding stays.
     RemoveFindingThread {
@@ -192,7 +203,7 @@ pub enum Command {
         context: TabContext,
         target: AnnotationTarget,
         body: String,
-        kind: er_engine::ai::CommentType,
+        kind: er_core::comments::CommentType,
         reply_to: String,
         ai_action: Option<String>,
     },
@@ -237,6 +248,11 @@ pub enum Command {
         body: String,
         client_id: Option<String>,
     },
+    SetGithubThreadResolved {
+        context: TabContext,
+        id: String,
+        resolved: bool,
+    },
     /// Delete a posted comment and its posted replies on GitHub, then their
     /// local rows. A refused delete keeps every row.
     DeleteGithubComment {
@@ -274,6 +290,7 @@ pub enum Command {
         context: TabContext,
         target: ReviewLineTarget,
         body: String,
+        expected_head: String,
     },
     RemovePendingReviewComment {
         context: TabContext,
@@ -283,6 +300,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
 
     /// Post a PR-wide comment. A resend with the same `client_id` finds the
@@ -303,6 +321,7 @@ pub enum Command {
         context: TabContext,
         event: ReviewEvent,
         summary: String,
+        expected_head: String,
     },
     /// Run one of the PR card's branch actions on `pr`. `cached` is the
     /// status the card showed, which a branch delete or restore reads the
@@ -329,6 +348,7 @@ pub enum Command {
         key: TabKey,
         force: bool,
         adopt_head_oid: Option<String>,
+        background: bool,
     },
     /// What the desktop's probes read from origin for a loaded tab: its
     /// base's tip and its PR's head. Measured against the tab off the actor;
@@ -449,13 +469,13 @@ pub enum Command {
 }
 
 /// What started a comment sync, which decides how fresh the read must be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncSource {
     /// The user asked. `force` skips the hover-prefetch bundle.
     Manual { force: bool },
-    /// The periodic tick. Always reads GitHub, then drops the cached bundle so
-    /// a later manual pull cannot go back to an older one.
-    Background,
+    /// The periodic tick. Always reads the comments and drops the cached
+    /// bundle; a PR diff read at the same head is reused (ADR 0119).
+    Background { head_oid: Option<String> },
 }
 
 /// A line the composer selected for the pending review, in its side's numbering.
@@ -511,10 +531,12 @@ pub enum FlowCommand {
     Start {
         context: FlowContext,
         scope: String,
+        full: bool,
     },
     Rerun {
         context: FlowContext,
         er_dir: String,
+        scope: String,
     },
     Confirm {
         context: FlowContext,
@@ -683,7 +705,7 @@ impl TabContext {
     /// directory it was opened from, not its repo, so it keys on the remote.
     pub fn workspace_key(&self) -> String {
         let root = (!self.is_remote).then_some(self.repo_root.as_str());
-        er_engine::tab_identity::workspace_key(root, self.remote_repo.as_deref().unwrap_or(""))
+        er_core::tab_identity::workspace_key(root, self.remote_repo.as_deref().unwrap_or(""))
     }
 }
 
@@ -773,6 +795,9 @@ pub enum Reply {
     /// A finding, checklist or review write landed, and the tabs that read
     /// the bucket hold its AI state.
     AiWritten,
+    DocumentThreadsPlaced {
+        tabs: usize,
+    },
     JobStarted {
         job: JobId,
     },

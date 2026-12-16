@@ -90,7 +90,7 @@ mod imp {
                 completion: &block2::DynBlock<dyn Fn()>,
             ) {
                 if let Some(handle) = APP_HANDLE.get() {
-                    if let Some(window) = handle.get_webview_window("main") {
+                    if let Some(window) = handle.get_window("main") {
                         let _ = window.show();
                         let _ = window.set_focus();
                     }

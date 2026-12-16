@@ -44,7 +44,7 @@ Importance is a set of **declared rules** in the user's global config, keyed by 
 
 Precedence runs most-specific-first: exact path, then glob, then file type, then a
 default. The shape mirrors `PackagesConfig`
-(`crates/er-engine/src/config/mod.rs:92`), which already gives `[packages.<name>]`
+(`crates/er-core/src/config/mod.rs`), which already gives `[packages.<name>]`
 tables in the same file.
 
 An agent generates those rules, using import counting as internal legwork. The count

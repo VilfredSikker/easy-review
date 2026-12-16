@@ -4,13 +4,14 @@
 //! resource answers the engine's shape.
 
 use crate::uninstall::{UninstallOptions, UninstallPreview};
-use er_core::risk_rules::{RiskRuleSource, RiskTier};
-use er_engine::config::{
-    AiModelInfo, AiProviderInfo, ConfigFieldValue, ConfigHubFieldDto, DisplayConfig, FeatureFlags,
-    ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, RiskRuleDto,
+use er_core::config::{
+    ConfigFieldValue, ConfigHubFieldDto, ReviewModelGroups, ReviewModelRef, RiskRuleDto,
 };
+use er_core::config::{DisplayConfig, FeatureFlags};
+use er_core::risk_rules::{RiskRuleSource, RiskTier};
 use er_protocol as wire;
 
+use crate::config::{AiModelInfo, AiProviderInfo, ModelUpsert, ProviderUpsert};
 use crate::settings::{SettingsCommand, SettingsView};
 
 pub fn settings_resource(view: &SettingsView) -> wire::Settings {
@@ -188,6 +189,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::ClearReadInboxItems
         | wire::Command::ClearInboxItems { .. }
         | wire::Command::RefreshNotifications
+        | wire::Command::RefreshPrStatus { .. }
         | wire::Command::TestNativeNotification
         | wire::Command::OpenInboxItem { .. }
         | wire::Command::PrefetchInboxItem { .. }
@@ -207,7 +209,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::PrefetchPrOpen { .. }
         | wire::Command::PrefetchRemotePrOpen { .. }
         | wire::Command::UpdateTabBrowser { .. }
-        | wire::Command::CycleTabBrowserLayout
+        | wire::Command::CycleTabBrowserLayout { .. }
         | wire::Command::SetDiffMode { .. }
         | wire::Command::ChangeBase { .. }
         | wire::Command::SetFilter { .. }
@@ -228,12 +230,14 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::UpdateThreadMessage { .. }
         | wire::Command::DeleteThread { .. }
         | wire::Command::ResolveThread { .. }
+        | wire::Command::DeleteGithubComment { .. }
         | wire::Command::PromoteToNote { .. }
         | wire::Command::PromoteToComment { .. }
         | wire::Command::PromoteFindingToComment { .. }
         | wire::Command::ReplyToFinding { .. }
         | wire::Command::DismissFinding { .. }
         | wire::Command::SetFindingResolved { .. }
+        | wire::Command::ApplyFindingFix { .. }
         | wire::Command::RemoveFindingThread { .. }
         | wire::Command::UpdateFindingResponse { .. }
         | wire::Command::DeleteFindingResponse { .. }
@@ -264,6 +268,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::RunScopedReview { .. }
         | wire::Command::RunValidate { .. }
         | wire::Command::SendNoteToAgent { .. }
+        | wire::Command::FixFindings { .. }
         | wire::Command::RunPrTriage { .. }
         | wire::Command::RunBranchTriage { .. }
         | wire::Command::CancelQueuedTask { .. }

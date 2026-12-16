@@ -3,7 +3,7 @@
 //! The view comparison a keyed write runs lives here too, so every write
 //! that carries a painted view compares it with the content the same way.
 
-use er_engine::file_rows::mode_str;
+use er_core::file_rows::mode_str;
 use er_protocol as wire;
 
 use crate::content::TabContent;

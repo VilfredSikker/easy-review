@@ -4,6 +4,8 @@ _Area: findings._
 
 _Amended by ADR 0066: providers come from the accepted-findings artifact alone, no longer from a read of `arena/<run>/run.json`._
 
+_Amended by ADR 0107: a no-repeat stage now runs after the arbiter, so the arbiter is no longer last._
+
 ## Context
 
 `load_ai_state` built the findings a user sees by mutating the parsed

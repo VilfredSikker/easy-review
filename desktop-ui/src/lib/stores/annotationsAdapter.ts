@@ -18,6 +18,7 @@ import type {
 } from "$lib/pageTypes";
 import { withPending, type PendingPaint } from "./annotationWrites";
 import type { ResourceStore } from "./resourceStore";
+import { shallowEqual } from "./viewShare";
 
 export const JOBS: ResourceKey = { kind: "jobs" };
 
@@ -61,18 +62,40 @@ export function joinJobs(ai: AiAnnotations, jobs: Jobs | null): Ai {
   const wire = ai as unknown as Ai;
   return {
     ...wire,
-    threads: wire.threads.map(thread),
-    findings: wire.findings.map(finding),
-    resolved_findings: wire.resolved_findings.map(finding),
-    dropped_findings: wire.dropped_findings.map(finding),
+    threads: mapKept(wire.threads, thread),
+    findings: mapKept(wire.findings, finding),
+    resolved_findings: mapKept(wire.resolved_findings, finding),
+    dropped_findings: mapKept(wire.dropped_findings, finding),
   };
 }
 
+function mapKept<T>(items: T[], fn: (item: T) => T): T[] {
+  const next = items.map(fn);
+  return next.every((item, i) => item === items[i]) ? items : next;
+}
+
+const parsedUi = new WeakMap<readonly WireUiAnnotation[], UiAnnotation[]>();
+
 export function uiRows(rows: readonly WireUiAnnotation[]): UiAnnotation[] {
-  return rows.map(({ dom_context_json, ...row }) => ({
+  const held = parsedUi.get(rows);
+  if (held) return held;
+  const parsed = rows.map(({ dom_context_json, ...row }) => ({
     ...row,
     dom_context: dom_context_json ? (JSON.parse(dom_context_json) as UiAnnotation["dom_context"]) : null,
   }));
+  parsedUi.set(rows, parsed);
+  return parsed;
+}
+
+interface AiMemo {
+  wire: AiAnnotations;
+  jobs: Jobs | null;
+  paints: readonly PendingPaint[];
+  ai: Ai;
+}
+
+function samePaints(a: readonly PendingPaint[], b: readonly PendingPaint[]): boolean {
+  return a.length === b.length && a.every((paint, i) => paint === b[i]);
 }
 
 interface AnnotationsAdapterDeps {
@@ -100,8 +123,17 @@ export class AnnotationsAdapter {
     return held?.kind === "jobs" ? held : null;
   }
 
+  private memo: AiMemo | null = null;
+
   private ai(held: Annotations): Ai {
-    return withPending(joinJobs(held.ai, this.jobs()), this.deps.paints?.() ?? []);
+    const jobs = this.jobs();
+    const paints = this.deps.paints?.() ?? [];
+    const memo = this.memo;
+    if (memo && memo.wire === held.ai && memo.jobs === jobs && samePaints(memo.paints, paints)) return memo.ai;
+    const joined = withPending(joinJobs(held.ai, jobs), paints);
+    const ai = memo && shallowEqual(memo.ai, joined) ? memo.ai : joined;
+    this.memo = { wire: held.ai, jobs, paints, ai };
+    return ai;
   }
 
   threads(): ThreadView[] | null {

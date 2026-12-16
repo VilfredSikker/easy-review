@@ -72,8 +72,8 @@ fn service_sources() -> Vec<(String, String)> {
 /// the one saver of the inbox: no other module calls the record's writers,
 /// the engine's, or the inbox's save, by path or by a name it imports, so
 /// none can write and skip the publish. The owner's files are `app_owner.rs`
-/// and the `impl AppOwner` blocks beside it. `projects.rs` holds the
-/// record's writers and calls the engine's.
+/// and the `impl AppOwner` blocks beside it. `projects.rs` and its `pins`
+/// hold the record's writers and call the store's.
 #[test]
 fn only_the_owner_writes_the_projects_record_and_saves_the_inbox() {
     let owner = [
@@ -111,7 +111,9 @@ fn only_the_owner_writes_the_projects_record_and_saves_the_inbox() {
             continue;
         }
         let writers = owned.iter();
-        let writers = writers.chain(engine.iter().filter(|_| path != "app_records/projects.rs"));
+        let writers = writers.chain(engine.iter().filter(|_| {
+            path != "app_records/projects.rs" && path != "app_records/projects/pins.rs"
+        }));
         for (module, name) in writers {
             let call = format!("{module}::{name}");
             assert!(!text.contains(&call), "{path} writes a record ({call})");
@@ -189,7 +191,7 @@ fn check_summary_carries_timing_and_duration() {
 #[test]
 fn triage_is_off_the_app() {
     let triage = include_str!("auto_triage.rs");
-    for word in ["er_engine::app", "App>", "app.lock"] {
+    for word in ["App>", "app.lock"] {
         assert!(!triage.contains(word), "auto_triage.rs names {word}");
     }
 }

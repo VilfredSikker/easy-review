@@ -14,6 +14,7 @@
 //! See ADR 0067 for the crate graph and the actor's position in it.
 
 mod actor;
+pub mod agent_jobs;
 mod ai_extras;
 mod ai_labels;
 mod annotations;
@@ -22,16 +23,24 @@ pub mod app_records;
 mod app_registry;
 pub mod arena;
 mod ask_context;
+pub mod backoff;
 pub mod card_asks;
+pub mod config;
 mod content;
+pub mod dev_log;
 mod diff_resource;
+mod diff_reuse;
 mod effect;
+mod file_texts;
+pub mod finding_fix;
 mod finding_writes;
+mod first_launch;
 mod flow_view;
 mod flows;
 mod freshness;
 pub mod front_end;
 mod github_comments;
+pub mod github_posts;
 mod github_sync;
 mod guard;
 mod handle;
@@ -41,12 +50,17 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+mod model_discovery;
 mod os_launch;
 mod pending_review;
+mod people_facts;
 pub mod pr_actions;
 mod pr_posts;
 mod pr_resource;
 mod protocol;
+mod recent_prs;
+mod review_export;
+pub mod review_flow;
 mod review_json;
 mod reviewed_resource;
 mod run_worker;
@@ -54,27 +68,36 @@ pub mod runs;
 mod settings;
 mod settings_wire;
 mod sidecar_reload;
+pub mod store_registry;
+mod tab_ai;
 pub mod tab_commands;
+mod tab_identity;
+mod tab_key;
 mod tab_pr;
+mod tab_refresh;
 pub mod tasks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod ui_annotations;
 mod uninstall;
+#[cfg(feature = "watch")]
+mod watch;
 mod workspace;
 mod worktree;
 
 pub use actor::{spawn, WorkspaceDeps};
 pub use ai_extras::{AiExtras, OtherBucketFacts};
 pub use ai_labels::{ai_labels, AiLabels};
-pub use annotations_resource::{annotations_resource, annotations_version, tour_resource};
+pub use annotations_resource::{
+    annotations_resource, annotations_version, open_findings, tour_resource,
+};
 pub use app_registry::{
     live_tab_row, resolve_tab_key, same_pr, tabs_resource, wire_tab_key, AppCommand, AppRegistry,
     CachedPr, TabEntry, TabsView,
 };
 pub use ask_context::{ask_raw_diff, ask_scope};
 pub use content::{
-    refused_as_moved, AiSection, DiffMeta, DiffSection, FreshnessSection, HistorySection,
+    refused_as_moved, AiSection, DiffMeta, DiffOids, DiffSection, FreshnessSection, HistorySection,
     PrSection, ReviewedSection, ScopeStats, SidecarStamp, StackRead, TabContent,
 };
 pub use diff_resource::{
@@ -92,7 +115,8 @@ pub use handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
 pub use host::{ReplyReceiver, ServiceHost};
 pub use hunks::{file_hunks, read_hunks, HunkRead};
 pub use job_rows::{job_rows, run_status, JobRows};
-pub use pending_review::{read_pending_review, OWN_PR_APPROVAL_REFUSED};
+pub use pending_review::{read_pending_review, NO_REVIEWED_HEAD, OWN_PR_APPROVAL_REFUSED};
+pub use people_facts::PeopleFacts;
 pub use pr_posts::{review_write_message, with_review_hints};
 pub use pr_resource::{pr_resource, pr_version};
 pub use protocol::{
@@ -108,10 +132,15 @@ pub use run_worker::{catching_panics, FlowRequest, RunReceiver, RunRequest};
 pub use settings::{spawn_settings, SettingsCommand, SettingsHandle, SettingsReply, SettingsView};
 pub use settings_wire::{risk_resource, settings_command, settings_resource};
 pub use tab_pr::stack_source_of;
+pub use tab_refresh::Reattachment;
 pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
 pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};
 
+#[cfg(test)]
+mod agent_runtime_tests;
+#[cfg(test)]
+mod flow_providers_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]

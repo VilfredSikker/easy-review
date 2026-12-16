@@ -40,9 +40,21 @@ export function githubWrite(command: string, a: Args, tab: TabKey): Command | nu
     case "post_github_line_comment":
       return { kind: "post_github_line_comment", tab, target: reviewLine(a.target), body: text(a.text) };
     case "submit_github_pr_decision":
-      return { kind: "submit_github_pr_decision", tab, mode: text(a.mode), summary: text(a.summary) };
+      return {
+        kind: "submit_github_pr_decision",
+        tab,
+        mode: text(a.mode),
+        summary: text(a.summary),
+        expectedHead: text(a.expectedHead),
+      };
     case "submit_pending_review":
-      return { kind: "submit_pending_review", tab, mode: text(a.mode), summary: text(a.summary) };
+      return {
+        kind: "submit_pending_review",
+        tab,
+        mode: text(a.mode),
+        summary: text(a.summary),
+        expectedHead: text(a.expectedHead),
+      };
     case "run_github_pr_action":
       return { kind: "run_github_pr_action", tab, pr: a.pr as PrTarget, action: a.action as PrAction };
     default:

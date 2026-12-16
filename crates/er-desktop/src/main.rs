@@ -7,10 +7,12 @@ use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::Manager;
 
+use er_desktop::browser_registry::BrowserRegistry;
 use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
 use er_desktop::frame_script::FRAME_SCRIPT;
+use er_desktop::tab_menu::{self, TabMenuAction};
 use er_desktop::watcher::{
     run_active_branch_watcher, spawn_base_probe, WatchStatusRecord, WatchStatusState,
 };
@@ -18,6 +20,7 @@ use er_desktop::{
     browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
     terminal, window_placement,
 };
+use er_service::app_records::app_owner::StatusFetched;
 use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
 use er_service::app_records::{gh_status_cache, inbox, pr_cache, projects};
 
@@ -29,7 +32,7 @@ use er_service::app_records::{gh_status_cache, inbox, pr_cache, projects};
     )
 )]
 fn reveal_main_window(
-    window: &tauri::WebviewWindow,
+    window: &tauri::Window,
     app: &tauri::AppHandle,
     reason: &str,
 ) -> tauri::Result<()> {
@@ -87,7 +90,7 @@ fn reveal_main_window(
 // Only reachable from the macOS `Reopen` run event.
 #[cfg(target_os = "macos")]
 fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
-    match app.get_webview_window("main") {
+    match app.get_window("main") {
         Some(window) => {
             if let Err(e) = reveal_main_window(&window, app, reason) {
                 log::warn!("main window reveal failed during {reason}: {e}");
@@ -97,9 +100,7 @@ fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
     }
 }
 
-/// Install a custom application menu. Mirrors Tauri's default menu but defines
-/// Select All as a custom item with a native ⌘A accelerator — desktop-ui does
-/// not claim ⌘A, so the app supplies macOS's default Select All itself.
+// ADR 0125
 fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let pkg = app.package_info();
     let app_name = pkg.name.clone();
@@ -131,9 +132,12 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         &[
             &PredefinedMenuItem::minimize(app, None)?,
             &PredefinedMenuItem::maximize(app, None)?,
-            #[cfg(target_os = "macos")]
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::close_window(app, None)?,
+            &tab_menu::menu_item(app, TabMenuAction::NextTab)?,
+            &tab_menu::menu_item(app, TabMenuAction::PreviousTab)?,
+            &PredefinedMenuItem::separator(app)?,
+            &tab_menu::menu_item(app, TabMenuAction::CloseTab)?,
+            &tab_menu::menu_item(app, TabMenuAction::CloseWindow)?,
         ],
     )?;
 
@@ -160,24 +164,10 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         builder = builder.item(&app_submenu);
     }
 
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
+    #[cfg(target_os = "windows")]
     {
-        let file_submenu = Submenu::with_items(
-            app,
-            "File",
-            true,
-            &[
-                &PredefinedMenuItem::close_window(app, None)?,
-                #[cfg(not(target_os = "macos"))]
-                &PredefinedMenuItem::quit(app, None)?,
-            ],
-        )?;
+        let file_submenu =
+            Submenu::with_items(app, "File", true, &[&PredefinedMenuItem::quit(app, None)?])?;
         builder = builder.item(&file_submenu);
     }
 
@@ -199,10 +189,11 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     let _ = app_name;
     app.on_menu_event(|app_handle, event| {
-        if event.id() == "er.select_all" {
-            if let Some(wv) = app_handle.get_webview_window("main") {
-                let _ = wv.eval("document.execCommand('selectAll')");
-            }
+        let id = event.id().as_ref();
+        if id == "er.select_all" {
+            er_desktop::select_all::select_all(app_handle);
+        } else if !tab_menu::handle_menu_event(app_handle, id) {
+            er_desktop::browser_menu::relay_menu_event(app_handle, id);
         }
     });
 
@@ -228,6 +219,14 @@ fn window_state_save_flags() -> tauri_plugin_window_state::StateFlags {
 fn window_state_restore_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::FULLSCREEN | StateFlags::DECORATIONS
+}
+
+fn window_state(window: &tauri::Window, focused: bool) -> er_desktop::cadence::Window {
+    er_desktop::cadence::derive(
+        focused,
+        window.is_minimized().unwrap_or(false),
+        window.is_visible().unwrap_or(true),
+    )
 }
 
 /// Whether the pr-head-probe loop should SKIP the `gh` subprocess this tick: it
@@ -336,6 +335,12 @@ fn main() {
         restore_root.as_deref(),
     );
     tabs::follow_service(&service, Arc::clone(&view_arc));
+    let browsers = BrowserRegistry::default();
+    tabs::follow_browsers(
+        &service,
+        browsers.clone(),
+        browser_webview::child_closer(Arc::clone(&tauri_app_handle)),
+    );
     let launch_root =
         er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
     // Each listed tab's flow bucket, resolved from its descriptor: no tab has
@@ -359,8 +364,10 @@ fn main() {
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),
+        pending_reviews: Default::default(),
     };
     let state = desktop.clone();
+    er_desktop::resources::notice::tell_rate_limits(&state);
     er_desktop::app_owner::startup::read_inbox_prefs_from_settings(&desktop);
     er_desktop::app_owner::startup::register_open_projects(&state);
 
@@ -422,17 +429,6 @@ fn main() {
         }
     }
 
-    // The 30s `gh_status` loop below now sleeps before its first iteration (to
-    // avoid a startup gh burst), so a cold-restored active PR tab shows its
-    // disk-cached status until that first tick (~30s) — an intentional tradeoff
-    // to keep launch gh-free. We deliberately don't kick a refresh here; an
-    // explicit tab open/switch/close still refreshes via `kick_active_gh_status`
-    // (itself 10s-gated, sharing dedup state through `gh_status_in_flight`).
-
-    // Diff refresh is manual for both remote-PR and local-PR tabs. Nothing
-    // auto-swaps the live diff; the 30s PR-head probe (above, "pr_head_probe")
-    // is what lights the stale pill telling the user to Sync.
-
     // Background base-branch staleness probe on a 60s cadence. The ONLY new
     // network cost for branch ("Local Diff") freshness. It reads its target
     // from the registry, runs `git ls-remote origin <base>` with no lock held
@@ -444,55 +440,37 @@ fn main() {
         Arc::clone(&pr_cache),
     );
 
-    // Background PR-head staleness probe on a 30s cadence. Detection only —
-    // lights the "PR head updated on origin" pill fast (vs the 10-min pr_cache
-    // sweep) for BOTH remote and local-PR tabs. The actual diff swap stays
-    // manual (Sync button). Three phases, so no lock is held across `gh`:
-    //   Phase 1 (brief lock) — read the active tab's identity; bail unless it's
-    //                          a PR tab (remote_repo set OR pr_number set).
-    //   Phase 2 (no lock)    — `gh pr view <n> --repo <owner/repo> --json
-    //                          headRefOid --jq .headRefOid`. ANY failure no-ops
-    //                          (preserves the "don't guess" stale-pill rule).
-    //   Phase 3 (brief lock) — the owner's `patch_pr_head_oid` updates the
-    //                          single cache entry in place and publishes;
-    //                          bump the revision ONLY when it actually
-    //                          changed. Does NOT persist to disk (the next
-    //                          10-min sweep persists) so 30s is cheap.
-    // The target comes from the registry's tabs.
+    // ADR 0127
     {
         let probe_state = state.clone();
         let probe_rev = Arc::clone(&desktop_revision);
-        let probe_github = Arc::clone(&ports.github);
+        let probe_github = ports.github.background();
         std::thread::spawn(move || {
-            // (slug, pr_number) -> when we last actually probed. Throttles the
-            // gh subprocess to once per 60s per PR even though the loop ticks
-            // every 30s. Refreshed on EVERY successful probe, not only when the
-            // OID changed — recording it conditionally would make the throttle a
-            // no-op after the first window, since `elapsed()` would keep growing
-            // against a frozen Instant and never re-arm.
+            let signals = er_desktop::cadence::shared();
+            let mut regains = signals.regains();
             let mut probe_throttle: HashMap<(String, u64), std::time::Instant> = HashMap::new();
+            let mut pace = er_desktop::cadence::Pace::new(std::time::Duration::from_secs(30));
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(30));
+                signals.sleep_paced(&mut regains, &mut pace);
+                let Some(cadence) = signals.current() else {
+                    continue;
+                };
+                pace.follow(cadence.head_probe);
 
-                // Phase 1: brief lock — capture the active PR tab's identity.
                 let Some((slug, pr_number)) =
                     er_desktop::app_owner::startup::pr_head_probe_target(&probe_state)
                 else {
                     continue;
                 };
 
-                // Throttle: skip the gh subprocess if this PR was probed
-                // within the last 60s, regardless of whether the OID changed
-                // last time.
                 if probe_recently_done(
                     probe_throttle.get(&(slug.clone(), pr_number)),
                     std::time::Instant::now(),
-                    std::time::Duration::from_secs(60),
+                    cadence.head_probe,
                 ) {
                     continue;
                 }
 
-                // Phase 2: no lock — ask gh for the PR's latest head oid.
                 let Some((owner, repo)) = slug.split_once('/') else {
                     continue;
                 };
@@ -500,17 +478,16 @@ fn main() {
                     .pr_head_oid_remote(owner, repo, pr_number)
                     .ok()
                     .filter(|oid| !oid.is_empty());
-                // A failed/empty probe is NOT recorded into probe_throttle —
-                // a persistently-failing PR keeps retrying every 30s rather
-                // than being throttled to 60s on top of already being broken.
-                let Some(oid) = oid else { continue };
+                let Some(oid) = oid else {
+                    pace.failed();
+                    continue;
+                };
+                pace.succeeded();
 
-                // Phase 3: brief lock — patch the cache entry; bump only on change.
                 let changed = probe_state
                     .app_owner
                     .patch_pr_head_oid(&slug, pr_number, &oid);
 
-                // Re-arm the 60s throttle window on every successful probe.
                 probe_throttle.insert((slug.clone(), pr_number), std::time::Instant::now());
 
                 if changed {
@@ -520,48 +497,49 @@ fn main() {
         });
     }
 
-    // Spawn background GitHub-status refresh: every 30s, identify the active
-    // tab's PR identity (briefly locking app), then shell out to gh and update
-    // the cache. NEVER holds the app mutex while running gh.
-    // Shares the owner's in-flight set with kick_github_status_refresh to avoid
-    // duplicate concurrent fetches when a branch switch fires during this loop.
     {
         let loop_state = state.clone();
         let fetches = Arc::clone(&app_owner);
-        std::thread::spawn(move || loop {
-            // Sleep FIRST: kills the startup burst — a sleep at the bottom
-            // lets the loop fire immediately on launch.
-            std::thread::sleep(std::time::Duration::from_secs(30));
+        let status_github = ports.github.background();
+        let mut pace = er_desktop::cadence::Pace::new(std::time::Duration::from_secs(30));
+        std::thread::spawn(move || {
+            let signals = er_desktop::cadence::shared();
+            let mut regains = signals.regains();
+            loop {
+                signals.sleep_paced(&mut regains, &mut pace);
+                let Some(cadence) = signals.current() else {
+                    continue;
+                };
+                pace.follow(cadence.status);
 
-            // The registry's active tab.
-            let key = er_desktop::status_loop::pick(&loop_state);
-            // Snapshot identity in a short critical section.
-            // Lock released. Skip the fetch entirely when the cached snapshot
-            // for this key is still fresh (<90s old) — most ticks on an idle
-            // PR now do nothing at all.
-            let key = key.filter(|(owner, repo, number)| {
-                let last_updated = fetches
-                    .status(&(owner.clone(), repo.clone(), *number))
-                    .and_then(|snap| snap.last_updated);
-                !gh_status_cache::status_is_fresh(
-                    last_updated.as_deref(),
-                    er_service::clock::now_epoch_secs(),
-                    90,
-                )
-            });
-            // Register in-flight and shell out — skip if already fetching.
-            let Some(key) = key else {
-                continue;
-            };
-            let Some(_fetch) = fetches.begin_status_fetch(&key) else {
-                continue;
-            };
-            let (owner, repo, number) = &key;
-            fetches.fetch_and_store_github_status(owner, repo, *number);
+                let key = er_desktop::status_loop::pick(&loop_state);
+                let key = key.filter(|(owner, repo, number)| {
+                    let last_updated = fetches
+                        .status(&(owner.clone(), repo.clone(), *number))
+                        .and_then(|snap| snap.last_updated);
+                    !gh_status_cache::status_is_fresh(
+                        last_updated.as_deref(),
+                        er_service::clock::now_epoch_secs(),
+                        cadence.status.as_secs(),
+                    )
+                });
+                let Some(key) = key else {
+                    continue;
+                };
+                let Some(_fetch) = fetches.begin_status_fetch(&key) else {
+                    continue;
+                };
+                let (owner, repo, number) = &key;
+                match fetches.fetch_and_store_github_status(&*status_github, owner, repo, *number) {
+                    StatusFetched::Failed => pace.failed(),
+                    StatusFetched::Stored | StatusFetched::Superseded => pace.succeeded(),
+                }
+            }
         });
     }
 
     er_desktop::comment_tick::spawn(state.clone());
+    er_desktop::direct::github_usage::spawn_minute_summary();
 
     // Spawn background GitHub comment sync. Three-phase design so network I/O
     // never holds the app mutex:
@@ -589,14 +567,12 @@ fn main() {
         }
     });
 
-    // Global notifications refresh across ALL configured project remotes.
-    // Startup fetch + conservative 10-minute cadence (not high-frequency polling).
     let bg_fetched_at = Arc::clone(&pr_cache_fetched_at);
     let bg_owner = Arc::clone(&app_owner);
     let bg_desktop_rev = Arc::clone(&desktop_revision);
     let bg_handle = Arc::clone(&tauri_app_handle);
     let bg_state = state.clone();
-    let bg_github = Arc::clone(&ports.github);
+    let bg_github = ports.github.background();
     std::thread::spawn(move || {
         // Inbox native notifications need `tauri_app_handle`; setup stores it after
         // this thread starts (release builds are especially tight on timing).
@@ -611,29 +587,47 @@ fn main() {
             let refresh = bg_owner.begin_pr_list_refresh();
             let failed = bg_owner.refresh_prs(Arc::clone(&bg_github));
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            for remote in failed {
+            for failure in failed {
                 er_desktop::app_owner::startup::sweep_inbox(
                     &bg_owner,
+                    &*bg_github,
                     &bg_desktop_rev,
                     &prefs,
-                    Some(remote),
+                    Some(failure),
                 );
             }
-            er_desktop::app_owner::startup::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, None);
+            er_desktop::app_owner::startup::sweep_inbox(
+                &bg_owner,
+                &*bg_github,
+                &bg_desktop_rev,
+                &prefs,
+                None,
+            );
             drop(refresh);
             profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_refresh");
         };
 
-        // Startup: fetch the active project's remote first so its sidebar PR
-        // list lights up quickly. The full multi-remote sweep follows.
-        if let Some(active_remote) = pr_cache::active_project_remote() {
-            let refresh = bg_owner.begin_pr_list_refresh();
-            let success = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &active_remote);
+        let refresh_one = |remote: String, reason: &'static str| {
+            let Some(refresh) = bg_owner.begin_pr_list_refresh() else {
+                return false;
+            };
+            let fetched = bg_owner.refresh_remote_prs(Arc::clone(&bg_github), &remote);
             let prefs = er_desktop::app_owner::startup::inbox_prefs(&bg_state);
-            let failed = (!success).then_some(active_remote);
-            er_desktop::app_owner::startup::sweep_inbox(&bg_owner, &bg_desktop_rev, &prefs, failed);
+            let failed = fetched.err().map(|error| (remote, error));
+            er_desktop::app_owner::startup::sweep_inbox(
+                &bg_owner,
+                &*bg_github,
+                &bg_desktop_rev,
+                &prefs,
+                failed,
+            );
             drop(refresh);
-            profile_log::bump_desktop_revision(&bg_desktop_rev, "pr_cache_active_remote");
+            profile_log::bump_desktop_revision(&bg_desktop_rev, reason);
+            true
+        };
+
+        if let Some(active_remote) = pr_cache::active_project_remote() {
+            refresh_one(active_remote, "pr_cache_active_remote");
         }
 
         // Full sweep across all remotes — skip when persisted cache is still fresh.
@@ -643,10 +637,49 @@ fn main() {
             log::info!("pr_list: skipping startup full sweep (cache still fresh)");
         }
 
-        // Conservative cadence: every 10 minutes.
+        // ADR 0127
+        let signals = er_desktop::cadence::shared();
+        let mut regains = signals.regains();
+        let mut last_full = Some(std::time::Instant::now());
+        let mut fast_tried: HashMap<String, std::time::Instant> = HashMap::new();
+        let mut regain_refreshed: Option<std::time::Instant> = None;
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(600));
-            run_refresh();
+            let regained = signals.sleep(&mut regains, er_desktop::cadence::TICK, true);
+            let Some(cadence) = signals.current() else {
+                continue;
+            };
+            let now = std::time::Instant::now();
+            if er_desktop::cadence::due(
+                er_desktop::cadence::since(last_full, now),
+                cadence.lists,
+                false,
+                &cadence,
+            ) {
+                run_refresh();
+                last_full = Some(std::time::Instant::now());
+                continue;
+            }
+            let target = er_desktop::cadence::fast_list_target(
+                &cadence,
+                er_desktop::app_owner::startup::active_pr(&bg_state),
+                pr_cache::active_project_remote(),
+            );
+            let Some(remote) = target else {
+                continue;
+            };
+            let age = er_desktop::cadence::youngest([
+                er_desktop::app_owner::startup::list_age(&bg_fetched_at, &remote),
+                er_desktop::cadence::since(fast_tried.get(&remote).copied(), now),
+            ]);
+            let since_regain = er_desktop::cadence::since(regain_refreshed, now);
+            if er_desktop::cadence::list_due(age, regained, since_regain, &cadence)
+                && refresh_one(remote.clone(), "pr_cache_active_remote")
+            {
+                fast_tried.insert(remote, std::time::Instant::now());
+                if regained {
+                    regain_refreshed = Some(std::time::Instant::now());
+                }
+            }
         }
     });
 
@@ -731,6 +764,8 @@ fn main() {
         )
         .manage(desktop)
         .manage(BrowserWebviewState::default())
+        .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
+        .manage(browsers)
         // `erp://host/path` proxies `http://host/path`; `erps://host/path`
         // proxies `https://host/path`. HTML responses get the annotation script.
         .register_uri_scheme_protocol("erp", |_app, request| {
@@ -746,6 +781,12 @@ fn main() {
             match event {
                 #[cfg(all(debug_assertions, target_os = "macos"))]
                 tauri::WindowEvent::Destroyed => browser_native::clear(),
+                tauri::WindowEvent::Focused(true) => {
+                    er_desktop::cadence::shared().set_window(er_desktop::cadence::Window::Focused);
+                }
+                tauri::WindowEvent::Focused(false) => {
+                    er_desktop::cadence::shared().set_window(window_state(window, false));
+                }
                 // The window-state plugin only writes geometry to disk on a
                 // graceful RunEvent::Exit; move/resize merely update its in-memory
                 // cache. A `tauri dev` rebuild (or a crash) hard-kills the app, so
@@ -777,6 +818,11 @@ fn main() {
                     &er_desktop::store_registry::registry(),
                 );
             }
+            let window_handle = app.handle().clone();
+            er_desktop::cadence::shared().set_reader(move || {
+                let window = window_handle.get_window("main")?;
+                Some(window_state(&window, window.is_focused().ok()?))
+            });
             if let Some(state) = app.try_state::<er_desktop::state::DesktopState>() {
                 if let Ok(mut h) = state.tauri_app_handle.lock() {
                     *h = Some(app.handle().clone());
@@ -818,6 +864,12 @@ fn main() {
                 }
             }
 
+            if let Some(state) = app.try_state::<er_desktop::state::DesktopState>() {
+                app.manage(tab_menu::spawn_queue(
+                    state.inner().clone(),
+                    app.handle().clone(),
+                ));
+            }
             install_app_menu(app.handle())?;
 
             #[cfg(target_os = "macos")]
@@ -861,7 +913,7 @@ fn main() {
             // monitor, then we show. Restoring VISIBLE would flash the window at
             // the stale off-screen position.
             window.restore_state(window_state_restore_flags())?;
-            reveal_main_window(&window, app.handle(), "startup")?;
+            reveal_main_window(&window.as_ref().window(), app.handle(), "startup")?;
             // The window is placed and shown; eager geometry saves may now run.
             window_ready.store(true, std::sync::atomic::Ordering::Release);
             // Heal any stale off-screen/maximized geometry the restore clamped
@@ -887,6 +939,8 @@ fn main() {
             er_desktop::direct::os::reveal_er_folder,
             er_desktop::direct::os::reveal_path,
             er_desktop::direct::dev_log::dev_log_filter,
+            er_desktop::direct::github_usage::github_usage_report,
+            er_desktop::direct::github_usage::set_github_call_log,
             er_desktop::direct::line_commits::line_commits,
             er_desktop::direct::export::export_review,
             er_desktop::direct::export::export_review_to_file,
@@ -915,6 +969,9 @@ fn main() {
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
             browser_webview::browser_reload,
+            er_desktop::browser_menu::browser_menu,
+            browser_webview::browser_back,
+            browser_webview::browser_forward,
         ])
         .build(tauri::generate_context!())
         .expect("error building tauri application");
@@ -968,6 +1025,39 @@ fn startup_root_from_projects(file: &projects::ProjectsFile) -> Option<String> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    fn app_menu_source() -> &'static str {
+        let source = include_str!("main.rs");
+        let after = source
+            .split_once("fn install_app_menu")
+            .map_or("", |(_, rest)| rest);
+        after.split_once("\nfn ").map_or(after, |(menu, _)| menu)
+    }
+
+    #[test]
+    fn the_app_menu_carries_the_tab_items_and_no_predefined_close_window() {
+        let menu = app_menu_source();
+        assert!(!menu.contains("close_window("), "⌘W would close the window");
+        for action in [
+            "TabMenuAction::NextTab",
+            "TabMenuAction::PreviousTab",
+            "TabMenuAction::CloseTab",
+            "TabMenuAction::CloseWindow",
+        ] {
+            assert_eq!(menu.matches(action).count(), 1, "{action}");
+        }
+    }
+
+    #[test]
+    fn a_tab_menu_pick_is_routed_before_the_browser_menu_relay() {
+        let menu = app_menu_source();
+        let select_all = menu.find("er_desktop::select_all::select_all(");
+        let tabs = menu.find("tab_menu::handle_menu_event(");
+        let browser = menu.find("browser_menu::relay_menu_event(");
+        assert!(select_all.is_some() && tabs.is_some() && browser.is_some());
+        assert!(select_all < tabs && tabs < browser);
+        assert!(menu.contains("!tab_menu::handle_menu_event("));
+    }
 
     // ── comment_sync_recently_synced (skip gate) ──
     // `base` is the synced-at instant; `base + elapsed` is "now", so the gate

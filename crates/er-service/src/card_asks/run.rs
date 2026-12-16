@@ -13,13 +13,13 @@
 
 use std::sync::Arc;
 
+use crate::tab_key::TabKey;
+use er_agent::card_job::{plan_card_ai_invocation, CardAiInvocation, CardReply, ProgressSink};
 use er_core::annotations::{AI_ACTION_ASK, AI_ACTION_ELABORATE};
-use er_engine::ai::CommentType;
-use er_engine::card_job::{plan_card_ai_invocation, run_card_ai_subprocess, CardAiInvocation};
-use er_engine::config::ErConfig;
-use er_engine::ports::Ports;
-use er_engine::tabs_record::TabDescriptor;
-use er_engine::TabKey;
+use er_core::comments::CommentType;
+use er_core::config::ErConfig;
+use er_core::tabs_record::TabDescriptor;
+use er_github::ports::Ports;
 
 use super::context::{self, content_ask_tab, AnswerTarget, AskContext};
 use super::{
@@ -281,6 +281,10 @@ fn start(
     };
     let (hooks, replies) = (hooks.clone(), replies.clone());
     std::thread::spawn(move || {
+        let mut asked = asked;
+        if asked.ask.fetch_missing_head(&*hooks.ports.git) {
+            asked.system = asked.ask.system_prompt();
+        }
         let body = answer_of(&invocation, &asked, model.as_deref());
         land(&hooks, &asked, body);
         replies.remove([pending.as_str()]);
@@ -335,4 +339,32 @@ fn land(hooks: &AskHooks, asked: &Asked, body: String) {
     if let Err(error) = (hooks.send)(&asked.workspace, command) {
         (hooks.notify)(format!("Failed to save the AI answer: {error}"));
     }
+}
+
+fn fake_claude() -> Option<String> {
+    #[cfg(test)]
+    {
+        er_store::root::var("ER_FAKE_CLAUDE")
+    }
+    #[cfg(not(test))]
+    {
+        std::env::var("ER_FAKE_CLAUDE").ok()
+    }
+}
+
+pub(crate) fn run_card_ai_subprocess(
+    invocation: &CardAiInvocation,
+    system: &str,
+    user: &str,
+    model: Option<&str>,
+    progress: Option<ProgressSink>,
+) -> CardReply {
+    er_agent::card_job::run_card_ai_subprocess(
+        invocation,
+        system,
+        user,
+        model,
+        progress,
+        fake_claude(),
+    )
 }

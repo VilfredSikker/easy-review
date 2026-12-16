@@ -10,6 +10,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browser } from "$lib/stores/browser.svelte";
+  import { browserView } from "$lib/stores/tabsResource.svelte";
   import { annotationMatchesPage, pageKey, urlPath } from "$lib/stores/browserUrl";
   import { dismissBrowserAnnotationComposerNow } from "$lib/stores/keyboard";
   import Card from "$lib/components/ui/Card.svelte";
@@ -63,18 +64,21 @@
     });
   });
 
-  async function focusPin(id: string, url: string) {
-    if (url.startsWith("http")) {
-      await browser.setUrl(url);
-    } else if (url.startsWith("/")) {
-      try {
-        const current = new URL(pageKey(browser.url || "http://localhost:5173"));
-        await browser.setUrl(`${current.protocol}//${current.host}${url}`);
-      } catch {
-        return;
-      }
+  function onCurrentOrigin(path: string): string | null {
+    try {
+      const current = new URL(pageKey(browser.url || "http://localhost:5173"));
+      return `${current.protocol}//${current.host}${path}`;
+    } catch {
+      return null;
     }
-    await browser.setLayout("split");
+  }
+
+  async function focusPin(id: string, url: string) {
+    const tab = browserView.tab;
+    const target = url.startsWith("/") ? onCurrentOrigin(url) : url;
+    if (target === null) return;
+    if (target.startsWith("http")) await browser.openUrl(target, "split", tab);
+    else await browser.setLayout("split", tab);
     browser.highlightPinId = id;
     browser.scrollToId = id;
   }

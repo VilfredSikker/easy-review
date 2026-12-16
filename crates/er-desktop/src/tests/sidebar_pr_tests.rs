@@ -1,7 +1,8 @@
+use er_service::test_support::{er_git, er_github, er_store};
 use std::time::{Duration, Instant};
 
-use er_engine::tabs_record::{TabDescriptor, TabKind};
 use er_protocol::{Command, ErErrorKind, Prs, Resource, ResourceKey, ResourceVersion};
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::AppCommand;
 
 use super::{review_flow_test_state, ReviewFlowTestDir};
@@ -14,12 +15,12 @@ use er_service::app_records::sidebar::PrInfo;
 fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     let dir = ReviewFlowTestDir::new();
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || test(&dir));
+    er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
 fn save(projects: Vec<ProjectRecord>) {
-    let key = er_engine::store_registry::app_key::<ProjectsFile>().unwrap();
-    er_engine::store_registry::store()
+    let key = er_store::layout::app_key::<ProjectsFile>().unwrap();
+    er_store::layout::store()
         .write_durable(
             &key,
             &ProjectsFile {
@@ -76,9 +77,9 @@ fn lists(prs: &Prs, project: &str) -> er_protocol::ProjectPrs {
 
 fn command_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
     let mut state = review_flow_test_state(dir);
-    state.ports = er_engine::ports::Ports {
+    state.ports = er_github::Ports {
         git: std::sync::Arc::new(er_git::FakeGit::default()),
-        github: std::sync::Arc::new(er_engine::github::FakeGitHub::default()),
+        github: std::sync::Arc::new(er_github::FakeGitHub::default()),
     };
     save(vec![record("p", "/src/p", "acme/p")]);
     *state.app_owner.gh_user().lock().unwrap() = Some("me".into());

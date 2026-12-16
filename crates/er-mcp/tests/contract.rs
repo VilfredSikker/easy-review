@@ -6,10 +6,12 @@
 #[path = "contract/harness.rs"]
 mod harness;
 
+use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 
-use er_engine::ai::{ErNotes, ErQuestions, ErReview};
-use er_engine::test_support::write_sidecar_json;
+use er_core::annotations::{ErNotes, ErQuestions};
+use er_core::review::ErReview;
+use er_store::sidecar_fixtures::write_sidecar_json;
 use harness::{assert_golden, mask_root, run_twice, run_twice_with, Mcp, Scenario, SEEDED_AT};
 use serde_json::{json, Value};
 
@@ -70,9 +72,9 @@ fn seed_project(s: &Scenario) {
     );
     git(&work, &["commit", "-q", "--allow-empty", "-m", "head"]);
     let root_path = work.to_string_lossy().into_owned();
-    er_engine::storage::with_test_storage_root(s.root().join("storage"), || {
-        er_engine::projects_pins::update(|file| {
-            file.projects.push(er_engine::projects_pins::ProjectRecord {
+    er_store::root::with_test_storage_root(s.root().join("storage"), || {
+        er_store::kinds::projects_pins::update(|file| {
+            file.projects.push(er_core::projects_pins::ProjectRecord {
                 id: "easy-review".into(),
                 name: "easy-review".into(),
                 root_path,

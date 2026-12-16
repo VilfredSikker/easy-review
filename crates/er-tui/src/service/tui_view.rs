@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use er_service::front_end::ai::{CommentType, InlineLayers, PanelContent, ReviewFocus};
+use er_service::front_end::ai::{
+    CommentType, DispositionKind, InlineLayers, PanelContent, ReviewFocus,
+};
 use er_service::front_end::config::{ErConfig, FileKindRepoConfig, RiskRules};
 use er_service::front_end::filter::{parse_filter_expr, FilterRule, FILTER_PRESETS};
 use er_service::front_end::git::{DiffFile, DiffHunk, LineType, ProdDiffStats};
@@ -213,6 +215,7 @@ pub enum Mode {
     Confirm(Ask),
     BaseBranch,
     RemoteUrl,
+    DismissReason(DispositionKind),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +223,9 @@ pub enum Ask {
     Push,
     DeleteWatchedFile,
     ApprovePr,
-    DeleteComment,
+    DeleteComment { delete: bool, close: bool },
+    DismissFinding,
+    ApplyFix,
     RemoveReviewComment,
     CleanupQuestions { count: usize },
     CleanupReviews { count: usize },
@@ -305,6 +310,7 @@ pub struct TabViewState {
     pub focused_finding_id: Option<String>,
     pub review_focus: ReviewFocus,
     pub review_cursor: usize,
+    pub detached: super::findings::DetachedRows,
     pub findings_followed: Option<u64>,
     pub place_on_parse: Option<usize>,
     /// The AI revision the Gate last followed; a new one sets it again
@@ -312,6 +318,8 @@ pub struct TabViewState {
     pub gate_followed: Option<u64>,
     pub sent: Option<String>,
     pub deleting_comment: Option<String>,
+    pub dismissing_finding: Option<String>,
+    pub applying_fix: Option<(String, String, usize)>,
     pub scroll_on_parse: bool,
     pub filter_input: String,
     pub commit_input: String,
@@ -325,6 +333,7 @@ pub struct TabViewState {
     pub base_sent: Option<String>,
     pub history: HistoryPos,
     pub tour: TourPos,
+    pub mode_asked: Option<DiffMode>,
 }
 
 impl Default for TabViewState {
@@ -357,11 +366,14 @@ impl Default for TabViewState {
             focused_finding_id: None,
             review_focus: ReviewFocus::Files,
             review_cursor: 0,
+            detached: super::findings::DetachedRows::default(),
             findings_followed: None,
             place_on_parse: None,
             gate_followed: None,
             sent: None,
             deleting_comment: None,
+            dismissing_finding: None,
+            applying_fix: None,
             scroll_on_parse: false,
             filter_input: String::new(),
             commit_input: String::new(),
@@ -373,6 +385,7 @@ impl Default for TabViewState {
             base_sent: None,
             history: HistoryPos::default(),
             tour: TourPos::default(),
+            mode_asked: None,
         }
     }
 }
@@ -796,10 +809,23 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 }
                 Mode::BaseBranch => InputMode::BaseBranch,
                 Mode::RemoteUrl => InputMode::RemoteUrl,
+                Mode::DismissReason(kind) => InputMode::DismissReason {
+                    kind_label: super::findings::disposition_label(kind),
+                },
                 Mode::Confirm(Ask::Push) => InputMode::Confirm(ConfirmAction::Push),
                 Mode::Confirm(Ask::ApprovePr) => InputMode::Confirm(ConfirmAction::ApprovePR),
-                Mode::Confirm(Ask::DeleteComment) => {
-                    InputMode::Confirm(ConfirmAction::DeleteComment)
+                Mode::Confirm(Ask::DeleteComment { delete, close }) => {
+                    InputMode::Confirm(ConfirmAction::DeleteComment { delete, close })
+                }
+                Mode::Confirm(Ask::DismissFinding) => {
+                    InputMode::Confirm(ConfirmAction::DismissFinding)
+                }
+                Mode::Confirm(Ask::ApplyFix) => {
+                    let (_, file, line) = state
+                        .applying_fix
+                        .as_ref()
+                        .map_or(("", "", 0), |fix| (fix.0.as_str(), fix.1.as_str(), fix.2));
+                    InputMode::Confirm(ConfirmAction::ApplyFix { file, line })
                 }
                 Mode::Confirm(Ask::CleanupQuestions { count }) => {
                     InputMode::Confirm(ConfirmAction::CleanupQuestions { count })
@@ -843,6 +869,12 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             merge_active: content.diff.meta.merge_active,
             unresolved_count: content.diff.meta.unresolved,
             committed_unpushed: content.diff.meta.committed_unpushed,
+            open_findings: content
+                .ai
+                .state
+                .review
+                .as_ref()
+                .map(|_| er_service::open_findings(&content.ai.state)),
             sort_by_mtime: state.sort_by_mtime,
             modes: modes(content, frame.config),
             line_stats: ProdDiffStats::summarize(
@@ -860,6 +892,10 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             selected_file: state.selected_file,
             focused_comment_id: state.focused_comment_id.as_deref(),
             focused_finding_id: state.focused_finding_id.as_deref(),
+            focused_fix: state
+                .focused_finding_id
+                .as_deref()
+                .and_then(|id| er_service::finding_fix::applicable_fix(content, id)),
             filter_expr: &state.filter_expr,
             search_query: &state.search_query,
             show_unreviewed_only: state.show_unreviewed_only,
@@ -891,7 +927,7 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             mtime_cache: &content.diff.meta.stamps.mtimes,
             panel_scroll: state.panel_scroll,
             review_cursor: state.review_cursor,
-            branch_diff_hash: &content.diff.meta.branch_diff_hash,
+            review_diff_hash: content.review_diff_hash(),
             visible_watched: watched.visible(watched_shown, &state.search_query),
             selected_watched,
             selected_watched_index: watched.selected,
@@ -905,7 +941,10 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             files,
             reviewed,
             pr: content.pr.overview.as_ref(),
+            pr_head_oid: content.pr.head_oid.as_deref(),
+            people: er_service::front_end::people_needed::PeopleFacts::of(content, frame.config),
             ai: &content.ai.state,
+            detached: &state.detached.items,
             reviewed_count: frame.reviewed_count,
             filtered_reviewed_count: state.filtered_reviewed_count(content),
             history: super::history::view(&state.history, content, &state.search_query),

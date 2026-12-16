@@ -1,3 +1,5 @@
+import type { DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
+
 export interface SpanView {
   text: string;
   color: string; // "#RRGGBB" or ""
@@ -57,6 +59,8 @@ export interface ThreadView {
   side?: string;
   source: string;
   stale: boolean;
+  detached: boolean;
+  unverified: boolean;
   resolved: boolean;
   root: ThreadMessage;
   replies: ThreadMessage[];
@@ -240,6 +244,8 @@ export interface ReviewerInfo {
   description: string;
 }
 
+export type FindingPlace = "original" | "moved" | "outside_hunks" | "unverified" | "detached";
+
 /** How much a finding's grade can be trusted. Lower is more trustworthy. */
 export type Confidence = "confirmed" | "tentative" | "informational" | "dropped";
 
@@ -248,6 +254,9 @@ export interface FlatFinding {
   file: string;
   line: number | null;
   hunk_index: number | null;
+  place: FindingPlace;
+  original_line: number | null;
+  earlier_review: boolean;
   severity: "high" | "med" | "low";
   /** The producer's own grade, which an arbiter pass may have replaced. */
   confidence: Confidence;
@@ -270,6 +279,8 @@ export interface FlatFinding {
   providers: string[];
   /** True when at least one contributing lens is the security lens. */
   security_stage: boolean;
+  pre_existing: boolean;
+  mark: FindingMark | null;
   title: string;
   message_markdown: string;
   /** Id of the GitHub comment this finding was promoted to. */
@@ -278,6 +289,8 @@ export interface FlatFinding {
   thread_id: string | null;
   /** AI validation replies stored on the finding in review.json. */
   responses?: FindingResponseView[];
+  fix?: FindingFix | null;
+  promote_body?: string | null;
 }
 
 /** Per-file risk assessment from review.json — distinct from line findings. */
@@ -320,6 +333,13 @@ export interface TriageView {
   /** A review of this same diff, regrading triage's call. `null` until one
    *  exists; optional for fixtures. */
   review_update?: TriageReviewUpdate | null;
+  people_needed?: PeopleNeededView | null;
+}
+
+export interface PeopleNeededView {
+  level: "none" | "one" | "two" | "unknown";
+  reasons: string[];
+  paths_checked: boolean;
 }
 
 /** What a finished review says about triage's first read. */
@@ -444,6 +464,10 @@ export interface Ai {
   arbiter_unmatched: number;
   /** Findings whose confidence the arbiter regraded. */
   arbiter_regraded: number;
+  not_posted: number;
+  recurring: number;
+  round?: ReviewRoundLine | null;
+  step_back?: StepBackCard | null;
   /** Per-file risk assessments from review.json (not counted as findings). */
   file_risks: FileRiskView[];
   /** Findings the user has resolved. Out of `findings` so nothing reading that
@@ -470,6 +494,8 @@ export interface Ai {
   diagrams: DiagramView[];
   /** Built-in generate presets from the engine catalog (never hand-rolled in UI). */
   diagram_presets: DiagramPresetView[];
+  open?: OpenFindingCounts;
+  detached: DetachedItem[];
 }
 
 export interface Pr {
@@ -620,6 +646,8 @@ export interface GhReviewerSummary {
   requested: boolean;
   /** "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED" | "COMMENTED"; null until they review. */
   state: string | null;
+  commit_oid?: string | null;
+  covers_older_commit?: boolean;
 }
 
 export interface GhCommentSummary {
@@ -788,6 +816,7 @@ export interface PageView {
    * remote PR views; absent on a local-branch view.
    */
   pr_diff_head_oid?: string | null;
+  built_from_head_oid?: string | null;
   /**
    * Local PR tab in the local branch view of a live checkout.
    */

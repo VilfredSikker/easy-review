@@ -2,6 +2,8 @@
 
 _Area: service-state._
 
+_Amended by ADR 0129: a lazy parse that expands nothing does not refuse a load._
+
 ## Context
 
 ADR 0067 makes the Workspace actor the one writer of a repo's state, and

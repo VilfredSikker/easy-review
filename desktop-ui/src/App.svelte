@@ -60,7 +60,9 @@
   import { startWindowDrag } from "$lib/windowDrag";
   import { applyTheme } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
-  import { viewIdentity } from "$lib/viewIdentity";
+  import { rightPanelIdentity } from "$lib/viewIdentity";
+  import { hiddenLayerStyle, tourTreeStyle } from "$lib/reviewLayerStyle";
+  import { createViewSwitchProfiler } from "$lib/viewSwitchProfile";
 
   // Follow the configured theme (`display.theme`, same as the TUI): override
   // the CSS vars on the root element and switch the Shiki syntax theme.
@@ -259,6 +261,11 @@
     if (reviewLayers.diff !== "shown") refHighlight.closePopover();
   });
   const inTour = $derived(pageView.current?.mode === "tour");
+  const viewMode = $derived(pageView.current?.mode ?? "");
+  const viewSwitchProfiler = createViewSwitchProfiler();
+  $effect(() => {
+    viewSwitchProfiler.observe({ view: app.mainView, mode: viewMode });
+  });
   /** Tour mode with no tour for this view draws an empty state, not a pillar-less diff. */
   const tourMissing = $derived(inTour && !(pageView.current?.tour?.available ?? false));
   /** The findings panel sits beside the Tour and the Diff, never over other pages. */
@@ -293,6 +300,7 @@
       /* ignore */
     }
     void import("$lib/dev/log").then(({ initDevLog }) => initDevLog());
+    const stopSwitchProfiler = viewSwitchProfiler.start();
     void resources.start();
     startNotices();
     const cleanupKeyboard = initKeyboard();
@@ -302,6 +310,7 @@
     return () => {
       cleanupKeyboard();
       cleanupLinkGuard();
+      stopSwitchProfiler();
       resources.stop();
       stopNotices();
       unlistenArena();
@@ -370,24 +379,23 @@
                 style="flex: {diffColumnFlex};"
               >
                 {#if isReviewView}
-                  <!-- Both review pages share one grid cell; the one not on
-                       screen stays mounted so switching back is instant. -->
+                  <!-- ADR 0116 -->
                   <div class="grid flex-1 min-w-0 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
                     {#if reviewLayers.diff !== "absent"}
                       {@const hidden = reviewLayers.diff === "hidden"}
                       <div
                         class="[grid-area:1/1] flex min-w-0 min-h-0"
-                        class:invisible={hidden}
+                        style={hiddenLayerStyle(hidden)}
                         inert={hidden}
                         aria-hidden={hidden}
                         data-testid="review-layer-diff"
                       >
+                        <div style={tourTreeStyle(inTour)} inert={inTour} data-testid="tree-slot">
+                          <FileTree collapsed={!layoutPanels.tree} />
+                        </div>
                         {#if tourMissing}
                           <TourEmptyState />
                         {:else}
-                          {#if !inTour}
-                            <FileTree collapsed={!layoutPanels.tree} />
-                          {/if}
                           <DiffView />
                         {/if}
                       </div>
@@ -396,7 +404,7 @@
                       {@const hidden = reviewLayers.overview === "hidden"}
                       <div
                         class="[grid-area:1/1] flex min-w-0 min-h-0"
-                        class:invisible={hidden}
+                        style={hiddenLayerStyle(hidden)}
                         inert={hidden}
                         aria-hidden={hidden}
                         data-testid="review-layer-overview"
@@ -437,7 +445,7 @@
         </main>
 
         {#if showRightPanel}
-          {#key pageView.current ? viewIdentity(pageView.current) : "none"}
+          {#key pageView.current ? rightPanelIdentity(pageView.current) : "none"}
             {#if rightRail.collapsed}
               <CollapsedRightRail
                 ai={pageView.current?.ai ?? null}

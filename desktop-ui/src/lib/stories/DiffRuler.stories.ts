@@ -33,7 +33,7 @@ function hunk(label: string, start: number): HunkView {
   };
 }
 
-const DIRS = ["src/lib/stores", "src/lib/components", "crates/er-engine/src", "docs/adr"];
+const DIRS = ["src/lib/stores", "src/lib/components", "crates/er-service/src", "docs/adr"];
 
 function file(i: number): FileView {
   return {

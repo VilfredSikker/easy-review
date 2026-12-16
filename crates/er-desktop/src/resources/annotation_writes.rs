@@ -6,9 +6,10 @@
 //! the tab the registry left, and the write lands there.
 
 use er_protocol::{
-    Ack, Command, ErError, ErErrorKind, LineTarget, PaintedView, ResourceChanged, ResourceKey,
-    ResourceVersion,
+    Ack, Command, Disposition, ErError, ErErrorKind, LineTarget, PaintedView, ResourceChanged,
+    ResourceKey, ResourceVersion,
 };
+use er_service::front_end::ai::DispositionKind;
 use er_service::front_end::preview_key::{file_preview_key, preview_context_key};
 use er_service::front_end::TabKey;
 use er_service::{AnnotationKind, AnnotationTarget, Reply, ReviewArtifact, TabContent};
@@ -162,6 +163,13 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
                 er_service::Command::ResolveThread { context, id }
             })),
         ),
+        Command::DeleteGithubComment { tab, view, id } => (
+            tab,
+            view,
+            service(Box::new(move |context| {
+                er_service::Command::DeleteGithubComment { context, id }
+            })),
+        ),
         Command::PromoteToNote {
             tab,
             view,
@@ -225,6 +233,8 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             tab,
             view,
             finding_id,
+            disposition,
+            reason,
         } => (
             tab,
             view,
@@ -232,9 +242,22 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
                 er_service::Command::DismissFinding {
                     context,
                     finding_id,
+                    disposition: disposition_kind(disposition),
+                    reason,
                 }
             })),
         ),
+        Command::ApplyFindingFix {
+            tab,
+            view,
+            finding_id,
+        } => {
+            let rows = desktop.service.tasks().rows();
+            let build = move |content: &TabContent| {
+                er_service::finding_fix::apply_command(content, &rows, finding_id)
+            };
+            return Routed::Applied(write(desktop, tab, Some(&view), build).map(|(ack, _)| ack));
+        }
         Command::SetFindingResolved {
             tab,
             view,
@@ -345,10 +368,9 @@ fn write(
 ) -> Result<(Ack, TabKey), ErError> {
     let key = er_service::resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     let (reply, tab) = content_routes::write_on_key(desktop, key, view, build).map_err(refused)?;
-    let version = desktop
-        .service
-        .tab_content(key, &tab)
-        .map_or(0, |content| er_service::annotations_version(&content));
+    let version = desktop.service.tab_content(key, &tab).map_or(0, |content| {
+        super::annotations::content_version(desktop, &content)
+    });
     let ack = Ack {
         changed: vec![ResourceChanged {
             key: ResourceKey::Annotations { tab: wire },
@@ -485,6 +507,15 @@ fn document_thread(
         })
     })
     .map(|(ack, _)| ack)
+}
+
+const fn disposition_kind(disposition: Disposition) -> DispositionKind {
+    match disposition {
+        Disposition::Fixed => DispositionKind::Fixed,
+        Disposition::Wrong => DispositionKind::Wrong,
+        Disposition::Intentional => DispositionKind::Intentional,
+        Disposition::DoesNotMatter => DispositionKind::DoesNotMatter,
+    }
 }
 
 fn line_target(target: LineTarget) -> AnnotationTarget {

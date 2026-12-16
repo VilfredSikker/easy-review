@@ -134,9 +134,26 @@ fn header(label: &str) -> Row {
     }
 }
 
+pub const FIX_FINDINGS: &str = "Fix open findings";
+
+fn fix_row(open_must_fix: usize, via: &str) -> (String, bool, Start) {
+    let description = match open_must_fix {
+        0 => "No open must-fix findings".to_string(),
+        n if n > er_service::runs::fix::FIX_CAP => format!(
+            "Hand the first {} of {n} open must-fix findings to {via}",
+            er_service::runs::fix::FIX_CAP
+        ),
+        1 => format!("Hand the open must-fix finding to {via}"),
+        n => format!("Hand {n} open must-fix findings to {via}"),
+    };
+    let request = RunRequest::Fix { finding_ids: None };
+    (description, open_must_fix > 0, Start::Run(request))
+}
+
 pub fn hub_row(label: &str, facts: &HubFacts, via: &str) -> Option<(String, bool, Start)> {
     let run = |request| Start::Run(request);
     Some(match label {
+        FIX_FINDINGS => fix_row(facts.open_must_fix, via),
         "Triage branch" => (
             format!("Fast scan — first impression and review routing via {via}"),
             true,
@@ -293,4 +310,22 @@ pub fn first_selected(rows: &[Row]) -> usize {
         .position(|row| !row.header && row.enabled)
         .or_else(|| rows.iter().position(|row| !row.header))
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fix_row_disabled_without_open_must_fix() {
+        let (description, enabled, start) = fix_row(0, "claude");
+        assert!(!enabled);
+        assert_eq!(description, "No open must-fix findings");
+        assert_eq!(start, Start::Run(RunRequest::Fix { finding_ids: None }));
+        let (description, enabled, _) = fix_row(3, "claude");
+        assert!(enabled);
+        assert_eq!(description, "Hand 3 open must-fix findings to claude");
+        let (description, _, _) = fix_row(25, "claude");
+        assert!(description.contains("first 20 of 25"));
+    }
 }

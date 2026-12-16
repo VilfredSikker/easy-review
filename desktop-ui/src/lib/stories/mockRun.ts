@@ -134,6 +134,7 @@ const FINDINGS: ArenaFinding[] = [
     severity_by_round: { 1: "high", 2: "high", 3: "high" },
     verdict: "kept",
     confidence: 0.88,
+    pre_existing: true,
     rationale: "Cross-check confirmed reachable from user-facing form.",
     rounds: [
       { n: 1, log: [ballot("security", "propose", "Interpolated into raw query string.")] },

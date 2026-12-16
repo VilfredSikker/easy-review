@@ -15,6 +15,7 @@
     KIND_LABEL,
     kindCounts,
     lineRange,
+    MAY_HAVE_MOVED,
     panelThreads,
     replyTally,
     threadAudience,
@@ -26,6 +27,7 @@
   import { threadsByAuthor } from "./commentsAuthor";
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
   import PanelActions from "./PanelActions.svelte";
+  import DetachedSection from "./DetachedSection.svelte";
 
   interface Props {
     ai: Ai | null;
@@ -58,7 +60,8 @@
   const hiddenGithub = $derived(
     author
       ? 0
-      : commentThreadsFromDiff(ai?.threads, files).length - threads.filter((t) => t.kind === "comment").length,
+      : commentThreadsFromDiff(ai?.threads, files).filter((t) => !t.detached).length -
+        threads.filter((t) => t.kind === "comment").length,
   );
   const counts = $derived(kindCounts(threads));
   const rows = $derived(commentRows(threads, rightPanelFilters.kind, fileOrder));
@@ -90,6 +93,8 @@
     void copyReviewExport(opts);
   }
 </script>
+
+<DetachedSection {ai} tab="comments" />
 
 <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
   <span>{counts.comment} on GitHub · {counts.question + counts.note} private</span>
@@ -141,6 +146,9 @@
       <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
         <span class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded shrink-0 {KIND_TEXT[thread.kind]}">{KIND_LABEL[thread.kind]}</span>
         <span class="mono truncate" title={thread.file}>{clip(baseName(thread.file), 20)}:{lineRange(thread.line, thread.line_end)}</span>
+        {#if thread.unverified}
+          <span class="shrink-0 px-1 rounded border border-hairline">{MAY_HAVE_MOVED}</span>
+        {/if}
         <span class="ml-auto shrink-0">{threadAudience(thread.kind)}</span>
       </span>
       <span class="text-[12.5px] leading-snug text-fg {thread.resolved ? 'line-through' : ''}">

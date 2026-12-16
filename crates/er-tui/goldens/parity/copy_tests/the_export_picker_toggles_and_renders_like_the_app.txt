@@ -1,6 +1,6 @@
 @@@ 01 frame S-E
 | feature · feature (vs main)  +4 -4
-|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                          AI ON    Claude / Sonnet 5.5   0/2 reviewed
+|  1  BRANCH   2  UNSTAGED   3  STAGED   4  HISTORY                  AI ON   1 open   Claude / Sonnet 5.5   0/2 reviewed
 | FILES (2) · 1 findings        │  ~ src/f000.rs  +2 -2                                                      Hunk 1/2
 | ~ src/f000.rs     ●    +2 -2  │
 | ~ src/f001.rs          +2 -2  │ ▶ @@ -1,14 +1,14 @@
@@ -29,11 +29,11 @@
 |                               │  26   26 │ let line_25 = 25;
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 260bb21669544e48
+|styles 08861b0166704ef8
 @@@ 02 frame j < 01
 11|                               │  │  [x] GitHub comments                             │
 12|                               │  │▶ [x] AI findings                                 │
-30|styles d76bb4b5ab06a408
+30|styles 6286d26a25cd99f8
 @@@ 03 frame Space < 02
 12|                               │  │▶ [ ] AI findings                                 │
 @@@ 04 json export
@@ -48,15 +48,15 @@
 @@@ 09 frame j < 07
 12|                               │  │  [ ] AI findings                                 │
 13|                               │  │▶ [x] Questions                                   │
-30|styles 347d4a1302617d16
+30|styles d267ff3c16fab7c6
 @@@ 10 frame Space < 09
 13|                               │  │▶ [ ] Questions                                   │
 @@@ 11 frame j < 09
 13|                               │  │  [ ] Questions                                   │
 14|                               │  │▶ [x] Notes                                       │
-30|styles 248fda8c9dd283fa
+30|styles 05d3f46da0da49aa
 @@@ 12 frame Space < 11
 14|                               │  │▶ [ ] Notes                                       │
 @@@ 13 frame Enter < 01
 02| FILES (2) · 1 findings        │  ~ src/f000.rs  +2 -2                        ● Select at least one section to export
-30|styles 819a3ddd9a6d4777
+30|styles 90254b4c7bd46ca7

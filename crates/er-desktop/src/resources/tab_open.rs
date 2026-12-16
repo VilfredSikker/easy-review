@@ -299,6 +299,7 @@ fn new_tab_root(
 
 #[cfg(test)]
 mod tests {
+    use er_service::test_support::{er_core, er_git, er_github, er_store};
     use std::sync::Arc;
 
     use super::*;
@@ -308,7 +309,7 @@ mod tests {
     /// through the service's ports.
     #[test]
     fn the_prefetch_commands_route_with_the_feature_on() {
-        use er_engine::github::FakeGitHub;
+        use er_github::FakeGitHub;
         use std::time::{Duration, Instant};
 
         let wait_for = |ready: &dyn Fn() -> bool| {
@@ -322,7 +323,7 @@ mod tests {
         let Ok(tmp) = tempfile::tempdir() else {
             panic!("temp dir");
         };
-        er_engine::storage::with_process_test_storage_root(tmp.path(), || {
+        er_store::root::with_process_test_storage_root(tmp.path(), || {
             let hint = PrOpenHint {
                 base_ref: "main".to_string(),
                 head_ref: "feature".to_string(),
@@ -336,7 +337,7 @@ mod tests {
                     .with_pr_diff(Ok("diff --git a/y b/y\n".to_string()))
                     .with_pr_commits(Ok(Vec::new()))
                     .with_pr_head_oid_remote(Ok("head-1".to_string()))
-                    .with_overview_remote(Ok(Some(er_engine::github::PrOverviewData {
+                    .with_overview_remote(Ok(Some(er_core::pr_overview::PrOverviewData {
                         number: 7,
                         title: hint.title.clone(),
                         state: "OPEN".to_string(),
@@ -351,7 +352,7 @@ mod tests {
                     .with_pr_diff_remote(Ok("diff --git a/x b/x\n".to_string()))
                     .with_commits_remote(Ok(Vec::new())),
             );
-            let ports = er_engine::ports::Ports {
+            let ports = er_github::Ports {
                 git: Arc::new(
                     er_git::FakeGit::default().with_rev_parse_verify(Ok(Some("base".to_string()))),
                 ),
@@ -376,7 +377,7 @@ mod tests {
             prefetch_pr_open_impl(project_id.clone(), 7, hint, &state).expect("local prefetch");
 
             let registry = state.service.registry();
-            let key = er_engine::pr_open_entry::PrOpenCacheKey {
+            let key = er_core::pr_open_entry::PrOpenCacheKey {
                 project_id: project_id.clone(),
                 repo_root,
                 pr_number: 7,
@@ -389,7 +390,7 @@ mod tests {
             );
             // Wait for the registry's save too, so it lands under this root.
             let saved = || {
-                er_engine::pr_open_cache::load_persisted_pr_open_cache()
+                er_store::kinds::pr_open_cache::load_persisted_pr_open_cache()
                     .ok()
                     .flatten()
                     .is_some_and(|map| map.contains_key(&key))
@@ -417,16 +418,16 @@ mod tests {
         let Ok(tmp) = tempfile::tempdir() else {
             panic!("temp dir");
         };
-        er_engine::storage::with_process_test_storage_root(tmp.path(), || {
+        er_store::root::with_process_test_storage_root(tmp.path(), || {
             let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
             let github = Arc::new(
-                er_engine::github::FakeGitHub::default()
+                er_github::FakeGitHub::default()
                     .with_pr_state(Ok("OPEN".to_string()))
                     .with_pr_diff_remote(Ok(diff.to_string())),
             );
-            let github_port: Arc<dyn er_engine::github::GitHub> = github.clone();
+            let github_port: Arc<dyn er_github::GitHub> = github.clone();
             let mut state = review_flow_test_state(&dir);
-            let ports = er_engine::ports::Ports::with_github(github_port);
+            let ports = er_github::Ports::with_github(github_port);
             let settings = dir.path().join("config.toml");
             state.service = crate::service::test_host(ports, settings, &state.app_owner);
             let result = service_open_pr_url(
@@ -448,6 +449,50 @@ mod tests {
                     "commits_remote(owner=\"acme\", repo=\"widgets\", number=7, limit=250)",
                 ]
             );
+        });
+    }
+
+    #[test]
+    fn switching_back_to_a_recent_pr_asks_github_nothing() {
+        let dir = ReviewFlowTestDir::new();
+        let Ok(tmp) = tempfile::tempdir() else {
+            panic!("temp dir");
+        };
+        er_store::root::with_process_test_storage_root(tmp.path(), || {
+            let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
+            let github = Arc::new(
+                er_github::FakeGitHub::default()
+                    .with_pr_state(Ok("OPEN".to_string()))
+                    .with_pr_head_oid_remote(Ok("h1".to_string()))
+                    .with_pr_diff_remote(Ok(diff.to_string())),
+            );
+            let github_port: Arc<dyn er_github::GitHub> = github.clone();
+            let mut state = review_flow_test_state(&dir);
+            let ports = er_github::Ports::with_github(github_port);
+            let settings = dir.path().join("config.toml");
+            state.service = crate::service::test_host(ports, settings, &state.app_owner);
+            for number in [7, 8] {
+                let pr = serde_json::json!({
+                    "number": number, "title": "", "head_ref": "f", "state": "OPEN",
+                    "is_draft": false, "author": "you", "head_oid": "h1",
+                });
+                let Ok(pr) = serde_json::from_value(pr) else {
+                    panic!("a listed PR");
+                };
+                state.app_owner.cache_pr("acme/widgets", pr);
+            }
+            let open = |number| {
+                service_open_remote_pr(&state, "acme".into(), "widgets".into(), number, Some(true))
+            };
+            assert!(open(7).is_ok() && open(8).is_ok());
+            let before = github.calls().len();
+            assert!(open(7).is_ok());
+            assert_eq!(github.calls()[before..], [] as [String; 0]);
+            let tabs = state.service.registry().tabs_view();
+            assert_eq!(tabs.tabs.len(), 1);
+            let entry = tabs.active_entry().expect("an active tab");
+            let content = state.service.tab_content(entry.key, &entry.descriptor);
+            assert_eq!(content.map(|c| c.diff.files.len()), Some(1));
         });
     }
 }

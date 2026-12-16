@@ -3,7 +3,7 @@
 Tauri backend for the desktop app: the three resource commands over er-service's
 actors, the resources the desktop owns, the background loops, the embedded browser,
 PTY terminals, native notifications, and the direct commands that are not published
-state. It builds no `App` and owns nothing er-service or the engine could hold.
+state. It builds no `App` and owns nothing er-service could hold.
 
 The desktop runs on the service, as the TUI does. Its one `ServiceHost` holds the
 actors, the settings actor, the app registry and the task host; er-service's app
@@ -11,7 +11,7 @@ records owner holds the sidebar's records, caches, auto-triage and refreshers, a
 the desktop only builds it and drives it (ADR 0070). Runs and card asks are
 planned in er-service (ADR 0074), and the browser annotations are workspace
 commands (ADR 0067). Among workspace crates, er-desktop depends on er-service and
-er-protocol only (ADR 0067), so a new engine call goes through an er-service
+er-protocol only (ADR 0067), so a new domain call goes through an er-service
 function. A helper lives with the module that calls it;
 `src/tests/the_split_files_are_gone.rs` keeps the two shared helper files it
 names from coming back.
@@ -101,12 +101,12 @@ staleness.
 Storage root is `$ER_STORAGE_ROOT` or `<platform data dir>/easy-review/v1` — on macOS
 `~/Library/Application Support/easy-review/v1`. The `v1` segment keeps 1.0.0 data
 away from an older install's files, which are left untouched. Sidecars resolve
-through the engine (`er_engine::storage`) into the tab context er-service builds
+through er-store (`er_store::root` and `er_store::layout`) into the tab context er-service builds
 (`er_dir` for the view bucket, `comments_dir` for GitHub comments); a hand-built path
 is how the desktop and TUI drift apart. There is no storage module in this crate.
 `docs/adr/0003-managed-review-storage.md`, `docs/adr/0004-per-view-artifact-scoping.md`.
 
-The Markdown export renders in the engine's always-compiled `review_export`;
+The Markdown export renders through er-service's `front_end::review_export`;
 `src/export.rs` adds only the desktop's exclusion step.
 
 Dev log groups are defined in `crates/er-desktop/src/dev_log.rs`; select them with

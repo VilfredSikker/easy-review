@@ -2,8 +2,8 @@
 //! that tab's workspace with its content's context. A key the registry no
 //! longer lists answers `NotFound`.
 //!
-//! The pending review is read on each fetch, off the actor, and never pushed:
-//! GitHub holds the draft, and the page reads it again after each change.
+//! The pending review is read off the actor and never pushed: GitHub holds
+//! the draft, and a repeat read within a short window is answered (ADR 0123).
 
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, PendingReview, PendingReviewComment, Resource,
@@ -14,6 +14,7 @@ use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
+use super::pending_reviews::ReadScope;
 use super::send::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
@@ -25,23 +26,27 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::PostGithubLineComment { tab, target, body } => {
             post_line_comment(desktop, tab, target, &body)
         }
-        Command::SubmitGithubPrDecision { tab, mode, summary } => {
-            submit_decision(desktop, tab, &mode, &summary)
+        Command::SubmitGithubPrDecision {
+            tab,
+            mode,
+            summary,
+            expected_head,
+        } => submit_decision(desktop, tab, &mode, &summary, expected_head),
+        Command::AddPendingReviewComment {
+            tab,
+            target,
+            body,
+            expected_head,
+        } => add_pending(desktop, tab, target, &body, expected_head),
+        Command::RemovePendingReviewComment { tab, comment_id } => {
+            remove_pending(desktop, tab, comment_id)
         }
-        Command::AddPendingReviewComment { tab, target, body } => {
-            add_pending(desktop, tab, target, &body)
-        }
-        Command::RemovePendingReviewComment { tab, comment_id } => send(desktop, tab, |context| {
-            er_service::Command::RemovePendingReviewComment {
-                context,
-                comment_node_id: comment_id,
-            }
-        })
-        .map_err(plain)
-        .map(|_| Ack::default()),
-        Command::SubmitPendingReview { tab, mode, summary } => {
-            submit_pending(desktop, tab, &mode, summary)
-        }
+        Command::SubmitPendingReview {
+            tab,
+            mode,
+            summary,
+            expected_head,
+        } => submit_pending(desktop, tab, &mode, summary, expected_head),
         Command::RunGithubPrAction { tab, pr, action } => run_pr_action(desktop, tab, pr, &action),
         other => return Routed::Other(other),
     };
@@ -88,7 +93,9 @@ fn run_pr_action(
         .service
         .handle_for(&actor_key(&tab))
         .send_and_wait_with(command, PR_ACTION_DEADLINE);
-    desktop.app_owner.refresh_status_now(&owner, &repo, number);
+    desktop
+        .app_owner
+        .refresh_status_now(&*desktop.ports.github, &owner, &repo, number);
     ran.map_err(ErError::from)?;
     let remote = format!("{owner}/{repo}");
     let (version, _) = desktop.app_owner.pr_status(&remote, number);
@@ -111,10 +118,33 @@ pub fn pending_review(
         .service
         .tab_content(entry.key, &entry.descriptor)
         .ok_or_else(|| refused("The tab has not loaded yet".into()))?;
-    let (pr, review) = er_service::read_pending_review(desktop.service.deps(), &content.context)
+    let scope = ReadScope::of(
+        &content.context,
+        &content.tab.current_branch,
+        content.pr.head_oid.clone(),
+    );
+    let (_, review) = desktop
+        .pending_reviews
+        .read(entry.key, scope, || {
+            let deps = desktop.service.deps();
+            let background = deps.ports().background();
+            er_service::read_pending_review(deps, &*background.github, &content.context).map(
+                |(pr, review)| {
+                    let wire = wire_review(pr.number, review);
+                    (pr, wire)
+                },
+            )
+        })
         .map_err(ErError::from)?;
-    let review = PendingReview {
-        pr_number: pr.number,
+    Ok((0, Resource::PendingReview(Box::new(review))))
+}
+
+fn wire_review(
+    pr_number: u64,
+    review: er_service::front_end::GithubPendingReview,
+) -> PendingReview {
+    PendingReview {
+        pr_number,
         review_id: review.review_id,
         comments: review
             .comments
@@ -134,8 +164,7 @@ pub fn pending_review(
             requested_by: r.requested_by,
             requested_at: r.requested_at,
         }),
-    };
-    Ok((0, Resource::PendingReview(Box::new(review))))
+    }
 }
 
 fn send(
@@ -193,7 +222,9 @@ fn annotations_moved(desktop: &DesktopState, wire: er_protocol::TabKey, key: Tab
         .iter()
         .find(|entry| entry.key == key)
         .and_then(|entry| desktop.service.tab_content(key, &entry.descriptor))
-        .map_or(0, |content| er_service::annotations_version(&content));
+        .map_or(0, |content| {
+            super::annotations::content_version(desktop, &content)
+        });
     Ack {
         changed: vec![ResourceChanged {
             key: ResourceKey::Annotations { tab: wire },
@@ -219,7 +250,8 @@ fn post_pr_comment(
             client_id: None,
         }
     })
-    .map_err(|sent| worded(sent, |error| format!("Failed to post comment: {error}")))?;
+    .map_err(|sent| worded(sent, |error| format!("Failed to post comment: {error}")))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -238,7 +270,8 @@ fn post_line_comment(
             body,
         }
     })
-    .map_err(plain)?;
+    .map_err(plain)
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -247,6 +280,7 @@ fn submit_decision(
     wire: er_protocol::TabKey,
     mode: &str,
     summary: &str,
+    expected_head: String,
 ) -> Result<Ack, ErError> {
     let event = event(mode)?;
     let summary = summary.trim().to_string();
@@ -262,9 +296,11 @@ fn submit_decision(
             context,
             event,
             summary,
+            expected_head,
         }
     })
-    .map_err(|sent| worded(sent, er_service::review_write_message))?;
+    .map_err(|sent| worded(sent, er_service::review_write_message))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -273,23 +309,71 @@ fn add_pending(
     wire: er_protocol::TabKey,
     target: ReviewLine,
     body: &str,
+    expected_head: String,
 ) -> Result<Ack, ErError> {
     let body = review_comment_body(body).map_err(refused)?;
     let target = line(target);
-    let (reply, _) = send(desktop, wire, |context| {
+    let (reply, key) = send(desktop, wire, |context| {
         er_service::Command::AddPendingReviewComment {
             context,
             target,
             body,
+            expected_head,
         }
     })
-    .map_err(|sent| worded(sent, er_service::review_write_message))?;
+    .map_err(|sent| worded(sent, er_service::review_write_message))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     match reply {
-        Reply::PendingReview { pr, .. } => {
+        Reply::PendingReview { pr, review } => {
+            hold_read_back(desktop, key, pr.clone(), review);
             refresh_status(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
         other => Err(unexpected(&other)),
+    }
+}
+
+fn remove_pending(
+    desktop: &DesktopState,
+    wire: er_protocol::TabKey,
+    comment_id: String,
+) -> Result<Ack, ErError> {
+    let (reply, key) = send(desktop, wire, |context| {
+        er_service::Command::RemovePendingReviewComment {
+            context,
+            comment_node_id: comment_id,
+        }
+    })
+    .map_err(plain)
+    .inspect_err(|_| forget_tab(desktop, wire))?;
+    if let Reply::PendingReview { pr, review } = reply {
+        hold_read_back(desktop, key, pr, review);
+    }
+    Ok(Ack::default())
+}
+
+fn hold_read_back(
+    desktop: &DesktopState,
+    key: TabKey,
+    pr: er_service::PrRef,
+    review: er_service::front_end::GithubPendingReview,
+) {
+    desktop.pending_reviews.forget(&pr);
+    let Ok((content, _)) = content_routes::keyed_content(desktop, key, None) else {
+        return;
+    };
+    let scope = ReadScope::of(
+        &content.context,
+        &content.tab.current_branch,
+        content.pr.head_oid.clone(),
+    );
+    let wire = wire_review(pr.number, review);
+    desktop.pending_reviews.hold(key, scope, pr, wire);
+}
+
+fn forget_tab(desktop: &DesktopState, wire: er_protocol::TabKey) {
+    if let Ok(key) = resolve_tab_key(&desktop.service.registry().tabs_view(), wire) {
+        desktop.pending_reviews.forget_tab(key);
     }
 }
 
@@ -298,6 +382,7 @@ fn submit_pending(
     wire: er_protocol::TabKey,
     mode: &str,
     summary: String,
+    expected_head: String,
 ) -> Result<Ack, ErError> {
     let event = event(mode)?;
     let (reply, _) = send(desktop, wire, |context| {
@@ -305,9 +390,11 @@ fn submit_pending(
             context,
             event,
             summary,
+            expected_head,
         }
     })
-    .map_err(|sent| worded(sent, er_service::review_write_message))?;
+    .map_err(|sent| worded(sent, er_service::review_write_message))
+    .inspect_err(|_| forget_tab(desktop, wire))?;
     posted(desktop, reply)
 }
 
@@ -316,6 +403,7 @@ fn submit_pending(
 fn posted(desktop: &DesktopState, reply: Reply) -> Result<Ack, ErError> {
     match reply {
         Reply::CommentPosted { pr } | Reply::ReviewSubmitted { pr } => {
+            desktop.pending_reviews.forget(&pr);
             refresh_status(desktop, pr.owner, pr.repo, pr.number);
             Ok(Ack::default())
         }
@@ -365,13 +453,15 @@ fn review_comment_body(text: &str) -> Result<String, String> {
 
 /// A posted or submitted comment changes the status card's counts.
 fn refresh_status(state: &DesktopState, owner: String, repo: String, number: u64) {
+    let github = std::sync::Arc::clone(&state.ports.github);
     state
         .app_owner
-        .kick_github_status_refresh(owner, repo, number);
+        .kick_github_status_refresh(github, owner, repo, number);
 }
 
 #[cfg(test)]
 mod tests {
+    use er_service::test_support::er_github;
     fn own_pr_approval_error() -> String {
         "GitHub does not allow approving your own pull request.".to_string()
     }
@@ -394,14 +484,14 @@ mod tests {
         // Typed, not textual: a PR number or SHA containing "422" used to earn
         // these hints for a failure GitHub never called unprocessable.
         let unprocessable = matches!(
-            e.downcast_ref::<er_engine::github::GhError>(),
-            Some(er_engine::github::GhError::Unprocessable { .. })
+            e.downcast_ref::<er_github::GhError>(),
+            Some(er_github::GhError::Unprocessable { .. })
         );
         er_service::with_review_hints(raw, unprocessable)
     }
 
     #[cfg(unix)]
-    fn classified_review_fixture() -> er_engine::github::GhError {
+    fn classified_review_fixture() -> er_github::GhError {
         use std::os::unix::process::ExitStatusExt;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../er-github/tests/fixtures/gh/api_422_review_string_errors.synthetic");
@@ -417,17 +507,14 @@ mod tests {
             stdout,
             stderr,
         };
-        er_engine::github::classify(Ok(output), true, false).unwrap_err()
+        er_github::classify(Ok(output), true, false).unwrap_err()
     }
 
     #[cfg(unix)]
     #[test]
     fn unprocessable_keeps_githubs_message_for_the_message_checks() {
         let error = classified_review_fixture();
-        assert!(matches!(
-            error,
-            er_engine::github::GhError::Unprocessable { .. }
-        ));
+        assert!(matches!(error, er_github::GhError::Unprocessable { .. }));
         let message = error.to_string();
         assert!(is_one_pending_review_error(&message), "{message}");
         assert!(is_own_pr_approval_error(&message), "{message}");
@@ -442,11 +529,9 @@ mod tests {
         let textual = gh_review_submit_err(anyhow::anyhow!("gh: failed on PR #4220 (HTTP 500)"));
         assert!(!textual.contains("Likely causes"), "{textual}");
 
-        let typed = gh_review_submit_err(anyhow::Error::from(
-            er_engine::github::GhError::Unprocessable {
-                message: "pull_request_review_thread.line must be part of the diff".into(),
-            },
-        ));
+        let typed = gh_review_submit_err(anyhow::Error::from(er_github::GhError::Unprocessable {
+            message: "pull_request_review_thread.line must be part of the diff".into(),
+        }));
         assert!(typed.contains("Likely causes"), "{typed}");
     }
 

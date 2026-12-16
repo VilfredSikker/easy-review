@@ -27,6 +27,21 @@ export function findPrTab(
   );
 }
 
+export function isPrShownInTab(
+  project: Pick<ProjectView, "root_path" | "remote" | "is_active">,
+  pr: Pick<PrInfo, "number" | "head_ref">,
+  tab: TabSummary | null | undefined,
+): boolean {
+  if (!tab) return false;
+  if (findPrTab(project, pr.number, [tab])) return true;
+  if (tab.kind === "remote_pr") return tab.pr_number === pr.number && project.is_active;
+  return (
+    tab.kind === "local_branch" &&
+    tab.branch === pr.head_ref &&
+    tab.repo_root === project.root_path
+  );
+}
+
 /** What the tab-open modal shows for a PR picked in the sidebar. */
 export function sidebarPrOpenRequest(
   project: Pick<ProjectView, "id" | "name">,

@@ -2,7 +2,7 @@ use anyhow::Result;
 use er_git::{Git, GitError};
 
 use crate::repo::parse_origin_remote;
-use crate::{default_handle, with_gh_sentence, CliGitHub, GhError};
+use crate::{default_handle, with_gh_sentence, CliGitHub, GhError, GitHub};
 
 const REMOTE_PR_MAX_CHANGED_FILES: u64 = 10_000;
 const REMOTE_PR_MAX_LINE_CHANGES: u64 = 5_000_000;
@@ -361,4 +361,17 @@ pub fn gh_file_at_ref(
     default_handle()
         .file_at_ref(repo_slug, path, git_ref, max_bytes)
         .map_err(anyhow::Error::from)
+}
+
+pub fn gh_pr_prod_diff_stats(
+    git: &dyn Git,
+    github: &dyn GitHub,
+    owner: &str,
+    repo: &str,
+    number: u64,
+) -> Result<er_core::diff::ProdDiffStats> {
+    let raw = github
+        .pr_diff_remote(git, owner, repo, number)
+        .map_err(|error| with_gh_sentence("Failed to get PR diff", error))?;
+    Ok(er_core::diff::ProdDiffStats::from_raw_diff(&raw))
 }

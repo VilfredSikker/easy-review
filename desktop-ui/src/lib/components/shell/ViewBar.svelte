@@ -18,9 +18,9 @@
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
-  import { themeToggleTarget } from "$lib/viewBarModel";
-  import { pendingReviewKey, reviewGate } from "$lib/reviewSubmit";
-  import { pendingReview } from "$lib/stores/pendingReview.svelte";
+  import { rightPanelToggleText, themeToggleTarget } from "$lib/viewBarModel";
+  import { reviewGate } from "$lib/reviewSubmit";
+  import { followActivePendingReview, pendingReview } from "$lib/stores/pendingReview.svelte";
   import DisplayMenu from "./DisplayMenu.svelte";
   import ReviewSubmitPopover from "./ReviewSubmitPopover.svelte";
   import { diffSync } from "./diffSync.svelte";
@@ -29,6 +29,7 @@
   const activeTab = $derived(tabsResource.activeTab ?? undefined);
 
   const page = $derived(reviewPage.current);
+  const rightPanelText = $derived(rightPanelToggleText(page));
   const pages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
     { id: "overview", label: "Overview", key: "1", count: null },
     {
@@ -97,11 +98,8 @@
   // The decision is picked in the popover, so a click only opens it; nothing
   // reaches GitHub until Submit review.
   const review = $derived(reviewGate(prNumber, snapshot?.github));
-  const reviewKey = $derived(pendingReviewKey(prNumber, snapshot?.github));
   let reviewButton = $state<HTMLButtonElement | null>(null);
-  $effect(() => {
-    pendingReview.follow(reviewKey);
-  });
+  followActivePendingReview(() => pageView.current, () => tabsResource.activeKey);
 
   const iconBtn =
     "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
@@ -210,9 +208,9 @@
   <button
     type="button"
     class="{iconBtn} text-fg-3"
-    aria-label="Toggle findings panel"
+    aria-label={rightPanelText.label}
     aria-pressed={!rightRail.collapsed}
-    title="Findings & risks panel (])"
+    title={rightPanelText.title}
     onclick={() => rightRail.toggle()}
   >
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">

@@ -1,8 +1,61 @@
-use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX};
-use super::review::{ErReview, Finding, GENERAL_LENS};
+use super::professor::{PROFESSOR_ID, PROFESSOR_ID_PREFIX, PROFESSOR_LABEL};
+use super::review::{ErReview, Finding, GENERAL_LENS, MENTORSHIP_LENS};
+use super::triage::{TRIAGE_ID, TRIAGE_LABEL};
 use crate::artifact::Artifact;
 use crate::slot::ExpertId;
 use std::collections::HashMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FindingCaps {
+    pub per_file: u32,
+    pub total: u32,
+    pub is_expert: bool,
+    pub pre_existing: u32,
+}
+
+impl FindingCaps {
+    pub const fn general() -> Self {
+        Self {
+            per_file: 4,
+            total: 15,
+            is_expert: false,
+            pre_existing: 3,
+        }
+    }
+
+    pub const fn expert() -> Self {
+        Self {
+            per_file: 2,
+            total: 10,
+            is_expert: true,
+            pre_existing: 1,
+        }
+    }
+
+    pub const fn mentorship() -> Self {
+        Self {
+            pre_existing: 0,
+            ..Self::expert()
+        }
+    }
+
+    pub fn for_expert(expert_id: &str) -> Self {
+        if expert_id == MENTORSHIP_LENS {
+            Self::mentorship()
+        } else {
+            Self::expert()
+        }
+    }
+
+    pub const fn professor() -> Self {
+        Self {
+            per_file: 3,
+            total: 12,
+            is_expert: true,
+            pre_existing: 0,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ExpertDef {
@@ -64,7 +117,7 @@ pub const EXPERTS: &[ExpertDef] = &[
         id_prefix: "simp",
     },
     ExpertDef {
-        id: "mentorship",
+        id: MENTORSHIP_LENS,
         label: "Mentorship",
         description: "Exemplary patterns and quality worth fostering on the team",
         skill_name: "er-review-mentorship",
@@ -178,4 +231,215 @@ pub fn expert_hash_accepted(
 
 pub fn expert_task_kind(expert_id: &str) -> String {
     format!("expert:{expert_id}")
+}
+
+pub fn agent_label_for_id(id: &str) -> &'static str {
+    if id == TRIAGE_ID {
+        return TRIAGE_LABEL;
+    }
+    if id == PROFESSOR_ID {
+        return PROFESSOR_LABEL;
+    }
+    if let Some(def) = expert_by_id(id) {
+        return def.label;
+    }
+    "General"
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ReviewerInfo {
+    pub kind: String,
+    pub label: String,
+    pub description: String,
+}
+
+pub fn list_ai_reviewers() -> Vec<ReviewerInfo> {
+    let mut out = vec![
+        ReviewerInfo {
+            kind: TRIAGE_ID.to_string(),
+            label: TRIAGE_LABEL.to_string(),
+            description: "Fast branch scan — first impression and review routing".to_string(),
+        },
+        ReviewerInfo {
+            kind: "general".to_string(),
+            label: "General".to_string(),
+            description: "Risk, order, checklist, and summary".to_string(),
+        },
+    ];
+    for e in EXPERTS {
+        out.push(ReviewerInfo {
+            kind: format!("expert:{}", e.id),
+            label: e.label.to_string(),
+            description: e.description.to_string(),
+        });
+    }
+    out.push(ReviewerInfo {
+        kind: PROFESSOR_ID.to_string(),
+        label: PROFESSOR_LABEL.to_string(),
+        description: "Learn the implementation — key mechanisms in this diff".to_string(),
+    });
+    out
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ExpertInfo {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+}
+
+pub fn list_expert_info() -> Vec<ExpertInfo> {
+    EXPERTS
+        .iter()
+        .map(|e| ExpertInfo {
+            id: e.id.to_string(),
+            label: e.label.to_string(),
+            description: e.description.to_string(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::{Confidence, ErFileReview, RiskLevel};
+
+    #[test]
+    fn pre_existing_caps_are_three_general_one_per_lens_and_none_for_teaching() {
+        assert_eq!(FindingCaps::general().pre_existing, 3);
+        for def in EXPERTS.iter().filter(|def| def.id != MENTORSHIP_LENS) {
+            assert_eq!(
+                FindingCaps::for_expert(def.id).pre_existing,
+                1,
+                "{}",
+                def.id
+            );
+        }
+        assert_eq!(FindingCaps::for_expert(MENTORSHIP_LENS).pre_existing, 0);
+        assert_eq!(FindingCaps::professor().pre_existing, 0);
+        assert_eq!(
+            FindingCaps::mentorship(),
+            FindingCaps {
+                pre_existing: 0,
+                ..FindingCaps::expert()
+            }
+        );
+    }
+
+    #[test]
+    fn agent_label_maps_general_expert_professor() {
+        assert_eq!(agent_label_for_id("security"), "Security");
+        assert_eq!(agent_label_for_id("professor"), "Professor");
+        assert_eq!(agent_label_for_id("logic"), "General");
+    }
+
+    #[test]
+    fn list_ai_reviewers_includes_general_and_professor() {
+        let list = list_ai_reviewers();
+        assert!(list.iter().any(|r| r.kind == "general"));
+        assert!(list.iter().any(|r| r.kind == "professor"));
+        assert!(list.first().is_some_and(|r| r.kind == "triage"));
+        assert_eq!(list.len(), EXPERTS.len() + 3);
+    }
+
+    fn sample_finding(id: &str) -> Finding {
+        Finding {
+            id: id.to_string(),
+            severity: RiskLevel::Medium,
+            lens: String::new(),
+            category: "correctness".to_string(),
+            raised_by: Vec::new(),
+            providers: Vec::new(),
+            title: "Test".to_string(),
+            description: String::new(),
+            hunk_index: Some(0),
+            line_start: Some(1),
+            line_end: None,
+            line_content: String::new(),
+            place: crate::attach::Place::Original,
+            suggestion: String::new(),
+            existing_code: None,
+            improved_code: None,
+            fix_anchor: crate::review::FixAnchor::NoFix,
+            related_files: vec![],
+            outside_diff: false,
+            pre_existing: false,
+            confidence: Confidence::Confirmed,
+            verification_plan: String::new(),
+            evidence: vec![],
+            responses: vec![],
+            resolved: false,
+            resolved_note: String::new(),
+            resolved_at: String::new(),
+            promoted_to: None,
+            pattern: String::new(),
+            sites: Vec::new(),
+            recurring: false,
+            earlier_review: false,
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn backfill_attributes_findings_written_before_lens_existed() {
+        let mut review = ErReview {
+            version: 1,
+            diff_hash: "h".to_string(),
+            created_at: String::new(),
+            base_branch: String::new(),
+            head_branch: String::new(),
+            files: HashMap::from([(
+                "src/a.rs".to_string(),
+                ErFileReview {
+                    risk: RiskLevel::Low,
+                    risk_reason: String::new(),
+                    summary: String::new(),
+                    findings: vec![
+                        sample_finding("sec-1"),
+                        sample_finding("pat-2"),
+                        sample_finding("prof-3"),
+                        sample_finding("f-4"),
+                    ],
+                },
+            )]),
+            file_hashes: HashMap::new(),
+        };
+        review.files.get_mut("src/a.rs").unwrap().findings[0].lens = "api".to_string();
+
+        backfill_finding_lenses(&mut review);
+
+        let lenses: Vec<&str> = review.files["src/a.rs"]
+            .findings
+            .iter()
+            .map(|f| f.lens.as_str())
+            .collect();
+        assert_eq!(lenses, vec!["api", "patterns", "professor", "general"]);
+    }
+
+    #[test]
+    fn lens_for_producer_id_normalizes_task_kinds() {
+        assert_eq!(lens_for_producer_id("expert:security"), "security");
+        assert_eq!(lens_for_producer_id("expert:simplifying"), "simplifying");
+        assert_eq!(lens_for_producer_id("professor"), "professor");
+        assert_eq!(lens_for_producer_id("general"), GENERAL_LENS);
+        assert_eq!(lens_for_producer_id("triage"), GENERAL_LENS);
+        assert_eq!(lens_for_producer_id(""), GENERAL_LENS);
+        assert_eq!(lens_for_producer_id("expert:retired"), GENERAL_LENS);
+    }
+
+    #[test]
+    fn parse_reviewer_kind_accepts_all_kinds() {
+        assert_eq!(parse_reviewer_kind("general"), Some(ReviewerKind::General));
+        assert_eq!(
+            parse_reviewer_kind("expert:api"),
+            Some(ReviewerKind::Expert("api".to_string()))
+        );
+        assert_eq!(
+            parse_reviewer_kind("professor"),
+            Some(ReviewerKind::Professor)
+        );
+        assert_eq!(parse_reviewer_kind("triage"), Some(ReviewerKind::Triage));
+        assert!(parse_reviewer_kind("expert:unknown").is_none());
+    }
 }

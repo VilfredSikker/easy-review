@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PageView, FlatFinding, OtherBucketView } from "$lib/pageTypes";
-import { canPromote, confidenceWord, lensCaption, overviewFindingsView, promoteBody } from "./findingsList";
+import { canPromote, confidenceWord, lensCaption, overviewFindingsView } from "./findingsList";
 import { emptyBucketCopy } from "./emptyBucket";
+import { overviewGridClass, overviewSectionInAside } from "./overviewModel";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
   return {
@@ -21,6 +22,8 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
     title: "t",
     message_markdown: "",
     promoted_to: null,
@@ -71,18 +74,6 @@ describe("finding row", () => {
     expect(canPromote({ resolved: false, promoted_to: null }, false)).toBe(false);
     expect(canPromote({ resolved: true, promoted_to: null }, true)).toBe(false);
     expect(canPromote({ resolved: false, promoted_to: "123" }, true)).toBe(false);
-  });
-
-  it("quotes replies under the finding in the promote body", () => {
-    const f = finding({
-      title: "Title",
-      message_markdown: "Body",
-      responses: [
-        { id: "r1", author: "AI", kind: "ai", timestamp: "2026-10-30T09:00:00Z", body_markdown: "line1\nline2", origin: "finding_response", editable: false, deletable: true },
-        { id: "r2", author: "AI", kind: "ai", timestamp: "2026-10-30T09:01:00Z", body_markdown: "…thinking", origin: "finding_response", editable: false, deletable: true },
-      ],
-    });
-    expect(promoteBody(f, null)).toBe("Title\n\nBody\n\n> **AI** replied:\n> line1\n> line2");
   });
 });
 
@@ -238,5 +229,71 @@ describe("overview jumps", () => {
     const src = read("OverviewView.svelte");
     expect(src).toContain('import AgentOutputCard from "$lib/components/AgentOutputCard.svelte";');
     expect(src).toContain("<AgentOutputCard />");
+  });
+});
+
+describe("overviewFindingsView with detached findings", () => {
+  const gone = [
+    finding({ id: "g1", place: "detached", line: null, agent_label: "Professor", providers: ["openai"] }),
+    finding({ id: "g2", place: "detached", line: null, agent_label: "Data", providers: ["anthropic"] }),
+  ];
+
+  it("counts what could not reattach when every finding is detached, and lists none", () => {
+    const view = overviewFindingsView({ findings: gone, resolved_findings: [] }, "informational");
+    expect(view.rows).toEqual([]);
+    expect(view.openCount).toBe(0);
+    expect(view.detachedCount).toBe(2);
+  });
+
+  it("keeps the lens and reviewer caption to the listed findings", () => {
+    const placed = finding({ id: "p", agent_label: "General", providers: ["openai"] });
+    const view = overviewFindingsView({ findings: [...gone, placed], resolved_findings: [] }, "informational");
+    expect(view.rows.map((f) => f.id)).toEqual(["p"]);
+    expect(lensCaption(view.lenses, view.reviewerCount)).toBe("General");
+    expect(view.detachedCount).toBe(2);
+  });
+});
+
+describe("overview right column", () => {
+  it("draws one column and no aside while the right panel is collapsed", () => {
+    const open = overviewGridClass(true);
+    const closed = overviewGridClass(false);
+    expect(open).toContain("min-[1100px]:grid-cols-[minmax(0,1fr)_296px]");
+    expect(open).toContain("min-[1600px]:grid-cols-[minmax(0,1fr)_360px]");
+    expect(closed).not.toMatch(/_\d+px\]/);
+    expect(closed).toContain("grid-cols-[minmax(0,1fr)]");
+    expect(closed).toContain("max-w-[1240px]");
+    expect(open).toContain("max-w-[1760px]");
+    expect(closed).toContain("px-4");
+  });
+
+  it("renders the aside only while the shared right rail is expanded", () => {
+    const src = read("OverviewView.svelte");
+    expect(src).toContain("const showAside = $derived(!rightRail.collapsed);");
+    expect(src).toContain("overviewGridClass(showAside)");
+    expect(src).toMatch(/\{#if showAside\}\s*<OverviewAside[^>]*\/>\s*\{\/if\}/);
+  });
+
+  it("toggles that same rail from the view bar", () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "shell", "ViewBar.svelte"), "utf8");
+    expect(src).toContain("onclick={() => rightRail.toggle()}");
+    expect(src).toContain("aria-pressed={!rightRail.collapsed}");
+    expect(src).toContain("aria-label={rightPanelText.label}");
+  });
+});
+
+describe("overview section jumps with the rail collapsed", () => {
+  it("knows which sections live in the aside", () => {
+    expect(overviewSectionInAside("branch")).toBe(true);
+    expect(overviewSectionInAside("triage")).toBe(false);
+    expect(overviewSectionInAside("diagrams")).toBe(false);
+  });
+
+  it("expands the rail before waiting for an aside section to render", () => {
+    const src = read("overviewNav.ts");
+    const fn = src.slice(src.indexOf("export async function showOverviewSection"), src.indexOf("export function showDiagrams"));
+    const expand = fn.indexOf("if (overviewSectionInAside(section)) rightRail.expand();");
+    expect(expand).toBeGreaterThan(-1);
+    expect(expand).toBeLessThan(fn.indexOf("await tick();"));
   });
 });

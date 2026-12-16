@@ -3,10 +3,15 @@ import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 import { DEFAULT_COMMENT_VISIBILITY } from "$lib/commentVisibility";
 import {
   arbiterSummary,
+  notPostedSummary,
+  recurringSummary,
+  roundSummary,
+  stepBackView,
   clip,
   findingLens,
   findingLocation,
   findingsPanelView,
+  openFindingsLabel,
   showEscalationDetails,
   scopeToReviewer,
   showReviewerPicker,
@@ -23,6 +28,20 @@ import {
   threadExcerpt,
   COMMENTS_KIND_KEY,
 } from "./commentsPanel";
+import {
+  actionLabel,
+  deleteKey,
+  deleteLabel,
+  detachedCount,
+  detachedReason,
+  detachedRows,
+  detachedTabLabel,
+  pressDelete,
+} from "./detachedSection";
+import { panelTabCounts } from "./tabCounts";
+import { emptyFindingsStatus } from "./findingsPanel";
+import type { DetachedItem } from "$lib/types";
+import { findingPlaceTags } from "$lib/diffAnnotations";
 import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "$lib/risksPanel";
 import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "$lib/rightPanelTabs";
 
@@ -32,6 +51,9 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
     file: "src/a.ts",
     line: 1,
     hunk_index: 0,
+    place: "original",
+    original_line: 1,
+    earlier_review: false,
     severity: "med",
     confidence: "confirmed",
     lens_category: "general · correctness",
@@ -41,6 +63,8 @@ function finding(over: Partial<FlatFinding>): FlatFinding {
     raised_by: ["general"],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
     title: "t",
     message_markdown: "",
     promoted_to: null,
@@ -57,6 +81,8 @@ function thread(over: Partial<ThreadView>): ThreadView {
     line: 1,
     source: "local",
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: { id: "r", author: "ann", kind: "human", timestamp: "", body_markdown: "hi" },
     replies: [],
@@ -101,6 +127,23 @@ describe("right panel tabs", () => {
   });
 });
 
+describe("openFindingsLabel", () => {
+  const open = (must_fix: number, nits: number, pre_existing: number, all_answered = false) => ({
+    must_fix,
+    nits,
+    pre_existing,
+    all_answered,
+  });
+
+  it("matches the TUI's span", () => {
+    expect(openFindingsLabel(open(0, 0, 0, true))).toBe("✓ answered");
+    expect(openFindingsLabel(open(2, 0, 0))).toBe("2 open");
+    expect(openFindingsLabel(open(2, 1, 0))).toBe("2 open +1 nit");
+    expect(openFindingsLabel(open(0, 3, 0))).toBe("0 open +3 nits");
+    expect(openFindingsLabel(open(1, 2, 1))).toBe("1 open +2 nits +1 pre-existing");
+  });
+});
+
 describe("findingsPanelView", () => {
   it("closes escalation details when the verdict changes", () => {
     const escalated = finding({ id: "e", arbiter_verdict: "escalated" });
@@ -140,6 +183,21 @@ describe("findingsPanelView", () => {
     expect(v.gatedCount).toBe(1);
   });
 
+  it("draws pre-existing findings apart, keeps security ones in place, and counts them all", () => {
+    const rows = [
+      finding({ id: "old", severity: "high", pre_existing: true }),
+      finding({ id: "own", severity: "med" }),
+      finding({ id: "old-security", severity: "low", pre_existing: true, security_stage: true }),
+      finding({ id: "old-low", severity: "low", pre_existing: true }),
+    ];
+    const v = findingsPanelView(rows, [], { severity: "all", minTrust: "informational", showResolved: false });
+    expect(v.rows.map((f) => f.id)).toEqual(["old", "own", "old-security", "old-low"]);
+    expect(v.ownRows.map((f) => f.id)).toEqual(["own", "old-security"]);
+    expect(v.preExistingRows.map((f) => f.id)).toEqual(["old", "old-low"]);
+    expect(v.counts).toEqual({ high: 1, med: 1, low: 2 });
+    expect(v.openCount).toBe(4);
+  });
+
   it("sinks resolved rows below every open one when shown", () => {
     const v = findingsPanelView(open, resolved, { severity: "high", minTrust: "informational", showResolved: true });
     expect(v.rows.map((f) => f.id)).toEqual(["b", "c", "r"]);
@@ -164,6 +222,31 @@ describe("findingsPanelView", () => {
       "2 dropped, 1 regraded by arbiter",
     );
     expect(arbiterSummary({ arbiter_dropped: 0, arbiter_merged: 0, arbiter_regraded: 0 })).toBeNull();
+  });
+
+  it("counts findings found and not posted, and recurring ones apart", () => {
+    expect(notPostedSummary({ not_posted: 3 })).toBe("3 found and not posted");
+    expect(notPostedSummary({ not_posted: 0 })).toBeNull();
+    expect(recurringSummary({ recurring: 1 })).toBe("1 recurring");
+    expect(recurringSummary({ recurring: 0 })).toBeNull();
+  });
+
+  it("reads the latest review round as one line", () => {
+    const round = { n: 2, kind: "full_by_hand", depth: "standard", passed: false, blocking_open: 1, not_posted: 3 };
+    expect(roundSummary(round)).toBe("Round 2 · full, by hand · 1 important open · 3 found and not posted");
+    expect(roundSummary({ ...round, n: 3, kind: "changes_only", passed: true, not_posted: 0 })).toBe(
+      "Round 3 · changes only · passed",
+    );
+    expect(roundSummary(null)).toBeNull();
+    expect(roundSummary(undefined)).toBeNull();
+  });
+
+  it("lists the step-back card's repeated patterns", () => {
+    const view = stepBackView({ after_round: 3, patterns: ["unchecked index", "leaked handle"], created_at: "t" });
+    expect(view.title).toBe("Step back");
+    expect(view.body).toContain("after round 3");
+    expect(view.patterns).toEqual(["unchecked index", "leaked handle"]);
+    expect(view.action).toBe("Review everything again");
   });
 });
 
@@ -291,5 +374,151 @@ describe("risksPanel", () => {
     expect(tierCounts(rows)).toEqual({ high: 2, med: 0, low: 1, ai: 1 });
     expect(unreviewedHigh(rows)).toBe(1);
     expect(tierHeading("ai")).toBe("AI · not rated yet");
+  });
+});
+
+function item(over: Partial<DetachedItem> & Pick<DetachedItem, "kind" | "id">): DetachedItem {
+  return { file: "src/a.ts", original_line: 12, reason: "line_gone", near: null, title: "t", ...over };
+}
+
+describe("Could not reattach", () => {
+  const you = { id: "r", author: "You", kind: "you" as const, timestamp: "", body_markdown: "mine" };
+  const threads = [
+    thread({ id: "q-1", kind: "question", detached: true, stale: true }),
+    thread({ id: "n-1", kind: "note", detached: true, stale: true }),
+    thread({ id: "c-mine", kind: "comment", detached: true, stale: true, github_id: 7, root: you }),
+    thread({ id: "c-theirs", kind: "comment", detached: true, stale: true, github_id: 8 }),
+    thread({ id: "c-local", kind: "comment", detached: true, stale: true, github_id: null, root: you }),
+    thread({ id: "q-placed", kind: "question" }),
+  ];
+  const findings = [finding({ id: "f-gone", place: "detached", line: null, hunk_index: null, original_line: 12 })];
+  const detached = [
+    item({ kind: "finding", id: "f-gone", reason: "ambiguous", near: 14 }),
+    item({ kind: "question", id: "q-1" }),
+    item({ kind: "note", id: "n-1", reason: "file_left_diff" }),
+    item({ kind: "comment", id: "c-mine" }),
+    item({ kind: "comment", id: "c-theirs" }),
+    item({ kind: "comment", id: "c-local" }),
+  ];
+  const ai = { detached, threads, findings };
+  const actions = (id: string) =>
+    detachedRows(ai, id.startsWith("f-") ? "findings" : "comments")
+      .find((row) => row.id === id)
+      ?.actions.map((a) => ("command" in a ? `${a.label}:${a.command}` : a.label));
+
+  it("lists each tab's kinds, with the count for its label", () => {
+    expect(detachedRows(ai, "findings").map((r) => r.id)).toEqual(["f-gone"]);
+    expect(detachedRows(ai, "comments").map((r) => r.id)).toEqual(["q-1", "n-1", "c-mine", "c-theirs", "c-local"]);
+    expect(detachedCount(ai, "findings")).toBe(1);
+    expect(detachedCount(ai, "comments")).toBe(5);
+    expect(detachedCount(null, "comments")).toBe(0);
+  });
+
+  it("shows each row's original line and reason", () => {
+    const [row] = detachedRows(ai, "findings");
+    expect(row.originalLine).toBe(12);
+    expect(row.reason).toBe("line repeats, near line 14");
+    expect(detachedReason({ reason: "file_left_diff", near: null })).toBe("file left the diff");
+    expect(detachedReason({ reason: "line_gone", near: null })).toBe("line edited or deleted");
+  });
+
+  it("Could not reattach lists detached rows with Hide outdated on", () => {
+    const vis = { ...DEFAULT_COMMENT_VISIBILITY, hideResolved: true, hideOutdated: true, hideAll: true };
+    expect(panelThreads(threads, vis).map((t) => t.id)).toEqual(["q-placed"]);
+    expect(detachedRows(ai, "comments")).toHaveLength(5);
+  });
+
+  it("detached rows are not double-listed in the Comments tab", () => {
+    const listed = panelThreads(threads, { ...DEFAULT_COMMENT_VISIBILITY, hideOutdated: false }).map((t) => t.id);
+    expect(listed).toEqual(["q-placed"]);
+  });
+
+  it("detached rows are not double-listed in the Findings tab", () => {
+    const placed = finding({ id: "f-here" });
+    const view = findingsPanelView([...findings, placed], [], { severity: "all", minTrust: "informational", showResolved: false });
+    expect(view.rows.map((f) => f.id)).toEqual(["f-here"]);
+    expect(view.openCount).toBe(1);
+    expect(scopeToReviewer({ findings: [...findings, placed] }, "all").open.map((f) => f.id)).toEqual(["f-here"]);
+  });
+
+  it("detached finding offers Resolve and Dismiss, never Delete", () => {
+    expect(actions("f-gone")).toEqual(["Resolve:resolve_finding", "Dismiss"]);
+  });
+
+  it("detached question offers Close and Delete mapped to resolve_thread and delete_thread", () => {
+    expect(actions("q-1")).toEqual(["Close:resolve_thread", "Delete:delete_thread"]);
+    expect(actions("n-1")).toEqual(["Close:resolve_thread", "Delete:delete_thread"]);
+  });
+
+  it("your posted comment is deleted on GitHub, a local one locally", () => {
+    expect(actions("c-mine")).toEqual(["Close:resolve_thread", "Delete:delete_github_comment"]);
+    expect(actions("c-local")).toEqual(["Close:resolve_thread", "Delete:delete_thread"]);
+  });
+
+  it("another author's detached comment offers Close only", () => {
+    expect(actions("c-theirs")).toEqual(["Close:resolve_thread"]);
+  });
+
+  it("keeps a row whose thread is not in hand, offering Close only", () => {
+    const rows = detachedRows({ ...ai, threads: [] }, "comments");
+    expect(rows).toHaveLength(5);
+    expect(rows.find((r) => r.id === "c-mine")?.actions.map((a) => a.label)).toEqual(["Close"]);
+  });
+
+  it("finding from an earlier review carries its tag", () => {
+    expect(findingPlaceTags(finding({ earlier_review: true }))).toEqual(["from an earlier review"]);
+  });
+});
+
+describe("Could not reattach: confirm, labels and counts", () => {
+  const you = { id: "r", author: "You", kind: "you" as const, timestamp: "", body_markdown: "mine" };
+  const threads = [
+    thread({ id: "q-1", kind: "question", file: "a.ts", detached: true, stale: true, root: you }),
+    thread({ id: "c-ann", kind: "comment", file: "a.ts", detached: true, stale: true, github_id: 3 }),
+  ];
+  const findings = [
+    finding({ id: "f-1", place: "detached", line: null, title: "Leak" }),
+    finding({ id: "f-2", place: "detached", line: null, title: "Race" }),
+  ];
+  const detached = [
+    item({ kind: "finding", id: "f-1", file: "a.ts" }),
+    item({ kind: "finding", id: "f-2", file: "a.ts" }),
+    item({ kind: "question", id: "q-1", file: "a.ts" }),
+    item({ kind: "comment", id: "c-ann", file: "a.ts" }),
+  ];
+  const ai = { detached, threads, findings };
+
+  it("a delete in the section asks for a second click before it is sent", () => {
+    const [row] = detachedRows(ai, "comments");
+    const key = deleteKey(row);
+    expect(deleteLabel(null, key)).toBe("Delete");
+    const first = pressDelete(null, key);
+    expect(first).toEqual({ armed: key, send: false });
+    expect(deleteLabel(first.armed, key)).toBe("Confirm delete");
+    expect(pressDelete(first.armed, key)).toEqual({ armed: null, send: true });
+    expect(pressDelete(first.armed, "note:n-9")).toEqual({ armed: "note:n-9", send: false });
+  });
+
+  it("each action's accessible label names its row", () => {
+    const [question, comment] = detachedRows(ai, "comments");
+    expect(actionLabel(question, "Close")).toBe("Close question on a.ts:12");
+    expect(actionLabel(comment, "Close")).toBe("Close comment by ann on a.ts:12");
+    const [leak] = detachedRows(ai, "findings");
+    expect(actionLabel(leak, "Dismiss")).toBe('Dismiss finding "Leak" on a.ts:12');
+  });
+
+  it("the tab's accessible name carries the count that could not reattach", () => {
+    expect(detachedTabLabel(2)).toBe("2 could not reattach");
+    expect(detachedTabLabel(0)).toBe("");
+  });
+
+  it("with every finding detached the Findings tab says so instead of No findings", () => {
+    expect(emptyFindingsStatus(2)).toEqual({ text: "No placed findings; 2 could not reattach", tone: "text-warning" });
+    expect(emptyFindingsStatus(0).text).toBe("No findings.");
+  });
+
+  it("the collapsed rail and the tabs share one count, detached included", () => {
+    const counts = panelTabCounts(ai, "all", DEFAULT_COMMENT_VISIBILITY);
+    expect(counts).toEqual({ findings: 0, findingsDetached: 2, comments: 0, commentsDetached: 2 });
   });
 });

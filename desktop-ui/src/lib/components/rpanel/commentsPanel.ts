@@ -12,8 +12,10 @@ export function panelThreads(
   files?: Parameters<typeof visibleCommentThreads>[2],
 ): ThreadView[] {
   const github = visibleCommentThreads(threads, visibility, files);
-  return [...github, ...(threads ?? []).filter((t) => t.kind !== "comment")];
+  return [...github, ...(threads ?? []).filter((t) => t.kind !== "comment")].filter((t) => !t.detached);
 }
+
+export const MAY_HAVE_MOVED = "may have moved";
 
 export type ThreadKind = ThreadView["kind"];
 export type KindFilter = "all" | ThreadKind;

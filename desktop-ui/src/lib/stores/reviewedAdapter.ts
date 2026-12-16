@@ -3,7 +3,7 @@ import type { Command } from "$lib/protocol/generated/Command";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TabReviewed } from "$lib/protocol/generated/TabReviewed";
-import type { PageView } from "$lib/pageTypes";
+import type { FileView, PageView } from "$lib/pageTypes";
 import type { ResourceStore } from "./resourceStore";
 
 export function reviewedKey(tab: TabKey): ResourceKey {
@@ -24,6 +24,16 @@ function pendingId(tab: TabKey, path: string): string {
   return `${tab}|${path}`;
 }
 
+const flips = new WeakMap<FileView, FileView>();
+
+function flipped(file: FileView, reviewed: boolean): FileView {
+  const held = flips.get(file);
+  if (held?.reviewed === reviewed) return held;
+  const next = { ...file, reviewed };
+  flips.set(file, next);
+  return next;
+}
+
 /**
  * The active tab's reviewed marks and counts, from `reviewed(tab)`. The
  * server counts (A8); a click's
@@ -40,6 +50,13 @@ export class ReviewedAdapter {
 
   constructor(private readonly deps: ReviewedAdapterDeps) {}
 
+  private marked: { held: TabReviewed; paths: Set<string> } | null = null;
+
+  private markedPaths(held: TabReviewed): Set<string> {
+    if (this.marked?.held !== held) this.marked = { held, paths: new Set(held.paths) };
+    return this.marked.paths;
+  }
+
   held(): TabReviewed | null {
     const key = this.deps.activeKey();
     if (key === null) return null;
@@ -51,10 +68,10 @@ export class ReviewedAdapter {
     const tab = this.deps.activeKey();
     const held = this.held();
     if (tab === null || (!held && this.pending.size === 0)) return snap;
-    const marked = held ? new Set(held.paths) : null;
+    const marked = held ? this.markedPaths(held) : null;
     const files = snap.files.map((file) => {
       const reviewed = this.pending.get(pendingId(tab, file.path))?.reviewed ?? marked?.has(file.path) ?? file.reviewed;
-      return reviewed === file.reviewed ? file : { ...file, reviewed };
+      return reviewed === file.reviewed ? file : flipped(file, reviewed);
     });
     return marked && held ? { ...snap, files, reviewed_count: held.reviewed_count } : { ...snap, files };
   }

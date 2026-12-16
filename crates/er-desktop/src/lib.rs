@@ -8,10 +8,15 @@ pub mod app_owner {
     }
 }
 pub mod arena_service;
+pub mod browser_children;
+pub mod browser_menu;
 #[cfg(all(debug_assertions, target_os = "macos"))]
 pub mod browser_native;
+pub mod browser_nav;
 pub mod browser_proxy;
+pub mod browser_registry;
 pub mod browser_webview;
+pub mod cadence;
 pub mod comment_tick;
 pub mod dev_log;
 pub mod direct;
@@ -27,10 +32,12 @@ pub mod profile_log;
 pub mod resources;
 pub mod revision_watcher;
 pub mod runs;
+pub mod select_all;
 pub mod service;
 pub mod state;
 pub mod status_loop;
 pub mod store_registry;
+pub mod tab_menu;
 pub mod tabs;
 pub mod task_hooks;
 pub mod terminal;

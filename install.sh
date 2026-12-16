@@ -61,7 +61,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     fi
 
     echo "er is not on PATH — removing common locations manually…"
-    echo "(best-effort path list aligned with er-engine::uninstall categories; prefer re-running with er on PATH)"
+    echo "(best-effort path list aligned with er-service's uninstall categories; prefer re-running with er on PATH)"
 
     xdg_or() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$2" ;; esac; }
     config_home="$(xdg_or "${XDG_CONFIG_HOME:-}" "$HOME/.config")"

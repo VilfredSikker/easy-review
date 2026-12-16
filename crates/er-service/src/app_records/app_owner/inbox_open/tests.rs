@@ -119,7 +119,7 @@ fn item(id: &str, read_at_ms: Option<u64>) -> InboxItem {
 #[test]
 fn each_inbox_command_moves_and_saves_the_inbox() {
     let tmp = tempfile::tempdir().unwrap();
-    er_engine::storage::with_test_storage_root(tmp.path(), || {
+    er_store::root::with_test_storage_root(tmp.path(), || {
         let owner = AppOwner::new(
             Default::default(),
             Default::default(),
@@ -127,7 +127,7 @@ fn each_inbox_command_moves_and_saves_the_inbox() {
             Arc::default(),
             Default::default(),
         );
-        owner.read_inbox_prefs_from(|| Some(er_engine::config::InboxConfig::default()));
+        owner.read_inbox_prefs_from(|| Some(er_core::config::InboxConfig::default()));
         let seeded = owner.seed_inbox(|inbox| {
             inbox.items = vec![item("a", None), item("b", None), item("c", Some(1))];
         });

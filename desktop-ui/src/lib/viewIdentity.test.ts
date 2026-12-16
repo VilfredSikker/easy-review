@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { PageView, TabSummary } from "./pageTypes";
-import { viewTaskTarget } from "./viewIdentity";
+import { rightPanelIdentity, viewIdentity, viewTaskTarget } from "./viewIdentity";
 
 function tab(over: Partial<TabSummary>): TabSummary {
   return {
@@ -36,5 +36,41 @@ describe("viewTaskTarget", () => {
     expect(viewTaskTarget(view(localPr))?.remote_repo).toBeNull();
     const remotePr = tab({ kind: "remote_pr", pr_number: 9, remote: "acme/g", repo_root: "" });
     expect(viewTaskTarget(view(remotePr))?.remote_repo).toBe("acme/g");
+  });
+});
+
+describe("rightPanelIdentity", () => {
+  function modeView(mode: string, scope: "pr" | "branch" | "" = "branch"): PageView {
+    return {
+      tabs: [tab({ branch: "feature" })],
+      active_tab: 0,
+      mode,
+      tour: { scope },
+    } as unknown as PageView;
+  }
+
+  it("keeps the panel across Tour and the branch diff the tour returns to", () => {
+    expect(rightPanelIdentity(modeView("tour", "branch"))).toBe(rightPanelIdentity(modeView("branch")));
+  });
+
+  it("keeps the panel across a PR tour and the PR diff", () => {
+    expect(rightPanelIdentity(modeView("tour", "pr"))).toBe(rightPanelIdentity(modeView("pr")));
+  });
+
+  it("still remounts on a mode change Tour does not return to", () => {
+    expect(rightPanelIdentity(modeView("tour", "branch"))).not.toBe(rightPanelIdentity(modeView("unstaged")));
+    expect(rightPanelIdentity(modeView("branch"))).not.toBe(rightPanelIdentity(modeView("staged")));
+    expect(rightPanelIdentity(modeView("tour", "pr"))).not.toBe(rightPanelIdentity(modeView("branch")));
+  });
+
+  it("matches the view identity outside Tour", () => {
+    for (const mode of ["branch", "unstaged", "staged", "history", "pr"]) {
+      expect(rightPanelIdentity(modeView(mode))).toBe(viewIdentity(modeView(mode)));
+    }
+  });
+
+  it("remounts on a tab change", () => {
+    const other = { ...modeView("branch"), tabs: [tab({ branch: "other" })] } as PageView;
+    expect(rightPanelIdentity(other)).not.toBe(rightPanelIdentity(modeView("branch")));
   });
 });

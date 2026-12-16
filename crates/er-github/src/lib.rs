@@ -1,38 +1,63 @@
 pub mod actions;
+mod burst;
 mod cache;
 mod checkout;
+mod checks;
 pub mod classify;
 mod cli;
 mod comments;
 mod commits;
 mod diff;
+pub mod diff_fetch;
+pub mod diff_load;
 mod error;
 mod fake;
+mod gate;
+pub mod gh_stack;
+pub mod history;
+mod ledger;
 mod lookup;
 mod overview;
 pub mod pending_review;
+pub mod ports;
+pub mod preview_read;
+#[cfg(test)]
+mod query_cost;
+#[cfg(test)]
+mod query_tests;
 mod repo;
 pub mod review;
+pub mod review_md;
 mod runner;
 mod slug;
+pub mod storage_slug;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod threads;
 pub mod types;
 
 pub use actions::{
     cached_base_has_merge_queue, cached_remote_branch_exists, cached_repo_merge_settings,
     cached_viewer_can_bypass, gh_pr_in_merge_queue, MergeMethod, PrAction, RepoMergeSettings,
 };
+pub use burst::{BURST_CALLS, BURST_REFILL_SECS};
 pub use checkout::*;
+pub use checks::{
+    gh_failed_checks, parse_check_rollups, parse_failed_check_runs, CheckRollup, FailedCheck,
+};
 pub use classify::{classify, is_unknown_command, split_pages, GhHeaders, GhOutput};
 pub use cli::{Caches, CliGitHub};
 pub use comments::*;
 pub use commits::*;
 pub use diff::*;
-pub use error::GhError;
+pub use error::{GhError, RateKind};
 pub use fake::FakeGitHub;
+pub use gate::{Clock, RateBlock, UNKNOWN_RESET_SECS};
+pub use ledger::{
+    Bucket, CallRecord, Outcome, RateHeaders, RateSample, ShapeTally, Tally, UsageReport,
+};
 pub use lookup::*;
 pub use overview::*;
 pub use pending_review::{
@@ -40,6 +65,7 @@ pub use pending_review::{
     gh_pending_review_submit, review_body_required, PendingReview, PendingReviewComment,
     ReviewRequest,
 };
+pub use ports::Ports;
 pub use repo::*;
 pub use review::{
     gh_pr_head_oid_remote, gh_pr_submit_review, gh_pr_submit_review_remote, review_batch_entry,
@@ -121,6 +147,7 @@ pub trait GitHub: Send + Sync {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError>;
@@ -133,16 +160,22 @@ pub trait GitHub: Send + Sync {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError>;
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the review inputs travel together and match the wrapper's signature"
+    )]
     fn submit_review_remote(
         &self,
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
@@ -283,13 +316,15 @@ pub trait GitHub: Send + Sync {
         comment_id: u64,
         repo_root: &str,
     ) -> Result<(), GhError>;
-    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
-    fn approve(
+    fn set_review_thread_resolved(
         &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
     ) -> Result<(), GhError>;
+    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
     fn fetch_pr_comment_bundle(
         &self,
         owner: &str,
@@ -409,20 +444,20 @@ pub trait GitHub: Send + Sync {
     fn stack_view_json(&self, repo_root: &str) -> Result<String, GhError>;
     fn open_pr_refs_json(&self, repo_slug: &str) -> Result<String, GhError>;
 
-    fn pr_view_json(
+    fn pr_summary(&self, owner: &str, repo: &str, number: u64) -> Result<PrSummary, GhError>;
+    fn pr_list_summaries(
         &self,
-        repo_slug: Option<&str>,
-        dir: Option<&str>,
-        number: u64,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError>;
-    fn pr_list_json(
-        &self,
-        repo_slug: &str,
-        state: &str,
+        owner: &str,
+        repo: &str,
+        state: PrListState,
         limit: usize,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError>;
+    ) -> Result<Vec<PrSummary>, GhError>;
+    fn pr_check_rollups(
+        &self,
+        owner: &str,
+        repo: &str,
+        numbers: &[u64],
+    ) -> Result<Vec<crate::CheckRollup>, GhError>;
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError>;
     fn auth_token(&self, hostname: &str) -> Result<String, GhError>;
     fn open_pr_in_browser(&self, dir: &str, number: u64, repo_slug: Option<&str>) -> bool;
@@ -463,6 +498,14 @@ pub trait GitHub: Send + Sync {
         state: &str,
         limit: usize,
     ) -> Result<Vec<QueuePr>, GhError>;
+    fn failed_checks_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        head_oid: &str,
+    ) -> Result<Vec<FailedCheck>, GhError>;
+    fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String>;
+    fn background(&self) -> Arc<dyn GitHub>;
 }
 
 pub(crate) fn with_prefix(prefix: &str, error: GhError) -> anyhow::Error {

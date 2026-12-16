@@ -11,7 +11,9 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::arena::ArenaRunSnapshot;
 use er_service::front_end::task_target::BackgroundTaskTarget;
 use er_service::front_end::Ports;
-use er_service::{AcceptanceDiff, Command, FlowCommand, FlowContext, Reply, TabEntry, TabsView};
+use er_service::{
+    AcceptanceDiff, Command, FlowCommand, FlowContext, Reply, TabEntry, TabsView, WorkspaceError,
+};
 
 use crate::arena_service::{self, ArenaTab};
 use crate::service::actor_key;
@@ -108,7 +110,24 @@ fn control(
             "The active review bucket changed. Refresh before controlling this review.",
         ));
     }
-    send(desktop, &tab_key(&tab.entry), command).map(drop)
+    let answer = desktop
+        .service
+        .send_and_wait(&tab_key(&tab.entry), Command::Flow(command));
+    let note = answered(answer)?;
+    desktop.desktop_revision.fetch_add(1, Ordering::Relaxed);
+    if let Some(note) = note {
+        crate::resources::notice::tell_info(desktop, note);
+    }
+    Ok(())
+}
+
+// ADR 0107
+pub(crate) fn answered(answer: Result<Reply, WorkspaceError>) -> Result<Option<String>, ErError> {
+    match answer {
+        Ok(_) => Ok(None),
+        Err(WorkspaceError::RoundRefused(refused)) => Ok(Some(refused.note())),
+        Err(error) => Err(failed(error)),
+    }
 }
 
 /// The flow command a control names. Acceptance carries more and goes
@@ -116,10 +135,12 @@ fn control(
 #[derive(Debug, PartialEq, Eq)]
 pub enum Control {
     /// `scope` as the page names it: `current`, `pr` or a git scope.
-    Start(String),
+    Start {
+        scope: String,
+        full: bool,
+    },
     Confirm,
     Decline,
-    /// A re-run reviews the branch view, as the driver's resume does.
     Rerun,
     Cancel,
     RunStandard,
@@ -132,12 +153,13 @@ pub fn run(
     control: Control,
 ) -> Result<(), ErError> {
     let command = match control {
-        Control::Start(scope) => {
+        Control::Start { scope, full } => {
             let scope = er_service::runs::resolve_review_scope_in(&scope, tab.content.tab.mode)
                 .map_err(failed)?;
             FlowCommand::Start {
                 context: context(desktop, tab, Some(&scope)),
                 scope,
+                full,
             }
         }
         Control::Confirm => FlowCommand::Confirm {
@@ -147,10 +169,15 @@ pub fn run(
         Control::Decline => FlowCommand::Decline {
             er_dir: er_dir.clone(),
         },
-        Control::Rerun => FlowCommand::Rerun {
-            context: context(desktop, tab, Some("branch")),
-            er_dir: er_dir.clone(),
-        },
+        Control::Rerun => {
+            let scope = er_service::runs::resolve_review_scope_in("current", tab.content.tab.mode)
+                .map_err(failed)?;
+            FlowCommand::Rerun {
+                context: context(desktop, tab, Some(&scope)),
+                er_dir: er_dir.clone(),
+                scope,
+            }
+        }
         Control::Cancel => FlowCommand::Cancel {
             er_dir: er_dir.clone(),
         },

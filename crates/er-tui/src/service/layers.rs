@@ -129,9 +129,13 @@ const PANELS: [PanelContent; 4] = [
 /// Moves the side panel to the next one with something to show, closing it
 /// after the last.
 pub fn cycle_panel(state: &mut TabViewState, content: &TabContent, forward: bool) {
+    state.detached.follow(content);
     let available = |panel: &PanelContent| match panel {
         PanelContent::FileDetail | PanelContent::AgentLog => true,
-        PanelContent::AiSummary => state.layers.show_ai_findings && content.ai.state.has_data(),
+        PanelContent::AiSummary => {
+            (state.layers.show_ai_findings && content.ai.state.has_data())
+                || !state.detached.items.is_empty()
+        }
         PanelContent::PrOverview => content.pr.overview.is_some(),
     };
     let at = state

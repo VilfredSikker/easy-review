@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
+use crate::review_flow::arena::ArenaProgressState;
 use er_core::arena::model::RunStatus;
-use er_engine::arena::ArenaProgressState;
 use er_protocol::{ArenaRunJob, ArenaRunProgress, ArenaRunStatus, TaskJob};
 
 use crate::tasks::TaskHost;

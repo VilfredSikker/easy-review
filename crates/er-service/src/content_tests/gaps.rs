@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, RwLock};
 
-use er_engine::annotations::WrittenPayload;
-use er_engine::preview_key::file_preview_key;
+use er_core::annotations::WrittenPayload;
+use er_core::preview_key::file_preview_key;
 
 use super::*;
 use crate::app_registry::AppRegistry;
@@ -129,6 +129,41 @@ fn load_remote(handle: &WorkspaceHandle, key: TabKey) -> anyhow::Result<Reply> {
 }
 
 #[test]
+fn a_background_refresh_reads_github_through_the_background_handle() -> anyhow::Result<()> {
+    with_root(|_| {
+        let github = remote_github();
+        let ports_github: Arc<dyn er_github::GitHub> = github.clone();
+        let git: Arc<dyn er_git::Git> = git(RAW);
+        let handle = spawn(WorkspaceDeps::new(Ports {
+            git,
+            github: ports_github,
+        }));
+        let key = TabKey::next();
+        load_remote(&handle, key)?;
+        send(&handle, refresh(key))?;
+        assert!(github.background_calls().is_empty());
+
+        let watched = Command::RefreshDiff {
+            key,
+            force: false,
+            adopt_head_oid: None,
+            background: true,
+        };
+        let diffs = calls_to(&github, "pr_diff_remote(");
+        send(&handle, watched)?;
+        assert_eq!(calls_to(&github, "pr_diff_remote("), diffs + 1);
+        let background = github.background_calls();
+        assert!(
+            background
+                .iter()
+                .any(|call| call.starts_with("pr_diff_remote(")),
+            "{background:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn a_pr_section_is_filled_once_and_read_again_only_on_a_sync() -> anyhow::Result<()> {
     with_root(|_| {
         let github = remote_github();
@@ -161,6 +196,7 @@ fn a_pr_section_is_filled_once_and_read_again_only_on_a_sync() -> anyhow::Result
             key,
             force: true,
             adopt_head_oid: Some("h2".to_string()),
+            background: false,
         };
         send(&handle, sync)?;
         assert_eq!(calls_to(&github, "overview_remote("), 2);
@@ -341,10 +377,8 @@ fn a_switch_into_history_reads_the_history_bucket() -> anyhow::Result<()> {
         let branch = content_of(&handle.view(), key)?;
         let mut shown = branch.tab.clone();
         shown.mode = DiffMode::History;
-        let history_dir = shown
-            .identity()
-            .managed_root(&*git)
-            .unwrap_or_else(|| er_engine::paths::ErRoot::unresolved(repo, &*git))
+        let history_dir = crate::tab_identity::managed_root(&shown.identity(), &*git)
+            .unwrap_or_else(|| crate::tab_identity::unresolved_root(repo, &*git))
             .er_dir();
         assert_ne!(history_dir, branch.context.er_dir);
         write_review(&history_dir, &branch.context.branch_diff_hash);
@@ -390,14 +424,16 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
     let (since, _) = state.apply_patch(loaded(None))?;
     let ai = Box::new(ReloadedAi {
         state: AiState::default(),
+        reattachment: Default::default(),
         stamp: SidecarStamp::default(),
         extras: Default::default(),
+        diff_revision: 0,
     });
     state.apply_patch(ContentPatch::Ai { key, since, ai })?;
     let stack = Box::new(crate::content::StackRead {
-        source: er_engine::gh_stack::StackSource::Checkout("/repo".into()),
+        source: er_github::gh_stack::StackSource::Checkout("/repo".into()),
         branch: "feature".into(),
-        info: er_engine::gh_stack::StackInfo::Unavailable(String::new()),
+        info: er_github::gh_stack::StackInfo::Unavailable(String::new()),
     });
     state.apply_patch(ContentPatch::Stack { key, stack })?;
     let (since, _) = state.apply_patch(loaded(Some(since)))?;
@@ -484,7 +520,7 @@ fn an_expanded_file_stays_expanded_across_a_refresh() -> anyhow::Result<()> {
 }
 
 fn write_review(er_dir: &str, diff_hash: &str) {
-    er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
         Path::new(er_dir),
         serde_json::json!({
             "version": 1,
@@ -592,4 +628,38 @@ fn sidecars_move_when_newer_created_deleted_or_rearbitrated() {
     assert!(stamp(None, None).moved_to(&loaded), "created");
     assert!(loaded.moved_to(&stamp(None, None)), "deleted");
     assert!(loaded.moved_to(&stamp(at(10), Some(b"x"))), "rearbitrated");
+}
+
+#[test]
+fn history_draws_a_question_it_cannot_place_unverified_and_never_stamps_it() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(views_git());
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        send(&handle, set_mode(key, DiffMode::History))?;
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        let path = Path::new(&er_dir);
+        std::fs::create_dir_all(path)?;
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
+            path,
+            serde_json::json!({ "version": 1, "diff_hash": "old", "questions": [{
+                "id": "q-1", "file": "src/a.rs", "hunk_index": 0, "line_start": 2,
+                "line_content": "b-new", "text": "q", "relocated_at_hash": "old" }] }),
+        );
+        let written = std::fs::read(path.join("questions.json"))?;
+
+        send(&handle, refresh(key))?;
+
+        let content = content_of(&handle.view(), key)?;
+        assert_eq!(content.tab.mode, DiffMode::History);
+        let ai = crate::annotations_resource(&content, &er_core::config::ErConfig::default()).ai;
+        assert!(ai.detached.is_empty(), "{:?}", ai.detached);
+        let thread = ai.threads.iter().find(|t| t.id == "q-1");
+        assert_eq!(
+            thread.map(|t| (t.unverified, t.detached)),
+            Some((true, false))
+        );
+        assert_eq!(std::fs::read(path.join("questions.json"))?, written);
+        Ok(())
+    })
 }

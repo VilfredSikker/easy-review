@@ -5,17 +5,19 @@ use crate::review::ReviewBatchEntry;
 use crate::types::{QueuePr, ThreadAddressingSummary};
 use crate::GitHub;
 use crate::{
-    BranchPrProbe, CheckRun, CreatedComment, GhNotification, GitHubComment, IssueComment,
-    NewLineComment, PrCommentBundle, PrLookup, PrOverviewData, PrStatusBundle, ReviewThreadState,
+    BranchPrProbe, CheckRun, CreatedComment, FailedCheck, GhNotification, GitHubComment,
+    IssueComment, NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData,
+    PrStatusBundle, PrSummary, ReviewThreadState,
 };
 use er_core::commit::CommitInfo;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[derive(Debug, Default)]
 pub struct FakeGitHub {
-    state: Mutex<FakeState>,
-    bundle_hold: Mutex<()>,
+    state: Arc<Mutex<FakeState>>,
+    bundle_hold: Arc<Mutex<()>>,
+    background: bool,
 }
 
 #[expect(
@@ -25,6 +27,7 @@ pub struct FakeGitHub {
 #[derive(Debug, Default)]
 struct FakeState {
     calls: Vec<String>,
+    background_calls: Vec<String>,
     run_pr_action: Option<Result<(), GhError>>,
     delete_remote_branch: Option<Result<(), GhError>>,
     pr_state: Option<Result<String, GhError>>,
@@ -45,6 +48,7 @@ struct FakeState {
     submit_review: Option<Result<(), GhError>>,
     submit_review_remote: Option<Result<(), GhError>>,
     pr_head_oid_remote: Option<Result<String, GhError>>,
+    pr_head_oid_remote_answers: VecDeque<Result<String, GhError>>,
     get_repo_info: Option<Result<(String, String), GhError>>,
     pr_comments: Option<Result<Vec<GitHubComment>, GhError>>,
     pr_comments_remote: Option<Result<Vec<GitHubComment>, GhError>>,
@@ -62,9 +66,9 @@ struct FakeState {
     reply_comment_remote: Option<Result<u64, GhError>>,
     update_review_comment: Option<Result<(), GhError>>,
     delete_comment: Option<Result<(), GhError>>,
-    delete_comment_answers: std::collections::VecDeque<Result<(), GhError>>,
+    delete_comment_answers: VecDeque<Result<(), GhError>>,
+    set_review_thread_resolved: Option<Result<(), GhError>>,
     edit_body: Option<Result<(), GhError>>,
-    approve: Option<Result<(), GhError>>,
     fetch_pr_comment_bundle: Option<Result<PrCommentBundle, GhError>>,
     pr_comment_bundle_cached: Option<Result<Arc<PrCommentBundle>, GhError>>,
     overview: Option<Result<Option<PrOverviewData>, GhError>>,
@@ -94,8 +98,9 @@ struct FakeState {
     current_login: Option<Result<Option<String>, GhError>>,
     stack_view_json: Option<Result<String, GhError>>,
     open_pr_refs_json: Option<Result<String, GhError>>,
-    pr_view_json: Option<Result<Vec<u8>, GhError>>,
-    pr_list_json: Option<Result<Vec<u8>, GhError>>,
+    pr_summary: Option<Result<PrSummary, GhError>>,
+    pr_list_summaries: Option<Result<Vec<PrSummary>, GhError>>,
+    pr_check_rollups: Option<Result<Vec<crate::CheckRollup>, GhError>>,
     repo_name_with_owner: Option<Result<String, GhError>>,
     auth_token: Option<Result<String, GhError>>,
     open_pr_in_browser: Option<bool>,
@@ -105,6 +110,8 @@ struct FakeState {
     pr_checks_state_remote: Option<Result<&'static str, GhError>>,
     pr_thread_addressing_remote: Option<Result<ThreadAddressingSummary, GhError>>,
     pr_list_queue: Option<Result<Vec<QueuePr>, GhError>>,
+    failed_checks_remote: Option<Result<Vec<FailedCheck>, GhError>>,
+    cached_pr_template: Option<Option<String>>,
 }
 
 impl FakeState {
@@ -114,6 +121,16 @@ impl FakeState {
                 .clone()
                 .unwrap_or_else(|| Err(unscripted("delete_comment")))
         })
+    }
+
+    fn take_pr_head_oid_remote_answer(&mut self) -> Result<String, GhError> {
+        self.pr_head_oid_remote_answers
+            .pop_front()
+            .unwrap_or_else(|| {
+                self.pr_head_oid_remote
+                    .clone()
+                    .unwrap_or_else(|| Err(unscripted("pr_head_oid_remote")))
+            })
     }
 }
 
@@ -130,12 +147,19 @@ impl FakeGitHub {
 
     fn record(&self, call: String) -> MutexGuard<'_, FakeState> {
         let mut state = self.lock();
+        if self.background {
+            state.background_calls.push(call.clone());
+        }
         state.calls.push(call);
         state
     }
 
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
+    }
+
+    pub fn background_calls(&self) -> Vec<String> {
+        self.lock().background_calls.clone()
     }
 
     pub fn hold_pr_comment_bundle(&self) -> MutexGuard<'_, ()> {
@@ -304,6 +328,10 @@ impl FakeGitHub {
         self
     }
 
+    pub fn script_pr_head_oid(&self, value: Result<String, GhError>) {
+        self.lock().pr_head_oid = Some(value);
+    }
+
     #[must_use]
     pub fn with_pr_head_oid(self, value: Result<String, GhError>) -> Self {
         self.lock().pr_head_oid = Some(value);
@@ -377,20 +405,26 @@ impl FakeGitHub {
     }
 
     #[must_use]
+    pub fn with_pr_head_oid_remote_answers(self, answers: Vec<Result<String, GhError>>) -> Self {
+        self.lock().pr_head_oid_remote_answers = answers.into();
+        self
+    }
+
+    #[must_use]
     pub fn with_delete_comment_answers(self, answers: Vec<Result<(), GhError>>) -> Self {
         self.lock().delete_comment_answers = answers.into();
         self
     }
 
     #[must_use]
-    pub fn with_edit_body(self, value: Result<(), GhError>) -> Self {
-        self.lock().edit_body = Some(value);
+    pub fn with_set_review_thread_resolved(self, value: Result<(), GhError>) -> Self {
+        self.lock().set_review_thread_resolved = Some(value);
         self
     }
 
     #[must_use]
-    pub fn with_approve(self, value: Result<(), GhError>) -> Self {
-        self.lock().approve = Some(value);
+    pub fn with_edit_body(self, value: Result<(), GhError>) -> Self {
+        self.lock().edit_body = Some(value);
         self
     }
 
@@ -459,6 +493,10 @@ impl FakeGitHub {
     pub fn with_pr_diff_remote(self, value: Result<String, GhError>) -> Self {
         self.lock().pr_diff_remote = Some(value);
         self
+    }
+
+    pub fn set_pr_diff_remote(&self, value: Result<String, GhError>) {
+        self.lock().pr_diff_remote = Some(value);
     }
 
     #[must_use]
@@ -586,14 +624,20 @@ impl FakeGitHub {
     }
 
     #[must_use]
-    pub fn with_pr_view_json(self, value: Result<Vec<u8>, GhError>) -> Self {
-        self.lock().pr_view_json = Some(value);
+    pub fn with_pr_summary(self, value: Result<PrSummary, GhError>) -> Self {
+        self.lock().pr_summary = Some(value);
         self
     }
 
     #[must_use]
-    pub fn with_pr_list_json(self, value: Result<Vec<u8>, GhError>) -> Self {
-        self.lock().pr_list_json = Some(value);
+    pub fn with_pr_list_summaries(self, value: Result<Vec<PrSummary>, GhError>) -> Self {
+        self.lock().pr_list_summaries = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_check_rollups(self, value: Result<Vec<crate::CheckRollup>, GhError>) -> Self {
+        self.lock().pr_check_rollups = Some(value);
         self
     }
 
@@ -651,6 +695,18 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_pr_list_queue(self, value: Result<Vec<QueuePr>, GhError>) -> Self {
         self.lock().pr_list_queue = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_failed_checks_remote(self, value: Result<Vec<FailedCheck>, GhError>) -> Self {
+        self.lock().failed_checks_remote = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_cached_pr_template(self, value: Option<String>) -> Self {
+        self.lock().cached_pr_template = Some(value);
         self
     }
 }
@@ -844,11 +900,12 @@ impl GitHub for FakeGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        expected_head: &str,
         event: &str,
         body: &str,
     ) -> Result<usize, GhError> {
         self.record(format!(
-            "pending_review_submit(owner={owner:?}, repo={repo:?}, pr={pr:?}, event={event:?}, body={body:?})"
+            "pending_review_submit(owner={owner:?}, repo={repo:?}, pr={pr:?}, expected_head={expected_head:?}, event={event:?}, body={body:?})"
         ))
         .pending_review_submit
         .clone()
@@ -860,13 +917,14 @@ impl GitHub for FakeGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         repo_root: &str,
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
         self.record(format!(
-            "submit_review(owner={owner:?}, repo={repo:?}, pr={pr:?}, comments={comments:?}, repo_root={repo_root:?}, event={event:?}, body={body:?})"
+            "submit_review(owner={owner:?}, repo={repo:?}, pr={pr:?}, commit_id={commit_id:?}, comments={comments:?}, repo_root={repo_root:?}, event={event:?}, body={body:?})"
         ))
         .submit_review
         .clone()
@@ -878,12 +936,13 @@ impl GitHub for FakeGitHub {
         owner: &str,
         repo: &str,
         pr: u64,
+        commit_id: &str,
         comments: &[ReviewBatchEntry],
         event: &str,
         body: &str,
     ) -> Result<(), GhError> {
         self.record(format!(
-            "submit_review_remote(owner={owner:?}, repo={repo:?}, pr={pr:?}, comments={comments:?}, event={event:?}, body={body:?})"
+            "submit_review_remote(owner={owner:?}, repo={repo:?}, pr={pr:?}, commit_id={commit_id:?}, comments={comments:?}, event={event:?}, body={body:?})"
         ))
         .submit_review_remote
         .clone()
@@ -894,9 +953,7 @@ impl GitHub for FakeGitHub {
         self.record(format!(
             "pr_head_oid_remote(owner={owner:?}, repo={repo:?}, pr={pr:?})"
         ))
-        .pr_head_oid_remote
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("pr_head_oid_remote")))
+        .take_pr_head_oid_remote_answer()
     }
 
     fn get_repo_info(
@@ -1148,25 +1205,27 @@ impl GitHub for FakeGitHub {
         .take_delete_answer()
     }
 
+    fn set_review_thread_resolved(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        comment_id: u64,
+        resolved: bool,
+    ) -> Result<(), GhError> {
+        self.record(format!(
+            "set_review_thread_resolved(owner={owner:?}, repo={repo:?}, pr={pr:?}, comment_id={comment_id:?}, resolved={resolved:?})"
+        ))
+        .set_review_thread_resolved
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("set_review_thread_resolved")))
+    }
+
     fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
         self.record(format!("edit_body(repo_root={repo_root:?}, body={body:?})"))
             .edit_body
             .clone()
             .unwrap_or_else(|| Err(unscripted("edit_body")))
-    }
-
-    fn approve(
-        &self,
-        repo_root: &str,
-        remote_repo: Option<&str>,
-        pr_number: Option<u64>,
-    ) -> Result<(), GhError> {
-        self.record(format!(
-            "approve(repo_root={repo_root:?}, remote_repo={remote_repo:?}, pr_number={pr_number:?})"
-        ))
-        .approve
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("approve")))
     }
 
     fn fetch_pr_comment_bundle(
@@ -1511,36 +1570,42 @@ impl GitHub for FakeGitHub {
             .unwrap_or_else(|| Err(unscripted("open_pr_refs_json")))
     }
 
-    fn pr_view_json(
-        &self,
-        repo_slug: Option<&str>,
-        dir: Option<&str>,
-        number: u64,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
+    fn pr_summary(&self, owner: &str, repo: &str, number: u64) -> Result<PrSummary, GhError> {
         self.record(format!(
-            "pr_view_json(repo_slug={repo_slug:?}, dir={dir:?}, number={number:?}, \
-             fields={fields:?})"
+            "pr_summary(owner={owner:?}, repo={repo:?}, number={number:?})"
         ))
-        .pr_view_json
+        .pr_summary
         .clone()
-        .unwrap_or_else(|| Err(unscripted("pr_view_json")))
+        .unwrap_or_else(|| Err(unscripted("pr_summary")))
     }
 
-    fn pr_list_json(
+    fn pr_list_summaries(
         &self,
-        repo_slug: &str,
-        state: &str,
+        owner: &str,
+        repo: &str,
+        state: PrListState,
         limit: usize,
-        fields: &str,
-    ) -> Result<Vec<u8>, GhError> {
+    ) -> Result<Vec<PrSummary>, GhError> {
         self.record(format!(
-            "pr_list_json(repo_slug={repo_slug:?}, state={state:?}, limit={limit:?}, \
-             fields={fields:?})"
+            "pr_list_summaries(owner={owner:?}, repo={repo:?}, state={state:?}, limit={limit:?})"
         ))
-        .pr_list_json
+        .pr_list_summaries
         .clone()
-        .unwrap_or_else(|| Err(unscripted("pr_list_json")))
+        .unwrap_or_else(|| Err(unscripted("pr_list_summaries")))
+    }
+
+    fn pr_check_rollups(
+        &self,
+        owner: &str,
+        repo: &str,
+        numbers: &[u64],
+    ) -> Result<Vec<crate::CheckRollup>, GhError> {
+        self.record(format!(
+            "pr_check_rollups(owner={owner:?}, repo={repo:?}, numbers={numbers:?})"
+        ))
+        .pr_check_rollups
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("pr_check_rollups")))
     }
 
     fn repo_name_with_owner(&self, dir: &str) -> Result<String, GhError> {
@@ -1649,6 +1714,37 @@ impl GitHub for FakeGitHub {
         .clone()
         .unwrap_or_else(|| Err(unscripted("pr_list_queue")))
     }
+
+    fn failed_checks_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        head_oid: &str,
+    ) -> Result<Vec<FailedCheck>, GhError> {
+        self.record(format!(
+            "failed_checks_remote(owner={owner:?}, repo={repo:?}, head_oid={head_oid:?})"
+        ))
+        .failed_checks_remote
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("failed_checks_remote")))
+    }
+
+    fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String> {
+        self.record(format!(
+            "cached_pr_template(owner={owner:?}, repo={repo:?}, git_ref={git_ref:?})"
+        ))
+        .cached_pr_template
+        .clone()
+        .unwrap_or_else(|| panic!("FakeGitHub: unscripted cached_pr_template"))
+    }
+
+    fn background(&self) -> Arc<dyn GitHub> {
+        Arc::new(Self {
+            state: Arc::clone(&self.state),
+            bundle_hold: Arc::clone(&self.bundle_hold),
+            background: true,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1668,6 +1764,19 @@ mod tests {
                 r#"pr_state(owner="o", repo="r", number=7)"#.to_string(),
                 r#"pr_head_oid_remote(owner="o", repo="r", pr=7)"#.to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn a_background_view_shares_the_script_and_records_its_calls_apart() {
+        let fake = FakeGitHub::default().with_pr_state(Ok("OPEN".into()));
+        let background = fake.background();
+        assert_eq!(background.pr_state("o", "r", 7).unwrap(), "OPEN");
+        assert_eq!(fake.pr_state("o", "r", 8).unwrap(), "OPEN");
+        assert_eq!(fake.calls().len(), 2);
+        assert_eq!(
+            fake.background_calls(),
+            vec![r#"pr_state(owner="o", repo="r", number=7)"#.to_string()]
         );
     }
 

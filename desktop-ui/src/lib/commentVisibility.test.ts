@@ -11,6 +11,9 @@ import {
   visibleCommentThreads,
 } from "./commentVisibility";
 import type { ThreadView } from "./pageTypes";
+import { buildAnnotationIndex, threadsForLine } from "./diffAnnotations";
+import { panelThreads } from "./components/rpanel/commentsPanel";
+import { detachedRows } from "./components/rpanel/detachedSection";
 
 function thread(
   partial: Partial<ThreadView> & Pick<ThreadView, "id" | "kind">,
@@ -22,6 +25,8 @@ function thread(
     side: "RIGHT",
     source: "github",
     stale: false,
+    detached: false,
+    unverified: false,
     resolved: false,
     root: {
       id: partial.id,
@@ -216,5 +221,43 @@ describe("hiddenGithubHint", () => {
     expect(hiddenGithubHint(2, DEFAULT_COMMENT_VISIBILITY)).toBe(
       "2 GitHub comments hidden (resolved or outdated). Show them from the display menu.",
     );
+  });
+});
+
+describe("Hide outdated hides only comments er cannot place", () => {
+  const reattached = thread({ id: "c-moved", kind: "comment", line: 7, stale: false, detached: false });
+  const unplaced = thread({ id: "c-gone", kind: "comment", line: 3, stale: true, detached: true });
+  const vis = { ...DEFAULT_COMMENT_VISIBILITY };
+  const hunk = {
+    header: "@@",
+    old_start: 1,
+    old_count: 10,
+    new_start: 1,
+    new_count: 10,
+    lines: [],
+    threads: [reattached, unplaced],
+  };
+  const file = { path: "a.ts", hunks: [hunk] } as unknown as Parameters<typeof buildAnnotationIndex>[1][number];
+
+  it("keeps Hide outdated on by default", () => {
+    expect(DEFAULT_COMMENT_VISIBILITY.hideOutdated).toBe(true);
+  });
+
+  it("reattached outdated comment is drawn in the diff with Hide outdated on", () => {
+    const idx = buildAnnotationIndex({ threads: [reattached, unplaced], findings: [] }, [file], "branch", vis);
+    const q = { idx, filePath: "a.ts", hunkIndex: 0, hunkLines: [], mode: "branch", vis };
+    expect(threadsForLine(q, 7).map((t) => t.id)).toEqual(["c-moved"]);
+    expect(threadsForLine(q, 3)).toEqual([]);
+  });
+
+  it("reattached outdated comment is listed in the Comments tab with Hide outdated on", () => {
+    expect(panelThreads([reattached, unplaced], vis).map((t) => t.id)).toEqual(["c-moved"]);
+  });
+
+  it("comment er cannot place is hidden by Hide outdated and listed under Could not reattach", () => {
+    expect(visibleCommentThreads([reattached, unplaced], vis).map((t) => t.id)).toEqual(["c-moved"]);
+    const detached = [{ kind: "comment", id: "c-gone", file: "a.ts", original_line: 3, reason: "line_gone", near: null, title: "hi" }];
+    const rows = detachedRows({ detached, threads: [reattached, unplaced], findings: [] }, "comments");
+    expect(rows.map((r) => r.id)).toEqual(["c-gone"]);
   });
 });

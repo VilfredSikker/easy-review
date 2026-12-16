@@ -2,10 +2,9 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use er_engine::github::owner_repo_storage_slug;
+use er_core::slug::repo_storage_slug;
 
-use er_engine::ports::Ports;
-use er_engine::storage;
+use er_github::ports::Ports;
 use er_github::{parse_github_pr_url, parse_remote_url};
 
 #[derive(Debug, Clone)]
@@ -177,9 +176,10 @@ pub fn resolve_local_branch(ports: &Ports) -> Result<ResolvedPrRef> {
         .map_err(|e| {
             anyhow::anyhow!("bucket=local could not resolve the current branch PR: {e}")
         })?;
-    let bucket_path = storage::local_branch_bucket_dir(&*ports.git, &repo_root, &branch)
-        .to_string_lossy()
-        .into_owned();
+    let bucket_path =
+        crate::tab_identity::local_branch_bucket_dir(&*ports.git, &repo_root, &branch)
+            .to_string_lossy()
+            .into_owned();
     Ok(ResolvedPrRef {
         owner: owner.clone(),
         repo: repo.clone(),
@@ -223,7 +223,7 @@ fn finish(
     resolved_via: &str,
 ) -> Result<ResolvedPrRef> {
     let pr_url = format!("https://github.com/{owner}/{repo}/pull/{number}");
-    let bucket_path = storage::pr_bucket_dir(&owner_repo_storage_slug(owner, repo), number)
+    let bucket_path = er_store::layout::pr_bucket_dir(&repo_storage_slug(owner, repo), number)
         .to_string_lossy()
         .into_owned();
     Ok(ResolvedPrRef {
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn resolve_pr_url_via_ref() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let input = ResolvePrRefInput {
                 ref_str: Some("https://github.com/acme/widgets/pull/42/files"),
                 pr_url: None,
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn resolve_repo_number_hash() {
         let dir = tempfile::tempdir().unwrap();
-        er_engine::storage::with_test_storage_root(dir.path(), || {
+        er_store::root::with_test_storage_root(dir.path(), || {
             let input = ResolvePrRefInput {
                 ref_str: Some("acme/widgets#7"),
                 pr_url: None,

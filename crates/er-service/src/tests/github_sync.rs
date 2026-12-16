@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
 use er_git::FakeGit;
+use er_github::ports::Ports;
 use er_github::{FakeGitHub, GhError, PendingReview, PendingReviewComment};
 
 use crate::actor::WorkspaceDeps;
@@ -111,7 +111,7 @@ fn seeded_bucket() -> anyhow::Result<(tempfile::TempDir, String)> {
     let dir = tempfile::tempdir()?;
     let bucket = dir.path().join("bucket");
     std::fs::create_dir_all(&bucket)?;
-    er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
         &bucket,
         serde_json::json!({
             "version": 1,
@@ -141,10 +141,10 @@ fn sync(bucket: &str) -> Command {
 }
 
 fn comments_path(bucket: &str) -> anyhow::Result<String> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(bucket)?;
     Ok(
-        er_engine::ai::annotation_store::path_of::<er_core::annotations::ErGithubComments>(
+        er_store::kinds::annotation_store::path_of::<er_core::annotations::ErGithubComments>(
             &store, &scope,
         )?
         .to_string_lossy()
@@ -158,7 +158,7 @@ fn comments_path(bucket: &str) -> anyhow::Result<String> {
 fn the_sync_fetch_runs_off_the_actor_thread() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         let hold = github.hold_pr_comment_bundle();
         let synced = handle.send(sync(&bucket));
@@ -192,11 +192,42 @@ fn the_sync_fetch_runs_off_the_actor_thread() -> anyhow::Result<()> {
 fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         handle.send_and_wait_with(sync(&bucket), WAIT)?;
-        let writers = er_engine::sync::write_recorder::writers_of(&comments_path(&bucket)?);
+        let writers =
+            crate::github_posts::sync::write_recorder::writers_of(&comments_path(&bucket)?);
         assert_eq!(writers, vec![Some("er-workspace-actor".to_string())]);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_background_sync_makes_every_github_call_on_the_background_handle() -> anyhow::Result<()> {
+    let (dir, bucket) = seeded_bucket()?;
+    let bundle = er_github::PrCommentBundle {
+        comments: vec![listed_comment()?],
+        threads: std::collections::HashMap::new(),
+    };
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(RAW.to_string()))
+            .with_fetch_pr_comment_bundle(Ok(bundle))
+            .with_overview_remote(Ok(Some(overview("author")))),
+    );
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let handle = actor(&github);
+        let background = Command::SyncGithubComments {
+            context: pr_tab(&bucket),
+            source: SyncSource::Background { head_oid: None },
+        };
+        handle.send_and_wait_with(background, WAIT)?;
+        let calls = github.calls();
+        assert!(
+            calls.iter().any(|call| call.starts_with("pr_diff_remote")),
+            "{calls:?}"
+        );
+        assert_eq!(github.background_calls(), calls);
         Ok(())
     })
 }
@@ -205,7 +236,7 @@ fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
 fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         let reply = handle.send_and_wait_with(sync(&bucket), WAIT)?;
         assert_eq!(
@@ -216,10 +247,10 @@ fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Resul
             }
         );
 
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&bucket)?;
         let er_store::Loaded::Found(stored) =
-            er_engine::ai::annotation_store::load_github_comments(&store, &scope)?
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)?
         else {
             anyhow::bail!("the sync wrote no sidecar");
         };
@@ -244,7 +275,7 @@ fn a_fake_backed_sync_merges_github_comments_into_the_sidecar() -> anyhow::Resul
 fn a_sync_publishes_an_event_the_relay_hears() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
-    er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
         let handle = actor(&github);
         let events = handle.subscribe();
         let before = handle.view().revision;
@@ -277,7 +308,7 @@ fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()
     std::fs::create_dir_all(&repo)?;
     let github = syncing_github()?;
     let storage = dir.path().join("storage");
-    er_engine::storage::with_process_test_storage_root(storage, || -> anyhow::Result<()> {
+    er_store::root::with_process_test_storage_root(storage, || -> anyhow::Result<()> {
         let git: Arc<dyn er_git::Git> = Arc::new(
             FakeGit::default()
                 .with_is_merge_in_progress(false)
@@ -290,9 +321,9 @@ fn a_sync_patches_the_ai_section_of_the_tab_on_its_bucket() -> anyhow::Result<()
             git,
             github: github_port,
         }));
-        let key = er_engine::TabKey::next();
-        let tab = er_engine::tabs_record::TabDescriptor {
-            kind: er_engine::tabs_record::TabKind::Working,
+        let key = crate::tab_key::TabKey::next();
+        let tab = er_core::tabs_record::TabDescriptor {
+            kind: er_core::tabs_record::TabKind::Working,
             repo_root: repo.to_string_lossy().into_owned(),
             branch: None,
             pr_owner: None,
@@ -371,6 +402,7 @@ fn a_fake_backed_pending_review_post_round_trips() -> anyhow::Result<()> {
             .with_pending_review(Ok(pending()))
             .with_pending_review_add_comment(Ok(()))
             .with_pending_review_remove_comment(Ok(()))
+            .with_pr_head_oid(Ok("abc123".to_string()))
             .with_pending_review_submit(Ok(1)),
     );
     let handle = actor(&github);
@@ -388,6 +420,7 @@ fn a_fake_backed_pending_review_post_round_trips() -> anyhow::Result<()> {
         context: tab.clone(),
         target: line_two(),
         body: "  draft  ".to_string(),
+        expected_head: "abc123".to_string(),
     };
     assert_eq!(handle.send_and_wait_with(add, WAIT)?, expected);
     let remove = Command::RemovePendingReviewComment {
@@ -399,6 +432,7 @@ fn a_fake_backed_pending_review_post_round_trips() -> anyhow::Result<()> {
         context: tab,
         event: ReviewEvent::Comment,
         summary: "  looks good ".to_string(),
+        expected_head: "abc123".to_string(),
     };
     assert_eq!(
         handle.send_and_wait_with(submit, WAIT)?,
@@ -437,6 +471,7 @@ fn approving_your_own_pr_is_refused_before_the_submit() -> anyhow::Result<()> {
             context: pr_tab("/unused"),
             event: ReviewEvent::Approve,
             summary: String::new(),
+            expected_head: "abc123".to_string(),
         },
         WAIT,
     );
@@ -459,16 +494,132 @@ fn a_github_error_crosses_the_service_typed() -> anyhow::Result<()> {
     let refused = GhError::Unprocessable {
         message: "Validation Failed".to_string(),
     };
-    let github = Arc::new(FakeGitHub::default().with_pending_review_submit(Err(refused.clone())));
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_pending_review_submit(Err(refused.clone())),
+    );
     let handle = actor(&github);
     let reply = handle.send_and_wait_with(
         Command::SubmitPendingReview {
             context: pr_tab("/unused"),
             event: ReviewEvent::RequestChanges,
             summary: "please fix".to_string(),
+            expected_head: "abc123".to_string(),
         },
         WAIT,
     );
     assert_eq!(reply, Err(WorkspaceError::Github(refused)));
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_is_refused_once_the_pr_head_moved() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("def4567890".to_string()))
+            .with_pending_review_submit(Ok(1)),
+    );
+    let reply = actor(&github).send_and_wait_with(
+        Command::SubmitPendingReview {
+            context: pr_tab("/unused"),
+            event: ReviewEvent::Comment,
+            summary: "fine".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    );
+    let message = reply
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        message.contains("head moved from abc123 to def4567"),
+        "{message}"
+    );
+    assert!(
+        calls_named(&github, &["pending_review_submit"]).is_empty(),
+        "the review was submitted on a moved head: {:?}",
+        github.calls()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_comment_is_refused_once_the_pr_head_moved() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("def4567890".to_string()))
+            .with_pending_review(Ok(PendingReview::default())),
+    );
+    let reply = actor(&github).send_and_wait_with(
+        Command::AddPendingReviewComment {
+            context: pr_tab("/unused"),
+            target: line_two(),
+            body: "draft".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    );
+    let message = reply
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        message.contains("head moved from abc123 to def4567"),
+        "{message}"
+    );
+    assert!(
+        calls_named(&github, &["pending_review_add_comment"]).is_empty(),
+        "a comment was posted on a moved head: {:?}",
+        github.calls()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_comment_is_posted_at_the_reviewed_commit() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_pending_review(Ok(PendingReview::default()))
+            .with_pending_review_add_comment(Ok(())),
+    );
+    actor(&github).send_and_wait_with(
+        Command::AddPendingReviewComment {
+            context: pr_tab("/unused"),
+            target: line_two(),
+            body: "draft".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    )?;
+    assert_eq!(
+        calls_named(&github, &["pending_review_add_comment"]).len(),
+        1,
+        "{:?}",
+        github.calls()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pending_review_is_submitted_at_the_reviewed_commit() -> anyhow::Result<()> {
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_pending_review_submit(Ok(1)),
+    );
+    actor(&github).send_and_wait_with(
+        Command::SubmitPendingReview {
+            context: pr_tab("/unused"),
+            event: ReviewEvent::Comment,
+            summary: "fine".to_string(),
+            expected_head: "abc123".to_string(),
+        },
+        WAIT,
+    )?;
+    let calls = github.calls().join("\n");
+    assert!(calls.contains("expected_head=\"abc123\""), "{calls}");
     Ok(())
 }

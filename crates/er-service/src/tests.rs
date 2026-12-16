@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
+use er_github::ports::Ports;
 use er_github::{FakeGitHub, GhError};
 
 use crate::actor::WorkspaceDeps;
@@ -269,8 +269,8 @@ mod annotations {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use er_engine::ports::Ports;
     use er_git::FakeGit;
+    use er_github::ports::Ports;
     use er_github::FakeGitHub;
 
     use crate::actor::WorkspaceDeps;
@@ -351,8 +351,8 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn a_service_reply_re_anchors_and_an_mcp_reply_copies_its_parent() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
-            er_engine::test_support::write_sidecar_json::<er_core::annotations::ErQuestions>(
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
                 std::path::Path::new(&bucket),
                 serde_json::json!({
                     "version": 1,
@@ -382,10 +382,10 @@ diff --git a/src/b.rs b/src/b.rs
                 },
                 Duration::from_secs(5),
             )?;
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let questions = || -> anyhow::Result<er_core::annotations::ErQuestions> {
-                match er_engine::ai::annotation_store::load_questions(&store, &scope)? {
+                match er_store::kinds::annotation_store::load_questions(&store, &scope)? {
                     er_store::Loaded::Found(stored) => Ok(stored.value),
                     _ => anyhow::bail!("questions were not written"),
                 }
@@ -454,7 +454,7 @@ diff --git a/src/b.rs b/src/b.rs
         let bucket = dir.path().join("bucket");
         std::fs::create_dir_all(&bucket)?;
         let bucket_text = bucket.to_string_lossy().into_owned();
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             let reply = handle.send_and_wait_with(
                 Command::ToggleReviewed {
@@ -465,9 +465,9 @@ diff --git a/src/b.rs b/src/b.rs
             )?;
             assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket_text)?;
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             let expected =
                 er_core::hash::compute_per_file_hash(RAW, "src/b.rs").expect("b.rs is in the diff");
             assert_eq!(map.get("src/b.rs"), Some(&expected));
@@ -481,7 +481,7 @@ diff --git a/src/b.rs b/src/b.rs
                 Duration::from_secs(5),
             )?;
             assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(!map.contains_key("src/b.rs"), "the second toggle clears");
             Ok(())
         })
@@ -493,7 +493,7 @@ diff --git a/src/b.rs b/src/b.rs
         let bucket = dir.path().join("bucket");
         std::fs::create_dir_all(&bucket)?;
         let bucket_text = bucket.to_string_lossy().into_owned();
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             let reply = handle.send_and_wait_with(
                 Command::AddQuestion {
@@ -514,10 +514,10 @@ diff --git a/src/b.rs b/src/b.rs
                 }
             );
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket_text)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("questions were not written");
             };
@@ -536,7 +536,7 @@ diff --git a/src/b.rs b/src/b.rs
         let bucket = dir.path().join("bucket");
         std::fs::create_dir_all(&bucket)?;
         let bucket_text = bucket.to_string_lossy().into_owned();
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             handle.send_and_wait_with(
                 Command::AddQuestion {
@@ -565,10 +565,10 @@ diff --git a/src/b.rs b/src/b.rs
                     id: "q-opt-2".to_string()
                 }
             );
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket_text)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("questions were not written");
             };
@@ -593,7 +593,7 @@ diff --git a/src/b.rs b/src/b.rs
         let bucket = dir.path().join("bucket");
         std::fs::create_dir_all(&bucket)?;
         let bucket_text = bucket.to_string_lossy().into_owned();
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let git: Arc<dyn er_git::Git> =
                 Arc::new(FakeGit::default().with_diff_against_branch(Ok(RAW.to_string())));
             let github: Arc<dyn er_github::GitHub> = Arc::new(
@@ -644,7 +644,7 @@ diff --git a/src/b.rs b/src/b.rs
         let bucket = dir.path().join("bucket");
         std::fs::create_dir_all(&bucket)?;
         let bucket_text = bucket.to_string_lossy().into_owned();
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let git: Arc<dyn er_git::Git> =
                 Arc::new(FakeGit::default().with_diff_against_branch(Ok(RAW.to_string())));
             let github: Arc<dyn er_github::GitHub> =
@@ -675,9 +675,9 @@ diff --git a/src/b.rs b/src/b.rs
                 matches!(refused, Err(WorkspaceError::Failed(ref message)) if message.contains("moved")),
                 "got {refused:?}"
             );
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket_text)?;
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(map.is_empty(), "a refused write changes nothing");
 
             // Each GitHub comment command is refused before its effect reaches
@@ -723,9 +723,9 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn mark_reviewed_sets_and_clears_the_named_path() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             for (reviewed, present) in [(true, true), (false, false)] {
                 let reply = handle.send_and_wait_with(
@@ -737,7 +737,7 @@ diff --git a/src/b.rs b/src/b.rs
                     Duration::from_secs(5),
                 )?;
                 assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
-                let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+                let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
                 assert_eq!(map.contains_key("src/a.rs"), present);
             }
             Ok(())
@@ -747,7 +747,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn bulk_review_marks_every_path_of_the_named_pillar() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_engine::ai::ErTour>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::tour::ErTour>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,
@@ -755,7 +755,7 @@ diff --git a/src/b.rs b/src/b.rs
                 "pillars": [{"id": "p-1", "title": "One", "files": [{"path": "src/a.rs"}]}]
             }),
         );
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             let reply = handle.send_and_wait_with(
                 Command::BulkReviewPillar {
@@ -767,9 +767,9 @@ diff --git a/src/b.rs b/src/b.rs
             )?;
             assert_eq!(reply, Reply::ReviewedChanged { changed: 1 });
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
-            let map = er_engine::session_store::load_reviewed(&store, &scope)?;
+            let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(map.contains_key("src/a.rs"), "the pillar's path flips");
             assert!(!map.contains_key("src/b.rs"), "another pillar's path stays");
             Ok(())
@@ -779,7 +779,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn add_note_writes_a_note_with_the_painted_id() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             let reply = handle.send_and_wait_with(
                 Command::AddNote {
@@ -800,10 +800,10 @@ diff --git a/src/b.rs b/src/b.rs
                 }
             );
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_notes(&store, &scope)?
+                er_store::kinds::annotation_store::load_notes(&store, &scope)?
             else {
                 anyhow::bail!("notes were not written");
             };
@@ -818,7 +818,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn add_document_thread_anchors_on_the_document_line() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             let reply = handle.send_and_wait_with(
                 Command::AddDocumentThread {
@@ -836,10 +836,10 @@ diff --git a/src/b.rs b/src/b.rs
                 anyhow::bail!("got {reply:?}");
             };
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("questions were not written");
             };
@@ -857,10 +857,69 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
+    const NAMED_RAW: &str = "\
+diff --git a/docs/b.md b/docs/b.md
+index 1111111..a2f0ef4 100644
+--- a/docs/b.md
++++ b/docs/b.md
+@@ -1,3 +1,3 @@
+ alpha
+-bravo-old
++bravo
+ charlie
+\\ No newline at end of file
+";
+
+    fn document_question(source: &str) -> anyhow::Result<Option<String>> {
+        let (dir, bucket) = temp_bucket()?;
+        er_store::root::with_process_test_storage_root(dir.path(), || {
+            let handle = actor(NAMED_RAW);
+            let reply = handle.send_and_wait_with(
+                Command::AddDocumentThread {
+                    context: context(&bucket, "/repo"),
+                    file: "docs/b.md".to_string(),
+                    line: 2,
+                    line_end: None,
+                    kind: AnnotationKind::Question,
+                    body: "why this line?".to_string(),
+                    source: source.to_string(),
+                },
+                Duration::from_secs(5),
+            )?;
+            let Reply::AnnotationWritten { id } = reply else {
+                anyhow::bail!("got {reply:?}");
+            };
+            let store = er_store::layout::store();
+            let scope = er_store::Scope::dir(&bucket)?;
+            let er_store::Loaded::Found(stored) =
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
+            else {
+                anyhow::bail!("questions were not written");
+            };
+            let question = stored.value.questions.into_iter().find(|q| q.id == id);
+            Ok(question.and_then(|q| q.blob_id))
+        })
+    }
+
+    #[test]
+    fn a_document_thread_saves_the_full_blob_id_of_the_previewed_text() -> anyhow::Result<()> {
+        assert_eq!(
+            document_question("alpha\nbravo\ncharlie")?.as_deref(),
+            Some("a2f0ef4db676147613f625eabf479a7067c7ee76")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_document_thread_on_text_the_diff_does_not_name_saves_no_blob_id() -> anyhow::Result<()> {
+        assert_eq!(document_question("alpha\nbravo\ncharlie\ndirty\n")?, None);
+        Ok(())
+    }
+
     #[test]
     fn update_thread_message_replaces_the_body() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             handle.send_and_wait_with(
                 Command::AddQuestion {
@@ -886,10 +945,10 @@ diff --git a/src/b.rs b/src/b.rs
                 matches!(reply, Reply::ThreadChanged { ref path } if path.ends_with("questions.json"))
             );
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("questions were not written");
             };
@@ -901,7 +960,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn delete_thread_removes_the_root_and_its_replies() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             handle.send_and_wait_with(
                 Command::AddQuestion {
@@ -935,10 +994,10 @@ diff --git a/src/b.rs b/src/b.rs
                 matches!(reply, Reply::ThreadChanged { ref path } if path.ends_with("questions.json"))
             );
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("questions were not written");
             };
@@ -953,7 +1012,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn resolve_thread_marks_the_row_resolved() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             handle.send_and_wait_with(
                 Command::AddQuestion {
@@ -978,10 +1037,10 @@ diff --git a/src/b.rs b/src/b.rs
                 matches!(reply, Reply::ThreadChanged { ref path } if path.ends_with("questions.json"))
             );
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("questions were not written");
             };
@@ -993,7 +1052,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn promote_to_note_moves_the_question_into_the_notes() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             handle.send_and_wait_with(
                 Command::AddQuestion {
@@ -1020,10 +1079,10 @@ diff --git a/src/b.rs b/src/b.rs
             };
             assert!(id.starts_with("n-"), "promotion mints a note id: {id}");
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(notes) =
-                er_engine::ai::annotation_store::load_notes(&store, &scope)?
+                er_store::kinds::annotation_store::load_notes(&store, &scope)?
             else {
                 anyhow::bail!("notes were not written");
             };
@@ -1036,7 +1095,7 @@ diff --git a/src/b.rs b/src/b.rs
             assert_eq!(note.file, "src/a.rs");
             assert_eq!(note.text, "keep this");
             let er_store::Loaded::Found(questions) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("the questions file vanished");
             };
@@ -1051,7 +1110,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn reply_to_finding_starts_a_thread_rooted_at_the_finding() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,
@@ -1070,7 +1129,7 @@ diff --git a/src/b.rs b/src/b.rs
                 }
             }),
         );
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = actor(RAW);
             let reply = handle.send_and_wait_with(
                 Command::ReplyToFinding {
@@ -1087,10 +1146,10 @@ diff --git a/src/b.rs b/src/b.rs
             };
             assert_ne!(root_id, reply_id);
 
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let er_store::Loaded::Found(stored) =
-                er_engine::ai::annotation_store::load_github_comments(&store, &scope)?
+                er_store::kinds::annotation_store::load_github_comments(&store, &scope)?
             else {
                 anyhow::bail!("comments were not written");
             };
@@ -1157,10 +1216,10 @@ diff --git a/src/b.rs b/src/b.rs
     }
 
     fn github_rows(bucket: &str) -> anyhow::Result<er_core::annotations::ErGithubComments> {
-        let store = er_engine::store_registry::store();
+        let store = er_store::layout::store();
         let scope = er_store::Scope::dir(bucket)?;
         let er_store::Loaded::Found(stored) =
-            er_engine::ai::annotation_store::load_github_comments(&store, &scope)?
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)?
         else {
             anyhow::bail!("no GitHub comment was recorded");
         };
@@ -1184,7 +1243,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn add_comment_posts_and_records_the_github_row() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let github = Arc::new(scripted_line_post(4242));
             let handle = posting_actor_shared(RAW, &github);
             let reply = handle.send_and_wait_with(
@@ -1222,7 +1281,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn reply_to_github_thread_posts_a_reply_under_its_parent() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,
@@ -1242,7 +1301,7 @@ diff --git a/src/b.rs b/src/b.rs
                 }]
             }),
         );
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let github = FakeGitHub::default()
                 .with_pr_diff_remote(Ok(RAW.to_string()))
                 .with_post_reply(Ok(line_post(500)));
@@ -1278,7 +1337,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn promote_to_comment_writes_only_the_github_comment() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = posting_actor(RAW, scripted_line_post(77));
             ask(&handle, &bucket, "q-opt-1", "promote me")?;
             handle.send_and_wait_with(
@@ -1310,16 +1369,16 @@ diff --git a/src/b.rs b/src/b.rs
             let posted = &comments[0].comment;
             let quoted = posted.starts_with("promote me") && posted.contains("> seconded");
             assert!(quoted, "the reply is quoted: {posted:?}");
-            let store = er_engine::store_registry::store();
+            let store = er_store::layout::store();
             let scope = er_store::Scope::dir(&bucket)?;
             let notes_are_private =
-                match er_engine::ai::annotation_store::load_notes(&store, &scope) {
+                match er_store::kinds::annotation_store::load_notes(&store, &scope) {
                     Ok(er_store::Loaded::Found(notes)) => notes.value.notes.is_empty(),
                     _ => true,
                 };
             assert!(notes_are_private, "promotion must not write a private note");
             let er_store::Loaded::Found(questions) =
-                er_engine::ai::annotation_store::load_questions(&store, &scope)?
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
             else {
                 anyhow::bail!("the questions file vanished");
             };
@@ -1334,7 +1393,7 @@ diff --git a/src/b.rs b/src/b.rs
     #[test]
     fn promote_finding_to_comment_posts_and_removes_the_finding() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
-        er_engine::test_support::write_sidecar_json::<er_core::review::ErReview>(
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             &dir.path().join("bucket"),
             serde_json::json!({
                 "version": 1,
@@ -1354,7 +1413,7 @@ diff --git a/src/b.rs b/src/b.rs
                 }
             }),
         );
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = posting_actor(RAW, scripted_line_post(88));
             let reply = handle.send_and_wait_with(
                 Command::PromoteFindingToComment {
@@ -1374,11 +1433,49 @@ diff --git a/src/b.rs b/src/b.rs
             let comments = github_rows(&bucket)?.comments;
             assert_eq!(comments.len(), 1);
             assert_eq!(comments[0].github_id, Some(88));
-            let review = er_engine::ai::load_ai_state(&bucket, "diff-hash", None).review;
+            let review = er_store::kinds::loader::load_ai_state(&bucket, "diff-hash", None).review;
             let findings = review
                 .and_then(|review| review.files.get("src/b.rs").map(|f| f.findings.len()))
                 .unwrap_or(0);
             assert_eq!(findings, 0, "the finding is removed after the post");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn promote_marks_review_rounds_promoted() -> anyhow::Result<()> {
+        let (dir, bucket) = temp_bucket()?;
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            &dir.path().join("bucket"),
+            serde_json::json!({
+                "version": 1,
+                "diff_hash": "diff-hash",
+                "files": { "src/b.rs": { "risk": "low", "findings": [{
+                    "id": "f-1", "severity": "low", "title": "A defect",
+                    "hunk_index": 0, "line_start": 2, "pattern": "unchecked input"
+                }] } }
+            }),
+        );
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let handle = posting_actor(RAW, scripted_line_post(89));
+            handle.send_and_wait_with(
+                Command::PromoteFindingToComment {
+                    context: pr_context(&bucket),
+                    finding_id: "f-1".to_string(),
+                    body: None,
+                },
+                Duration::from_secs(5),
+            )?;
+
+            let rounds = er_store::kinds::review_rounds::load_review_rounds(&bucket)
+                .ok_or_else(|| anyhow::anyhow!("no review-rounds.json"))?;
+            let entry = rounds
+                .ledger
+                .get(&er_core::identity::no_repeat_key("src/b.rs", "A defect"))
+                .ok_or_else(|| anyhow::anyhow!("the promoted key is not in the ledger"))?;
+            assert_eq!(entry.state, er_core::review_rounds::LedgerState::Promoted);
+            assert_eq!(entry.pattern, "unchecked input");
+            assert_eq!(entry.round, 0);
             Ok(())
         })
     }
@@ -1406,7 +1503,7 @@ diff --git a/src/b.rs b/src/b.rs
                 .with_viewer_login(Ok("you".to_string()))
                 .with_pr_comments_remote(Ok(vec![on_github])),
         );
-        er_engine::storage::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             let handle = posting_actor_shared(RAW, &github);
             ask(&handle, &private, "q-retry-1", "retry me")?;
             let promote = |body: Option<&str>| Command::PromoteToComment {
@@ -1437,7 +1534,8 @@ diff --git a/src/b.rs b/src/b.rs
                 1,
                 "the retry did not list"
             );
-            let questions = er_engine::ai::load_ai_state(&private, &ctx.diff_hash, None).questions;
+            let questions =
+                er_store::kinds::loader::load_ai_state(&private, &ctx.diff_hash, None).questions;
             assert_eq!(
                 questions.map_or(0, |q| q.questions.len()),
                 0,
@@ -1457,3 +1555,4 @@ mod comment_patches;
 mod github_sync;
 mod pr_posts;
 mod reviewed_writes;
+mod thread_resolve;

@@ -21,7 +21,7 @@
     shouldReplaceTab,
     yieldForPendingPaint,
   } from "$lib/prOpen";
-  import { findPrTab, sidebarPrOpenRequest } from "$lib/sidebarPrOpen";
+  import { findPrTab, isPrShownInTab, sidebarPrOpenRequest } from "$lib/sidebarPrOpen";
   import { groupInboxThreads, isThreadUnread } from "$lib/inboxThreads";
   import TabOpenModal from "$lib/components/TabOpenModal.svelte";
   import { destIndexAfterRemove, dropSlot, movedIds } from "$lib/listReorder";
@@ -1162,8 +1162,7 @@
               {/snippet}
 
               {#snippet prRow(pr: PrInfo, depth = 0, inToReview = false)}
-                {@const isActivePr = (activeTab?.kind === "remote_pr" && activeTab.pr_number === pr.number && project.is_active) ||
-                  (activeTab?.kind === "local_branch" && activeTab.branch === pr.head_ref && activeTab.repo_root === project.root_path)}
+                {@const isActivePr = isPrShownInTab(project, pr, activeTab)}
                 {@const prPending = pendingPrKey === `${project.id}:${pr.number}`}
                 {@const prTriaging = triagingPrKey === `${project.id}:${pr.number}` || isPrTriageRunning(project, pr.number)}
                 {@const prMenuOpen = isPrRowMenuOpen(project.id, pr.number)}

@@ -1,7 +1,10 @@
+mod dir_browse;
 #[cfg(test)]
 mod golden;
+mod help;
 mod input;
 mod os_launch;
+mod release_install;
 mod screen;
 mod service;
 mod ui;

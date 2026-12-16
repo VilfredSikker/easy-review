@@ -1,12 +1,12 @@
-use er_service::front_end::highlight::Highlighter as EngineHighlighter;
+use super::syntax::Highlighter as SyntaxHighlighter;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 
-pub struct Highlighter(EngineHighlighter);
+pub struct Highlighter(SyntaxHighlighter);
 
 impl Highlighter {
     pub fn new() -> Self {
-        Self(EngineHighlighter::new())
+        Self(SyntaxHighlighter::new())
     }
 
     /// Highlight a single line of code, returning styled ratatui Spans.
@@ -16,11 +16,12 @@ impl Highlighter {
         &mut self,
         line: &'a str,
         filename: &str,
+        first_line: Option<&str>,
         base_style: Style,
     ) -> Vec<Span<'a>> {
         let theme = super::themes::current().syntect_theme.clone();
         self.0
-            .highlight_line(line, filename, &theme)
+            .highlight_line(line, filename, first_line, &theme)
             .into_iter()
             .map(|span| {
                 let color = parse_hex_color(&span.color);
@@ -59,12 +60,12 @@ mod tests {
         assert_eq!(parse_hex_color("#aé123"), Color::Rgb(204, 204, 0x23));
     }
 
-    /// The service's `highlight` feature is what gives the TUI a highlighter.
     #[test]
     fn a_rust_line_takes_more_than_one_colour() {
         let spans = Highlighter::new().highlight_line(
             "fn main() { let x = 1; }",
             "main.rs",
+            None,
             Style::default(),
         );
         let mut colours: Vec<Option<Color>> = spans.iter().map(|span| span.style.fg).collect();

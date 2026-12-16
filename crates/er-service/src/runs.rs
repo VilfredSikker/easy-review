@@ -3,20 +3,24 @@
 //! runs git, so a front end calls these off its loop (ADR 0074).
 
 pub mod diagram;
+pub mod fix;
 pub mod note;
 pub mod scoped;
 
+use er_agent::prompts;
 use er_core::experts::ReviewerKind;
-use er_engine::ai::{prompts, ScopedRunStamp};
+use er_core::scoped::{apply_scoped_review, ScopedRunStamp};
 use std::sync::Arc;
 
-use er_engine::config::{AiSelection, ErConfig};
-use er_engine::ports::Ports;
-use er_engine::tab_identity::DiffMode;
-use er_engine::task_target::BackgroundTaskTarget;
+use crate::agent_jobs::agent_prompt;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::tab_identity::DiffMode;
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
+use crate::tab_identity::tour_bucket_er_dir;
 use crate::tasks::{self, refused, Launch, TaskHooks, TaskHost};
 
 pub struct RunTab<'a> {
@@ -58,20 +62,19 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
 pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     let content = run.content;
     let id = content.tab.identity();
-    let er_dir = id
-        .tour_bucket_er_dir(&*run.hooks.ports.git)
+    let er_dir = tour_bucket_er_dir(&id, &*run.hooks.ports.git)
         .unwrap_or_else(|| content.context.er_dir.clone());
     // No admission check: a tour prepares its own diff and writes only
     // `tour.json`, so it can run beside a review flow.
-    let diff_dir = er_engine::ai::prepared_diff::tour_input_dir(&er_dir);
+    let diff_dir = er_store::kinds::prepared_inputs::tour_input_dir(&er_dir);
     bucket_dir(&er_dir, Some(below_bucket(&er_dir, &diff_dir)))
         .map_err(|e| refused(format!("Failed to create tour managed directory: {e}")))?;
     let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
     if raw.trim().is_empty() {
         return Err(refused("Nothing to tour"));
     }
-    let diff_hash =
-        er_engine::ai::prepared_diff::ensure_diff_artifacts(&diff_dir, &raw).map_err(refused)?;
+    let diff_hash = er_store::kinds::prepared_inputs::ensure_diff_artifacts(&diff_dir, &raw)
+        .map_err(refused)?;
     let scope_label = if id.tour_context_is_pr() {
         "PR diff"
     } else {
@@ -155,7 +158,7 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
         &reviewer,
         target(content, er_dir, scope),
         prompt,
-        None,
+        ScopedLaunch::default(),
         false,
     )
     .map_err(refused)
@@ -222,7 +225,16 @@ fn lens(
 ) -> Result<(), ErError> {
     let scope = run.content.tab.mode.fetch_scope().to_string();
     let target = target(run.content, er_dir, scope);
-    spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, None, false).map_err(refused)
+    spawn_reviewer(
+        run.host,
+        run.hooks,
+        reviewer,
+        target,
+        prompt,
+        ScopedLaunch::default(),
+        false,
+    )
+    .map_err(refused)
 }
 
 /// Through the agent launcher, as the tab commands run. The comments
@@ -237,7 +249,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     }
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    let has_review = er_engine::ai::review_file_exists(&er_dir);
+    let has_review = er_store::kinds::review::review_file_exists(&er_dir);
     let comment_count = github_comment_count(
         content.ai.state.github_comments.as_ref(),
         &content.context.comments_dir,
@@ -252,11 +264,12 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         return Err(refused("Nothing to validate"));
     }
     let diff_hash =
-        er_engine::ai::prepared_diff::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
+        er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
-    let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(ports, &source, &raw);
-    er_engine::ai::review_md::write_review_md(&er_dir, review_md.as_deref()).map_err(refused)?;
+    let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
+    let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
+    er_store::kinds::prepared_inputs::write_review_md(&er_dir, review_md.as_deref())
+        .map_err(refused)?;
     let target = target(content, er_dir.clone(), scope.clone());
     // Told before the launch, so a validation that fails at once tells its
     // failure after it, never under it.
@@ -267,7 +280,14 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     };
     (run.hooks.notify)(message, false);
     if has_review {
-        let prompt = prompts::build_validate_prompt_prepared_diff(&scope, &er_dir, &diff_hash);
+        let (review, validation) = validation_inputs(&er_dir);
+        let prompt = prompts::build_validate_prompt_prepared_diff(
+            &scope,
+            &er_dir,
+            &diff_hash,
+            review.as_ref(),
+            validation.as_ref(),
+        );
         agent(run, target.clone(), "validate", &prompt)?;
     }
     if comment_count > 0 {
@@ -285,7 +305,7 @@ pub fn selection(config: &ErConfig) -> AiSelection {
     let model = provider
         .as_deref()
         .and_then(|provider| hub.resolve_model_id(provider, saved.model_id.as_deref()));
-    let effort = er_engine::config::resolve_effort_for_model(
+    let effort = er_core::config::resolve_effort_for_model(
         hub,
         &config.agent,
         provider.as_deref(),
@@ -310,7 +330,7 @@ pub(crate) fn agent(
     let config = (run.hooks.config)();
     let (repo_root, er_dir) = (target.repo_root.clone(), target.er_dir.clone());
     tasks::hold_agent(run.host, run.hooks, target, name, |log_tx| {
-        er_engine::agent_prompt::launch_agent_prompt(er_engine::agent_prompt::AgentPromptRequest {
+        agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
             name,
             prompt,
             repo_root,
@@ -319,12 +339,19 @@ pub(crate) fn agent(
             remote_repo: content.tab.remote_repo.clone(),
             config: &config,
             selection: selection(&config),
-            ports: &run.hooks.ports,
+            git: run.hooks.ports.git.clone(),
+            github: run.hooks.ports.github.clone(),
             log_tx,
         })
     })
     .map(|_| ())
     .map_err(refused)
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ScopedLaunch {
+    pub(crate) stamp: Option<ScopedRunStamp>,
+    pub(crate) inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
 }
 
 /// Queues one finding lens, under its task kind and command name; `quiet`
@@ -335,12 +362,13 @@ pub(crate) fn spawn_reviewer(
     reviewer: &ReviewerKind,
     target: BackgroundTaskTarget,
     prompt: String,
-    stamp: Option<ScopedRunStamp>,
+    scoped: ScopedLaunch,
     quiet: bool,
 ) -> Result<(), String> {
+    let ScopedLaunch { stamp, inputs } = scoped;
     let (kind, name, stamp) = match reviewer {
         ReviewerKind::Triage => (
-            er_engine::ai::triage_task_kind(),
+            er_core::triage::triage_task_kind(),
             "triage".to_string(),
             None,
         ),
@@ -360,9 +388,10 @@ pub(crate) fn spawn_reviewer(
             )
         }
     };
-    er_engine::arena::check_bucket_admission(&target.er_dir).map_err(|e| e.to_string())?;
+    crate::review_flow::arena::check_bucket_admission(&target.er_dir).map_err(|e| e.to_string())?;
     let launch = Launch {
         quiet,
+        scoped_inputs: inputs,
         ..launch((hooks.config)(), &kind, &name, target, prompt, stamp)
     };
     tasks::enqueue(host, hooks, launch).map(|_| ())
@@ -398,6 +427,7 @@ pub(crate) fn launch(
         prepared_diff: true,
         host_write_diagram: None,
         scoped_stamp,
+        scoped_inputs: None,
         selection: selection(&config),
         config,
         quiet: false,
@@ -426,7 +456,7 @@ pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, 
 }
 
 pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::io::Result<()> {
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
     match below {
         None => store.create_bucket_dir(&scope),
@@ -437,20 +467,13 @@ pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::
     }
 }
 
-pub(crate) fn write_bucket_scratch(er_dir: &str, file: &str, text: &str) -> std::io::Result<()> {
-    let store = er_engine::store_registry::store();
-    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
-    let file = er_store::RelPath::new(file).map_err(std::io::Error::other)?;
-    store.write_scratch(&scope, &file, text)
-}
-
 fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {
     let dir = std::path::Path::new(dir);
     dir.strip_prefix(er_dir).unwrap_or(dir)
 }
 
 pub(crate) fn admit(er_dir: &str) -> Result<(), ErError> {
-    er_engine::arena::check_bucket_admission(er_dir).map_err(|e| refused(e.to_string()))
+    crate::review_flow::arena::check_bucket_admission(er_dir).map_err(|e| refused(e.to_string()))
 }
 
 pub(crate) fn review_raw(
@@ -463,8 +486,10 @@ pub(crate) fn review_raw(
 
 pub fn filtered(raw: String, content: &TabContent) -> String {
     let id = content.tab.identity();
-    let ignore =
-        er_engine::projects_pins::review_ignore_globs_for_repo(id.repo_root, id.remote_repo);
+    let ignore = crate::app_records::projects::pins::review_ignore_globs_for_repo(
+        id.repo_root,
+        id.remote_repo,
+    );
     if ignore.is_empty() {
         raw
     } else {
@@ -480,9 +505,9 @@ pub fn review_inputs(
     raw: &str,
 ) -> Result<String, ErError> {
     let rules = crate::flow_view::review_rules(content, config);
-    let source = er_engine::review_flow_driver::review_md_source(ports, &content.tab.identity());
-    let review_md = er_engine::ai::review_md::collect(ports, &source, raw);
-    er_engine::ai::prepared_diff::ensure_review_inputs(
+    let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
+    let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw);
+    er_store::kinds::prepared_inputs::ensure_review_inputs(
         er_dir,
         raw,
         rules.as_rules(),
@@ -492,17 +517,18 @@ pub fn review_inputs(
 }
 
 pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, String> {
+    let unavailable = || {
+        format!(
+            "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
+            mode.git_mode()
+        )
+    };
     let resolved = if scope == "current" {
         match mode {
             DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged => mode.git_mode().to_string(),
             // Guide (tour) reviews the branch diff it was built from.
             DiffMode::PrDiff | DiffMode::Tour => "branch".to_string(),
-            _ => {
-                return Err(format!(
-                    "AI review not available in {} view — switch to All changes, PR Diff, Unstaged, or Staged",
-                    mode.git_mode()
-                ));
-            }
+            _ => return Err(unavailable()),
         }
     } else if scope == "pr" {
         "branch".to_string()
@@ -517,7 +543,64 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
     } else {
         return Err(format!("Invalid review scope: {scope}"));
     };
+    let own = match mode {
+        DiffMode::History => return Err(unavailable()),
+        DiffMode::Unstaged | DiffMode::Staged => mode.git_mode(),
+        _ => "branch",
+    };
+    if resolved != own {
+        let switch_to = if resolved == "branch" {
+            "All changes or PR Diff".to_string()
+        } else {
+            format!("{} view", view_label(&resolved))
+        };
+        return Err(format!(
+            "{} review not available in {} view — switch to {switch_to}",
+            view_label(&resolved),
+            mode_label(mode),
+        ));
+    }
     Ok(resolved)
+}
+
+fn view_label(scope: &str) -> &'static str {
+    match scope {
+        "unstaged" => "Unstaged",
+        "staged" => "Staged",
+        _ => "Branch",
+    }
+}
+
+const fn mode_label(mode: DiffMode) -> &'static str {
+    match mode {
+        DiffMode::Branch => "All changes",
+        DiffMode::Unstaged => "Unstaged",
+        DiffMode::Staged => "Staged",
+        DiffMode::History => "History",
+        DiffMode::Conflicts => "Conflicts",
+        DiffMode::Hidden => "Hidden",
+        DiffMode::PrDiff => "PR Diff",
+        DiffMode::Tour => "Guide",
+    }
+}
+
+fn validation_inputs(
+    er_dir: &str,
+) -> (
+    Option<er_core::review::ErReview>,
+    Option<er_core::validation::ValidationReview>,
+) {
+    let Some(base) = er_store::layout::read_found::<er_core::review::ErReview>(er_dir, ()) else {
+        return (None, None);
+    };
+    let mut review = Some(base);
+    if let Some(overlay) = er_store::layout::read_found::<er_core::scoped::ScopedReview>(er_dir, ())
+    {
+        apply_scoped_review(&mut review, &overlay);
+    }
+    let validation =
+        er_store::layout::read_found::<er_core::validation::ValidationReview>(er_dir, ());
+    (review, validation)
 }
 
 fn github_comment_count(
@@ -525,14 +608,14 @@ fn github_comment_count(
     comments_dir: &str,
 ) -> usize {
     if let Some(gc) = loaded {
-        return er_engine::ai::count_eligible_github_comments(gc);
+        return er_core::comments::count_eligible_github_comments(gc);
     }
-    let store = er_engine::store_registry::store();
+    let store = er_store::layout::store();
     if let Ok(scope) = er_store::Scope::dir(comments_dir) {
         if let Ok(er_store::Loaded::Found(stored)) =
-            er_engine::ai::annotation_store::load_github_comments(&store, &scope)
+            er_store::kinds::annotation_store::load_github_comments(&store, &scope)
         {
-            return er_engine::ai::count_eligible_github_comments(&stored.value);
+            return er_core::comments::count_eligible_github_comments(&stored.value);
         }
     }
     0
@@ -548,6 +631,84 @@ mod tests {
         assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("pr", mode).unwrap(), "branch");
+    }
+
+    #[test]
+    fn validate_prompt_lists_scoped_findings() {
+        const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1";
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let path = dir.path();
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "created_at": "t0",
+                    "files": {
+                        "src/a.rs": { "risk": "medium", "findings": [
+                            { "id": "a1", "severity": "medium", "title": "Old A", "line_start": 1 }
+                        ] },
+                        "src/b.rs": { "risk": "medium", "findings": [
+                            { "id": "b1", "severity": "medium", "title": "Already dropped",
+                              "line_start": 2, "confidence": "dropped" }
+                        ] }
+                    }
+                }),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "created_at": "t1",
+                    "files": { "src/a.rs": { "risk": "medium", "findings": [
+                        { "id": "n1", "severity": "medium", "title": "New A", "line_start": 5 }
+                    ] } },
+                    "scope_paths": ["src/a.rs"],
+                    "base_diff_hash": HASH,
+                    "base_created_at": "t0",
+                    "host_stamped": true
+                }),
+            );
+            let old_key = er_core::identity::finding_key("src/a.rs", Some(1), "Old A");
+            let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::validation::ValidationReview>(
+                path,
+                serde_json::json!({
+                    "version": 1, "diff_hash": HASH, "review_created_at": "t0",
+                    "created_at": "t1",
+                    "outcomes": [{ "key": new_key, "file": "src/a.rs", "result": "persists" }]
+                }),
+            );
+
+            let er_dir = path.to_str().unwrap();
+            let (review, validation) = validation_inputs(er_dir);
+            let prompt = prompts::build_validate_prompt_prepared_diff(
+                "branch",
+                er_dir,
+                HASH,
+                review.as_ref(),
+                validation.as_ref(),
+            );
+
+            assert!(prompt.contains(&new_key), "{prompt}");
+            assert!(prompt.contains("New A"), "the scoped row is listed");
+            assert!(!prompt.contains(&old_key), "the replaced row is gone");
+            let dropped_key =
+                er_core::identity::finding_key("src/b.rs", Some(2), "Already dropped");
+            assert!(
+                !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
+                "inactive rows are not validated"
+            );
+            assert!(prompt.contains("t0"), "the review generation is named");
+        });
+    }
+
+    #[test]
+    fn validate_inputs_are_empty_without_a_review() {
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let (review, validation) = validation_inputs(dir.path().to_str().unwrap());
+            assert!(review.is_none());
+            assert!(validation.is_none());
+        });
     }
 
     #[test]

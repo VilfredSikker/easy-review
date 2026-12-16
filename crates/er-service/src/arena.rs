@@ -9,18 +9,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use er_core::arena::model::{ArenaRunKind, ArenaRunSummary, ArenaScope, ReviewerRef, RunStatus};
-use er_engine::ai::workflow_record::ArenaWorkflow;
-use er_engine::ai::WorkflowHolder;
-use er_engine::arena::{
-    self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
-    ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
-};
-use er_engine::ports::Ports;
+use er_core::tab_identity::{DiffMode, TabIdentity};
+use er_core::workflow::WorkflowHolder;
+use er_github::ports::Ports;
+use er_store::kinds::workflow_record::ArenaWorkflow;
 use er_store::Scope;
 
 use crate::actor::WorkspaceDeps;
 use crate::handle::WorkspaceError;
 use crate::protocol::{ArenaCommand, ArenaContext, Reply};
+use crate::review_flow::arena::{
+    self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,
+    ArenaRunInputs, ArenaRunSnapshot, SeededStartParams,
+};
 use crate::workspace::WorkspaceView;
 
 fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {
@@ -50,7 +51,7 @@ fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, Wo
     arena::check_bucket_admission(er_dir).map_err(|error| failed("admit the run", error))?;
     let scope = Scope::dir(er_dir).map_err(|error| failed("open the bucket", error))?;
     let label = format!("arena-{}", SEQUENCE.fetch_add(1, Ordering::Relaxed));
-    let guard = er_engine::store_registry::store()
+    let guard = er_store::layout::store()
         .lease(&scope, er_store::DEFAULT_LOCK_TIMEOUT, &label)
         .map_err(|error| failed("take the arena lease", error))?;
     let holder = guard.holder();
@@ -66,12 +67,32 @@ fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, Wo
     })
 }
 
-fn inputs(arena: &ArenaContext, raw_diff: String) -> ArenaRunInputs {
+// ADR 0046
+fn review_md(ports: &Ports, arena: &ArenaContext, raw_diff: &str) -> Option<String> {
+    let tab = &arena.tab;
+    let id = TabIdentity {
+        repo_root: &tab.repo_root,
+        current_branch: &arena.branch_ref,
+        base_branch: &tab.base_branch,
+        mode: DiffMode::Branch,
+        tour_is_pr: false,
+        remote_repo: tab.remote_repo.as_deref(),
+        pr_number: tab.pr_number,
+        local_branch_view: tab.local_branch_view.as_deref(),
+        pr_head_ref: tab.pr_head_ref.as_deref(),
+        checkout_root: tab.checkout_root.as_deref(),
+    };
+    let source = crate::review_flow::driver::review_md_source(ports, &id);
+    er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw_diff)
+}
+
+fn inputs(ports: &Ports, arena: &ArenaContext, raw_diff: String) -> ArenaRunInputs {
     ArenaRunInputs {
         repo_root: arena.tab.repo_root.clone(),
         er_dir: arena.tab.er_dir.clone(),
         branch_ref: arena.branch_ref.clone(),
         base_branch: arena.tab.base_branch.clone(),
+        review_md: review_md(ports, arena, &raw_diff),
         raw_diff,
         reviewed_ref_note: None,
     }
@@ -208,7 +229,7 @@ pub(crate) fn run(
             let run_id = arena::start_arena_run(
                 controls,
                 config,
-                inputs(&arena, raw),
+                inputs(deps.ports(), &arena, raw),
                 params,
                 Some(workflow),
             )
@@ -226,14 +247,16 @@ pub(crate) fn run(
             let run_ids = arena::start_arena_batch(
                 controls,
                 config,
-                inputs(&arena, raw),
+                inputs(deps.ports(), &arena, raw),
                 params,
                 Some(workflow),
             )
             .map_err(|error| failed("start the arena runs", error))?;
             Ok(Reply::ArenaStarted { run_ids })
         }
-        ArenaCommand::ValidateFindings { arena } => validate_findings(deps, controls, &arena),
+        ArenaCommand::ValidateFindings { arena } => {
+            validate_findings(deps.ports(), controls, &arena)
+        }
         ArenaCommand::AcceptFindings {
             arena,
             run_id,
@@ -291,32 +314,59 @@ pub(crate) fn run(
     }
 }
 
+pub(crate) fn review_time_diff(
+    er_dir: &str,
+    review_hash: &str,
+) -> Result<(String, String), WorkspaceError> {
+    let stamped = er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
+        .ok_or_else(|| unavailable_review_diff("its hash marker is missing"))?;
+    let raw = er_store::kinds::prepared_inputs::read_diff_tmp(er_dir)
+        .map_err(|_| unavailable_review_diff("diff-tmp is missing"))?;
+    if er_core::hash::compute_diff_hash(&raw) != stamped {
+        return Err(unavailable_review_diff(
+            "diff-tmp does not match its hash marker",
+        ));
+    }
+    if !review_hash.is_empty() && review_hash != stamped {
+        return Err(WorkspaceError::Failed(
+            "cannot validate the findings: the diff they were made against was replaced since this review; run the review again"
+                .to_string(),
+        ));
+    }
+    Ok((raw, stamped))
+}
+
+fn unavailable_review_diff(why: &str) -> WorkspaceError {
+    WorkspaceError::Failed(format!(
+        "cannot validate the findings: the diff they were made against is unavailable ({why}); run the review again"
+    ))
+}
+
 fn validate_findings(
-    deps: &WorkspaceDeps,
+    ports: &Ports,
     controls: &ArenaRunControls,
     arena: &ArenaContext,
 ) -> Result<Reply, WorkspaceError> {
     let er_dir = arena.tab.er_dir.clone();
     arena::check_bucket_admission(&er_dir).map_err(|error| failed("admit the run", error))?;
-    let raw = raw_diff(deps.ports(), arena, ArenaScope::Branch, None)?;
-    // The hash the review's sidecars carry, which a verdict must match, so it
-    // is read rather than recomputed.
-    let diff_hash = er_engine::ai::prepared_diff::diff_tmp_hash(&er_dir)
-        .unwrap_or_else(|| er_core::hash::compute_diff_hash(&raw));
+    let (raw, diff_hash) = review_time_diff(&er_dir, &arena.review_hash)?;
     let workflow = standalone_workflow(&er_dir, &raw)?;
+    let review_md = review_md(ports, arena, &raw);
     let params = SeededStartParams {
         er_dir,
         branch_ref: arena.branch_ref.clone(),
         base_branch: arena.tab.base_branch.clone(),
         scope: ArenaScope::Branch,
+        review_hash: diff_hash.clone(),
         diff_hash,
-        review_hash: arena.review_hash.clone(),
         raw_diff: raw,
         arbiter: None,
         include_general: false,
         source_lenses: None,
         lens_providers: std::collections::BTreeMap::new(),
         reviewed_ref_note: None,
+        review_md,
+        changes_only: None,
     };
     let run_id = arena::start_seeded_run(
         controls,
@@ -328,3 +378,7 @@ fn validate_findings(
     .map_err(|error| failed("start the validation", error))?;
     Ok(Reply::ArenaValidating { run_id })
 }
+
+#[cfg(test)]
+#[path = "arena_validate_tests.rs"]
+mod validate_tests;

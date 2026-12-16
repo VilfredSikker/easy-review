@@ -27,7 +27,7 @@ function ai(): AiAnnotations {
   const finding = {
     id: "f-1", file: "src/a.rs", line: 2, hunk_index: 0, severity: "high", confidence: "confirmed",
     arbiter_verdict: null, arbiter_rationale: null, lens_category: "", resolved: false,
-    expert_label: null, agent_label: "General", raised_by: [], providers: [], security_stage: false,
+    expert_label: null, agent_label: "General", raised_by: [], providers: [], security_stage: false, pre_existing: false, mark: null,
     title: "A defect", message_markdown: "", promoted_to: null, thread_id: null, responses: [],
   };
   const root = { ...message("q-1", "why?"), origin: null, source: null, editable: null, deletable: null };
@@ -36,12 +36,13 @@ function ai(): AiAnnotations {
     stale: false, resolved: false, root, replies: [], promoted_to: null, github_id: null,
   };
   const counts = { high: 1, med: 0, low: 0, local_comment_count: 0, github_comment_count: 0, comments: 0, questions: 1, notes: 0 };
-  const arbiter = { arbiter_dropped: 0, arbiter_merged: 0, arbiter_unmatched: 0, arbiter_regraded: 0 };
+  const arbiter = { arbiter_dropped: 0, arbiter_merged: 0, arbiter_unmatched: 0, arbiter_regraded: 0, not_posted: 0, recurring: 0, round: null, step_back: null };
   return {
     fresh: true, stale_reason: null, summary_markdown: null, agent_summaries: {}, ...counts, ...arbiter,
     threads: [thread], findings: [finding], file_risks: [], resolved_findings: [], dropped_findings: [],
     min_trust_default: "informational", review_created_at: null, review_diff_hash: null,
     has_review_json: true, eligible_comment_count: 0, triage: null, checklist: null, diagrams: [], diagram_presets: [],
+    open: { must_fix: 1, nits: 0, pre_existing: 0, all_answered: false },
   };
 }
 

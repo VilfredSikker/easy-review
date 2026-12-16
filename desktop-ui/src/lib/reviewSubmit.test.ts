@@ -9,6 +9,8 @@ import {
   pendingCommentWhere,
   pendingReviewKey,
   pendingThreadIds,
+  pendingReviewNumber,
+  samePendingReview,
   reviewGate,
   singleCommentBlockedReason,
   submitBlockedReason,
@@ -101,6 +103,32 @@ describe("pending identity", () => {
     expect(pendingReviewKey(null, gh())).toBeNull();
     expect(pendingReviewKey(7, gh())).toBe("o/r#7");
     expect(pendingReviewKey(9, gh())).toBe("#9");
+  });
+
+  it("treats a key that learned or lost its repo on the same tab as the same review", () => {
+    const on = (tab: number | null, key: string | null) => ({ tab, key });
+    expect(samePendingReview(on(1, "#7"), on(1, "o/r#7"))).toBe(true);
+    expect(samePendingReview(on(1, "o/r#7"), on(1, "#7"))).toBe(true);
+    expect(samePendingReview(on(1, "o/r#17"), on(1, "#7"))).toBe(false);
+    expect(samePendingReview(on(1, "#7"), on(1, "o/r#17"))).toBe(false);
+    expect(samePendingReview(on(1, "o/r#7"), on(1, "x/y#7"))).toBe(false);
+    expect(samePendingReview(on(1, "#7"), on(1, null))).toBe(false);
+  });
+
+  it("carries a bare key only to the repo the tab last named", () => {
+    expect(samePendingReview({ tab: 1, key: "#7", full: "o/r#7" }, { tab: 1, key: "o/r#7" })).toBe(true);
+    expect(samePendingReview({ tab: 1, key: "#7", full: "o/r#7" }, { tab: 1, key: "x/y#7" })).toBe(false);
+    expect(samePendingReview({ tab: 1, key: "#7", full: null }, { tab: 1, key: "x/y#7" })).toBe(true);
+  });
+
+  it("reads the PR number from a key", () => {
+    expect(pendingReviewNumber("o/r#7")).toBe(7);
+    expect(pendingReviewNumber("#12")).toBe(12);
+  });
+
+  it("never carries a review from one tab's PR to another tab's PR with the same number", () => {
+    expect(samePendingReview({ tab: 1, key: "#7" }, { tab: 2, key: "y/z#7" })).toBe(false);
+    expect(samePendingReview({ tab: 1, key: "x/y#7" }, { tab: 2, key: "x/y#7" })).toBe(false);
   });
 });
 

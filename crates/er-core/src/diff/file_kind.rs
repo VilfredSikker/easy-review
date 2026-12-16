@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn classifies_production_source() {
         assert_eq!(
-            classify_path("crates/er-engine/src/lib.rs"),
+            classify_path("crates/er-service/src/lib.rs"),
             FileKind::Production
         );
         assert_eq!(
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(classify_path("src/foo.test.ts"), FileKind::Test);
         assert_eq!(classify_path("pkg/foo_test.go"), FileKind::Test);
         assert_eq!(
-            classify_path("crates/er-engine/src/git/diff.rs"),
+            classify_path("crates/er-service/src/git/diff.rs"),
             FileKind::Production
         );
         assert_eq!(classify_path("tests/integration/foo.rs"), FileKind::Test);

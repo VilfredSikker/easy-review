@@ -1,15 +1,16 @@
 //! The TUI's tests: what the start opens, that each frame draws its golden,
 //! and that no key waits on an actor.
 
+use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::path::{Path, PathBuf};
 use std::process::Command as Git;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_engine::ports::Ports;
-use er_engine::tabs_record::TabKind;
-use er_engine::TabKey;
+use er_github::ports::Ports;
+use er_service::front_end::tabs_record::TabKind;
+use er_service::front_end::TabKey;
 use er_service::{Command, ServiceHost, WorkspaceError};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -137,7 +138,7 @@ fn block_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// No module names `er_engine::app` or `App`, fetches a PR's refs itself,
+/// No module names `App` or `app::`, fetches a PR's refs itself,
 /// writes or discovers settings itself, writes the working tree itself,
 /// starts a thread, opens a PR in the browser on the loop, or waits on an
 /// actor: the service owns the domain, and a key never blocks the loop.
@@ -149,7 +150,6 @@ fn block_end(text: &str, open: usize) -> usize {
 #[test]
 fn modules_name_no_app_and_never_wait() {
     let banned = [
-        "er_engine::app",
         "app::",
         "fetch_pr_head",
         "ensure_base_ref_available",
@@ -205,16 +205,6 @@ fn modules_name_no_app_and_never_wait() {
             !bare_app.into_iter().any(|word| word == "App"),
             "{name} names App"
         );
-        let grouped = flat
-            .split("er_engine::{")
-            .skip(1)
-            .filter_map(|rest| rest.split('}').next())
-            .any(|group| {
-                group
-                    .split(',')
-                    .any(|item| item == "app" || item.starts_with("app::"))
-            });
-        assert!(!grouped, "{name} imports `er_engine::app` in a group");
     }
 }
 
@@ -471,7 +461,7 @@ pub(super) fn let_the_reload_notice_go(shell: &mut Shell) {
 
 pub(super) fn save_session_of(
     shell: &Shell,
-    edit: impl FnOnce(&mut er_engine::session_store::SessionState),
+    edit: impl FnOnce(&mut er_store::kinds::session::SessionState),
 ) {
     let loaded = shell
         .active_content()
@@ -483,7 +473,7 @@ pub(super) fn save_session_of(
     let mut session = super::session::capture(&loaded, view);
     edit(&mut session);
     let scope = er_store::Scope::dir(&loaded.context.er_dir).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::session_store::save_session(&er_engine::store_registry::store(), &scope, &session)
+    er_store::kinds::session::save_session(&er_store::layout::store(), &scope, &session)
         .unwrap_or_else(|e| panic!("{e}"));
 }
 
@@ -497,7 +487,7 @@ fn flag_on_frames_match_the_app_frames() {
     let repo = fixture(3);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path.clone()],
             ..Args::default()
@@ -549,7 +539,7 @@ fn a_selected_stub_parses_and_draws_like_the_app() {
     let repo = fixture(520);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let args = Args {
             paths: vec![path.clone()],
             ..Args::default()
@@ -576,7 +566,7 @@ fn the_start_opens_listed_tabs_and_refuses_an_unlisted_load() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let ports = test_ports();
         let pr = startup::plan(
             &Args {
@@ -602,7 +592,7 @@ fn the_start_opens_listed_tabs_and_refuses_an_unlisted_load() {
         assert_eq!(remote.tabs[0].tab.kind, TabKind::RemotePr);
         assert_eq!(
             remote.tabs[0].tab.workspace_key(),
-            er_engine::tab_identity::workspace_key(None, "acme/widgets")
+            er_core::tab_identity::workspace_key(None, "acme/widgets")
         );
 
         let args = Args {
@@ -651,7 +641,7 @@ fn a_pr_start_has_the_service_fetch_the_pr_refs() {
     git(repo.path(), &["fetch", "-q", "origin"]);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = path_of(&repo);
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let raw = "diff --git a/src/f000.rs b/src/f000.rs\n--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1 +1 @@\n-a\n+b\n";
         let github = er_github::FakeGitHub::default()
             .with_ensure_installed(Ok(()))
@@ -692,7 +682,7 @@ fn a_failed_first_load_shows_its_error_and_the_notices() {
     let mut start = plan(&args);
     start.notices.push("A start notice".into());
     std::fs::remove_dir_all(repo.path().join(".git")).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(test_ports(), &start, storage.path());
         let mut hl = Highlighter::new();
         let mut text = |shell: &mut Shell| rows(&shell_frame(shell, &mut hl)).join("\n");
@@ -722,7 +712,7 @@ fn tab_keys_load_later_tabs_and_leave_a_failed_one() {
     };
     let start = plan(&args);
     std::fs::remove_dir_all(broken.path().join(".git")).unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell_on(test_ports(), &start, storage.path());
         let mut hl = Highlighter::new();
         let mut text = |shell: &mut Shell| rows(&shell_frame(shell, &mut hl)).join("\n");

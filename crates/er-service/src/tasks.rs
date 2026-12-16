@@ -16,16 +16,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::agent_jobs::job_staging::JobStaging;
+use crate::agent_jobs::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
+use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::job::JobProgress;
-use er_engine::agent_log::{AgentLogEntry, AgentLogSource};
-use er_engine::agent_prompt::AgentPromptRun;
-use er_engine::ai::ScopedRunStamp;
-use er_engine::config::{AiSelection, ErConfig};
-use er_engine::job_staging::JobStaging;
-use er_engine::ports::Ports;
-use er_engine::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
-use er_engine::task_target::BackgroundTaskTarget;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::scoped::ScopedRunStamp;
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
 use er_protocol::{ErError, ErErrorKind, TaskJob, TaskLogLine};
 
 /// How long a finished task stays listed, so its pill can show the outcome.
@@ -116,6 +116,7 @@ pub struct Launch {
     pub prepared_diff: bool,
     pub host_write_diagram: Option<HostWriteDiagram>,
     pub scoped_stamp: Option<ScopedRunStamp>,
+    pub scoped_inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
     pub config: Arc<ErConfig>,
     pub selection: AiSelection,
     /// The caller tells the person once for a run of several tasks, so the
@@ -251,7 +252,7 @@ pub fn reload_risk_rules(
 }
 
 pub fn committed_importance(row: &TaskJob) -> bool {
-    row.kind == er_engine::ai::prompts::IMPORTANCE_TASK_KIND && row.status == "done"
+    row.kind == er_agent::prompts::IMPORTANCE_TASK_KIND && row.status == "done"
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -287,7 +288,7 @@ pub(crate) fn enqueue(
     let id = task_id(&launch.kind, &target);
     let row = TaskJob {
         id: id.clone(),
-        label: er_engine::task_target::kind_label(&launch.kind),
+        label: er_core::task_target::kind_label(&launch.kind),
         kind: launch.kind.clone(),
         target_label: target.display_label(),
         scope: target.scope.clone(),
@@ -359,7 +360,7 @@ pub(crate) fn enqueue(
 }
 
 /// Lists a tab command that `launch` starts through the agent launcher
-/// (`er_engine::agent_prompt`), and records its lines and its outcome. It
+/// (`crate::agent_jobs::agent_prompt`), and records its lines and its outcome. It
 /// takes no queue slot: the runner waits for an agent slot itself. The same
 /// command on the same bucket is refused
 /// while one runs. Answers the task's id.
@@ -370,7 +371,8 @@ pub(crate) fn hold_agent(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    hold(host, hooks, target, name, true, launch)
+    let conflicts = crate::runs::note::tree_conflicts(name);
+    hold(host, hooks, target, name, conflicts, true, launch)
 }
 
 /// [`hold_agent`] past the bucket's admission, so a test can put a host
@@ -383,7 +385,8 @@ pub(crate) fn hold_agent_unadmitted(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    hold(host, hooks, target, name, false, launch)
+    let conflicts = crate::runs::note::tree_conflicts(name);
+    hold(host, hooks, target, name, conflicts, false, launch)
 }
 
 fn hold(
@@ -391,6 +394,7 @@ fn hold(
     hooks: &TaskHooks,
     target: BackgroundTaskTarget,
     name: &str,
+    conflicts: &[&str],
     admitted: bool,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
@@ -410,12 +414,20 @@ fn hold(
             target.display_label()
         ));
     }
+    let editing = tasks.iter().find(|task| {
+        task.target.er_dir == target.er_dir
+            && task.run.is_some()
+            && conflicts.contains(&task.row.kind.as_str())
+    });
+    if let Some(task) = editing {
+        return Err(crate::runs::note::tree_busy_message(&task.row.kind));
+    }
     let (lines_tx, lines) = std::sync::mpsc::channel();
     let started = launch(lines_tx).map_err(|e| e.to_string())?;
     let id = task_id(name, &target);
     let row = TaskJob {
         id: id.clone(),
-        label: er_engine::task_target::kind_label(name),
+        label: er_core::task_target::kind_label(name),
         kind: name.to_string(),
         target_label: target.display_label(),
         scope: target.scope.clone(),
@@ -465,7 +477,7 @@ fn admit(kind: &str, er_dir: &str) -> Result<(), String> {
     if kind == TOUR_TASK_KIND {
         return Ok(());
     }
-    er_engine::arena::check_bucket_admission(er_dir).map_err(|e| e.to_string())
+    crate::review_flow::arena::check_bucket_admission(er_dir).map_err(|e| e.to_string())
 }
 
 fn hear_from_queue(tasks: &mut [Task], id: &str) {
@@ -481,7 +493,7 @@ fn hear_from_queue(tasks: &mut [Task], id: &str) {
 pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
     let cap = cap(hooks);
     loop {
-        if host.running_count() >= cap || er_engine::jobs::active_agent_slots() >= cap {
+        if host.running_count() >= cap || er_agent::jobs::active_agent_slots() >= cap {
             return;
         }
         let next = {
@@ -537,14 +549,16 @@ fn launch(
             prepared_diff: launch.prepared_diff,
             host_write_diagram: launch.host_write_diagram,
             scoped_stamp: launch.scoped_stamp,
+            scoped_inputs: launch.scoped_inputs,
             staging,
             config: &launch.config,
             selection: &launch.selection,
         },
-        &hooks.ports,
+        &hooks.ports.git,
+        &hooks.ports.github,
     )
     .map_err(|e| e.to_string())?;
-    let limits = er_engine::jobs::JobLimits {
+    let limits = er_agent::jobs::JobLimits {
         slot_cap: launch.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: launch.config.ai_hub.effective_max_concurrent_agents(),
         retry: er_agent::job::RetryPolicy::none(),
@@ -572,7 +586,7 @@ fn launch(
     // Unnamed, like every thread that reaches the storage root.
     std::thread::Builder::new()
         .spawn(move || {
-            let result = job.run(&er_engine::jobs::LocalJobSink, limits, run, Some(progress));
+            let result = job.run(&er_agent::jobs::LocalJobSink, limits, run, Some(progress));
             let _ = drain.join();
             finish(
                 &worker_host,
@@ -599,7 +613,7 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
             "review".to_string()
         };
         let (status, error, message) = match result {
-            Ok(()) => ("done", None, format!("{what} completed ({label})")),
+            Ok(()) => ("done", None, completed(&what, &label)),
             Err(error) => (
                 "failed",
                 Some(error.clone()),
@@ -623,6 +637,14 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
         target: &target,
         agent,
     });
+}
+
+pub(crate) fn completed(what: &str, label: &str) -> String {
+    if what == crate::runs::fix::FIX_FINDINGS_COMMAND {
+        format!("{what} completed ({label}): run Validate to close what it fixed")
+    } else {
+        format!("{what} completed ({label})")
+    }
 }
 
 pub fn poll(host: &TaskHost, hooks: &TaskHooks) {
@@ -702,7 +724,7 @@ fn log_line(name: &str, event: JobProgress, is_stream_json: bool) -> Option<Task
     let (source, text) = match event {
         JobProgress::StdoutLine(line) => (
             "stdout",
-            er_engine::agent_log::stdout_log_text(
+            er_agent::agent_log::stdout_log_text(
                 line.trim_end_matches(['\r', '\n']),
                 is_stream_json,
             )?,

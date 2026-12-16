@@ -16,23 +16,26 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::thread::{self, ScopedJoinHandle};
+use std::time::{Duration, Instant};
 
-use er_engine::ports::Ports;
-use er_engine::pr_open_cache::{
-    load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
-};
-use er_engine::pr_open_entry::{
-    remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
-    PR_COMMIT_CACHE_LIMIT,
-};
-use er_engine::remote_pr_open_cache::{
+use crate::app_records::remote_pr_open_cache::{
     claim_remote_pr_open, get_remote_pr_open_entry, insert_remote_pr_open_entry,
     release_remote_pr_open, RemotePrOpenCache, RemotePrOpenEntry, RemotePrOpenInFlight,
 };
-use er_engine::tab_identity::ResolvedTab;
-use er_engine::tabs_record::{load_tabs, save_tabs, TabDescriptor};
-use er_engine::TabKey;
+use crate::recent_prs::RecentPrs;
+use crate::tab_key::TabKey;
+use er_core::pr_open_entry::{
+    remember_pr_open_entry, PrOpenCacheEntry, PrOpenCacheKey, PrOpenFreshness,
+    PR_COMMIT_CACHE_LIMIT,
+};
+use er_core::tab_identity::ResolvedTab;
+use er_core::tabs_record::TabDescriptor;
+use er_github::ports::Ports;
 use er_github::GhError;
+use er_store::kinds::pr_open_cache::{
+    load_persisted_pr_open_cache, prune_pr_open_cache, save_persisted_pr_open_cache,
+};
+use er_store::kinds::tabs_record::{load_tabs, save_tabs};
 
 use crate::content::TabContent;
 use crate::guard;
@@ -129,7 +132,7 @@ pub fn same_pr(open: &TabDescriptor, tab: &TabDescriptor) -> bool {
 /// `tab_name`, apart from a Working tab, whose live branch no descriptor holds:
 /// it names its repo folder.
 fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
-    use er_engine::tabs_record::TabKind;
+    use er_core::tabs_record::TabKind;
 
     let tab = &entry.descriptor;
     let folder = std::path::Path::new(&tab.repo_root)
@@ -185,7 +188,7 @@ pub fn live_tab_row(
     slug: impl FnOnce(&str) -> Option<String>,
 ) -> er_protocol::TabRow {
     let mut row = tab_row(entry);
-    if entry.descriptor.kind == er_engine::tabs_record::TabKind::LocalPr {
+    if entry.descriptor.kind == er_core::tabs_record::TabKind::LocalPr {
         row.remote = slug(&entry.descriptor.repo_root);
     }
     if let Some(content) = content {
@@ -288,7 +291,17 @@ pub struct AppRegistry {
     /// Never persisted: remote opens are rare and freshness matters more.
     remote: RemotePrOpenCache,
     remote_in_flight: RemotePrOpenInFlight,
+    failed: Mutex<HashMap<PrefetchKey, Instant>>,
+    recent: RecentPrs,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum PrefetchKey {
+    Local(String, u64, String, String),
+    Remote(String, String, u64),
+}
+
+const PREFETCH_RETRY: Duration = Duration::from_mins(5);
 
 impl AppRegistry {
     pub fn new(ports: Ports) -> Self {
@@ -304,6 +317,8 @@ impl AppRegistry {
             pr_open_save: Mutex::new(()),
             remote: Arc::default(),
             remote_in_flight: Arc::default(),
+            failed: Mutex::new(HashMap::new()),
+            recent: RecentPrs::default(),
         }
     }
 
@@ -351,6 +366,14 @@ impl AppRegistry {
             }
             tab_command => self.apply_tabs(tab_command).map(Reply::Tabs),
         }
+    }
+
+    pub(crate) fn recent_prs(&self) -> &RecentPrs {
+        &self.recent
+    }
+
+    pub fn read_pr_list(&self, list: crate::app_records::pr_cache::PrCacheMap) {
+        self.recent.read_list(list);
     }
 
     pub fn tabs_view(&self) -> Arc<TabsView> {
@@ -475,13 +498,22 @@ impl AppRegistry {
             .get(&key)
             .is_some_and(|entry| entry.freshness == freshness);
         let claim = (key.project_id.clone(), key.pr_number);
-        if fresh || !lock(&self.pr_open_in_flight).insert(claim.clone()) {
+        let attempt = PrefetchKey::Local(
+            key.project_id.clone(),
+            key.pr_number,
+            freshness.head_oid.clone(),
+            freshness.updated_at.clone(),
+        );
+        if fresh
+            || self.failed_recently(&attempt)
+            || !lock(&self.pr_open_in_flight).insert(claim.clone())
+        {
             return;
         }
         let (registry, release) = (Arc::clone(self), claim.clone());
         // Unnamed, like every effect thread (see `actor::spawn_effect`).
         let spawned = thread::Builder::new().spawn(move || {
-            match fetch_local(&registry.ports, &key, &freshness) {
+            match fetch_local(&registry.ports.background(), &key, &freshness) {
                 Ok((raw_diff, commits)) => {
                     remember_pr_open_entry(
                         &mut lock(registry.pr_open()),
@@ -492,8 +524,9 @@ impl AppRegistry {
                         Some(commits),
                     );
                     registry.save_pr_open();
+                    registry.forget_failure(&attempt);
                 }
-                Err(error) => registry.report(&error),
+                Err(error) => registry.failed(attempt, &error),
             }
             lock(&registry.pr_open_in_flight).remove(&claim);
         });
@@ -503,7 +536,9 @@ impl AppRegistry {
     }
 
     fn prefetch_remote(self: &Arc<Self>, owner: String, repo: String, number: u64) {
+        let attempt = PrefetchKey::Remote(owner.clone(), repo.clone(), number);
         if get_remote_pr_open_entry(&self.remote, &owner, &repo, number).is_some()
+            || self.failed_recently(&attempt)
             || !claim_remote_pr_open(&self.remote_in_flight, &owner, &repo, number)
         {
             return;
@@ -511,11 +546,12 @@ impl AppRegistry {
         let registry = Arc::clone(self);
         let (claim_owner, claim_repo) = (owner.clone(), repo.clone());
         let spawned = thread::Builder::new().spawn(move || {
-            match fetch_remote(&registry.ports, &owner, &repo, number) {
+            match fetch_remote(&registry.ports.background(), &owner, &repo, number) {
                 Ok(entry) => {
                     insert_remote_pr_open_entry(&registry.remote, &owner, &repo, number, entry);
+                    registry.forget_failure(&attempt);
                 }
-                Err(error) => registry.report(&error),
+                Err(error) => registry.failed(attempt, &error),
             }
             release_remote_pr_open(&registry.remote_in_flight, &owner, &repo, number);
         });
@@ -524,7 +560,25 @@ impl AppRegistry {
         }
     }
 
+    fn failed_recently(&self, attempt: &PrefetchKey) -> bool {
+        let mut failed = lock(&self.failed);
+        failed.retain(|_, at| at.elapsed() < PREFETCH_RETRY);
+        failed.contains_key(attempt)
+    }
+
+    fn forget_failure(&self, attempt: &PrefetchKey) {
+        lock(&self.failed).remove(attempt);
+    }
+
+    fn failed(&self, attempt: PrefetchKey, error: &WorkspaceError) {
+        lock(&self.failed).insert(attempt, Instant::now());
+        self.report(error);
+    }
+
     fn report(&self, error: &WorkspaceError) {
+        if matches!(error, WorkspaceError::Github(GhError::RateLimited { .. })) {
+            return;
+        }
         self.broadcast(Event::CommandFailed {
             message: error.to_string(),
         });
@@ -626,7 +680,7 @@ fn warm_comment_bundle(
 }
 
 /// A loaded record with a fresh key per tab. Keys are never saved (ADR 0068).
-fn restored_view(file: er_engine::tabs_record::TabsFile) -> TabsView {
+fn restored_view(file: er_core::tabs_record::TabsFile) -> TabsView {
     let tabs: Vec<TabEntry> = file
         .tabs
         .into_iter()
@@ -748,3 +802,25 @@ impl AppRegistry {
             })
     }
 }
+
+impl AppRegistry {
+    pub(crate) fn warmed_local_diff(
+        &self,
+        repo_root: &str,
+        number: u64,
+        head: &str,
+    ) -> Option<String> {
+        lock(self.pr_open())
+            .iter()
+            .find(|(key, entry)| {
+                key.repo_root == repo_root
+                    && key.pr_number == number
+                    && entry.freshness.head_oid == head
+            })
+            .map(|(_, entry)| entry.raw_diff.clone())
+    }
+}
+
+#[cfg(test)]
+#[path = "app_registry_prefetch_tests.rs"]
+mod prefetch_tests;

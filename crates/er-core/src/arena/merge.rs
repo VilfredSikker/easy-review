@@ -81,6 +81,7 @@ pub fn findings_from_round1(
                 if !existing.raised_by.contains(reviewer_id) {
                     existing.raised_by.push(reviewer_id.clone());
                 }
+                existing.pre_existing &= f.pre_existing;
                 raise_severity(existing, 1, sev);
             } else {
                 let mut severity_by_round = BTreeMap::new();
@@ -89,6 +90,7 @@ pub fn findings_from_round1(
                     id,
                     file: f.file.clone(),
                     line: f.line,
+                    hunk_index: f.hunk_index,
                     title: f.title.clone(),
                     body: f.body.clone(),
                     severity_by_round,
@@ -110,6 +112,7 @@ pub fn findings_from_round1(
                     evidence: vec![],
                     override_: None,
                     accepted_at: None,
+                    pre_existing: f.pre_existing,
                 });
             }
         }
@@ -148,6 +151,7 @@ mod tests {
                 id: "a".into(),
                 file: "x.rs".into(),
                 line: Some(10),
+                hunk_index: None,
                 title: "User input in map key".into(),
                 body: "b1".into(),
                 severity_by_round: BTreeMap::new(),
@@ -161,11 +165,13 @@ mod tests {
                 evidence: vec![],
                 override_: None,
                 accepted_at: None,
+                pre_existing: false,
             },
             ArenaFinding {
                 id: "b".into(),
                 file: "x.rs".into(),
                 line: Some(12),
+                hunk_index: None,
                 title: "User input in map key".into(),
                 body: "b2".into(),
                 severity_by_round: BTreeMap::new(),
@@ -179,9 +185,101 @@ mod tests {
                 evidence: vec![],
                 override_: None,
                 accepted_at: None,
+                pre_existing: false,
             },
         ];
         propose_merge_candidates(&mut findings);
         assert!(findings[0].merge_candidates.contains(&"b".to_string()));
+    }
+
+    #[test]
+    fn merged_round1_claim_is_pre_existing_only_when_every_raiser_says_so() {
+        use super::super::schema::{Round1Finding, Round1Output};
+        let claim = |title: &str, pre_existing: bool| Round1Finding {
+            file: "x.rs".into(),
+            line: Some(4),
+            hunk_index: None,
+            title: title.into(),
+            body: "b".into(),
+            severity: "high".into(),
+            confidence: None,
+            tags: vec![],
+            pre_existing,
+        };
+        let round = |claims: Vec<Round1Finding>| Round1Output { findings: claims };
+        let proposals = vec![
+            (
+                "r1".to_string(),
+                round(vec![claim("Shared", true), claim("Agreed", true)]),
+            ),
+            (
+                "r2".to_string(),
+                round(vec![claim("Shared", false), claim("Agreed", true)]),
+            ),
+            ("r3".to_string(), round(vec![claim("Shared", true)])),
+        ];
+
+        let merged = findings_from_round1(&proposals);
+        let flag = |title: &str| {
+            merged
+                .iter()
+                .find(|f| f.title == title)
+                .map(|f| (f.raised_by.len(), f.pre_existing))
+        };
+
+        assert_eq!(
+            flag("Shared"),
+            Some((3, false)),
+            "one raiser tied it to the change"
+        );
+        assert_eq!(
+            flag("Agreed"),
+            Some((2, true)),
+            "every raiser called it old"
+        );
+    }
+
+    #[test]
+    fn merged_round1_claim_keeps_the_first_raisers_hunk_index() {
+        use super::super::schema::{Round1Finding, Round1Output};
+        let claim = |title: &str, hunk_index: Option<usize>| Round1Finding {
+            file: "x.rs".into(),
+            line: None,
+            hunk_index,
+            title: title.into(),
+            body: "b".into(),
+            severity: "high".into(),
+            confidence: None,
+            tags: vec![],
+            pre_existing: false,
+        };
+        let round = |claims: Vec<Round1Finding>| Round1Output { findings: claims };
+        let proposals = vec![
+            (
+                "r1".to_string(),
+                round(vec![claim("Disagree", Some(2)), claim("Late", None)]),
+            ),
+            (
+                "r2".to_string(),
+                round(vec![claim("Disagree", Some(5)), claim("Late", Some(3))]),
+            ),
+            ("r3".to_string(), round(vec![claim("Alone", Some(1))])),
+        ];
+
+        let merged = findings_from_round1(&proposals);
+        let hunk = |title: &str| {
+            merged
+                .iter()
+                .find(|f| f.title == title)
+                .map(|f| f.hunk_index)
+        };
+
+        assert_eq!(
+            hunk("Disagree"),
+            Some(Some(2)),
+            "the first raiser's hunk wins"
+        );
+        assert_eq!(hunk("Late"), Some(None), "a later raiser never fills it in");
+        assert_eq!(hunk("Alone"), Some(Some(1)));
     }
 }

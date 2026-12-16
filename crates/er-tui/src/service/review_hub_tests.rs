@@ -2,14 +2,16 @@
 //! composer's review kind, the review hub's read, remove, refresh and
 //! submit, and the review draft in the session file.
 
+use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_github::{FakeGitHub, GhError, PendingReview, PendingReviewComment};
-use er_service::{Command, OWN_PR_APPROVAL_REFUSED};
+use er_service::{Command, NO_REVIEWED_HEAD, OWN_PR_APPROVAL_REFUSED};
 
 use super::github_tests::{
-    calls, git_hub_row, notice, on_pr_7, overview, settle_replies, state, type_text, working,
+    calls, git_hub_row, notice, on_pr_7, overview, pr_tab, pr_tab_showing, reviewed_head_of,
+    settle_replies, state, type_text, working,
 };
 use super::review_hub::ReviewHub;
 use super::shell::Shell;
@@ -19,6 +21,8 @@ use super::tui_view::{Ask, Mode, Overlay, TabViewState};
 use crate::ui::highlight::Highlighter;
 
 const REVIEW_ROW: usize = 7;
+
+const FIXTURE_HUNK: &str = "diff --git a/src/f000.rs b/src/f000.rs\n--- a/src/f000.rs\n+++ b/src/f000.rs\n@@ -1,7 +1,7 @@\n let line_0 = 0;\n let line_1 = 1;\n let line_2 = 2;\n-let line_3 = 3;\n+let changed_3 = 3; // edited\n let line_4 = 4;\n let line_5 = 5;\n let line_6 = 6;\n";
 
 fn comment(n: u64, line: u64) -> PendingReviewComment {
     PendingReviewComment {
@@ -80,17 +84,24 @@ fn to_row(shell: &mut Shell, label: &str) {
     panic!("no row {label}: {:?}", labels(shell));
 }
 
+fn pin_head(github: &FakeGitHub, shell: &Shell) {
+    github.script_pr_head_oid(Ok(reviewed_head_of(shell)));
+}
+
+fn pin_to_checkout(github: &FakeGitHub, repo: &tempfile::TempDir) {
+    github.script_pr_head_oid(Ok(super::github_tests::head_of(repo.path())));
+}
+
 fn submits(github: &FakeGitHub) -> Vec<String> {
     calls(github, "pending_review_submit")
 }
 
 #[test]
 fn a_draft_review_is_submitted_with_its_decision() {
-    let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let github = Arc::new(two());
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
-        let mut shell = working(&repo, &github, storage.path());
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let (_dirs, mut shell, github) = pr_tab(two(), storage.path());
+        pin_head(&github, &shell);
         open(&mut shell);
         let listed = labels(&shell);
         assert_eq!(listed[0], "Pending review: 2 comments");
@@ -121,11 +132,10 @@ fn a_draft_review_is_submitted_with_its_decision() {
 
 #[test]
 fn request_changes_goes_with_its_summary() {
-    let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let github = Arc::new(two());
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
-        let mut shell = working(&repo, &github, storage.path());
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let (_dirs, mut shell, github) = pr_tab(two(), storage.path());
+        pin_head(&github, &shell);
         let mut hl = Highlighter::new();
         open(&mut shell);
         to_row(&mut shell, "Decision");
@@ -154,11 +164,32 @@ fn request_changes_goes_with_its_summary() {
 }
 
 #[test]
+fn a_working_tab_cannot_submit_a_review() {
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let github = Arc::new(two());
+    pin_to_checkout(&github, &repo);
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = working(&repo, &github, storage.path());
+        open(&mut shell);
+        to_row(&mut shell, "Decision");
+        shell.handle_key(key(KeyCode::Enter));
+        to_row(&mut shell, "Submit review");
+        shell.handle_key(key(KeyCode::Enter));
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(notice(&shell), NO_REVIEWED_HEAD);
+        assert!(submits(&github).is_empty(), "{:?}", github.calls());
+        assert!(matches!(shell.view().overlay, Some(Overlay::Review)));
+    });
+}
+
+#[test]
 fn a_remove_names_the_comment_by_its_node_id() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two().with_pending_review_remove_comment(Ok(())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         to_row(&mut shell, "src/f000.rs:4");
@@ -186,7 +217,7 @@ fn the_hub_reads_again_when_the_review_changes() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two().with_pending_review_remove_comment(Ok(())));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         github.set_pending_review(Ok(draft(vec![comment(1, 2)])));
@@ -213,7 +244,7 @@ fn a_refused_submit_keeps_the_hub() {
             .with_viewer_login(Ok("me".into()))
             .with_overview_no_checks(Ok(Some(overview("me")))),
     );
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         open(&mut shell);
         to_row(&mut shell, "Summary");
@@ -240,7 +271,7 @@ fn ctrl(c: char) -> KeyEvent {
 #[test]
 fn the_review_kind_adds_to_the_pending_review() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         // Four rows down is the deleted line 4, five the line added in its
         // place; a draft restored with a range ends on line 5.
         let cases = [
@@ -250,7 +281,6 @@ fn the_review_kind_adds_to_the_pending_review() {
             (4, "LEFT", None, true),
         ];
         for (downs, side, end, refused) in cases {
-            let repo = fixture(1);
             let answer = if refused {
                 Err(GhError::Network {
                     message: "connection reset".into(),
@@ -258,8 +288,9 @@ fn the_review_kind_adds_to_the_pending_review() {
             } else {
                 Ok(())
             };
-            let github = Arc::new(two().with_pending_review_add_comment(answer));
-            let mut shell = working(&repo, &github, storage.path());
+            let script = two().with_pending_review_add_comment(answer);
+            let (_dirs, mut shell, github) = pr_tab_showing(script, storage.path(), FIXTURE_HUNK);
+            pin_head(&github, &shell);
             for _ in 0..downs {
                 shell.handle_key(key(KeyCode::Down));
             }
@@ -301,11 +332,40 @@ fn the_review_kind_adds_to_the_pending_review() {
 }
 
 #[test]
+fn a_working_tab_cannot_add_to_the_pending_review() {
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let github = Arc::new(two().with_pending_review_add_comment(Ok(())));
+    pin_to_checkout(&github, &repo);
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = working(&repo, &github, storage.path());
+        for _ in 0..4 {
+            shell.handle_key(key(KeyCode::Down));
+        }
+        shell.handle_key(key(KeyCode::Char('c')));
+        shell.handle_key(ctrl('t'));
+        assert!(
+            state(&shell).draft.review,
+            "Ctrl+T did not reach the review kind"
+        );
+        type_text(&mut shell, "Join the review");
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(notice(&shell), NO_REVIEWED_HEAD);
+        let added = calls(&github, "pending_review_add_comment");
+        assert!(added.is_empty(), "{:?}", github.calls());
+        let text = state(&shell).draft.textarea.lines().join("\n");
+        assert_eq!(text, "Join the review");
+        assert_eq!(shell.view().input_mode, Mode::Comment);
+    });
+}
+
+#[test]
 fn a_review_draft_survives_the_session() {
     let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let github = Arc::new(two());
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
+    er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = working(&repo, &github, storage.path());
         for _ in 0..4 {
             shell.handle_key(key(KeyCode::Down));
@@ -325,11 +385,10 @@ fn a_review_draft_survives_the_session() {
 
 #[test]
 fn a_lost_submit_answers_as_a_refusal() {
-    let repo = fixture(1);
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let github = Arc::new(two());
-    er_engine::storage::with_process_test_storage_root(storage.path(), || {
-        let mut shell = working(&repo, &github, storage.path());
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let (_dirs, mut shell, github) = pr_tab(two(), storage.path());
+        pin_head(&github, &shell);
         open(&mut shell);
         let (tab, workspace) = (hub(&shell).key, hub(&shell).workspace.clone());
         shell.lose_write(tab, workspace, After::ReviewSubmit);
