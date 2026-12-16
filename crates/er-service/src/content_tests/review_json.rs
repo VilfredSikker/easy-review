@@ -71,7 +71,7 @@ fn write_review(er_dir: &Path, hash: &str) {
             "host_stamped": true
         }),
     );
-    let resolved = er_core::identity::finding_key("src/b.rs", Some(3), "Resolved B");
+    let resolved = er_core::identity::finding_key("src/b.rs", Some(3), None, "Resolved B");
     write_sidecar_json::<er_core::validation::ValidationReview>(
         er_dir,
         json!({
@@ -79,7 +79,7 @@ fn write_review(er_dir: &Path, hash: &str) {
             "outcomes": [{ "key": resolved, "file": "src/b.rs", "result": "resolved" }]
         }),
     );
-    let claim = er_core::identity::finding_key("src/b.rs", Some(2), "same claim");
+    let claim = er_core::identity::finding_key("src/b.rs", Some(2), None, "same claim");
     write_sidecar_json::<er_core::arbiter::ArbiterReview>(
         er_dir,
         json!({

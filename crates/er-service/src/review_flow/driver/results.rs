@@ -51,7 +51,12 @@ impl AcceptedOverlay {
             .filter(|finding| selected.contains(&finding.id))
             .map(|finding| {
                 (
-                    er_core::identity::finding_key(&finding.file, finding.line, &finding.title),
+                    er_core::identity::finding_key(
+                        &finding.file,
+                        finding.line,
+                        finding.hunk_index,
+                        &finding.title,
+                    ),
                     finding,
                 )
             })

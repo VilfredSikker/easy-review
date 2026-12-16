@@ -1485,7 +1485,12 @@ fn validation_finding_index(
                     (
                         path.clone(),
                         index,
-                        er_core::identity::finding_key(path, finding.line_start, &finding.title),
+                        er_core::identity::finding_key(
+                            path,
+                            finding.line_start,
+                            finding.hunk_index,
+                            &finding.title,
+                        ),
                     )
                 })
         })
@@ -2385,7 +2390,7 @@ mod tests {
                 ] }
             }
         }));
-        let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
+        let new_key = er_core::identity::finding_key("src/a.rs", Some(5), None, "New A");
         let validation: er_core::validation::ValidationReview =
             serde_json::from_value(serde_json::json!({
                 "version": 1, "diff_hash": HASH, "review_created_at": "t0",
@@ -2407,7 +2412,8 @@ mod tests {
             prompt.contains(&format!("| {new_key} | src/a.rs | 8 | New A |")),
             "{prompt}"
         );
-        let dropped_key = er_core::identity::finding_key("src/b.rs", Some(2), "Already dropped");
+        let dropped_key =
+            er_core::identity::finding_key("src/b.rs", Some(2), None, "Already dropped");
         assert!(
             !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
             "inactive rows are not validated"
@@ -2425,7 +2431,7 @@ mod tests {
         }));
         let prompt =
             build_validate_prompt_prepared_diff("branch", "/tmp/out", HASH, Some(&review), None);
-        let key = er_core::identity::finding_key("src/a.rs", Some(3), "Bug");
+        let key = er_core::identity::finding_key("src/a.rs", Some(3), None, "Bug");
         assert!(prompt.contains(&key), "{prompt}");
         assert!(prompt.contains("| key | file | line | title |"));
         assert!(prompt.contains("t0"));

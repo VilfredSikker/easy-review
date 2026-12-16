@@ -932,7 +932,7 @@ mod tests {
             assert!(stamp_scoped_overlay(&store, &scope, "review", &stamp).unwrap());
 
             let stored: ScopedReview = read_sidecar(&dir);
-            let key = finding_key("src/a.rs", Some(1), "Same row");
+            let key = finding_key("src/a.rs", Some(1), None, "Same row");
             let overlay_id = stored.files["src/a.rs"].findings[0].id.clone();
             assert_eq!(overlay_id, format!("scoped-{key}"));
             assert_ne!(overlay_id, key, "the overlay row cannot shadow the base id");

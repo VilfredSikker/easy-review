@@ -28,6 +28,9 @@ fn should_propose_merge(a: &ArenaFinding, b: &ArenaFinding) -> bool {
     if !lines_close(a.line, b.line) {
         return false;
     }
+    if a.line.is_none() && b.line.is_none() && a.hunk_index != b.hunk_index {
+        return false;
+    }
     title_jaccard(&a.title, &b.title) >= TITLE_JACCARD_THRESHOLD
 }
 
@@ -187,6 +190,49 @@ mod tests {
                 accepted_at: None,
                 pre_existing: false,
             },
+        ];
+        propose_merge_candidates(&mut findings);
+        assert!(findings[0].merge_candidates.contains(&"b".to_string()));
+    }
+
+    fn deleted_line_finding(id: &str, hunk_index: Option<usize>) -> ArenaFinding {
+        ArenaFinding {
+            id: id.into(),
+            file: "x.rs".into(),
+            line: None,
+            hunk_index,
+            title: "removed guard".into(),
+            body: "b".into(),
+            severity_by_round: BTreeMap::new(),
+            raised_by: vec![],
+            verdict: super::super::model::Verdict::Pending,
+            confidence: 0.5,
+            rationale: String::new(),
+            rounds: vec![],
+            merge_candidates: vec![],
+            merged_children: vec![],
+            evidence: vec![],
+            override_: None,
+            accepted_at: None,
+            pre_existing: false,
+        }
+    }
+
+    #[test]
+    fn deleted_line_findings_in_different_hunks_are_not_merge_candidates() {
+        let mut findings = vec![
+            deleted_line_finding("a", Some(0)),
+            deleted_line_finding("b", Some(2)),
+        ];
+        propose_merge_candidates(&mut findings);
+        assert!(findings.iter().all(|f| f.merge_candidates.is_empty()));
+    }
+
+    #[test]
+    fn deleted_line_findings_in_the_same_hunk_still_propose_merge() {
+        let mut findings = vec![
+            deleted_line_finding("a", Some(1)),
+            deleted_line_finding("b", Some(1)),
         ];
         propose_merge_candidates(&mut findings);
         assert!(findings[0].merge_candidates.contains(&"b".to_string()));
