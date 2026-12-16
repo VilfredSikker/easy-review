@@ -62,11 +62,7 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
                     hashes.insert(file, compute_diff_hash(&current_section));
                 }
             }
-            let path = line
-                .strip_prefix("diff --git a/")
-                .and_then(|rest| rest.split(" b/").next())
-                .unwrap_or("")
-                .to_string();
+            let path = crate::diff::parse::path_from_diff_git_line(line);
             current_wanted = wanted.is_none_or(|w| w.contains(&path));
             current_file = Some(path);
             current_section.clear();
