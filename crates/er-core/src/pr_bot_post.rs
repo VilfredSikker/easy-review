@@ -44,28 +44,15 @@ impl DiffLineSet {
     pub fn from_files(files: &[DiffFile]) -> Self {
         let mut set = Self::default();
         for file in files {
-            for hunk in &file.hunks {
-                for line in &hunk.lines {
-                    match line.line_type {
-                        LineType::Add => {
-                            if let Some(num) = line.new_num {
-                                set.insert(&file.path, Side::New, num);
-                            }
-                        }
-                        LineType::Delete => {
-                            if let Some(num) = line.old_num {
-                                set.insert(&file.path, Side::Old, num);
-                            }
-                        }
-                        LineType::Context => {
-                            if let Some(num) = line.new_num {
-                                set.insert(&file.path, Side::New, num);
-                            }
-                            if let Some(num) = line.old_num {
-                                set.insert(&file.path, Side::Old, num);
-                            }
-                        }
-                        LineType::Fold(_) => {}
+            for line in file.hunks.iter().flat_map(|hunk| &hunk.lines) {
+                if matches!(line.line_type, LineType::Add | LineType::Context) {
+                    if let Some(num) = line.new_num {
+                        set.insert(&file.path, Side::New, num);
+                    }
+                }
+                if matches!(line.line_type, LineType::Delete | LineType::Context) {
+                    if let Some(num) = line.old_num {
+                        set.insert(&file.path, Side::Old, num);
                     }
                 }
             }
