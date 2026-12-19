@@ -61,9 +61,20 @@ const drName = n => n.name.replace(/^src\/lib\//, '').replace(/^src\//, '');
 const CH = { w: 96, h: 22, gap: 5, cols: 3, max: 6 };
 function drContents(p) { const kids = p.design === 'new' ? [] : drFold(p).sort((a, b) => (b.loc || 0) - (a.loc || 0)); const show = kids.slice(0, kids.length > CH.max ? CH.max - 1 : CH.max); return { show, more: kids.length - show.length }; }
 function drSize(p) { const { show, more } = drContents(p), n = show.length + (more ? 1 : 0), nw = drName(p).length * 7.6 + 36 + (p.design ? 44 : 0); if (!n) return { w: Math.max(150, nw), h: p.note ? 62 : 54 }; const cols = Math.min(CH.cols, n), rows = Math.ceil(n / cols); return { w: Math.max(cols * (CH.w + CH.gap) + 18, nw), h: 38 + rows * (CH.h + CH.gap) + 8 }; }
+const DR_MAX = 200;
+function drCap(M) {
+  const boxes = M.parts.concat(M.outs); if (boxes.length <= DR_MAX) return 0;
+  const hl = new Set(DR.hl && DR.hl.level === state.path ? DR.hl.ids.flatMap(id => [id, 'p:' + id]) : []);
+  const rank = p => p.design || hl.has(p.id) ? Infinity : p.kind === 'external' ? Number.MAX_VALUE : (p.loc || 0);
+  const keep = new Set(boxes.slice().sort((a, b) => rank(b) - rank(a)).slice(0, DR_MAX).map(p => p.id)), on = p => keep.has(p.id);
+  M.parts = M.parts.filter(on); M.outs = M.outs.filter(on);
+  M.layers = M.layers.map(l => Object.assign({}, l, { parts: l.parts.filter(on) })).filter(l => l.parts.length);
+  M.arrows = M.arrows.filter(a => keep.has(a.from) && keep.has(a.to));
+  return boxes.length - keep.size;
+}
 async function renderDrawing(host) {
-  const seq = ++DR.seq, M = drModel(state.path), pv = sgCurrent() && sgCurrent().level === state.path, d = bDiff(M.m), nd = d.added.length + d.removed.length + d.moved.length + d.eAdded.length + d.eRemoved.length;
-  host.innerHTML = `${verBarHtml(state.path)}<div class="dr-bar"><span class="dr-t">${esc(fullName(state.path) || (S.repo ? S.repo.name : S.label))}</span><span class="note">${M.parts.length} parts · ${M.outs.length} outside systems · ${M.arrows.length} arrows${M.hidden ? ` · ${M.hidden} weaker or implied reference${M.hidden > 1 ? 's' : ''} not drawn` : ''}${VER.cur === 'design' && nd ? ` · <span style="color:var(--accent)">${nd} design change${nd > 1 ? 's' : ''} shown</span>` : ''}${pv ? ' · <span style="color:var(--sanc)">violet, dotted: what the suggestion changes beyond your design</span>' : ''}</span><span class="grow"></span>${DR.hl && DR.hl.level === state.path ? '<button type="button" class="bl-btn" data-drclearhl>Clear highlight</button>' : ''}<label class="bl-lbl"><input type="checkbox" data-drall ${DR.all ? 'checked' : ''}> Every reference</label><button type="button" class="bl-btn" data-drexp>Copy as Mermaid</button></div><div class="dr-stage" id="drStage"><p class="note" style="padding:20px">Laying out…</p></div><div class="dr-foot" id="drFoot"></div>`;
+  const seq = ++DR.seq, M = drModel(state.path), folded = drCap(M), pv = sgCurrent() && sgCurrent().level === state.path, d = bDiff(M.m), nd = d.added.length + d.removed.length + d.moved.length + d.eAdded.length + d.eRemoved.length;
+  host.innerHTML = `${verBarHtml(state.path)}<div class="dr-bar"><span class="dr-t">${esc(fullName(state.path) || (S.repo ? S.repo.name : S.label))}</span><span class="note">${M.parts.length} parts · ${M.outs.length} outside systems · ${M.arrows.length} arrows${M.hidden ? ` · ${M.hidden} weaker or implied reference${M.hidden > 1 ? 's' : ''} not drawn` : ''}${folded ? ` · <span style="color:var(--bend)">${folded} smaller part${folded > 1 ? 's' : ''} folded: only the ${DR_MAX} largest are drawn</span>` : ''}${VER.cur === 'design' && nd ? ` · <span style="color:var(--accent)">${nd} design change${nd > 1 ? 's' : ''} shown</span>` : ''}${pv ? ' · <span style="color:var(--sanc)">violet, dotted: what the suggestion changes beyond your design</span>' : ''}</span><span class="grow"></span>${DR.hl && DR.hl.level === state.path ? '<button type="button" class="bl-btn" data-drclearhl>Clear highlight</button>' : ''}<label class="bl-lbl"><input type="checkbox" data-drall ${DR.all ? 'checked' : ''}> Every reference</label><button type="button" class="bl-btn" data-drexp>Copy as Mermaid</button></div><div class="dr-stage" id="drStage"><p class="note" style="padding:20px">Laying out…</p></div><div class="dr-foot" id="drFoot"></div>`;
   let elk; try { elk = await drLoadElk(); } catch (e) { $('drStage').innerHTML = `<p class="note" style="padding:20px">${esc(e.message)} The Map view still works.</p>`; return; }
   if (seq !== DR.seq) return;
   const g = { id: 'root', layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.edgeRouting': 'ORTHOGONAL', 'elk.layered.spacing.nodeNodeBetweenLayers': '72', 'elk.spacing.nodeNode': '28', 'elk.spacing.edgeNode': '22', 'elk.spacing.edgeEdge': '14', 'elk.partitioning.activate': 'true', 'elk.separateConnectedComponents': 'false', 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES', 'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX', 'elk.edgeLabels.inline': 'false', 'elk.layered.edgeLabels.sideSelection': 'ALWAYS_UP' }, children: [], edges: [] };
@@ -72,7 +83,9 @@ async function renderDrawing(host) {
   M.outs.forEach(o => g.children.push({ id: o.id, width: Math.max(120, drName(o).length * 7.4 + 34 + (o.design ? 40 : 0)), height: DR_STORE.test(o.name + ' ' + o.id) ? 62 : 44, layoutOptions: { 'elk.partitioning.partition': String(maxL + 1) } }));
   const lay = id => dn(id).kind === 'external' ? maxL + 1 : (dn(id).layer || 0);
   M.arrows.forEach((a, i) => { a.side = lay(a.from) === lay(a.to); if (a.side) return; const t = drLabel(a); g.edges.push({ id: 'e' + i, sources: [a.from], targets: [a.to], labels: t ? [{ text: t, width: t.length * 6.3 + 10, height: 15 }] : [] }); });
-  let L; try { L = await elk.layout(g); } catch (e) { $('drStage').innerHTML = `<p class="note" style="padding:20px">Layout failed: ${esc(e.message || e)}</p>`; return; }
+  const gk = JSON.stringify(g); let L;
+  if (DR.lay && DR.lay.key === gk) L = DR.lay.L;
+  else { try { L = await elk.layout(g); } catch (e) { if (seq === DR.seq) $('drStage').innerHTML = `<p class="note" style="padding:20px">Layout failed: ${esc(e.message || e)}</p>`; return; } DR.lay = { key: gk, L }; }
   if (seq !== DR.seq) return;
   DR.last = { M, L, level: state.path }; drPaint(M, L);
 }
