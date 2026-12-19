@@ -1,7 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { plugin } from "bun";
+import { describe, expect, it, mock } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compile, preprocess } from "svelte/compiler";
+import { render } from "svelte/server";
 import type { RepoAnalytics } from "$lib/types";
 import { analyticsView, depthLabel, flowLabel, formatDuration } from "./overviewAnalytics";
 
@@ -82,15 +85,64 @@ describe("formatDuration", () => {
 
 const read = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), "utf8");
 
+// OverviewAnalytics runs on runes, which only the svelte compiler turns into
+// code; bun loads every other module as plain TypeScript. Compile the
+// component tree for the server so the test can assert the rendered values.
+plugin({
+  name: "overview-analytics-svelte",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte$/ }, async ({ path }) => {
+      const source = await Bun.file(path).text();
+      const processed = await preprocess(
+        source,
+        [
+          {
+            script: ({ content, attributes }) =>
+              attributes.lang === "ts"
+                ? { code: new Bun.Transpiler({ loader: "ts" }).transformSync(content) }
+                : { code: content },
+          },
+        ],
+        { filename: path },
+      );
+      const { js } = compile(processed.code, { generate: "server", filename: path });
+      return { contents: js.code, loader: "js" };
+    });
+  },
+});
+
+const fixture = data({
+  reviews_by_flow: [{ depth: "standard", kind: "changes_only", reviews: 4 }],
+  findings: { kept: 3, dismissed_wrong: 2, dismissed_intentional: 1, dismissed_does_not_matter: 5 },
+  time_to_decide: { timed: 7, not_timed: 2, median_ms: 5 * 60_000, p90_ms: 3 * 3_600_000 },
+  dismissed_by_category: [{ category: "security", dismissed: 2, decided: 3 }],
+  unreadable_buckets: 4,
+});
+
+void mock.module("$lib/stores/resourceStore", () => ({
+  resources: {
+    get: () => ({ version: 1, value: { kind: "analytics", ...fixture } }),
+    show: () => () => {},
+  },
+}));
+void mock.module("$lib/stores/tabsResource.svelte", () => ({
+  tabsResource: { activeTab: { remote: "origin" } },
+}));
+void mock.module("$lib/stores/overviewCollapse.svelte", () => ({
+  overviewCollapse: { isOpen: () => true, toggle: () => {}, open: () => {} },
+}));
+
+const { default: OverviewAnalytics } = await import("./OverviewAnalytics.svelte");
+
 describe("OverviewAnalytics", () => {
-  it("shows the unreadable bucket count and every metric group", () => {
-    const src = read("OverviewAnalytics.svelte");
-    expect(src).toContain('data-testid="analytics-unreadable"');
-    expect(src).toContain("Reviews by flow");
-    expect(src).toContain("Findings");
-    expect(src).toContain("Time to decide");
-    expect(src).toContain("Top dismissed categories");
-    expect(src).toContain("Not timed");
+  it("renders the not-timed and unreadable counts from the fixture", () => {
+    const { body } = render(OverviewAnalytics);
+    expect(body).toMatch(/Not timed<\/td>\s*<td[^>]*>2<\/td>/);
+    expect(body).toMatch(/data-testid="analytics-unreadable"[^>]*>\s*4 unreadable buckets/);
+    expect(body).toContain("Reviews by flow");
+    expect(body).toContain("Findings");
+    expect(body).toContain("Time to decide");
+    expect(body).toContain("Top dismissed categories");
   });
 
   it("uses theme tokens and never a new hex color", () => {
