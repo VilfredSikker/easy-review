@@ -70,6 +70,7 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
                     env: Vec::new(),
                     protocol: er_agent::agent_runtime::OutputProtocol::Plain,
                     timeout: agent_timeout,
+                    strip_github_token: false,
                 },
                 prompt: String::new(),
                 work_dir: repo_root,

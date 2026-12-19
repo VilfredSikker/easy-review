@@ -316,6 +316,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                         er_agent::agent_runtime::OutputProtocol::Plain
                     },
                     timeout: agent_timeout,
+                    strip_github_token: false,
                 },
                 prompt: prompt_owned,
                 work_dir: work_dir.clone(),

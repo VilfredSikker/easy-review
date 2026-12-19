@@ -56,6 +56,7 @@ fn script_job(script: &str, work_dir: &Path) -> JobSubmission {
                 env: Vec::new(),
                 protocol: OutputProtocol::Plain,
                 timeout: Duration::from_secs(60),
+                strip_github_token: false,
             },
             prompt: String::new(),
             work_dir: work_dir.to_string_lossy().into_owned(),

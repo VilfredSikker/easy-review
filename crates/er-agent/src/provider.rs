@@ -13,6 +13,7 @@ pub struct ProviderSpec {
     pub env: Vec<(String, String)>,
     pub protocol: OutputProtocol,
     pub timeout: Duration,
+    pub strip_github_token: bool,
 }
 
 #[derive(Debug)]
@@ -61,6 +62,18 @@ pub fn spawn_with(
         .stderr(Stdio::piped());
     for (key, value) in &spec.env {
         cmd.env(key, value);
+    }
+    if spec.strip_github_token {
+        for name in [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+            "ACTIONS_RUNTIME_TOKEN",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+        ] {
+            cmd.env_remove(name);
+        }
     }
     let child = run.spawn(&mut cmd).map_err(ProviderError::Spawn)?;
     run.arm_timeout(spec.timeout);

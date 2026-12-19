@@ -361,6 +361,7 @@ impl JobRunner {
             env: spec.provider.env.clone(),
             protocol: spec.provider.protocol,
             timeout: spec.provider.timeout,
+            strip_github_token: spec.provider.strip_github_token,
         }
     }
 
@@ -535,6 +536,7 @@ mod tests {
                 env: Vec::new(),
                 protocol: OutputProtocol::Plain,
                 timeout: Duration::from_secs(10),
+                strip_github_token: false,
             },
             prompt: String::new(),
             work_dir: dir.to_string_lossy().into_owned(),
@@ -551,6 +553,50 @@ mod tests {
         assert_eq!(appended, ["run", "hello"]);
         let empty = substituted_args(&["run".into()], "");
         assert_eq!(empty, ["run"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strip_github_token_removes_github_and_actions_tokens_from_the_agent_environment() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let script = concat!(
+            "printf '%s\\n' \"${GH_TOKEN-unset}\" \"${GITHUB_TOKEN-unset}\" ",
+            "\"${GH_ENTERPRISE_TOKEN-unset}\" \"${GITHUB_ENTERPRISE_TOKEN-unset}\" ",
+            "\"${ACTIONS_RUNTIME_TOKEN-unset}\" \"${ACTIONS_ID_TOKEN_REQUEST_TOKEN-unset}\""
+        );
+        let tokens = [
+            ("GH_TOKEN", "gh-token"),
+            ("GITHUB_TOKEN", "github-token"),
+            ("GH_ENTERPRISE_TOKEN", "gh-enterprise"),
+            ("GITHUB_ENTERPRISE_TOKEN", "github-enterprise"),
+            ("ACTIONS_RUNTIME_TOKEN", "runtime"),
+            ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "id-request"),
+        ];
+        let mut stripped = prompt_spec("sh", vec!["-c".into(), script.into()], dir.path());
+        stripped.provider.env = tokens
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        stripped.provider.strip_github_token = true;
+        let runner = JobRunner::new(1, 1);
+        let hidden = runner.run(&stripped).expect("the stripped job runs");
+        assert_eq!(
+            hidden.text.lines().collect::<Vec<_>>(),
+            ["unset"; 6],
+            "a token reached the agent: {}",
+            hidden.text
+        );
+
+        let mut kept = stripped.clone();
+        kept.provider.strip_github_token = false;
+        let visible = runner.run(&kept).expect("the kept job runs");
+        assert_eq!(
+            visible.text.lines().collect::<Vec<_>>(),
+            tokens.iter().map(|(_, value)| *value).collect::<Vec<_>>(),
+            "a local run lost a token: {}",
+            visible.text
+        );
     }
 
     #[test]
