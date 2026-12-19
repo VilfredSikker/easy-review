@@ -4,6 +4,7 @@ use crate::dispositions::DispositionKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha1::{Digest, Sha1};
+use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const MEMORY_PROMPT_MAX_ENTRIES: usize = 40;
@@ -46,6 +47,8 @@ pub enum MemoryOrigin {
         category: String,
     },
     User,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -103,7 +106,8 @@ pub fn entry_id(source: MemorySource, key: &str) -> String {
 pub fn fresh_user_entry_id() -> String {
     let seq = USER_ENTRY_SEQ.fetch_add(1, Ordering::Relaxed);
     let millis = now_epoch_ms();
-    format!("user-{millis}-{seq}")
+    let random = std::collections::hash_map::RandomState::new().hash_one(millis);
+    format!("user-{millis}-{seq}-{random:016x}")
 }
 
 pub fn upsert(entries: &mut Vec<MemoryEntry>, entry: MemoryEntry) -> bool {
@@ -129,10 +133,11 @@ pub fn replace_source(
     source: MemorySource,
     incoming: Vec<MemoryEntry>,
 ) {
-    entries.retain(|held| held.source != source || held.edited);
+    let incoming_ids: Vec<String> = incoming.iter().map(|entry| entry.id.clone()).collect();
     for entry in incoming {
         upsert(entries, entry);
     }
+    entries.retain(|held| held.source != source || held.edited || incoming_ids.contains(&held.id));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,6 +268,7 @@ mod tests {
             1,
             "an unknown origin must not drop the entry"
         );
+        assert_eq!(artifact.entries[0].origin, MemoryOrigin::Unknown);
     }
 
     #[test]
