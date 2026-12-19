@@ -37,9 +37,14 @@ pub fn update_memory(
     let key = memory_key(owner, repo)?;
     let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
     let mut entries = match store.read(&key)? {
-        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => {
-            stored.value.entries
+        Loaded::Found(stored) if !repo_matches(owner, repo, &stored.value.repo) => {
+            anyhow::bail!(
+                "memory file for {} holds repo {}; refusing to overwrite it",
+                repo_name(owner, repo),
+                stored.value.repo
+            );
         }
+        Loaded::Found(stored) => stored.value.entries,
         _ => Vec::new(),
     };
     change(&mut entries);
@@ -73,6 +78,7 @@ mod tests {
             created_at: "2026-12-01T00:00:00Z".to_string(),
             updated_at: "2026-12-01T00:00:00Z".to_string(),
             edited: false,
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -104,6 +110,78 @@ mod tests {
         store.write_durable_locked(&guard, &key, &artifact).unwrap();
         drop(guard);
         assert!(load_memory("acme", "widgets", &store).is_none());
+    }
+
+    #[test]
+    fn an_update_refuses_a_file_that_holds_another_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        let key = memory_key("acme", "widgets").unwrap();
+        let artifact = MemoryArtifact {
+            repo: "other/widgets".to_string(),
+            entries: vec![entry("a", "theirs")],
+        };
+        let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT).unwrap();
+        store.write_durable_locked(&guard, &key, &artifact).unwrap();
+        drop(guard);
+        let path = store.path(&key);
+        let before = std::fs::read(&path).unwrap();
+        let result = update_memory("acme", "widgets", &store, |entries| {
+            entries.push(entry("b", "mine"));
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn unknown_pieces_from_a_newer_writer_are_written_back_unchanged() {
+        for source in [
+            serde_json::json!("bot"),
+            serde_json::json!({"bot": "x"}),
+            serde_json::json!(0),
+            serde_json::json!(null),
+            serde_json::json!(["x"]),
+        ] {
+            round_trips_unchanged(source);
+        }
+    }
+
+    fn round_trips_unchanged(source: serde_json::Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        let key = memory_key("acme", "widgets").unwrap();
+        let newer = serde_json::json!({
+            "id": "bot-1",
+            "text": "from a newer writer",
+            "source": source,
+            "origin": {"kind": "bot", "handle": "crawler", "depth": 2},
+            "evidence": [],
+            "enabled": true,
+            "created_at": "2026-12-01T00:00:00Z",
+            "updated_at": "2026-12-01T00:00:00Z",
+            "edited": false,
+            "confidence": {"score": 0.5, "by": "bot"}
+        });
+        let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
+            "repo": "acme/widgets",
+            "entries": [newer.clone(), serde_json::to_value(entry("a", "old")).unwrap()]
+        }))
+        .unwrap();
+        let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT).unwrap();
+        store.write_durable_locked(&guard, &key, &artifact).unwrap();
+        drop(guard);
+        let wrote = update_memory("acme", "widgets", &store, |entries| {
+            let held = entries.iter_mut().find(|held| held.id == "a").unwrap();
+            held.text = "new".to_string();
+        })
+        .unwrap();
+        assert!(wrote);
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(store.path(&key)).unwrap()).unwrap();
+        let entries = raw["payload"]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0], newer);
+        assert_eq!(entries[1]["text"], "new");
     }
 
     #[test]
