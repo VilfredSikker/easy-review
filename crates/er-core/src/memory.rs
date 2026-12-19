@@ -12,24 +12,28 @@ pub const MEMORY_PROMPT_MAX_BYTES: usize = 4096;
 
 static USER_ENTRY_SEQ: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MemorySource {
     Setup,
     Learned,
     User,
-    #[serde(other)]
-    Unknown,
+    #[serde(untagged)]
+    Unknown(String),
 }
 
 impl MemorySource {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Self::Setup => "setup",
             Self::Learned => "learned",
             Self::User => "user",
-            Self::Unknown => "unknown",
+            Self::Unknown(raw) => raw,
         }
+    }
+
+    pub fn is_known(&self) -> bool {
+        !matches!(self, Self::Unknown(_))
     }
 }
 
@@ -48,8 +52,8 @@ pub enum MemoryOrigin {
     },
     #[default]
     User,
-    #[serde(other)]
-    Unknown,
+    #[serde(untagged)]
+    Unknown(serde_json::Value),
 }
 
 impl MemoryOrigin {
@@ -80,6 +84,8 @@ pub struct MemoryEntry {
     pub updated_at: String,
     #[serde(default)]
     pub edited: bool,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl MemoryEntry {
@@ -105,7 +111,7 @@ impl Artifact for MemoryArtifact {
     type Slot = ();
 }
 
-pub fn entry_id(source: MemorySource, key: &str) -> String {
+pub fn entry_id(source: &MemorySource, key: &str) -> String {
     let payload = format!("{}\0{}", source.as_str(), key);
     let digest = Sha1::digest(payload.as_bytes());
     format!("{digest:x}")
@@ -138,14 +144,14 @@ pub fn upsert(entries: &mut Vec<MemoryEntry>, entry: MemoryEntry) -> bool {
 
 pub fn replace_source(
     entries: &mut Vec<MemoryEntry>,
-    source: MemorySource,
+    source: &MemorySource,
     incoming: Vec<MemoryEntry>,
 ) {
     let incoming_ids: Vec<String> = incoming.iter().map(|entry| entry.id.clone()).collect();
     for entry in incoming {
         upsert(entries, entry);
     }
-    entries.retain(|held| held.source != source || held.edited || incoming_ids.contains(&held.id));
+    entries.retain(|held| &held.source != source || held.edited || incoming_ids.contains(&held.id));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,7 +163,7 @@ pub struct RenderedMemory {
 pub fn enabled_entries(entries: &[MemoryEntry]) -> RenderedMemory {
     let mut ordered: Vec<&MemoryEntry> = entries
         .iter()
-        .filter(|entry| entry.enabled && entry.source != MemorySource::Unknown)
+        .filter(|entry| entry.enabled && entry.source.is_known())
         .collect();
     ordered.sort_by(|a, b| {
         group_order(a)
@@ -241,6 +247,7 @@ mod tests {
             created_at: "2026-12-01T00:00:00Z".to_string(),
             updated_at: "2026-12-01T00:00:00Z".to_string(),
             edited,
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -262,7 +269,10 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(artifact.entries.len(), 1);
-        assert_eq!(artifact.entries[0].source, MemorySource::Unknown);
+        assert_eq!(
+            artifact.entries[0].source,
+            MemorySource::Unknown("bot".to_string())
+        );
     }
 
     #[test]
@@ -287,7 +297,34 @@ mod tests {
             1,
             "an unknown origin must not drop the entry"
         );
-        assert_eq!(artifact.entries[0].origin, MemoryOrigin::Unknown);
+        assert_eq!(
+            artifact.entries[0].origin,
+            MemoryOrigin::Unknown(serde_json::json!({"kind": "bot", "handle": "crawler"}))
+        );
+    }
+
+    #[test]
+    fn known_values_write_the_same_shape_as_before() {
+        let mut held = entry("s", "rule", MemorySource::Setup, true, false);
+        held.origin = MemoryOrigin::Setup {
+            file: "REVIEW.md".to_string(),
+            hash: "abc".to_string(),
+            rule_key: "r".to_string(),
+        };
+        assert_eq!(
+            serde_json::to_value(&held).unwrap(),
+            serde_json::json!({
+                "id": "s",
+                "text": "rule",
+                "source": "setup",
+                "origin": {"kind": "setup", "file": "REVIEW.md", "hash": "abc", "rule_key": "r"},
+                "evidence": [],
+                "enabled": true,
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-01T00:00:00Z",
+                "edited": false
+            })
+        );
     }
 
     #[test]
@@ -377,7 +414,7 @@ mod tests {
         ];
         replace_source(
             &mut entries,
-            MemorySource::Setup,
+            &MemorySource::Setup,
             vec![entry(
                 "setup-new",
                 "fresh setup",
@@ -405,7 +442,7 @@ mod tests {
         )];
         replace_source(
             &mut entries,
-            MemorySource::Setup,
+            &MemorySource::Setup,
             vec![entry(
                 "setup-rule",
                 "rule text",
@@ -426,7 +463,7 @@ mod tests {
         let mut incoming = before.clone();
         incoming.created_at = "2026-12-02T00:00:00Z".to_string();
         let mut entries = vec![held];
-        replace_source(&mut entries, MemorySource::Setup, vec![incoming]);
+        replace_source(&mut entries, &MemorySource::Setup, vec![incoming]);
         assert_eq!(entries, vec![before], "unchanged content must not change");
     }
 
@@ -440,16 +477,16 @@ mod tests {
     #[test]
     fn entry_id_is_deterministic_and_names_the_source() {
         assert_eq!(
-            entry_id(MemorySource::Learned, "repeat-key"),
-            entry_id(MemorySource::Learned, "repeat-key")
+            entry_id(&MemorySource::Learned, "repeat-key"),
+            entry_id(&MemorySource::Learned, "repeat-key")
         );
         assert_ne!(
-            entry_id(MemorySource::Learned, "repeat-key"),
-            entry_id(MemorySource::User, "repeat-key")
+            entry_id(&MemorySource::Learned, "repeat-key"),
+            entry_id(&MemorySource::User, "repeat-key")
         );
         assert_ne!(
-            entry_id(MemorySource::Setup, "file-a"),
-            entry_id(MemorySource::Setup, "file-b")
+            entry_id(&MemorySource::Setup, "file-a"),
+            entry_id(&MemorySource::Setup, "file-b")
         );
     }
 
@@ -484,7 +521,13 @@ mod tests {
         let mut setup = entry("s", "setup text", MemorySource::Setup, true, false);
         setup.updated_at = "2026-12-05T00:00:00Z".to_string();
         let disabled = entry("d", "hidden", MemorySource::User, false, false);
-        let unknown = entry("x", "not rendered", MemorySource::Unknown, true, false);
+        let unknown = entry(
+            "x",
+            "not rendered",
+            MemorySource::Unknown("bot".to_string()),
+            true,
+            false,
+        );
 
         let rendered = enabled_entries(&[
             setup.clone(),

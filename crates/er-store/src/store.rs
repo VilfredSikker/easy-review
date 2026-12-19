@@ -307,23 +307,22 @@ impl ArtifactStore {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
-        let mut numbers: Vec<u64> = entries
+        let mut scopes: Vec<(u64, Scope)> = entries
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
             .filter_map(|entry| {
                 let name = entry.file_name();
-                let number = name.to_str()?.strip_prefix("pr-")?;
-                number.parse().ok()
+                let number: u64 = name.to_str()?.strip_prefix("pr-")?.parse().ok()?;
+                let scope = Scope::Pr {
+                    repo: repo.clone(),
+                    number,
+                };
+                let canonical = self.scope_dir(&scope).file_name()? == name.as_os_str();
+                canonical.then_some((number, scope))
             })
             .collect();
-        numbers.sort_unstable();
-        numbers
-            .into_iter()
-            .map(|number| Scope::Pr {
-                repo: repo.clone(),
-                number,
-            })
-            .collect()
+        scopes.sort_unstable_by_key(|(number, _)| *number);
+        scopes.into_iter().map(|(_, scope)| scope).collect()
     }
 
     pub fn list<T: Artifact>(&self, scope: &Scope) -> Result<Vec<T::Slot>, StoreError> {
@@ -977,6 +976,26 @@ mod tests {
             Err(StoreError::TooLarge { .. })
         ));
         assert!(!store.path(&key).exists());
+    }
+
+    #[test]
+    fn pr_scopes_lists_only_canonical_pr_directories() {
+        let (directory, store) = temp_store();
+        let repo = Slug::new("owner-repo").unwrap();
+        let prs = directory.path().join("repos/owner-repo/prs");
+        for name in ["pr-12", "pr-7", "pr-007", "pr-+7", "pr-0", "pr-00", "pr-x"] {
+            std::fs::create_dir_all(prs.join(name)).unwrap();
+        }
+        std::fs::write(prs.join("pr-9"), b"").unwrap();
+        let numbers: Vec<u64> = store
+            .pr_scopes(&repo)
+            .into_iter()
+            .map(|scope| match scope {
+                Scope::Pr { number, .. } => number,
+                other => panic!("not a PR scope: {other:?}"),
+            })
+            .collect();
+        assert_eq!(numbers, vec![0, 7, 12]);
     }
 
     #[test]

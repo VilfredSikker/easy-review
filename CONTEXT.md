@@ -317,10 +317,9 @@ standing property of a path; reach is a property of one diff. See
 _Avoid_: blast radius, impact, scope
 
 **Code index**:
-A regenerable cache of a repo's code, built from tree-sitter: for each
-definition, its name, kind, file, line, and import strings, and the references to
-it. Keyed by git blob hash and rebuilt on a version bump, it feeds caller facts;
-it is not the findings themselves. See ADR 0133.
+A proposed cache of a repo's definitions and the references to them, built from
+tree-sitter, that would feed caller facts. It is not built: the 1.0.0 spike
+missed its accuracy targets, so ADR 0133 records a no-go.
 _Avoid_: call graph, symbol table, tags file
 
 **Caller**:

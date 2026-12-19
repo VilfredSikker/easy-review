@@ -20,7 +20,9 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   `other/widgets` would share one file and a rule learned from one repository's
   buckets would land in the other's memory. The payload carries
   `repo: "owner/repo"` and the read refuses a payload whose `repo` differs, as
-  the risk-rules load does (ADR 0064). The comparison on read is normalized
+  the risk-rules load does (ADR 0064). An update refuses such a file with an
+  error instead of starting from an empty list, so a slug collision or a hand
+  edit never overwrites the other repository's memory. The comparison on read is normalized
   (lowercase, `.git` stripped), and a write stores that normalized name, so a
   case variant or a `.git` suffix is not a change. Risk rules keep their `rules_key` key for
   1.0; ADR 0132 records the split. For 1.0 memory sits only in managed storage,
@@ -45,7 +47,12 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   instead of making the file unreadable, so a newer writer's source (a bot,
   say) does not make an older binary drop the entry (ADR 0056). Only the three
   known sources have a group in the prompt order; an entry with a source this
-  build does not know stays in the file and is not rendered.
+  build does not know stays in the file and is not rendered. "Stays" means
+  byte-for-byte: an unknown source keeps its string, an unknown origin keeps
+  its raw JSON, and an entry field this build does not know is kept beside the
+  known ones, so a rewrite by this build writes all of them back as read. A
+  known origin kind is the one exception: a field a newer writer added to it
+  is not kept, because the tagged origin has no slot for it.
 - **Origin and edits.** A setup entry records `{file, hash, rule_key}`: the
   instruction file, its hash at that read, and the rule within it. A learned
   entry records `{repeat_key, lens, category}` from the newest record it
