@@ -65,3 +65,28 @@ test('a long line of unclosed regex starts is scanned in linear time', () => {
     assert.ok(k.edges.some((e) => e[0] === ix('src/main.ts') && e[1] === ix('src/a.ts')));
   } finally { fs.rmSync(d2, { recursive: true, force: true }); }
 });
+
+const runRepo = (files, timeout) => {
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'er-arch-rx-memo-'));
+  try {
+    fs.writeFileSync(path.join(d2, 'package.json'), JSON.stringify({ name: 'memo' }));
+    for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d2, rel)), { recursive: true }); fs.writeFileSync(path.join(d2, rel), text); }
+    execFileSync('git', ['init', '-q'], { cwd: d2 });
+    const out = path.join(d2, 'out.er-arch.json'), t = Date.now();
+    execFileSync(process.execPath, [script, d2, '-o', out], { stdio: 'pipe', timeout, killSignal: 'SIGKILL' });
+    return [JSON.parse(fs.readFileSync(out, 'utf8')), Date.now() - t];
+  } finally { fs.rmSync(d2, { recursive: true, force: true }); }
+};
+test('a regex start inside an earlier failed scan is still found', () => {
+  const [k] = runRepo({
+    'src/a.ts': 'export const a = 1;\n', 'src/b.ts': 'export const b = 1;\n',
+    'src/main.ts': 'let i = 0;\nconst q = i++ / 2, r = [/x\\/*/, 1,\n  2];\nimport { a } from "./a";\n/* note */\nimport { b } from "./b";\n',
+  }, 20000);
+  const ix = (r) => k.files.findIndex((f) => f[0] === r), has = (to) => k.edges.some((e) => e[0] === ix('src/main.ts') && e[1] === ix(to));
+  assert.ok(has('src/a.ts')); assert.ok(has('src/b.ts'));
+});
+test('identical files with a failed regex scan stay fast', () => {
+  const body = 'x=(/[\n' + 'a = b / c / d / e;\n'.repeat(40000);
+  const [, ms] = runRepo({ 'src/one.ts': body, 'src/two.ts': body, 'src/three.ts': body, 'src/four.ts': body }, 30000);
+  assert.ok(ms < 8000, ms + 'ms');
+});

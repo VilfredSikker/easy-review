@@ -308,9 +308,7 @@ F.forEach((f, i) => { if (f.lang !== 'rust') return; const c = crateOfFile(f.rel
 // offsets are kept, so line numbers still point at the source.
 const RX_PREV = new Set('(,=:[!&|?{};+-*%~^');
 const RX_WORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
-let rxFailText = null, rxFailEnd = -1;
-function regexEnd(t, i) {
-  if (t === rxFailText && i < rxFailEnd) return -1;
+function regexEnd(t, i, rx) {
   let k = i - 1; while (k >= 0 && /\s/.test(t[k])) k--;
   if (k >= 0) {
     const p = t[k];
@@ -318,17 +316,21 @@ function regexEnd(t, i) {
     else if (!RX_PREV.has(p) && !(p === '>' && t[k - 1] === '=')) return -1;
   }
   let cls = false, j = i + 1;
+  if (i < rx.failEnd) {
+    for (; j < t.length; j++) { const c = t[j]; if (c === '\n') return -1; if (c === '\\') { if (t[j + 1] === '\n') return -1; j++; continue; } if (c === '/') return j + 1; if (c === '[' || c === ']') return -1; }
+    return -1;
+  }
   for (; j < t.length; j++) {
     const c = t[j];
     if (c === '\n') break;
     if (c === '\\') { if (t[j + 1] === '\n') break; j++; continue; }
     if (cls) { if (c === ']') cls = false; } else if (c === '[') cls = true; else if (c === '/') return j + 1;
   }
-  rxFailText = t; rxFailEnd = j;
+  rx.failEnd = j;
   return -1;
 }
 function codeOnly(t, lang, blankStrings) {
-  const out = [], n = t.length, blank = (s) => s.replace(/[^\n]/g, ' ');
+  const out = [], n = t.length, blank = (s) => s.replace(/[^\n]/g, ' '), rx = { failEnd: -1 };
   let i = 0, run = 0; // run: start of the plain text not yet copied
   const flush = () => { if (run < i) out.push(t.slice(run, i)); };
   while (i < n) {
@@ -338,7 +340,7 @@ function codeOnly(t, lang, blankStrings) {
     const ch = t[i], d = t[i + 1];
     if (lang !== 'python' && ch === '/' && d === '/') { flush(); let j = t.indexOf('\n', i); if (j < 0) j = n; out.push(' '.repeat(j - i)); i = run = j; continue; }
     if (lang !== 'python' && ch === '/' && d === '*') { flush(); let j = t.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; out.push(blank(t.slice(i, j))); i = run = j; continue; }
-    if (lang === 'js' && ch === '/') { const j = regexEnd(t, i); if (j > 0) { flush(); out.push(blankStrings ? '/' + blank(t.slice(i + 1, j - 1)) + '/' : t.slice(i, j)); i = run = j; continue; } }
+    if (lang === 'js' && ch === '/') { const j = regexEnd(t, i, rx); if (j > 0) { flush(); out.push(blankStrings ? '/' + blank(t.slice(i + 1, j - 1)) + '/' : t.slice(i, j)); i = run = j; continue; } }
     if (lang === 'python' && ch === '#') { flush(); let j = t.indexOf('\n', i); if (j < 0) j = n; out.push(' '.repeat(j - i)); i = run = j; continue; }
     if (lang === 'rust' && ch === 'r' && /^r#*"/.test(t.slice(i, i + 12)) && !/\w/.test(t[i - 1] || '')) {
       flush(); const hs = t.slice(i + 1).match(/^#*/)[0], end = '"' + hs, j0 = i + 2 + hs.length;
