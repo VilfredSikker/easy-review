@@ -44,7 +44,7 @@ pub fn update_memory(
     };
     change(&mut entries);
     let artifact = MemoryArtifact {
-        repo: format!("{owner}/{repo}"),
+        repo: repo_name(owner, repo),
         entries,
     };
     if let Loaded::Found(stored) = store.read(&key)? {
@@ -143,6 +143,20 @@ mod tests {
             load_memory("acme", "widgets", &store).expect("reads back under a different case");
         assert_eq!(loaded.repo, "Acme/Widgets");
         assert_eq!(loaded.entries.len(), 1);
+    }
+
+    #[test]
+    fn a_case_or_dot_git_variant_is_not_a_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        update_memory("Acme", "Widgets", &store, |e| {
+            upsert(e, entry("a", "remembered"));
+        })
+        .unwrap();
+        let wrote = update_memory("acme", "widgets", &store, |_| {}).unwrap();
+        assert!(!wrote);
+        let wrote = update_memory("acme", "widgets.git", &store, |_| {}).unwrap();
+        assert!(!wrote);
     }
 
     #[test]

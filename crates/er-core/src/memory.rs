@@ -33,7 +33,7 @@ impl MemorySource {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MemoryOrigin {
     Setup {
@@ -46,9 +46,16 @@ pub enum MemoryOrigin {
         lens: String,
         category: String,
     },
+    #[default]
     User,
     #[serde(other)]
     Unknown,
+}
+
+impl MemoryOrigin {
+    fn is_user(&self) -> bool {
+        matches!(self, Self::User)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -64,6 +71,7 @@ pub struct MemoryEntry {
     pub id: String,
     pub text: String,
     pub source: MemorySource,
+    #[serde(default, skip_serializing_if = "MemoryOrigin::is_user")]
     pub origin: MemoryOrigin,
     #[serde(default)]
     pub evidence: Vec<MemoryEvidence>,
@@ -269,6 +277,46 @@ mod tests {
             "an unknown origin must not drop the entry"
         );
         assert_eq!(artifact.entries[0].origin, MemoryOrigin::Unknown);
+    }
+
+    #[test]
+    fn a_user_entry_writes_no_origin_and_reads_either_shape() {
+        let held = entry("u", "mine", MemorySource::User, true, false);
+        let written = serde_json::to_value(&held).unwrap();
+        assert!(written.get("origin").is_none());
+        let mut with_origin = written.clone();
+        with_origin["origin"] = serde_json::json!({"kind": "user"});
+        let old: MemoryEntry = serde_json::from_value(with_origin).unwrap();
+        let new: MemoryEntry = serde_json::from_value(written).unwrap();
+        assert_eq!(old, held);
+        assert_eq!(new, held);
+    }
+
+    #[test]
+    fn an_unknown_disposition_kind_keeps_the_entry() {
+        let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
+            "repo": "acme/widgets",
+            "entries": [{
+                "id": "l",
+                "text": "rule",
+                "source": "learned",
+                "evidence": [{
+                    "pr": 1,
+                    "repeat_key": "k",
+                    "kind": "postponed",
+                    "recorded_at": "2026-12-01T00:00:00Z"
+                }],
+                "enabled": false,
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-01T00:00:00Z"
+            }]
+        }))
+        .unwrap();
+        assert_eq!(artifact.entries.len(), 1);
+        assert_eq!(
+            artifact.entries[0].evidence[0].kind,
+            DispositionKind::Unknown
+        );
     }
 
     #[test]

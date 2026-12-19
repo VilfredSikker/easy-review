@@ -20,7 +20,9 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   `other/widgets` would share one file and a rule learned from one repository's
   buckets would land in the other's memory. The payload carries
   `repo: "owner/repo"` and the read refuses a payload whose `repo` differs, as
-  the risk-rules load does (ADR 0064). Risk rules keep their `rules_key` key for
+  the risk-rules load does (ADR 0064). The comparison on read is normalized
+  (lowercase, `.git` stripped), and a write stores that normalized name, so a
+  case variant or a `.git` suffix is not a change. Risk rules keep their `rules_key` key for
   1.0; ADR 0132 records the split. For 1.0 memory sits only in managed storage,
   with the buckets it learns from; a copy committed in the repository is later
   work.
@@ -47,7 +49,7 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
 - **Origin and edits.** A setup entry records `{file, hash, rule_key}`: the
   instruction file, its hash at that read, and the rule within it. A learned
   entry records `{repeat_key, lens, category}` from the newest record it
-  counted; a user entry has no origin. Editing a setup or learned entry sets
+  counted; a user entry has no origin field, and an old file that carries `{"kind":"user"}` still reads. Editing a setup or learned entry sets
   `edited`, and from then on it is a person's: a setup re-run, the condense rule
   and the prompt order treat it as user-owned. A re-run or the rule never
   touches it again.

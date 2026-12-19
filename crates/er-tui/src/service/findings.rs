@@ -494,6 +494,7 @@ pub const fn disposition_label(kind: DispositionKind) -> &'static str {
         DispositionKind::Wrong => "wrong",
         DispositionKind::Intentional => "intentional",
         DispositionKind::DoesNotMatter => "doesn't matter",
+        DispositionKind::Unknown => "unknown",
     }
 }
 

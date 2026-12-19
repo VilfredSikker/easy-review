@@ -13,6 +13,8 @@ pub enum DispositionKind {
     Wrong,
     Intentional,
     DoesNotMatter,
+    #[serde(other)]
+    Unknown,
 }
 
 impl DispositionKind {
@@ -294,7 +296,7 @@ mod tests {
     fn one_bad_row_keeps_the_rest() {
         let good = serde_json::to_value(record(DispositionKind::Wrong, "h1")).unwrap();
         let held: FindingDispositions = serde_json::from_value(serde_json::json!({
-            "dispositions": [good, {"key": "k", "file": "a.rs", "kind": "shrug"}, {"key": "k"}]
+            "dispositions": [good, {"key": "k", "kind": "wrong"}, {"key": "k"}]
         }))
         .unwrap();
         assert_eq!(held.dispositions.len(), 1);
