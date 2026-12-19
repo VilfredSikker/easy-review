@@ -135,6 +135,8 @@ pub fn rebuild_comment_store(
             line_start: gh.start_line.or(resolved_line),
             line_end,
             line_content: anchor_line_content,
+            commit: None,
+            line_text: Vec::new(),
             comment: gh.body.clone(),
             in_reply_to,
             resolved: state.resolved,

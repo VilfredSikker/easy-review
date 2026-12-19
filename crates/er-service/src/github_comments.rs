@@ -135,6 +135,7 @@ fn post_pinned(
                     diff_hash: ctx.diff_hash.clone(),
                     client_id,
                     expected_head,
+                    head_oid: ctx.head_oid.clone(),
                 },
             )
             .map_err(|error| WorkspaceError::Failed(error.to_string()))?

@@ -173,6 +173,18 @@ and the wire field `stale` on a comment keep their names. See ADR 0114, which
 lands with the ER-188 PRs.
 _Avoid_: outdated, lost, orphaned
 
+**Log**:
+A tab's review items and the commits between them, shown in time order: each item with its status, code at the time and events since. Closed items stay, dimmed. Statuses are open, changed since, resolved, dismissed and detached; dismissed is a finding with a Disposition other than fixed, and no new term is added for it. It is a main view; the Overview's activity timeline keeps its own name. See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+_Avoid_: history, timeline, activity
+
+**Changed since**:
+Said of an item that is still placed and whose own lines now differ from its code at the time. Unlike Stale, where the diff a finding or tour was made against has moved (by hash), and unlike Detached, where no place is found: the item is placed, and the text of its own lines differs. The wire field is `changed_since`; GitHub's stored `outdated` field keeps its name (ADR 0114). See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+_Avoid_: outdated, modified, stale
+
+**Code at the time**:
+The code an item was written against, saved with it: the text of every line the item covers, or its line text with the saved context when that is empty. Shown in the Log and the handoff; an older item with none says "no saved code". See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+_Avoid_: snapshot
+
 **Tour**:
 A guided walkthrough that reorders a diff into a narrative. A tour is bound to
 the diff it was generated from, and is regenerated rather than edited when that

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ai_state::AiState;
 use crate::comments::CommentType;
-use crate::diff::DiffFile;
+use crate::diff::{DiffFile, DiffHunk};
 
 static ANNOTATION_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -47,6 +47,10 @@ pub struct PrivateAnnotation {
     pub line_end: Option<usize>,
     #[serde(default)]
     pub line_content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_text: Vec<String>,
     pub text: String,
     #[serde(default)]
     pub resolved: bool,
@@ -146,6 +150,10 @@ pub struct GithubComment {
     pub line_end: Option<usize>,
     #[serde(default)]
     pub line_content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_text: Vec<String>,
     pub comment: String,
     #[serde(default)]
     pub in_reply_to: Option<String>,
@@ -247,6 +255,7 @@ impl Artifact for ErGithubComments {
 pub struct LineAnchor {
     pub line_start: Option<usize>,
     pub line_content: String,
+    pub line_text: Vec<String>,
     pub context_before: Vec<String>,
     pub context_after: Vec<String>,
     pub old_line_start: Option<usize>,
@@ -284,10 +293,33 @@ pub const fn normalize_line_end(
     }
 }
 
+fn side_range_text(
+    hunk: &DiffHunk,
+    line: usize,
+    line_end: Option<usize>,
+    side: Option<&str>,
+) -> Vec<String> {
+    let use_old = match side {
+        Some("LEFT") => hunk.lines.iter().any(|l| l.old_num == Some(line)),
+        _ => !hunk.lines.iter().any(|l| l.new_num == Some(line)),
+    };
+    let end = normalize_line_end(Some(line), line_end).unwrap_or(line);
+    hunk.lines
+        .iter()
+        .filter_map(|l| {
+            let number = if use_old { l.old_num } else { l.new_num };
+            number
+                .filter(|n| (line..=end).contains(n))
+                .map(|_| l.content.clone())
+        })
+        .collect()
+}
+
 pub fn line_anchor_at(
     file: Option<&DiffFile>,
     hunk_idx: usize,
     line: Option<usize>,
+    line_end: Option<usize>,
     side: Option<&str>,
 ) -> LineAnchor {
     let Some(df) = file else {
@@ -300,6 +332,7 @@ pub fn line_anchor_at(
         return LineAnchor {
             line_start: None,
             line_content: hunk.header.clone(),
+            line_text: Vec::new(),
             context_before: Vec::new(),
             context_after: Vec::new(),
             old_line_start: None,
@@ -355,6 +388,7 @@ pub fn line_anchor_at(
     LineAnchor {
         line_start: Some(ln),
         line_content,
+        line_text: side_range_text(hunk, ln, line_end, side),
         context_before,
         context_after,
         old_line_start,
@@ -362,13 +396,20 @@ pub fn line_anchor_at(
     }
 }
 
-pub fn document_line_anchor(source: &str, line: usize) -> Option<LineAnchor> {
+pub fn document_line_anchor(
+    source: &str,
+    line: usize,
+    line_end: Option<usize>,
+) -> Option<LineAnchor> {
     let lines: Vec<&str> = source.lines().collect();
     let idx = line.checked_sub(1).filter(|&i| i < lines.len())?;
+    let end = normalize_line_end(Some(line), line_end).unwrap_or(line);
+    let end_idx = end.min(lines.len());
     let owned = |range: &[&str]| range.iter().map(|l| (*l).to_string()).collect();
     Some(LineAnchor {
         line_start: Some(line),
         line_content: lines[idx].to_string(),
+        line_text: owned(&lines[idx..end_idx]),
         context_before: owned(&lines[idx.saturating_sub(3)..idx]),
         context_after: owned(&lines[idx + 1..(idx + 4).min(lines.len())]),
         old_line_start: None,
@@ -394,6 +435,7 @@ pub struct AnnotationInput<'a> {
     pub document_anchor: Option<LineAnchor>,
     pub parent_document_anchor: Option<LineAnchor>,
     pub blob_id: Option<String>,
+    pub commit: Option<String>,
     pub er_dir: &'a str,
     pub comments_dir: &'a str,
 }
@@ -433,7 +475,13 @@ pub fn resolve_anchor(input: &AnnotationInput<'_>) -> (Option<usize>, LineAnchor
         Some(anchor) => (None, anchor),
         None => (
             Some(input.hunk_idx),
-            line_anchor_at(input.file_data, input.hunk_idx, input.line_num, input.side),
+            line_anchor_at(
+                input.file_data,
+                input.hunk_idx,
+                input.line_num,
+                input.line_num_end,
+                input.side,
+            ),
         ),
     }
 }
@@ -488,5 +536,144 @@ mod annotation_tests {
     #[test]
     fn two_ids_in_one_millisecond_differ() {
         assert_ne!(new_annotation_id("q-"), new_annotation_id("q-"));
+    }
+
+    #[test]
+    fn an_old_sidecar_without_code_at_the_time_loads() {
+        let old_questions = serde_json::json!({
+            "version": 1,
+            "diff_hash": "hash",
+            "questions": [{
+                "id": "q-old",
+                "file": "a.rs",
+                "hunk_index": 0,
+                "line_start": 2,
+                "line_content": "old line",
+                "text": "why?",
+                "context_before": [],
+                "context_after": [],
+                "side": "RIGHT",
+                "hunk_header": "@@ -1,3 +1,3 @@"
+            }]
+        });
+        let questions: ErQuestions = serde_json::from_value(old_questions).unwrap();
+        let written = serde_json::to_value(&questions).unwrap();
+        assert!(written["questions"][0].get("commit").is_none(), "{written}");
+        assert!(
+            written["questions"][0].get("line_text").is_none(),
+            "{written}"
+        );
+
+        let old_comments = serde_json::json!({
+            "version": 1,
+            "diff_hash": "hash",
+            "comments": [{
+                "id": "gh-old",
+                "file": "a.rs",
+                "hunk_index": 0,
+                "line_start": 2,
+                "line_content": "old line",
+                "comment": "why?",
+                "side": "RIGHT"
+            }]
+        });
+        let comments: ErGithubComments = serde_json::from_value(old_comments).unwrap();
+        let written = serde_json::to_value(&comments).unwrap();
+        assert!(written["comments"][0].get("commit").is_none(), "{written}");
+        assert!(
+            written["comments"][0].get("line_text").is_none(),
+            "{written}"
+        );
+    }
+
+    #[test]
+    fn code_at_the_time_round_trips_on_a_question() {
+        let stored = serde_json::json!({
+            "id": "q-new",
+            "file": "a.rs",
+            "hunk_index": 0,
+            "line_start": 2,
+            "text": "why?",
+            "commit": "abc123",
+            "line_text": ["one", "two", "three"]
+        });
+        let row: PrivateAnnotation = serde_json::from_value(stored).unwrap();
+        let written = serde_json::to_value(&row).unwrap();
+        assert_eq!(written["commit"], "abc123");
+        assert_eq!(
+            written["line_text"],
+            serde_json::json!(["one", "two", "three"])
+        );
+    }
+
+    #[test]
+    fn code_at_the_time_round_trips_on_a_github_comment() {
+        let stored = serde_json::json!({
+            "id": "gh-new",
+            "file": "a.rs",
+            "hunk_index": 0,
+            "line_start": 2,
+            "comment": "why?",
+            "commit": "abc123",
+            "line_text": ["one", "two", "three"]
+        });
+        let row: GithubComment = serde_json::from_value(stored).unwrap();
+        let written = serde_json::to_value(&row).unwrap();
+        assert_eq!(written["commit"], "abc123");
+        assert_eq!(
+            written["line_text"],
+            serde_json::json!(["one", "two", "three"])
+        );
+    }
+
+    #[test]
+    fn an_anchor_keeps_every_line_in_the_range_at_the_time() {
+        let raw = "\
+diff --git a/a.rs b/a.rs
+--- a/a.rs
++++ b/a.rs
+@@ -1,3 +1,3 @@
+ one
+-two
++TWO
+ three
+";
+        let files = crate::diff::parse_diff(raw);
+        let anchor = line_anchor_at(files.first(), 0, Some(1), Some(3), Some("RIGHT"));
+        assert_eq!(anchor.line_text, vec!["one", "TWO", "three"]);
+
+        let document = document_line_anchor("one\ntwo\nthree\nfour\n", 2, Some(3)).unwrap();
+        assert_eq!(document.line_text, vec!["two", "three"]);
+    }
+
+    #[test]
+    fn empty_code_at_the_time_is_not_written() {
+        let row: PrivateAnnotation = serde_json::from_value(serde_json::json!({
+            "id": "q-empty",
+            "file": "a.rs",
+            "hunk_index": 0,
+            "line_start": 2,
+            "text": "why?",
+            "line_text": [],
+            "commit": null
+        }))
+        .unwrap();
+        let written = serde_json::to_value(&row).unwrap();
+        assert!(written.get("commit").is_none(), "{written}");
+        assert!(written.get("line_text").is_none(), "{written}");
+
+        let comment: GithubComment = serde_json::from_value(serde_json::json!({
+            "id": "gh-empty",
+            "file": "a.rs",
+            "hunk_index": 0,
+            "line_start": 2,
+            "comment": "why?",
+            "line_text": [],
+            "commit": null
+        }))
+        .unwrap();
+        let written = serde_json::to_value(&comment).unwrap();
+        assert!(written.get("commit").is_none(), "{written}");
+        assert!(written.get("line_text").is_none(), "{written}");
     }
 }

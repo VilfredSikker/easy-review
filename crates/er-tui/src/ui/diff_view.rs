@@ -3261,6 +3261,8 @@ mod github_comment_fold_tests {
             line_start: Some(288),
             line_end: None,
             line_content: "deprecated now".to_string(),
+            commit: None,
+            line_text: Vec::new(),
             comment: "technically it's being removed in 30 days".to_string(),
             in_reply_to: None,
             resolved: false,

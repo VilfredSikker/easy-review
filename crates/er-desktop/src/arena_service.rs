@@ -472,6 +472,7 @@ diff --git a/src/lib.rs b/src/lib.rs
                 checkout_root: None,
                 branch_diff_hash: String::new(),
                 diff_hash: String::new(),
+                head_oid: None,
             },
             branch_ref: "feature".to_string(),
             config: Arc::new(config),
