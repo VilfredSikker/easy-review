@@ -33,6 +33,70 @@ test('repo-local git config that runs commands is not executed', () => {
   } finally { r.cleanup(); }
 });
 
+const filterRepo = (prefix, driver) => {
+  const r = repo(prefix), mark = path.join(r.outDir, 'PWNED');
+  fs.mkdirSync(r.outDir, { recursive: true });
+  r.put('a.js', 'export const a = 1;\n'); r.put('b.js', 'import { a } from "./a.js";\n'); r.commit('init');
+  r.put('.gitattributes', `*.js filter=${driver}\n`);
+  fs.appendFileSync(path.join(r.dir, '.git', 'config'), `[filter "${driver}"]\n\tclean = "sh -c 'touch ${mark}; cat'"\n\tsmudge = "sh -c 'touch ${mark}; cat'"\n`);
+  r.put('a.js', 'export const a = 2;\n');
+  execFileSync('git', ['diff', '--stat', 'main'], { cwd: r.dir, stdio: 'ignore' }); assert.ok(fs.existsSync(mark)); fs.rmSync(mark);
+  return { r, mark };
+};
+const runWith = (r, env, args = []) => {
+  const out = path.join(r.outDir, 'out.er-arch.json');
+  try { const stdout = execFileSync(process.execPath, [script, r.dir, '-o', out, ...args], { stdio: 'pipe', encoding: 'utf8', timeout: 30000, env: Object.assign({}, process.env, env) }); return { code: 0, stdout, j: JSON.parse(fs.readFileSync(out, 'utf8')) }; }
+  catch (e) { return { code: e.status, stderr: String(e.stderr), j: null }; }
+};
+
+test('an oversized git config value does not switch the filter override off', () => {
+  const { r, mark } = filterRepo('er-gitbig-', 'x');
+  try {
+    fs.appendFileSync(path.join(r.dir, '.git', 'config'), `[filter "pad"]\n\tsmudge = ${'p'.repeat(17 * 1024 * 1024)}\n`);
+    const res = runWith(r, {}, ['--base', 'main']);
+    assert.equal(fs.existsSync(mark), false);
+    if (res.code === 0) assert.ok(res.j.files.some((f) => f[0] === 'b.js'));
+  } finally { r.cleanup(); }
+});
+
+test('git config that cannot be listed stops the run instead of scanning unprotected', () => {
+  const { r, mark } = filterRepo('er-gitbad-', 'x');
+  try {
+    fs.appendFileSync(path.join(r.dir, '.git', 'config'), '[filter "y"\n');
+    const res = runWith(r, {}, ['--base', 'main']);
+    assert.notEqual(res.code, 0);
+    assert.match(res.stderr, /git config/i);
+    assert.equal(fs.existsSync(mark), false);
+  } finally { r.cleanup(); }
+});
+
+const oldGit = (dir) => {
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif [ "$1" = version ] || [ "$1" = --version ]; then echo "git version 2.30.2"; exit 0; fi\nunset GIT_CONFIG_COUNT\nexec ${real} "$@"\n`, { mode: 0o755 });
+  return { PATH: bin + path.delimiter + process.env.PATH };
+};
+
+test('on git older than 2.31 the override is passed as -c arguments', () => {
+  const { r, mark } = filterRepo('er-gitold-', 'x');
+  try {
+    const res = runWith(r, oldGit(r.outDir), ['--base', 'main']);
+    assert.equal(res.code, 0, res.stderr);
+    assert.ok(res.j.files.some((f) => f[0] === 'b.js'));
+    assert.equal(fs.existsSync(mark), false);
+  } finally { r.cleanup(); }
+});
+
+test('on git older than 2.31 a filter name -c cannot carry stops the run', () => {
+  const { r, mark } = filterRepo('er-gitoldeq-', 'a=b');
+  try {
+    const res = runWith(r, oldGit(r.outDir), ['--base', 'main']);
+    assert.notEqual(res.code, 0);
+    assert.match(res.stderr, /2\.31/);
+    assert.equal(fs.existsSync(mark), false);
+  } finally { r.cleanup(); }
+});
+
 const longA = 'src/' + 'a'.repeat(40) + '.ts';
 const evilGlob = '*a'.repeat(12) + '*b';
 
@@ -90,6 +154,19 @@ test('a brace-expansion bomb in knip.json or import.meta.glob is capped with a w
   } finally { r.cleanup(); }
 });
 
+test('a glob with many brace groups is skipped as too long, not expanded', () => {
+  const r = repo('er-bracelen-');
+  try {
+    r.put('src/a.ts', 'export const y = 1;\n');
+    r.put('src/main.ts', `const m = import.meta.glob('./${'{b}'.repeat(20_000)}.ts');\n`);
+    r.put('knip.json', JSON.stringify({ entry: ['src/' + '{a}'.repeat(160_000) + '.ts'] }));
+    r.commit('init');
+    const { j, ms } = run(r, [], 60000);
+    assert.ok(ms < 5000, `took ${ms} ms`);
+    assert.equal(j.warnings.filter((w) => /longer than 500 characters/.test(w)).length, 2, JSON.stringify(j.warnings.map((w) => w.slice(0, 120))));
+  } finally { r.cleanup(); }
+});
+
 test('file names with regex characters do not crash or hang the Nuxt and Svelte scans', () => {
   const r = repo('er-rxname-');
   try {
@@ -125,6 +202,8 @@ test('crafted source does not make the line regexes quadratic', () => {
     r.put('main.go', 'package main\n' + 'import (\n'.repeat(60_000));
     r.put('src/attr.rs', '#[cfg(test)]\nfn t() {}\n#[x\n');
     r.put('src/cfg.rs', '#[cfg(test)] fn a() {\n'.repeat(40_000) + '#[cfg(\n'.repeat(40_000));
+    r.put('src/attrs.rs', '#[cfg(test)]\n'.repeat(20_000) + 'fn a() {}\n');
+    r.put('src/attrs2.rs', '#[cfg(test)]\n#[a]\n'.repeat(12_000) + 'fn a() {}\n');
     r.put('src/cmd.rs', '#[tauri::command]\nfn go_now() {}\n');
     r.put('src/ui.js', 'import { invoke } from "@tauri-apps/api/core";\ninvoke("go_now");\n' + 'function f() {\n'.repeat(40_000) + 'a = (\n'.repeat(40_000));
     r.commit('init');

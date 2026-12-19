@@ -244,10 +244,12 @@ For running on a repo cloned for review, which may be hostile:
 
 - git runs with `core.fsmonitor`, hooks and every configured filter driver turned off (through `GIT_CONFIG_*`, so a
   driver name cannot break the override), diffs run with `--no-ext-diff --no-textconv`, and submodules are left alone.
-  Reading the config executes nothing.
+  Reading the config executes nothing. If the filter drivers cannot be listed (a malformed or oversized config),
+  the script stops and scans nothing. Git older than 2.31 ignores `GIT_CONFIG_*`, so there the override is passed as
+  `-c` arguments, and a driver name `-c` cannot carry (one with `=`) stops the run.
 - Globs (architecture.json parts, `nonFunctional`, exception paths, knip entries, `import.meta.glob`) are matched in
   linear time instead of as backtracking regexes. A glob over 500 characters, or one whose braces expand to more than
-  256 patterns, is skipped with a warning. Every glob in a list now matches a folder by its path; only the first did.
+  256 patterns, is skipped with a warning, before any expansion. Every glob in a list now matches a folder by its path; only the first did.
 - File names put into a RegExp (Nuxt components, Svelte props) are escaped.
 - The line scans stay linear on crafted source: line-anchored regexes no longer let `\s` cross lines, unterminated
   `use`, `import (`, `from … import (`, `packages = [`, `#[cfg(` and brace scans stop instead of rescanning the
@@ -265,7 +267,7 @@ For running on a repo cloned for review, which may be hostile:
 In the page, for an imported file that may be hostile:
 
 - Project rules are saved per repository (`er-rules:<name>@<first commit>`), so another repo with the same name
-  does not inherit them; rules saved under the name alone still load. A rule covers the parts it names, not any
+  does not inherit them; rules saved under the name alone move to the new key the first time that repo loads. A rule covers the parts it names, not any
   folder that happens to share a part's name.
 - Exception globs match in linear time, with the same `**` meaning as the extractor.
 - Imported rows are checked before use: a bad file row keeps its place so later indexes still point at the right

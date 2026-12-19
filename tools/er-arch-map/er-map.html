@@ -467,7 +467,7 @@ function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boole
    as allowed instead of broken. Stored in this browser; they can be copied into architecture.json as exceptions. */
 const PRJ = { key: '', list: [] };
 const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name + (typeof S.repo.root === 'string' && /^[0-9a-f]{40,64}$/.test(S.repo.root) ? '@' + S.repo.root : '') : 'easy-review');
-function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), legacy = own == null && S && S.repo && k !== 'er-rules:' + S.repo.name ? localStorage.getItem('er-rules:' + S.repo.name) : null, list = JSON.parse(own ?? legacy ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
+function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const list = JSON.parse(own ?? legacy ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
 function prjSave() { try { localStorage.setItem(prjKey(), JSON.stringify(PRJ.list)); } catch (_) {} cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } if (typeof LIB !== 'undefined') LIB.foundKey = ''; }
 function prjMatch(ed) { for (const r of prjRules()) if (isUnder(ed.a, r.from) && isUnder(ed.b, r.to) && (!r.kind || r.kind === ed.kind)) return r; return null; }
 function classify(anc, ca, cb, ed) {
@@ -1439,10 +1439,10 @@ function importArch(j0) {
   const writers = Object.create(null), writersX = Object.create(null); (j.writers || []).forEach(([i, f, t]) => { const p = partOfFile(i); if (f) writers[p] = (writers[p] || 0) + f; if (t) writersX[p] = (writersX[p] || 0) + t; });
   const cats = { test: 0, generated: 0, dev: 0, tooling: 0 }; files.forEach(f => { if (f[4]) cats[f[4]] += f[2]; else if (f[3]) cats.test += f[3]; });
   // rules from architecture.json
-  const allowed = Object.fromEntries(Object.entries(rules.allowed || {}).map(([k, v]) => [fid(k), (v || []).map(fid)]));
+  const allowed = Object.assign(Object.create(null), Object.fromEntries(Object.entries(rules.allowed || {}).map(([k, v]) => [fid(k), (Array.isArray(v) ? v : []).map(fid)])));
   const allows = (a, b) => { const k = Object.keys(allowed).find(x => isUnder(a, x)); return !!k && allowed[k].some(x => isUnder(b, x)); };
   function extId(k) { return k === 'network' ? 'x-net' : k === 'disk' ? 'x-disk' : k === 'ipc' ? 'x-ipc' : k.startsWith('process:') ? 'x-proc-' + k.slice(8).replace(/[^\w.-]/g, '_') : k.startsWith('service:') ? 'x-svc-' + k.slice(8) : k; }
-  const portOf = Object.fromEntries(Object.entries(rules.ports || {}).map(([k, v]) => [extId(k), fid(v)]));
+  const portOf = Object.assign(Object.create(null), Object.fromEntries(Object.entries(rules.ports || {}).map(([k, v]) => [extId(k), fid(v)])));
   const indep = new Set((rules.independent || []).map(fid));
   const R = [A => A.kind === 'tool' ? { verdict: 'ok' } : null];
   if (Object.keys(portOf).length) R.push((A, B, la, lb, dir, ed) => B.kind === 'external' && portOf[B.id] && !isUnder(ed ? ed.a : A.id, portOf[B.id]) ? { verdict: 'bend', short: 'No port in between', reason: `Reaches ${B.name} without going through ${(byId[portOf[B.id]] || {}).name || portOf[B.id]}.`, rule: 'architecture.json · rules.ports' } : null);

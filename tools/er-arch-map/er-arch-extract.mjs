@@ -17,16 +17,22 @@ const __times = []; let __t = performance.now(), __sec = 'start';
 const mark = (name) => { const t = performance.now(); __times.push([__sec, t - __t]); __t = t; __sec = name; };
 const repoArg = argv[0] || '.';
 const tty = (x) => String(x).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const GIT_ENV = (() => {
+const GIT = (() => {
   const env = Object.assign({}, process.env, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
-  let listed = ''; try { listed = execFileSync('git', ['-C', repoArg, 'config', '--null', '--get-regexp', '^filter\\.'], { encoding: 'utf8', env, maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+  const stop = (msg, e) => { console.error(msg + (e && e.stderr ? '\n' + tty(String(e.stderr).trim().slice(0, 400)) : '')); process.exit(1); };
+  let listed = '';
+  try { listed = execFileSync('git', ['-C', repoArg, 'config', '--null', '--get-regexp', '^filter\\.'], { encoding: 'utf8', env, maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { if (!(e.status === 1 && !e.stdout)) stop("Could not read the repository's git config, so its filter commands could not be turned off. Nothing was scanned.", e); }
   const drivers = new Set(listed.split('\0').map((r) => /^filter\.(.+)\.[^.\n]+(?:\n|$)/.exec(r)).filter(Boolean).map((m) => m[1]));
   const pairs = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ...[...drivers].flatMap((d) => ['clean', 'smudge', 'process'].map((k) => [`filter.${d}.${k}`, '']).concat([[`filter.${d}.required`, 'false']]))];
-  pairs.forEach(([k, v], n) => { env['GIT_CONFIG_KEY_' + n] = k; env['GIT_CONFIG_VALUE_' + n] = v; });
-  env.GIT_CONFIG_COUNT = String(pairs.length);
-  return env;
+  let ver = ''; try { ver = execFileSync('git', ['version'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+  const v = /(\d+)\.(\d+)/.exec(ver), modern = !!v && (+v[1] > 2 || (+v[1] === 2 && +v[2] >= 31));
+  if (modern) { pairs.forEach(([k, val], n) => { env['GIT_CONFIG_KEY_' + n] = k; env['GIT_CONFIG_VALUE_' + n] = val; }); env.GIT_CONFIG_COUNT = String(pairs.length); return { env, args: [] }; }
+  const bad = pairs.find(([k]) => k.includes('='));
+  if (bad) stop(`The repository's git config names a filter driver (${tty(bad[0].slice(0, 80))}) that git older than 2.31 cannot be told to turn off. Nothing was scanned; run with git 2.31 or later.`);
+  return { env, args: pairs.flatMap(([k, val]) => ['-c', `${k}=${val}`]) };
 })();
-const gitRun = (cwd, a, maxBuffer = 1 << 30) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', env: GIT_ENV, maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] });
+const gitRun = (cwd, a, maxBuffer = 1 << 30) => execFileSync('git', [...GIT.args, '-C', cwd, ...a], { encoding: 'utf8', env: GIT.env, maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] });
 const git = (...a) => gitRun(repoArg, a).trim();
 const tryGit = (...a) => { try { return git(...a); } catch { return ''; } };
 
@@ -103,6 +109,7 @@ const globRe = (g, exact) => {
   } };
 };
 const expandBraces = (g) => {
+  if (g.length > GLOB_MAX) { warnOnce(`Glob "${clip(g)}" is longer than ${GLOB_MAX} characters; it was skipped.`); return []; }
   let out = [g];
   for (;;) {
     const next = []; let more = false;
@@ -385,11 +392,13 @@ function innerMods(f) {
     else if (c === '}') { if (stack.length && stack[stack.length - 1].depth === depth) { if (stack.pop().test) tests--; names = names.slice(0, -1); } depth--; }
   }
   const T = f.text, LS = lineIndex(T), lineOf = (p) => lineAt(LS, p) - 1;
-  let parens = null, braces = null; const semiAt = nextOf(C, ';'), braceAt = nextOf(C, '{'), marks = new Int32Array(line + 2);
+  let parens = null, braces = null; const semiAt = nextOf(C, ';'), braceAt = nextOf(C, '{'), marks = new Int32Array(line + 2), walked = new Map();
   for (const m of C.matchAll(/#\[cfg\(/g)) {
     const j = (parens || (parens = pairsOf(C, 40, 41))).get(m.index + m[0].length - 1); if (j == null) continue;
     if (!cfgTestOnly(T.slice(m.index + m[0].length, j))) continue;
-    let k = j + 1; while (k < C.length && /[\s\]]/.test(C[k])) k++; while (C.startsWith('#[', k)) { const e = C.indexOf(']', k); if (e < 0) { k = C.length; break; } k = e + 1; while (k < C.length && /\s/.test(C[k])) k++; }
+    let k = j + 1; while (k < C.length && /[\s\]]/.test(C[k])) k++;
+    const seen = []; while (C.startsWith('#[', k)) { const done = walked.get(k); if (done != null) { k = done; break; } seen.push(k); const e = C.indexOf(']', k); if (e < 0) { k = C.length; break; } k = e + 1; while (k < C.length && /\s/.test(C[k])) k++; }
+    for (const x of seen) walked.set(x, k);
     if (/^(pub(\([^)]*\))?\s+)?mod\s/.test(C.slice(k, k + 40))) continue;
     const semi = semiAt(k), brace = braceAt(k); let end;
     if (semi >= 0 && (brace < 0 || semi < brace)) end = semi; else if (brace >= 0) { const close = (braces || (braces = pairsOf(C, 123, 125))).get(brace); end = close == null ? C.length : close + 1; } else continue;

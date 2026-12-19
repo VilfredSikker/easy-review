@@ -303,12 +303,26 @@ test('a project rule covers only the parts it names, and rules are kept per repo
 });
 
 test('rules saved before repositories had an identity still load', async () => {
-  const { out, errors } = await inPage(null, (a) => {
+  const { out, errors } = await inPage(null, ([a, b]) => {
     localStorage.clear(); localStorage.setItem('er-rules:demo', JSON.stringify([{ id: 'r1', from: 'alpha', to: 'beta', fromName: 'alpha', toName: 'beta', kind: '', why: 'old', by: 'you', at: '2026-12-01' }]));
-    loadSnap(useImport(a, false)); return prjRules().map((r) => r.why);
-  }, JSON.stringify(twoLoops('c'.repeat(40))));
+    loadSnap(useImport(a, false)); const first = prjRules().map((r) => r.why), moved = [localStorage.getItem('er-rules:demo'), JSON.parse(localStorage.getItem('er-rules:demo@' + 'c'.repeat(40)) || '[]').length];
+    localStorage.setItem('er-rules:demo', JSON.stringify([{ id: 'r2', from: 'alpha', to: 'beta', kind: '', why: 'stale' }]));
+    PRJ.key = ''; const again = prjRules().map((r) => r.why);
+    loadSnap(useImport(b, false)); const other = prjRules().map((r) => r.why);
+    return { first, moved, again, other };
+  }, [JSON.stringify(twoLoops('c'.repeat(40))), JSON.stringify(twoLoops('d'.repeat(40)))]);
   assert.deepEqual(errors, []);
-  assert.deepEqual(out, ['old']);
+  assert.deepEqual(out.first, ['old']);
+  assert.deepEqual(out.moved, [null, 1]);
+  assert.deepEqual(out.again, ['old']);
+  assert.deepEqual(out.other, ['stale']);
+});
+
+test('architecture.json ports are looked up without the Object prototype', async () => {
+  const j = twoLoops('e'.repeat(40)); j.model.rules = { ports: { network: 'alpha' }, allowed: { alpha: ['beta'] } };
+  const { out, errors } = await inPage(null, (a) => { localStorage.clear(); loadSnap(useImport(a, false)); return [typeof S.portOf.constructor, typeof S.portOf.toString, S.portOf['x-net']]; }, JSON.stringify(j));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(out, ['undefined', 'undefined', 'alpha']);
 });
 
 test("Claude's instructions carry no repo text, and a task update waits for the person", async () => {
