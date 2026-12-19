@@ -46,18 +46,18 @@ const t0 = Date.now();
 
 mark("files");
 // ── files ───────────────────────────────────────────────────────────────────
-const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;
+const NOFOLLOW = fs.constants.O_NOFOLLOW || 0, NONBLOCK = fs.constants.O_NONBLOCK || 0;
 const readCapped = (p, max = 16_000_000) => {
   let fd = null;
   try {
     const st = fs.lstatSync(p); if (!st.isFile() || st.size > max) return null;
-    fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW); const st2 = fs.fstatSync(fd); if (!st2.isFile() || st2.size > max) return null;
+    fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK); const st2 = fs.fstatSync(fd); if (!st2.isFile() || st2.size > max) return null;
     return fs.readFileSync(fd, 'utf8');
   } catch { return null; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
 };
 const read = (p) => readCapped(path.join(ROOT, p)) ?? '';
-const REAL_ROOT = (() => { try { return fs.realpathSync(ROOT); } catch { return ROOT; } })();
-const inTree = (p) => { try { const abs = path.join(ROOT, p); return !fs.lstatSync(abs).isSymbolicLink() && fs.realpathSync(abs).startsWith(REAL_ROOT + path.sep); } catch { return false; } };
+const REAL_ROOT = (() => { try { return fs.realpathSync(ROOT); } catch { return ROOT; } })(), ROOT_PREFIX = REAL_ROOT.endsWith(path.sep) ? REAL_ROOT : REAL_ROOT + path.sep;
+const inTree = (p) => { try { const abs = path.join(ROOT, p); return !fs.lstatSync(abs).isSymbolicLink() && fs.realpathSync(abs).startsWith(ROOT_PREFIX); } catch { return false; } };
 const CODE = /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|astro|py|go)$/;
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|out|target|\.next|\.nuxt|\.svelte-kit|\.output|coverage|__pycache__|\.venv|venv|env|site-packages|\.git)(\/|$)|\.min\.(js|mjs)$|\.bundle\.js$/;
 const listed = git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean);
