@@ -45,7 +45,7 @@ before(() => {
 });
 after(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
-const cat = (rel) => (j.files.find((f) => f[0] === rel) || [])[4] || 'prod';
+const cat = (rel) => { const f = j.files.find((x) => x[0] === rel); assert.ok(f, rel + ' is in the output'); return f[4] || 'prod'; };
 test('a module gated on test, or on a test-named feature, is test code', () => {
   assert.equal(cat('crates/svc/src/test_support.rs'), 'test');
   assert.equal(cat('crates/svc/src/fakes.rs'), 'test');

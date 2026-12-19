@@ -172,6 +172,12 @@ test-ui:
 test-ui-browser *ARGS:
     scripts/browser-tests.sh {{ARGS}}
 
+# er Map tests: the extractor and the page (tools/er-arch-map, node --test).
+# The page tests use the Playwright package from desktop-ui and a local Chrome.
+[group('test')]
+test-er-map *ARGS:
+    scripts/er-map-tests.sh {{ARGS}}
+
 # Test the entire workspace (slow — compiles Tauri into target/).
 [group('test')]
 test-all:

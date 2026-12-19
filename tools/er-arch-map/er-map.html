@@ -461,7 +461,7 @@ function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boole
 const PRJ = { key: '', list: [] };
 const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name : 'easy-review');
 function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { PRJ.list = JSON.parse(localStorage.getItem(k) || '[]'); } catch (_) { PRJ.list = []; } } return PRJ.list; }
-function prjSave() { try { localStorage.setItem(prjKey(), JSON.stringify(PRJ.list)); } catch (_) {} cache = new Map(); if (S) S.recCache = null; if (typeof LIB !== 'undefined') LIB.foundKey = ''; }
+function prjSave() { try { localStorage.setItem(prjKey(), JSON.stringify(PRJ.list)); } catch (_) {} cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } if (typeof LIB !== 'undefined') LIB.foundKey = ''; }
 const prjUnder = (id, ref, name) => isUnder(id, ref) || (!!name && segs(id).some((_, i, a) => (byId[a.slice(0, i + 1).join('/')] || {}).name === name));
 function prjMatch(ed) { for (const r of prjRules()) if (prjUnder(ed.a, r.from, r.fromName) && prjUnder(ed.b, r.to, r.toName) && (!r.kind || r.kind === ed.kind)) return r; return null; }
 function classify(anc, ca, cb, ed) {
@@ -507,10 +507,11 @@ function build(viewId, edges) {
     let from, to, cls, boundary = false;
     if (inA && inB) {
       const ca = childAt(ed.a, viewId), cb = childAt(ed.b, viewId);
-      if (ca === cb || ca === viewId || cb === viewId) continue;
+      if (ca === cb || ca === viewId || cb === viewId || !byId[ca] || !byId[cb]) continue;
       from = ca; to = cb; cls = classify(viewId, ca, cb, ed);
     } else {
       const l = lca(ed.a, ed.b), ca = childAt(ed.a, l), cb = childAt(ed.b, l);
+      if (!byId[ca] || !byId[cb] || !byId[l]) continue;
       cls = classify(l, ca, cb, ed); boundary = true;
       const inside = inA ? childAt(ed.a, viewId) : childAt(ed.b, viewId), outside = inA ? cb : ca, mine = inA ? ca : cb;
       if (!ghosts.has(outside)) ghosts.set(outside, { id: 'g:' + outside, real: outside, side: byId[outside].layer < byId[mine].layer ? 'top' : 'bot' });
@@ -783,7 +784,7 @@ function layout(vw, w, h) {
 /* ───────── render ───────── */
 const svg = $('svg'), stage = $('stage');
 let L = null, VW = null, PT = null, vb = [0, 0, 1000, 600], minis = {};
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n);
 const pct = x => Math.round(x * 100) + '%';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -956,7 +957,7 @@ function sysLevels() { return Object.values(byId).filter(n => n.children && !n.v
 function applySpec(sp) {
   const L0 = sp.level, under = id => isUnder(id, L0), V = byId[L0], E = S.edges, out = [];
   const lowest = () => Math.max(...V.children.filter(c => c.kind !== 'external' && !c.virtual).map(c => c.layer));
-  if (sp.type === 'merge') { const mv = id => isUnder(id, sp.from) ? sp.into : id; S.edges = E.map(e => Object.assign({}, e, { a: mv(e.a), b: mv(e.b) })).filter(e => e.a !== e.b); const par = byId[parentOf(sp.from)]; if (par && par.children) par.children = par.children.filter(c => c.id !== sp.from); return; }
+  if (sp.type === 'merge') { const mv = id => isUnder(id, sp.from) ? sp.into : id, mvAll = list => list.map(e => isUnder(e.a, sp.from) || isUnder(e.b, sp.from) ? Object.assign({}, e, { a: mv(e.a), b: mv(e.b) }) : e).filter(e => e.a !== e.b); S.edges = mvAll(E); S.fcur = mvAll(S.fcur || []); const par = byId[parentOf(sp.from)]; if (par && par.children) par.children = par.children.filter(c => c.id !== sp.from); return; }
   if (sp.type === 'cut') { const [f, t] = sp.key.split('>'); S.edges = E.filter(e => !(isUnder(e.a, f) && isUnder(e.b, t))); return; }
   if (sp.type === 'shared') {
     const backs = view(L0, null).tangles.flatMap(t => t.back).map(k => k.split('>')); if (!backs.length) return; const sid = addVirtual(L0, 'shared', lowest());
@@ -980,14 +981,30 @@ function applySpec(sp) {
     S.edges = out;
   }
 }
+const VIEW_SPECS = new Set(['shared', 'viaService', 'viaPort', 'reroute']);
+function cutAll(specs) {
+  const keys = new Set(), odd = [];
+  for (const sp of specs) { const [f, t] = sp.key.split('>'); if (f && t && parentOf(f) === parentOf(t) && f !== t) keys.add(f + '>' + t); else odd.push([f, t]); }
+  const hit = e => { const a = segs(e.a), b = segs(e.b); for (let k = 1, pa = '', pb = ''; k <= Math.min(a.length, b.length); k++) { pa = pa ? pa + '/' + a[k - 1] : a[k - 1]; pb = pb ? pb + '/' + b[k - 1] : b[k - 1]; if (keys.has(pa + '>' + pb)) return true; if (pa !== pb) return false; } return false; };
+  S.edges = S.edges.filter(e => !hit(e) && !odd.some(([f, t]) => isUnder(e.a, f) && isUnder(e.b, t)));
+}
 function rebuildSim() {
   const gone = c => state.func && !c.children && c.kind !== 'external' && c.locRaw > 0 && (c.locNf || 0) >= c.locRaw;
   const strip = n => { if (n.all) { n.children = n.all.filter(c => !gone(c)); n.children.forEach(strip); n.children = n.children.filter(c => !c.all || c.children.length); } }; strip(S.root);
   S.edges = S.baseEdges.map(e => Object.assign({}, e)); index(S); S.edges = S.edges.filter(e => byId[e.a] && byId[e.b]); cache = new Map();
-  for (const sp of S.applied) { applySpec(sp); index(S); cache = new Map(); }
+  if (S.fedges && (S.fbaseOf !== S.fedges || S.fbaseFunc !== state.func)) { S.fbase = S.fedges.filter(e => byId[e.a] && byId[e.b]).map(e => Object.assign({}, e, { w: e.w - (state.func ? e.nf : 0) })).filter(e => e.w > 0); S.fbaseOf = S.fedges; S.fbaseFunc = state.func; }
+  S.fcur = S.fbase || [];
+  const ap = S.applied;
+  for (let i = 0; i < ap.length;) {
+    if (ap[i].type === 'cut') { let k = i; while (k < ap.length && ap[k].type === 'cut') k++; cutAll(ap.slice(i, k)); cache = new Map(); i = k; continue; }
+    if (VIEW_SPECS.has(ap[i].type)) cache = new Map();
+    applySpec(ap[i]); cache = new Map(); i++;
+  }
+  if (ap.length) index(S);
+  cache = new Map();
 }
-function applyFilter() { S.baseEdges = S.rawEdges.map(e => Object.assign({}, e, { w: e.w - (state.func ? (e.nf || 0) : 0) })).filter(e => e.w > 0); rebuildSim(); fileFilter(); }
-function fileFilter() { S.fcur = (S.fedges || []).filter(e => byId[e.a] && byId[e.b]).map(e => Object.assign({}, e, { w: e.w - (state.func ? e.nf : 0) })).filter(e => e.w > 0); cache = new Map(); }
+function applyFilter() { S.baseEdges = S.rawEdges.map(e => Object.assign({}, e, { w: e.w - (state.func ? (e.nf || 0) : 0) })).filter(e => e.w > 0); rebuildSim(); }
+function fileFilter() { S.fbaseOf = null; rebuildSim(); }
 function nfNote() { const c = S.nfCats || {}, t = (c.test || 0) + (c.generated || 0) + (c.dev || 0) + (c.tooling || 0), parts = [[c.test, 'tests'], [c.generated, 'generated code'], [c.dev, 'stories and dev tools'], [c.tooling, 'build tooling']].filter(x => x[0]).map(x => `${fmt(x[0])} ${x[1]}`).join(', '); return state.func ? `Functional code only. Hidden: ${fmt(t)} lines (${parts}).` : `Showing everything, including ${fmt(t)} lines of non-functional code (${parts}).`; }
 function toggleSpec(sp) { const i = S.applied.findIndex(s => s.id === sp.id); if (i >= 0) S.applied.splice(i, 1); else S.applied.push(sp); rebuildSim(); state.sel = null; state.hover = null; render(); $('read').scrollTop = 0; }
 function resetAll() { for (const [id, m] of Object.entries(S.moves)) if (byId[id]) byId[id].layer = m.from; S.moves = {}; S.applied = []; rebuildSim(); state.sel = null; render(); $('read').scrollTop = 0; }
@@ -1003,6 +1020,13 @@ function simList(d, V) {
   if (!d || (!d.removed.length && !d.added.length && !d.parts.length)) return '';
   const row = (i, rm) => `<div class="r"><span class="${rm ? 'rm' : ''}">${esc(i.fn || nameOf(i.from))} → ${esc(i.tn || nameOf(i.to))}</span><span>${i.w}</span></div>`, top = a => a.slice().sort((x, y) => y.w - x.w), sum = a => a.reduce((s, i) => s + i.w, 0);
   return `<div class="chg">${d.parts.length ? `<div class="k">New part${d.parts.length > 1 ? 's' : ''}</div>${d.parts.map(p => `<div class="r"><span>${esc(p.name)}</span><span>in ${esc(V.layers[p.layer] || '')}</span></div>`).join('')}` : ''}${d.removed.length ? `<div class="k">Goes away · ${d.removed.length} dependencies, ${sum(d.removed)} references</div>${top(d.removed).slice(0, 6).map(i => row(i, true)).join('')}${d.removed.length > 6 ? `<div class="note">and ${d.removed.length - 6} more</div>` : ''}` : ''}${d.added.length ? `<div class="k">Appears · ${d.added.length} dependencies, ${sum(d.added)} references</div>${top(d.added).slice(0, 6).map(i => row(i)).join('')}${d.added.length > 6 ? `<div class="note">and ${d.added.length - 6} more</div>` : ''}` : ''}</div>`;
+}
+const simKey = () => [state.snap, state.func, JSON.stringify(S.applied.map(s => s.id)), Object.keys(S.moves).map(k => k + ':' + (byId[k] ? byId[k].layer : '')).join(), prjKey(), prjRules().length].join('|');
+function previewCached(sp) {
+  const key = [simKey(), state.path, state.pr ? state.pr.id : ''].join('|');
+  if (!S.preCache || S.preCache.key !== key) S.preCache = { key, m: new Map() };
+  if (!S.preCache.m.has(sp.id)) { const keep = cache; S.preCache.m.set(sp.id, previewSpec(sp)); cache = keep; }
+  return S.preCache.m.get(sp.id);
 }
 function previewSpec(sp) {
   const ap = S.applied.slice(), before = VW.items; S.applied = ap.concat([sp]); rebuildSim();
@@ -1035,7 +1059,7 @@ function happyBox() {
   if (isFileLevel(state.path)) return '';
   const ps = PROPS = proposals(); if (!ps.length) return '';
   const sim = ps.filter(p => !p.nosim), rest = sim.filter(p => !p.on);
-  return `<div class="stack"><h3>Happy path <b>${ps.length}</b></h3><p class="note">Structures that would settle what is flagged here. Try one and the map and every count are redrawn as if it existed.</p>${ps.map((p, i) => `<div class="prop ${p.on ? 'on' : ''}" data-prophl="${i}"><span class="badge declared">${esc(p.pattern)}</span><b>${esc(p.title)}</b><p>${esc(p.text)}</p>${p.nosim || p.on ? '' : (() => { const d = p.pre = previewSpec(p.sp), was = countsOf(VW), delta = [['back-references', 0], ['pointing up', 1], ['rule bends', 2]].filter(x => was[x[1]] !== d.now[x[1]]).map(x => `${x[0]} ${was[x[1]]} → ${d.now[x[1]]}`).join(', '); return `<div class="k" style="font:600 10px var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--tx3)">What it would change here</div>${simList(d, { layers: d.layers })}<p style="color:var(--tx)">${delta ? 'Result: ' + delta + '.' : 'The exception counts stay the same; the pattern above changes.'}</p><span class="note">Hover this card to see the affected lines on the map.</span>`; })()}${p.nosim ? '<span class="note">Not simulated. It needs a look inside the part first.</span>' : `<button type="button" class="openbtn" data-prop="${i}">${p.on ? 'Undo' : 'Try it'}</button>`}</div>`).join('')}${rest.length > 1 ? '<button type="button" class="linkbtn" data-propall style="text-align:left">Try them all together</button>' : ''}</div>`;
+  return `<div class="stack"><h3>Happy path <b>${ps.length}</b></h3><p class="note">Structures that would settle what is flagged here. Try one and the map and every count are redrawn as if it existed.</p>${ps.map((p, i) => `<div class="prop ${p.on ? 'on' : ''}" data-prophl="${i}"><span class="badge declared">${esc(p.pattern)}</span><b>${esc(p.title)}</b><p>${esc(p.text)}</p>${p.nosim || p.on ? '' : (() => { const d = p.pre = previewCached(p.sp), was = countsOf(VW), delta = [['back-references', 0], ['pointing up', 1], ['rule bends', 2]].filter(x => was[x[1]] !== d.now[x[1]]).map(x => `${x[0]} ${was[x[1]]} → ${d.now[x[1]]}`).join(', '); return `<div class="k" style="font:600 10px var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--tx3)">What it would change here</div>${simList(d, { layers: d.layers })}<p style="color:var(--tx)">${delta ? 'Result: ' + delta + '.' : 'The exception counts stay the same; the pattern above changes.'}</p><span class="note">Hover this card to see the affected lines on the map.</span>`; })()}${p.nosim ? '<span class="note">Not simulated. It needs a look inside the part first.</span>' : `<button type="button" class="openbtn" data-prop="${i}">${p.on ? 'Undo' : 'Try it'}</button>`}</div>`).join('')}${rest.length > 1 ? '<button type="button" class="linkbtn" data-propall style="text-align:left">Try them all together</button>' : ''}</div>`;
 }
 function goodBox() {
   const its = [...VW.items.values()].filter(i => i.w > 0), kids = VW.V.children.filter(k => k.kind !== 'external'), clean = kids.filter(k => !BAD.has(k.id));
@@ -1095,7 +1119,7 @@ function renderRead() {
   // how things talk
   const kinds = {}; its.filter(i => i.w > 0).forEach(i => Object.entries(i.kinds).forEach(([k, w]) => { kinds[k] = (kinds[k] || 0) + w; }));
   const KN = { net: 'network calls', import: 'imports', ipc: 'IPC commands', event: 'events', spawn: 'process spawns', fs: 'file reads and writes' };
-  if (Object.keys(kinds).length > 1) h.push(`<div class="stack"><h3>How parts talk</h3><div class="kinds">${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, w]) => `<button type="button" class="kind" data-kind="${k}" aria-pressed="${!!(state.sel && state.sel.pid === 'kind:' + k)}"><b>${w.toLocaleString()}</b> ${KN[k] || k}</button>`).join('')}</div></div>`);
+  if (Object.keys(kinds).length > 1) h.push(`<div class="stack"><h3>How parts talk</h3><div class="kinds">${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, w]) => `<button type="button" class="kind" data-kind="${esc(k)}" aria-pressed="${!!(state.sel && state.sel.pid === 'kind:' + k)}"><b>${w.toLocaleString()}</b> ${esc(KN[k] || k)}</button>`).join('')}</div></div>`);
   // exceptions
   const ex = [];
   T.forEach((t, i) => { const rows = t.back.map(k => VW.items.get(k)).filter(Boolean).sort((a, b) => b.w - a.w); ex.push(`<div class="grp"><button type="button" class="grp-h" data-pat="tangle:${i}">${t.nodes.length > 2 ? 'Tangle' : 'Loop'}: ${esc(t.nodes.slice(0, 4).map(nameOf).join(', '))}${t.nodes.length > 4 ? ` +${t.nodes.length - 4}` : ''}<span>held by ${rows.length}</span></button><button type="button" class="linkbtn" data-ring="${i}" style="text-align:left;padding:0 8px 4px">Show only this ${t.nodes.length > 2 ? 'tangle' : 'loop'}, as a ring</button>${rows.some(r => r.w <= 2 && r.w > 0) && !isFileLevel(state.path) ? `<button type="button" class="linkbtn" data-cutquick="${i}" style="text-align:left;padding:0 8px 4px">Try cutting the ${rows.filter(r => r.w <= 2 && r.w > 0).length} quick ones</button>` : ''}${rows.map(it => exRow(it, it.w <= 2 ? '<span class="tag thin">quick cut</span>' : '')).join('')}</div>`); });
@@ -1123,7 +1147,7 @@ function renderInsp() {
     const lv = it.leaves.slice().sort((a, b) => b.w - a.w), rel = id => segs(id).slice(segs(state.path).length).map((_, i, a) => { const full = segs(state.path).concat(a.slice(0, i + 1)).join('/'); return byId[full] ? byId[full].name : a[i]; }).join(' › ') || nameOf(id);
     const CN = { follow: 'Follows the layers', side: 'Sideways', sanc: 'Allowed on purpose', bend: 'Bends a rule', break: it.cls.loop ? 'Closes a loop' : 'Points up' };
     el.innerHTML = `${X}<div class="stack"><div class="eyebrow">Dependency</div><h2>${esc(nameOf(it.from))} → ${esc(nameOf(it.to))}</h2><div class="row"><span class="pill c-${it.cat}">${CN[it.cat]}</span>${it.status === 'added' ? '<span class="tag new">added by PR</span>' : ''}${it.status === 'removed' ? '<span class="tag fixed">removed by PR</span>' : ''}</div><p>${esc(it.cls.reason)}</p><p class="note">${esc(it.cls.rule || '')}${it.boundary ? ' · judged one level up' : ''}</p></div>
-      <div class="kv"><div><span>References</span><b>${it.status && it.baseW !== it.w ? `${it.baseW} → ${it.w}` : it.w}</b></div><div><span>Carried as</span><b style="font-size:12.5px">${Object.keys(it.kinds).join(', ')}</b></div></div>
+      <div class="kv"><div><span>References</span><b>${it.status && it.baseW !== it.w ? `${it.baseW} → ${it.w}` : it.w}</b></div><div><span>Carried as</span><b style="font-size:12.5px">${esc(Object.keys(it.kinds).join(', '))}</b></div></div>
       <div class="stack"><h3>Made of</h3><div class="rel" style="grid-template-columns:minmax(0,1fr) 34px">${lv.slice(0, 10).map(l => `<span class="mono" style="font-size:11.5px;overflow-wrap:anywhere">${esc(rel(l.a))} → ${esc(rel(l.b))}${l.added ? ' <span class="tag new">new</span>' : ''}</span><span class="n">${l.w}</span>`).join('')}</div>${lv.length > 10 ? `<p class="note">and ${lv.length - 10} more</p>` : ''}</div>
       ${evidenceBox(it)}
       ${typeof prjInspHtml === 'function' ? prjInspHtml(it) : ''}
@@ -1241,7 +1265,7 @@ function renderArch() {
     <div class="glance"><div><b>${fmt(byId[''].loc)}</b><span>lines in ${leafs.length} parts, ${levels.length} levels deep</span></div><div><b>${new Set(CR.flatMap(r => [r.pa, r.pb])).size}</b><span>processes and stores that exchange messages</span></div><div><b style="color:${tN ? 'var(--break)' : 'var(--good)'}">${tN}</b><span>tangle${tN === 1 ? '' : 's'} of parts that reach each other in a circle</span></div><div><b>${cheap} / ${leafs.length}</b><span>parts with two or fewer dependents: cheap to change</span></div></div>
     <section><h2>Patterns, system-wide</h2><p class="sub">Each row is checked against the references in the code. Statuses marked from a document say so in the text.</p><div class="tblwrap"><table><thead><tr><th>Pattern</th><th>Status</th><th>What the code shows</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td style="min-width:200px"><b>${esc(r.name)}</b><br><span class="note">${esc(r.what)}</span><br>${libLink(r.pid || r.name, 'Read about it')}</td><td><span ${stc(r.st)} ${r.st === 'absent' ? '' : ''}>${r.st === 'absent' ? '<span class="stt">Absent</span>' : /to avoid/.test(r.name) && r.st === 'holds' ? 'Avoided' : STL[r.st]}</span></td><td>${esc(r.ev)}</td><td><button type="button" class="linkbtn" data-archjump="${esc(r.level)}" data-pid="${esc(r.pid)}" style="white-space:nowrap">Show on map</button></td></tr>`).join('')}</tbody></table></div></section>
     ${typeof prjSectionHtml === 'function' ? prjSectionHtml() : ''}
-    <section><h2>Messages between processes</h2><p class="sub">Everything here runs on one machine, but each crossing below behaves like a network call: it can be slow, fail, or arrive out of order. "Shared library" is the code linked into each app; calls into it are ordinary function calls and are not listed.</p><div class="tblwrap"><table><thead><tr><th>From → to</th><th>How</th><th>Sites</th><th>Sent from</th><th>What that means</th></tr></thead><tbody>${CR.map(r => `<tr><td><b>${pname(r.pa)}</b> → <b>${pname(r.pb)}</b></td><td style="white-space:nowrap">${KIND_NAT[r.kind][0]}</td><td class="num">${r.w.toLocaleString()}</td><td class="num" style="color:${r.src.size > 3 ? 'var(--bend)' : 'inherit'}">${r.src.size} part${r.src.size > 1 ? 's' : ''}</td><td>${KIND_NAT[r.kind][1]}</td></tr>`).join('')}</tbody></table></div></section>
+    <section><h2>Messages between processes</h2><p class="sub">Everything here runs on one machine, but each crossing below behaves like a network call: it can be slow, fail, or arrive out of order. "Shared library" is the code linked into each app; calls into it are ordinary function calls and are not listed.</p><div class="tblwrap"><table><thead><tr><th>From → to</th><th>How</th><th>Sites</th><th>Sent from</th><th>What that means</th></tr></thead><tbody>${CR.map(r => `<tr><td><b>${esc(pname(r.pa))}</b> → <b>${esc(pname(r.pb))}</b></td><td style="white-space:nowrap">${esc((KIND_NAT[r.kind] || [r.kind])[0])}</td><td class="num">${r.w.toLocaleString()}</td><td class="num" style="color:${r.src.size > 3 ? 'var(--bend)' : 'inherit'}">${r.src.size} part${r.src.size > 1 ? 's' : ''}</td><td>${esc((KIND_NAT[r.kind] || ['', ''])[1])}</td></tr>`).join('')}</tbody></table></div></section>
     <div class="two">
       <section><h2>State and who writes it</h2><p class="sub">State with one writer is easy to reason about. State with many needs locks, merges or luck.</p><div class="tblwrap"><table><thead><tr><th>State</th><th>Shape</th><th>How it is kept</th></tr></thead><tbody>${A.state.map(s => `<tr><td><b>${esc(s[0])}</b></td><td><span class="stt s-${s[2]}">${esc(s[1])}</span></td><td>${esc(fill(s[3]))}</td></tr>`).join('')}${W && !W.length ? '<tr><td><b>Files on disk</b></td><td><span class="stt s-holds">No writers</span></td><td>No code in the repo writes files. State lives elsewhere: a database or a service, reached over the network.</td></tr>' : ''}${W && W.length ? `<tr><td><b>Files on disk</b></td><td><span class="stt s-${W[0][1] / wTot >= .8 ? 'holds' : 'against'}">${W[0][1] / wTot >= .8 ? 'Single writer' : 'Many writers'}</span></td><td>${W.length} parts have code that creates, writes, renames or removes files${state.func ? '' : ' (tests included)'}.<div class="wbar" style="margin-top:8px">${W.slice(0, 7).map(x => `<span class="mono" style="overflow-wrap:anywhere">${esc(fullName(x[0]))}</span><span class="br"><i style="width:${x[1] / W[0][1] * 100}%"></i></span><span class="n">${x[1]}</span>`).join('')}</div></td></tr>` : W ? '' : '<tr><td colspan="3" class="note">Counting write sites…</td></tr>'}</tbody></table></div></section>
       <section><h2>One-way and two-way doors</h2><p class="sub">A two-way door is a decision you can walk back through. A one-way door is one that many parts, or code outside the repo, now lean on.</p><div class="tblwrap"><table><thead><tr><th>Decision</th><th>Door</th><th>Why, from the code</th></tr></thead><tbody>${A.decisions.length ? '' : '<tr><td colspan="3" class="note">No decisions recorded. Add them under "decisions" in architecture.json, each with a ref, a title, a door ("one" or "two") and why.</td></tr>'}${A.decisions.map(d => `<tr><td><b>${esc(d[1])}</b><br><span class="note">${esc(d[0])}</span></td><td><span class="stt s-${d[2] === 'one' ? 'against' : 'holds'}">${d[2] === 'one' ? 'One-way' : 'Two-way'}</span></td><td>${esc(fill(d[3]))}</td></tr>`).join('')}</tbody></table></div><p class="note">Door types are a reading of each decision, written for this prototype. The table below is computed.</p>
@@ -1263,6 +1287,11 @@ function evData(it) {
   return { n, nFiles: files.size + unlisted, SS, FF, ty: tot ? SS.filter(x => /^[A-Z]/.test(x[0].split(/::| · /).pop())).reduce((s, x) => s + x[1], 0) / tot : null };
 }
 function buildPlan() {
+  const key = [simKey(), !!S.ev].join('|');
+  if (S.planCache && S.planCache.key === key) return S.planCache.P;
+  const P = buildPlanNow(); S.planCache = { key, P }; return P;
+}
+function buildPlanNow() {
   const ap = S.applied; S.applied = []; rebuildSim();
   const lv = sysLevels(), tot = () => { let b = 0, r = 0, t = 0; for (const l of lv) { const v = view(l, null), c = countsOf(v); b += c[0] + c[1]; r += c[2]; t += v.tangles.length; } return { b, r, t }; };
   const base = tot(), cuts = [], builds = [], bends = [], save = [VW, PT, state.path];
@@ -1323,21 +1352,31 @@ function renderPlan() {
 
 /* ───────── import: an er-arch.json written by er-arch-extract ───────── */
 const slugId = s => String(s).replace(/^\(|\)$/g, '').replace(/[^\w.-]+/g, '·').replace(/^·|·$/g, '') || 'root';
-function layerKids(kids, id, edges) {
-  const cid = x => { if (x === id || !x.startsWith(id + '/')) return null; const rest = x.slice(id.length + 1), k = kids.find(c => { const r = c.id.slice(id.length + 1); return rest === r || rest.startsWith(r + '/'); }); return k ? k.id : null; };
-  const adj = new Map(kids.map(k => [k.id, new Set()])); for (const e of edges) { const a = cid(e.a), b = cid(e.b); if (a && b && a !== b) adj.get(a).add(b); }
+function edgesByLca(edges) { const m = new Map(); for (const e of edges) { const l = lca(e.a, e.b); if (!m.has(l)) m.set(l, []); m.get(l).push(e); } return m; }
+function layerKids(kids, id, byLca) {
+  const adj = new Map(kids.map(k => [k.id, new Set()])), cid = x => { if (x === id || !isUnder(x, id)) return null; const c = childAt(x, id); return adj.has(c) ? c : null; };
+  for (const e of byLca.get(id) || []) { const a = cid(e.a), b = cid(e.b); if (a && b && a !== b) adj.get(a).add(b); }
   let ix = 0; const idx = new Map(), low = new Map(), st = [], on = new Set(), comp = new Map(); let cn = 0;
   const go = v => { idx.set(v, ix); low.set(v, ix); ix++; st.push(v); on.add(v); for (const x of adj.get(v)) { if (!idx.has(x)) { go(x); low.set(v, Math.min(low.get(v), low.get(x))); } else if (on.has(x)) low.set(v, Math.min(low.get(v), idx.get(x))); } if (low.get(v) === idx.get(v)) { let x; do { x = st.pop(); on.delete(x); comp.set(x, cn); } while (x !== v); cn++; } };
   for (const k of kids) if (!idx.has(k.id)) go(k.id);
   const pred = new Map(); for (const [a, s] of adj) for (const b of s) { const ca = comp.get(a), cb = comp.get(b); if (ca !== cb) { if (!pred.has(cb)) pred.set(cb, new Set()); pred.get(cb).add(ca); } }
   const memo = new Map(), depth = c => { if (memo.has(c)) return memo.get(c); memo.set(c, 0); let d = 0; for (const p of (pred.get(c) || [])) d = Math.max(d, 1 + depth(p)); memo.set(c, d); return d; };
   let mx = 0; kids.forEach(k => { k.layer = depth(comp.get(k.id)); mx = Math.max(mx, k.layer); }); if (mx > 5) { kids.forEach(k => { k.layer = Math.round(k.layer * 5 / mx); }); mx = 5; }
-  kids.forEach(k => { if (k.children) { k.layers = layerKids(k.children, k.id, edges); k.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; k.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
+  kids.forEach(k => { if (k.children) { k.layers = layerKids(k.children, k.id, byLca); k.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; k.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   return Array.from({ length: mx + 1 }, (_, i) => mx === 0 ? 'Files' : i === 0 ? 'Entry' : i === mx ? 'Leaves' : 'Depth ' + i);
 }
-function importArch(j) {
-  if (!j || j.format !== 'er-arch/1' || !Array.isArray(j.files) || !Array.isArray(j.edges) || !Array.isArray(j.parts)) throw new Error('This is not an er-arch.json file from er-arch-extract (format er-arch/1).');
-  const M = j.model || {}, declared = M.source === 'declared' && Array.isArray(M.layers) && M.layers.length, files = j.files, rules = M.rules || {};
+const EDGE_KINDS = new Set(['import', 'ipc', 'event', 'net', 'spawn', 'fs']);
+const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+const arr = x => Array.isArray(x) ? x : [];
+function cleanArch(j) {
+  const files = j.files.filter(Array.isArray).map(f => { const c = f.slice(); c[0] = String(f[0]); c[2] = num(f[2]); c[3] = num(f[3]); return c; }), at = i => Number.isInteger(i) && i >= 0 && i < files.length;
+  const edges = j.edges.filter(e => Array.isArray(e) && at(e[0]) && (typeof e[1] === 'string' || at(e[1]))).map(e => { const c = e.slice(); c[2] = EDGE_KINDS.has(e[2]) ? e[2] : 'import'; c[3] = num(e[3]); c[4] = num(e[4]); c[5] = arr(e[5]).filter(Array.isArray).map(x => [String(x[0]), num(x[1])]); c[6] = arr(e[6]).map(num); return c; });
+  const change = j.change && Array.isArray(j.change.files) ? Object.assign({}, j.change, { files: j.change.files.filter(Array.isArray).map(f => [Number.isInteger(f[0]) && at(f[0]) ? f[0] : -1, String(f[1]), String(f[2]), num(f[3]), num(f[4])]), deps: arr(j.change.deps).filter(d => Array.isArray(d) && at(d[0]) && (typeof d[1] === 'string' || at(d[1]))).map(d => [d[0], d[1], EDGE_KINDS.has(d[2]) ? d[2] : 'import', num(d[3]), num(d[4])]) }) : j.change;
+  return Object.assign({}, j, { files, edges, change, writers: arr(j.writers).filter(w => Array.isArray(w) && at(w[0])).map(w => [w[0], num(w[1]), num(w[2])]) });
+}
+function importArch(j0) {
+  if (!j0 || j0.format !== 'er-arch/1' || !Array.isArray(j0.files) || !Array.isArray(j0.edges) || !Array.isArray(j0.parts)) throw new Error('This is not an er-arch.json file from er-arch-extract (format er-arch/1).');
+  const j = cleanArch(j0), M = j.model || {}, declared = M.source === 'declared' && Array.isArray(M.layers) && M.layers.length, files = j.files, rules = M.rules || {};
   const layerNames = (declared ? M.layers : (j.inferredLayers && j.inferredLayers.length ? j.inferredLayers : ['All parts'])).concat(['Out of process']), lastL = layerNames.length - 1;
   const byPart = new Map(); files.forEach((f, i) => { if (!byPart.has(f[1])) byPart.set(f[1], []); byPart.get(f[1]).push(i); });
   const groups = new Map((M.groups || []).map(g => [g.id, g])), gfull = id => { const g = groups.get(id); return g && g.group && groups.has(g.group) && g.group !== id ? gfull(g.group) + '/' + id : id; }, full = new Map(j.parts.map(p => [p.id, p.group && groups.has(p.group) ? gfull(p.group) + '/' + p.id : p.id])), fid = x => full.get(slugId(x)) || (groups.has(slugId(x)) ? gfull(slugId(x)) : slugId(x));
@@ -1368,7 +1407,8 @@ function importArch(j) {
   // file-level edges, functional and test sites merged into one record each
   const fm = new Map(); for (const e of j.edges) { const a = nodeOf[e[0]], b = target(e[1]); if (!a || !b || a === b) continue; const k = a + '|' + b + '|' + e[2]; let r = fm.get(k); if (!r) { r = { a, b, kind: e[2], w: 0, nf: 0, sm: new Map(), l: [] }; fm.set(k, r); } r.w += e[4]; if (e[3]) r.nf += e[4]; e[5].forEach(([s, c]) => r.sm.set(s, (r.sm.get(s) || 0) + c)); r.l = r.l.concat(e[6]).slice(0, 3); }
   const fedges = [...fm.values()].map(r => ({ sanc: r.kind === 'event' ? 'Events flow up on purpose: the sender does not depend on who listens.' : undefined, a: r.a, b: r.b, w: r.w, nf: r.nf, kind: r.kind, s: [...r.sm.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5), l: r.l }));
-  leafParts.forEach(p => { if (p.children) { p.layers = layerKids(p.children, p.id, fedges); p.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; p.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
+  const byLca = edgesByLca(fedges);
+  leafParts.forEach(p => { if (p.children) { p.layers = layerKids(p.children, p.id, byLca); p.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; p.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   // part-level edges and evidence
   const partOfFile = i => full.get(files[i][1]) || files[i][1], pe = new Map(), ev = {}, evx = {};
   // exceptions from architecture.json. One that names a path glob covers only references made from files it matches
