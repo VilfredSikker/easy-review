@@ -2628,14 +2628,14 @@ mod tests {
     #[test]
     fn general_categories_include_convention() {
         let preamble = review_rules_preamble(".er", false, FindingCaps::general(), None);
-        assert!(preamble.contains("`convention`"));
+        assert!(preamble.contains("`api`, `convention` (breaks a rule"));
     }
 
     #[test]
     fn expert_categories_include_convention() {
         let prompt =
             build_expert_review_prompt_prepared_diff("branch", "/tmp/out", "security", HASH, None);
-        assert!(prompt.contains("`convention`"));
+        assert!(prompt.contains("`api-contract`, `convention`, or another"));
     }
 
     #[test]
