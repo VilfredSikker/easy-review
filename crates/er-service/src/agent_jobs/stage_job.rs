@@ -393,6 +393,7 @@ impl StageJob {
                     er_agent::agent_runtime::OutputProtocol::Plain
                 },
                 timeout,
+                strip_github_token: false,
             },
             prompt,
             work_dir: work_dir.clone(),

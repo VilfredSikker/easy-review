@@ -240,6 +240,7 @@ impl AgentInvocation {
             env: self.env.clone(),
             protocol: self.output_protocol,
             timeout,
+            strip_github_token: false,
         }
     }
 }

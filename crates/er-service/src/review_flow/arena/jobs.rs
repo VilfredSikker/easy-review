@@ -46,6 +46,7 @@ pub(crate) fn arena_job(
             env: command.env,
             protocol: command.protocol,
             timeout: command.timeout,
+            strip_github_token: false,
         },
         prompt: prompt.to_string(),
         work_dir: work_dir.to_string(),
