@@ -1,0 +1,137 @@
+# Repo memory is a repo-scoped store kind, keyed by the storage slug
+
+_Area: storage._
+
+A person's answer to a finding is kept as a Disposition (ADR 0105), but nothing
+carried it into a later review: the next round asked the same claim again.
+**Memory** is where that answer goes: short entries kept for one repository and
+handed to reviewers as input. It is a new kind, `memory`, version 1, in
+`memory.json`, with no migration because nothing on disk changes. The owner
+approved the key, the entry shape, the trust rule and the deterministic condense
+rule on 2026-12-19.
+
+## Decisions
+
+- **The key is the storage slug, not the bare repo name.** Memory lives at
+  `Scope::Repo { repo: er_core::slug::repo_storage_slug(owner, repo) }`, the
+  `repos/<owner-repo-hash>/` folder the view buckets already live in, not under
+  `er_git::slug::rules_key`'s bare name. With the bare name, `acme/widgets` and
+  `other/widgets` would share one file and a rule learned from one repository's
+  buckets would land in the other's memory. The payload carries
+  `repo: "owner/repo"` and the read refuses a payload whose `repo` differs, as
+  the risk-rules load does (ADR 0064). Risk rules keep their `rules_key` key for
+  1.0; ADR 0132 records the split. For 1.0 memory sits only in managed storage,
+  with the buckets it learns from; a copy committed in the repository is later
+  work.
+- **The payload and the entry.** The payload is `{ repo, entries }`. An entry
+  holds `id`, `text`, `source`, `origin`, `evidence`, `enabled`, `edited`, and
+  the two times `created_at` and `updated_at`. The kind is enveloped like every
+  stored kind (ADR 0063) and a newer version is refused as ADR 0056 says.
+- **Entry ids are deterministic.** `id` is a hash of the source plus the key
+  that names the entry within that source: `file` and `rule_key` for a setup
+  entry, `repeat_key` for a learned or user entry. A setup re-run, a second
+  condense pass and a CI run in another storage root make the same id for the
+  same entry, so they update one entry instead of adding a second.
+- **Sources are setup, learned and user, and an unknown source survives.**
+  `setup` comes from repo setup, `learned` from the condense rule, `user` from
+  a person. A value this build does not know parses as an unknown source
+  instead of making the file unreadable, so a newer writer's source (a bot,
+  say) does not make an older binary drop the entry (ADR 0056). Only the three
+  known sources have a group in the prompt order; an entry with a source this
+  build does not know stays in the file and is not rendered.
+- **Origin and edits.** A setup entry records `{file, hash, rule_key}`: the
+  instruction file, its hash at that read, and the rule within it. A learned
+  entry records `{repeat_key, lens, category}` from the newest record it
+  counted; a user entry has no origin. Editing a setup or learned entry sets
+  `edited`, and from then on it is a person's: a setup re-run, the condense rule
+  and the prompt order treat it as user-owned. A re-run or the rule never
+  touches it again.
+- **Evidence is portable.** `evidence` holds only what a record in the buckets
+  said: the repeat key, the PR number when there is one, the Disposition kind
+  and when it was recorded. It never holds a finding id, which the next review
+  regenerates, or an absolute path, so a CI cache in another storage root can
+  carry the entry.
+- **Each entry parses on its own, and unchanged content is not written.** One
+  entry a later version cannot read drops only itself, not the file (ADR 0079).
+  The times come from `er_core::clock::now_rfc3339`, the whole-second UTC format
+  ADR 0107's comparisons use. A write whose content is unchanged is skipped, so
+  a setup re-run or a second condense pass leaves the file's mtime alone.
+
+## Sources and trust
+
+Only the repository owner's and its collaborators' GitHub replies may ever
+become learned entries. In an open-source repository anyone can comment, so a
+reply from outside that group could plant a "never flag X" rule that reaches
+every later prompt. For 1.0 the condense rule reads Disposition records only: a
+GitHub reply neither counts toward its threshold nor supplies its text. That is
+stricter than the owner's trust rule and keeps outside text out of the file.
+
+A learned entry is written disabled and stays out of the prompts until a person
+enables it; the rule never changes `enabled`. Setup and user entries are
+enabled when written. A person rejecting a learned entry disables it and marks
+it `edited`, so the rule does not bring it back; rejecting needs no field of its
+own.
+
+## The condense rule
+
+A learned entry comes from a deterministic host rule, with no agent job and no
+model call. The service runs it after a dismissal of kind `wrong` or
+`does_not_matter` is written, off the key path, and publishes one Notice when it
+creates an entry.
+
+- **Trigger.** Three or more Disposition records of kind `wrong` or
+  `does_not_matter` that share one non-empty `repeat_key`, with `recorded_at`
+  inside the last 90 days, across all buckets of the repository. Records in one
+  bucket with the same `key` and `diff_hash` count once. `intentional` and
+  `fixed` never count, and a record with an empty or unparseable `recorded_at`
+  does not count. There is no lens-and-category trigger in 1.0: `repeat_key` is
+  file plus canonical title (`er_core::identity::no_repeat_key`), which is
+  narrow, and a lens-wide rule from three dismissals is too broad for a rule
+  with no judgment.
+- **What it writes.** An entry with source `learned`, written disabled. Its
+  origin is `{repeat_key, lens, category}` from the newest counted record, its
+  evidence the counted records, and its id the hash of `learned` and the
+  `repeat_key`. The host builds the text, at most 300 characters cut on a
+  character boundary: `Do not report "<title>" in <file>: dismissed <n> times
+  as wrong or not worth changing. Reasons given: <r1>; <r2>; <r3>.` The title
+  and file come from the newest counted record. The reasons are the distinct
+  non-empty ones, newest first, at most three, each cut to 80 characters; with
+  no reasons the second sentence is left out.
+- **Upsert.** An entry with `edited` set is never touched, the rule never
+  changes `enabled`, and unchanged content writes nothing.
+
+## The prompt cap and order
+
+Only enabled entries are candidates. The render admits at most 40 entries and
+4,096 bytes of rendered UTF-8 text, whichever it reaches first, adding entries
+in this order: user first (an entry with `edited` set counts as user), then
+learned, then setup. Inside a group, newest `updated_at` first, ties by `id`.
+Over the cap, entries are dropped whole from the end of that order; an entry is
+never cut in the middle. The render returns the text and the number left out, so
+the Memory page can say how many are not sent.
+
+A person's own words outlast a digest of files the prompt already half-carries
+through `review-md.md`, which is why user entries come first. A fixed order
+keeps prompt goldens and "a second run writes nothing" stable. Dropping whole
+entries means no rule reaches the model half-written.
+
+## REVIEW.md wins
+
+Where memory and REVIEW.md conflict, REVIEW.md wins (ADR 0046). The repository's
+own instructions outrank what er derived from its files or a person remembered
+locally.
+
+## Considered Options
+
+- **The bare repo name as the key.** Rejected: two owners' `widgets`
+  repositories would share one file, and the evidence the condense rule reads
+  sits under the storage-slug folder.
+- **An agent to condense the dismissals.** Rejected: it costs a model call and
+  adds judgment or text from outside the Dispositions where a deterministic host
+  rule is enough.
+- **A lens-and-category trigger as well.** Rejected: a lens-wide rule from three
+  dismissals is too broad for a rule with no judgment.
+- **Newest first across all sources.** Rejected: a freshly run setup digest of
+  files the prompt already sees would crowd out the person's own entry.
+- **Truncating an entry at the cap.** Rejected: a rule cut in the middle is
+  worse than no rule.
