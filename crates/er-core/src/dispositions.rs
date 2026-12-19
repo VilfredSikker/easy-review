@@ -77,7 +77,7 @@ pub fn from_finding(
     stamp: Stamp<'_>,
 ) -> FindingDisposition {
     FindingDisposition {
-        key: finding_key(file, finding.line_start, &finding.title),
+        key: finding_key(file, finding.line_start, finding.hunk_index, &finding.title),
         repeat_key: no_repeat_key(file, &finding.title),
         finding_id: finding.id.clone(),
         file: file.to_string(),
@@ -201,7 +201,7 @@ mod tests {
         let held = record(DispositionKind::Wrong, "h1");
         assert_eq!(
             held.key,
-            finding_key("src/a.rs", Some(10), "Missing null check")
+            finding_key("src/a.rs", Some(10), None, "Missing null check")
         );
         assert_eq!(
             held.repeat_key,

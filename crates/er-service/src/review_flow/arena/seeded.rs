@@ -81,7 +81,7 @@ pub(super) fn dedupe_flow_findings_filtered(
                 continue;
             }
             for finding in &file_review.findings {
-                let id = finding_key(path, finding.line_start, &finding.title);
+                let id = finding_key(path, finding.line_start, finding.hunk_index, &finding.title);
                 match out.iter_mut().find(|f| f.id == id) {
                     Some(existing) => {
                         if !existing.raised_by.iter().any(|r| r == def.id) {
@@ -124,7 +124,7 @@ fn read_general_findings(
             if !finding.lens.is_empty() && finding.lens != "general" {
                 continue;
             }
-            let id = finding_key(file, finding.line_start, &finding.title);
+            let id = finding_key(file, finding.line_start, finding.hunk_index, &finding.title);
             findings.push(from_expert_finding(file, finding, "general", id));
         }
     }
@@ -548,7 +548,7 @@ mod tests {
             assert_eq!(out[0].raised_by, vec!["general", "security"]);
             assert_eq!(
                 out[0].id,
-                finding_key("src/a.rs", Some(10), "unchecked user input")
+                finding_key("src/a.rs", Some(10), None, "unchecked user input")
             );
         });
     }
@@ -849,6 +849,43 @@ mod tests {
             let titles: Vec<&str> = out.iter().map(|f| f.title.as_str()).collect();
             assert!(titles.contains(&"unchecked user input"));
             assert!(titles.contains(&"missing timeout on retry"));
+        });
+    }
+
+    #[test]
+    fn same_title_deleted_lines_in_two_hunks_stay_two_rows() {
+        let dir = tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                dir.path(),
+                er_store::ExpertId::new("security").unwrap(),
+                json!({
+                    "version": 1,
+                    "expert_id": "security",
+                    "diff_hash": HASH,
+                    "files": { "src/a.rs": { "findings": [
+                        {
+                            "id": "security-1", "severity": "medium",
+                            "title": "removed bounds check",
+                            "description": "removed bounds check — body",
+                            "hunk_index": 0
+                        },
+                        {
+                            "id": "security-2", "severity": "medium",
+                            "title": "removed bounds check",
+                            "description": "removed bounds check — body",
+                            "hunk_index": 2
+                        }
+                    ] } },
+                }),
+            );
+
+            let out = dedupe_expert_findings(dir.path().to_str().unwrap(), HASH, "");
+
+            assert_eq!(out.len(), 2, "different hunks, different findings");
+            let mut hunks: Vec<Option<usize>> = out.iter().map(|f| f.hunk_index).collect();
+            hunks.sort();
+            assert_eq!(hunks, vec![Some(0), Some(2)]);
         });
     }
 

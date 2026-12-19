@@ -1993,6 +1993,7 @@ mod tests {
         ai.arbiter_graded_keys = HashSet::from([er_core::identity::finding_key(
             "src/auth.rs",
             Some(2),
+            None,
             "Shared claim",
         )]);
         scene.ai(|state| *state = ai);
@@ -2221,6 +2222,7 @@ mod tests {
         let graded = HashSet::from([er_core::identity::finding_key(
             "src/lib.rs",
             Some(42),
+            None,
             "Shared claim",
         )]);
         let filtered: Vec<&er_core::review::Finding> = [&general, &security, &ordinary, &hidden]

@@ -1,0 +1,8 @@
+HTTP/2.0 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: 350
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4982
+X-Ratelimit-Reset: 1795707455
+
+{"data":{"repository":{"f0":{"text":"# Review rules\n\n- Report broken contracts, data loss and wrong results first.\n- Skip formatting, naming and import order.\n- Cite the line a finding is about.\n","isBinary":false,"isTruncated":false,"byteSize":158},"f1":null,"f2":null},"rateLimit":{"cost":1,"remaining":4982,"resetAt":"2026-11-26T15:00:00Z"}}}

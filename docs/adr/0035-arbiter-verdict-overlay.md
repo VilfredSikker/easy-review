@@ -42,8 +42,9 @@ Nothing but the arbiter writes that file, and the arbiter writes nothing else.
 Findings are content-addressed for the purpose of matching. `arena/identity.rs`
 already provides `finding_id` as `sha1(file + nearest_function + canonical_finding_text)`,
 stable across runs and tested for it; a `Finding` carries no `nearest_function`, so
-the variant used here is `finding_key` — `sha1(file + line + canonical(title))` over
-the existing `canonical_finding_text` normaliser.
+the variant used here is `finding_key` — `sha1(file + anchor + canonical(title))` over
+the existing `canonical_finding_text` normaliser, where the anchor is the line, or the
+hunk index for a finding with no line.
 
 The anchor line is in the key because two *different* issues can share a title in one
 file, and the key has to be unique per row: with title alone they collide and one is
