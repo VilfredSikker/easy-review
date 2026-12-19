@@ -101,4 +101,48 @@ mod tests {
         let after = std::fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(before, after);
     }
+
+    #[test]
+    fn a_case_mismatched_repo_reads_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        let key = memory_key("Acme", "Widgets").unwrap();
+        let artifact = MemoryArtifact {
+            repo: "Acme/Widgets".to_string(),
+            entries: vec![entry("a", "remembered")],
+        };
+        let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT).unwrap();
+        store.write_durable_locked(&guard, &key, &artifact).unwrap();
+        drop(guard);
+        let loaded =
+            load_memory("acme", "widgets", &store).expect("reads back under a different case");
+        assert_eq!(loaded.repo, "Acme/Widgets");
+        assert_eq!(loaded.entries.len(), 1);
+    }
+
+    #[test]
+    fn two_concurrent_updates_both_land() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let mut handles = Vec::new();
+        for id in ["a", "b"] {
+            let store = store.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let current = load_memory("acme", "widgets", &store)
+                    .map(|artifact| artifact.entries)
+                    .unwrap_or_default();
+                let mut entries = current;
+                entries.push(entry(id, id));
+                barrier.wait();
+                update_memory("acme", "widgets", &store, entries).unwrap();
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let loaded = load_memory("acme", "widgets", &store).expect("reads back");
+        assert_eq!(loaded.entries.len(), 2, "both concurrent updates must land");
+    }
 }

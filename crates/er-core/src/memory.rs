@@ -242,6 +242,30 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_origin_survives() {
+        let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
+            "repo": "acme/widgets",
+            "entries": [{
+                "id": "bot-1",
+                "text": "from a newer writer",
+                "source": "bot",
+                "origin": {"kind": "bot", "handle": "crawler"},
+                "evidence": [],
+                "enabled": true,
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-01T00:00:00Z",
+                "edited": false
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            artifact.entries.len(),
+            1,
+            "an unknown origin must not drop the entry"
+        );
+    }
+
+    #[test]
     fn one_bad_entry_drops_only_itself() {
         let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
             "repo": "acme/widgets",
@@ -297,6 +321,48 @@ mod tests {
         assert!(ids.contains(&"learned-1"));
         assert!(ids.contains(&"setup-new"));
         assert!(!ids.contains(&"setup-old"));
+    }
+
+    #[test]
+    fn replace_source_keeps_a_persons_disabled_setup_entry() {
+        let mut entries = vec![entry(
+            "setup-rule",
+            "rule text",
+            MemorySource::Setup,
+            false,
+            false,
+        )];
+        replace_source(
+            &mut entries,
+            MemorySource::Setup,
+            vec![entry(
+                "setup-rule",
+                "rule text",
+                MemorySource::Setup,
+                true,
+                false,
+            )],
+        );
+        assert_eq!(entries.len(), 1);
+        assert!(!entries[0].enabled, "the person's toggle must survive");
+    }
+
+    #[test]
+    fn replace_source_with_new_times_is_unchanged() {
+        let mut held = entry(
+            "setup-rule",
+            "rule text",
+            MemorySource::Setup,
+            true,
+            false,
+        );
+        held.created_at = "2026-12-01T00:00:00Z".to_string();
+        let before = held.clone();
+        let mut incoming = before.clone();
+        incoming.created_at = "2026-12-02T00:00:00Z".to_string();
+        let mut entries = vec![held];
+        replace_source(&mut entries, MemorySource::Setup, vec![incoming]);
+        assert_eq!(entries, vec![before], "unchanged content must not change");
     }
 
     #[test]
