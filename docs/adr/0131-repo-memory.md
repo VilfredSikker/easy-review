@@ -2,13 +2,14 @@
 
 _Area: storage._
 
-A person's answer to a finding is kept as a Disposition (ADR 0105), but nothing
-carried it into a later review: the next round asked the same claim again.
-**Memory** is where that answer goes: short entries kept for one repository and
-handed to reviewers as input. It is a new kind, `memory`, version 1, in
-`memory.json`, with no migration because nothing on disk changes. The owner
-approved the key, the entry shape, the trust rule and the deterministic condense
-rule on 2026-12-19.
+A person's answer to a finding is kept as a Disposition (ADR 0105), and ADR 0107
+already keeps a dismissed claim out of later rounds of the same view. It does
+not carry that answer into another view or another PR of the repository, so
+there the claim is raised again. **Memory** is where that answer goes: short
+entries kept for one repository and handed to reviewers as input across its
+views and PRs. It is a new kind, `memory`, version 1, in `memory.json`, with no
+migration because nothing on disk changes. The owner approved the key, the entry
+shape, the trust rule and the deterministic condense rule on 2026-12-19.
 
 ## Decisions
 
@@ -27,11 +28,15 @@ rule on 2026-12-19.
   holds `id`, `text`, `source`, `origin`, `evidence`, `enabled`, `edited`, and
   the two times `created_at` and `updated_at`. The kind is enveloped like every
   stored kind (ADR 0063) and a newer version is refused as ADR 0056 says.
-- **Entry ids are deterministic.** `id` is a hash of the source plus the key
-  that names the entry within that source: `file` and `rule_key` for a setup
-  entry, `repeat_key` for a learned or user entry. A setup re-run, a second
-  condense pass and a CI run in another storage root make the same id for the
-  same entry, so they update one entry instead of adding a second.
+- **Entry ids are deterministic where the source can repeat.** `id` is a hash
+  of the source plus the key that names the entry within that source: `file`
+  and `rule_key` for a setup entry, `repeat_key` for a learned entry, and
+  `repeat_key` for a user entry remembered from a finding. A setup re-run, a
+  second condense pass and a CI run in another storage root make the same id for
+  the same entry, so they update one entry instead of adding a second. A user
+  entry with no finding, added on the Memory page or through `memory_add`, has
+  no such key: it gets a fresh unique id when it is created, so two entries
+  never collide even when their text matches, and nothing ever re-creates it.
 - **Sources are setup, learned and user, and an unknown source survives.**
   `setup` comes from repo setup, `learned` from the condense rule, `user` from
   a person. A value this build does not know parses as an unknown source
@@ -59,18 +64,23 @@ rule on 2026-12-19.
 
 ## Sources and trust
 
-Only the repository owner's and its collaborators' GitHub replies may ever
-become learned entries. In an open-source repository anyone can comment, so a
-reply from outside that group could plant a "never flag X" rule that reaches
-every later prompt. For 1.0 the condense rule reads Disposition records only: a
-GitHub reply neither counts toward its threshold nor supplies its text. That is
-stricter than the owner's trust rule and keeps outside text out of the file.
+Only a GitHub reply from the repository owner or a collaborator may ever become
+a learned entry. GitHub reports that relationship as `author_association`, and
+a reply counts only when its value is `OWNER`, `MEMBER` or `COLLABORATOR`; every
+other value, including `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR` and `NONE`, never
+counts. In an open-source repository anyone can comment, so a reply from outside
+that group could plant a "never flag X" rule that reaches every later prompt.
+For 1.0 the condense rule reads Disposition records only: a GitHub reply neither
+counts toward its threshold nor supplies its text. That is stricter than the
+owner's trust rule and keeps outside text out of the file.
 
 A learned entry is written disabled and stays out of the prompts until a person
-enables it; the rule never changes `enabled`. Setup and user entries are
-enabled when written. A person rejecting a learned entry disables it and marks
-it `edited`, so the rule does not bring it back; rejecting needs no field of its
-own.
+enables it. Only a person's toggle in er turns a learned entry on: no job,
+agent, MCP tool (A.6), CI run or bot writer (epic D) ever sets `enabled` on a
+learned entry, and the condense rule never changes it. Setup and user entries
+are enabled when written. A person rejecting a learned entry disables it and
+marks it `edited`, so the rule does not bring it back; rejecting needs no field
+of its own.
 
 ## The condense rule
 
