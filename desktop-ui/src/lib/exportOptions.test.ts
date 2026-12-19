@@ -12,36 +12,35 @@ import {
   visibleItems,
   type ExportPrefs,
 } from "./exportOptions";
-import type { AiSnapshot, AppSnapshot, FlatFinding, ThreadSnapshot } from "./types";
+import type { Ai, PageView, FlatFinding, ThreadView } from "./pageTypes";
 
-function thread(id: string, kind: ThreadSnapshot["kind"], resolved = false): ThreadSnapshot {
+function thread(id: string, kind: ThreadView["kind"], resolved = false): ThreadView {
   return {
     id,
     kind,
     file: "src/a.ts",
     line: 3,
     source: "local",
-    synced: false,
     stale: false,
     resolved,
     root: { body_markdown: `body ${id}\nsecond line` },
     replies: [],
     promoted_to: null,
-  } as unknown as ThreadSnapshot;
+  } as unknown as ThreadView;
 }
 
 function finding(id: string, extra: Partial<FlatFinding> = {}): FlatFinding {
   return { id, file: "src/b.ts", line: 7, title: `title ${id}`, resolved: false, confidence: "confirmed", ...extra } as FlatFinding;
 }
 
-function ai(over: Partial<AiSnapshot> = {}): AiSnapshot {
+function ai(over: Partial<Ai> = {}): Ai {
   return {
     threads: [thread("c1", "comment"), thread("q1", "question"), thread("q2", "question", true), thread("n1", "note")],
     findings: [finding("f1")],
     resolved_findings: [finding("f2", { resolved: true })],
     dropped_findings: [finding("f3", { confidence: "dropped" })],
     ...over,
-  } as AiSnapshot;
+  } as Ai;
 }
 
 const prefs = (over: Partial<ExportPrefs> = {}): ExportPrefs => ({
@@ -167,8 +166,8 @@ describe("exportTabKey", () => {
   });
 
   it("keys by tab identity, not index", () => {
-    const a = exportTabKey({ tabs: [tab(0, "x", false), tab(1, "y", true)], active_tab: 1 } as unknown as AppSnapshot);
-    const b = exportTabKey({ tabs: [tab(0, "y", true)], active_tab: 0 } as unknown as AppSnapshot);
+    const a = exportTabKey({ tabs: [tab(0, "x", false), tab(1, "y", true)], active_tab: 1 } as unknown as PageView);
+    const b = exportTabKey({ tabs: [tab(0, "y", true)], active_tab: 0 } as unknown as PageView);
     expect(a).toBe(b);
   });
 

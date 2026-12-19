@@ -1,17 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { app, type DiffViewMode } from "$lib/stores/app.svelte";
+  import type { DiffViewMode } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
   import { diffNav } from "$lib/stores/diffNav.svelte";
   import { diffSel } from "$lib/stores/diffSelection.svelte";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
-  import type { AppSnapshot } from "$lib/types";
+  import type { PageView } from "$lib/pageTypes";
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     documents: Record<string, string>;
     viewModeOverride?: DiffViewMode;
     documentMode?: DocumentViewMode;
@@ -36,12 +37,12 @@
         return snapshot;
       },
     });
-    app.snapshot = snapshot;
+    pageView.current = snapshot;
     diffPreview.sync(snapshot);
     for (const path of Object.keys(documents)) diffPreview.setMode(snapshot, path, documentMode);
     return () => {
       Reflect.set(window, "__TAURI_INTERNALS__", previous);
-      app.snapshot = null;
+      pageView.current = null;
       diffPreview.sync(null);
       annotationDrafts.sync(null);
     };

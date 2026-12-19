@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { AppSnapshot, GhReviewerSummary } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
   import { rightRail } from "$lib/stores/rightRail.svelte";
@@ -10,6 +11,7 @@
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
   import { githubStatusForActiveTab, resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
   import { resolveContextIdentity } from "$lib/contextIdentity";
+  import { sidebarWorktrees } from "$lib/sidebarReads";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import { avatarToken, initials } from "$lib/activityTimeline";
   import type { MergeBoxTone } from "$lib/prMergeBox";
@@ -17,17 +19,21 @@
   import BranchCard from "$lib/components/BranchCard.svelte";
   import CommentsCard from "$lib/components/CommentsCard.svelte";
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
+  import { olderApprovalNote } from "$lib/reviewerComments";
   import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
   import { overviewSectionId } from "./overviewNav";
   import OverviewSection from "./OverviewSection.svelte";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
+  // A story passes its own snapshot; the page reads the tabs adapter.
+  const activeRow = $derived(
+    snapshotOverride !== undefined ? snapshotOverride?.tabs.find((t) => t.is_active) : (tabsResource.activeTab ?? undefined),
+  );
 
   const github = $derived(snap ? githubStatusForActiveTab(snap) : null);
   const ai = $derived(snap?.ai ?? null);
@@ -53,12 +59,11 @@
     neutral: "bg-fg-3",
   };
 
-  // ── Branch & PR (the right panel's old Branch tab) ────────────────────────
   const identity = $derived(resolveContextIdentity(snap));
-  const tabOwnsPr = $derived(snap?.tabs.find((t) => t.is_active)?.pr_number != null);
+  const tabOwnsPr = $derived(activeRow?.pr_number != null);
   const isMerged = $derived(
     github?.state === "MERGED" ||
-      (!tabOwnsPr && (snap?.worktrees.find((w) => w.is_current)?.is_merged ?? false)),
+      (!tabOwnsPr && (sidebarWorktrees(snap).find((w) => w.is_current)?.is_merged ?? false)),
   );
   const checksStatus = $derived.by((): "success" | "pending" | "failure" | null => {
     if (checks.length === 0) return null;
@@ -93,7 +98,7 @@
   >{initials(name)}</span>
 {/snippet}
 
-<aside class="grid content-start gap-6 min-w-0" aria-label="Pull request details" data-testid="overview-aside">
+<aside class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(260px,1fr))] content-start gap-x-8 gap-y-6 border-t border-line pt-8 min-[1100px]:grid-cols-[minmax(0,1fr)] min-[1100px]:border-t-0 min-[1100px]:pt-0" aria-label="Pull request details" data-testid="overview-aside">
   {#if github && status}
     <OverviewSection name="aside-status" title="Status">
       <h3 class={h3}>Status</h3>
@@ -118,6 +123,7 @@
         </span>
       </div>
       {#each reviewers as reviewer (reviewer.reviewer)}
+        {@const olderNote = olderApprovalNote(reviewer, github?.head_oid)}
         <div class="flex min-w-0 items-center gap-2">
           {@render avatar(reviewer.reviewer)}
           <span class="truncate" title={reviewer.reviewer}>{reviewer.reviewer}</span>
@@ -129,6 +135,9 @@
             onShowInPanel={showInPanel}
           />
         </div>
+        {#if olderNote}
+          <div class="mono -mt-1 truncate pl-[26px] text-[11px] text-warning" data-testid="older-approval" title={olderNote}>{olderNote}</div>
+        {/if}
       {/each}
     </div>
   </OverviewSection>
@@ -139,7 +148,7 @@
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>
-      <div class="grid gap-3">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-3">
         <BranchCard
           branch={identity.branch}
           base={identity.base}

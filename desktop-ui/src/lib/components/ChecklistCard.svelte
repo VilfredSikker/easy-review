@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { ChecklistSnapshot } from "$lib/types";
+  import type { ChecklistView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { checklistProgress, groupChecklistItems } from "$lib/checklist";
   import { navigateToFinding } from "$lib/dom";
@@ -11,7 +13,7 @@
   import { tick } from "svelte";
 
   interface Props {
-    checklist: ChecklistSnapshot | null;
+    checklist: ChecklistView | null;
   }
 
   const { checklist }: Props = $props();
@@ -19,11 +21,11 @@
   const items = $derived(checklist?.items ?? []);
   const groups = $derived(groupChecklistItems(items));
   const progress = $derived(checklistProgress(items));
-  const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
-  const activeTab = $derived(app.snapshot?.tabs.find((tab) => tab.is_active));
-  const reviewBranch = $derived(app.snapshot?.local_branch ?? app.snapshot?.branch);
+  const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
+  const reviewBranch = $derived(pageView.current?.local_branch ?? pageView.current?.branch);
   const reviewRunning = $derived(
-    (app.snapshot?.background_tasks ?? []).some(
+    (pageView.current?.background_tasks ?? []).some(
       (task) =>
         task.kind === "review" &&
         (task.status === "queued" || task.status === "running") &&
@@ -40,7 +42,7 @@
   }
 
   async function jumpToFile(path: string) {
-    const snap = app.snapshot;
+    const snap = pageView.current;
     if (!snap) return;
     const f = snap.files.find((file) => file.path === path);
     if (f) {
@@ -56,7 +58,7 @@
   // A related finding can be gone (dismissed, dropped by the arbiter) while the
   // item that referred to it stays; the id is then all there is to show.
   function findingFor(id: string) {
-    return app.snapshot?.ai.findings.find((f) => f.id === id) ?? null;
+    return pageView.current?.ai.findings.find((f) => f.id === id) ?? null;
   }
 
   async function jumpToFinding(id: string) {

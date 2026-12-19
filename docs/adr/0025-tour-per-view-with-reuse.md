@@ -1,5 +1,7 @@
 # A tour belongs to the diff it was generated from
 
+_Area: findings._
+
 A guided tour is a narrative about specific changes, so once the diff moves underneath it the tour cannot be repaired — regenerating it is the only honest fix. That makes the diff hash its identity. Tours are therefore stored per view bucket, and a tour from the other bucket is reused when its diff hash matches the active diff: the local branch and the PR head are usually the same diff, and reuse means that case pays for one generation instead of two. Tour staleness is tracked separately from general staleness, per context, because the two have different baselines.
 
 ## Consequences

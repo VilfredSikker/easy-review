@@ -1,8 +1,6 @@
 <script lang="ts">
   interface Props {
-    /** Accessible label when idle (e.g. "Discard triage"). */
     label: string;
-    /** Shown after first click (e.g. "Click again to confirm"). */
     confirmLabel?: string;
     onDelete: () => void | Promise<void>;
   }

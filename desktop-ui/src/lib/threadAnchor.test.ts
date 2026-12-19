@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { isDocumentAnchored, ownReplyCount } from "./threadAnchor";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, ThreadSnapshot } from "./types";
+import type { PageView, FileView, HunkView, ThreadView } from "./pageTypes";
 
-function thread(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
+function thread(overrides: Partial<ThreadView> = {}): ThreadView {
   return {
     id: "q-1",
     kind: "question",
     file: "README.md",
     line: 40,
     source: "local",
-    synced: false,
     stale: false,
     resolved: false,
     root: { id: "q-1", author: "you", kind: "you", timestamp: "", body_markdown: "why?" },
@@ -19,11 +18,11 @@ function thread(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
   };
 }
 
-function hunk(threads: ThreadSnapshot[] = []): HunkSnapshot {
+function hunk(threads: ThreadView[] = []): HunkView {
   return { header: "@@ -1,3 +1,3 @@", old_start: 1, old_count: 3, new_start: 1, new_count: 3, lines: [], threads };
 }
 
-function file(overrides: Partial<FileSnapshot> = {}): FileSnapshot {
+function file(overrides: Partial<FileView> = {}): FileView {
   return {
     path: "README.md",
     status: "modified",
@@ -69,8 +68,8 @@ describe("isDocumentAnchored", () => {
 
 describe("ownReplyCount", () => {
   const reply = (kind: "you" | "ai", body: string) => ({ id: `r-${body}`, author: kind, kind, timestamp: "", body_markdown: body });
-  const snap = (t: ThreadSnapshot, inHunk = false) =>
-    ({ ai: { threads: inHunk ? [] : [t] }, files: [file({ hunks: [hunk(inHunk ? [t] : [])] })] }) as unknown as AppSnapshot;
+  const snap = (t: ThreadView, inHunk = false) =>
+    ({ ai: { threads: inHunk ? [] : [t] }, files: [file({ hunks: [hunk(inHunk ? [t] : [])] })] }) as unknown as PageView;
 
   test("counts the reviewer's replies with that text", () => {
     const t = thread({ replies: [reply("you", "ok"), reply("ai", "ok"), reply("you", "other"), reply("you", " ok ")] });

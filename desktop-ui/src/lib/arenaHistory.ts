@@ -1,11 +1,11 @@
 import type { FlowAcceptanceOrigin } from "$lib/arenaFlowAcceptance";
-import type { AppSnapshot } from "$lib/types";
-import type { ArenaRunSnapshot } from "$lib/types/arena";
+import type { PageView } from "$lib/pageTypes";
+import type { ArenaRunView } from "$lib/types/arena";
 
 /** Quick and Standard expose seeded verification, which retains its own
  * read-only history path. Only Deep owns explicit flow acceptance. */
 export function captureHistoryFlowOrigin(
-  snapshot: Pick<AppSnapshot, "review_flow" | "review_bucket_er_dir"> | null,
+  snapshot: Pick<PageView, "review_flow" | "review_bucket_er_dir"> | null,
 ): FlowAcceptanceOrigin | null {
   const flow = snapshot?.review_flow;
   if (flow?.depth !== "deep" || !flow.arena_run_id || !snapshot?.review_bucket_er_dir) return null;
@@ -18,10 +18,10 @@ export async function openArenaHistory(
   runId: string,
   currentFlow: FlowAcceptanceOrigin | null,
   readers: {
-    loadArena: (runId: string) => Promise<ArenaRunSnapshot>;
-    loadFlow: (origin: FlowAcceptanceOrigin) => Promise<ArenaRunSnapshot>;
+    loadArena: (runId: string) => Promise<ArenaRunView>;
+    loadFlow: (origin: FlowAcceptanceOrigin) => Promise<ArenaRunView>;
   },
-): Promise<{ snapshot: ArenaRunSnapshot; flowOrigin: FlowAcceptanceOrigin | null }> {
+): Promise<{ snapshot: ArenaRunView; flowOrigin: FlowAcceptanceOrigin | null }> {
   const flowOrigin = currentFlow?.runId === runId ? { ...currentFlow } : null;
   const snapshot = flowOrigin
     ? await readers.loadFlow(flowOrigin)

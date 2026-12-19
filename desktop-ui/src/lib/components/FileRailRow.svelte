@@ -1,12 +1,12 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
-  import type { FileSnapshot } from "$lib/types";
+  import type { FileView } from "$lib/pageTypes";
   import { extChip } from "$lib/fileTreeModel";
   import { riskDotClass } from "$lib/fileStatus";
   import { baseName, shortFileName } from "$lib/shortFileName";
 
   interface Props {
-    file: FileSnapshot;
+    file: FileView;
     depth: number;
     /** Selected in the backend (the file the diff cursor is on). */
     selected: boolean;

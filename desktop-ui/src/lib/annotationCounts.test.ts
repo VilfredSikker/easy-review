@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { annotationCounts } from "./annotationCounts";
-import type { FlatFinding, ThreadSnapshot } from "./types";
+import type { FlatFinding, ThreadView } from "./pageTypes";
 
-const t = (kind: ThreadSnapshot["kind"]) => ({ kind }) as ThreadSnapshot;
+const t = (kind: ThreadView["kind"]) => ({ kind }) as ThreadView;
 const f = (resolved: boolean) => ({ resolved }) as FlatFinding;
 
 describe("annotationCounts", () => {

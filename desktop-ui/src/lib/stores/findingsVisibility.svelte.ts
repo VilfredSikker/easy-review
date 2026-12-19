@@ -1,4 +1,4 @@
-import type { Confidence } from "$lib/types";
+import type { Confidence } from "$lib/pageTypes";
 
 // View state for findings the reader has filtered out of the diff.
 //
@@ -21,7 +21,6 @@ class FindingsVisibilityStore {
     this.minTrustOverride = level;
   }
 
-  // The gate in force for a review whose engine-resolved default is `fallback`.
   minTrust(fallback: Confidence): Confidence {
     return this.minTrustOverride ?? fallback;
   }

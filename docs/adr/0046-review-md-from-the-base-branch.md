@@ -1,8 +1,10 @@
 # REVIEW.md is read from the base branch and handed to the reviewers
 
+_Area: findings._
+
 A team had no way to tell er's AI reviewers what matters in its repo: which paths to skip, what "important" means here, how many nits are too many. No prompt named a `REVIEW.md`, other agent CLIs never saw one, and a remote review with no clone got nothing.
 
-er reads `REVIEW.md` at the repo root and in each ancestor folder of a changed file, at the base ref, with `git ls-tree` and `git cat-file` (ADR 0001). With no local clone it reads only the root file with `gh api …/contents/REVIEW.md?ref=<base>` (ADR 0026). It never reads the working tree or the PR head, so a change cannot edit the rules it is reviewed under. The text goes to `review-md.md` in the view bucket and, for arena runs, inline into the prompt. Only the exact name `REVIEW.md` counts.
+er reads `REVIEW.md` at the repo root and in each ancestor folder of a changed file, at the base ref, with `git ls-tree` and `git cat-file` (ADR 0001). With no local clone it reads the same files with one `gh api graphql` call, and only the root file if that call fails (ADR 0026). It never reads the working tree or the PR head, so a change cannot edit the rules it is reviewed under. The text goes to `review-md.md` in the view bucket and, for arena runs, inline into the prompt. Only the exact name `REVIEW.md` counts.
 
 ## Not configuration
 
@@ -18,7 +20,7 @@ ADR 0023 keeps prompts compiled in. The instructions that say how to use the fil
 
 ## Consequences
 
-- A remote review with no clone sees only the root file.
+- A remote review with no clone costs at most two `gh` calls: the batched read, and a root-only read when it fails.
 - A `REVIEW.md` change takes effect only after it merges to the base branch.
 - Each review spawn costs one `git ls-tree` plus one `git cat-file` per file found.
 - Any read failure means no file, never a failed review.

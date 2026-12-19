@@ -1,7 +1,7 @@
 // Parsers for messages the review browser's page script posts back. The
 // payloads cross a process boundary untyped, so every field is checked here.
 
-import type { UiDomContext } from "./types";
+import type { UiDomContext } from "./pageTypes";
 
 export type PageRect = { left: number; top: number; width: number; height: number };
 
@@ -31,7 +31,6 @@ export function composerSubmission(data: Record<string, unknown>) {
   };
 }
 
-/** The element under the pointer, or null when the page found none. */
 export function hoverTarget(data: Record<string, unknown>) {
   const rect = objectField<PageRect>(data, "rect");
   if (!rect) return null;
@@ -55,7 +54,6 @@ export function reanchorUpdates(data: Record<string, unknown>) {
   }));
 }
 
-/** A click the page captured while annotate mode was on. */
 export function iframeClick(data: Record<string, unknown>) {
   return {
     x: Number(data.x) || 0,

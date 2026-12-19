@@ -7,18 +7,16 @@
 | Location | Path |
 |---|---|
 | Live config | `<storage_root>/config.toml` |
-| macOS | `~/Library/Application Support/easy-review/config.toml` |
-| Legacy, migration source only | `~/.config/er/config.toml` (`$XDG_CONFIG_HOME/er/config.toml`) |
+| macOS | `~/Library/Application Support/easy-review/v1/config.toml` |
 
-`storage_root` is `$ER_STORAGE_ROOT` or `dirs::data_dir()/easy-review` — the same root that holds review sidecars (`crates/er-engine/src/storage.rs`).
+`storage_root` is `$ER_STORAGE_ROOT` as given, or `dirs::data_dir()/easy-review/v1` — the same root that holds review sidecars (`crates/er-store/src/root.rs`). Data from an older version stays beside it under `easy-review/` and is not read (ADR 0003).
 
 | Variable | Effect |
 |---|---|
-| `ER_STORAGE_ROOT` | Replaces the storage root. Config and review sidecars both move with it; tests use it to write under a temp dir. |
+| `ER_STORAGE_ROOT` | Replaces the storage root outright; no `v1` is appended. Config and review sidecars both move with it; tests use it to write under a temp dir. |
 | `ER_CONFIG_PATH` | Replaces the config path outright — a full file path, not a directory. |
-| `ER_REPO_LOCAL=1` | Review sidecars go to `<repo>/.er/` instead of managed storage. Debug only; the config path is unaffected. |
 
-**Legacy migration.** On load, when the managed file is missing, the legacy file is copied into it once. Copy-only — the legacy file is never moved or deleted, so leave it on disk: it is read directly for that session if the copy fails.
+An old `~/.config/er/config.toml` (`$XDG_CONFIG_HOME/er/config.toml`) is not read.
 
 **A config that will not parse** is copied to `config.toml.invalid` beside it, and built-in defaults are used.
 
@@ -84,7 +82,6 @@ The fallback used whenever `[ai_hub]` has no providers.
 | `command` | `"claude"` |
 | `args` | `["--print", "--output-format", "stream-json", "-p", "{prompt}"]` |
 | `model` | empty |
-| `effort` | unset — Claude `--effort`, legacy path only |
 
 `{prompt}` is how the prompt reaches the agent. An `args` override that omits it drops the prompt silently; nothing validates that.
 
@@ -94,7 +91,7 @@ Diff summary / changelog generation: `command` (defaults to `agent.command`), `a
 
 ### `[commands]`
 
-Shell strings run via `sh -c` for hub actions: `summary`, `test`, `lint`, `typecheck`, `security` — each optional. Placeholders: `{base}`, `{branch}`, `{repo}`, `{output}` (default output path, e.g. the managed `{er_dir}/summary.md`).
+Shell strings run via `sh -c` for hub actions: `test`, `lint`, `typecheck`, `security` — each optional. Placeholders: `{base}`, `{branch}`, `{repo}`, `{output}` (default output path, e.g. the managed `{er_dir}/summary.md`). The summary is built in: Generate summary runs an agent job, and a `summary` key here is no longer read.
 
 ### `[packages]`
 
@@ -136,7 +133,7 @@ Model keys: `id` (required), `label`, `description`, `args`, `effort_levels`, `e
 
 Rules:
 
-- A built-in catalog — claude, codex, cursor, opencode — owns its preset models. Each load builds them from the catalog, so a release's model changes reach every config, and saving never writes them back. A preset you save from Settings is marked `edited = true` and kept as you wrote it. Your own models are listed first, then the presets in catalog order. A `default_model` naming a retired preset moves to its successor. Models found by `models_command` discovery are never persisted. See ADR 0042.
+- A built-in catalog — claude, codex, cursor, opencode — owns its preset models. Each load builds them from the catalog, so a release's model changes reach every config, and saving never writes them back. A preset you save from Settings is marked `edited = true` and kept as you wrote it. Your own models are listed first, then the presets in catalog order. Models found by `models_command` discovery are never persisted. See ADR 0042.
 - Deleting a catalog provider or model in the UI records its id in `removed_catalog_providers` / `removed_catalog_models`, which is what stops the catalog re-adding it.
 - With no providers configured, `[ai_hub]` is inert and every action falls back to `[agent]`.
 - Provider `args` are the shared base for that CLI; model `args` are appended after them. OpenCode is the exception: its model and effort flags are inserted **before** `{prompt}`, which is a trailing positional argument there.
@@ -148,7 +145,7 @@ Rules:
 
 ## Review sidecars
 
-Sidecars live in managed storage, never in the repo under review: `<storage_root>/repos/<repo_slug>/branches/<branch_slug>/view-buckets/<bucket>/`, with the PR bucket kept separate at `<storage_root>/repos/<owner_repo_slug>/prs/pr-<N>/`. The TUI and the desktop resolve the same path for the same branch. See `docs/adr/0003-managed-review-storage.md`; the split per view bucket is `docs/adr/0004-per-view-artifact-scoping.md`.
+Sidecars live in managed storage, never in the repo under review: `<storage_root>/repos/<repo_slug>/branches/<branch_slug>/view-buckets/<bucket>/`, with the PR bucket kept separate at `<storage_root>/repos/<owner_repo_slug>/prs/pr-<N>/`. Repo and branch folders are `<readable, at most 80 bytes>-<8 hex of a SHA-256>`, so two names that slugify alike stay apart. The TUI and the desktop resolve the same path for the same branch. See `docs/adr/0003-managed-review-storage.md`; the split per view bucket is `docs/adr/0004-per-view-artifact-scoping.md`.
 
 | File | Written by |
 |---|---|
@@ -162,6 +159,6 @@ Sidecars live in managed storage, never in the repo under review: `<storage_root
 | `tour.json` | Guided tour, one per view bucket |
 | `questions.json`, `notes.json`, `github-comments.json`, `reviewed`, `session.json` | the app itself (`docs/adr/0007-three-comment-stores.md`) |
 
-A specialized expert review writes only its own `experts/<id>.json` and never overwrites the general artifacts. At load, a fresh expert sidecar (matching diff hash) merges into the in-memory review as an extra inline banner labeled per expert; the order, checklist and summary panels still require a general review run. Expert ids live in `EXPERTS` in `crates/er-engine/src/ai/experts.rs`.
+A specialized expert review writes only its own `experts/<id>.json` and never overwrites the general artifacts. At load, a fresh expert sidecar (matching diff hash) merges into the in-memory review as an extra inline banner labeled per expert; the order, checklist and summary panels still require a general review run. Expert ids live in `EXPERTS` in `crates/er-core/src/experts.rs`.
 
 Prompts are compiled into the binary — nothing reads a prompt or skill file at runtime (`docs/adr/0023-self-contained-agent-prompts.md`). `skills/REVIEW_RULES.md` and `skills/PROFESSOR_PHILOSOPHY.md` survive only as provenance for that wording.

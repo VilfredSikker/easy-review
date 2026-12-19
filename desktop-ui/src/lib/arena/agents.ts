@@ -1,11 +1,8 @@
-/** Display metadata for specialized reviewers (`list_ai_reviewers` kinds). */
-
 export interface AgentCatalogEntry {
   kind: string;
   label: string;
   description: string;
   color: string;
-  /** Emoji glyph for agent cards (not ArenaIcons). */
   glyph: string;
 }
 

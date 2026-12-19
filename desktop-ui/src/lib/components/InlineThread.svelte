@@ -1,7 +1,9 @@
 <script lang="ts">
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import { app } from "$lib/stores/app.svelte";
-  import type { ThreadSnapshot } from "$lib/types";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import type { ThreadMessage, ThreadView } from "$lib/pageTypes";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
@@ -10,23 +12,26 @@
   import { copyToClipboard } from "$lib/clipboard";
   import AnnotationOverflowMenu from "$lib/components/AnnotationOverflowMenu.svelte";
   import {
+    FIX_FINDINGS_COMMAND,
     SEND_TO_AGENT_COMMAND,
     askAiTitle,
     authorLabel,
     elaborateTitle,
     kindStyle,
     lineRangeLabel,
+    messageDeleteCommand,
+    threadDeleteCommand,
     sendToAgentButton,
     threadActions,
     type OverflowItem,
   } from "$lib/annotationActions";
   import { longAge } from "$lib/relativeTime";
-  import { resolveActivePrNumber } from "$lib/prUrl";
   import { isDocumentAnchored, ownReplyCount } from "$lib/threadAnchor";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
+  import { newCommentClientId } from "$lib/optimisticComment";
 
   interface Props {
-    thread: ThreadSnapshot;
+    thread: ThreadView;
     hunk_idx: number;
     variant?: "inline" | "panel";
     /**
@@ -37,7 +42,7 @@
   }
 
   const { thread, variant = "inline", documentAnchored }: Props = $props();
-  const draft = $derived(annotationDrafts.get(app.snapshot, "thread", thread.id));
+  const draft = $derived(annotationDrafts.get(pageView.current, "thread", thread.id));
 
   const isQuestion = $derived(thread.kind === "question");
   const isNote = $derived(thread.kind === "note");
@@ -52,7 +57,7 @@
   let editInitialBody = $state("");
 
   let justCopied = $state(false);
-  let pushing = $state(false);
+  let promoteError = $state<string | null>(null);
 
   $effect(() => {
     if (replyFocusPending && draft.showReply && replyInput) {
@@ -82,6 +87,7 @@
   // dialog), which silently aborted deletes of threads with replies. Use an
   // inline two-step confirm instead; the backend cascade-deletes root + replies.
   let confirmingDelete = $state(false);
+  const deleteCommand = $derived(threadDeleteCommand(thread));
   const deleteTitle = $derived.by(() => {
     if (confirmingDelete) return "Click again to confirm — deletes root + all replies";
     return thread.replies.length > 0 ? "Delete thread (root + all replies)" : "Delete this thread";
@@ -91,7 +97,6 @@
   function deleteThread() {
     // Guard before touching the confirm state: a blocked paint must not eat
     // the user's confirm click.
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("delete_thread");
     if (thread.replies.length > 0 && !confirmingDelete) {
       confirmingDelete = true;
       clearTimeout(confirmDeleteTimer);
@@ -100,36 +105,67 @@
     }
     clearTimeout(confirmDeleteTimer);
     confirmingDelete = false;
-    void app.cmd("delete_thread", { id: thread.id });
+    if (deleteCommand) void app.cmd(deleteCommand, { id: thread.id });
   }
 
-  function deleteReply(replyId: string) {
-    void app.cmd("delete_thread", { id: replyId });
+  function deleteReply(reply: ThreadMessage) {
+    const command = messageDeleteCommand(thread, reply);
+    if (command) void app.cmd(command, { id: reply.id });
+  }
+
+  const isOnGithub = $derived(thread.github_id != null);
+
+  async function postGithubReply(text: string): Promise<boolean> {
+    const id = draft.replyClientId ?? newCommentClientId();
+    draft.replyClientId = id;
+    draft.replyError = null;
+    try {
+      await app.cmd(
+        "reply_to_github_thread",
+        { parentId: thread.id, text, id },
+        { throwOnError: true },
+      );
+      draft.replyText = "";
+      draft.replyClientId = null;
+      draft.showReply = false;
+      return true;
+    } catch (e) {
+      draft.replyError = e instanceof Error ? e.message : String(e);
+      return false;
+    }
   }
 
   function submitReply() {
     const text = draft.replyText.trim();
     if (!text) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
+    if (isOnGithub) {
+      void postGithubReply(text);
+      return;
+    }
     void app.cmd("reply_to_thread", { parentId: thread.id, text });
     draft.replyText = "";
     draft.showReply = false;
   }
 
   // Post-then-ask is one gesture: the AI answers the thread as it stands after
-  // the reply lands, so the two commands must run in order. reply_to_thread is
-  // optimistic and rolls back on failure without throwing, so whether the
-  // reply landed is read off the snapshot once the write settles.
+  // the reply lands, so the two commands must run in order. A local reply is
+  // optimistic and rolls back on failure without throwing, so whether it
+  // landed is read off the snapshot once the write settles. A GitHub reply
+  // throws on failure, and the AI step is skipped.
   async function replyAndAskAi() {
     const text = draft.replyText.trim();
     if (!text) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
-    const before = ownReplyCount(app.snapshot, thread.id, text);
+    if (isOnGithub) {
+      if (!(await postGithubReply(text))) return;
+      await app.cmd("ask_ai", { threadId: thread.id, prompt: "" });
+      return;
+    }
+    const before = ownReplyCount(pageView.current, thread.id, text);
     const posted = app.cmd("reply_to_thread", { parentId: thread.id, text });
     draft.replyText = "";
     draft.showReply = false;
     await posted;
-    if (ownReplyCount(app.snapshot, thread.id, text) <= before) {
+    if (ownReplyCount(pageView.current, thread.id, text) <= before) {
       // Give the text back for a retry unless the reviewer has started anew.
       if (!draft.replyText) {
         draft.replyText = text;
@@ -152,10 +188,14 @@
     return parts.join("\n\n");
   }
 
-  function submitPromote(body: string) {
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
-    void app.cmd("promote_to_comment", { id: thread.id, body });
-    showPromote = false;
+  async function submitPromote(body: string) {
+    promoteError = null;
+    try {
+      await app.cmd("promote_to_comment", { id: thread.id, body }, { throwOnError: true });
+      showPromote = false;
+    } catch (e) {
+      promoteError = e instanceof Error ? e.message : String(e);
+    }
   }
 
   function promoteToNote() {
@@ -170,9 +210,9 @@
 
   const agentButton = $derived(
     sendToAgentButton({
-      remotePr: app.snapshot?.tabs.find((t) => t.is_active)?.kind === "remote_pr",
-      running: (app.snapshot?.agent_commands ?? []).some(
-        (c) => c.name === SEND_TO_AGENT_COMMAND && c.status === "running",
+      remotePr: tabsResource.activeTab?.kind === "remote_pr",
+      running: (pageView.current?.agent_commands ?? []).some(
+        (c) => (c.name === SEND_TO_AGENT_COMMAND || c.name === FIX_FINDINGS_COMMAND) && c.status === "running",
       ),
     }),
   );
@@ -198,17 +238,6 @@
     setTimeout(() => (justCopied = false), 1500);
   }
 
-  async function pushOnlyThis() {
-    if (pushing || thread.synced || isLocal) return;
-    pushing = true;
-    try {
-      const prNumber = resolveActivePrNumber(app.snapshot);
-      await app.cmd("push_github_comment_thread", { id: thread.id, prNumber });
-    } finally {
-      pushing = false;
-    }
-  }
-
   function resolveThread() {
     if (thread.resolved) return;
     void app.cmd("resolve_thread", { id: thread.id });
@@ -221,7 +250,6 @@
 
   function submitEdit(body: string) {
     if (!editMessageId) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
     const id = editMessageId;
     void app.cmd("update_thread_message", { id, body });
     editMessageId = null;
@@ -234,28 +262,21 @@
   const actions = $derived(
     threadActions({
       kind: thread.kind,
-      synced: thread.synced,
       resolved: thread.resolved,
       promoted: isPromoted,
-      documentAnchored: documentAnchored ?? isDocumentAnchored(thread, app.snapshot?.files),
+      documentAnchored: documentAnchored ?? isDocumentAnchored(thread, pageView.current?.files),
       rootEditable: thread.root.kind === "you",
+      deletable: deleteCommand !== null,
     }),
   );
 
   const overflowItems = $derived.by((): OverflowItem[] => {
     const byId: Record<string, OverflowItem> = {
       copy: { id: "copy", label: justCopied ? "Copied" : "Copy thread", title: "Copy thread as markdown", onselect: () => void copyThread() },
-      push: {
-        id: "push",
-        label: pushing ? "Pushing…" : "Push only this",
-        title: "Push this thread to GitHub (not a full review)",
-        disabled: pushing,
-        onselect: () => void pushOnlyThis(),
-      },
       promoteNote: { id: "promoteNote", label: "Promote to note", title: "Turn this question into a local actionable note", onselect: () => void promoteToNote() },
       resolve: { id: "resolve", label: "Resolve", onselect: resolveThread },
       edit: { id: "edit", label: "Edit", onselect: () => openEdit(thread.root.id, thread.root.body_markdown) },
-      validate: { id: "validate", label: "Validate with AI", title: "Check this against the current code (local reply, not posted to GitHub)", onselect: () => void validateWithAi() },
+      validate: { id: "validate", label: "Validate with AI", title: "Check this against the code under review (local reply, not posted to GitHub)", onselect: () => void validateWithAi() },
       delete: { id: "delete", label: confirmingDelete ? "Confirm delete?" : "Delete", title: deleteTitle, danger: true, onselect: deleteThread },
     };
     return actions.overflow.map((id) => byId[id]);
@@ -280,7 +301,6 @@
   style="--kc: {kindChip.color}; box-shadow: inset 3px 0 0 var(--kc);"
   class="{variant === 'panel' ? '' : 'my-3'} grid gap-1.5 rounded-[9px] px-3 py-2.5 font-sans border border-border bg-card scroll-mt-16 min-w-0 max-w-full {thread.stale || thread.resolved ? 'opacity-60' : ''}"
 >
-  <!-- Header -->
   <div class="flex items-center gap-2 flex-wrap text-xs">
     <span
       class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded"
@@ -292,8 +312,8 @@
       <span class="text-[11px] font-mono text-muted">{rangeLabel}</span>
     {/if}
     <span class="text-muted">{formatTimestamp(thread.root.timestamp)}</span>
-    {#if thread.stale}
-      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-hover text-fg-3">stale</span>
+    {#if thread.detached}
+      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-hover text-fg-3">could not reattach</span>
     {/if}
     {#if variant === "panel"}
       <button
@@ -311,20 +331,16 @@
         only you
       {:else if pendingReview.isPending(thread.id)}
         <span class="rounded-full border border-[color-mix(in_srgb,var(--color-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-warning)_14%,transparent)] px-1.5 py-0.5 text-[10px] text-warning" title="In your pending review; posts when you submit from Review">pending review</span>
-      {:else if thread.synced}
+      {:else if thread.source === "github"}
         GitHub · synced
-      {:else if thread.source === "local"}
-        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-hover border border-border font-mono text-[10px] text-ai"><span class="w-1 h-1 rounded-full bg-ai"></span>local · unpushed</span>
       {/if}
     </span>
   </div>
 
-  <!-- Root message -->
   <div class="annotation-body-scroll">
     <MarkdownText text={thread.root.body_markdown} className="text-sm text-fg-2 leading-[1.55]" />
   </div>
 
-  <!-- Replies -->
   {#each thread.replies as reply, i (i)}
     <div
       class="group/row grid grid-cols-[18px_minmax(0,1fr)] gap-2 pt-2 border-t border-hairline {reply.kind === 'ai' ? '-mx-3 px-3 pb-0.5' : ''}"
@@ -346,13 +362,16 @@
         {/if}
         {#if reply.id && reply.body_markdown !== "…thinking"}
           <ReplyActionBar
-            reply={{ ...reply, origin: reply.origin ?? "thread_reply" }}
+            reply={{
+              ...reply,
+              origin: reply.origin ?? "thread_reply",
+              deletable: messageDeleteCommand(thread, reply) === null ? false : reply.deletable,
+            }}
             rootThreadId={thread.id}
             isQuestion={isLocal}
-            parentSynced={thread.synced}
             threadResolved={thread.resolved}
             onEdit={reply.kind === "you" ? () => openEdit(reply.id, reply.body_markdown) : undefined}
-            onDelete={() => deleteReply(reply.id)}
+            onDelete={() => deleteReply(reply)}
           />
         {/if}
       </div>
@@ -376,6 +395,8 @@
             e.preventDefault();
             draft.showReply = false;
             draft.replyText = "";
+            draft.replyClientId = null;
+            draft.replyError = null;
           }
         }}
       />
@@ -388,9 +409,9 @@
         class="h-[26px] px-2.5 rounded-md text-xs text-accent border border-accent-border hover:bg-accent-soft disabled:opacity-40"
       >✦ Ask AI</button>
     </form>
+    {#if draft.replyError}<p class="text-[11px] text-del-fg">{draft.replyError}</p>{/if}
   {/if}
 
-  <!-- Actions -->
   <div class="flex items-center gap-0.5 flex-wrap -mx-1.5 text-xs">
     {#if thread.resolved}
       <span class="px-1.5 text-fg-3">Resolved</span>
@@ -455,8 +476,9 @@
   sourceId={thread.id}
   initialBody={buildPromoteBody()}
   {targetLineLabel}
+  error={promoteError}
   onSubmit={submitPromote}
-  onClose={() => (showPromote = false)}
+  onClose={() => { showPromote = false; promoteError = null; }}
 />
 
 <EditMessageModal

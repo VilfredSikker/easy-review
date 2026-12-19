@@ -1,8 +1,8 @@
-import { app } from "./app.svelte";
+import { pageView } from "./pageView.svelte";
+import { tabsResource } from "./tabsResource.svelte";
+import { sessionResource } from "./sessionResource.svelte";
 import { localScopes, viewIsPr, type LocalScope } from "$lib/scopeRail";
-import type { TabSummary } from "$lib/types";
-
-const DEFAULT_FEATURES = { viewBranch: true, viewUnstaged: true, viewStaged: true };
+import type { TabSummary } from "$lib/pageTypes";
 
 /**
  * Per tab, whether the last view seen outside History was the PR diff view.
@@ -22,9 +22,9 @@ function tabKey(tab: TabSummary | null): string {
 /** Shared view facts for the scope segment and the commits section. Call
  *  during component init: it registers the effect that records the source. */
 export function railView() {
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   const mode = $derived(snapshot?.mode ?? "branch");
-  const activeTab = $derived(snapshot?.tabs?.find((t) => t.is_active) ?? null);
+  const activeTab = $derived(tabsResource.activeTab);
   const key = $derived(tabKey(activeTab));
   const remote = $derived(activeTab?.kind === "remote_pr");
   const readOnly = $derived(
@@ -33,7 +33,7 @@ export function railView() {
   const tourScope = $derived(snapshot?.tour?.scope);
   const isPr = $derived(viewIsPr(mode, tourScope, remote, lastSourceWasPr[key] ?? false));
   const scopes = $derived<LocalScope[]>(
-    localScopes({ remote, readOnly, features: snapshot?.features ?? DEFAULT_FEATURES }),
+    localScopes({ remote, readOnly, features: sessionResource.features }),
   );
 
   $effect(() => {

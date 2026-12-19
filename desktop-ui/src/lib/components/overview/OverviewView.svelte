@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { AppSnapshot } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import type { PageView } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { rightRail } from "$lib/stores/rightRail.svelte";
   import { githubStatusForActiveTab } from "$lib/prUrl";
   import { extractPrLinks } from "$lib/prLinks";
   import { longAge } from "$lib/relativeTime";
@@ -20,16 +21,15 @@
   import OverviewAside from "./OverviewAside.svelte";
   import OverviewSection from "./OverviewSection.svelte";
   import { emptyBucketCopy } from "./emptyBucket";
-  import { overviewHeader } from "./overviewModel";
+  import { overviewGridClass, overviewHeader } from "./overviewModel";
   import { overviewSectionId } from "./overviewNav";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const header = $derived(overviewHeader(snap));
   const github = $derived(snap ? githubStatusForActiveTab(snap) : null);
@@ -53,7 +53,7 @@
   // AgentOutputCard reads the live snapshot and draws nothing while idle; the
   // same test here keeps its wrapper's margin from leaving a gap.
   const hasAgentActivity = $derived(
-    (app.snapshot?.agent_commands?.length ?? 0) > 0 || (app.snapshot?.agent_log?.length ?? 0) > 0,
+    (pageView.current?.agent_commands?.length ?? 0) > 0 || (pageView.current?.agent_log?.length ?? 0) > 0,
   );
 
   const authorStyle = $derived.by(() => {
@@ -62,16 +62,15 @@
     return `color: ${color}; background: color-mix(in srgb, ${color} 18%, transparent)`;
   });
 
+  const showAside = $derived(!rightRail.collapsed);
+
   const label = "m-0 mb-2.5 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";
 </script>
 
 <section class="flex-1 min-w-0 min-h-0 overflow-auto bg-bg" aria-label="Overview" data-testid="overview-view">
-  <div
-    class="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_272px] gap-12 px-7 pb-12 pt-7
-      max-[880px]:grid-cols-[minmax(0,1fr)] max-[880px]:gap-8 max-[880px]:px-4 max-[880px]:pb-10 max-[880px]:pt-5"
-  >
+  <div class={overviewGridClass(showAside)} data-testid="overview-grid">
     <div class="min-w-0">
-      <h1 class="m-0 mb-2 text-[24px] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
+      <h1 class="m-0 mb-2 min-w-0 text-[24px] [overflow-wrap:anywhere] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
         {header.title}{#if header.prNumber != null}<span class="ml-2 font-normal text-fg-3">#{header.prNumber}</span>{/if}
       </h1>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-fg-2">
@@ -179,6 +178,8 @@
       {/if}
     </div>
 
-    <OverviewAside snapshot={snapshotOverride} />
+    {#if showAside}
+      <OverviewAside snapshot={snapshotOverride} />
+    {/if}
   </div>
 </section>

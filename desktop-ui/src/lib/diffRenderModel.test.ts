@@ -30,17 +30,15 @@ import {
   type CommentVisibility,
 } from "./diffAnnotations";
 import type {
-  AiSnapshot,
-  FileSnapshot,
+  Ai,
+  FileView,
   FlatFinding,
-  HunkSnapshot,
-  LineSnapshot,
-  ThreadSnapshot,
-} from "./types";
+  HunkView,
+  Line,
+  ThreadView,
+} from "./pageTypes";
 
-// ---------------- Fixture builders ----------------
-
-function line(opts: Partial<LineSnapshot> & { kind: LineSnapshot["kind"] }): LineSnapshot {
+function line(opts: Partial<Line> & { kind: Line["kind"] }): Line {
   return {
     old_num: opts.old_num ?? null,
     new_num: opts.new_num ?? null,
@@ -56,9 +54,9 @@ function hunk(opts: {
   old_count?: number;
   new_start?: number;
   new_count?: number;
-  lines: LineSnapshot[];
-  threads?: ThreadSnapshot[];
-}): HunkSnapshot {
+  lines: Line[];
+  threads?: ThreadView[];
+}): HunkView {
   return {
     header: opts.header ?? "@@ -1,1 +1,1 @@",
     old_start: opts.old_start ?? 1,
@@ -70,7 +68,7 @@ function hunk(opts: {
   };
 }
 
-function file(opts: Partial<FileSnapshot> & { path: string; hunks: HunkSnapshot[] }): FileSnapshot {
+function file(opts: Partial<FileView> & { path: string; hunks: HunkView[] }): FileView {
   return {
     path: opts.path,
     status: opts.status ?? "modified",
@@ -93,14 +91,13 @@ function file(opts: Partial<FileSnapshot> & { path: string; hunks: HunkSnapshot[
   };
 }
 
-function thread(id: string, fileP: string, ln: number, extra: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
+function thread(id: string, fileP: string, ln: number, extra: Partial<ThreadView> = {}): ThreadView {
   return {
     id,
     kind: "comment",
     file: fileP,
     line: ln,
     source: "local",
-    synced: false,
     stale: false,
     resolved: false,
     root: { id: `${id}-root`, author: "me", kind: "you", timestamp: "", body_markdown: "" },
@@ -122,6 +119,8 @@ function finding(id: string, fileP: string, ln: number | null, extra: Partial<Fl
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
     title: "",
     message_markdown: "",
     promoted_to: null,
@@ -130,7 +129,7 @@ function finding(id: string, fileP: string, ln: number | null, extra: Partial<Fl
   };
 }
 
-function emptyAi(threads: ThreadSnapshot[] = [], findings: FlatFinding[] = []): AiSnapshot {
+function emptyAi(threads: ThreadView[] = [], findings: FlatFinding[] = []): Ai {
   return {
     fresh: true,
     stale_reason: null,
@@ -143,7 +142,6 @@ function emptyAi(threads: ThreadSnapshot[] = [], findings: FlatFinding[] = []): 
     github_comment_count: 0,
     comments: 0,
     questions: 0,
-    unpushed: 0,
     threads,
     findings,
     file_risks: [],
@@ -167,31 +165,26 @@ interface MkInputsOptions {
   viewMode?: "unified" | "split";
   vis?: CommentVisibility;
   mode?: string;
-  fileIndex?: number;
 }
 
 function mkInputs(
-  f: FileSnapshot,
-  files: FileSnapshot[],
-  ai: AiSnapshot,
+  f: FileView,
+  files: FileView[],
+  ai: Ai,
   {
     viewMode = "unified",
     vis = VIS_DEFAULT,
     mode = "branch",
-    fileIndex = 0,
   }: MkInputsOptions = {},
 ): RenderModelInputs {
   return {
     file: f,
-    fileIndex,
     viewMode,
     mode,
     annotationIndex: buildAnnotationIndex(ai, files, mode, vis),
     commentVisibility: vis,
   };
 }
-
-// ---------------- Legacy tests retained-by-implication via reusing getFileRenderModel elsewhere ----------------
 
 describe("getFileBlock — unified mode row enumeration", () => {
   it("emits file-header → hunk-header → content rows × N for each hunk", () => {
@@ -217,7 +210,6 @@ describe("getFileBlock — unified mode row enumeration", () => {
     const f = file({ path: "a.ts", hunks: [h1, h2] });
     const block = getFileBlock(mkInputs(f, [f], emptyAi()));
 
-    // file-header + (hunk-header + 3 content) + (hunk-header + 2 content) = 1 + 4 + 3 = 8
     expect(block.rows.length).toBe(8);
     expect(block.rows[0].type).toBe("file-header");
     expect(block.rows[1].type).toBe("hunk-header");
@@ -243,7 +235,6 @@ describe("getFileBlock — split mode", () => {
     const block = getFileBlock(mkInputs(f, [f], emptyAi(), { viewMode: "split" }));
     const contentSplitRows = block.rows.filter((r) => r.type === "content-split");
     expect(contentSplitRows).toHaveLength(2);
-    // del "a" + add "A" pair into one row; the context line spans both sides.
     const hunkRows = block.splitRowsByHunk[0];
     expect(hunkRows).toHaveLength(2);
     expect(hunkRows[0].left?.text).toBe("a");
@@ -407,7 +398,6 @@ describe("getFileBlock — thread/finding injection", () => {
     });
     const f = file({ path: "a.ts", hunks: [h1] });
     const block = getFileBlock(mkInputs(f, [f], emptyAi([t])));
-    // file-header, hunk-header, content(1), content(2), inline-thread, content(3)
     expect(block.rows[3].type).toBe("content-unified");
     expect(block.rows[4].type).toBe("inline-thread");
     if (block.rows[4].type === "inline-thread") {
@@ -478,12 +468,11 @@ describe("getFileBlock — thread/finding injection", () => {
     });
     const f = file({ path: "a.ts", hunks: [h1] });
     const block = getFileBlock(mkInputs(f, [f], emptyAi([], [fnd])));
-    // file-header, hunk-header, c1, c2, fallback-finding
     expect(block.rows[block.rows.length - 1].type).toBe("fallback-finding");
   });
 
   it("fallback thread (line not rendered) appears as fallback-thread at hunk footer", () => {
-    const t = thread("t1", "a.ts", 99); // line 99 not in hunk
+    const t = thread("t1", "a.ts", 99);
     const h1 = hunk({
       old_start: 1,
       old_count: 2,
@@ -632,19 +621,28 @@ describe("getFileBlock — geometry & invariants", () => {
     expect(block.rows[0].type).toBe("file-header");
   });
 
-  it("file-header sourceIndex matches FileSnapshot.source_index, not display fileIndex", () => {
+  it("file-header sourceIndex matches FileView.source_index, not the display order", () => {
     // Tree order: nested file first; backend path sort would put baz first.
     const nested = file({ path: "src/foo/bar.ts", hunks: [], source_index: 1 });
     const flat = file({ path: "src/baz.ts", hunks: [], source_index: 0 });
     const treeOrdered = [nested, flat];
-    const blockNested = getFileBlock(mkInputs(nested, treeOrdered, emptyAi(), { fileIndex: 0 }));
+    const blockNested = getFileBlock(mkInputs(nested, treeOrdered, emptyAi()));
     const header = blockNested.rows[0];
     expect(header.type).toBe("file-header");
     if (header.type === "file-header") {
-      expect(header.fileIndex).toBe(0);
       expect(header.sourceIndex).toBe(1);
-      expect(header.sourceIndex).not.toBe(header.fileIndex);
     }
+  });
+
+  it("a cached block takes the file's new source index", () => {
+    const stub = { path: "b.png", hunks: [], is_lazy_stub: true };
+    const alone = file({ ...stub, source_index: 0 });
+    getFileBlock(mkInputs(alone, [alone], emptyAi()));
+    const a = file({ path: "a.ts", hunks: [], source_index: 0 });
+    const b = file({ ...stub, source_index: 1 });
+    const block = getFileBlock(mkInputs(b, [a, b], emptyAi()));
+    const lazy = block.rows.find((row) => row.type === "lazy-stub");
+    expect(lazy?.type === "lazy-stub" && lazy.sourceIndex).toBe(1);
   });
 
   it("identities are unique within the block", () => {
@@ -712,8 +710,8 @@ describe("getFileBlock — caching", () => {
     ];
     const b = getFileBlock(mkInputs(f, [f], emptyAi()));
     expect(a).not.toBe(b);
-    expect(a.rows.length).toBe(3); // file-header + hunk-header + 1 content
-    expect(b.rows.length).toBe(4); // file-header + hunk-header + 2 content
+    expect(a.rows.length).toBe(3);
+    expect(b.rows.length).toBe(4);
   });
 
   it("changing commentVisibility busts the cache", () => {
@@ -744,16 +742,16 @@ describe("getFileBlock — caching", () => {
       ],
     });
     const before = getFileBlock(
-      mkInputs(untouched, [untouched, target], emptyAi(), { fileIndex: 0 }),
+      mkInputs(untouched, [untouched, target], emptyAi()),
     );
 
     const t = thread("c-new", "edit.ts", 2);
     target.hunks[0].threads = [t];
     const afterUntouched = getFileBlock(
-      mkInputs(untouched, [untouched, target], emptyAi([t]), { fileIndex: 0 }),
+      mkInputs(untouched, [untouched, target], emptyAi([t])),
     );
     const afterTarget = getFileBlock(
-      mkInputs(target, [untouched, target], emptyAi([t]), { fileIndex: 1 }),
+      mkInputs(target, [untouched, target], emptyAi([t])),
     );
 
     expect(afterUntouched).toBe(before);
@@ -803,14 +801,12 @@ describe("getFileBlock — caching", () => {
   });
 });
 
-// ---------------- cross-file model tests ----------------
-
 import { buildAnnotationIndex as _build } from "./diffAnnotations";
-import type { AiSnapshot, FileSnapshot as _FS } from "./types";
+import type { Ai, FileView as _FS } from "./pageTypes";
 
 function mkCross(
-  files: FileSnapshot[],
-  ai: AiSnapshot,
+  files: FileView[],
+  ai: Ai,
   opts: {
     viewMode?: "unified" | "split";
     vis?: CommentVisibility;
@@ -840,8 +836,8 @@ function mkCross(
   });
 }
 
-function makeSimpleFile(path: string, ctxLines = 2): FileSnapshot {
-  const lines: LineSnapshot[] = [];
+function makeSimpleFile(path: string, ctxLines = 2): FileView {
+  const lines: Line[] = [];
   for (let i = 1; i <= ctxLines; i++) {
     lines.push(line({ kind: "context", old_num: i, new_num: i, text: `${path}-${i}` }));
   }
@@ -987,7 +983,7 @@ describe("document preview rows", () => {
 });
 
 describe("image preview rows", () => {
-  const types = (f: FileSnapshot) => mkCross([f], emptyAi()).rows.map((r) => r.type);
+  const types = (f: FileView) => mkCross([f], emptyAi()).rows.map((r) => r.type);
 
   it("replaces no-changes for a hunkless image the backend can serve", () => {
     const png = file({ path: "assets/logo.PNG", hunks: [], preview_key: "blob-a" });
@@ -1037,9 +1033,9 @@ describe("getCrossFileModel — concatenation & layout", () => {
     const f2 = makeSimpleFile("c.ts", 3);
     const ai = emptyAi();
     const m = mkCross([f0, f1, f2], ai, { snapshotKey: "s1" });
-    const b0 = getFileBlock(mkInputs(f0, [f0, f1, f2], ai, { fileIndex: 0 }));
-    const b1 = getFileBlock(mkInputs(f1, [f0, f1, f2], ai, { fileIndex: 1 }));
-    const b2 = getFileBlock(mkInputs(f2, [f0, f1, f2], ai, { fileIndex: 2 }));
+    const b0 = getFileBlock(mkInputs(f0, [f0, f1, f2], ai));
+    const b1 = getFileBlock(mkInputs(f1, [f0, f1, f2], ai));
+    const b2 = getFileBlock(mkInputs(f2, [f0, f1, f2], ai));
     expect(m.rows.length).toBe(b0.rows.length + b1.rows.length + b2.rows.length);
     expect(m.rows[0]).toBe(b0.rows[0]);
     expect(m.rows[b0.rows.length]).toBe(b1.rows[0]);
@@ -1072,8 +1068,8 @@ describe("getCrossFileModel — concatenation & layout", () => {
     const f1 = makeSimpleFile("b.ts", 3);
     const ai = emptyAi();
     const m = mkCross([f0, f1], ai, { snapshotKey: "s4" });
-    const b0 = getFileBlock(mkInputs(f0, [f0, f1], ai, { fileIndex: 0 }));
-    const b1 = getFileBlock(mkInputs(f1, [f0, f1], ai, { fileIndex: 1 }));
+    const b0 = getFileBlock(mkInputs(f0, [f0, f1], ai));
+    const b1 = getFileBlock(mkInputs(f1, [f0, f1], ai));
     expect(m.totalHeight).toBe(b0.totalHeight + b1.totalHeight);
     expect(m.cumulativeOffsets.length).toBe(m.rows.length + 1);
     expect(m.cumulativeOffsets[m.rows.length]).toBe(m.totalHeight);
@@ -1090,6 +1086,58 @@ describe("getCrossFileModel — concatenation & layout", () => {
 });
 
 describe("getCrossFileModel — identity & cache invalidation", () => {
+  const headerOf = (model: ReturnType<typeof mkCross>, path: string) => model.rows[model.fileStartRow.get(path) ?? -1];
+
+  it("a Tour reorders the diff's files without rebuilding their blocks", () => {
+    const a = makeSimpleFile("tour-share-a.ts");
+    const b = makeSimpleFile("tour-share-b.ts");
+    const diff = mkCross([a, b], emptyAi(), { mode: "branch", snapshotKey: "share:branch" });
+    const tour = mkCross([b, a], emptyAi(), { mode: "tour", snapshotKey: "share:tour" });
+    expect(headerOf(tour, a.path)).toBeDefined();
+    expect(headerOf(tour, a.path)).toBe(headerOf(diff, a.path));
+    expect(headerOf(tour, b.path)).toBe(headerOf(diff, b.path));
+  });
+
+  it("a file with findings is laid out by each view's own placement", () => {
+    const a = makeSimpleFile("tour-finding-a.ts");
+    const ai = emptyAi([], [finding("tf1", a.path, 1)]);
+    const diff = mkCross([a], ai, { mode: "branch", snapshotKey: "place:branch" });
+    const tour = mkCross([a], ai, { mode: "tour", snapshotKey: "place:tour" });
+    expect(headerOf(tour, a.path)).not.toBe(headerOf(diff, a.path));
+  });
+
+  it("switching to another PR and back keeps the first PR's blocks", () => {
+    const a = [makeSimpleFile("pr-switch-a1.ts"), makeSimpleFile("pr-switch-a2.ts")];
+    const b = [makeSimpleFile("pr-switch-b.ts")];
+    const first = mkCross(a, emptyAi(), { snapshotKey: "switch:a:1" });
+    mkCross(b, emptyAi(), { snapshotKey: "switch:b:1" });
+    const back = mkCross(a, emptyAi(), { snapshotKey: "switch:a:2" });
+    expect(back).not.toBe(first);
+    expect(headerOf(back, a[0].path)).toBeDefined();
+    expect(headerOf(back, a[0].path)).toBe(headerOf(first, a[0].path));
+  });
+
+  it("drops the blocks of a file list four other lists ago", () => {
+    const a = [makeSimpleFile("pr-old-a.ts")];
+    const first = mkCross(a, emptyAi(), { snapshotKey: "old:a:1" });
+    for (const n of [1, 2, 3, 4]) {
+      mkCross([makeSimpleFile(`pr-old-${n}x.ts`), makeSimpleFile(`pr-old-${n}y.ts`)], emptyAi(), {
+        snapshotKey: `old:${n}`,
+      });
+    }
+    const back = mkCross(a, emptyAi(), { snapshotKey: "old:a:2" });
+    expect(headerOf(back, a[0].path)).toBeDefined();
+    expect(headerOf(back, a[0].path)).not.toBe(headerOf(first, a[0].path));
+  });
+
+  it("returning to a view reuses the model it left", () => {
+    const a = makeSimpleFile("tour-return-a.ts");
+    const b = makeSimpleFile("tour-return-b.ts");
+    const diff = mkCross([a, b], emptyAi(), { mode: "branch", snapshotKey: "back:branch" });
+    mkCross([b, a], emptyAi(), { mode: "tour", snapshotKey: "back:tour" });
+    expect(mkCross([a, b], emptyAi(), { mode: "branch", snapshotKey: "back:branch" })).toBe(diff);
+  });
+
   it("viewMode swap produces a different model object", () => {
     const f0 = file({
       path: "a.ts",
@@ -1177,8 +1225,8 @@ describe("getCrossFileModel — identity & cache invalidation", () => {
     ];
     const b = mkCross([f0], emptyAi(), { snapshotKey: "same-tab" });
     expect(a).not.toBe(b);
-    expect(a.rows.length).toBe(3); // file-header + hunk-header + 1 content
-    expect(b.rows.length).toBe(4); // file-header + hunk-header + 2 content
+    expect(a.rows.length).toBe(3);
+    expect(b.rows.length).toBe(4);
   });
 });
 
@@ -1202,7 +1250,7 @@ describe("getCrossFileModel — thread/finding lookups", () => {
     });
     const m = mkCross([f0], emptyAi([t]), { snapshotKey: "tr" });
     const idx = m.threadRowIndex("t1");
-    expect(idx).toBe(3); // file-header, hunk-header, content-unified, inline-thread
+    expect(idx).toBe(3);
     expect(m.rows[idx].type).toBe("inline-thread");
     if (m.rows[idx].type === "inline-thread") {
       expect(m.rows[idx].threadId).toBe("t1");
@@ -1218,7 +1266,7 @@ describe("getCrossFileModel — thread/finding lookups", () => {
     });
     const m = mkCross([f0], emptyAi([], [fnd]), { snapshotKey: "fr" });
     const idx = m.findingRowIndex("f1");
-    expect(idx).toBe(3); // file-header, hunk-header, content-unified, inline-finding
+    expect(idx).toBe(3);
     expect(m.rows[idx].type).toBe("inline-finding");
     if (m.rows[idx].type === "inline-finding") {
       expect(m.rows[idx].findingId).toBe("f1");
@@ -1236,7 +1284,6 @@ describe("applyCollapsedFiles", () => {
     expect(beforeRows).toBeGreaterThan(4);
 
     const collapsed = applyCollapsedFiles(model, new Set(["a.ts"]));
-    // a.ts body is dropped (file-header kept); b.ts keeps header + hunk + content.
     expect(collapsed.rows.map((r) => r.type)).toEqual([
       "file-header",
       "file-header",
@@ -1248,7 +1295,7 @@ describe("applyCollapsedFiles", () => {
     expect(aHeader).toHaveLength(1);
 
     const bRows = collapsed.rows.filter((r) => r.filePath === "b.ts");
-    expect(bRows).toHaveLength(3); // file-header + hunk-header + content
+    expect(bRows).toHaveLength(3);
     expect(collapsed.totalHeight).toBeLessThan(model.totalHeight);
     expect(collapsed.rows.length).toBeLessThan(beforeRows);
   });
@@ -1268,7 +1315,7 @@ describe("getCrossFileModel — LRU eviction", () => {
     mkCross([f0], emptyAi(), { snapshotKey: "k2" });
     mkCross([f0], emptyAi(), { snapshotKey: "k3" });
     mkCross([f0], emptyAi(), { snapshotKey: "k4" });
-    mkCross([f0], emptyAi(), { snapshotKey: "k5" }); // evicts k1
+    mkCross([f0], emptyAi(), { snapshotKey: "k5" });
     const m1Again = mkCross([f0], emptyAi(), { snapshotKey: "k1" });
     expect(m1Again).not.toBe(m1);
   });
@@ -1276,12 +1323,12 @@ describe("getCrossFileModel — LRU eviction", () => {
   it("recently-accessed entry is not evicted", () => {
     const f0 = makeSimpleFile("a.ts", 1);
     const a1 = mkCross([f0], emptyAi(), { snapshotKey: "r-a" });
-    mkCross([f0], emptyAi(), { snapshotKey: "r-b" }); // B
-    const a2 = mkCross([f0], emptyAi(), { snapshotKey: "r-a" }); // touch A → most recent
+    mkCross([f0], emptyAi(), { snapshotKey: "r-b" });
+    const a2 = mkCross([f0], emptyAi(), { snapshotKey: "r-a" });
     expect(a2).toBe(a1);
     mkCross([f0], emptyAi(), { snapshotKey: "r-c" });
     mkCross([f0], emptyAi(), { snapshotKey: "r-d" });
-    mkCross([f0], emptyAi(), { snapshotKey: "r-e" }); // evicts B (LRU)
+    mkCross([f0], emptyAi(), { snapshotKey: "r-e" });
     const a3 = mkCross([f0], emptyAi(), { snapshotKey: "r-a" });
     expect(a3).toBe(a1);
   });
@@ -1289,7 +1336,7 @@ describe("getCrossFileModel — LRU eviction", () => {
 
 describe("getFileBlock — word wrap heights", () => {
   it("multiplies unified content-row height by the wrapped line count", () => {
-    const long = "x".repeat(100); // 102 cols at wrapCols 80 → 2 visual lines
+    const long = "x".repeat(100);
     const f = file({
       path: "wrap.ts",
       hunks: [
@@ -1335,7 +1382,6 @@ describe("getFileBlock — word wrap heights", () => {
     const plain = getFileBlock(mkInputs(f, [f], ai));
     const wrapped = getFileBlock({ ...mkInputs(f, [f], ai), wrapCols: 80 });
     expect(plain).not.toBe(wrapped);
-    // Same wrapCols again hits the cache.
     expect(getFileBlock({ ...mkInputs(f, [f], ai), wrapCols: 80 })).toBe(wrapped);
   });
 });
@@ -1347,9 +1393,9 @@ describe("getFileBlock / getCrossFileModel — max line columns", () => {
       hunks: [
         hunk({
           lines: [
-            line({ kind: "context", old_num: 1, new_num: 1, text: "ctx-8ch!" }), // 10 cols
-            line({ kind: "del", old_num: 2, text: "d".repeat(30) }), // 32 cols, left only
-            line({ kind: "add", new_num: 2, text: "a".repeat(20) }), // 22 cols, right only
+            line({ kind: "context", old_num: 1, new_num: 1, text: "ctx-8ch!" }),
+            line({ kind: "del", old_num: 2, text: "d".repeat(30) }),
+            line({ kind: "add", new_num: 2, text: "a".repeat(20) }),
           ],
         }),
       ],
@@ -1390,7 +1436,6 @@ describe("estimateThreadHeight", () => {
 });
 
 describe("rowLineOnSide", () => {
-  // Unified hunk: context 10, a modify pair (del 11 / add 11), add 12.
   const f = file({
     path: "a.ts",
     hunks: [
@@ -1474,6 +1519,8 @@ describe("estimateFindingHeight", () => {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: null,
       title: "t",
       message_markdown: "x".repeat(160),
       promoted_to: null,

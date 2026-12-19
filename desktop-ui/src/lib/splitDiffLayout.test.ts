@@ -6,12 +6,12 @@ import {
   maxLineNumber,
   SPLIT_GUTTER_PX,
 } from "./splitDiffLayout";
-import type { FileSnapshot } from "./types";
+import type { FileView } from "./pageTypes";
 
 function file(hunks: [oldStart: number, oldCount: number, newStart: number, newCount: number][]) {
   return {
     hunks: hunks.map(([old_start, old_count, new_start, new_count]) => ({ old_start, old_count, new_start, new_count })),
-  } as unknown as FileSnapshot;
+  } as unknown as FileView;
 }
 
 describe("maxLineNumber", () => {

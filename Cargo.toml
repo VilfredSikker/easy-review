@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/er-engine", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-crap", "crates/er-lint-gate"]
+members = ["crates/er-agent", "crates/er-core", "crates/er-service", "crates/er-tui", "crates/er-desktop", "crates/er-mcp", "crates/er-lint-gate", "crates/er-git", "crates/er-github", "crates/er-store", "crates/er-protocol"]
 
 [workspace.package]
 version = "0.6.5"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.98"
 license = "MIT"
 repository = "https://github.com/VilfredSikker/easy-review"
 
@@ -13,6 +13,7 @@ repository = "https://github.com/VilfredSikker/easy-review"
 # shared deps — pin once, reuse across crates
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+schemars = "1"
 anyhow = "1"
 sha2 = "0.10"
 sha1 = "0.10"
@@ -21,6 +22,10 @@ toml = "1"
 dirs = "6"
 notify = "8"
 notify-debouncer-mini = "0.7"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Exact: the TypeScript it generates is committed, so an update is a
+# deliberate `just protocol-gen`, never a side effect of `cargo update`.
+ts-rs = "=12.0.1"
 
 # Lint is a gate, in two tiers (docs/adr/0038-lint-is-a-ratcheted-gate.md).
 # `just clippy` runs it through er-lint-gate, which fails on any diagnostic
@@ -81,8 +86,8 @@ undocumented_unsafe_blocks = "deny"
 # let_underscore_must_use (`let _ = tx.send(..)` is the idiom for a receiver
 # that may be gone), str_to_string (churn), panic (its hits are test helpers),
 # print_stderr (the front ends and dev_log write to stderr on purpose), and
-# cognitive_complexity, because er-crap already owns complexity (ADR 0028)
-# and two measures that disagree would give two answers.
+# cognitive_complexity (nothing calibrates a threshold for it, so it would land
+# as an unread warning).
 
 # ── warn tier: budgeted per file in clippy-warning-budget.json ──────────────
 unwrap_used = "warn"
@@ -108,6 +113,96 @@ budgeted = [
 # An inherent impl is flagged when its methods fall into more than max-groups
 # groups that never use each other, each spanning min-group-lines or more.
 impl-cohesion = { max-groups = 1, min-group-lines = 40 }
+
+# A direct `std::fs`, `File::` or `OpenOptions::` call is an error outside these
+# files (ADR 0115). Test code is exempt: a `#[cfg(test)]` item, and every file
+# reached only through a `#[cfg(test)] mod`. Review keeps the list from growing;
+# an entry with no findings fails as stale.
+disk-access = { allow = [
+  "crates/er-agent/src/agent_runtime.rs",
+  "crates/er-agent/src/job_staging.rs",
+  "crates/er-agent/src/test_support.rs",
+  "crates/er-desktop/src/direct/export.rs",
+  "crates/er-desktop/src/direct/os.rs",
+  "crates/er-desktop/src/direct/terminal.rs",
+  "crates/er-git/src/preview_stamps.rs",
+  "crates/er-git/src/status.rs",
+  "crates/er-github/src/preview_read.rs",
+  "crates/er-github/src/storage_slug.rs",
+  "crates/er-lint-gate/src/bin/er-comment-gate.rs",
+  "crates/er-lint-gate/src/comments.rs",
+  "crates/er-lint-gate/src/main.rs",
+  "crates/er-protocol/src/bin/protocol-gen.rs",
+  "crates/er-service/src/agent_jobs/agent_prompt.rs",
+  "crates/er-service/src/agent_jobs/job_commit.rs",
+  "crates/er-service/src/agent_jobs/shell_command.rs",
+  "crates/er-service/src/agent_jobs/stage_job.rs",
+  "crates/er-service/src/content.rs",
+  "crates/er-service/src/first_launch.rs",
+  "crates/er-service/src/headless/pr_review_feedback.rs",
+  "crates/er-service/src/headless/sidecar_summary.rs",
+  "crates/er-service/src/review_flow/arena/jobs.rs",
+  "crates/er-service/src/review_flow/arena/orchestrator.rs",
+  "crates/er-service/src/review_flow/arena/panel.rs",
+  "crates/er-service/src/test_support.rs",
+  "crates/er-service/src/uninstall.rs",
+  "crates/er-service/src/watch/mod.rs",
+  "crates/er-store/src/arena_runs.rs",
+  "crates/er-store/src/atomic.rs",
+  "crates/er-store/src/audit.rs",
+  "crates/er-store/src/config_home.rs",
+  "crates/er-store/src/kinds/promotions.rs",
+  "crates/er-store/src/kinds/ui_annotations.rs",
+  "crates/er-store/src/layout.rs",
+  "crates/er-store/src/legacy_projects.rs",
+  "crates/er-store/src/lock.rs",
+  "crates/er-store/src/model_discovery.rs",
+  "crates/er-store/src/mtime.rs",
+  "crates/er-store/src/recovery.rs",
+  "crates/er-store/src/registry.rs",
+  "crates/er-store/src/scratch.rs",
+  "crates/er-store/src/snapshot.rs",
+  "crates/er-store/src/store.rs",
+  "crates/er-store/src/tree.rs",
+  "crates/er-tui/src/dir_browse.rs",
+  "crates/er-tui/src/release_install.rs",
+  "crates/er-tui/src/update.rs",
+] }
+
+# A hand-built GitHub comment intent is an error outside these files; every
+# other module goes through `er_core::promote`. The list is shrink-only: an entry
+# with no findings fails as stale.
+comment-boundary = { allow = [
+  "crates/er-service/src/github_posts/session.rs",
+  "crates/er-service/src/github_posts/post.rs",
+  "crates/er-github/src/review.rs",
+] }
+
+# A program spawn outside the agent runtime: every `Command::new` in a crate's
+# `src/` is an error unless its file is on one of these lists. OS handoffs are
+# whole files, one per crate, at exactly crates/<crate>/src/os_launch.rs; the
+# list is permanent and is not shrink-checked. There is no allow list: an
+# agent spawn outside er-agent is an error.
+agent-spawn-os-launch = [
+  "crates/er-service/src/os_launch.rs",
+  "crates/er-desktop/src/os_launch.rs",
+  "crates/er-tui/src/os_launch.rs",
+]
+
+# `Command::new("git")` outside the crate that owns git: call the Git trait.
+# There is no allow-list; every spawn outside the home crate is an error.
+[workspace.metadata.lint-gate.spawn.git]
+home = "crates/er-git"
+
+# `Command::new("gh")` outside the crate that owns GitHub: call the GitHub trait.
+[workspace.metadata.lint-gate.spawn.gh]
+home = "crates/er-github"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3

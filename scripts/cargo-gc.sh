@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Reclaim disk from bloated Cargo artifact dirs (orphaned debug/deps, legacy layout).
-# Called automatically from dev scripts; run manually: ./scripts/cargo-gc.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,7 +59,6 @@ prune_dir() {
 
 pruned=0
 
-# Legacy monolithic target/ (before target/tui + target/desktop split).
 for legacy in debug release incremental build; do
   if prune_dir "$ROOT/target/$legacy" "target/$legacy"; then
     pruned=1

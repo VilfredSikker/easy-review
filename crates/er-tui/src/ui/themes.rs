@@ -1,5 +1,5 @@
 use ratatui::style::Color;
-use std::sync::{OnceLock, RwLock, RwLockReadGuard};
+use std::sync::{RwLock, RwLockReadGuard};
 
 #[derive(Debug, Clone)]
 pub struct Theme {
@@ -12,7 +12,6 @@ pub struct Theme {
     )]
     pub name: String,
 
-    // Background layer
     /// Canvas beneath the app frame — one step deeper than `bg`.
     pub ground: Color,
     pub bg: Color,
@@ -22,13 +21,11 @@ pub struct Theme {
     /// Hairline divider, fainter than `border`.
     pub line: Color,
 
-    // Text layer
     pub text: Color,
     pub text_bright: Color,
     pub text_dim: Color,
     pub text_muted: Color,
 
-    // Accent layer
     pub blue: Color,
     pub cyan: Color,
     pub green: Color,
@@ -45,14 +42,12 @@ pub struct Theme {
     pub note: Color,
     pub finding: Color,
 
-    // Diff layer
     pub add_bg: Color,
     pub add_text: Color,
     pub del_bg: Color,
     pub del_text: Color,
     pub hunk_bg: Color,
 
-    // Interactive layer
     pub line_cursor_bg: Color,
     pub selected_bg: Color,
     pub finding_bg: Color,
@@ -61,7 +56,6 @@ pub struct Theme {
     pub inline_comment_bg: Color,
     pub comment_focus_bg: Color,
 
-    // Status layer
     pub stale: Color,
     pub watched_text: Color,
     pub watched_muted: Color,
@@ -70,7 +64,6 @@ pub struct Theme {
     pub relocated_indicator: Color,
     pub lost_indicator: Color,
 
-    // Syntax highlighting
     #[expect(
         clippy::struct_field_names,
         reason = "the name of a syntect theme, which is not this struct"
@@ -125,7 +118,6 @@ fn hex(s: &str) -> Rgb {
     (r, g, b)
 }
 
-/// Parse a hex color with optional 8-digit alpha; returns (rgb, alpha 0..1).
 fn hexa(s: &str) -> (Rgb, f32) {
     let trimmed = s.trim_start_matches('#');
     let a = if trimmed.len() >= 8 {
@@ -144,7 +136,6 @@ const fn col(rgb: Rgb) -> Color {
     Color::Rgb(rgb.0, rgb.1, rgb.2)
 }
 
-/// Composite `fg` at opacity `a` over opaque `bg`.
 fn over(fg: Rgb, a: f32, bg: Rgb) -> Rgb {
     let f = |x: u8, y: u8| f32::from(y).mul_add(1.0 - a, f32::from(x) * a).round() as u8;
     (f(fg.0, bg.0), f(fg.1, bg.1), f(fg.2, bg.2))
@@ -260,17 +251,28 @@ fn build(t: &Tokens) -> Theme {
     }
 }
 
-static CURRENT_THEME: OnceLock<RwLock<Theme>> = OnceLock::new();
+#[cfg(not(test))]
+fn theme_lock() -> &'static RwLock<Theme> {
+    static CURRENT_THEME: std::sync::OnceLock<RwLock<Theme>> = std::sync::OnceLock::new();
+    CURRENT_THEME.get_or_init(|| RwLock::new(graphite()))
+}
+
+/// Every drawn frame sets the theme, and tests draw frames in parallel, so
+/// each test thread holds its own.
+#[cfg(test)]
+fn theme_lock() -> &'static RwLock<Theme> {
+    thread_local! {
+        static CURRENT_THEME: &'static RwLock<Theme> = Box::leak(Box::new(RwLock::new(graphite())));
+    }
+    CURRENT_THEME.with(|lock| *lock)
+}
 
 #[expect(
     clippy::expect_used,
     reason = "the lock is poisoned only if a theme write panicked; no styled frame can be drawn after that"
 )]
 pub fn current() -> RwLockReadGuard<'static, Theme> {
-    CURRENT_THEME
-        .get_or_init(|| RwLock::new(graphite()))
-        .read()
-        .expect("theme lock poisoned")
+    theme_lock().read().expect("theme lock poisoned")
 }
 
 #[expect(
@@ -278,8 +280,7 @@ pub fn current() -> RwLockReadGuard<'static, Theme> {
     reason = "the lock is poisoned only if a theme write panicked; no styled frame can be drawn after that"
 )]
 pub fn set_theme(theme: Theme) {
-    let lock = CURRENT_THEME.get_or_init(|| RwLock::new(graphite()));
-    *lock.write().expect("theme lock poisoned") = theme;
+    *theme_lock().write().expect("theme lock poisoned") = theme;
 }
 
 pub fn set_theme_by_name(name: &str) {
@@ -329,8 +330,6 @@ pub fn available_themes() -> Vec<&'static str> {
         "contrast-light",
     ]
 }
-
-// ── DARK ──────────────────────────────────────────────────────────────────
 
 /// Graphite — neutral near-black. The signature default.
 pub fn graphite() -> Theme {
@@ -432,8 +431,6 @@ pub fn ember() -> Theme {
     })
 }
 
-// ── LIGHT ─────────────────────────────────────────────────────────────────
-
 /// Paper — a genuinely warm white, no blue cast.
 pub fn paper() -> Theme {
     build(&Tokens {
@@ -483,8 +480,6 @@ pub fn daylight() -> Theme {
         syntect: "base16-ocean.light",
     })
 }
-
-// ── ACCESSIBILITY ───────────────────────────────────────────────────────────
 
 /// Contrast Dark — pure black, AAA text, vivid semantics.
 pub fn contrast_dark() -> Theme {
@@ -631,7 +626,6 @@ mod tests {
     #[test]
     fn graphite_token_derivation() {
         let t = graphite();
-        // Direct tokens.
         assert_eq!(t.bg, Color::Rgb(0x0b, 0x0b, 0x0d));
         assert_eq!(t.surface, Color::Rgb(0x16, 0x16, 0x1a));
         assert_eq!(t.panel, Color::Rgb(0x1d, 0x1d, 0x22));
@@ -644,7 +638,7 @@ mod tests {
         assert_eq!(t.red, Color::Rgb(0xef, 0x5f, 0x5b));
         // Border = line2 (#ffffff26 = white @ 0.149) composited over bg.
         assert_eq!(t.border, Color::Rgb(47, 47, 49));
-        assert_eq!(t.selected_bg, Color::Rgb(0x28, 0x28, 0x2f)); // bg3
+        assert_eq!(t.selected_bg, Color::Rgb(0x28, 0x28, 0x2f));
         assert_eq!(t.syntect_theme, "OneHalfDark");
     }
 

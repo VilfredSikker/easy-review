@@ -19,7 +19,6 @@ interface Deferred {
   reject: (e: unknown) => void;
 }
 
-/** A fetcher whose replies the test settles by hand, in any order. */
 function controlledFetcher() {
   const pending = new Map<string, Deferred>();
   const calls: string[] = [];

@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
-import type { ArenaRunSnapshot, RunStatus, Verdict } from "$lib/types/arena";
+import type { ArenaRunView, RunStatus, Verdict } from "$lib/types/arena";
 import { buildSnapshot } from "$lib/arena/projections";
-import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import ArenaHarness from "./ArenaHarness.svelte";
 
-function seededVerificationSnapshot(status: RunStatus): ArenaRunSnapshot {
+function seededVerificationSnapshot(status: RunStatus): ArenaRunView {
   const source = MOCK_ARENA_SNAPSHOT.run;
   const contributor = source.reviewers.find((reviewer) => reviewer.id === "security") ?? source.reviewers[0]!;
   const verdicts: Verdict[] = [

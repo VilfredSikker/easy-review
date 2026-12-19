@@ -5,23 +5,12 @@ import tseslint from "typescript-eslint";
 import classCohesion from "./scripts/eslint-rules/class-cohesion.js";
 import moduleCohesion from "./scripts/eslint-rules/module-cohesion.js";
 
-// Lint is a gate, in two tiers (docs/adr/0038-lint-is-a-ratcheted-gate.md):
-//
-// - error: correctness, best practice and this repo's conventions. Violations
-//   that predate the gate are recorded in eslint-suppressions.json (ESLint bulk
-//   suppressions); new code must be clean. Fixing a baselined site means
-//   running `bun run lint:prune` so the baseline shrinks with it.
-// - warn: maintainability signals (complexity, nesting, cohesion). Counted per
-//   file and rule against eslint-warning-budget.json by `bun run lint`; a change
-//   may not raise a count, and lowering one means `bun run lint:prune`.
-
 const hexClass = String.raw`/(^|[\s:])[a-z-]+-\[#[0-9a-fA-F]{3,8}\]/`;
 const hexMessage =
   "No hard-coded hex in classes. Use an @theme token from app.css (desktop-ui/agent.md, Rules with consequences).";
 const snakeArgMessage =
   "Tauri command args are camelCase in JS; a snake_case key silently binds to None on the Rust side.";
 
-/** Conventions from desktop-ui/agent.md, expressed as AST selectors. */
 const projectRestrictions = [
   {
     selector: `SvelteAttribute[key.name='class'] SvelteLiteral[value=${hexClass}]`,
@@ -39,7 +28,6 @@ const projectRestrictions = [
   },
 ];
 
-/** Local rules with no off-the-shelf equivalent. */
 const er = {
   rules: {
     "module-cohesion": moduleCohesion,
@@ -50,6 +38,9 @@ const er = {
 export default tseslint.config(
   {
     ignores: ["node_modules", "dist", "storybook-static", ".tmp"],
+  },
+  {
+    ignores: ["src/lib/protocol/generated/**", "src/lib/types.ts"],
   },
   {
     linterOptions: {
@@ -78,14 +69,11 @@ export default tseslint.config(
     },
   },
 
-  // ── error tier: correctness, best practice, project conventions ──────────
   {
     rules: {
-      // TypeScript already reports undefined names; no-undef misfires on
-      // type-only names, ambient globals and Svelte 5 runes.
+      // ADR 0038
       "no-undef": "off",
 
-      // Correctness
       eqeqeq: ["error", "smart"],
       "array-callback-return": "error",
       "default-case-last": "error",
@@ -103,13 +91,7 @@ export default tseslint.config(
       radix: "error",
       "no-console": ["error", { allow: ["warn", "error", "info", "debug"] }],
       "no-unmodified-loop-condition": "error",
-      // Probed and left off, because every hit was an idiom they misread:
-      // no-return-assign (`onclick={() => (open = false)}`),
-      // no-promise-executor-return (`new Promise((r) => requestAnimationFrame(r))`),
-      // svelte/no-top-level-browser-globals (a Tauri webview has no SSR, so
-      // top-level `window` is always defined).
 
-      // Readability / idiom
       curly: ["error", "multi-line"],
       "no-else-return": "error",
       "no-lonely-if": "error",
@@ -122,7 +104,6 @@ export default tseslint.config(
       "prefer-object-has-own": "error",
       yoda: "error",
 
-      // TypeScript
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -134,8 +115,7 @@ export default tseslint.config(
           ignoreRestSiblings: true,
         },
       ],
-      // Off: a bare read (`diffFileCollapse.revision;`) is how a Svelte 5
-      // effect or $derived.by subscribes to state it does not otherwise use.
+      // ADR 0038
       "@typescript-eslint/no-unused-expressions": "off",
       "@typescript-eslint/consistent-type-imports": [
         "error",
@@ -149,7 +129,6 @@ export default tseslint.config(
       ],
       "@typescript-eslint/prefer-for-of": "error",
 
-      // Svelte
       "svelte/no-at-html-tags": "error",
       "svelte/prefer-svelte-reactivity": "error",
       "svelte/no-unused-svelte-ignore": "error",
@@ -172,12 +151,10 @@ export default tseslint.config(
       "svelte/shorthand-directive": "error",
       "svelte/valid-compile": "error",
 
-      // Project conventions (desktop-ui/agent.md)
       "no-restricted-syntax": ["error", ...projectRestrictions],
     },
   },
   {
-    // Svelte props destructure with `let`; svelte/prefer-const understands runes.
     files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
     rules: {
       "prefer-const": "off",
@@ -185,24 +162,16 @@ export default tseslint.config(
     },
   },
   {
-    // Dev CLIs print to stdout by design, and the dev loggers are the one
-    // place app code reaches console.log (gated by ER_LOG groups).
     files: ["scripts/**", "src/lib/dev/log.ts", "src/lib/arena/log.ts"],
     rules: { "no-console": "off" },
   },
   {
-    // The one markdown renderer: markdown.ts escapes every text run before it
-    // reaches {@html}. New {@html} anywhere else stays an error.
+    // ADR 0038
     files: ["src/lib/components/ui/MarkdownText.svelte"],
     rules: { "svelte/no-at-html-tags": "off" },
   },
 
-  // ── warn tier: maintainability budget (eslint-warning-budget.json) ────────
   {
-    // A file or class is flagged when its code falls into groups that never
-    // reference each other, and the warning names the groups: that list is the
-    // split (scripts/eslint-rules/). There is deliberately no file-length cap,
-    // because a length cap splits one coherent idea across two files.
     plugins: { er },
     rules: {
       "er/module-cohesion": ["warn", { maxGroups: 2, minGroupLines: 60 }],
@@ -216,8 +185,6 @@ export default tseslint.config(
     },
   },
   {
-    // Tests and stories probe shapes loosely, stub freely, and group by
-    // describe block rather than by responsibility.
     files: ["**/*.test.ts", "src/lib/stories/**"],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",

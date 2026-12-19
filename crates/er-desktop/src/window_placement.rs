@@ -4,7 +4,7 @@
 //! monitor, which can still leave most of the window off-screen (e.g. after
 //! display layout changes). We clamp the position to fit on the best monitor.
 
-use tauri::{Monitor, PhysicalPosition, WebviewWindow};
+use tauri::{Monitor, PhysicalPosition, Window};
 
 /// Below this visible fraction, the window is recentered instead of clamped.
 const RECENTER_FRACTION: f64 = 0.30;
@@ -73,7 +73,7 @@ fn clamp_to_monitor(window: RectI32, monitor: RectI32) -> RectI32 {
 }
 
 /// Clamp the window to fit fully on the best monitor; recenter if hopelessly off-screen.
-pub fn ensure_window_visible(window: &WebviewWindow) -> tauri::Result<()> {
+pub fn ensure_window_visible(window: &Window) -> tauri::Result<()> {
     let pos = window.outer_position()?;
     let size = window.outer_size()?;
     let window_rect = RectI32 {

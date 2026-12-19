@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import type { AiSnapshot } from "$lib/types";
+  import { tick, untrack } from "svelte";
+  import { riskTarget } from "$lib/riskRequests";
+  import { riskResource } from "$lib/stores/settingsResource.svelte";
+  import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { diffNav } from "$lib/stores/diffNav.svelte";
   import { baseName, shortFileName } from "$lib/shortFileName";
   import {
@@ -12,13 +14,13 @@
     tierCounts,
     tierHeading,
     unreviewedHigh,
-    type RiskSettingsWire,
+    type RiskRuleWire,
     type RiskTier,
-  } from "./risksPanel";
+  } from "$lib/risksPanel";
   import PanelActions from "./PanelActions.svelte";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     currentFile: string | null;
   }
 
@@ -38,20 +40,37 @@
   };
 
   // Per-file tier and matching rule ride on the snapshot's files (ADR 0048);
-  // the settings snapshot is read only for the rule table and its file counts.
-  let settings = $state<RiskSettingsWire | null>(null);
+  // the risk rules are read only for the rule table and its file counts.
+  let ruleTable = $state<RiskRuleWire[] | null>(null);
   let loadError = $state<string | null>(null);
 
-  const files = $derived(app.snapshot?.files ?? []);
+  const files = $derived(pageView.current?.files ?? []);
   const fileKey = $derived(files.map((f) => f.path).join("\n"));
+  const target = $derived(riskTarget(pageView.current));
+  const targetKey = $derived(target ? `${target.repoRoot}\n${target.remoteRepo ?? ""}` : "");
+
+  // A push of the repo's rules (an importance run's reload) loads them again.
+  let reloads = $state(0);
+  $effect(() => {
+    if (target && riskResource.pushed(target)) untrack(() => (reloads += 1));
+  });
 
   $effect(() => {
     void fileKey;
+    void targetKey;
+    void reloads;
+    const current = untrack(() => target);
+    if (!current) {
+      ruleTable = null;
+      return;
+    }
+    const paths = untrack(() => files.map((f) => f.path));
     let cancelled = false;
-    invoke<{ settings: RiskSettingsWire }>("get_config_hub", {})
-      .then((res) => {
+    riskResource
+      .loadRules(current, paths)
+      .then((rules) => {
         if (cancelled) return;
-        settings = res.settings;
+        ruleTable = rules;
         loadError = null;
       })
       .catch((e) => {
@@ -66,11 +85,11 @@
   const groups = $derived(groupRiskRows(rows));
   const counts = $derived(tierCounts(rows));
   const toRead = $derived(unreviewedHigh(rows));
-  const rules = $derived(settings?.riskRules ?? []);
+  const rules = $derived(ruleTable ?? []);
   const declared = $derived(rules.length > 0);
 
   async function jump(path: string) {
-    const file = app.snapshot?.files.find((f) => f.path === path);
+    const file = pageView.current?.files.find((f) => f.path === path);
     if (!file) return;
     await app.cmd("select_file", { idx: file.source_index });
     await tick();

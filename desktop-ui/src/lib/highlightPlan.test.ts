@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
-  applyHunkSpansIfChanged,
+  withHunkSpansIfChanged,
   cacheWouldImproveFile,
   fileHasColoredSpans,
   fileNeedsSyntaxSpans,
@@ -10,17 +10,17 @@ import {
   syntaxSpansEqual,
 } from "./highlightPlan";
 import type { HunkHighlight } from "./highlightCache";
-import type { FileSnapshot, HunkSnapshot, LineSnapshot } from "./types";
+import type { FileView, HunkView, Line } from "./pageTypes";
 
 function line(
-  kind: LineSnapshot["kind"],
+  kind: Line["kind"],
   text: string,
-  spans?: LineSnapshot["spans"],
-): LineSnapshot {
+  spans?: Line["spans"],
+): Line {
   return { kind, text, old_num: null, new_num: null, spans };
 }
 
-function file(hunks: HunkSnapshot[]): FileSnapshot {
+function file(hunks: HunkView[]): FileView {
   return {
     path: "src/foo.ts",
     hunks,
@@ -117,7 +117,7 @@ describe("applyHunkSpansIfChanged", () => {
     },
   ];
 
-  it("returns false and does not replace hunks when spans are unchanged", () => {
+  it("returns null when spans are unchanged", () => {
     const f = file([
       {
         header: "@@",
@@ -125,20 +125,32 @@ describe("applyHunkSpansIfChanged", () => {
       },
     ]);
     const hunksBefore = f.hunks;
-    expect(applyHunkSpansIfChanged(f, colored)).toBe(false);
+    expect(withHunkSpansIfChanged(f, colored)).toBeNull();
     expect(f.hunks).toBe(hunksBefore);
   });
 
-  it("returns true and updates lines that gain colored spans", () => {
+  it("returns a new file with spans and leaves a frozen input untouched", () => {
     const f = file([
       {
         header: "@@",
         lines: [line("add", "x"), line("add", "y")],
       },
     ]);
-    expect(applyHunkSpansIfChanged(f, colored)).toBe(true);
-    expect(f.hunks[0].lines[0].spans).toEqual([{ text: "x", color: "#fff" }]);
-    expect(f.hunks[0].lines[1].spans).toBeUndefined();
+    const hunksBefore = f.hunks;
+    const lineBefore = f.hunks[0].lines[0];
+    Object.freeze(f);
+    Object.freeze(f.hunks);
+    Object.freeze(f.hunks[0]);
+    Object.freeze(f.hunks[0].lines);
+    Object.freeze(lineBefore);
+    const next = withHunkSpansIfChanged(f, colored);
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(f);
+    expect(next!.hunks[0].lines[0].spans).toEqual([{ text: "x", color: "#fff" }]);
+    expect(next!.hunks[0].lines[1].spans).toBeUndefined();
+    expect(f.hunks).toBe(hunksBefore);
+    expect(f.hunks[0].lines[0]).toBe(lineBefore);
+    expect(lineBefore.spans).toBeUndefined();
   });
 });
 

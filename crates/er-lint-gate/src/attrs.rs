@@ -1,0 +1,126 @@
+use syn::punctuated::Punctuated;
+
+pub(crate) fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("cfg")
+            && attr
+                .meta
+                .require_list()
+                .ok()
+                .and_then(|list| syn::parse2::<syn::Meta>(list.tokens.clone()).ok())
+                .is_some_and(|meta| predicate_is_test_only(&meta))
+    })
+}
+
+pub(crate) fn is_test_item(attrs: &[syn::Attribute]) -> bool {
+    is_cfg_test(attrs)
+        || attrs.iter().any(|attr| {
+            attr.path()
+                .segments
+                .last()
+                .is_some_and(|segment| segment.ident == "test")
+        })
+}
+
+pub(crate) fn impl_item_attrs(item: &syn::ImplItem) -> &[syn::Attribute] {
+    match item {
+        syn::ImplItem::Const(item) => &item.attrs,
+        syn::ImplItem::Fn(item) => &item.attrs,
+        syn::ImplItem::Macro(item) => &item.attrs,
+        syn::ImplItem::Type(item) => &item.attrs,
+        _ => &[],
+    }
+}
+
+pub(crate) fn item_attrs(item: &syn::Item) -> Option<&[syn::Attribute]> {
+    match item {
+        syn::Item::Const(item) => Some(&item.attrs),
+        syn::Item::Enum(item) => Some(&item.attrs),
+        syn::Item::ExternCrate(item) => Some(&item.attrs),
+        syn::Item::Fn(item) => Some(&item.attrs),
+        syn::Item::ForeignMod(item) => Some(&item.attrs),
+        syn::Item::Impl(item) => Some(&item.attrs),
+        syn::Item::Macro(item) => Some(&item.attrs),
+        syn::Item::Mod(item) => Some(&item.attrs),
+        syn::Item::Static(item) => Some(&item.attrs),
+        syn::Item::Struct(item) => Some(&item.attrs),
+        syn::Item::Trait(item) => Some(&item.attrs),
+        syn::Item::TraitAlias(item) => Some(&item.attrs),
+        syn::Item::Type(item) => Some(&item.attrs),
+        syn::Item::Union(item) => Some(&item.attrs),
+        syn::Item::Use(item) => Some(&item.attrs),
+        _ => None,
+    }
+}
+
+fn predicate_is_test_only(meta: &syn::Meta) -> bool {
+    match meta {
+        syn::Meta::Path(path) => path.is_ident("test"),
+        syn::Meta::List(list) => {
+            let Some(name) = list.path.get_ident() else {
+                return false;
+            };
+            let Ok(nested) =
+                list.parse_args_with(Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
+            else {
+                return false;
+            };
+            if name == "all" {
+                nested.iter().any(predicate_is_test_only)
+            } else if name == "any" {
+                !nested.is_empty() && nested.iter().all(predicate_is_test_only)
+            } else {
+                false
+            }
+        }
+        syn::Meta::NameValue(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fn_attrs(source: &str) -> Vec<syn::Attribute> {
+        syn::parse_str::<syn::ItemFn>(source).unwrap().attrs
+    }
+
+    #[test]
+    fn cfg_not_test_is_production_code() {
+        assert!(!is_cfg_test(&fn_attrs("#[cfg(not(test))] fn f() {}")));
+    }
+
+    #[test]
+    fn cfg_any_test_and_feature_is_production_code() {
+        assert!(!is_cfg_test(&fn_attrs(
+            "#[cfg(any(test, feature = \"x\"))] fn f() {}"
+        )));
+    }
+
+    #[test]
+    fn cfg_all_test_and_unix_is_test_code() {
+        assert!(is_cfg_test(&fn_attrs("#[cfg(all(test, unix))] fn f() {}")));
+    }
+
+    #[test]
+    fn the_test_harness_attribute_is_test_code() {
+        assert!(is_test_item(&fn_attrs("#[test] fn f() {}")));
+        assert!(is_test_item(&fn_attrs("#[tokio::test] async fn f() {}")));
+        assert!(!is_test_item(&fn_attrs(
+            "#[cfg(feature = \"x\")] fn f() {}"
+        )));
+    }
+
+    #[test]
+    fn a_cfg_test_impl_method_is_test_code() {
+        let item: syn::ItemImpl = syn::parse_str("impl S { #[cfg(test)] fn f(&self) {} }").unwrap();
+        let method = &item.items[0];
+        assert!(is_test_item(impl_item_attrs(method)));
+    }
+
+    #[test]
+    fn a_plain_impl_method_is_production_code() {
+        let item: syn::ItemImpl = syn::parse_str("impl S { fn f(&self) {} }").unwrap();
+        assert!(!is_test_item(impl_item_attrs(&item.items[0])));
+    }
+}

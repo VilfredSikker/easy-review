@@ -1,6 +1,6 @@
 import { remoteParts, type TabOpenRequest } from "./prOpen";
 import { longAge } from "./relativeTime";
-import type { PrInfo, ProjectSnapshot, TabSummary } from "./types";
+import type { PrInfo, ProjectView, TabSummary } from "./pageTypes";
 
 /** The pull-request glyph the sidebar rows draw, as one path for the modal. */
 const PR_ICON_PATH = "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9";
@@ -12,7 +12,7 @@ const PR_ICON_PATH = "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0
  * so the remote decides whenever both sides know one.
  */
 export function findPrTab(
-  project: Pick<ProjectSnapshot, "root_path" | "remote">,
+  project: Pick<ProjectView, "root_path" | "remote">,
   prNumber: number,
   tabs: readonly TabSummary[],
 ): TabSummary | null {
@@ -27,9 +27,24 @@ export function findPrTab(
   );
 }
 
+export function isPrShownInTab(
+  project: Pick<ProjectView, "root_path" | "remote" | "is_active">,
+  pr: Pick<PrInfo, "number" | "head_ref">,
+  tab: TabSummary | null | undefined,
+): boolean {
+  if (!tab) return false;
+  if (findPrTab(project, pr.number, [tab])) return true;
+  if (tab.kind === "remote_pr") return tab.pr_number === pr.number && project.is_active;
+  return (
+    tab.kind === "local_branch" &&
+    tab.branch === pr.head_ref &&
+    tab.repo_root === project.root_path
+  );
+}
+
 /** What the tab-open modal shows for a PR picked in the sidebar. */
 export function sidebarPrOpenRequest(
-  project: Pick<ProjectSnapshot, "id" | "name">,
+  project: Pick<ProjectView, "id" | "name">,
   pr: Pick<PrInfo, "number" | "title" | "author" | "updated_at" | "state" | "is_draft">,
   now: number = Date.now(),
 ): TabOpenRequest {

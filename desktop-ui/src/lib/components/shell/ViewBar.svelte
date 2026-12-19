@@ -5,8 +5,11 @@
 </script>
 
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { settingsResource } from "$lib/stores/settingsResource.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { terminal } from "$lib/stores/terminal.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
@@ -15,21 +18,18 @@
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
-  import { themeToggleTarget } from "$lib/viewBarModel";
-  import { pendingReviewKey, reviewGate } from "$lib/reviewSubmit";
-  import { pendingReview } from "$lib/stores/pendingReview.svelte";
+  import { rightPanelToggleText, themeToggleTarget } from "$lib/viewBarModel";
+  import { reviewGate } from "$lib/reviewSubmit";
+  import { followActivePendingReview, pendingReview } from "$lib/stores/pendingReview.svelte";
   import DisplayMenu from "./DisplayMenu.svelte";
   import ReviewSubmitPopover from "./ReviewSubmitPopover.svelte";
   import { diffSync } from "./diffSync.svelte";
 
-  /** The row under the top bar: which review page is open, where the diff
-   *  comes from, how it is drawn, the panel toggles, and Review. */
-  const snapshot = $derived(app.snapshot);
-  const activeTab = $derived(
-    snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs[snapshot?.active_tab ?? 0],
-  );
+  const snapshot = $derived(pageView.current);
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
 
   const page = $derived(reviewPage.current);
+  const rightPanelText = $derived(rightPanelToggleText(page));
   const pages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
     { id: "overview", label: "Overview", key: "1", count: null },
     {
@@ -65,7 +65,7 @@
   // patch does not push a snapshot, so without it a second click would read
   // the old theme and switch to the one already showing.
   let paintedTheme = $state<string | null>(null);
-  const snapshotTheme = $derived(snapshot?.theme);
+  const snapshotTheme = $derived(sessionResource.theme);
   $effect(() => {
     void snapshotTheme;
     paintedTheme = null;
@@ -84,7 +84,7 @@
     const from = themeName;
     const to = themeTarget;
     try {
-      await invoke("apply_config_patch", { patch: { key: "display.theme", value: to } });
+      await settingsResource.patch("display.theme", to);
     } catch (err) {
       app.showToast("error", `Theme change failed: ${err}`);
       return;
@@ -98,11 +98,8 @@
   // The decision is picked in the popover, so a click only opens it; nothing
   // reaches GitHub until Submit review.
   const review = $derived(reviewGate(prNumber, snapshot?.github));
-  const reviewKey = $derived(pendingReviewKey(prNumber, snapshot?.github));
   let reviewButton = $state<HTMLButtonElement | null>(null);
-  $effect(() => {
-    pendingReview.follow(reviewKey);
-  });
+  followActivePendingReview(() => pageView.current, () => tabsResource.activeKey);
 
   const iconBtn =
     "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
@@ -211,9 +208,9 @@
   <button
     type="button"
     class="{iconBtn} text-fg-3"
-    aria-label="Toggle findings panel"
+    aria-label={rightPanelText.label}
     aria-pressed={!rightRail.collapsed}
-    title="Findings & risks panel (])"
+    title={rightPanelText.title}
     onclick={() => rightRail.toggle()}
   >
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">

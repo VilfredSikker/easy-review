@@ -1,11 +1,3 @@
-/**
- * Drag-select state for the diff view, mirroring the Alpine `diffSel()`
- * helper in `mocks/01-main.html` lines 47–82.
- *
- * One global instance is shared across all diff rows so they can read the
- * same start/end/dragging state and update it together on mouse events.
- */
-
 import { selectionRangeHint } from "./selectionRangeHint";
 import { DRAG_SLOP_PX, exceededDragSlop as slopExceeded } from "$lib/dragSlop";
 
@@ -20,7 +12,6 @@ class DiffSelection {
   kind = $state<SelectionKind>("comment");
   text = $state("");
   dragging = $state(false);
-  /** Path of the file the selection belongs to. Cleared when switching files. */
   file = $state<string | null>(null);
   /**
    * Which diff side the selection was captured on. Unified mode also sets
@@ -70,7 +61,6 @@ class DiffSelection {
     this.dragging = true;
   }
 
-  /** True once the pointer has moved beyond {@link DRAG_SLOP_PX} from mousedown. */
   exceededDragSlop(e: MouseEvent): boolean {
     return slopExceeded(this.anchorClientX, this.anchorClientY, e.clientX, e.clientY);
   }
@@ -85,7 +75,6 @@ class DiffSelection {
     this.dragging = false;
   }
 
-  /** True when this line falls within the [start..end] selection range. */
   sel(line: number, side: SelectionSide = null): boolean {
     if (this.start === null || this.end === null) return false;
     if (side !== null && this.side !== side) return false;
@@ -101,13 +90,11 @@ class DiffSelection {
     return Math.max(this.start ?? 0, this.end ?? 0);
   }
 
-  /** Stable key for one-shot composer auto-scroll. */
   selectionKey(): string | null {
     if (this.start === null || this.end === null || this.file === null) return null;
     return `${this.file}:${this.first()}-${this.last()}:${this.kind}:${this.side ?? ""}`;
   }
 
-  /** "Line 36" or "Lines 36–41" — matches mock copy. */
   rangeLabel(): string {
     if (this.start === null) return "";
     return this.first() === this.last()
@@ -115,7 +102,6 @@ class DiffSelection {
       : `Lines ${this.first()}–${this.last()}`;
   }
 
-  /** Composer hint after the range label. */
   rangeHint(): string {
     return selectionRangeHint(this.start, this.end);
   }
@@ -132,12 +118,10 @@ class DiffSelection {
     this.focusPending = false;
   }
 
-  /** True when start/end are set (highlights during drag). */
   get hasSelection(): boolean {
     return this.start !== null;
   }
 
-  /** True when the composer should mount (after drag completes). */
   get composerOpen(): boolean {
     return this.hasSelection && !this.dragging;
   }

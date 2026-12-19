@@ -1,7 +1,7 @@
 import type {
   ArenaFinding,
   ArenaRun,
-  ArenaRunSnapshot,
+  ArenaRunView,
   FunnelStage,
   FunnelStages,
   MatrixRow,
@@ -59,7 +59,7 @@ function isPendingVerdict(v: Verdict): boolean {
   return v === "pending";
 }
 
-export function buildSnapshot(run: ArenaRun): ArenaRunSnapshot {
+export function buildSnapshot(run: ArenaRun): ArenaRunView {
   return {
     run,
     matrix: buildMatrix(run.findings),
@@ -85,9 +85,7 @@ export function arenaStats(findings: ArenaFinding[]) {
   };
 }
 
-/** The default flow exposes only kept or escalated survivors. Manual arena
- * import keeps its broader historical set, including merged findings. Seeded
- * verification exposes every verdict because it is a read-only result log. */
+// ADR 0080
 export function finalTruthFindings<T extends Pick<ArenaFinding, "id" | "verdict" | "accepted_at">>(
   findings: T[],
   flowAcceptance = false,
@@ -100,7 +98,6 @@ export function finalTruthFindings<T extends Pick<ArenaFinding, "id" | "verdict"
   });
 }
 
-/** Unaccepted items that the current result origin permits importing. */
 export function pendingAcceptanceFindings<T extends Pick<ArenaFinding, "id" | "verdict" | "accepted_at">>(
   findings: T[],
   acceptedIds: string[] = [],

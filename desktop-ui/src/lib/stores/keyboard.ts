@@ -1,6 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { app } from "./app.svelte";
+import { pageView } from "./pageView.svelte";
+import { tabsResource } from "./tabsResource.svelte";
 import { diffSel } from "./diffSelection.svelte";
 import { refHighlight } from "./referenceHighlight.svelte";
 import { searchPrefillFromSelection } from "$lib/referenceHighlight";
@@ -10,20 +11,20 @@ import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
 import { overlay } from "./overlay.svelte";
 import { commandPalette } from "./commandPalette.svelte";
 import { buildTree, flattenForNav } from "$lib/treeFromPaths";
+import { nextFile, prevFile } from "$lib/navigation";
+import type { PageView, FileView } from "$lib/pageTypes";
+import { openSource, selectedSource } from "$lib/tabCommands";
+import { asErError } from "$lib/protocol/client";
 import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
 import { diffNav } from "$lib/stores/diffNav.svelte";
 import { rightRail } from "$lib/stores/rightRail.svelte";
 import { reviewPage, type ReviewPage } from "./reviewPage.svelte";
 import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
+import { isMenuOwnedKey } from "$lib/menuOwnedKeys";
 
 /** Bare digits pick the review page, in the order the shell lists them. */
 const REVIEW_PAGE_KEYS: Partial<Record<string, ReviewPage>> = { "1": "overview", "2": "tour", "3": "diff" };
-
-interface OpenSourceResult {
-  kind: string;
-  target: string;
-}
 
 function openExportReviewView(): void {
   app.setMainView("export-review");
@@ -37,7 +38,6 @@ export function registerBrowserAnnotationComposerDismiss(fn: (() => void) | null
   dismissBrowserAnnotationComposer = fn;
 }
 
-/** Close the in-page annotation composer (e.g. after deleting from the side panel). */
 export function dismissBrowserAnnotationComposerNow(): void {
   dismissBrowserAnnotationComposer?.();
 }
@@ -93,10 +93,7 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (e.key === "]" || e.code === "BracketRight") {
-    // The Tour gives bare `]` to the next pillar, as its rail footer says;
-    // Cmd+] still reaches the right panel there.
-    if (!e.metaKey && !e.ctrlKey && reviewPage.current === "tour") diffNav.scrollToNextPillar();
-    else rightRail.toggle();
+    rightRail.toggle();
     e.preventDefault();
     return true;
   }
@@ -108,6 +105,22 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
   return false;
 }
 
+type FileStepView = Pick<PageView, "files" | "selected_file">;
+
+/**
+ * The file `j`/`k` select from `order` (paths). The move is the engine's
+ * (`navigation.ts`): a selection the order does not hold snaps to its first
+ * file, and a path the view lacks is skipped.
+ */
+export function fileStep(snap: FileStepView, order: readonly string[], direction: 1 | -1): FileView | undefined {
+  const byPath = new Map(snap.files.map((f) => [f.path, f]));
+  const visible = order.flatMap((path) => byPath.get(path)?.source_index ?? []);
+  const cur = snap.files[snap.selected_file]?.source_index ?? -1;
+  const move = (direction === 1 ? nextFile : prevFile)(cur, null, visible, []);
+  if (move.kind !== "file" && move.kind !== "snap") return undefined;
+  return snap.files.find((f) => f.source_index === move.idx);
+}
+
 /**
  * Move file selection in visual tree order (not flat `files` order, which is
  * path-sorted from `git diff`). The snapshot's `files` already reflects any
@@ -115,17 +128,12 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
  * tree and reads in pillar order, so there `j`/`k` follow the column instead.
  */
 function moveFile(direction: 1 | -1) {
-  const snap = app.snapshot;
+  const snap = pageView.current;
   if (!snap || snap.files.length === 0) return;
   const tourOrder = reviewPage.current === "tour" ? diffNav.drawnFilePaths() : [];
   const order =
     tourOrder.length > 0 ? tourOrder : flattenForNav(buildTree(snap.files), fileTreeCollapse.collapsed);
-  if (order.length === 0) return;
-  const cur = snap.files[snap.selected_file]?.path;
-  let i = cur ? order.indexOf(cur) : -1;
-  if (i === -1) i = 0;
-  const nextPath = order[(i + direction + order.length) % order.length];
-  const next = snap.files.find((f) => f.path === nextPath);
+  const next = fileStep(snap, order, direction);
   if (!next) return;
   void app.cmd("select_file", { idx: next.source_index }).then(() => {
     void diffNav.scrollToFile(next.path);
@@ -135,7 +143,7 @@ function moveFile(direction: 1 | -1) {
 /** `r` toggles reviewed on the file being read, falling back to the selected
  *  one when the reading line sits on a Tour pillar header. */
 function toggleReviewedHere() {
-  const snap = app.snapshot;
+  const snap = pageView.current;
   if (!snap) return;
   const path = diffNav.visibleFilePath() ?? snap.files[snap.selected_file]?.path;
   const file = snap.files.find((f) => f.path === path);
@@ -145,13 +153,14 @@ function toggleReviewedHere() {
 
 async function openInVsCode() {
   try {
-    const result = await invoke<OpenSourceResult>("open_in_vscode");
+    const result = await openSource("open_in_vscode", selectedSource(pageView.current));
     if (result.kind === "needs_checkout") {
       app.showToast("info", result.target);
     }
   } catch (e) {
-    app.pushLog("error", "open_in_vscode", String(e));
-    app.showToast("error", `VS Code: ${e}`);
+    const message = asErError(e).message;
+    app.pushLog("error", "open_in_vscode", message);
+    app.showToast("error", `VS Code: ${message}`);
   }
 }
 
@@ -161,13 +170,11 @@ interface KeyContext {
   modalOpen: boolean;
 }
 
-/** One shortcut: acts and returns true when it owns the key, else false. */
 type Shortcut = (e: KeyboardEvent, ctx: KeyContext) => boolean;
 
 const withMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const isLetter = (e: KeyboardEvent, lower: string) => e.key === lower || e.key === lower.toUpperCase();
 
-/** Stop after preventDefault; the shared tail of most shortcuts. */
 function handled(e: KeyboardEvent): true {
   e.preventDefault();
   return true;
@@ -200,6 +207,10 @@ function handleEscape(e: KeyboardEvent): boolean {
     dismissBrowserAnnotationComposer();
     return handled(e);
   }
+  if (browser.annotateMode && browser.layout !== "hidden") {
+    void browser.setAnnotateMode(false);
+    return handled(e);
+  }
   if (blurActiveField()) return handled(e);
   return false;
 }
@@ -207,7 +218,7 @@ function handleEscape(e: KeyboardEvent): boolean {
 function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
   if (!withMod(e) || e.shiftKey || inField || !/^[1-9]$/.test(e.key)) return false;
   const tabIdx = parseInt(e.key, 10) - 1;
-  const tabs = app.snapshot?.tabs ?? [];
+  const tabs = tabsResource.tabs;
   if (tabIdx < tabs.length) {
     e.preventDefault();
     app.cmd("select_tab", { idx: tabIdx });
@@ -217,6 +228,7 @@ function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
 
 /** Checked in order; the first that returns true ends the keydown. */
 const GLOBAL_SHORTCUTS: Shortcut[] = [
+  isMenuOwnedKey,
   handleEscape,
   (e) => {
     if (!(e.ctrlKey && e.key === "q")) return false;
@@ -285,13 +297,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
     app.cmd("new_tab");
     return true;
   },
-  (e, { inField }) => {
-    if (!withMod(e) || e.shiftKey || !isLetter(e, "w") || inField) return false;
-    e.preventDefault();
-    const idx = app.snapshot?.active_tab ?? 0;
-    app.cmd("close_tab", { idx });
-    return true;
-  },
   selectTabByDigit,
   (e) => {
     if (!withMod(e) || !e.shiftKey || !isLetter(e, "o")) return false;
@@ -317,7 +322,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   },
 ];
 
-/** Single-key shortcuts, only outside fields and modals and without modifiers. */
 function handleBareKey(e: KeyboardEvent) {
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
