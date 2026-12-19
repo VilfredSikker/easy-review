@@ -339,6 +339,50 @@ fn the_latest_disposition_decides_and_the_earliest_recorded_at_ends_the_time() {
 }
 
 #[test]
+fn the_newer_disposition_wins_even_when_it_comes_first_in_the_file() {
+    let (_root, store) = temp_store();
+    let scope = pr(1);
+    bucket_with(
+        &store,
+        &scope,
+        vec![round(
+            1,
+            FlowDepth::Standard,
+            RoundKind::Full,
+            "h1",
+            "2026-01-01T00:00:00Z",
+            &["k1"],
+        )],
+        vec![
+            decided(
+                "k1",
+                DispositionKind::Fixed,
+                "correctness",
+                "h1",
+                "2026-01-01T00:10:00Z",
+            ),
+            decided(
+                "k1",
+                DispositionKind::Wrong,
+                "correctness",
+                "h1",
+                "2026-01-01T00:05:00Z",
+            ),
+        ],
+    );
+
+    let metrics = repo_metrics(&store, &[scope]);
+
+    assert_eq!(metrics.findings.kept, 1);
+    assert_eq!(metrics.findings.dismissed_wrong, 0);
+    assert_eq!(metrics.findings.decided(), 1);
+    assert_eq!(metrics.time_to_decide.timed, 1);
+    assert_eq!(metrics.time_to_decide.median_ms, Some(300_000));
+    assert_eq!(metrics.time_to_decide.p90_ms, Some(300_000));
+    assert!(metrics.dismissed_by_category.is_empty());
+}
+
+#[test]
 fn unparseable_times_are_not_timed() {
     let (_root, store) = temp_store();
     let scope = pr(1);
@@ -466,6 +510,42 @@ fn median_and_p90_come_from_the_timed_findings() {
     assert_eq!(metrics.time_to_decide.not_timed, 0);
     assert_eq!(metrics.time_to_decide.median_ms, Some(5_500));
     assert_eq!(metrics.time_to_decide.p90_ms, Some(9_000));
+}
+
+#[test]
+fn median_of_an_odd_count_is_the_middle_timed_finding() {
+    let (_root, store) = temp_store();
+    let scope = pr(1);
+    let mut first = round(
+        1,
+        FlowDepth::Standard,
+        RoundKind::Full,
+        "h1",
+        "2026-01-01T00:00:00Z",
+        &[],
+    );
+    first.raised = ["k1", "k2", "k3"].into_iter().map(str::to_string).collect();
+    let dispositions = ["01", "05", "20"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, seconds)| {
+            decided(
+                &format!("k{}", index + 1),
+                DispositionKind::Wrong,
+                "correctness",
+                "h1",
+                &format!("2026-01-01T00:00:{seconds}Z"),
+            )
+        })
+        .collect();
+    bucket_with(&store, &scope, vec![first], dispositions);
+
+    let metrics = repo_metrics(&store, &[scope]);
+
+    assert_eq!(metrics.time_to_decide.timed, 3);
+    assert_eq!(metrics.time_to_decide.not_timed, 0);
+    assert_eq!(metrics.time_to_decide.median_ms, Some(5_000));
+    assert_eq!(metrics.time_to_decide.p90_ms, Some(20_000));
 }
 
 #[test]
