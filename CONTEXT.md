@@ -287,6 +287,26 @@ standing property of a path; reach is a property of one diff. See
 [`docs/adr/0039`](./docs/adr/0039-reach-is-judged-from-engine-facts.md).
 _Avoid_: blast radius, impact, scope
 
+**Code index**:
+A regenerable cache of a repo's code, built from tree-sitter: for each
+definition, its name, kind, file, line, and import strings, and the references to
+it. Keyed by git blob hash and rebuilt on a version bump, it feeds caller facts;
+it is not the findings themselves. See ADR 0133.
+_Avoid_: call graph, symbol table, tags file
+
+**Caller**:
+A reference outside the diff to a name the diff changes. A reference in file F to
+name N is a caller of the definition in file D when D holds the only definition
+of N in the repo, or F imports D; otherwise it is ambiguous and is reported by
+count only.
+_Avoid_: blast radius, dependent, downstream
+
+**Importer**:
+A file that imports another, which is how a reference in one file resolves to a
+definition in another — a Rust use path, a TS/JS relative import, or a tsconfig
+path.
+_Avoid_: dependency, module path, include
+
 **Guard**:
 A switch that keeps new code from running until someone turns it on: a
 feature flag, a permission check, a config switch, a route nothing links to
