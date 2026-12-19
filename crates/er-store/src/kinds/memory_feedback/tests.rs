@@ -1,0 +1,231 @@
+use super::*;
+use er_core::identity::no_repeat_key;
+use er_core::memory_feedback::{FeedbackKind, FeedbackSubject};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const OWNER: &str = "northwind";
+const REPO: &str = "ledger";
+
+fn slug() -> Slug {
+    Slug::new(&repo_storage_slug(OWNER, REPO)).unwrap()
+}
+
+fn pr_scope(number: u64) -> Scope {
+    Scope::Pr {
+        repo: slug(),
+        number,
+    }
+}
+
+fn branch_scope(store: &ArtifactStore, branch: &str, bucket: &str) -> Scope {
+    let dir = store
+        .scope_dir(&Scope::Repo { repo: slug() })
+        .join("branches")
+        .join(branch)
+        .join("view-buckets")
+        .join(bucket);
+    std::fs::create_dir_all(&dir).unwrap();
+    Scope::dir(dir).unwrap()
+}
+
+fn put<T: Artifact>(store: &ArtifactStore, scope: &Scope, slot: T::Slot, value: serde_json::Value) {
+    let value: T = serde_json::from_value(value).unwrap();
+    let key = ArtifactKey::<T>::new(scope.clone(), slot).unwrap();
+    store.write(&key, &value).unwrap();
+}
+
+fn er_post_body(file: &str, title: &str) -> String {
+    format!(
+        "**Important** {title}\n\nbody\n\n<!-- er-finding:v1:{} -->",
+        no_repeat_key(file, title)
+    )
+}
+
+fn seed_pr(store: &ArtifactStore, number: u64) {
+    let scope = pr_scope(number);
+    put::<FindingDispositions>(
+        store,
+        &scope,
+        (),
+        json!({"dispositions": [
+            {"key": "k1", "repeat_key": "r1", "finding_id": "f1", "file": "src/ledger.rs",
+             "title": "Unchecked overflow", "kind": "does_not_matter",
+             "reason": "balances never exceed i64", "recorded_at": "2026-12-02T00:00:00Z"}
+        ]}),
+    );
+    put::<AcceptedFindings>(
+        store,
+        &scope,
+        (),
+        json!({"version": 1, "findings": [{
+            "file": "src/post.rs", "run_finding_id": "kept-1", "run_id": "run-1",
+            "run_diff_hash": "h", "accepted_at": "2026-12-03T00:00:00Z",
+            "finding": {"id": "arena-run-1-kept-1", "severity": "high", "title": "Double posting"}
+        }]}),
+    );
+    put::<ErReview>(
+        store,
+        &scope,
+        (),
+        json!({"version": 1, "diff_hash": "h", "files": {"src/ledger.rs": {
+            "risk": "medium",
+            "findings": [{
+                "id": "f2", "severity": "low", "title": "Stale cache",
+                "resolved": true, "resolved_at": "2026-12-04T00:00:00Z",
+                "responses": [{"id": "fr-1", "timestamp": "2026-12-05T00:00:00Z",
+                               "text": "Still applies after the refactor."}]
+            }]
+        }}}),
+    );
+    put::<ErGithubComments>(
+        store,
+        &scope,
+        (),
+        json!({"version": 1, "diff_hash": "h", "comments": [
+            {"id": "gh-1", "file": "src/ledger.rs", "hunk_index": 0, "line_start": 3,
+             "line_end": null, "comment": er_post_body("src/ledger.rs", "Unchecked overflow"),
+             "source": "github", "author": "er-bot", "timestamp": "2026-12-01T00:00:00Z"},
+            {"id": "gh-2", "file": "src/ledger.rs", "hunk_index": 0, "line_start": 3,
+             "line_end": null, "comment": "We cap amounts upstream.", "in_reply_to": "gh-1",
+             "source": "github", "author": "maintainer-ada", "timestamp": "2026-12-06T00:00:00Z"}
+        ]}),
+    );
+}
+
+fn seed_branch(store: &ArtifactStore) {
+    let scope = branch_scope(store, "feature-ledger", "branch");
+    put::<ExpertReview>(
+        store,
+        &scope,
+        crate::ExpertId::new("security").unwrap(),
+        json!({"version": 1, "expert_id": "security", "diff_hash": "h", "files": {
+            "src/auth.rs": {"findings": [{
+                "id": "sec-1", "severity": "high", "title": "Token in log",
+                "resolved": true, "resolved_at": "2026-12-07T00:00:00Z"
+            }]}
+        }}),
+    );
+}
+
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)> {
+    let mut out = BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                let modified = entry.metadata().unwrap().modified().unwrap();
+                out.insert(path.clone(), (std::fs::read(&path).unwrap(), modified));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_repos_buckets_become_feedback_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed_pr(&store, 12);
+    seed_branch(&store);
+
+    let events = collect_feedback(&store, OWNER, REPO);
+    let kinds: Vec<(FeedbackKind, &FeedbackScope)> = events
+        .iter()
+        .map(|event| (event.kind, &event.scope))
+        .collect();
+    let pr = FeedbackScope::Pr { number: 12 };
+    let branch = FeedbackScope::Branch {
+        branch: "feature-ledger".to_string(),
+        bucket: "branch".to_string(),
+    };
+    assert_eq!(
+        kinds,
+        vec![
+            (FeedbackKind::Resolved, &branch),
+            (FeedbackKind::GithubReply, &pr),
+            (FeedbackKind::ValidationReply, &pr),
+            (FeedbackKind::Resolved, &pr),
+            (FeedbackKind::Accepted, &pr),
+            (FeedbackKind::Dismissed, &pr),
+        ]
+    );
+    let reply = &events[1];
+    assert_eq!(reply.excerpt, "We cap amounts upstream.");
+    assert_eq!(
+        reply.repeat_key,
+        no_repeat_key("src/ledger.rs", "Unchecked overflow")
+    );
+    assert_eq!(
+        reply.subject,
+        FeedbackSubject::Comment {
+            id: "gh-2".to_string()
+        }
+    );
+    let dismissed = &events[5];
+    assert_eq!(
+        dismissed.reason.as_deref(),
+        Some("balances never exceed i64")
+    );
+    assert!(events.iter().all(|event| !event.file.starts_with('/')
+        && !event.excerpt.contains(&*dir.path().to_string_lossy())));
+}
+
+#[test]
+fn collecting_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed_pr(&store, 12);
+    seed_branch(&store);
+    let before = snapshot(dir.path());
+    let events = collect_feedback(&store, OWNER, REPO);
+    assert!(!events.is_empty());
+    assert_eq!(snapshot(dir.path()), before);
+}
+
+#[test]
+fn corrupt_and_odd_entries_are_skipped_without_a_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed_pr(&store, 12);
+    let broken = store.scope_dir(&pr_scope(13));
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("review.json"), b"{not json").unwrap();
+    std::fs::write(broken.join("finding-dispositions.json"), b"").unwrap();
+    std::fs::create_dir_all(broken.join("github-comments.json")).unwrap();
+    std::fs::write(
+        broken.join("accepted-findings.json"),
+        br#"{"kind":"accepted-findings","version":99,"payload":{}}"#,
+    )
+    .unwrap();
+    let prs = broken.parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(prs.join("pr-012")).unwrap();
+    std::fs::write(prs.join("pr-5"), b"").unwrap();
+    let branches = store
+        .scope_dir(&Scope::Repo { repo: slug() })
+        .join("branches");
+    std::fs::create_dir_all(&branches).unwrap();
+    std::fs::write(branches.join("not-a-dir"), b"").unwrap();
+    std::fs::create_dir_all(branches.join("empty-branch")).unwrap();
+
+    let events = collect_feedback(&store, OWNER, REPO);
+    assert_eq!(events.len(), 5);
+    assert!(events
+        .iter()
+        .all(|event| event.scope == FeedbackScope::Pr { number: 12 }));
+}
+
+#[test]
+fn another_repos_buckets_and_a_missing_repo_yield_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed_pr(&store, 12);
+    assert!(collect_feedback(&store, OWNER, "payroll").is_empty());
+    assert!(collect_feedback(&store, "southwind", REPO).is_empty());
+    let empty = tempfile::tempdir().unwrap();
+    assert!(collect_feedback(&ArtifactStore::new(empty.path()), OWNER, REPO).is_empty());
+}
