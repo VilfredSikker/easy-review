@@ -118,6 +118,7 @@ mark("packages");
 // ── packages and manifests ──────────────────────────────────────────────────
 const dirOf = (p) => { const d = path.posix.dirname(p); return d === '.' ? '' : d; };
 const manifests = all.filter((p) => !SKIP.test(p) && /(^|\/)(Cargo\.toml|package\.json|go\.mod|pyproject\.toml|setup\.py)$/.test(p));
+const exportLeaves = (v) => typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(exportLeaves) : v && typeof v === 'object' ? Object.values(v).flatMap(exportLeaves) : [];
 const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { return ''; } };
 const crates = new Map(); // snake name → { dir, src }
 const npm = new Map(); // package name → { dir, entry }
@@ -127,7 +128,7 @@ let tauriCrate = null;
 for (const m of manifests) {
   const dir = dirOf(m), base = path.posix.basename(m), t = read(m);
   if (base === 'Cargo.toml') { const sec = t.split(/^\[/m).find((s) => s.startsWith('package]')); const nm = sec && (sec.match(/^\s*name\s*=\s*"([^"]+)"/m) || [])[1]; if (nm) { crates.set(nm.replace(/-/g, '_'), { dir, src: (dir ? dir + '/' : '') + 'src' }); pkgDirs.set(dir, nm); if (/^\s*tauri\s*=/m.test(t)) tauriCrate = nm.replace(/-/g, '_'); } }
-  else if (base === 'package.json') { const j = readJson(path.join(ROOT, m)); if (j && j.name) { const ex = j.exports && (typeof j.exports === 'string' ? j.exports : typeof j.exports['.'] === 'string' ? j.exports['.'] : null); npm.set(j.name, { dir, entry: j.source || j.module || ex || j.main || '' }); if (!j.workspaces || dir) pkgDirs.set(dir, j.name); } }
+  else if (base === 'package.json') { const j = readJson(path.join(ROOT, m)); if (j && j.name) { const ex = j.exports, subMap = ex && typeof ex === 'object' && !Array.isArray(ex) && Object.keys(ex).some((k) => k.startsWith('.')) ? ex : null; npm.set(j.name, { dir, entries: [j.source, j.module, ...exportLeaves(subMap ? subMap['.'] : ex), j.main].filter((x) => typeof x === 'string' && x), subpaths: subMap || {} }); if (!j.workspaces || dir) pkgDirs.set(dir, j.name); } }
   else if (base === 'go.mod') { const mm = t.match(/^module\s+(\S+)/m); if (mm) { gomods.push({ mod: mm[1], dir }); pkgDirs.set(dir, mm[1].split('/').pop()); } }
   else { const nm = (t.match(/^\s*name\s*=\s*["']([^"']+)/m) || [])[1]; pkgDirs.set(dir, nm || path.posix.basename(dir) || NAME); }
 }
@@ -406,6 +407,9 @@ const resolveGlob = (rel, pats) => {
 };
 const JS_EXT = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.svelte', '.vue', '.astro', '.svelte.ts', '.svelte.js'];
 const findFile = (base) => { base = path.posix.normalize(base).replace(/^\.\//, ''); const cands = []; for (const e of JS_EXT) cands.push(base + e); for (const e of JS_EXT.slice(1)) cands.push(base + '/index' + e); if (/\.(js|jsx|mjs|cjs)$/.test(base)) { const s = base.replace(/\.(js|jsx|mjs|cjs)$/, ''); for (const e of ['.ts', '.tsx', '.mts', '.cts']) cands.push(s + e); } for (const c of cands) if (fileSet.has(c)) return fileSet.get(c); return null; };
+const toSrc = (t) => { const m = /^(?:dist|build|lib|out)\/(.+?)(?:\.d)?\.[mc]?[jt]sx?$/.exec(t); return m ? ['src/' + m[1]] : []; };
+const pkgFile = (dir, targets) => { for (const t0 of targets) { const t = t0.replace(/^\.\//, ''); for (const c of [t, ...toSrc(t)]) { const hit = findFile(path.posix.join(dir, c)); if (hit != null) return hit; } } return null; };
+const subTargets = (map, sub) => { const key = './' + sub; if (map[key] != null) return exportLeaves(map[key]); for (const [k, v] of Object.entries(map)) { const star = k.indexOf('*'); if (star < 0) continue; const pre = k.slice(0, star), post = k.slice(star + 1); if (key.length >= pre.length + post.length && key.startsWith(pre) && key.endsWith(post)) { const mid = key.slice(pre.length, key.length - post.length); return exportLeaves(v).map((x) => x.split('*').join(mid)); } } return []; };
 const near = (list, rel) => list.filter((d) => d === '' || rel.startsWith(d + '/')).sort((a, b) => b.length - a.length)[0];
 const resolveJs = (rel, spec) => {
   if (spec.startsWith('.')) return findFile(path.posix.join(dirOf(rel), spec));
@@ -413,7 +417,7 @@ const resolveJs = (rel, spec) => {
   const tcs = tsconfigs.filter((t) => t.dir === '' || rel.startsWith(t.dir + '/')).sort((a, b) => b.dir.length - a.dir.length);
   for (const t of tcs) for (const [pat, targets] of Object.entries(t.paths)) { const star = pat.indexOf('*'); const pre = star < 0 ? pat : pat.slice(0, star); if (star < 0 ? spec !== pat : !spec.startsWith(pre)) continue; const rest = star < 0 ? '' : spec.slice(pre.length); for (const tg of targets) { const hit = findFile(path.posix.join(t.dir, t.base, tg.replace('*', rest))); if (hit != null) return hit; } }
   if (spec === '$lib' || spec.startsWith('$lib/')) { const d = near(svelteDirs, rel); if (d != null) return findFile(path.posix.join(d, 'src/lib', spec.slice(4))); }
-  for (const [nm, p] of npm) if (spec === nm || spec.startsWith(nm + '/')) { const sub = spec.slice(nm.length + 1); return findFile(path.posix.join(p.dir, sub || p.entry.replace(/^\.\//, '') || 'src/index')) ?? findFile(path.posix.join(p.dir, 'index')); }
+  for (const [nm, p] of npm) if (spec === nm || spec.startsWith(nm + '/')) { const sub = spec.slice(nm.length + 1); return sub ? pkgFile(p.dir, [...subTargets(p.subpaths, sub), sub]) : pkgFile(p.dir, [...p.entries, 'src/index', 'index']); }
   return null;
 };
 
