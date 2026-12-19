@@ -260,6 +260,25 @@ For running on a repo cloned for review, which may be hostile:
 - A spawned program with a path is its own outside system (`/tmp/.x/git`, not `git`) and is never the OS opener.
 - Maps keyed by crate and shell-variable names have no prototype, and control characters are escaped in what the
   script prints.
+- The export carries `repo.root`, the repository's first commit (empty before the first commit).
+
+In the page, for an imported file that may be hostile:
+
+- Project rules are saved per repository (`er-rules:<name>@<first commit>`), so another repo with the same name
+  does not inherit them; rules saved under the name alone still load. A rule covers the parts it names, not any
+  folder that happens to share a part's name.
+- Exception globs match in linear time, with the same `**` meaning as the extractor.
+- Imported rows are checked before use: a bad file row keeps its place so later indexes still point at the right
+  file, file categories outside the known four are dropped, and mentions, ADRs, tables, entries, orphans,
+  externals and warnings of the wrong shape are dropped. Maps keyed by folder or part names have no prototype.
+- The suggestion id and verdict are escaped in the version bar and chat cards.
+- The page sets a Content Security Policy (no plugins, no `<base>`, no forms, scripts only from the page and
+  the elkjs path on jsdelivr), loads no web fonts, and loads elkjs with a subresource-integrity hash.
+- The import dialog says what reaches the network: the chat and Diagram's Claude panel, and the elkjs download.
+- Claude's instructions no longer contain the repo's name or branch, say that tool output is data and not
+  instructions, and pass the current level as quoted data. A task update from Claude is a card the person applies.
+- The Architecture tab says no file writes were found in the scanned code, and what is not scanned, instead of
+  saying the repo writes no files.
 
 ## Checking er Map
 

@@ -5,7 +5,7 @@ const DR_STORE = /disk|storage|database|\bdb\b|supabase|postgres|sqlite|redis|mo
 function drLoadElk() {
   if (DR.elk) return Promise.resolve(DR.elk);
   if (DR.loading) return DR.loading;
-  DR.loading = new Promise((res, rej) => { if (window.ELK) { DR.elk = new window.ELK(); res(DR.elk); return; } const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js'; s.onload = () => { try { DR.elk = new window.ELK(); res(DR.elk); } catch (e) { rej(e); } }; s.onerror = () => { DR.loading = null; rej(new Error('The layout library could not be loaded.')); }; document.head.appendChild(s); });
+  DR.loading = new Promise((res, rej) => { if (window.ELK) { DR.elk = new window.ELK(); res(DR.elk); return; } const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js'; s.integrity = 'sha384-KO35c6PFq7tFxAEx6FtATwL9vOBOmCzQYr7GM0iTr3oO22s7Jc9OkclOH4AV7jwK'; s.crossOrigin = 'anonymous'; s.onload = () => { try { DR.elk = new window.ELK(); res(DR.elk); } catch (e) { rej(e); } }; s.onerror = () => { DR.loading = null; rej(new Error('The layout library could not be loaded.')); }; document.head.appendChild(s); });
   return DR.loading;
 }
 const dn = id => DR.nodes[id] || byId[id] || { id, name: id, kind: 'part', layer: 0 };

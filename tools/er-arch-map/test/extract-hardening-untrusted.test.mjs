@@ -193,3 +193,17 @@ test('control characters from the repo are not printed raw to the terminal', () 
     assert.ok(j.warnings.some((w) => w.includes('\u001b')));
   } finally { r.cleanup(); }
 });
+
+test('the export names the repository by its first commit, so two repos with one name keep apart', () => {
+  const a = repo('er-root-'), b = repo('er-root-');
+  try {
+    a.put('x.js', 'export const x = 1;\n'); a.commit('one'); a.put('y.js', 'export const y = 1;\n'); a.commit('two');
+    b.put('x.js', 'export const x = 2;\n'); b.commit('one');
+    const ra = run(a).j.repo, rb = run(b).j.repo, first = a.git('rev-list', '--max-parents=0', 'HEAD');
+    assert.equal(ra.root, first);
+    assert.match(rb.root, /^[0-9a-f]{40,64}$/);
+    assert.notEqual(ra.root, rb.root);
+  } finally { a.cleanup(); b.cleanup(); }
+  const e = repo('er-root-');
+  try { e.put('x.js', 'export const x = 1;\n'); assert.equal(run(e).j.repo.root, ''); } finally { e.cleanup(); }
+});

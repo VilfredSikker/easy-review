@@ -35,6 +35,7 @@ try { ROOT = git('rev-parse', '--show-toplevel'); } catch { console.error(`Not a
 const NAME = path.basename(ROOT);
 const COMMIT = tryGit('rev-parse', 'HEAD') || 'uncommitted';
 const HEAD_REF = tryGit('rev-parse', '--abbrev-ref', 'HEAD') || '';
+const FIRST_COMMIT = COMMIT === 'uncommitted' ? '' : ((tryGit('rev-list', '--max-parents=0', 'HEAD') || '').split('\n').map((s) => s.trim()).filter((s) => /^[0-9a-f]{40,64}$/.test(s)).sort()[0] || '');
 const ON_REMOTE = COMMIT === 'uncommitted' ? [] : (tryGit('branch', '-r', '--contains', 'HEAD', '--format=%(refname:short)') || '').split('\n').map((s) => s.trim()).filter((s) => s && !s.endsWith('/HEAD') && s.includes('/')).sort();
 const BRANCH = HEAD_REF === 'HEAD' && ON_REMOTE.length ? ON_REMOTE[0].slice(ON_REMOTE[0].indexOf('/') + 1) : HEAD_REF;
 const DIRTY = tryGit('status', '--porcelain', '--ignore-submodules=all').length > 0;
@@ -957,7 +958,7 @@ const tooling = new Set(partsMeta.filter((p) => { const fs2 = F.filter((f) => f.
 const out = {
   format: 'er-arch/1',
   extractor: { name: 'er-arch-extract', version: VERSION, sha: SELF, features: FEATURES },
-  repo: { name: (MODEL && MODEL.name) || NAME, commit: COMMIT, branch: BRANCH, detached: HEAD_REF === 'HEAD', pushed: ON_REMOTE.length > 0, remoteBranches: ON_REMOTE.slice(0, 5), dirty: DIRTY, generatedAt: new Date().toISOString() },
+  repo: { name: (MODEL && MODEL.name) || NAME, commit: COMMIT, root: FIRST_COMMIT, branch: BRANCH, detached: HEAD_REF === 'HEAD', pushed: ON_REMOTE.length > 0, remoteBranches: ON_REMOTE.slice(0, 5), dirty: DIRTY, generatedAt: new Date().toISOString() },
   model: {
     source: MODEL && Array.isArray(MODEL.layers) && MODEL.layers.length ? 'declared' : 'inferred',
     file: modelPath ? path.relative(ROOT, modelPath) : null,
