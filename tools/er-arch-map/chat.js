@@ -130,20 +130,27 @@ async function chAsk(text) {
   text = String(text || '').trim(); if (!text || CHT.busy) return; chLoad();
   await chInit(); if (!CHT.sample) { chRender(); return; }
   CHT.msgs.push({ role: 'user', content: text }); CHT.cards = []; CHT.busy = true; CHT.status = 'Thinking…'; CHT.live = ''; chRender();
-  const ctx = `Right now the person is on the ${state.mode === 'map' ? (state.view === 'drw' ? 'Drawing' : state.view === 'dgm' ? 'Diagram' : 'Map') : state.mode} view at level "${state.path || '(root)'}" (${chLevelName(state.path)}).`;
-  const turns = CHT.msgs.slice(-12).map(m => ({ role: m.role, content: m.content + (m.cards && m.cards.length ? '\n[' + m.cards.map(c => c.type === 'proposal' ? (g => `suggestion ${c.id} "${g ? g.title : ''}" ${g ? g.state : 'gone'}`)(sgGet(c.id)) : c.type === 'task' ? `task ${c.id} "${c.title}"` : `showed ${c.parts.join(', ')} at ${c.level || 'root'}`).join('; ') + ']' : '') }));
-  while (turns.length && turns[0].role === 'assistant') turns.shift();
-  const tools = CH_TOOLS().map(t => Object.assign({}, t, { execute: async (inp, c) => { if (c.signal.aborted) throw new Error('stopped'); CHT.status = CH_STATUS[t.name] || 'Working…'; chRenderLive(); const r = await t.execute(inp || {}); chRenderLive(); return r; } }));
-  CHT.ctl = new AbortController();
   try {
+    const ctx = `Right now the person is on the ${state.mode === 'map' ? (state.view === 'drw' ? 'Drawing' : state.view === 'dgm' ? 'Diagram' : 'Map') : state.mode} view at level "${state.path || '(root)'}" (${chLevelName(state.path)}).`;
+    const turns = CHT.msgs.slice(-12).map(m => ({ role: m.role, content: m.content + (m.cards && m.cards.length ? '\n[' + m.cards.map(chCardText).join('; ') + ']' : '') }));
+    while (turns.length && turns[0].role === 'assistant') turns.shift();
+    const tools = CH_TOOLS().map(t => Object.assign({}, t, { execute: async (inp, c) => { if (c.signal.aborted) throw new Error('stopped'); CHT.status = CH_STATUS[t.name] || 'Working…'; chRenderLive(); const r = await t.execute(inp || {}); chRenderLive(); return r; } }));
+    CHT.ctl = new AbortController();
     const r = await CHT.sample([{ role: 'user', content: chRules() + '\n\n' + ctx + '\n\n(The conversation follows.)' }, ...turns], { tools, signal: CHT.ctl.signal, onText: ({ text: t }) => { CHT.live = t; chRenderLive(); } });
     CHT.msgs.push({ role: 'assistant', content: r.text.trim() + (r.truncated ? '\n\n(Cut short.)' : ''), cards: CHT.cards });
   } catch (e) {
     const msg = { cancelled: 'Stopped.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Too many requests just now. Try again in a moment.', tools_unavailable: 'This view cannot let Claude use the map tools.', refused: 'Claude declined that request.', prompt_too_large: 'That was too much to read at once. Ask about one level.' }[e && e.code] || 'Something went wrong talking to Claude. Try again.';
     CHT.msgs.push({ role: 'assistant', content: (e && e.text ? e.text.trim() + '\n\n' : '') + msg, cards: CHT.cards });
     if (e && (e.code === 'not_granted' || e.code === 'sampling_disabled')) CHT.sample = null;
+  } finally {
+    CHT.busy = false; CHT.ctl = null; CHT.live = ''; CHT.cards = []; chSave(); chRender();
   }
-  CHT.busy = false; CHT.ctl = null; CHT.live = ''; CHT.cards = []; chSave(); chRender();
+}
+function chCardText(c) {
+  if (c.type === 'proposal') { const g = sgGet(c.id); return `suggestion ${c.id} "${g ? g.title : ''}" ${g ? g.state : 'gone'}`; }
+  if (c.type === 'task') return `task ${c.id} "${c.title}"`;
+  if (c.type === 'rule') return `suggested rule ${c.from} → ${c.to}${c.kind ? ' (' + c.kind + ')' : ''}`;
+  return `showed ${(c.parts || []).join(', ')} at ${c.level || 'root'}`;
 }
 
 /* ───────── drawer ───────── */
