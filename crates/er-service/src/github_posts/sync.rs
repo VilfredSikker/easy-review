@@ -89,7 +89,16 @@ pub fn rebuild_comment_store(
         last_synced: er_core::clock::now_rfc3339(),
     });
 
-    let local_kept: Vec<_> = gc.comments.into_iter().filter(keep_on_pull).collect();
+    let mut at_the_time: std::collections::HashMap<String, (Option<String>, Vec<String>)> =
+        std::collections::HashMap::new();
+    let mut local_kept = Vec::new();
+    for comment in gc.comments {
+        if keep_on_pull(&comment) {
+            local_kept.push(comment);
+        } else if comment.commit.is_some() || !comment.line_text.is_empty() {
+            at_the_time.insert(comment.id, (comment.commit, comment.line_text));
+        }
+    }
 
     let mut github_entries = Vec::new();
     for gh in gh_comments {
@@ -124,17 +133,21 @@ pub fn rebuild_comment_store(
             gh.diff_hunk.as_deref(),
         );
 
+        let id = format!("gh-{}", gh.id);
+        let (commit, line_text) = at_the_time.remove(&id).unwrap_or_default();
         let in_reply_to = gh.in_reply_to_id.map(|pid| format!("gh-{}", pid));
         let state = thread_state.get(&gh.id).copied().unwrap_or_default();
         let outdated = merged_outdated_state(state, gh.outdated);
         github_entries.push(er_core::annotations::GithubComment {
-            id: format!("gh-{}", gh.id),
+            id,
             timestamp: gh.created_at.clone(),
             file: file_path,
             hunk_index,
             line_start: gh.start_line.or(resolved_line),
             line_end,
             line_content: anchor_line_content,
+            commit,
+            line_text,
             comment: gh.body.clone(),
             in_reply_to,
             resolved: state.resolved,

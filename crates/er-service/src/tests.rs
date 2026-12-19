@@ -313,6 +313,7 @@ diff --git a/src/b.rs b/src/b.rs
             checkout_root: None,
             branch_diff_hash: String::new(),
             diff_hash: "diff-hash".to_string(),
+            head_oid: None,
         }
     }
 
@@ -526,6 +527,115 @@ diff --git a/src/b.rs b/src/b.rs
             assert_eq!(question.file, "src/b.rs");
             assert_eq!(question.line_content, "b-new");
             assert_eq!(question.relocated_at_hash, "diff-hash");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn a_three_line_question_stores_the_head_and_the_lines_at_the_time() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let bucket = dir.path().join("bucket");
+        std::fs::create_dir_all(&bucket)?;
+        let bucket_text = bucket.to_string_lossy().into_owned();
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let handle = actor(RAW);
+            let mut ctx = context(&bucket_text, "/repo");
+            ctx.head_oid = Some("head-sha".to_string());
+            let reply = handle.send_and_wait_with(
+                Command::AddQuestion {
+                    context: ctx,
+                    target: AnnotationTarget {
+                        file: "src/b.rs".to_string(),
+                        hunk_idx: 0,
+                        line_num: Some(1),
+                        line_num_end: Some(3),
+                    },
+                    body: "why?".to_string(),
+                    side: Some("RIGHT".to_string()),
+                    client_id: Some("q-range".to_string()),
+                    reply_to: None,
+                    finding_ref: None,
+                },
+                Duration::from_secs(5),
+            )?;
+            assert_eq!(
+                reply,
+                Reply::AnnotationWritten {
+                    id: "q-range".to_string()
+                }
+            );
+            let store = er_store::layout::store();
+            let scope = er_store::Scope::dir(&bucket_text)?;
+            let er_store::Loaded::Found(stored) =
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
+            else {
+                anyhow::bail!("questions were not written");
+            };
+            let question = &stored.value.questions[0];
+            assert_eq!(question.line_start, Some(1));
+            assert_eq!(question.line_end, Some(3));
+            let written = serde_json::to_value(question)?;
+            assert_eq!(
+                written["line_text"],
+                serde_json::json!(["b-one", "b-new", "b-three"])
+            );
+            assert_eq!(written["commit"], "head-sha");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn a_reply_stores_no_head_or_lines_at_the_time() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let bucket = dir.path().join("bucket");
+        std::fs::create_dir_all(&bucket)?;
+        let bucket_text = bucket.to_string_lossy().into_owned();
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let handle = actor(RAW);
+            let mut ctx = context(&bucket_text, "/repo");
+            ctx.head_oid = Some("head-sha".to_string());
+            handle.send_and_wait_with(
+                Command::AddQuestion {
+                    context: ctx.clone(),
+                    target: target("src/b.rs", Some(2)),
+                    body: "root".to_string(),
+                    side: Some("RIGHT".to_string()),
+                    client_id: Some("q-root".to_string()),
+                    reply_to: None,
+                    finding_ref: None,
+                },
+                Duration::from_secs(5),
+            )?;
+            handle.send_and_wait_with(
+                Command::ReplyToThread {
+                    context: ctx,
+                    parent_id: "q-root".to_string(),
+                    body: "reply".to_string(),
+                    client_id: Some("q-reply".to_string()),
+                },
+                Duration::from_secs(5),
+            )?;
+            let store = er_store::layout::store();
+            let scope = er_store::Scope::dir(&bucket_text)?;
+            let er_store::Loaded::Found(stored) =
+                er_store::kinds::annotation_store::load_questions(&store, &scope)?
+            else {
+                anyhow::bail!("questions were not written");
+            };
+            let row = |id: &str| {
+                stored
+                    .value
+                    .questions
+                    .iter()
+                    .find(|q| q.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("no row {id}"))
+            };
+            let root = serde_json::to_value(row("q-root")?)?;
+            assert_eq!(root["commit"], "head-sha");
+            assert_eq!(root["line_text"], serde_json::json!(["b-new"]));
+            let reply = serde_json::to_value(row("q-reply")?)?;
+            assert!(reply.get("commit").is_none(), "{reply}");
+            assert!(reply.get("line_text").is_none(), "{reply}");
             Ok(())
         })
     }

@@ -189,3 +189,41 @@ fn a_text_in_hand_that_the_diff_does_not_name_is_trusted_over_the_diffs_id() {
         None
     );
 }
+
+#[test]
+fn a_note_promoted_from_a_lost_document_question_is_not_drawn_attached() {
+    let mut question = saved_note("q-1", Some(SAVED));
+    question.anchor_status = "lost".to_string();
+    question.stale = true;
+    let anchor = crate::promote::PromotionAnchor {
+        line_content: question.line_content.clone(),
+        context_before: question.context_before.clone(),
+        context_after: question.context_after.clone(),
+        old_line_start: question.old_line_start,
+        hunk_header: question.hunk_header.clone(),
+    };
+    let note = crate::promote::promote_to_note(
+        &question,
+        std::slice::from_ref(&question),
+        None,
+        "README.md".to_string(),
+        anchor,
+        "new".to_string(),
+    );
+    let note_id = note.id.clone();
+    let facts = FileFacts {
+        texts: HashMap::from([(
+            "README.md".to_string(),
+            README.replace("Run the installer.", "Download a release."),
+        )]),
+        blob_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),
+        text_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),
+        ..FileFacts::default()
+    };
+    let plan = plan_of(vec![note], &facts);
+    assert!(
+        plan.notes[&note_id].place.is_detached(),
+        "{:?}",
+        plan.notes[&note_id]
+    );
+}

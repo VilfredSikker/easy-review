@@ -27,7 +27,7 @@ pub fn stamp_finding(finding: &mut Finding, file: &DiffFile) {
     let Some(hunk) = hunk_holding(file, line) else {
         return;
     };
-    let anchor = line_anchor_at(Some(file), hunk, Some(line), Some("RIGHT"));
+    let anchor = line_anchor_at(Some(file), hunk, Some(line), None, Some("RIGHT"));
     if finding.line_content.is_empty() {
         finding.line_content.clone_from(&anchor.line_content);
     }

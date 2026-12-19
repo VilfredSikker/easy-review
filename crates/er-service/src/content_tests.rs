@@ -551,6 +551,7 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
             checkout_root: None,
             branch_diff_hash: String::new(),
             diff_hash: String::new(),
+            head_oid: None,
         },
         pr_refs_fetched: false,
         diff: LoadedDiff::Fresh {

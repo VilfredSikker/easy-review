@@ -146,6 +146,8 @@ pub fn write_annotation(
                 line_start: anchor.line_start,
                 line_end: normalize_line_end(anchor.line_start, input.line_num_end),
                 line_content: anchor.line_content,
+                commit: input.commit.clone(),
+                line_text: anchor.line_text,
                 text: input.text.to_string(),
                 resolved: false,
                 stale: false,
@@ -210,8 +212,13 @@ pub fn write_annotation(
             }
         }
         CommentType::GitHubComment => {
-            let anchor =
-                line_anchor_at(input.file_data, input.hunk_idx, input.line_num, input.side);
+            let anchor = line_anchor_at(
+                input.file_data,
+                input.hunk_idx,
+                input.line_num,
+                input.line_num_end,
+                input.side,
+            );
             let comment = GithubComment {
                 id: id.clone(),
                 timestamp,
@@ -220,6 +227,12 @@ pub fn write_annotation(
                 line_start: anchor.line_start,
                 line_end: normalize_line_end(anchor.line_start, input.line_num_end),
                 line_content: anchor.line_content,
+                commit: if is_reply { None } else { input.commit.clone() },
+                line_text: if is_reply {
+                    Vec::new()
+                } else {
+                    anchor.line_text
+                },
                 comment: input.text.to_string(),
                 in_reply_to: input.reply_to.clone(),
                 resolved: false,
@@ -278,6 +291,8 @@ mod tests {
             line_start: Some(4),
             line_end: None,
             line_content: String::new(),
+            commit: None,
+            line_text: Vec::new(),
             text: "text".to_string(),
             resolved: false,
             stale: false,
@@ -306,6 +321,8 @@ mod tests {
             line_start: Some(4),
             line_end: None,
             line_content: String::new(),
+            commit: None,
+            line_text: Vec::new(),
             comment: "text".to_string(),
             in_reply_to: None,
             resolved: false,
@@ -552,6 +569,7 @@ diff --git a/src/a.rs b/src/a.rs
             document_anchor: None,
             parent_document_anchor: None,
             blob_id: None,
+            commit: None,
             er_dir: dir,
             comments_dir: dir,
         }
@@ -616,6 +634,55 @@ diff --git a/src/a.rs b/src/a.rs
         let written = write_annotation(&store, &input).unwrap();
         assert!(written.id.starts_with("q-"), "got {}", written.id);
         assert_ne!(written.id, "n-opt-9");
+    }
+
+    #[test]
+    fn a_comment_keeps_its_code_at_the_time_and_a_reply_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir_text = dir.path().to_string_lossy().into_owned();
+        let store = ArtifactStore::new(dir.path());
+        let files = er_core::diff::parse_diff(RAW);
+        let mut top = input(&dir_text, &files, CommentType::GitHubComment, Some("c-top"));
+        top.commit = Some("head-sha".to_string());
+        top.line_num = Some(2);
+        top.line_num_end = Some(3);
+        write_annotation(&store, &top).unwrap();
+        let mut reply = input(
+            &dir_text,
+            &files,
+            CommentType::GitHubComment,
+            Some("c-reply"),
+        );
+        reply.commit = Some("head-sha".to_string());
+        reply.line_num = Some(2);
+        reply.line_num_end = Some(3);
+        reply.reply_to = Some("c-top".to_string());
+        write_annotation(&store, &reply).unwrap();
+
+        let Loaded::Found(stored) =
+            load_github_comments(&store, &Scope::dir(&dir_text).unwrap()).unwrap()
+        else {
+            panic!("comments were not written");
+        };
+        let top = stored
+            .value
+            .comments
+            .iter()
+            .find(|c| c.id == "c-top")
+            .unwrap();
+        assert_eq!(top.commit.as_deref(), Some("head-sha"));
+        assert_eq!(
+            top.line_text,
+            vec!["new line".to_string(), "line three".to_string()]
+        );
+        let reply = stored
+            .value
+            .comments
+            .iter()
+            .find(|c| c.id == "c-reply")
+            .unwrap();
+        assert_eq!(reply.commit, None);
+        assert!(reply.line_text.is_empty());
     }
 
     #[test]
