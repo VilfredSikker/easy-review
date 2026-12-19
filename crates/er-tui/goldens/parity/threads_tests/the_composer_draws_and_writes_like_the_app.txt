@@ -208,6 +208,7 @@
 |  {
 |    "anchor_status": "original",
 |    "author": "You",
+|    "commit": "48f237b8673bf00cb4d69c1fd4a1dd1a5446aa01",
 |    "context_after": [
 |      "let line_3 = 3;",
 |      "let changed_3 = 3; // edited",
@@ -222,6 +223,9 @@
 |    "hunk_index": 0,
 |    "line_content": "let line_2 = 2;",
 |    "line_start": 3,
+|    "line_text": [
+|      "let line_2 = 2;"
+|    ],
 |    "old_line_start": 3,
 |    "relocated_at_hash": "57aba12b9ec9c7c561df51561b1951a3e75b26326ff27851893225afb4b01ee7",
 |    "resolved": false,
@@ -231,6 +235,7 @@
 |  {
 |    "anchor_status": "original",
 |    "author": "You",
+|    "commit": "48f237b8673bf00cb4d69c1fd4a1dd1a5446aa01",
 |    "context_after": [
 |      "let line_3 = 3;",
 |      "let changed_3 = 3; // edited",
@@ -245,6 +250,9 @@
 |    "hunk_index": 0,
 |    "line_content": "let line_2 = 2;",
 |    "line_start": 3,
+|    "line_text": [
+|      "let line_2 = 2;"
+|    ],
 |    "old_line_start": 3,
 |    "relocated_at_hash": "57aba12b9ec9c7c561df51561b1951a3e75b26326ff27851893225afb4b01ee7",
 |    "resolved": false,
