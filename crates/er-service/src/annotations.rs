@@ -156,6 +156,7 @@ fn parent_document_anchor(
         .map(|annotation| LineAnchor {
             line_start: annotation.line_start,
             line_content: annotation.line_content.clone(),
+            line_text: Vec::new(),
             context_before: annotation.context_before.clone(),
             context_after: annotation.context_after.clone(),
             old_line_start: None,
@@ -257,6 +258,7 @@ fn add_private(
         document_anchor,
         parent_document_anchor: parent_anchor,
         blob_id,
+        commit: ctx.head_oid.clone(),
         er_dir: &ctx.er_dir,
         comments_dir: &ctx.comments_dir,
     };
@@ -344,7 +346,7 @@ pub(crate) fn add_document_thread(
     body: &str,
     source: &str,
 ) -> Written<String> {
-    let anchor = annotations::document_line_anchor(source, line)
+    let anchor = annotations::document_line_anchor(source, line, line_end)
         .ok_or_else(|| WorkspaceError::Failed(format!("Line {line} is past the end of {file}")))?;
     let target = AnnotationTarget {
         file: file.to_string(),
@@ -735,6 +737,7 @@ pub(crate) fn promote_to_note(
             files.iter().find(|diff_file| diff_file.path == file),
             source.hunk_index.unwrap_or(0),
             source.line_start,
+            source.line_end,
             Some(source.side.as_str()),
         );
         er_core::promote::PromotionAnchor {

@@ -240,6 +240,7 @@ fn arena_context(bucket: &str) -> ArenaContext {
             checkout_root: None,
             branch_diff_hash: String::new(),
             diff_hash: String::new(),
+            head_oid: None,
         },
         branch_ref: "feature".to_string(),
         config: Arc::new(config),
