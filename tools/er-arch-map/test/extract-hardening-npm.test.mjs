@@ -25,6 +25,16 @@ before(() => {
   put('packages/plain/index.ts', 'export const p = 1;\n');
   put('packages/cond/package.json', JSON.stringify({ name: '@x/cond', exports: { import: './dist/main.mjs', require: './dist/main.cjs' } }));
   put('packages/cond/src/main.ts', 'export const c = 1;\n');
+  put('packages/lib/package.json', JSON.stringify({ name: '@x/lib', main: 'index.js', exports: { '.': { types: './index.d.ts', default: './index.js' } } }));
+  put('packages/lib/index.js', 'export const l = 1;\n');
+  put('packages/lib/index.d.ts', 'export declare const l: number;\n');
+  put('packages/typed/package.json', JSON.stringify({ name: '@x/typed', exports: { '.': { types: './dist/index.d.ts' } } }));
+  put('packages/typed/src/index.ts', 'export const t = 1;\n');
+  put('packages/pat/package.json', JSON.stringify({ name: '@x/pat', exports: { './*': './src/*.ts', './deep/*': './src/deep/special/*.ts', './internal/*': null, './blocked': null } }));
+  put('packages/pat/src/deep/a.ts', 'export const wrong = 1;\n');
+  put('packages/pat/src/deep/special/a.ts', 'export const right = 1;\n');
+  put('packages/pat/src/internal/x.ts', 'export const hidden = 1;\n');
+  put('packages/pat/blocked.ts', 'export const blocked = 1;\n');
   put('apps/web/package.json', JSON.stringify({ name: 'web' }));
   put('apps/web/src/main.ts', [
     "import { Button } from '@x/ui';",
@@ -35,7 +45,12 @@ before(() => {
     "import { c } from '@x/cond';",
     "import { p } from '@x/plain';",
     "import { gone } from '@x/plain/gone';",
-    'console.log(Button, nope, k, f, star, c, p, gone);',
+    "import { l } from '@x/lib';",
+    "import { t } from '@x/typed';",
+    "import { right } from '@x/pat/deep/a';",
+    "import { hidden } from '@x/pat/internal/x';",
+    "import { blocked } from '@x/pat/blocked';",
+    'console.log(Button, nope, k, f, star, c, p, gone, l, t, right, hidden, blocked);',
     '',
   ].join('\n'));
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'fixture');
@@ -64,4 +79,19 @@ test('condition values in exports resolve the root and subpaths to src', () => {
 });
 test('a bare condition object in exports is the root entry', () => {
   assert.deepEqual(syms(M, 'packages/cond/src/main.ts'), ['c']);
+});
+test('a types condition does not win over the runtime entry', () => {
+  assert.deepEqual(syms(M, 'packages/lib/index.js'), ['l']);
+  assert.deepEqual(syms(M, 'packages/lib/index.d.ts'), []);
+});
+test('a types-only export still maps build output to src', () => {
+  assert.deepEqual(syms(M, 'packages/typed/src/index.ts'), ['t']);
+});
+test('the most specific * pattern wins', () => {
+  assert.deepEqual(syms(M, 'packages/pat/src/deep/special/a.ts'), ['right']);
+  assert.deepEqual(syms(M, 'packages/pat/src/deep/a.ts'), []);
+});
+test('a null export blocks the subpath', () => {
+  assert.deepEqual(syms(M, 'packages/pat/src/internal/x.ts'), []);
+  assert.deepEqual(syms(M, 'packages/pat/blocked.ts'), []);
 });
