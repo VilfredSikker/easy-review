@@ -1,5 +1,3 @@
-// Tests for how er-arch-extract credits Rust names that one crate re-exports from another.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
