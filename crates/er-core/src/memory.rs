@@ -1,0 +1,375 @@
+use crate::artifact::Artifact;
+use crate::clock::{now_epoch_ms, now_rfc3339};
+use crate::dispositions::DispositionKind;
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize};
+use sha1::{Digest, Sha1};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub const MEMORY_PROMPT_MAX_ENTRIES: usize = 40;
+pub const MEMORY_PROMPT_MAX_BYTES: usize = 4096;
+
+static USER_ENTRY_SEQ: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemorySource {
+    Setup,
+    Learned,
+    User,
+    #[serde(other)]
+    Unknown,
+}
+
+impl MemorySource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Setup => "setup",
+            Self::Learned => "learned",
+            Self::User => "user",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MemoryOrigin {
+    Setup {
+        file: String,
+        hash: String,
+        rule_key: String,
+    },
+    Learned {
+        repeat_key: String,
+        lens: String,
+        category: String,
+    },
+    User,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryEvidence {
+    pub pr: Option<u64>,
+    pub repeat_key: String,
+    pub kind: DispositionKind,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryEntry {
+    pub id: String,
+    pub text: String,
+    pub source: MemorySource,
+    pub origin: MemoryOrigin,
+    #[serde(default)]
+    pub evidence: Vec<MemoryEvidence>,
+    pub enabled: bool,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub edited: bool,
+}
+
+impl MemoryEntry {
+    fn same_content(&self, other: &MemoryEntry) -> bool {
+        self.text == other.text
+            && self.source == other.source
+            && self.origin == other.origin
+            && self.evidence == other.evidence
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryArtifact {
+    pub repo: String,
+    #[serde(default, deserialize_with = "lenient_entries")]
+    pub entries: Vec<MemoryEntry>,
+}
+
+impl Artifact for MemoryArtifact {
+    const KIND: &'static str = "memory";
+    const VERSION: u32 = 1;
+    const FILE: &'static str = "memory.json";
+    type Slot = ();
+}
+
+pub fn entry_id(source: MemorySource, key: &str) -> String {
+    let payload = format!("{}\0{}", source.as_str(), key);
+    let digest = Sha1::digest(payload.as_bytes());
+    format!("{digest:x}")
+}
+
+pub fn fresh_user_entry_id() -> String {
+    let seq = USER_ENTRY_SEQ.fetch_add(1, Ordering::Relaxed);
+    let millis = now_epoch_ms();
+    format!("user-{millis}-{seq}")
+}
+
+pub fn upsert(entries: &mut Vec<MemoryEntry>, entry: MemoryEntry) -> bool {
+    if let Some(index) = entries.iter().position(|held| held.id == entry.id) {
+        let held = &entries[index];
+        if held.edited || held.same_content(&entry) {
+            return false;
+        }
+        let mut next = entry;
+        next.enabled = held.enabled;
+        next.created_at = held.created_at.clone();
+        next.updated_at = now_rfc3339();
+        entries[index] = next;
+        true
+    } else {
+        entries.push(entry);
+        true
+    }
+}
+
+pub fn replace_source(
+    entries: &mut Vec<MemoryEntry>,
+    source: MemorySource,
+    incoming: Vec<MemoryEntry>,
+) {
+    entries.retain(|held| held.source != source || held.edited);
+    for entry in incoming {
+        upsert(entries, entry);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedMemory {
+    pub text: String,
+    pub omitted: usize,
+}
+
+pub fn enabled_entries(entries: &[MemoryEntry]) -> RenderedMemory {
+    let mut ordered: Vec<&MemoryEntry> = entries
+        .iter()
+        .filter(|entry| entry.enabled && entry.source != MemorySource::Unknown)
+        .collect();
+    ordered.sort_by(|a, b| {
+        group_order(a)
+            .cmp(&group_order(b))
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let mut text = String::new();
+    let mut admitted = 0usize;
+    for entry in ordered.iter() {
+        let rendered = if text.is_empty() {
+            entry.text.clone()
+        } else {
+            format!("\n\n{}", entry.text)
+        };
+        if admitted >= MEMORY_PROMPT_MAX_ENTRIES
+            || text.len() + rendered.len() > MEMORY_PROMPT_MAX_BYTES
+        {
+            break;
+        }
+        text.push_str(&rendered);
+        admitted += 1;
+    }
+    RenderedMemory {
+        text,
+        omitted: ordered.len() - admitted,
+    }
+}
+
+fn group_order(entry: &MemoryEntry) -> u8 {
+    if entry.source == MemorySource::User || entry.edited {
+        return 0;
+    }
+    match entry.source {
+        MemorySource::Learned => 1,
+        MemorySource::Setup => 2,
+        _ => 3,
+    }
+}
+
+fn lenient_entries<'de, D>(deserializer: D) -> Result<Vec<MemoryEntry>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(
+        id: &str,
+        text: &str,
+        source: MemorySource,
+        enabled: bool,
+        edited: bool,
+    ) -> MemoryEntry {
+        MemoryEntry {
+            id: id.to_string(),
+            text: text.to_string(),
+            source,
+            origin: MemoryOrigin::User,
+            evidence: Vec::new(),
+            enabled,
+            created_at: "2026-12-01T00:00:00Z".to_string(),
+            updated_at: "2026-12-01T00:00:00Z".to_string(),
+            edited,
+        }
+    }
+
+    #[test]
+    fn an_unknown_source_parses_as_unknown_and_round_trips_the_file() {
+        let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
+            "repo": "acme/widgets",
+            "entries": [{
+                "id": "bot-1",
+                "text": "from a newer writer",
+                "source": "bot",
+                "origin": {"kind": "user"},
+                "evidence": [],
+                "enabled": true,
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-01T00:00:00Z",
+                "edited": false
+            }]
+        }))
+        .unwrap();
+        assert_eq!(artifact.entries.len(), 1);
+        assert_eq!(artifact.entries[0].source, MemorySource::Unknown);
+    }
+
+    #[test]
+    fn one_bad_entry_drops_only_itself() {
+        let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
+            "repo": "acme/widgets",
+            "entries": [
+                {
+                    "id": "good",
+                    "text": "kept",
+                    "source": "user",
+                    "origin": {"kind": "user"},
+                    "evidence": [],
+                    "enabled": true,
+                    "created_at": "2026-12-01T00:00:00Z",
+                    "updated_at": "2026-12-01T00:00:00Z",
+                    "edited": false
+                },
+                {"id": 42, "text": "bad id type"},
+                {"id": "bad", "text": "missing fields"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(artifact.entries.len(), 1);
+        assert_eq!(artifact.entries[0].id, "good");
+    }
+
+    #[test]
+    fn replace_source_leaves_user_learned_and_edited_entries_untouched() {
+        let mut entries = vec![
+            entry("setup-old", "stale setup", MemorySource::Setup, true, false),
+            entry(
+                "setup-edited",
+                "person's edit",
+                MemorySource::Setup,
+                true,
+                true,
+            ),
+            entry("user-1", "person", MemorySource::User, true, false),
+            entry("learned-1", "rule", MemorySource::Learned, false, false),
+        ];
+        replace_source(
+            &mut entries,
+            MemorySource::Setup,
+            vec![entry(
+                "setup-new",
+                "fresh setup",
+                MemorySource::Setup,
+                true,
+                false,
+            )],
+        );
+        let ids: Vec<&str> = entries.iter().map(|held| held.id.as_str()).collect();
+        assert!(ids.contains(&"setup-edited"));
+        assert!(ids.contains(&"user-1"));
+        assert!(ids.contains(&"learned-1"));
+        assert!(ids.contains(&"setup-new"));
+        assert!(!ids.contains(&"setup-old"));
+    }
+
+    #[test]
+    fn two_user_entries_never_share_an_id() {
+        let first = fresh_user_entry_id();
+        let second = fresh_user_entry_id();
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn entry_id_is_deterministic_and_names_the_source() {
+        assert_eq!(
+            entry_id(MemorySource::Learned, "repeat-key"),
+            entry_id(MemorySource::Learned, "repeat-key")
+        );
+        assert_ne!(
+            entry_id(MemorySource::Learned, "repeat-key"),
+            entry_id(MemorySource::User, "repeat-key")
+        );
+        assert_ne!(
+            entry_id(MemorySource::Setup, "file-a"),
+            entry_id(MemorySource::Setup, "file-b")
+        );
+    }
+
+    #[test]
+    fn upsert_skips_edited_and_unchanged_and_preserves_enabled() {
+        let mut entries = vec![entry("a", "one", MemorySource::Learned, true, false)];
+        assert!(!upsert(
+            &mut entries,
+            entry("a", "one", MemorySource::Learned, false, false)
+        ));
+        assert!(entries[0].enabled);
+
+        let mut edited = entry("a", "one", MemorySource::Learned, true, true);
+        edited.updated_at = "2026-12-02T00:00:00Z".to_string();
+        assert!(!upsert(&mut entries, edited));
+        assert_eq!(entries[0].text, "one");
+
+        assert!(upsert(
+            &mut entries,
+            entry("a", "two", MemorySource::Learned, false, false)
+        ));
+        assert_eq!(entries[0].text, "two");
+        assert!(entries[0].enabled);
+    }
+
+    #[test]
+    fn enabled_entries_orders_user_first_and_drops_whole_entries_over_the_caps() {
+        let mut user = entry("u", "user text", MemorySource::User, true, false);
+        user.updated_at = "2026-12-03T00:00:00Z".to_string();
+        let mut learned = entry("l", "learned text", MemorySource::Learned, true, false);
+        learned.updated_at = "2026-12-04T00:00:00Z".to_string();
+        let mut setup = entry("s", "setup text", MemorySource::Setup, true, false);
+        setup.updated_at = "2026-12-05T00:00:00Z".to_string();
+        let disabled = entry("d", "hidden", MemorySource::User, false, false);
+        let unknown = entry("x", "not rendered", MemorySource::Unknown, true, false);
+
+        let rendered = enabled_entries(&[
+            setup.clone(),
+            learned.clone(),
+            disabled.clone(),
+            unknown.clone(),
+            user.clone(),
+        ]);
+        assert_eq!(rendered.text, "user text\n\nlearned text\n\nsetup text");
+        assert_eq!(rendered.omitted, 0);
+
+        let huge_text = "y".repeat(5000);
+        let mut huge = entry("h", &huge_text, MemorySource::Setup, true, false);
+        huge.updated_at = "2026-12-02T00:00:00Z".to_string();
+        let capped = enabled_entries(&[setup, learned, user, huge]);
+        assert_eq!(capped.text, "user text\n\nlearned text\n\nsetup text");
+        assert_eq!(capped.omitted, 1);
+    }
+}
