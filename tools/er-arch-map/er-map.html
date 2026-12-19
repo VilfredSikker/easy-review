@@ -507,10 +507,11 @@ function build(viewId, edges) {
     let from, to, cls, boundary = false;
     if (inA && inB) {
       const ca = childAt(ed.a, viewId), cb = childAt(ed.b, viewId);
-      if (ca === cb || ca === viewId || cb === viewId) continue;
+      if (ca === cb || ca === viewId || cb === viewId || !byId[ca] || !byId[cb]) continue;
       from = ca; to = cb; cls = classify(viewId, ca, cb, ed);
     } else {
       const l = lca(ed.a, ed.b), ca = childAt(ed.a, l), cb = childAt(ed.b, l);
+      if (!byId[ca] || !byId[cb] || !byId[l]) continue;
       cls = classify(l, ca, cb, ed); boundary = true;
       const inside = inA ? childAt(ed.a, viewId) : childAt(ed.b, viewId), outside = inA ? cb : ca, mine = inA ? ca : cb;
       if (!ghosts.has(outside)) ghosts.set(outside, { id: 'g:' + outside, real: outside, side: byId[outside].layer < byId[mine].layer ? 'top' : 'bot' });
@@ -956,7 +957,7 @@ function sysLevels() { return Object.values(byId).filter(n => n.children && !n.v
 function applySpec(sp) {
   const L0 = sp.level, under = id => isUnder(id, L0), V = byId[L0], E = S.edges, out = [];
   const lowest = () => Math.max(...V.children.filter(c => c.kind !== 'external' && !c.virtual).map(c => c.layer));
-  if (sp.type === 'merge') { const mv = id => isUnder(id, sp.from) ? sp.into : id; S.edges = E.map(e => Object.assign({}, e, { a: mv(e.a), b: mv(e.b) })).filter(e => e.a !== e.b); const par = byId[parentOf(sp.from)]; if (par && par.children) par.children = par.children.filter(c => c.id !== sp.from); return; }
+  if (sp.type === 'merge') { const mv = id => isUnder(id, sp.from) ? sp.into : id, mvAll = list => list.map(e => isUnder(e.a, sp.from) || isUnder(e.b, sp.from) ? Object.assign({}, e, { a: mv(e.a), b: mv(e.b) }) : e).filter(e => e.a !== e.b); S.edges = mvAll(E); S.fcur = mvAll(S.fcur || []); const par = byId[parentOf(sp.from)]; if (par && par.children) par.children = par.children.filter(c => c.id !== sp.from); return; }
   if (sp.type === 'cut') { const [f, t] = sp.key.split('>'); S.edges = E.filter(e => !(isUnder(e.a, f) && isUnder(e.b, t))); return; }
   if (sp.type === 'shared') {
     const backs = view(L0, null).tangles.flatMap(t => t.back).map(k => k.split('>')); if (!backs.length) return; const sid = addVirtual(L0, 'shared', lowest());
@@ -980,14 +981,30 @@ function applySpec(sp) {
     S.edges = out;
   }
 }
+const VIEW_SPECS = new Set(['shared', 'viaService', 'viaPort', 'reroute']);
+function cutAll(specs) {
+  const keys = new Set(), odd = [];
+  for (const sp of specs) { const [f, t] = sp.key.split('>'); if (f && t && parentOf(f) === parentOf(t) && f !== t) keys.add(f + '>' + t); else odd.push([f, t]); }
+  const hit = e => { const a = segs(e.a), b = segs(e.b); for (let k = 1, pa = '', pb = ''; k <= Math.min(a.length, b.length); k++) { pa = pa ? pa + '/' + a[k - 1] : a[k - 1]; pb = pb ? pb + '/' + b[k - 1] : b[k - 1]; if (keys.has(pa + '>' + pb)) return true; if (pa !== pb) return false; } return false; };
+  S.edges = S.edges.filter(e => !hit(e) && !odd.some(([f, t]) => isUnder(e.a, f) && isUnder(e.b, t)));
+}
 function rebuildSim() {
   const gone = c => state.func && !c.children && c.kind !== 'external' && c.locRaw > 0 && (c.locNf || 0) >= c.locRaw;
   const strip = n => { if (n.all) { n.children = n.all.filter(c => !gone(c)); n.children.forEach(strip); n.children = n.children.filter(c => !c.all || c.children.length); } }; strip(S.root);
   S.edges = S.baseEdges.map(e => Object.assign({}, e)); index(S); S.edges = S.edges.filter(e => byId[e.a] && byId[e.b]); cache = new Map();
-  for (const sp of S.applied) { applySpec(sp); index(S); cache = new Map(); }
+  if (S.fedges && (S.fbaseOf !== S.fedges || S.fbaseFunc !== state.func)) { S.fbase = S.fedges.filter(e => byId[e.a] && byId[e.b]).map(e => Object.assign({}, e, { w: e.w - (state.func ? e.nf : 0) })).filter(e => e.w > 0); S.fbaseOf = S.fedges; S.fbaseFunc = state.func; }
+  S.fcur = S.fbase || [];
+  const ap = S.applied;
+  for (let i = 0; i < ap.length;) {
+    if (ap[i].type === 'cut') { let k = i; while (k < ap.length && ap[k].type === 'cut') k++; cutAll(ap.slice(i, k)); cache = new Map(); i = k; continue; }
+    if (VIEW_SPECS.has(ap[i].type)) cache = new Map();
+    applySpec(ap[i]); cache = new Map(); i++;
+  }
+  if (ap.length) index(S);
+  cache = new Map();
 }
-function applyFilter() { S.baseEdges = S.rawEdges.map(e => Object.assign({}, e, { w: e.w - (state.func ? (e.nf || 0) : 0) })).filter(e => e.w > 0); rebuildSim(); fileFilter(); }
-function fileFilter() { S.fcur = (S.fedges || []).filter(e => byId[e.a] && byId[e.b]).map(e => Object.assign({}, e, { w: e.w - (state.func ? e.nf : 0) })).filter(e => e.w > 0); cache = new Map(); }
+function applyFilter() { S.baseEdges = S.rawEdges.map(e => Object.assign({}, e, { w: e.w - (state.func ? (e.nf || 0) : 0) })).filter(e => e.w > 0); rebuildSim(); }
+function fileFilter() { S.fbaseOf = null; rebuildSim(); }
 function nfNote() { const c = S.nfCats || {}, t = (c.test || 0) + (c.generated || 0) + (c.dev || 0) + (c.tooling || 0), parts = [[c.test, 'tests'], [c.generated, 'generated code'], [c.dev, 'stories and dev tools'], [c.tooling, 'build tooling']].filter(x => x[0]).map(x => `${fmt(x[0])} ${x[1]}`).join(', '); return state.func ? `Functional code only. Hidden: ${fmt(t)} lines (${parts}).` : `Showing everything, including ${fmt(t)} lines of non-functional code (${parts}).`; }
 function toggleSpec(sp) { const i = S.applied.findIndex(s => s.id === sp.id); if (i >= 0) S.applied.splice(i, 1); else S.applied.push(sp); rebuildSim(); state.sel = null; state.hover = null; render(); $('read').scrollTop = 0; }
 function resetAll() { for (const [id, m] of Object.entries(S.moves)) if (byId[id]) byId[id].layer = m.from; S.moves = {}; S.applied = []; rebuildSim(); state.sel = null; render(); $('read').scrollTop = 0; }
