@@ -29,7 +29,12 @@ fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
             .then_some((file, review.findings))
     })?;
     let key_of = |finding: &er_core::review::Finding| {
-        er_core::identity::finding_key(&file, finding.line_start, &finding.title)
+        er_core::identity::finding_key(
+            &file,
+            finding.line_start,
+            finding.hunk_index,
+            &finding.title,
+        )
     };
     let finding = findings
         .iter()
@@ -176,6 +181,7 @@ fn retract_fixed(ctx: &TabContext, located: &Located) -> Result<(), WorkspaceErr
     let key = er_core::identity::finding_key(
         &located.file,
         located.finding.line_start,
+        located.finding.hunk_index,
         &located.finding.title,
     );
     let held = er_store::layout::read_found::<FindingDispositions>(&ctx.er_dir, ());
@@ -397,7 +403,7 @@ mod tests {
     }
 
     fn grade(ctx: &TabContext, line: usize, title: &str) {
-        let key = er_core::identity::finding_key("src/a.rs", Some(line), title);
+        let key = er_core::identity::finding_key("src/a.rs", Some(line), None, title);
         er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
@@ -538,7 +544,7 @@ mod tests {
             assert_eq!(record.diff_hash, "hash");
             assert_eq!(
                 record.key,
-                er_core::identity::finding_key("src/a.rs", Some(7), "Missing check")
+                er_core::identity::finding_key("src/a.rs", Some(7), None, "Missing check")
             );
             assert_eq!(
                 record.repeat_key,
@@ -640,7 +646,7 @@ mod tests {
             std::path::Path::new(&ctx.er_dir),
             serde_json::json!({
                 "dispositions": [{
-                    "key": er_core::identity::finding_key("src/a.rs", Some(9), title),
+                    "key": er_core::identity::finding_key("src/a.rs", Some(9), None, title),
                     "finding_id": finding_id, "file": "src/a.rs", "line_start": 9, "title": title,
                     "kind": "fixed", "finding_kept": true, "diff_hash": "hash"
                 }]

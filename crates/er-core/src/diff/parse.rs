@@ -22,7 +22,7 @@ pub struct DiffFileHeader {
 /// PATH_len = (total - 3) / 2. Both halves are compared to tell a non-rename
 /// from a rename; a rename (or a split point inside a multi-byte char) falls
 /// back to the path after the last " b/".
-fn path_from_diff_git_line(line: &str) -> String {
+pub(crate) fn path_from_diff_git_line(line: &str) -> String {
     let Some(after_a) = line.strip_prefix("diff --git a/") else {
         return line.split(" b/").last().unwrap_or("").to_string();
     };

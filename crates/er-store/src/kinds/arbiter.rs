@@ -37,7 +37,7 @@ mod tests {
 
     fn verdict(ruling: ArbiterRuling) -> ArbiterVerdict {
         ArbiterVerdict {
-            id: finding_key("src/a.rs", Some(10), TITLE),
+            id: finding_key("src/a.rs", Some(10), None, TITLE),
             file: "src/a.rs".to_string(),
             verdict: ruling,
             confidence: None,

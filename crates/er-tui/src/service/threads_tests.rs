@@ -357,7 +357,7 @@ fn seed(dir: &str, hash: &str, graded: bool, note: &str) {
         }}),
     );
     if graded {
-        let id = er_core::identity::finding_key("src/f000.rs", Some(5), "Finding f2");
+        let id = er_core::identity::finding_key("src/f000.rs", Some(5), None, "Finding f2");
         let verdicts = [serde_json::json!({
             "id": id, "file": "src/f000.rs", "verdict": "kept", "confidence": "tentative"
         })];

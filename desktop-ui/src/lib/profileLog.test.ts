@@ -1,10 +1,22 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { profileEnabled, profileLog, profileLogRateLimited, profileRequested } from "./profileLog";
 import { perfState } from "./perf/recorder";
 import { profileMark, profileSpan, profileStart, spanLogSink } from "./perf/span";
 import { restoreProfileSwitch, useProfileSwitch } from "./perf/testSupport";
 
-afterEach(restoreProfileSwitch);
+const env = import.meta.env as Record<string, unknown>;
+const hadDev = "DEV" in env;
+const realDev = env.DEV;
+
+beforeEach(() => {
+  env.DEV = "";
+});
+
+afterEach(() => {
+  if (hadDev) env.DEV = realDev;
+  else delete env.DEV;
+  restoreProfileSwitch();
+});
 
 function kinds(): Record<string, number> {
   return Object.fromEntries(perfState.aggregator.summary(performance.now()).map((r) => [r.kind, r.count]));

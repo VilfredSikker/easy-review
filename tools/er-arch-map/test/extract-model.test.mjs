@@ -1,5 +1,3 @@
-// er-arch-extract's checks of architecture.json.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -42,7 +40,6 @@ test('a file goes to the part with the most specific matching path, whatever the
     put2('lib/api/client.ts', "import type { T } from './types';\nexport const c = 1;\n");
     put2('lib/api/types.ts', 'export type T = number;\n');
     put2('lib/api/sub/deep.ts', 'export const d = 1;\n');
-    // the broad part comes first; the exact file and the narrower folder must still win
     put2('architecture.json', JSON.stringify({ layers: ['Client', 'Foundation'], parts: [{ id: 'client', layer: 'Client', paths: ['lib/api/**'] }, { id: 'types', layer: 'Foundation', paths: ['lib/api/types.ts'] }, { id: 'sub', layer: 'Foundation', paths: ['lib/api/sub/**'] }] }));
     const g2 = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: d2, stdio: 'pipe' });
     g2('init', '-q'); g2('add', '.'); g2('commit', '-q', '-m', 'fixture');

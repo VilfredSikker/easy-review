@@ -235,6 +235,10 @@ fn host_user_agent() -> Option<String> {
         .clone()
 }
 
+pub(crate) fn child_may_navigate(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
 struct AppChildren<'a>(&'a AppHandle);
 
 impl ChildWebviews for AppChildren<'_> {
@@ -248,6 +252,7 @@ impl ChildWebviews for AppChildren<'_> {
         let mut builder = WebviewBuilder::new(label, WebviewUrl::External(target))
             .initialization_script(FRAME_SCRIPT)
             .devtools(cfg!(debug_assertions))
+            .on_navigation(child_may_navigate)
             .on_page_load(move |wv, payload| {
                 if payload.event() != PageLoadEvent::Finished
                     || !is_current_child(&app_for_load, wv.label())

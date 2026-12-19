@@ -10,7 +10,7 @@ fn write_shifted_validation(er_dir: &Path, id: &str) {
         er_dir,
         json!({ "version": 1, "diff_hash": er_core::hash::compute_diff_hash(AFTER),
             "review_created_at": "t0", "created_at": "t1",
-            "outcomes": [{ "key": finding_key("src/a.rs", Some(3), id), "result": "shifted",
+            "outcomes": [{ "key": finding_key("src/a.rs", Some(3), None, id), "result": "shifted",
                 "file": "src/a.rs", "patch": { "line_start": VALIDATED_LINE } }] }),
     );
 }

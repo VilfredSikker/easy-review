@@ -62,7 +62,12 @@ mod tests {
             "ungraded rows stand apart"
         );
         ai.arbiter_graded_keys
-            .insert(er_core::identity::finding_key("a.rs", Some(3), "Leak"));
+            .insert(er_core::identity::finding_key(
+                "a.rs",
+                Some(3),
+                None,
+                "Leak",
+            ));
         let (open, _) = open_findings(&ai);
         assert_eq!((open.must_fix, open.nits), (1, 1));
         assert_eq!(open_must_fix(&ai).len(), 1);

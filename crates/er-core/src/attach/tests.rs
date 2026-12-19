@@ -484,7 +484,7 @@ fn attach_never_changes_stored_line_or_finding_key() {
     let mut review = review_of(PATH, vec![target_finding()]);
     let bytes = serde_json::to_vec(&review).unwrap();
     let f = &review.files[PATH].findings[0];
-    let key = finding_key(PATH, f.line_start, &f.title);
+    let key = finding_key(PATH, f.line_start, None, &f.title);
     let answer = crate::dispositions::Answer {
         kind: crate::dispositions::DispositionKind::Wrong,
         reason: None,
@@ -504,7 +504,7 @@ fn attach_never_changes_stored_line_or_finding_key() {
         (f.hunk_index, f.line_start, f.line_end),
         (Some(0), Some(10), Some(11))
     );
-    assert_eq!(finding_key(PATH, f.line_start, &f.title), key);
+    assert_eq!(finding_key(PATH, f.line_start, None, &f.title), key);
     assert_eq!(
         crate::dispositions::from_finding(PATH, f, answer, stamp).key,
         disposition

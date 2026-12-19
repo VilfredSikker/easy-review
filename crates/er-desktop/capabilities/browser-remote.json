@@ -13,8 +13,5 @@
       "https://*/*"
     ]
   },
-  "permissions": [
-    "core:default",
-    "allow-browser-host-message"
-  ]
+  "permissions": ["allow-browser-host-message"]
 }
