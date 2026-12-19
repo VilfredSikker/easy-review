@@ -618,10 +618,14 @@ let CHANGE = null;
     const status = new Map(), z = (raw('diff', '--name-status', '-M', '-z', mb) || '').split('\0'); for (let k = 0; k < z.length - 1;) { const st = z[k++]; if (!st) continue; if (st[0] === 'R' || st[0] === 'C') { const from = z[k++], to = z[k++]; status.set(to, ['R', from]); } else status.set(z[k++], [st[0], null]); }
     const nz = (raw('diff', '--numstat', '-M', '-z', mb) || '').split('\0'); for (let k = 0; k < nz.length - 1;) { const head = nz[k++]; if (!head) continue; const [a, d, p] = head.split('\t'); let pth = p; if (!p) { k++; pth = nz[k++]; } const s = status.get(pth); if (s) s.push(a === '-' ? 0 : +a, d === '-' ? 0 : +d); }
     for (const p of (raw('ls-files', '--others', '--exclude-standard', '-z') || '').split('\0').filter(Boolean)) if (!status.has(p)) { const i = fileSet.get(p); status.set(p, ['A', null, i != null ? F[i].lines - (F[i].text.endsWith('\n') ? 1 : 0) : 0, 0]); }
-    const deps = [];
+    const deps = [], gone = [], nHead = F.length, aliased = [];
+    for (const [p, [st, from]] of status) {
+      if (st === 'R' && from && !fileSet.has(from) && fileSet.has(p)) { fileSet.set(from, fileSet.get(p)); aliased.push(from); }
+      else if (st === 'D' && isCode(p) && !fileSet.has(p)) { fileSet.set(p, F.length); F.push({ rel: p, lang: langOf(p), text: '', lines: 0 }); aliased.push(p); }
+    }
     for (const [p, [st, from, add = 0, del = 0]] of status) {
       if (!isCode(p) && !(from && isCode(from))) continue;
-      const i = fileSet.get(p); entries2.push([i ?? -1, p, st, add, del, from]);
+      const i = fileSet.get(p); entries2.push([i == null || i >= nHead ? -1 : i, p, st, add, del, from]);
       if (i == null) continue;
       const cur = new Map(); for (const e of E.values()) if (e.i === i) cur.set(`${e.to}|${e.kind}|${e.nf}`, e);
       let bas = new Map();
@@ -637,10 +641,12 @@ let CHANGE = null;
       for (const k of new Set([...cur.keys(), ...bas.keys()])) {
         const a = cur.get(k), b = bas.get(k), d = (a ? a.w : 0) - (b ? b.w : 0); if (!d) continue;
         const e = a || b, sd = new Map(a ? a.s : []); if (b) for (const [s, c] of b.s) sd.set(s, (sd.get(s) || 0) - c);
-        deps.push([i, e.to, e.kind, e.nf, d, [...sd.entries()].filter((x) => x[1]).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]) || (x[0] < y[0] ? -1 : 1)).slice(0, 3)]);
+        const row = [i, e.to, e.kind, e.nf, d, [...sd.entries()].filter((x) => x[1]).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]) || (x[0] < y[0] ? -1 : 1)).slice(0, 3)];
+        if (i >= nHead || (typeof e.to === 'number' && e.to >= nHead)) gone.push([F[i].rel, typeof e.to === 'number' ? F[e.to].rel : e.to, ...row.slice(2)]); else deps.push(row);
       }
     }
-    if (entries2.length) CHANGE = { base: baseArg || 'HEAD', mergeBase: mb, files: entries2, deps };
+    F.length = nHead; for (const p of aliased) fileSet.delete(p);
+    if (entries2.length) CHANGE = Object.assign({ base: baseArg || 'HEAD', mergeBase: mb, files: entries2, deps }, gone.length ? { gone } : {});
   }
 }
 
