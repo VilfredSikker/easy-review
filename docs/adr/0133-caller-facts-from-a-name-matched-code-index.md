@@ -1,8 +1,8 @@
-# Caller facts come from a tree-sitter code index, gated by a measured go/no-go
+# Caller facts from a name-matched code index: measured no-go for 1.0.0
 
 _Area: findings._
 
-_In force._
+_No-go._
 
 A change's reach (ADR 0039) today is judged by triage from the change facts the
 engine computes. Caller facts — which existing code outside the diff calls into
