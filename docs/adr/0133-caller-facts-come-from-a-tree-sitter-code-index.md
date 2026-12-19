@@ -79,17 +79,50 @@ go/no-go the spike measured.
 - Ground truth is compiler-backed indexes made at spike time only:
   rust-analyzer SCIP and scip-typescript over this repo at the spike's base
   commit.
-- Part A samples definitions in files changed by the last 40 first-parent merges
-  into staging that have at least one reference outside their file per SCIP, in
-  sorted-hash order to 60, with at least 12 in `mod.rs`, `lib.rs` or `index.ts`.
+- Part A samples callable definitions (Rust `function_item`, which covers free
+  functions and methods; TypeScript `function_declaration`,
+  `generator_function_declaration` and `method_definition`) in files changed by
+  the last 40 first-parent merges into staging that have at least one reference
+  outside their file per SCIP, in sorted-hash order to 60, with at least 12 in
+  `mod.rs`, `lib.rs` or `index.ts`. Type, struct, enum, field, variant and module
+  definitions have no "caller" and are out of the sample; arrow-function bindings
+  are named as a gap. `local N` symbols are excluded (both indexers reuse the
+  index across scopes), and `.svelte` / Svelte-language documents are out of both
+  sides. The sort key is the FNV-1a 64-bit hash of `relative_path:line` (the
+  0-based SCIP start line); module-root definitions are taken first (to the 12
+  quota) and the rest filled in hash order to 30 per language. A "reference" for
+  the truth side is any SCIP occurrence of the symbol outside its defining file
+  (rust-analyzer and scip-typescript emit role 0 for all references, so a call
+  and an import are not separable in the ground truth).
 - Part B runs the default review flow over the planted-break PRs and grades the
   findings blind against the fixtures.
 
 ## Verdict
 
-Pending: the spike fills this section with the per-language and per-stratum
-numbers, the arm-A and arm-B detection counts, the token and wrong-caller
-counts, and the verdict.
+Part A measured (2026-12-19, ground truth rust-analyzer 1.98.0 SCIP and
+scip-typescript 0.6.2 over the spike base 7c281bdd0, sampling window = the last
+40 first-parent merges into `origin/staging`):
+
+| language | pooled caller-file precision | pooled caller-file recall | module-root precision | sample | ambiguous |
+| --- | --- | --- | --- | --- | --- |
+| Rust | 1.00 (84/84) | 0.59 (84/143) | 1.00 (12 defs) | 30 | 9/30 |
+| TypeScript | 0.52 (29/56) | 0.60 (29/48) | n/a (no `index.ts`) | 30 | 10/30 |
+
+Per-symbol means (reported, not gating): Rust 1.00 precision / 0.63 recall;
+TypeScript 0.49 precision / 0.43 recall. The module-root stratum is all Rust
+`mod.rs`/`lib.rs` — this repo has no `index.ts` — so its 12 sampled definitions
+carry the module-root gate.
+
+**No-go — part A fails.** Recall is below the committed 0.75 for both languages
+(Rust 0.59, TypeScript 0.60) and TypeScript precision is below 0.85 (0.52). The
+dominant cause is the spike's single-definition name matching: a reference is
+returned only when the name has one definition in the repo, so any name defined
+more than once (`new`, `path`, `state`, `constructor`, `reset`, …) loses every
+caller, and TypeScript's method-name collisions cost precision. The spike also
+extracts only `call_expression` references, which misses calls inside macro
+invocations (Rust `assert_eq!`, `format!`, …) that tree-sitter leaves as token
+trees. Cut the caller-facts tasks after the index (er-134 through er-138); part
+B never runs.
 
 - Both parts pass: go — build the caller facts into the review flow.
 - Part A passes and part B fails: partial go — keep the on-demand query and the
