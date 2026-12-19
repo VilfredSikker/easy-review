@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::artifact::Artifact;
 use crate::envelope::{self, Envelope, Loaded, Stored, Unreadable};
 use crate::error::{StoreError, UpdateError};
-use crate::key::{ArtifactKey, RelPath, Scope, SlotName};
+use crate::key::{ArtifactKey, RelPath, Scope, SlotName, Slug};
 use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
 use crate::recovery::checked_below;
 use crate::time::format_rfc3339_utc;
@@ -88,7 +88,7 @@ impl ArtifactStore {
                 .join("repos")
                 .join(repo.as_str())
                 .join("prs")
-                .join(format!("pr-{number}")),
+                .join(crate::layout::pr_dir_name(*number)),
             Scope::Repo { repo } => self.root.join("repos").join(repo.as_str()),
             Scope::App => self.root.join("app"),
             Scope::Dir(dir) => dir.as_path().to_path_buf(),
@@ -300,6 +300,26 @@ impl ArtifactStore {
     ) -> Result<(), StoreError> {
         self.check_guard(guard, key.scope())?;
         remove_file(&self.path(key))
+    }
+
+    pub fn pr_scopes(&self, repo: &Slug) -> Vec<Scope> {
+        let dir = self.root.join("repos").join(repo.as_str()).join("prs");
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut numbers: Vec<u64> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| crate::layout::parse_pr_dir_name(entry.file_name().to_str()?))
+            .collect();
+        numbers.sort_unstable();
+        numbers
+            .into_iter()
+            .map(|number| Scope::Pr {
+                repo: repo.clone(),
+                number,
+            })
+            .collect()
     }
 
     pub fn list<T: Artifact>(&self, scope: &Scope) -> Result<Vec<T::Slot>, StoreError> {
@@ -953,6 +973,26 @@ mod tests {
             Err(StoreError::TooLarge { .. })
         ));
         assert!(!store.path(&key).exists());
+    }
+
+    #[test]
+    fn pr_scopes_lists_only_canonical_pr_directories() {
+        let (directory, store) = temp_store();
+        let repo = Slug::new("owner-repo").unwrap();
+        let prs = directory.path().join("repos/owner-repo/prs");
+        for name in ["pr-12", "pr-7", "pr-007", "pr-+7", "pr-0", "pr-00", "pr-x"] {
+            std::fs::create_dir_all(prs.join(name)).unwrap();
+        }
+        std::fs::write(prs.join("pr-9"), b"").unwrap();
+        let numbers: Vec<u64> = store
+            .pr_scopes(&repo)
+            .into_iter()
+            .map(|scope| match scope {
+                Scope::Pr { number, .. } => number,
+                other => panic!("not a PR scope: {other:?}"),
+            })
+            .collect();
+        assert_eq!(numbers, vec![0, 7, 12]);
     }
 
     #[test]

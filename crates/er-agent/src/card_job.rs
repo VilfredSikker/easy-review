@@ -208,6 +208,7 @@ pub fn run_card_ai_subprocess(
             env: inv.env.clone(),
             protocol,
             timeout: inv.timeout,
+            strip_github_token: false,
         },
         // `build_card_ai_argv` already carries the system/user prompt.
         prompt: String::new(),

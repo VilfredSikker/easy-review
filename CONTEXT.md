@@ -220,6 +220,13 @@ base branch, never from the change under review. It is input to the agent;
 er never reads it as configuration.
 _Avoid_: review config, review settings
 
+**Instruction file**:
+A repository file that tells agents how the project works: `REVIEW.md`,
+`CLAUDE.md`, `AGENTS.md`, `CONTEXT.md`, the ADRs under `docs/adr/`, and Cursor
+rules. Repo setup reads them from the default branch; they are input to agents,
+never er configuration.
+_Avoid_: docs, guidelines, context files
+
 **Arbiter**:
 A pass that judges findings other reviewers produced: merging duplicates,
 regrading confidence, and dropping claims it cannot substantiate. It records its
@@ -233,6 +240,28 @@ intentional, or doesn't matter, with an optional reason. er keeps it beside
 the findings, and it outlives the finding it answered. See
 [`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
 _Avoid_: outcome, answer, verdict, ruling, response, resolution
+
+**Memory**:
+A repo-scoped set of short entries that reviews read as input: what repo setup
+took from the repo's instruction files, what repeated dismissals taught, and
+what a person wrote. It is rendered into a prompt in a fixed order and
+capped, and a learned entry stays disabled until a person enables it. See
+[`docs/adr/0131-repo-memory.md`](./docs/adr/0131-repo-memory.md).
+_Avoid_: preferences, rules (see **Risk rule**), lessons, profile (see **Repo profile**)
+
+**Repo setup**:
+The run that reads a repo's instruction files from the default branch and
+writes its repo profile, risk rules and setup memory entries. A re-run replaces
+the setup memory entries the previous run made; user and learned entries, and
+any entry a person edited, are left alone. It is offered, never started unasked.
+See [`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md).
+_Avoid_: onboarding, initialization, index
+
+**Repo profile**:
+The facts repo setup scanned about a repo: its languages, frameworks, build and
+test commands, and its instruction files with their hashes. See
+[`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md).
+_Avoid_: repo metadata, manifest, settings
 
 **Review round**:
 One counted Review of a view, from the flow's start to its end. Rounds are the
@@ -298,6 +327,25 @@ by triage from the engine's change facts, and weighed into risk. A tier is a
 standing property of a path; reach is a property of one diff. See
 [`docs/adr/0039`](./docs/adr/0039-reach-is-judged-from-engine-facts.md).
 _Avoid_: blast radius, impact, scope
+
+**Code index**:
+A proposed cache of a repo's definitions and the references to them, built from
+tree-sitter, that would feed caller facts. It is not built: the 1.0.0 spike
+missed its accuracy targets, so ADR 0133 records a no-go.
+_Avoid_: call graph, symbol table, tags file
+
+**Caller**:
+A reference outside the diff to a name the diff changes. A reference in file F to
+name N is a caller of the definition in file D when D holds the only definition
+of N in the repo, or F imports D; otherwise it is ambiguous and is reported by
+count only.
+_Avoid_: blast radius, dependent, downstream
+
+**Importer**:
+A file that imports another, which is how a reference in one file resolves to a
+definition in another — a Rust use path, a TS/JS relative import, or a tsconfig
+path.
+_Avoid_: dependency, module path, include
 
 **Guard**:
 A switch that keeps new code from running until someone turns it on: a

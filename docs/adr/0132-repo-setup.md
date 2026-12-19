@@ -1,0 +1,90 @@
+# Repo setup reads instruction files at the default branch and replaces only its own entries
+
+_Area: agents-jobs._
+
+A repository's conventions are written in its instruction files, but a review
+reads only REVIEW.md (ADR 0046) and er asks the importance job for risk rules
+(ADR 0064). Nothing reads AGENTS.md, CONTEXT.md or the ADRs into a profile, and
+the setup memory has no writer. Repo setup is one run that reads the
+instruction files, writes a repo profile, writes risk rules through the existing
+importance job, and writes the setup memory entries. The owner approved the
+risk-rules key split and that setup is offered, never started unasked, on
+2026-12-19.
+
+## What it reads
+
+- **Instruction files at HEAD of the default branch, never the working tree.**
+  A branch under review must not be able to edit the rules it is judged by, as
+  ADR 0046 held for REVIEW.md. The instruction files are REVIEW.md, CLAUDE.md,
+  AGENTS.md, CONTEXT.md, the ADRs under `docs/adr/`, and the Cursor rules
+  (`.cursor/rules/**` and `.cursorrules`). The profile records each with its
+  hash, so a changed instruction file changes its hash and nothing else; its
+  setup entries are recognised by their origin `{file, rule_key}`.
+- **The tracked file list and manifests, through git.** The profile scan lists
+  files through the git port (ADRs 0054 and 0092), so an untracked file is not
+  listed, and reads no file outside the repository (ADR 0115). A manifest is
+  read up to 256 KB. Languages, frameworks and build and test commands come
+  from those files.
+
+## What it writes
+
+- **A repo profile.** A `repo-profile` artifact, version 1, in managed storage
+  at the repository's storage slug, beside memory. It holds the languages,
+  frameworks, build and test commands, and the instruction files with their
+  hashes.
+- **Risk rules, through the importance job.** Setup does not rebuild importance;
+  it chains the existing job, which writes `risk-rules.json` (ADR 0064).
+- **Setup memory entries.** The digest agent prints entries of `file`,
+  `rule_key` and `text`; the host validates them and commits them through
+  `replace_source(Setup)` (ADR 0112). An accepted entry names a file the profile
+  has, has text of at most 300 characters, and there are at most 60. It is
+  written with source `setup`, enabled, and origin `{file, hash, rule_key}`
+  (ADR 0131).
+- **Nothing else.** Setup does not write `config.toml`; the risk rules stay in
+  their artifact, as ADR 0064 has it.
+
+The digest agent writes nothing on disk. Its launch has the read-only policy of
+ADR 0064, and the host does the validating and committing.
+
+## What a re-run replaces
+
+A re-run calls `replace_source(Setup)`. It replaces the setup entries the
+previous run made. User and learned entries, and any entry with `edited` set,
+are never touched. A setup entry the person disabled stays disabled when a
+re-run produces the same origin `{file, rule_key}`, so the run does not turn it
+back on. An entry the new run no longer produces is gone.
+
+A run with nothing changed writes nothing: the profile, the risk rules and the
+memory keep their mtimes. A changed instruction file changes the hash in its
+setup entries' origin; the id stays the hash of the source, the file and the
+rule key, so it is the same entry, not a second one.
+
+## The risk-rules key split
+
+Risk rules stay keyed by `er_git::slug::rules_key`, the bare repository name, at
+`repos/<rules_key>/risk-rules.json`, while the repo profile and memory use
+`er_core::slug::repo_storage_slug(owner, repo)`. Moving risk rules is a
+store-format change that would need a migration for the rules already on disk,
+and 1.0 does not need it; the owner chose to keep the key for 1.0. The split is
+recorded here so the two keys are not taken for one. Two owners' repositories
+with the same name still share risk rules until a later change moves them.
+
+## Offered, never started unasked
+
+A run spends agent jobs and writes the repository's profile, risk rules and
+memory, so er only offers it: on first open, and as a suggestion when an
+instruction file has changed. Neither starts a run; a person starts it.
+
+## Considered Options
+
+- **Read the working tree.** Rejected: a change under review could edit the
+  rules it is judged by (ADR 0046).
+- **Start setup on first open.** Rejected by the owner: it spends agent jobs and
+  writes repository data without asking.
+- **Let the digest agent write the profile and memory.** Rejected: ADRs 0064 and
+  0112 keep an agent's launch read-only and the host validates and commits its
+  output.
+- **Rebuild importance inside setup.** Rejected: the importance job already
+  exists, and a second writer would give risk rules two paths.
+- **Move risk rules to the storage slug now.** Rejected for 1.0: a store-format
+  change with a migration, not needed for this feature.

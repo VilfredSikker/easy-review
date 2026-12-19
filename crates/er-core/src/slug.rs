@@ -44,9 +44,13 @@ pub fn named_slug(raw: &str, readable: &str) -> String {
     format!("{readable}-{}", short_hash(raw))
 }
 
-pub fn repo_storage_slug(owner: &str, repo: &str) -> String {
+pub fn repo_name(owner: &str, repo: &str) -> String {
     let repo = repo.strip_suffix(".git").unwrap_or(repo);
-    let raw = format!("{owner}/{repo}").to_lowercase();
+    format!("{owner}/{repo}").to_lowercase()
+}
+
+pub fn repo_storage_slug(owner: &str, repo: &str) -> String {
+    let raw = repo_name(owner, repo);
     named_slug(&raw, &readable_part(&raw))
 }
 
@@ -114,6 +118,12 @@ mod tests {
             repo_storage_slug("Acme", "My-Repo.git"),
             "acme-my-repo-80b59845"
         );
+    }
+
+    #[test]
+    fn repo_name_normalizes_case_and_strips_dot_git() {
+        assert_eq!(repo_name("Acme", "Widgets.git"), "acme/widgets");
+        assert_eq!(repo_name("acme", "widgets"), "acme/widgets");
     }
 
     #[test]

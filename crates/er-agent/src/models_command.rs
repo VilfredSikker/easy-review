@@ -19,6 +19,7 @@ pub fn run_models_command(cmd: &[String]) -> Result<String> {
         ],
         protocol: OutputProtocol::Plain,
         timeout: COMMAND_TIMEOUT,
+        strip_github_token: false,
     };
     let work_dir = std::env::current_dir().context("resolve the working directory")?;
     let output =
