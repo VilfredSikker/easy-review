@@ -61,6 +61,7 @@ fn a_job_runs_a_scripted_provider_and_decodes_its_text() {
         output: OutputContract::Stdout,
     };
     assert_eq!(spec.provider.protocol, OutputProtocol::ClaudeStreamJson);
+    assert!(spec.provider.strips_github_token());
 
     let JobOutput { text, status, .. } = JobRunner::new(2, 2).run(&spec).expect("the job runs");
     assert_eq!(text, "hello from the job");

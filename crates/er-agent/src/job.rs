@@ -355,14 +355,9 @@ impl JobRunner {
     }
 
     fn provider_for(spec: &JobSpec) -> ProviderSpec {
-        ProviderSpec {
-            program: spec.provider.program.clone(),
-            args: substituted_args(&spec.provider.args, &spec.prompt),
-            env: spec.provider.env.clone(),
-            protocol: spec.provider.protocol,
-            timeout: spec.provider.timeout,
-            strip_github_token: spec.provider.strip_github_token,
-        }
+        let mut provider = spec.provider.clone();
+        provider.args = substituted_args(&spec.provider.args, &spec.prompt);
+        provider
     }
 
     fn retryable(result: &Result<JobOutput, JobError>) -> bool {
@@ -530,14 +525,12 @@ mod tests {
     fn prompt_spec(program: &str, args: Vec<String>, dir: &std::path::Path) -> JobSpec {
         JobSpec {
             kind: JobKind::CardReply,
-            provider: ProviderSpec {
-                program: program.into(),
+            provider: ProviderSpec::new(
+                program,
                 args,
-                env: Vec::new(),
-                protocol: OutputProtocol::Plain,
-                timeout: Duration::from_secs(10),
-                strip_github_token: false,
-            },
+                OutputProtocol::Plain,
+                Duration::from_secs(10),
+            ),
             prompt: String::new(),
             work_dir: dir.to_string_lossy().into_owned(),
             workload: Workload::Background,
@@ -557,7 +550,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn strip_github_token_removes_github_and_actions_tokens_from_the_agent_environment() {
+    fn a_job_strips_github_and_actions_tokens_unless_it_opts_out() {
         let _serial = agent_slots::test_serial();
         let dir = tempfile::tempdir().unwrap();
         let script = concat!(
@@ -578,7 +571,6 @@ mod tests {
             .iter()
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect();
-        stripped.provider.strip_github_token = true;
         let runner = JobRunner::new(1, 1);
         let hidden = runner.run(&stripped).expect("the stripped job runs");
         assert_eq!(
@@ -589,7 +581,7 @@ mod tests {
         );
 
         let mut kept = stripped.clone();
-        kept.provider.strip_github_token = false;
+        kept.provider = kept.provider.inheriting_github_token();
         let visible = runner.run(&kept).expect("the kept job runs");
         assert_eq!(
             visible.text.lines().collect::<Vec<_>>(),

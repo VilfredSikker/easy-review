@@ -202,14 +202,8 @@ pub fn run_card_ai_subprocess(
 
     let spec = JobSpec {
         kind: JobKind::CardReply,
-        provider: ProviderSpec {
-            program: inv.command.clone(),
-            args,
-            env: inv.env.clone(),
-            protocol,
-            timeout: inv.timeout,
-            strip_github_token: false,
-        },
+        provider: ProviderSpec::new(inv.command.clone(), args, protocol, inv.timeout)
+            .with_env(inv.env.clone()),
         // `build_card_ai_argv` already carries the system/user prompt.
         prompt: String::new(),
         work_dir: inv.work_dir.clone(),

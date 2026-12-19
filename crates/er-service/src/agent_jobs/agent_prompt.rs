@@ -298,10 +298,18 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                     name_owned.as_ref(),
                 )
                 .job_kind(),
-                provider: ProviderSpec {
-                    program: agent_cmd.clone(),
-                    args: agent_args,
-                    env: opencode_env
+                provider: ProviderSpec::new(
+                    agent_cmd.clone(),
+                    agent_args,
+                    if is_stream_json {
+                        er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
+                    } else {
+                        er_agent::agent_runtime::OutputProtocol::Plain
+                    },
+                    agent_timeout,
+                )
+                .with_env(
+                    opencode_env
                         .iter()
                         .cloned()
                         .chain(
@@ -310,14 +318,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                                 .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                         )
                         .collect(),
-                    protocol: if is_stream_json {
-                        er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
-                    } else {
-                        er_agent::agent_runtime::OutputProtocol::Plain
-                    },
-                    timeout: agent_timeout,
-                    strip_github_token: false,
-                },
+                ),
                 prompt: prompt_owned,
                 work_dir: work_dir.clone(),
                 workload: er_agent::agent_slots::Workload::Background,
