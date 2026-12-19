@@ -501,7 +501,7 @@ mod rounds {
 
             let first_hash = er_core::hash::compute_diff_hash(TWO_FILES);
             let verdict = |file: &str, title: &str| er_core::arbiter::ArbiterVerdict {
-                id: er_core::identity::finding_key(file, Some(1), title),
+                id: er_core::identity::finding_key(file, Some(1), None, title),
                 file: file.to_string(),
                 verdict: er_core::arbiter::ArbiterRuling::Dropped,
                 confidence: None,

@@ -396,6 +396,13 @@ pub trait GitHub: Send + Sync {
         git_ref: &str,
         max_bytes: usize,
     ) -> Result<Vec<u8>, GhError>;
+    fn files_at_ref(
+        &self,
+        repo_slug: &str,
+        git_ref: &str,
+        paths: &[String],
+        max_bytes_each: usize,
+    ) -> Result<Vec<(String, String)>, GhError>;
     fn pr_commits(
         &self,
         repo_root: &str,

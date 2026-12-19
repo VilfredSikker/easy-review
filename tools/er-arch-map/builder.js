@@ -1,10 +1,3 @@
-/* Canvas engine: one editing surface for two contexts.
-   · map   — Map › Diagram at any level: the parts and references as built, plus a design layer drawn on top.
-             The design is stored as a diff against the map (by part id and layer name), so it survives a re-import.
-   · blank — Patterns › Blank canvas: design without code.
-   Pattern instances bind library roles to real parts and are checked by the pattern's rules; fits are deterministic
-   suggestions with a Lean ledger preview; every instance is a decision record with its door and sources.
-   Claude edits through the same operations as the toolbar. */
 const BK = { c: 'call', e: 'event', m: 'command', n: 'network', d: 'data' };
 const BNK = { part: 'Part', new: 'New part', ext: 'Outside system', store: 'Store', queue: 'Channel / queue' };
 const B = { ctx: null, ctxKey: '', m: null, sel: [], selEdge: null, selLayer: null, hist: [], fut: [], kind: 'c', side: 'checks', busy: false, ctl: null, hl: null, hlKey: null, hlRefs: [], drag: null, conn: null, place: null, q: '', aiUndo: null, turnEdits: [], live: '', status: '' };
@@ -14,7 +7,6 @@ const nW = n => Math.min(210, Math.max(84, n.name.length * 7.1 + 26));
 const clone = o => JSON.parse(JSON.stringify(o));
 const DEP = e => e.kind !== 'e';
 
-/* ───────── design documents ───────── */
 let D = null, Dsnap = null;
 const dsKey = () => 'er-design:' + state.snap, blankKey = () => 'er-bld:' + state.snap;
 function dsDoc() { if (Dsnap !== state.snap || !D) { Dsnap = state.snap; D = null; try { D = JSON.parse(localStorage.getItem(dsKey()) || 'null'); } catch (_) {} D = D || { levels: {}, chat: [] }; } return D; }
@@ -22,7 +14,6 @@ let dsT; function dsPersist() { clearTimeout(dsT); dsT = setTimeout(() => { try 
 function dsLevels() { const d = dsDoc(); return Object.keys(d.levels).filter(l => byId[l] && dsHasChanges(d.levels[l])); }
 function dsHasChanges(x) { return !!x && ((x.add || []).length || (x.del || []).length || Object.keys(x.move || {}).length || Object.keys(x.ren || {}).length || (x.eAdd || []).length || (x.eDel || []).length || (x.inst || []).length || (x.layers && x.layersChanged)); }
 
-/* the as-built model of one map level */
 function bFromMap(level) {
   const V = byId[level]; if (!V || !V.children) return bBlankModel();
   const kids = V.children.filter(c => !c.virtual), layers = (V.layers || ['Layer']).map(n => ({ id: 'L:' + n, name: n }));
@@ -32,14 +23,13 @@ function bFromMap(level) {
   const v = view(level, null), K = { import: 'c', net: 'n', ipc: 'm', event: 'e', spawn: 'n', fs: 'd' }, edges = [];
   for (const it of v.items.values()) {
     if (it.w <= 0 || it.boundary || it.from.startsWith('g:') || it.to.startsWith('g:')) continue;
-    if ((byId[it.from] || {}).kind === 'tool' && (byId[it.to] || {}).kind === 'external') continue; // a build or lint step is not a door the product uses
+    if ((byId[it.from] || {}).kind === 'tool' && (byId[it.to] || {}).kind === 'external') continue;
     const top = Object.entries(it.kinds || {}).sort((a, b) => b[1] - a[1])[0], k = top ? (K[top[0]] || 'c') : 'c';
     edges.push(Object.assign({ id: 'b:' + it.from + '>' + it.to, a: 'p:' + it.from, b: 'p:' + it.to, kind: k, w: it.w, by: 'map' }, it.cat === 'sanc' ? { sanc: true } : {}, V.source && V.source.kind === 'declared' && !isEx(it.cat) ? { declaredOk: true } : {}));
   }
   bLayout(nodes, edges);
   return { layers, nodes, edges, inst: [] };
 }
-/* barycentre ordering: a few sweeps that pull each part towards the parts it talks to, then centred rows */
 function bLayout(nodes, edges) {
   const rows = {}; nodes.forEach(n => (rows[n.layer] = rows[n.layer] || []).push(n)); const keys = Object.keys(rows).map(Number).sort((a, b) => a - b);
   const nb = new Map(nodes.map(n => [n.id, []])); edges.forEach(e => { if (nb.has(e.a) && nb.has(e.b)) { nb.get(e.a).push([e.b, e.w || 1]); nb.get(e.b).push([e.a, e.w || 1]); } });
@@ -55,7 +45,6 @@ function bLayout(nodes, edges) {
 }
 function bBlankModel() { return { layers: ['Front ends', 'Application', 'Domain', 'Adapters', 'Outside'].map(n => ({ id: uid('l'), name: n })), nodes: [], edges: [], inst: [] }; }
 const ek = e => e.a + '>' + e.b + ':' + e.kind;
-/* design = what differs from the as-built model */
 function dsDiff(m) {
   const base = m.base, bn = new Map(base.nodes.map(n => [n.id, n])), lid = i => m.layers[i] && m.layers[i].id, blid = i => base.layers[i] && base.layers[i].id;
   const be = new Map(base.edges.map(e => [ek(e), e])), ce = new Set(m.edges.map(ek));
@@ -66,8 +55,6 @@ function dsDiff(m) {
   m.edges.forEach(e => { const b = be.get(ek(e)); if (b && e.label) x.lab[ek(e)] = e.label; });
   return x;
 }
-/* apply a saved design to the code as built. A design survives re-imports, so anything it names that the new import
-   no longer has (a part, a reference, a layer from an older model) is counted as stale instead of silently misapplied. */
 function dsApply(base, x) {
   const m = clone(base); m.base = clone(base); m.stale = { n: 0, what: [] }; if (!x) return m;
   const stale = w => { m.stale.n++; if (m.stale.what.length < 8) m.stale.what.push(w); };
@@ -75,7 +62,7 @@ function dsApply(base, x) {
   if (x.layers && x.layers.length) {
     const gone = x.layers.filter(l => l.id.startsWith('L:') && !bL.has(l.id));
     if (!gone.length && base.layers.every(l => x.layers.some(s => s.id === l.id))) m.layers = x.layers.map(l => ({ id: l.id, name: l.name }));
-    else { // the model changed: keep the new import's layers in order, and slot your own layers back in where they were
+    else {
       gone.forEach(l => stale(`layer "${l.name}" from an earlier import`));
       const out = base.layers.map(l => ({ id: l.id, name: l.name }));
       x.layers.forEach((l, i) => { if (l.id.startsWith('L:')) { const o = out.find(q => q.id === l.id); if (o) o.name = l.name; return; } let j = i - 1; while (j >= 0 && !out.some(q => q.id === x.layers[j].id)) j--; const at = j < 0 ? 0 : out.findIndex(q => q.id === x.layers[j].id) + 1; out.splice(at, 0, { id: l.id, name: l.name }); });
@@ -95,14 +82,12 @@ function dsApply(base, x) {
   m.edges = m.edges.filter(e => !edel.has(ek(e)) && ids.has(e.a) && ids.has(e.b));
   m.edges.forEach(e => { if (x.lab && x.lab[ek(e)]) e.label = x.lab[ek(e)]; });
   (x.eAdd || []).forEach(e => { if (ids.has(e.a) && ids.has(e.b)) { if (!m.edges.some(o => ek(o) === ek(e))) m.edges.push(Object.assign({}, e)); } else stale(`a new reference to or from a part that is no longer in the code`); });
-  // a designed part whose layer came from an older model goes next to what it connects to
   homeless.forEach(c => { const N = id => m.nodes.find(n => n.id === id), ins = m.edges.filter(e => e.b === c.id).map(e => N(e.a)).filter(Boolean), outs = m.edges.filter(e => e.a === c.id).map(e => N(e.b)).filter(Boolean);
     c.layer = ins.length ? Math.max(...ins.map(n => n.layer)) : outs.length ? Math.max(0, Math.min(...outs.map(n => n.layer)) - 1) : 0; c.x = bFreeXIn(m, c.layer, c); stale(`${c.name} was in a layer that no longer exists; placed again`); });
   m.inst = (x.inst || []).map(i => Object.assign({}, i, { roles: Object.fromEntries(Object.entries(i.roles).map(([k, v]) => { const keep = v.filter(id => ids.has(id)); if (keep.length < v.length) stale(`${PL_BY[i.pat] ? PL_BY[i.pat].name : i.pat}: a role names a part that is no longer in the code`); return [k, keep]; })) }));
   return m;
 }
 function bFreeXIn(m, layer, self) { const xs = m.nodes.filter(n => n !== self && n.layer === layer).map(n => n.x + nW(n)); return Math.max(GUT + 14, ...xs.map(x => x + 22)); }
-/* open a context: builds B.m from the map plus the stored design, or from the blank canvas */
 function bOpen(ctx) {
   const key = ctx.kind === 'map' ? 'map|' + state.snap + '|' + ctx.level + '|' + state.func : 'blank|' + state.snap;
   if (B.ctxKey === key && B.m) return;
@@ -118,13 +103,10 @@ function bRestore(t) { const chat = B.m.chat; B.m = JSON.parse(t); if (chat) B.m
 function bUndo() { if (!B.hist.length) return; B.fut.push(JSON.stringify(Object.assign({}, B.m, { chat: undefined }))); bRestore(B.hist.pop()); B.sel = []; B.selEdge = null; bSave(); bDraw(); }
 function bRedo() { if (!B.fut.length) return; B.hist.push(JSON.stringify(Object.assign({}, B.m, { chat: undefined }))); bRestore(B.fut.pop()); bSave(); bDraw(); }
 
-/* ───────── checks ───────── */
 function bCheck(m) {
   const N = new Map(m.nodes.map(n => [n.id, n])), parts = m.nodes.filter(n => n.kind !== 'ext'), dep = m.edges.filter(e => DEP(e) && N.has(e.a) && N.has(e.b));
-  // a request (kind m) crosses a process boundary and imports nothing, so like an event it cannot point up
   const up = dep.filter(e => e.kind !== 'm' && N.get(e.b).layer < N.get(e.a).layer && N.get(e.b).kind !== 'ext');
   const loops = sccOf(m.nodes.map(n => n.id), dep), inLoop = new Set(loops.flat()), loopEdges = dep.filter(e => loops.some(l => l.includes(e.a) && l.includes(e.b)));
-  // an edge the model allows on purpose (an exception, a project rule) is not an extra door
   const doors = m.nodes.filter(n => n.kind === 'ext' && !n.mixed).map(x => ({ id: x.id, from: [...new Set(m.edges.filter(e => e.b === x.id && N.has(e.a) && !e.sanc).map(e => e.a))] })).filter(d => d.from.length > 1);
   const hubs = parts.length >= 5 ? parts.filter(n => new Set(dep.filter(e => e.a === n.id && N.get(e.b).kind !== 'ext').map(e => e.b)).size >= Math.max(4, Math.ceil((parts.length - 1) * .6))) : [];
   const rules = (m.inst || []).map(i => instCheck(m, i));
@@ -164,7 +146,6 @@ function bDiff(m) {
     layers: m.layers.filter(l => !base.layers.some(b => b.id === l.id)),
   };
 }
-/* the Lean ledger: inventory added against structural exceptions removed */
 function bLedger(m) {
   const b = Object.assign({}, m, { layers: m.base.layers, nodes: m.base.nodes, edges: m.base.edges, inst: m.inst }), c0 = bCheck(b), c1 = bCheck(m), d = bDiff(m);
   const add = { parts: d.added.filter(n => n.kind !== 'ext').length, layers: d.layers.length };
@@ -181,7 +162,6 @@ function ledgerText(L) {
   return { inv: inv || 'nothing', ex: bits.join(' · ') || 'no structural change' };
 }
 
-/* ───────── operations: toolbar, palette, fits and Claude all go through here ───────── */
 function bFindNode(ref) { const r = String(ref || '').trim().toLowerCase(); return B.m.nodes.find(n => n.id.toLowerCase() === r) || B.m.nodes.find(n => n.name.toLowerCase() === r) || B.m.nodes.find(n => n.ref && n.ref.toLowerCase() === r) || null; }
 function bLayerIx(l) { if (typeof l === 'number' || /^\d+$/.test(String(l))) return Math.max(0, Math.min(B.m.layers.length - 1, +l)); const r = String(l || '').toLowerCase(); return B.m.layers.findIndex(x => x.name.toLowerCase() === r); }
 function bFreeX(layer) { const xs = B.m.nodes.filter(n => n.layer === layer).map(n => n.x + nW(n)); return Math.max(GUT + 14, ...xs.map(x => x + 22)); }
@@ -217,11 +197,9 @@ function bStamp(p, layer, by) {
   B.sel = made; return `Stamped ${p.name} (${made.length} parts) from layer ${m.layers[start].name}`;
 }
 
-/* ───────── fits: where a pattern would remove an exception, computed, not guessed ───────── */
 function bFits(m) {
   const out = [], N = new Map(m.nodes.map(n => [n.id, n])), dep = m.edges.filter(e => DEP(e) && N.has(e.a) && N.has(e.b)), ck = bCheck(m);
   const placed = (pat, role, id) => (m.inst || []).some(i => i.pat === pat && (i.roles[role] || []).includes(id));
-  // Gateway: an outside system reached from several parts
   for (const d of ck.doors) { if (placed('gateway', 'outside', d.id)) continue; const x = N.get(d.id);
     const why = `${x.name} is reached from ${d.from.length} parts: ${names(m, d.from)}.`;
     out.push({ id: 'gw:' + d.id, pat: 'gateway', title: `Put ${x.name} behind one gateway`, why, focus: [d.id, ...d.from],
@@ -229,7 +207,6 @@ function bFits(m) {
         mm.edges = mm.edges.filter(e => !(e.b === d.id && callers.includes(e.a))); callers.forEach(c => bOpOn(mm, { op: 'add_edge', from: c, to: g, kind: 'c' }, by)); bOpOn(mm, { op: 'add_edge', from: g, to: d.id, kind: kinds.sort((a, b) => kinds.filter(k => k === b).length - kinds.filter(k => k === a).length)[0] || 'n' }, by);
         bOpOn(mm, { op: 'place_pattern', pattern: 'gateway', roles: { callers, gateway: [g], outside: [d.id] }, note: why }, by); return `Put ${x.name} behind a new gateway; ${callers.length} parts now go through it`; } });
   }
-  // Separated interface: break an upward reference, or the edge whose inversion opens a loop, by owning the interface below
   const mkSi = e => { const a = N.get(e.a), b = N.get(e.b); if (!a || !b) return null;
     const why = ck.up.includes(e) ? `${a.name} sits below ${b.name} but depends on it${e.w ? ` (${e.w} references)` : ''}.` : `${a.name} → ${b.name} closes a loop${e.w ? ` (${e.w} references)` : ''}.`;
     return { id: 'si:' + e.a + '>' + e.b, pat: 'separated-interface', title: `Let ${a.name} own an interface instead of calling ${b.name}`, why, focus: [e.a, e.b],
@@ -237,11 +214,7 @@ function bFits(m) {
         bOpOn(mm, { op: 'place_pattern', pattern: 'separated-interface', roles: { user: [e.a], iface: [i], impl: [e.b] }, note: why }, by); return `${a.name} now calls an interface it owns; ${b.name} implements it`; } }; };
   ck.up.slice(0, 6).forEach(e => { const f = mkSi(e); if (f) out.push(f); });
   ck.loops.slice(0, 4).forEach(l => { const es = ck.loopEdges.filter(e => l.includes(e.a) && l.includes(e.b) && !ck.up.includes(e)).slice(0, 14); let best = null, bestV = -1; for (const e of es) { const f = mkSi(e); if (!f) continue; const L = fitPreview(m, f), v = L.removed * 100 - (e.w || 1); if (L.removed > 0 && v > bestV) { best = f; bestV = v; } } if (best) out.push(best); });
-  // Facade: several callers reaching into the same lower parts
-  // a reference that follows the declared layers and rules (a service using its adapters) needs no front door
   const byLayer = {}; dep.forEach(e => { const a = N.get(e.a), b = N.get(e.b); if (b.kind === 'ext' || b.layer <= a.layer || e.declaredOk) return; const k = b.layer; ((byLayer[k] = byLayer[k] || {})[e.a] = byLayer[k][e.a] || new Set()).add(e.b); });
-  // parts each used by at least 40% of the others are the shared base (utils, types, constants): every part may use them
-  // directly, so a front door in front of them adds nothing
   const callersOf = id => new Set(dep.filter(e => e.b === id && N.get(e.a).kind !== 'ext').map(e => e.a)).size, others = m.nodes.filter(n => n.kind !== 'ext').length - 1;
   for (const [L, callers] of Object.entries(byLayer)) {
     const many = Object.entries(callers).filter(([, t]) => t.size >= 2); if (many.length < 2) continue;
@@ -253,7 +226,6 @@ function bFits(m) {
       apply: (mm, by) => { const f = bOpOn(mm, { op: 'add_part', name: `${mm.layers[+L].name} facade`, layer: +L, kind: 'new', note: 'The one entry point callers use.' }, by).id; mm.edges = mm.edges.filter(e => !(cs.includes(e.a) && sub.includes(e.b) && DEP(e))); cs.forEach(c => bOpOn(mm, { op: 'add_edge', from: c, to: f, kind: 'c' }, by)); sub.forEach(s => bOpOn(mm, { op: 'add_edge', from: f, to: s, kind: 'c' }, by));
         bOpOn(mm, { op: 'place_pattern', pattern: 'facade', roles: { callers: cs, facade: [f], subsystem: sub }, note: why }, by); return `Added a facade in front of ${sub.length} parts for ${cs.length} callers`; } });
   }
-  // Single writer: a store written from several parts
   for (const s of m.nodes.filter(n => n.kind === 'store' || (n.kind === 'ext' && /disk|stor|file|database|db\b/i.test(n.name)))) {
     const ws = m.edges.filter(e => e.b === s.id && e.kind === 'd' && !e.sanc); const writers = [...new Set(ws.map(e => e.a))]; if (writers.length < 2 || placed('single-writer', 'store', s.id)) continue;
     const wsum = id => ws.filter(e => e.a === id).reduce((t, e) => t + (e.w || 1), 0), owner = writers.slice().sort((a, b) => (N.get(b).layer - N.get(a).layer) || (wsum(b) - wsum(a)))[0], others = writers.filter(w => w !== owner);
@@ -263,15 +235,11 @@ function bFits(m) {
   }
   return out.filter(f => { const L = fitPreview(m, f); return L.worse === 0 && L.removed > 0; });
 }
-/* run an op against a model other than B.m (fit previews work on a clone) */
 function bOpOn(mm, o, by) { const keep = B.m; B.m = mm; try { return bOp(o, by); } finally { B.m = keep; } }
-/* What one change adds and removes, measured from the design it is applied to. A fit, the suggestion made from it and
-   the task made from that suggestion all take their "Adds N parts" from here. */
 function changeLedger(before, after) { const rel = Object.assign({}, after, { base: before }), L = bLedger(rel), t = ledgerText(L); return { L, rel, inv: t.inv, ex: t.ex, text: `Adds ${t.inv}; ${t.ex}.` }; }
 function fitLedger(m, f) { const c = clone(m); c.base = m.base; f.apply(c, 'you'); return changeLedger(m, c); }
 function fitPreview(m, f) { return fitLedger(m, f).L; }
 
-/* ───────── rendering ───────── */
 function renderDiagram(host) { bOpen({ kind: 'map', level: state.path }); bShell(host); }
 function renderBuilder(host) {
   bOpen({ kind: 'blank' });
@@ -420,7 +388,6 @@ function bSteps(m, d) {
   d.removed.forEach(n => out.push(`Retire ${n.name}.`));
   return out;
 }
-/* exports: ADR drafts and the architecture.json target section */
 function adrMd(m) {
   const L = bLedger(m), lt = ledgerText(L);
   return (m.inst || []).map(i => { const p = PL_BY[i.pat], r = instCheck(m, i), R = PL_ROLES[i.pat];
@@ -434,7 +401,6 @@ function targetJson() {
   }
   return JSON.stringify({ target: { note: 'Drawn in er Map. Proposed parts, and the patterns the checker should hold the code to.', parts, patterns: pats } }, null, 2);
 }
-/* the Plan tab reads the design */
 function bldPlanHtml() {
   if (typeof state === 'undefined' || !S) return '';
   const d = dsDoc(), secs = [];
@@ -443,7 +409,6 @@ function bldPlanHtml() {
   if (!secs.length) return '';
   return `<section class="phase"><div class="phase-h"><span class="no" style="background:var(--accent);color:var(--on-accent)">D</span><div class="stack" style="gap:2px;max-width:62ch"><h2>From your design <span class="note" style="font-weight:400">· ${secs.length} level${secs.length > 1 ? 's' : ''}</span></h2><p>Drawn in Map › Diagram. The steps come from the difference between the design and the code as built, so they shrink as the code catches up.</p></div></div>${secs.join('')}</section>`;
 }
-/* the Map shows placed patterns as outlines around their tiles */
 function dsMapTags(L, level) {
   const d = dsDoc(), x = d.levels[level]; if (!x || !L) return '';
   const out = [], all = Object.values(L.pos || {}), bottom = all.length ? Math.max(...all.map(r => r.y + r.h)) : 0, left = all.length ? Math.min(...all.map(r => r.x)) : 10;
@@ -452,7 +417,6 @@ function dsMapTags(L, level) {
   return out.join('');
 }
 
-/* the Map's reading column says when this level has a design */
 function dsReadBanner() {
   const el = $('read'); if (!el) return; const x = dsDoc().levels[state.path]; if (!x || !dsHasChanges(x)) return;
   const m = dsApply(bFromMap(state.path), x), d = bDiff(m), n = d.added.length + d.removed.length + d.moved.length + d.renamed.length + d.eAdded.length + d.eRemoved.length, lt = ledgerText(bLedger(m));
@@ -461,7 +425,6 @@ function dsReadBanner() {
   el.prepend(box);
 }
 
-/* ───────── Claude as co-creator ───────── */
 let bSample = null, bSampleReady = false;
 async function bInitAI() { if (bSampleReady) return bSample; bSampleReady = true; try { bSample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch (_) { bSample = null; } return bSample; }
 function bChatHtml() {
@@ -545,7 +508,6 @@ async function bAsk(text) {
   B.busy = false; B.live = ''; B.ctl = null; bSave(); if (B.ctx.kind === 'map') dsPersist(); bDraw();
 }
 
-/* ───────── interaction ───────── */
 function bPt(ev) { const svg = $('blSvg'), p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 const rowAt = y => Math.max(0, Math.min(B.m.layers.length - 1, Math.floor((y - 8) / RH)));
 document.addEventListener('pointerdown', ev => {
@@ -588,7 +550,6 @@ document.addEventListener('mouseover', ev => {
 });
 let bFastT = 0; function bDrawFast() { if (bFastT) return; bFastT = requestAnimationFrame(() => { bFastT = 0; bDraw(); }); }
 function bGoLevel(id) { clearTimeout(bSaveT); bSaveNow(); B.ctxKey = ''; state.path = id; state.sel = null; render(); }
-/* double-clicks are detected on pointer-down: the first click redraws the canvas, so the browser never sees two clicks on one element */
 function bDouble(id, p) {
   if (id) { const n = B.m.nodes.find(x => x.id === id); if (n && n.open && B.ctx.kind === 'map') { bGoLevel(n.ref); return; } B.sel = [id]; bDraw(); const i = document.querySelector('[data-bf="name"]'); if (i) { i.focus(); i.select(); } return; }
   bPush(); bOp({ op: 'add_part', name: 'New part', layer: rowAt(p.y), x: Math.max(GUT + 4, p.x - 40) }, 'you'); const n = B.m.nodes[B.m.nodes.length - 1]; B.sel = [n.id]; bSave(); bDraw(); const i = document.querySelector('[data-bf="name"]'); if (i) { i.focus(); i.select(); }

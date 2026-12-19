@@ -100,9 +100,14 @@ pub fn apply_validation(review: &mut ErReview, validation: &ValidationReview) ->
     let mut rows: HashMap<String, Vec<(String, usize)>> = HashMap::new();
     for (path, file_review) in &review.files {
         for (index, finding) in file_review.findings.iter().enumerate() {
-            rows.entry(finding_key(path, finding.line_start, &finding.title))
-                .or_default()
-                .push((path.clone(), index));
+            rows.entry(finding_key(
+                path,
+                finding.line_start,
+                finding.hunk_index,
+                &finding.title,
+            ))
+            .or_default()
+            .push((path.clone(), index));
         }
     }
 
@@ -258,7 +263,7 @@ mod tests {
     #[test]
     fn validation_resolved_hides_the_finding() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);
-        let key = finding_key("src/a.rs", Some(3), "Bug");
+        let key = finding_key("src/a.rs", Some(3), None, "Bug");
         let effect = apply_validation(
             &mut review,
             &validation(vec![outcome(key, ValidationResult::Resolved)]),
@@ -272,7 +277,7 @@ mod tests {
     #[test]
     fn validation_shifted_moves_the_anchor() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);
-        let key = finding_key("src/a.rs", Some(3), "Bug");
+        let key = finding_key("src/a.rs", Some(3), None, "Bug");
         let mut outcome = outcome(key, ValidationResult::Shifted);
         outcome.patch.line_start = Some(9);
         outcome.patch.line_end = Some(11);
@@ -298,12 +303,12 @@ mod tests {
             }],
         )]);
         let mut shifted = outcome(
-            finding_key("src/a.rs", Some(3), "Bug"),
+            finding_key("src/a.rs", Some(3), None, "Bug"),
             ValidationResult::Shifted,
         );
         shifted.patch.line_start = Some(9);
         let mut same_line = outcome(
-            finding_key("src/a.rs", Some(3), "Other"),
+            finding_key("src/a.rs", Some(3), None, "Other"),
             ValidationResult::Persists,
         );
         same_line.patch.line_start = Some(3);
@@ -322,7 +327,7 @@ mod tests {
     #[test]
     fn validation_persists_patches_fields() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);
-        let key = finding_key("src/a.rs", Some(3), "Bug");
+        let key = finding_key("src/a.rs", Some(3), None, "Bug");
         let mut outcome = outcome(key, ValidationResult::Persists);
         outcome.patch.title = Some("Better bug".to_string());
         outcome.patch.confidence = Some(Confidence::Informational);
@@ -336,7 +341,7 @@ mod tests {
     #[test]
     fn validation_for_another_diff_hash_is_ignored() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);
-        let key = finding_key("src/a.rs", Some(3), "Bug");
+        let key = finding_key("src/a.rs", Some(3), None, "Bug");
         let mut mismatched = validation(vec![outcome(key.clone(), ValidationResult::Resolved)]);
         mismatched.diff_hash = "other".to_string();
         let effect = apply_validation(&mut review, &mismatched);
@@ -370,7 +375,7 @@ mod tests {
     #[test]
     fn second_validation_resolves_a_row_the_first_moved() {
         let mut review = sample_review(vec![("src/a.rs", vec![finding("a1", "Bug", 3)])]);
-        let key = finding_key("src/a.rs", Some(3), "Bug");
+        let key = finding_key("src/a.rs", Some(3), None, "Bug");
         let mut first = outcome(key.clone(), ValidationResult::Shifted);
         first.patch.line_start = Some(40);
         apply_validation(

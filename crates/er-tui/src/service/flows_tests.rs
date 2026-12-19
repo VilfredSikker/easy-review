@@ -383,8 +383,12 @@ fn dropped_review(dir: &str, hash: &str) {
         }}),
     );
     let verdict = |id: &str, line: usize, verdict: &str| {
-        let key =
-            er_core::identity::finding_key("src/f000.rs", Some(line), &format!("Finding {id}"));
+        let key = er_core::identity::finding_key(
+            "src/f000.rs",
+            Some(line),
+            None,
+            &format!("Finding {id}"),
+        );
         serde_json::json!({"id": key, "file": "src/f000.rs", "verdict": verdict,
             "confidence": "tentative"})
     };

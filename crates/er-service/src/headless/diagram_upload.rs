@@ -69,7 +69,7 @@ pub fn prepare_diagram_kit(
         repo,
         pr,
         &crate::headless::review_diff_inputs(ignore_globs),
-        None,
+        &er_core::review_md::ReviewMdSource::None,
     )?;
     let diff = er_store::kinds::prepared_inputs::read_diff_tmp(&er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -166,7 +166,7 @@ pub fn upload_diagram(
             repo,
             pr,
             &crate::headless::review_diff_inputs(&[]),
-            None,
+            &er_core::review_md::ReviewMdSource::None,
         )?
         .0
     } else {
@@ -180,7 +180,7 @@ pub fn upload_diagram(
                 repo,
                 pr,
                 &crate::headless::review_diff_inputs(&[]),
-                None,
+                &er_core::review_md::ReviewMdSource::None,
             )?
             .0
         } else {

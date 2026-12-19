@@ -292,7 +292,7 @@ pub fn prepare_pr_diff_tmp(
     repo: &str,
     pr: u64,
     inputs: &DiffInputs<'_>,
-    review_md: Option<&str>,
+    review_md: &er_core::review_md::ReviewMdSource,
 ) -> Result<(String, String)> {
     let ignore_globs = inputs.ignore_globs;
     let mut raw = github
@@ -304,6 +304,7 @@ pub fn prepare_pr_diff_tmp(
     if raw.trim().is_empty() {
         bail!("PR #{pr} has an empty diff after filters");
     }
+    let review_md = er_github::review_md::collect(git, github, review_md, &raw);
 
     let slug = repo_storage_slug(owner, repo);
     let er_dir = resolve_managed_root_for_pr_bucket(&slug, pr).er_dir();
@@ -311,7 +312,7 @@ pub fn prepare_pr_diff_tmp(
         bail!("failed to resolve managed PR storage for {owner}/{repo}#{pr}");
     }
     let key = er_git::slug::rules_key(git, "", Some(&format!("{owner}/{repo}")));
-    (inputs.ensure_review_inputs)(&er_dir, &raw, &key, review_md)
+    (inputs.ensure_review_inputs)(&er_dir, &raw, &key, review_md.as_deref())
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let diff_path = format!("{er_dir}/diff-tmp");
     Ok((er_dir, diff_path))
@@ -333,17 +334,12 @@ pub fn prepare_review_kit(
     let (meta_base, meta_head) = github
         .pr_metadata_remote(owner, repo, pr)
         .unwrap_or_else(|_| ("main".into(), format!("pr-{pr}")));
-    let review_md = er_github::review_md::collect(
-        git,
-        github,
-        &er_core::review_md::ReviewMdSource::Gh {
-            repo_slug: format!("{owner}/{repo}"),
-            base_ref: meta_base.clone(),
-        },
-        "",
-    );
+    let review_md_source = er_core::review_md::ReviewMdSource::Gh {
+        repo_slug: format!("{owner}/{repo}"),
+        base_ref: meta_base.clone(),
+    };
     let (er_dir, diff_tmp_path) =
-        prepare_pr_diff_tmp(git, github, owner, repo, pr, inputs, review_md.as_deref())?;
+        prepare_pr_diff_tmp(git, github, owner, repo, pr, inputs, &review_md_source)?;
     let diff = er_store::kinds::prepared_inputs::read_diff_tmp(&er_dir)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let diff_bytes = er_store::kinds::prepared_inputs::diff_tmp_len(&er_dir);
@@ -367,8 +363,9 @@ pub fn prepare_review_kit(
         });
     }
 
-    let review_md_path = review_md
-        .is_some()
+    let review_md_path = Path::new(&er_dir)
+        .join(er_core::review_md::REVIEW_MD_FILE)
+        .is_file()
         .then(|| format!("{er_dir}/{}", er_core::review_md::REVIEW_MD_FILE));
 
     Ok(PreparedReviewKit {
@@ -465,12 +462,30 @@ pub fn upload_pr_artifacts(
     inputs: &DiffInputs<'_>,
 ) -> Result<UploadArtifactsResult> {
     let er_dir = if req.refresh_diff {
-        prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, inputs, None)?.0
+        prepare_pr_diff_tmp(
+            git,
+            github,
+            &req.owner,
+            &req.repo,
+            req.pr,
+            inputs,
+            &er_core::review_md::ReviewMdSource::None,
+        )?
+        .0
     } else {
         let er_dir = resolve_er_dir(&req.owner, &req.repo, req.pr);
         let diff_path = Path::new(&er_dir).join("diff-tmp");
         if !diff_path.exists() {
-            prepare_pr_diff_tmp(git, github, &req.owner, &req.repo, req.pr, inputs, None)?.0
+            prepare_pr_diff_tmp(
+                git,
+                github,
+                &req.owner,
+                &req.repo,
+                req.pr,
+                inputs,
+                &er_core::review_md::ReviewMdSource::None,
+            )?
+            .0
         } else {
             er_dir
         }

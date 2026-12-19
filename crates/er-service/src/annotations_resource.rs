@@ -328,6 +328,7 @@ fn finding(content: &TabContent, path: &str, f: &Finding) -> wire::Finding {
     let arbiter = ai.arbiter_verdicts.get(&er_core::identity::finding_key(
         path,
         f.line_start,
+        f.hunk_index,
         &f.title,
     ));
     let at = f.placed();

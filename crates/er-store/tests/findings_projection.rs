@@ -479,11 +479,11 @@ fn case_06_arbiter_overlay() -> Value {
 }"#,
     );
     let verdicts = json!([
-        {"id": finding_key("a.rs", Some(1), "Alpha"), "file": "a.rs", "verdict": "dropped", "rationale": "not a defect"},
-        {"id": finding_key("a.rs", Some(2), "Beta"), "file": "a.rs", "verdict": "merged", "merged_into": "Alpha", "rationale": "duplicate of Alpha"},
-        {"id": finding_key("a.rs", Some(3), "Gamma"), "file": "a.rs", "verdict": "kept", "confidence": "confirmed", "rationale": "checked by hand"},
-        {"id": finding_key("a.rs", Some(4), "Delta"), "file": "a.rs", "verdict": "escalated", "rationale": "needs the owner"},
-        {"id": finding_key("a.rs", Some(99), "Epsilon"), "file": "a.rs", "verdict": "kept", "rationale": "orphan"}
+        {"id": finding_key("a.rs", Some(1), None, "Alpha"), "file": "a.rs", "verdict": "dropped", "rationale": "not a defect"},
+        {"id": finding_key("a.rs", Some(2), None, "Beta"), "file": "a.rs", "verdict": "merged", "merged_into": "Alpha", "rationale": "duplicate of Alpha"},
+        {"id": finding_key("a.rs", Some(3), None, "Gamma"), "file": "a.rs", "verdict": "kept", "confidence": "confirmed", "rationale": "checked by hand"},
+        {"id": finding_key("a.rs", Some(4), None, "Delta"), "file": "a.rs", "verdict": "escalated", "rationale": "needs the owner"},
+        {"id": finding_key("a.rs", Some(99), None, "Epsilon"), "file": "a.rs", "verdict": "kept", "rationale": "orphan"}
     ]);
     let arbiter = json!({
         "version": 1,
@@ -518,7 +518,7 @@ fn case_06_arbiter_overlay() -> Value {
         "{:?}",
         gamma.responses
     );
-    let delta_key = finding_key("a.rs", Some(4), "Delta");
+    let delta_key = finding_key("a.rs", Some(4), None, "Delta");
     assert_eq!(
         state.arbiter_verdicts[&delta_key].0,
         ArbiterRuling::Escalated
@@ -635,7 +635,7 @@ fn case_08_provenance_before_the_arbiter() -> Value {
         "version": 1,
         "diff_hash": "H",
         "verdicts": [{
-            "id": finding_key("b.rs", Some(2), "B"),
+            "id": finding_key("b.rs", Some(2), None, "B"),
             "file": "b.rs",
             "verdict": "kept",
             "rationale": "kept",

@@ -1,5 +1,3 @@
-// er-arch-extract: a web UI string that names a Tauri command is a backend call only where it can be one.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -56,7 +54,6 @@ after(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
 test('a command name compared, in a type union or in a Set is not a backend call; one passed or assigned for a call is', () => {
   const s = j.files.findIndex((f) => f[0] === 'ui/store.ts');
-  // lines 6 (invoke), 8 and 9 (both branches of each ternary reach invoke); an edge lists at most 3 lines
   const ipc = j.edges.filter((e) => e[0] === s && e[2] === 'ipc');
   assert.equal(ipc.reduce((n, e) => n + e[4], 0), 5);
   assert.deepEqual(ipc.flatMap((e) => e[6]).sort((a, b) => a - b), [6, 8, 8]);

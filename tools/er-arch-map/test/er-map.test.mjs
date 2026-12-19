@@ -1,6 +1,3 @@
-// Regression tests for er Map's analyzer, run against the real page in headless Chrome.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
-// Playwright comes from desktop-ui's node_modules (or ER_PLAYWRIGHT_FROM, a folder that has it). Chrome must be installed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -8,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repo } from './fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), tool = path.dirname(here);
 const EMIT = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/release-v1.0.0-emit.er-arch.json'), 'utf8'));
@@ -15,7 +13,6 @@ const INK = fs.readFileSync(path.join(tool, 'baselines/ink-booking.2b0fb0bca1.er
 const UP = 'crates·er-desktop>desktop-ui', TERM = 'crates/er-desktop/src/direct/terminal.rs';
 
 function playwright() {
-  // a worktree has no node_modules of its own, so also look in the main checkout
   const roots = [process.env.ER_PLAYWRIGHT_FROM, path.join(tool, '../../desktop-ui')];
   try { roots.push(path.join(path.dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: tool, encoding: 'utf8' }).trim()), 'desktop-ui')); } catch {}
   for (const r of roots.filter(Boolean)) { try { return createRequire(path.join(r, 'package.json'))('playwright'); } catch {} }
@@ -26,11 +23,9 @@ let browser;
 before(async () => { browser = await playwright().chromium.launch({ channel: 'chrome', headless: true }); });
 after(async () => { await browser?.close(); });
 
-// Imports an er-arch.json into er-map.html and runs probe(arg) in the page.
 async function inMap(json, probe, arg) {
   const page = await browser.newPage();
   try {
-    // data.js holds the built-in snapshots and is not committed: serve an empty one
     await page.route('**/data.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
     await page.goto('file://' + path.join(tool, 'er-map.html'));
     await page.evaluate((text) => { const k = useImport(text, false); state.mode = 'map'; loadSnap(k); state.path = ''; }, typeof json === 'string' ? json : JSON.stringify(json));
@@ -75,7 +70,6 @@ test('the same emit() with no ADR is logged as an intentional loop and left out 
 });
 
 test('a real import loop is flagged even when an ADR names the same names, and its evidence names the file and lines', async () => {
-  // both directions are imports: the events become imports, and so do the commands, since a request alone imports no code
   const r = await inMap(variant((j) => { j.edges.filter((e) => e[2] === 'event' || e[2] === 'ipc').forEach((e) => { e[2] = 'import'; }); }), root, UP);
   assert.equal(r.tangles, 1);
   assert.equal(r.cat, 'break');
@@ -119,4 +113,36 @@ test('a fit and the task made from it give the same "adds N parts", counted from
     assert.equal(f.proposal, f.ledger, f.id);
     assert.ok(f.task.endsWith(f.ledger), f.id);
   }
+});
+
+test('the output of the current extractor loads in the page and shows its parts and dependencies', async () => {
+  const r = repo('er-arch-page-');
+  try {
+    r.put('web/package.json', '{"name":"web","dependencies":{"lib":"*"}}');
+    r.put('web/src/index.ts', "import { greet } from 'lib';\nimport { local } from './local';\nexport const x = greet() + local;\n");
+    r.put('web/src/local.ts', 'export const local = "l";\n');
+    r.put('lib/package.json', '{"name":"lib","main":"src/index.ts"}');
+    r.put('lib/src/index.ts', 'export const greet = () => "hi";\n');
+    r.commit('fixture');
+    const model = r.extract();
+    assert.deepEqual(model.parts.map((p) => p.id).sort(), ['lib', 'web']);
+    const page = await browser.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.route('**/data.js', (x) => x.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
+      await page.goto('file://' + path.join(tool, 'er-map.html'));
+      const seen = await page.evaluate((text) => {
+        const k = useImport(text, false); state.mode = 'map'; loadSnap(k); state.path = '';
+        const v = view('', null);
+        return { msg: importMsg, nodes: v.V.children.map((c) => c.id).sort(), edges: [...v.items.values()].filter((it) => it.w > 0).map((it) => it.from + '>' + it.to), drawn: document.querySelector('svg') ? document.querySelector('svg').textContent : '', status: ($('impStatus') || {}).textContent || '' };
+      }, JSON.stringify(model));
+      assert.deepEqual(errors, []);
+      assert.match(seen.msg, /^Imported .*: 3 files, 2 parts, 2 dependencies\./);
+      assert.deepEqual(seen.nodes, ['lib', 'web']);
+      assert.deepEqual(seen.edges, ['web>lib']);
+      assert.match(seen.drawn, /web/);
+      assert.match(seen.drawn, /lib/);
+      assert.doesNotMatch(seen.status, /not an er-arch|Could not|error/i);
+    } finally { await page.close(); }
+  } finally { r.cleanup(); }
 });

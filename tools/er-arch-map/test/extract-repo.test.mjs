@@ -1,5 +1,3 @@
-// er-arch-extract records which commit it read and where that commit can be found again.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -29,6 +27,7 @@ test('a detached checkout of a pushed commit names the remote branch that holds 
 });
 test('a commit made only locally is marked as not pushed', () => {
   const clone = path.join(top, 'clone');
+  git(clone, 'checkout', '-q', '--detach');
   fs.writeFileSync(path.join(clone, 'b.ts'), 'export const b = 2;\n'); git(clone, 'add', '.'); git(clone, 'commit', '-q', '-m', 'local');
   const r = run(clone);
   assert.deepEqual([r.branch, r.detached, r.pushed], ['HEAD', true, false]);

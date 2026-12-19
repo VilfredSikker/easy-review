@@ -1,5 +1,3 @@
-// er-arch-extract: build and quality tools and method names that look like network calls.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

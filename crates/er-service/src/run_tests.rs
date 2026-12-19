@@ -665,7 +665,10 @@ fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()>
                 .map(|_| ())
                 .map_err(|error| format!("{error:?}"));
             let deadline = Instant::now() + WAIT;
-            while answer.is_ok() && !prompt.exists() && Instant::now() < deadline {
+            while answer.is_ok()
+                && std::fs::metadata(&prompt).map_or(true, |m| m.len() == 0)
+                && Instant::now() < deadline
+            {
                 std::thread::sleep(Duration::from_millis(20));
             }
             let asked = std::fs::read_to_string(&prompt).unwrap_or_default();

@@ -820,7 +820,7 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
 
 #[test]
 fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
-    let finding_id = er_core::identity::finding_key("src/lib.rs", Some(1), "unchecked input");
+    let finding_id = er_core::identity::finding_key("src/lib.rs", Some(1), None, "unchecked input");
     let _arena = FakeArena::install(&serde_json::json!({
         "verdicts": [{
             "finding_id": finding_id,
