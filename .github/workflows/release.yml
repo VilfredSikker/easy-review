@@ -80,6 +80,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.0
 
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
 
       - uses: Swatinem/rust-cache@v2
 

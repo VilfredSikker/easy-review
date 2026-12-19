@@ -1,10 +1,3 @@
-/* Drawing: a C4-style container drawing generated from the map, so it cannot drift from the code.
-   Two levels at once: each part is a titled container showing what it holds; layers are titled frames; outside systems
-   get shapes (stores are cylinders). Arrows connect containers, not files, say what flows, and only the strongest
-   references are drawn: exceptions always, then each part's main dependencies. Layout by ELK (Eclipse Layout Kernel),
-   layered top to bottom with right-angle routing. Exports as Mermaid.
-   The drawing shows the design layer too (new parts, removed parts, designed arrows, placed patterns), and can show a
-   preview of a proposed change and a highlight, which is how Claude's chat shows its suggestions. */
 const DR = { all: false, elk: null, loading: null, seq: 0, last: null, nodes: {}, preview: null, hl: null };
 const DR_KIND = { import: '', ipc: 'commands', event: 'events', net: 'network', spawn: 'runs', fs: 'files' };
 const DR_REV = { c: 'import', m: 'ipc', e: 'event', n: 'net', d: 'fs' };
@@ -17,15 +10,12 @@ function drLoadElk() {
 }
 const dn = id => DR.nodes[id] || byId[id] || { id, name: id, kind: 'part', layer: 0 };
 const drFold = n => (n.children || []).filter(k => !k.virtual);
-/* the design model of a level: the code as built, the saved design, or a preview of a proposal */
 function drDesignModel(level) {
   return verModel(level);
 }
-/* the model of one drawing: containers, their contents, outside systems, and the arrows worth drawing */
 function drModel(level) {
   const m = drDesignModel(level), base = m.base, bn = new Map(base.nodes.map(n => [n.id, n])), v = view(level, null), ck = bCheck(m);
   const dm = verCompare(level), dn0 = dm ? new Map(dm.nodes.map(n => [n.id, n])) : null, de = dm ? new Set(dm.edges.map(ek)) : null, lidOf = (mm, i) => (mm.layers[i] || {}).id;
-  // with a suggestion showing, anything it changes beyond your design is "proposed"; your own design keeps its marks
   const mark = (n, b0) => { const own = !b0 ? 'new' : lidOf(base, b0.layer) !== lidOf(m, n.layer) ? 'moved' : n.name !== b0.name ? 'renamed' : ''; if (!dm || !own) return own; const d0 = dn0.get(n.id); if (!d0) return 'proposed'; if (lidOf(dm, d0.layer) !== lidOf(m, n.layer) || d0.name !== n.name) return 'proposed'; return own; };
   DR.nodes = {};
   const mk = n => { const real = n.ref && byId[n.ref], b0 = bn.get(n.id);
@@ -40,14 +30,13 @@ function drModel(level) {
     edges.push({ key: e.id, from: e.a, to: e.b, w: e.w || (real ? real.w : 1), kinds: real ? Object.assign({}, real.kinds) : { [DR_REV[e.kind] || 'import']: 1 }, cat: real ? (real.cat === 'break' || real.cat === 'bend' ? real.cat : 'follow') : upIds.has(e.id) ? 'break' : 'follow', cls: real ? real.cls : null, design: !real, proposed: !real && !!dm && !de.has(ek(e)), label: e.label || '' });
   }
   const bad = it => it.cat === 'break' || it.cat === 'bend';
-  // keep: every exception, everything designed, every arrow to an outside system, and each part's two strongest dependencies
   const keep = new Set(), bySrc = {};
   edges.forEach(it => { if (bad(it) || it.design || dn(it.to).kind === 'external') keep.add(it.key); (bySrc[it.from] = bySrc[it.from] || []).push(it); });
   Object.values(bySrc).forEach(list => list.filter(it => !keep.has(it.key)).sort((a, b) => b.w - a.w).slice(0, 2).forEach(it => keep.add(it.key)));
   let implied = 0; if (!DR.all) { const inner = edges.filter(it => keep.has(it.key) && !bad(it) && !it.design && dn(it.to).kind !== 'external'), has = new Set(inner.map(it => it.from + '>' + it.to));
     inner.forEach(it => { if (inner.some(x => x.from === it.from && x.to !== it.to && has.has(x.to + '>' + it.to))) { keep.delete(it.key); implied++; } }); }
   const shown = DR.all ? edges : edges.filter(it => keep.has(it.key));
-  const pair = new Map(); // merge A→B and B→A into one two-headed arrow when neither is an exception or designed
+  const pair = new Map();
   shown.forEach(it => { const k = [it.from, it.to].sort().join('|'), o = pair.get(k); if (o && !bad(o) && !bad(it) && !o.design && !it.design) { o.both = true; o.w += it.w; Object.entries(it.kinds || {}).forEach(([kk, w]) => { o.kinds[kk] = (o.kinds[kk] || 0) + w; }); } else pair.set(o ? k + '|r' + it.key : k, { from: it.from, to: it.to, w: it.w, kinds: Object.assign({}, it.kinds), bad: bad(it), both: false, why: it.cls && it.cls.short, design: it.design, proposed: it.proposed, label: it.label }); });
   return { m, parts: parts.concat(gone.filter(g => g.kind !== 'external')), outs: outs.concat(gone.filter(g => g.kind === 'external')), layers, arrows: [...pair.values()], hidden: edges.length - shown.length, implied, total: edges.length, inst: m.inst || [], ck };
 }
@@ -61,9 +50,20 @@ const drName = n => n.name.replace(/^src\/lib\//, '').replace(/^src\//, '');
 const CH = { w: 96, h: 22, gap: 5, cols: 3, max: 6 };
 function drContents(p) { const kids = p.design === 'new' ? [] : drFold(p).sort((a, b) => (b.loc || 0) - (a.loc || 0)); const show = kids.slice(0, kids.length > CH.max ? CH.max - 1 : CH.max); return { show, more: kids.length - show.length }; }
 function drSize(p) { const { show, more } = drContents(p), n = show.length + (more ? 1 : 0), nw = drName(p).length * 7.6 + 36 + (p.design ? 44 : 0); if (!n) return { w: Math.max(150, nw), h: p.note ? 62 : 54 }; const cols = Math.min(CH.cols, n), rows = Math.ceil(n / cols); return { w: Math.max(cols * (CH.w + CH.gap) + 18, nw), h: 38 + rows * (CH.h + CH.gap) + 8 }; }
+const DR_MAX = 200;
+function drCap(M) {
+  const boxes = M.parts.concat(M.outs); if (boxes.length <= DR_MAX) return 0;
+  const hl = new Set(DR.hl && DR.hl.level === state.path ? DR.hl.ids.flatMap(id => [id, 'p:' + id]) : []);
+  const rank = p => p.design || hl.has(p.id) ? Infinity : p.kind === 'external' ? Number.MAX_VALUE : (p.loc || 0);
+  const keep = new Set(boxes.slice().sort((a, b) => rank(b) - rank(a)).slice(0, DR_MAX).map(p => p.id)), on = p => keep.has(p.id);
+  M.parts = M.parts.filter(on); M.outs = M.outs.filter(on);
+  M.layers = M.layers.map(l => Object.assign({}, l, { parts: l.parts.filter(on) })).filter(l => l.parts.length);
+  M.arrows = M.arrows.filter(a => keep.has(a.from) && keep.has(a.to));
+  return boxes.length - keep.size;
+}
 async function renderDrawing(host) {
-  const seq = ++DR.seq, M = drModel(state.path), pv = sgCurrent() && sgCurrent().level === state.path, d = bDiff(M.m), nd = d.added.length + d.removed.length + d.moved.length + d.eAdded.length + d.eRemoved.length;
-  host.innerHTML = `${verBarHtml(state.path)}<div class="dr-bar"><span class="dr-t">${esc(fullName(state.path) || (S.repo ? S.repo.name : S.label))}</span><span class="note">${M.parts.length} parts · ${M.outs.length} outside systems · ${M.arrows.length} arrows${M.hidden ? ` · ${M.hidden} weaker or implied reference${M.hidden > 1 ? 's' : ''} not drawn` : ''}${VER.cur === 'design' && nd ? ` · <span style="color:var(--accent)">${nd} design change${nd > 1 ? 's' : ''} shown</span>` : ''}${pv ? ' · <span style="color:var(--sanc)">violet, dotted: what the suggestion changes beyond your design</span>' : ''}</span><span class="grow"></span>${DR.hl && DR.hl.level === state.path ? '<button type="button" class="bl-btn" data-drclearhl>Clear highlight</button>' : ''}<label class="bl-lbl"><input type="checkbox" data-drall ${DR.all ? 'checked' : ''}> Every reference</label><button type="button" class="bl-btn" data-drexp>Copy as Mermaid</button></div><div class="dr-stage" id="drStage"><p class="note" style="padding:20px">Laying out…</p></div><div class="dr-foot" id="drFoot"></div>`;
+  const seq = ++DR.seq, M = drModel(state.path), folded = drCap(M), pv = sgCurrent() && sgCurrent().level === state.path, d = bDiff(M.m), nd = d.added.length + d.removed.length + d.moved.length + d.eAdded.length + d.eRemoved.length;
+  host.innerHTML = `${verBarHtml(state.path)}<div class="dr-bar"><span class="dr-t">${esc(fullName(state.path) || (S.repo ? S.repo.name : S.label))}</span><span class="note">${M.parts.length} parts · ${M.outs.length} outside systems · ${M.arrows.length} arrows${M.hidden ? ` · ${M.hidden} weaker or implied reference${M.hidden > 1 ? 's' : ''} not drawn` : ''}${folded ? ` · <span style="color:var(--bend)">${folded} smaller part${folded > 1 ? 's' : ''} folded: only the ${DR_MAX} largest are drawn</span>` : ''}${VER.cur === 'design' && nd ? ` · <span style="color:var(--accent)">${nd} design change${nd > 1 ? 's' : ''} shown</span>` : ''}${pv ? ' · <span style="color:var(--sanc)">violet, dotted: what the suggestion changes beyond your design</span>' : ''}</span><span class="grow"></span>${DR.hl && DR.hl.level === state.path ? '<button type="button" class="bl-btn" data-drclearhl>Clear highlight</button>' : ''}<label class="bl-lbl"><input type="checkbox" data-drall ${DR.all ? 'checked' : ''}> Every reference</label><button type="button" class="bl-btn" data-drexp>Copy as Mermaid</button></div><div class="dr-stage" id="drStage"><p class="note" style="padding:20px">Laying out…</p></div><div class="dr-foot" id="drFoot"></div>`;
   let elk; try { elk = await drLoadElk(); } catch (e) { $('drStage').innerHTML = `<p class="note" style="padding:20px">${esc(e.message)} The Map view still works.</p>`; return; }
   if (seq !== DR.seq) return;
   const g = { id: 'root', layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.edgeRouting': 'ORTHOGONAL', 'elk.layered.spacing.nodeNodeBetweenLayers': '72', 'elk.spacing.nodeNode': '28', 'elk.spacing.edgeNode': '22', 'elk.spacing.edgeEdge': '14', 'elk.partitioning.activate': 'true', 'elk.separateConnectedComponents': 'false', 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES', 'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX', 'elk.edgeLabels.inline': 'false', 'elk.layered.edgeLabels.sideSelection': 'ALWAYS_UP' }, children: [], edges: [] };
@@ -72,7 +72,9 @@ async function renderDrawing(host) {
   M.outs.forEach(o => g.children.push({ id: o.id, width: Math.max(120, drName(o).length * 7.4 + 34 + (o.design ? 40 : 0)), height: DR_STORE.test(o.name + ' ' + o.id) ? 62 : 44, layoutOptions: { 'elk.partitioning.partition': String(maxL + 1) } }));
   const lay = id => dn(id).kind === 'external' ? maxL + 1 : (dn(id).layer || 0);
   M.arrows.forEach((a, i) => { a.side = lay(a.from) === lay(a.to); if (a.side) return; const t = drLabel(a); g.edges.push({ id: 'e' + i, sources: [a.from], targets: [a.to], labels: t ? [{ text: t, width: t.length * 6.3 + 10, height: 15 }] : [] }); });
-  let L; try { L = await elk.layout(g); } catch (e) { $('drStage').innerHTML = `<p class="note" style="padding:20px">Layout failed: ${esc(e.message || e)}</p>`; return; }
+  const gk = JSON.stringify(g); let L;
+  if (DR.lay && DR.lay.key === gk) L = DR.lay.L;
+  else { try { L = await elk.layout(g); } catch (e) { if (seq === DR.seq) $('drStage').innerHTML = `<p class="note" style="padding:20px">Layout failed: ${esc(e.message || e)}</p>`; return; } DR.lay = { key: gk, L }; }
   if (seq !== DR.seq) return;
   DR.last = { M, L, level: state.path }; drPaint(M, L);
 }
@@ -81,7 +83,6 @@ function drPaint(M, L) {
   const inf = byId[state.path] && byId[state.path].source && byId[state.path].source.kind !== 'declared';
   const frames = M.layers.map(l => ({ name: l.name + (inf ? ' · inferred' : ''), ys: l.parts.map(p => pos[p.id]).filter(Boolean) })).concat(M.outs.length ? [{ name: 'Outside systems', ys: M.outs.map(x => pos[x.id]).filter(Boolean), out: true }] : []);
   frames.forEach(f => { if (!f.ys.length) return; const y1 = Math.min(...f.ys.map(r => r.y)) + 15 - 26, y2 = Math.max(...f.ys.map(r => r.y + r.height)) + 15 + 10; o.push(`<g class="dr-frame ${f.out ? 'out' : ''}"><rect x="6" y="${y1}" width="${W - 12}" height="${y2 - y1}" rx="10"/><text x="16" y="${y1 + 15}">${esc(f.name)}</text></g>`); });
-  // outlines: placed patterns, and whatever Claude is pointing at
   const hullOf = (ids, pad) => { const rs = ids.map(id => pos[id]).filter(Boolean); if (!rs.length) return null; return { x: Math.min(...rs.map(r => r.x)) + padX - pad, y: Math.min(...rs.map(r => r.y)) + 15 - pad, x2: Math.max(...rs.map(r => r.x + r.width)) + padX + pad, y2: Math.max(...rs.map(r => r.y + r.height)) + 15 + pad }; };
   const hulls = M.inst.map((inst, i) => { const r = M.ck.rules[i], h = hullOf(Object.values(inst.roles).flat(), 10 + i * 4); if (!h) return ''; const lab = `${PL_BY[inst.pat].name} · ${r.ok ? 'holds' : r.viol.length + ' broken'}`; return `<g class="dr-hull ${r.ok ? 'ok' : 'bad'}"><rect x="${h.x}" y="${h.y}" width="${h.x2 - h.x}" height="${h.y2 - h.y}" rx="14"/><g transform="translate(${h.x + 10},${h.y - 8})"><rect width="${lab.length * 6.2 + 12}" height="16" rx="4"/><text x="6" y="11.5">${esc(lab)}</text></g></g>`; }).join('');
   const hlIds = DR.hl && DR.hl.level === state.path ? DR.hl.ids.map(id => pos[id] ? id : pos['p:' + id] ? 'p:' + id : null).filter(Boolean) : [];
@@ -98,7 +99,7 @@ function drPaint(M, L) {
     const chips = show.map((c, i) => { const cx = x + 9 + (i % cols) * (CH.w + CH.gap), cy = y + 34 + Math.floor(i / cols) * (CH.h + CH.gap), nm = drName(c), t = nm.length > 13 ? nm.slice(0, 12) + '…' : nm; return `<g class="dr-chip" data-drgo="${esc(c.children && c.children.length ? c.id : p.ref || '')}"><title>${esc(nm)}${c.loc ? ' · ' + fmt(c.loc) + ' lines' : ''}</title><rect x="${cx}" y="${cy}" width="${CH.w}" height="${CH.h}" rx="5"/><text x="${cx + CH.w / 2}" y="${cy + 15}" text-anchor="middle">${esc(t)}</text></g>`; }).join('');
     const mi = show.length, moreChip = more ? (() => { const cx = x + 9 + (mi % cols) * (CH.w + CH.gap), cy = y + 34 + Math.floor(mi / cols) * (CH.h + CH.gap); return `<g class="dr-chip more" data-drgo="${esc(p.ref || '')}"><rect x="${cx}" y="${cy}" width="${CH.w}" height="${CH.h}" rx="5"/><text x="${cx + CH.w / 2}" y="${cy + 15}" text-anchor="middle">+${more} more</text></g>`; })() : '';
     const worst = !p.design && VW && VW.worst && p.ref ? VW.worst.get(p.ref) : null, nm = drName(p);
-    return `<g class="dr-box ${tool ? 'tool' : ''} ${worst ? 'w-' + worst : ''} ${p.design ? 'd-' + p.design : ''}" data-drgo="${esc(open ? p.ref : '')}"><title>${esc(nm)}${p.loc ? ' · ' + fmt(p.loc) + ' lines' : ''}${p.note ? ' · ' + p.note : ''}${open ? ' · click to open' : ''}</title><rect x="${x}" y="${y}" width="${r.width}" height="${r.height}" rx="9" class="dr-c"/><text x="${x + 12}" y="${y + 22}" class="dr-n">${esc(nm)}</text><g transform="translate(${x + 12 + nm.length * 7.6 + 6},${y + 10})">${tag(p)}</g><text x="${x + r.width - 10}" y="${y + 22}" text-anchor="end" class="dr-m">${p.loc && !p.design ? fmt(p.loc) : ''}</text>${!show.length && p.note ? `<text x="${x + 12}" y="${y + 42}" class="dr-note">${esc(p.note.length > 40 ? p.note.slice(0, 39) + '…' : p.note)}</text>` : ''}${chips}${moreChip}</g>`; }).join('');
+    return `<g class="dr-box ${tool ? 'tool' : ''} ${worst ? 'w-' + worst : ''} ${p.design ? 'd-' + p.design : ''}" data-drgo="${esc(open ? p.ref : '')}"><title>${esc(nm)}${p.loc ? ' · ' + fmt(p.loc) + ' lines' : ''}${p.note ? ' · ' + esc(p.note) : ''}${open ? ' · click to open' : ''}</title><rect x="${x}" y="${y}" width="${r.width}" height="${r.height}" rx="9" class="dr-c"/><text x="${x + 12}" y="${y + 22}" class="dr-n">${esc(nm)}</text><g transform="translate(${x + 12 + nm.length * 7.6 + 6},${y + 10})">${tag(p)}</g><text x="${x + r.width - 10}" y="${y + 22}" text-anchor="end" class="dr-m">${p.loc && !p.design ? fmt(p.loc) : ''}</text>${!show.length && p.note ? `<text x="${x + 12}" y="${y + 42}" class="dr-note">${esc(p.note.length > 40 ? p.note.slice(0, 39) + '…' : p.note)}</text>` : ''}${chips}${moreChip}</g>`; }).join('');
   const outs = M.outs.map(xn => { const r = pos[xn.id]; if (!r) return ''; const x = r.x + padX, y = r.y + 15, w = r.width, h = r.height, nm = drName(xn), store = DR_STORE.test(xn.name + ' ' + xn.id);
     return store ? `<g class="dr-out store ${xn.design ? 'd-' + xn.design : ''}"><title>${esc(nm)}: data store</title><path d="M${x},${y + 9} a${w / 2},9 0 0,0 ${w},0 a${w / 2},9 0 0,0 ${-w},0 v${h - 18} a${w / 2},9 0 0,0 ${w},0 v${-(h - 18)}"/><text x="${x + w / 2}" y="${y + h / 2 + 8}" text-anchor="middle">${esc(nm)}</text></g>`
       : `<g class="dr-out ${xn.design ? 'd-' + xn.design : ''}"><title>${esc(nm)}: outside system</title><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="9"/><text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle">${esc(nm)}</text></g>`; }).join('');
@@ -110,7 +111,6 @@ function drPaint(M, L) {
   $('drFoot').innerHTML = `<span class="lg"><i></i>depends on</span><span class="lg" style="color:var(--break)"><i></i>points up or closes a loop</span>${hasD ? '<span class="lg" style="color:var(--accent)"><i style="border-top-style:dashed"></i>your design</span>' : ''}${hasP ? '<span class="lg" style="color:var(--sanc)"><i style="border-top-style:dotted"></i>suggested</span>' : ''}<span class="lg"><b>⇄</b> both ways</span><span class="lg">▭ part, with what it holds · ⛁ data store · ▢ outside system</span><span class="grow"></span><span>Generated from the code at ${esc(S.repo ? S.repo.commit.slice(0, 7) : S.ver || '')}${hasD ? ', with your design' : ''}. Click a part or a folder to open it.</span>`;
   const h0 = stage.querySelector('.dr-hl'); if (h0 && DR.hl && DR.hl.scroll) { DR.hl.scroll = false; h0.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }
 }
-/* Mermaid: so the same drawing can live in a README or an ADR and be regenerated */
 function drMermaid() {
   if (!DR.last) return ''; const { M } = DR.last, id = s => 'n_' + String(s).replace(/[^A-Za-z0-9]/g, '_'), q = s => '"' + String(s).replace(/"/g, "'") + '"';
   const out = ['flowchart TB'];
@@ -121,7 +121,6 @@ function drMermaid() {
   const bad = ar.map((a, i) => a.bad ? i : -1).filter(i => i >= 0); if (bad.length) out.push(`  linkStyle ${bad.join(',')} stroke:#ef5f5b,stroke-width:2px`);
   return out.join('\n') + '\n';
 }
-/* used by the chat: point at parts, optionally on another level, and say why */
 function drShow(level, ids, label) {
   if (!byId[level]) level = '';
   DR.hl = { level, ids: ids || [], label: label || '', scroll: true };

@@ -1,6 +1,3 @@
-// Regression tests for er Map's analyzer, run against the real page in headless Chrome.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
-// Playwright comes from desktop-ui's node_modules (or ER_PLAYWRIGHT_FROM, a folder that has it). Chrome must be installed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -15,7 +12,6 @@ const INK = fs.readFileSync(path.join(tool, 'baselines/ink-booking.2b0fb0bca1.er
 const UP = 'crates·er-desktop>desktop-ui', TERM = 'crates/er-desktop/src/direct/terminal.rs';
 
 function playwright() {
-  // a worktree has no node_modules of its own, so also look in the main checkout
   const roots = [process.env.ER_PLAYWRIGHT_FROM, path.join(tool, '../../desktop-ui')];
   try { roots.push(path.join(path.dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: tool, encoding: 'utf8' }).trim()), 'desktop-ui')); } catch {}
   for (const r of roots.filter(Boolean)) { try { return createRequire(path.join(r, 'package.json'))('playwright'); } catch {} }
@@ -26,11 +22,9 @@ let browser;
 before(async () => { browser = await playwright().chromium.launch({ channel: 'chrome', headless: true }); });
 after(async () => { await browser?.close(); });
 
-// Imports an er-arch.json into er-map.html and runs probe(arg) in the page.
 async function inMap(json, probe, arg) {
   const page = await browser.newPage();
   try {
-    // data.js holds the built-in snapshots and is not committed: serve an empty one
     await page.route('**/data.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
     await page.goto('file://' + path.join(tool, 'er-map.html'));
     await page.evaluate((text) => { const k = useImport(text, false); state.mode = 'map'; loadSnap(k); state.path = ''; }, typeof json === 'string' ? json : JSON.stringify(json));
@@ -75,7 +69,6 @@ test('the same emit() with no ADR is logged as an intentional loop and left out 
 });
 
 test('a real import loop is flagged even when an ADR names the same names, and its evidence names the file and lines', async () => {
-  // both directions are imports: the events become imports, and so do the commands, since a request alone imports no code
   const r = await inMap(variant((j) => { j.edges.filter((e) => e[2] === 'event' || e[2] === 'ipc').forEach((e) => { e[2] = 'import'; }); }), root, UP);
   assert.equal(r.tangles, 1);
   assert.equal(r.cat, 'break');

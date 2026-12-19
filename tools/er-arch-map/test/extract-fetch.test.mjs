@@ -1,5 +1,3 @@
-// er-arch-extract: a web app calling its own server is not a call to an outside system.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

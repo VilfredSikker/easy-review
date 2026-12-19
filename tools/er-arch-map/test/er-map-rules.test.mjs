@@ -1,6 +1,3 @@
-// er Map: declared rules that should keep legitimate references out of the findings.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
-// Shares the page driver with er-map.test.mjs; the import here is a small hand-made one.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -28,7 +25,6 @@ async function inMap(json, probe) {
   } finally { await page.close(); }
 }
 
-// fe (front end) uses svc and the wire types in core; lint is a tool part; store is the disk port.
 function arch({ other = false, many = false, mixed = false, fan = false, noAllowed = false, request = false } = {}) {
   const files = (fan ? ['svc2/src/lib.rs', 'cache/src/lib.rs', 'queue/src/lib.rs'] : []).concat(['fe/src/main.rs', 'fe/src/update.rs', 'fe/src/other.rs', 'svc/src/lib.rs', 'core/src/lib.rs', 'lint/src/main.rs', 'store/src/lib.rs']);
   const part = (f) => f.split('/')[0], F = (f) => files.indexOf(f);
@@ -42,7 +38,6 @@ function arch({ other = false, many = false, mixed = false, fan = false, noAllow
     [F('lint/src/main.rs'), 'x-disk', 'fs', 0, 4, [['file write', 4]], [7], 0],
   ];
   if (other) edges.push([F('fe/src/other.rs'), 'x-disk', 'fs', 0, 1, [['file write', 1]], [8], 0]);
-  // svc reaches five parts (a hub, as er-service is), and both services use store and cache
   if (fan) for (const [s, t] of [['svc', 'store'], ['svc', 'cache'], ['svc', 'queue'], ['svc', 'svc2'], ['svc2', 'store'], ['svc2', 'cache']]) edges.push([F(s + '/src/lib.rs'), F(t + '/src/lib.rs'), 'import', 0, 2, [['x', 2]], [12], 0]);
   if (request) edges.push([F('core/src/lib.rs'), F('store/src/lib.rs'), 'ipc', 0, 3, [['fetch /store', 3]], [13], 0]);
   if (mixed) { edges.push([F('fe/src/main.rs'), 'x-proc-other', 'spawn', 0, 1, [['Command::new("tar")', 1]], [10], 0]); edges.push([F('svc/src/lib.rs'), 'x-proc-other', 'spawn', 0, 1, [['Command::new(…)', 1]], [11], 0]); }
@@ -123,7 +118,6 @@ test('with declared layers and no allowed list, a front end using foundation cod
   assert.match(ev.ev, /^100% of what the front ends ask for goes through svc/);
 });
 
-// a subsystem (group) of three parts that each call a hosted service through its SDK
 function sdkArch() {
   const files = ['app/src/main.ts', 'srv/a/index.ts', 'srv/b/index.ts', 'srv/c/index.ts'], F = (f) => files.indexOf(f);
   const edges = [[F('app/src/main.ts'), F('srv/a/index.ts'), 'import', 0, 5, [['a', 5]], [1], 0]];
@@ -150,7 +144,6 @@ test('a request to a server in a higher layer is not a reference pointing up', a
   assert.deepEqual(it.fits.filter((id) => id.includes('p:core>')), []);
 });
 
-// an inferred model: two callers each use three foundation modules, and the first caller reaches five parts (a hub)
 function baseArch() {
   const ps = ['app', 'jobs', 'utils', 'types', 'consts', 'mail'], files = ps.map((p) => p + '/index.ts'), F = (p) => ps.indexOf(p);
   const edges = [];
@@ -183,9 +176,6 @@ test('the page opens with no built-in snapshots and offers an import', async () 
   } finally { await page.close(); }
 });
 
-// A server group (services over server modules and billing) that the front end enters in three places, as the declared
-// layers allow, and whose parts reference each other both ways. With inferred layers the same shape has a leftover
-// "srv (other)" bucket, plus two ordinary folders a and b that are entangled.
 function split(declared) {
   const ids = declared ? ['fe', 'svc', 'mods', 'bill', 'base'] : ['fe', 'srv·svc', 'srv·other', 'a', 'b', 'base'];
   const files = ids.map((id) => id.replace(/·/g, '/') + '/index.ts'), F = (id) => ids.indexOf(id);
@@ -227,8 +217,6 @@ test('a leftover (other) bucket is not offered a merge; two entangled folders st
   assert.ok(titles.some((t) => /^Merge (a into b|b into a)$/.test(t)), titles.join(' | '));
 });
 
-// Inferred layers: a and b reference each other heavily, but they sit in a loop with c; d and the "(small folders)"
-// bucket form a heavy two-way pair of their own.
 function loop3() {
   const ids = ['fe', 'a', 'b', 'c', 'd', 'small·folders'], names = { 'small·folders': '(small folders)' };
   const files = ids.map((id) => id.replace(/·/g, '-') + '/index.ts'), F = (id) => ids.indexOf(id);
@@ -248,7 +236,6 @@ test('two parts inside a larger loop, or a pair with a "(small folders)" bucket,
   assert.ok(!titles.some((t) => t.startsWith('Merge ')), titles.join(' | '));
 });
 
-// A seed script (tooling) imports scenarios.ts; a test imports helpers.ts; nothing imports orphan.ts.
 function seeded() {
   const files = [['app/widget.ts', 'app', 12, 0, '', 'js'], ['app/widget.stories.ts', 'app', 8, 8, 'dev', 'js'], ['app/main.ts', 'app', 10, 0, '', 'js'], ['seed/index.ts', 'seed', 10, 10, 'tooling', 'js'], ['seed/scenarios.ts', 'seed', 50, 0, '', 'js'], ['app/helpers.ts', 'app', 20, 0, '', 'js'], ['app/helpers.test.ts', 'app', 15, 15, 'test', 'js'], ['app/orphan.ts', 'app', 5, 0, '', 'js']];
   const F = (rel) => files.findIndex((f) => f[0] === rel);
@@ -265,11 +252,10 @@ function seeded() {
 
 test('a file only a seed or codegen script imports is neither unused nor test-only; one only a story imports is test-only', async () => {
   const r = await inMap(seeded(), () => Object.fromEntries(buildRecs().remove.filter((x) => x.files).map((x) => [x.pattern, x.files.map((f) => f.path)])));
-  assert.deepEqual(r['Test-only code'].sort(), ['app/helpers.ts', 'app/widget.ts']); // a story keeps a file alive as a test does
+  assert.deepEqual(r['Test-only code'].sort(), ['app/helpers.ts', 'app/widget.ts']);
   assert.deepEqual(r['Dead code'], ['app/orphan.ts']);
 });
 
-// worker calls two small parts nothing else uses; lambda ships on its own (unit), helpers does not.
 function lazy() {
   const ids = ['worker', 'lambda', 'helpers'], files = [['worker/main.py', 'worker', 2000, 0, '', 'python'], ['lambda/main.py', 'lambda', 100, 0, '', 'python'], ['helpers/util.py', 'helpers', 100, 0, '', 'python']];
   return {
@@ -289,7 +275,6 @@ test('a part that ships on its own is not offered a fold into its only caller; a
   assert.ok(titles.includes('Fold helpers into worker'), titles.join(' | '));
 });
 
-// a/main.ts is an entry and a/dead.ts sits beside it; nothing imports anything in plugins/.
 function folders() {
   const files = [['a/main.ts', 'a', 10, 0, '', 'js'], ['a/dead.ts', 'a', 5, 0, '', 'js'], ['plugins/x.ts', 'plugins', 5, 0, '', 'js'], ['plugins/y.ts', 'plugins', 5, 0, '', 'js']];
   return {
@@ -307,7 +292,6 @@ test('an unused file beside live ones is dead; files in a folder where nothing i
   assert.deepEqual(r['Unreferenced folder'].sort(), ['plugins/x.ts', 'plugins/y.ts']);
 });
 
-// pages import ui; ui fetches the app's own /api route, which sits in pages
 function fetchBack() {
   const files = [['pages/+page.svelte', 'pages', 20, 0, '', 'js'], ['pages/api/x/+server.ts', 'pages', 10, 0, '', 'js'], ['ui/Widget.svelte', 'ui', 30, 0, '', 'js']];
   return {
@@ -327,7 +311,6 @@ test('a component fetching its own app\'s API route does not close a loop with t
   assert.ok(!r.pats.some((p) => /against/.test(p)), r.pats.join(' | '));
 });
 
-// lib-api calls the app's own routes-api (requests); routes-api imports lib-api's helpers
 function reqPair() {
   const files = [['lib-api/client.ts', 'lib-api', 300, 0, '', 'js'], ['routes-api/x/+server.ts', 'routes-api', 300, 0, '', 'js'], ['app/main.ts', 'app', 50, 0, '', 'js']];
   return {
