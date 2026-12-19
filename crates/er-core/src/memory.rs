@@ -355,13 +355,7 @@ mod tests {
 
     #[test]
     fn replace_source_with_new_times_is_unchanged() {
-        let mut held = entry(
-            "setup-rule",
-            "rule text",
-            MemorySource::Setup,
-            true,
-            false,
-        );
+        let mut held = entry("setup-rule", "rule text", MemorySource::Setup, true, false);
         held.created_at = "2026-12-01T00:00:00Z".to_string();
         let before = held.clone();
         let mut incoming = before.clone();
