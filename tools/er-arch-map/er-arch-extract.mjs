@@ -294,6 +294,24 @@ const rsMod = {};
 F.forEach((f, i) => { if (f.lang !== 'rust') return; const c = crateOfFile(f.rel); if (!c) return; const segs = f.rel.slice(crates.get(c).src.length + 1).replace(/\.rs$/, '').split('/'); if (['mod', 'lib', 'main'].includes(segs[segs.length - 1])) segs.pop(); f.crate = c; f.mod = segs; (rsMod[c] = rsMod[c] || {})[segs.join('::')] = i; });
 // Comments always go; string contents go when blankStrings is set. Newlines and
 // offsets are kept, so line numbers still point at the source.
+const RX_PREV = new Set('(,=:[!&|?{};+-*%~^');
+const RX_WORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+function regexEnd(t, i) {
+  let k = i - 1; while (k >= 0 && /\s/.test(t[k])) k--;
+  if (k >= 0) {
+    const p = t[k];
+    if (/[\w$]/.test(p)) { let s = k; while (s > 0 && /[\w$]/.test(t[s - 1])) s--; if (!RX_WORDS.has(t.slice(s, k + 1)) || t[s - 1] === '.') return -1; }
+    else if (!RX_PREV.has(p) && !(p === '>' && t[k - 1] === '=')) return -1;
+  }
+  let cls = false;
+  for (let j = i + 1; j < t.length; j++) {
+    const c = t[j];
+    if (c === '\n') return -1;
+    if (c === '\\') { if (t[j + 1] === '\n') return -1; j++; continue; }
+    if (cls) { if (c === ']') cls = false; } else if (c === '[') cls = true; else if (c === '/') return j + 1;
+  }
+  return -1;
+}
 function codeOnly(t, lang, blankStrings) {
   const out = [], n = t.length, blank = (s) => s.replace(/[^\n]/g, ' ');
   let i = 0, run = 0; // run: start of the plain text not yet copied
@@ -305,6 +323,7 @@ function codeOnly(t, lang, blankStrings) {
     const ch = t[i], d = t[i + 1];
     if (lang !== 'python' && ch === '/' && d === '/') { flush(); let j = t.indexOf('\n', i); if (j < 0) j = n; out.push(' '.repeat(j - i)); i = run = j; continue; }
     if (lang !== 'python' && ch === '/' && d === '*') { flush(); let j = t.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; out.push(blank(t.slice(i, j))); i = run = j; continue; }
+    if (lang === 'js' && ch === '/') { const j = regexEnd(t, i); if (j > 0) { flush(); out.push(blankStrings ? '/' + blank(t.slice(i + 1, j - 1)) + '/' : t.slice(i, j)); i = run = j; continue; } }
     if (lang === 'python' && ch === '#') { flush(); let j = t.indexOf('\n', i); if (j < 0) j = n; out.push(' '.repeat(j - i)); i = run = j; continue; }
     if (lang === 'rust' && ch === 'r' && /^r#*"/.test(t.slice(i, i + 12)) && !/\w/.test(t[i - 1] || '')) {
       flush(); const hs = t.slice(i + 1).match(/^#*/)[0], end = '"' + hs, j0 = i + 2 + hs.length;
