@@ -61,6 +61,7 @@ mod pr_posts;
 mod pr_resource;
 mod protocol;
 mod recent_prs;
+pub mod repo_profile;
 mod review_export;
 pub mod review_flow;
 mod review_json;
