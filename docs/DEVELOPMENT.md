@@ -154,6 +154,8 @@ bun test src         # unit tests
 
 `just test-ui-browser` runs `desktop-ui/browser-tests`, which `just test-ui` skips. Playwright pins one headless shell build per version, so the script first runs `playwright install chromium-headless-shell`, which fetches the build matching `desktop-ui/bun.lock` (about 100 MB) and skips it when present. Set `PLAYWRIGHT_BROWSERS_PATH` to keep the download out of `~/.cache/ms-playwright`, which other checkouts share. CI runs them in the `Desktop UI browser tests` job, caching the headless shell by Playwright version, when `desktop-ui` or `crates/er-desktop/src/frame_script.rs` changes.
 
+`just test-er-map` runs the er Map tests in `tools/er-arch-map/test` with `node --test` (Node 22). The page tests launch a local Chrome through the Playwright package that `desktop-ui` pins, so the script installs `desktop-ui` first if it has no `node_modules/playwright`; `ER_PLAYWRIGHT_FROM` points them at another folder that has it. CI runs them in the `er Map` job when `tools/er-arch-map` changes.
+
 With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
 
 ## Per-crate: release build
