@@ -75,7 +75,7 @@ mark("model");
 const stripJsonc = (s) => { let o = '', q = null; for (let i = 0; i < s.length; i++) { const c = s[i], d = s[i + 1]; if (q) { o += c; if (c === '\\') { o += d; i++; } else if (c === q) q = null; continue; } if (c === '"' || c === "'") { q = c; o += c; continue; } if (c === '/' && d === '/') { while (i < s.length && s[i] !== '\n') i++; o += '\n'; continue; } if (c === '/' && d === '*') { i += 2; while (i < s.length && !(s[i] === '*' && s[i + 1] === '/')) i++; i++; continue; } o += c; } return o.replace(/,(\s*[}\]])/g, '$1'); };
 const readJson = (p) => { const t = readCapped(p); if (t == null) return null; try { return JSON.parse(stripJsonc(t)); } catch { return null; } };
 const modelPath = modelArg ? path.resolve(modelArg) : ['architecture.json', '.architecture.json'].map((f) => path.join(ROOT, f)).find((p) => { try { return fs.lstatSync(p).isFile(); } catch { return false; } });
-const MODEL = modelPath ? readJson(modelArg ? (() => { try { return fs.realpathSync(modelPath); } catch { return modelPath; } })() : modelPath) : null;
+const MODEL = !modelPath ? null : modelArg ? (() => { try { return JSON.parse(stripJsonc(fs.readFileSync(modelPath, 'utf8'))); } catch { return null; } })() : readJson(modelPath);
 if (modelPath && !MODEL) { console.error(`Could not parse ${modelPath}. It must be JSON (comments allowed).`); process.exit(1); }
 const warnings = [];
 

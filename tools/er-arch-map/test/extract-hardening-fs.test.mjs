@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,4 +79,13 @@ test('the draft file is not written through a symlink', () => {
   const r = extract(path.join(top, 'plain'), '-o', out);
   assert.notEqual(r.status, 0);
   assert.equal(fs.readFileSync(victim, 'utf8'), 'precious');
+});
+test('--model reads a pipe the user passes', () => {
+  const out = path.join(top, 'piped.er-arch.json'), fifo = path.join(top, 'model.fifo');
+  execFileSync('mkfifo', [fifo]);
+  const writer = spawn('sh', ['-c', 'printf %s "$1" > "$2"', 'sh', JSON.stringify({ name: 'piped-model', parts: [{ id: 'all', paths: ['**'] }] }), fifo], { stdio: 'ignore' });
+  const r = extract(path.join(top, 'plain'), '-o', out, '--model', fifo);
+  writer.kill('SIGKILL');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).repo.name, 'piped-model');
 });
