@@ -34,6 +34,7 @@ pub mod open_findings;
 pub mod panel;
 pub mod path_rules;
 pub mod people_needed;
+pub mod pr_bot_post;
 pub mod pr_open_cache;
 pub mod pr_open_entry;
 pub mod pr_overview;
