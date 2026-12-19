@@ -167,7 +167,11 @@ pub fn promote_to_note(
         promoted_to: None,
         finding_ref: None,
         ai_action: None,
-        blob_id: source.blob_id.clone(),
+        blob_id: if source.anchor_status == "lost" {
+            None
+        } else {
+            source.blob_id.clone()
+        },
     }
 }
 
