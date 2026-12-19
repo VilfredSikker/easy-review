@@ -14,6 +14,7 @@ pub struct RepoMetrics {
     pub findings: FindingDecisions,
     pub time_to_decide: TimeToDecide,
     pub dismissed_by_category: Vec<CategoryDismissals>,
+    pub unreadable_buckets: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,12 +61,16 @@ pub struct CategoryDismissals {
 pub struct Bucket {
     pub rounds: ReviewRounds,
     pub dispositions: FindingDispositions,
+    pub unreadable: bool,
 }
 
 pub fn read_bucket(store: &ArtifactStore, scope: &Scope) -> Bucket {
+    let (rounds, rounds_unreadable) = read_artifact(store, scope);
+    let (dispositions, dispositions_unreadable) = read_artifact(store, scope);
     Bucket {
-        rounds: read_artifact(store, scope),
-        dispositions: read_artifact(store, scope),
+        rounds,
+        dispositions,
+        unreadable: rounds_unreadable || dispositions_unreadable,
     }
 }
 
@@ -77,16 +82,17 @@ pub fn repo_metrics(store: &ArtifactStore, scopes: &[Scope]) -> RepoMetrics {
     aggregate(&buckets)
 }
 
-fn read_artifact<T>(store: &ArtifactStore, scope: &Scope) -> T
+fn read_artifact<T>(store: &ArtifactStore, scope: &Scope) -> (T, bool)
 where
     T: Artifact<Slot = ()> + Default,
 {
     let Ok(key) = ArtifactKey::<T>::new(scope.clone(), ()) else {
-        return T::default();
+        return (T::default(), true);
     };
     match store.read(&key) {
-        Ok(Loaded::Found(stored)) => stored.value,
-        _ => T::default(),
+        Ok(Loaded::Found(stored)) => (stored.value, false),
+        Ok(Loaded::Absent) => (T::default(), false),
+        Ok(Loaded::Unreadable(_)) | Err(_) => (T::default(), true),
     }
 }
 
@@ -97,6 +103,9 @@ pub fn aggregate(buckets: &[Bucket]) -> RepoMetrics {
     let mut timed_ms: Vec<u64> = Vec::new();
 
     for bucket in buckets {
+        if bucket.unreadable {
+            metrics.unreadable_buckets += 1;
+        }
         for round in &bucket.rounds.rounds {
             if round.finished_at.is_empty() {
                 continue;
