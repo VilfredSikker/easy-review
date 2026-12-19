@@ -129,7 +129,12 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
                     .iter()
                     .flat_map(|(path, file_review)| {
                         file_review.findings.iter().filter_map(|finding| {
-                            let key = finding_key(path, finding.line_start, &finding.title);
+                            let key = finding_key(
+                                path,
+                                finding.line_start,
+                                finding.hunk_index,
+                                &finding.title,
+                            );
                             let (ruling, rationale) = verdicts.get(key.as_str())?;
                             Some((key, (*ruling, (*rationale).to_owned())))
                         })
@@ -580,9 +585,9 @@ mod tests {
             .expect("the file")
             .findings
             .push(graded_away);
-        let mut arbiter = verdict(finding_key("src/a.rs", Some(8), "graded away"));
+        let mut arbiter = verdict(finding_key("src/a.rs", Some(8), None, "graded away"));
         let mut kept = arbiter.verdicts[0].clone();
-        kept.id = finding_key("src/a.rs", Some(4), "claim");
+        kept.id = finding_key("src/a.rs", Some(4), None, "claim");
         kept.verdict = ArbiterRuling::Kept;
         arbiter.verdicts.push(kept);
         let rounds = ReviewRounds {
@@ -621,6 +626,7 @@ mod tests {
         assert!(projection.arbiter_graded_keys.contains(&finding_key(
             "src/a.rs",
             Some(4),
+            None,
             "claim"
         )));
     }
@@ -630,7 +636,7 @@ mod tests {
         use crate::validation::{
             ValidationOutcome, ValidationPatch, ValidationResult, ValidationReview,
         };
-        let old_key = finding_key("src/a.rs", Some(9), "claim");
+        let old_key = finding_key("src/a.rs", Some(9), None, "claim");
         let mut shifted = ValidationOutcome {
             key: old_key,
             result: ValidationResult::Shifted,
@@ -645,7 +651,7 @@ mod tests {
             created_at: "t1".to_string(),
             outcomes: vec![shifted],
         };
-        let old_anchor_verdict = verdict(finding_key("src/a.rs", Some(9), "claim"));
+        let old_anchor_verdict = verdict(finding_key("src/a.rs", Some(9), None, "claim"));
 
         let projection = project_with_validation(
             review_with_one_finding(9, "claim"),
@@ -665,7 +671,7 @@ mod tests {
         use crate::validation::{
             ValidationOutcome, ValidationPatch, ValidationResult, ValidationReview,
         };
-        let old_key = finding_key("src/a.rs", Some(9), "claim");
+        let old_key = finding_key("src/a.rs", Some(9), None, "claim");
         let mut shifted = ValidationOutcome {
             key: old_key,
             result: ValidationResult::Shifted,
@@ -680,7 +686,7 @@ mod tests {
             created_at: "t1".to_string(),
             outcomes: vec![shifted],
         };
-        let shifted_verdict = verdict(finding_key("src/a.rs", Some(12), "claim"));
+        let shifted_verdict = verdict(finding_key("src/a.rs", Some(12), None, "claim"));
 
         let projection = project_with_validation(
             review_with_one_finding(9, "claim"),

@@ -38,7 +38,12 @@ pub fn project_visible_findings<'a>(
     let mut representatives = HashMap::<String, usize>::new();
     let mut selected: HashSet<usize> = HashSet::new();
     for (index, (file, finding)) in rows.iter().enumerate() {
-        let key = crate::identity::finding_key(file, finding.line_start, &finding.title);
+        let key = crate::identity::finding_key(
+            file,
+            finding.line_start,
+            finding.hunk_index,
+            &finding.title,
+        );
         if !arbiter_graded_keys.contains(&key) {
             selected.insert(index);
             continue;
@@ -1641,7 +1646,8 @@ mod tests {
             3,
             "without a current overlay, keep producer rows"
         );
-        let graded_key = crate::identity::finding_key("src/a.rs", Some(9), "same canonical claim");
+        let graded_key =
+            crate::identity::finding_key("src/a.rs", Some(9), None, "same canonical claim");
         let graded = HashSet::from([graded_key]);
         let projected = project_visible_findings(rows, &graded);
         assert_eq!(projected.len(), 2);

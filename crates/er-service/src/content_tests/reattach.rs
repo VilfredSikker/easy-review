@@ -967,7 +967,7 @@ fn dismissing_a_detached_finding_records_its_disposition_by_stored_key() -> anyh
         assert_eq!(held[0].line_start, Some(3), "keyed by the stored line");
         assert_eq!(
             held[0].key,
-            er_core::identity::finding_key("src/a.rs", Some(3), "gone")
+            er_core::identity::finding_key("src/a.rs", Some(3), None, "gone")
         );
         let ai = wire_of(&*content_of(&handle.view(), key)?);
         assert!(ai.detached.iter().all(|item| item.id != "gone"));

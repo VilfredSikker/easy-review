@@ -560,7 +560,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         crate::root::with_test_storage_root(dir.path(), || {
             let path = dir.path();
-            let key = er_core::identity::finding_key("src/a.rs", None, "claim");
+            let key = er_core::identity::finding_key("src/a.rs", None, None, "claim");
             write_sidecar_json::<ErReview>(
                 path,
                 json!({
@@ -607,7 +607,7 @@ mod tests {
                 path,
                 json!({"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}),
             );
-            let key = er_core::identity::finding_key("a.rs", None, "claim");
+            let key = er_core::identity::finding_key("a.rs", None, None, "claim");
             let overlay = |rationale| {
                 write_sidecar_json::<er_core::arbiter::ArbiterReview>(
                     path,
@@ -633,7 +633,7 @@ mod tests {
                 path,
                 json!({"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}),
             );
-            let key = er_core::identity::finding_key("a.rs", None, "claim");
+            let key = er_core::identity::finding_key("a.rs", None, None, "claim");
             std::fs::write(
             path.join("arbiter.json"),
             serde_json::json!({"version":2,"diff_hash":"hash","verdicts":[{"id": key,"verdict":"dropped","rationale":"no"}]}).to_string(),
@@ -668,7 +668,7 @@ mod tests {
                 path,
                 json!({"version":1,"diff_hash":"hash","files":{"a.rs":{"risk":"medium","findings":[{"id":"f","severity":"medium","title":"claim"}]}}}),
             );
-            let key = er_core::identity::finding_key("a.rs", None, "claim");
+            let key = er_core::identity::finding_key("a.rs", None, None, "claim");
             let arbiter = |version: u32, rationale: &str| serde_json::json!({"version":version,"diff_hash":"hash","verdicts":[{"id": key,"verdict":"dropped","rationale":rationale}]});
             std::fs::write(
                 path.join("arbiter.json"),
@@ -735,7 +735,7 @@ mod tests {
                             json!(["provider-a"]),
                         )
                     };
-                    let key = er_core::identity::finding_key("src/a.rs", Some(line), title);
+                    let key = er_core::identity::finding_key("src/a.rs", Some(line), None, title);
                     write_sidecar_json::<er_core::arbiter::ArbiterReview>(
                         er_dir,
                         json!({
@@ -1919,7 +1919,7 @@ mod tests {
         crate::root::with_test_storage_root(dir.path(), || {
             let path = dir.path();
             write_review(path, "hash", "t0");
-            let key = er_core::identity::finding_key("src/a.rs", Some(1), "Old A");
+            let key = er_core::identity::finding_key("src/a.rs", Some(1), None, "Old A");
             std::fs::write(
                 path.join("validation.json"),
                 serde_json::to_vec(&json!({
@@ -1965,7 +1965,7 @@ mod tests {
                 }),
             );
             write_scoped_general(path, "src/a.rs", "t0", "New A");
-            let key = er_core::identity::finding_key("src/b.rs", Some(2), "Resolved B");
+            let key = er_core::identity::finding_key("src/b.rs", Some(2), None, "Resolved B");
             write_sidecar_json::<er_core::validation::ValidationReview>(
                 path,
                 json!({

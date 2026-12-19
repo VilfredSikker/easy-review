@@ -86,6 +86,7 @@ mod tests {
     use super::*;
 
     const RAW: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
+    const RENAME: &str = "diff --git a/old.rs b/new.rs\nsimilarity index 90%\nrename from old.rs\nrename to new.rs\n--- a/old.rs\n+++ b/new.rs\n@@ -1,1 +1,2 @@\n a\n+b\n";
 
     fn marks(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         pairs
@@ -129,6 +130,20 @@ mod tests {
         let files = parse_raw(RAW, &CompactionConfig::default(), |_| false).files;
         let reviewed = marks(&[("a.rs", "h"), ("elsewhere.rs", "h")]);
         assert_eq!(orphaned_reviewed(&reviewed, &files), ["elsewhere.rs"]);
+    }
+
+    #[test]
+    fn a_reviewed_rename_reads_stale_after_its_content_changes() {
+        let mut stored = HashMap::new();
+        stored.insert(
+            "new.rs".to_string(),
+            hash::compute_per_file_hash(RENAME, "new.rs").unwrap_or_default(),
+        );
+        let v2 = RENAME.replace("+b", "+c");
+        assert_eq!(
+            changed_reviewed(&stored, &reviewed_file_hashes(&v2, &stored)),
+            ["new.rs"]
+        );
     }
 
     #[test]

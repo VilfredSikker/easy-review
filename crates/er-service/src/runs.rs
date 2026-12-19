@@ -667,8 +667,8 @@ mod tests {
                     "host_stamped": true
                 }),
             );
-            let old_key = er_core::identity::finding_key("src/a.rs", Some(1), "Old A");
-            let new_key = er_core::identity::finding_key("src/a.rs", Some(5), "New A");
+            let old_key = er_core::identity::finding_key("src/a.rs", Some(1), None, "Old A");
+            let new_key = er_core::identity::finding_key("src/a.rs", Some(5), None, "New A");
             er_store::sidecar_fixtures::write_sidecar_json::<er_core::validation::ValidationReview>(
                 path,
                 serde_json::json!({
@@ -692,7 +692,7 @@ mod tests {
             assert!(prompt.contains("New A"), "the scoped row is listed");
             assert!(!prompt.contains(&old_key), "the replaced row is gone");
             let dropped_key =
-                er_core::identity::finding_key("src/b.rs", Some(2), "Already dropped");
+                er_core::identity::finding_key("src/b.rs", Some(2), None, "Already dropped");
             assert!(
                 !prompt.contains(&dropped_key) && !prompt.contains("Already dropped"),
                 "inactive rows are not validated"

@@ -25,7 +25,7 @@ struct Bucket {
 }
 
 fn seeded_bucket() -> Bucket {
-    let moved = finding_key("src/a.rs", Some(7), "Moved later");
+    let moved = finding_key("src/a.rs", Some(7), None, "Moved later");
     Bucket {
         review: Some(
             serde_json::from_value(json!({

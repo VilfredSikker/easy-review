@@ -815,6 +815,16 @@ impl GitHub for CliGitHub {
         CliGitHub::file_at_ref(self, repo_slug, path, git_ref, max_bytes)
     }
 
+    fn files_at_ref(
+        &self,
+        repo_slug: &str,
+        git_ref: &str,
+        paths: &[String],
+        max_bytes_each: usize,
+    ) -> Result<Vec<(String, String)>, GhError> {
+        CliGitHub::files_at_ref(self, repo_slug, git_ref, paths, max_bytes_each)
+    }
+
     fn pr_commits(
         &self,
         repo_root: &str,

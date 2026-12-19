@@ -333,7 +333,12 @@ fn re_id_review_files(files: &mut HashMap<String, ErFileReview>) {
         let target_path = path.clone();
         if let Some(file) = files.get_mut(&path) {
             for finding in &mut file.findings {
-                let key = finding_key(&target_path, finding.line_start, &finding.title);
+                let key = finding_key(
+                    &target_path,
+                    finding.line_start,
+                    finding.hunk_index,
+                    &finding.title,
+                );
                 finding.id = next_unique_id(&mut used, &key);
             }
         }
@@ -348,7 +353,12 @@ fn re_id_professor_files(files: &mut HashMap<String, ProfessorFileReview>) {
         let target_path = path.clone();
         if let Some(file) = files.get_mut(&path) {
             for finding in &mut file.findings {
-                let key = finding_key(&target_path, finding.line_start, &finding.title);
+                let key = finding_key(
+                    &target_path,
+                    finding.line_start,
+                    finding.hunk_index,
+                    &finding.title,
+                );
                 finding.id = next_unique_id(&mut used, &key);
             }
         }
@@ -363,7 +373,12 @@ fn re_id_expert_files(files: &mut HashMap<String, ExpertFileReview>) {
         let target_path = path.clone();
         if let Some(file) = files.get_mut(&path) {
             for finding in &mut file.findings {
-                let key = finding_key(&target_path, finding.line_start, &finding.title);
+                let key = finding_key(
+                    &target_path,
+                    finding.line_start,
+                    finding.hunk_index,
+                    &finding.title,
+                );
                 finding.id = next_unique_id(&mut used, &key);
             }
         }

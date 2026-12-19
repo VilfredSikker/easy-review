@@ -105,7 +105,12 @@ pub fn merge_arbiter_into_review(review: &mut ErReview, arbiter: &ArbiterReview)
     let mut matched: HashSet<&str> = HashSet::new();
     for (path, file_review) in review.files.iter_mut() {
         for finding in &mut file_review.findings {
-            let id = super::identity::finding_key(path, finding.line_start, &finding.title);
+            let id = super::identity::finding_key(
+                path,
+                finding.line_start,
+                finding.hunk_index,
+                &finding.title,
+            );
             let Some(verdict) = by_id.get(id.as_str()) else {
                 continue;
             };
@@ -280,7 +285,7 @@ mod tests {
 
     fn verdict(ruling: ArbiterRuling, confidence: Option<Confidence>) -> ArbiterVerdict {
         ArbiterVerdict {
-            id: finding_key("src/a.rs", Some(10), TITLE),
+            id: finding_key("src/a.rs", Some(10), None, TITLE),
             file: "src/a.rs".to_string(),
             verdict: ruling,
             confidence,
@@ -533,7 +538,7 @@ mod tests {
     fn verdicts_that_match_no_finding_are_counted() {
         let mut review = review_with(vec![finding(Confidence::Confirmed)]);
         let mut orphan = verdict(ArbiterRuling::Dropped, None);
-        orphan.id = finding_key("src/elsewhere.rs", Some(1), "a different claim");
+        orphan.id = finding_key("src/elsewhere.rs", Some(1), None, "a different claim");
 
         let effect = merge_arbiter_into_review(&mut review, &arbiter(HASH, vec![orphan]));
 
@@ -597,7 +602,7 @@ mod tests {
     #[test]
     fn a_changes_only_arbiter_keeps_earlier_verdicts_outside_its_scope() {
         let outside = ArbiterVerdict {
-            id: finding_key("src/b.rs", Some(3), "Outside"),
+            id: finding_key("src/b.rs", Some(3), None, "Outside"),
             file: "src/b.rs".to_string(),
             ..verdict(ArbiterRuling::Dropped, None)
         };

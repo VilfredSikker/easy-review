@@ -433,8 +433,8 @@ fn seed_old_overlay(fixture: &Fixture) -> Vec<u8> {
         json!({
             "version": 1, "diff_hash": run.diff_hash, "run_id": "old-quick",
             "verdicts": [
-                {"id": er_core::identity::finding_key("file.txt", Some(2), "Kept finding"), "file":"file.txt", "verdict":"dropped", "raised_by":["security"], "providers":["old-provider"]},
-                {"id": er_core::identity::finding_key("file.txt", Some(1), "Unrelated finding"), "file":"file.txt", "verdict":"dropped"}
+                {"id": er_core::identity::finding_key("file.txt", Some(2), None, "Kept finding"), "file":"file.txt", "verdict":"dropped", "raised_by":["security"], "providers":["old-provider"]},
+                {"id": er_core::identity::finding_key("file.txt", Some(1), None, "Unrelated finding"), "file":"file.txt", "verdict":"dropped"}
             ]
         }),
     );
@@ -491,7 +491,7 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
         later.run_id = "later-verification".into();
         later.verdicts.push(
             serde_json::from_value(json!({
-                "id":er_core::identity::finding_key("file.txt", Some(2), "Kept finding"),"verdict":"dropped"
+                "id":er_core::identity::finding_key("file.txt", Some(2), None, "Kept finding"),"verdict":"dropped"
             }))
             .unwrap(),
         );
