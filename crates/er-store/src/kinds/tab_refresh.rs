@@ -107,6 +107,8 @@ mod tests {
             line_start: Some(4),
             line_end: None,
             line_content: String::new(),
+            commit: None,
+            line_text: Vec::new(),
             text: "text".to_string(),
             resolved: false,
             stale: false,

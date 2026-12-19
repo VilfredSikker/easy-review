@@ -661,6 +661,7 @@ pub(crate) fn load_tab(
         checkout_root: tab.checkout_root.clone(),
         branch_diff_hash: meta.branch_diff_hash.clone(),
         diff_hash: meta.diff_hash.clone(),
+        head_oid: meta.oids.head.clone().or_else(|| pr.head_oid.clone()),
     };
     Ok(LoadedTab {
         tab,

@@ -698,6 +698,7 @@ pub struct TabContext {
     /// an empty value stays empty.
     pub branch_diff_hash: String,
     pub diff_hash: String,
+    pub head_oid: Option<String>,
 }
 
 impl TabContext {

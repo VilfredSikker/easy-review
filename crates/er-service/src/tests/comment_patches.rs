@@ -147,6 +147,69 @@ fn a_posted_comment_and_reply_reach_the_ai_section_of_the_tab() -> anyhow::Resul
 }
 
 #[test]
+fn a_posted_line_comment_keeps_its_head_and_lines_at_the_time_and_a_reply_does_not(
+) -> anyhow::Result<()> {
+    let github = FakeGitHub::default()
+        .with_pr_diff_remote(Ok(RAW.to_string()))
+        .with_pr_head_oid(Ok("abc123".to_string()))
+        .with_post_line_comment(Ok(created(4242)))
+        .with_post_reply(Ok(created(500)));
+    with_loaded_tab(github, |handle, key| {
+        let before = content(handle, key)?;
+        let mut ctx = on_pr(&before);
+        ctx.head_oid = Some("head-sha".to_string());
+        handle.send_and_wait_with(
+            Command::AddComment {
+                context: ctx.clone(),
+                target: AnnotationTarget {
+                    file: "src/b.rs".to_string(),
+                    hunk_idx: 0,
+                    line_num: Some(1),
+                    line_num_end: Some(2),
+                },
+                body: "look here".to_string(),
+                side: Some("RIGHT".to_string()),
+                client_id: Some("c-range".to_string()),
+            },
+            WAIT,
+        )?;
+        handle.send_and_wait_with(
+            Command::ReplyToGithubThread {
+                context: ctx,
+                parent_id: "gh-4242".to_string(),
+                body: "agreed".to_string(),
+                client_id: Some("c-reply".to_string()),
+            },
+            WAIT,
+        )?;
+        let after = content(handle, key)?;
+        let comments = after
+            .ai
+            .state
+            .github_comments
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("comments were not loaded"))?;
+        let row = |id: &str| {
+            comments
+                .comments
+                .iter()
+                .find(|c| c.id == id)
+                .ok_or_else(|| anyhow::anyhow!("no row {id}"))
+        };
+        let top = row("gh-4242")?;
+        assert_eq!(top.commit.as_deref(), Some("head-sha"));
+        assert_eq!(
+            top.line_text,
+            vec!["b-one".to_string(), "b-new".to_string()]
+        );
+        let reply = row("gh-500")?;
+        assert_eq!(reply.commit, None);
+        assert!(reply.line_text.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
 fn a_promote_moves_the_thread_from_questions_to_comments_in_the_tab() -> anyhow::Result<()> {
     let github = FakeGitHub::default()
         .with_pr_diff_remote(Ok(RAW.to_string()))
