@@ -85,9 +85,6 @@ describe("formatDuration", () => {
 
 const read = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), "utf8");
 
-// OverviewAnalytics runs on runes, which only the svelte compiler turns into
-// code; bun loads every other module as plain TypeScript. Compile the
-// component tree for the server so the test can assert the rendered values.
 plugin({
   name: "overview-analytics-svelte",
   setup(build) {
