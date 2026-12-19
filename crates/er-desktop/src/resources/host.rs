@@ -47,6 +47,10 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             let (version, worktrees) = sidebar(desktop).worktrees(root);
             (version, Resource::Worktrees(worktrees))
         }
+        ResourceKey::Analytics { remote } => {
+            let (version, analytics) = sidebar(desktop).analytics(remote);
+            (version, Resource::Analytics(analytics))
+        }
         ResourceKey::Inbox => {
             let (version, inbox) = sidebar(desktop).inbox();
             (version, Resource::Inbox(inbox))
@@ -151,6 +155,7 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::ReviewFlowRun { .. }
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
+        ResourceKey::Analytics { remote } => sidebar(desktop).analytics(remote).0,
         ResourceKey::Worktrees { root } => sidebar(desktop).worktrees(root).0,
         ResourceKey::Inbox => sidebar(desktop).inbox().0,
         ResourceKey::Settings => desktop.service.settings().view().revision,

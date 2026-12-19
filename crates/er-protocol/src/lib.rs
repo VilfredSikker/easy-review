@@ -1,5 +1,6 @@
 //! ADR 0072
 
+mod analytics;
 mod annotations;
 mod arena;
 mod command;
@@ -19,6 +20,9 @@ mod settings;
 mod sidebar;
 mod tabs;
 
+pub use analytics::{
+    CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
+};
 pub use annotations::{
     AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, DetachedItem,
     Diagram, DiagramPreset, FileRisk, Finding, FindingFix, FindingMark, FindingResponse,

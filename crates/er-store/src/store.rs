@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::artifact::Artifact;
 use crate::envelope::{self, Envelope, Loaded, Stored, Unreadable};
 use crate::error::{StoreError, UpdateError};
-use crate::key::{ArtifactKey, RelPath, Scope, SlotName};
+use crate::key::{ArtifactKey, RelPath, Scope, SlotName, Slug};
 use crate::lock::{ScopeGuard, DEFAULT_LOCK_TIMEOUT};
 use crate::recovery::checked_below;
 use crate::time::format_rfc3339_utc;
@@ -300,6 +300,30 @@ impl ArtifactStore {
     ) -> Result<(), StoreError> {
         self.check_guard(guard, key.scope())?;
         remove_file(&self.path(key))
+    }
+
+    pub fn pr_scopes(&self, repo: &Slug) -> Vec<Scope> {
+        let dir = self.root.join("repos").join(repo.as_str()).join("prs");
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut numbers: Vec<u64> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| {
+                let name = entry.file_name();
+                let number = name.to_str()?.strip_prefix("pr-")?;
+                number.parse().ok()
+            })
+            .collect();
+        numbers.sort_unstable();
+        numbers
+            .into_iter()
+            .map(|number| Scope::Pr {
+                repo: repo.clone(),
+                number,
+            })
+            .collect()
     }
 
     pub fn list<T: Artifact>(&self, scope: &Scope) -> Result<Vec<T::Slot>, StoreError> {

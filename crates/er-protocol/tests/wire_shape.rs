@@ -622,3 +622,44 @@ fn the_diff_resource_is_keyed_by_its_tab() -> serde_json::Result<()> {
     assert!(ScopeStat::decl(&cfg).contains("files: number,"));
     Ok(())
 }
+
+#[test]
+fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
+    use er_protocol::{
+        CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
+    };
+    assert_wire(
+        &ResourceKey::Analytics {
+            remote: "acme/er".into(),
+        },
+        r#"{"kind":"analytics","remote":"acme/er"}"#,
+    )?;
+    assert_wire(
+        &Resource::Analytics(RepoAnalytics {
+            reviews_by_flow: vec![FlowReviewCount {
+                depth: "standard".into(),
+                kind: "changes_only".into(),
+                reviews: 2,
+            }],
+            findings: FindingDecisions {
+                kept: 1,
+                dismissed_wrong: 2,
+                dismissed_intentional: 3,
+                dismissed_does_not_matter: 4,
+            },
+            time_to_decide: TimeToDecide {
+                timed: 5,
+                not_timed: 6,
+                median_ms: Some(1000),
+                p90_ms: None,
+            },
+            dismissed_by_category: vec![CategoryDismissals {
+                category: "security".into(),
+                dismissed: 2,
+                decided: 3,
+            }],
+            unreadable_buckets: 1,
+        }),
+        r#"{"kind":"analytics","reviews_by_flow":[{"depth":"standard","kind":"changes_only","reviews":2}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
+    )
+}

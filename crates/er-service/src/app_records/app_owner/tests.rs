@@ -3,6 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use er_protocol::{ResourceChanged, ResourceKey, ResourceVersion};
 
+use er_core::review_rounds::{ReviewRound, ReviewRounds};
+use er_store::{ArtifactKey, ArtifactStore, Scope, Slug};
+
 use super::{AppOwner, SidebarOwner};
 use crate::app_records::projects::{self, ProjectRecord, ProjectsFile};
 use crate::app_records::sidebar::PrInfo;
@@ -893,5 +896,48 @@ fn a_fetched_draft_status_takes_the_pr_off_to_review() {
         assert!(store(&owner, status));
 
         assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn analytics_moves_only_when_its_repo_bucket_moves() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let (before, first) = owner.analytics(remote);
+        assert!(first.reviews_by_flow.is_empty());
+        assert!(owner.publish().is_empty());
+        let store = ArtifactStore::new(er_store::root::storage_root());
+        let scope = Scope::Pr {
+            repo: Slug::new(&er_core::slug::repo_storage_slug("acme", "widgets")).unwrap(),
+            number: 7,
+        };
+        let key = ArtifactKey::<ReviewRounds>::new(scope, ()).unwrap();
+        store
+            .write(
+                &key,
+                &ReviewRounds {
+                    rounds: vec![ReviewRound {
+                        n: 1,
+                        diff_hash: "h".to_string(),
+                        finished_at: "2026-01-01T00:00:00Z".to_string(),
+                        ..ReviewRound::default()
+                    }],
+                    ..ReviewRounds::default()
+                },
+            )
+            .unwrap();
+
+        let changed = owner.publish();
+
+        assert!(changed.iter().any(|change| change.key
+            == ResourceKey::Analytics {
+                remote: remote.to_string()
+            }));
+        let (after, second) = owner.analytics(remote);
+        assert!(after > before);
+        assert_eq!(second.reviews_by_flow.len(), 1);
+        assert!(owner.publish().is_empty());
     });
 }
