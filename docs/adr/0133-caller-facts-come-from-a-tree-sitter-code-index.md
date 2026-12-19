@@ -106,28 +106,38 @@ scip-typescript 0.6.2 over the spike base 7c281bdd0, sampling window = the last
 | language | pooled caller-file precision | pooled caller-file recall | module-root precision | sample | ambiguous |
 | --- | --- | --- | --- | --- | --- |
 | Rust | 1.00 (84/84) | 0.59 (84/143) | 1.00 (12 defs) | 30 | 9/30 |
-| TypeScript | 0.52 (29/56) | 0.60 (29/48) | n/a (no `index.ts`) | 30 | 10/30 |
+| TypeScript | 0.97 (29/30) | 0.60 (29/48) | n/a (no `index.ts`) | 30 | 10/30 |
+
+The TypeScript precision row counts the same file set on both sides. 26 of the
+27 false positives in the naive count are `*.test.ts` files, which
+`desktop-ui/tsconfig.json` excludes from the scip-typescript ground truth while
+the spike parses them; over all returned files precision is 0.52 (29/56). The
+naive figure is kept only to name that cause. TypeScript recall is 0.60, and is
+at most 0.74 if test files are counted on both sides.
 
 Per-symbol means (reported, not gating): Rust 1.00 precision / 0.63 recall;
-TypeScript 0.49 precision / 0.43 recall. The module-root stratum is all Rust
-`mod.rs`/`lib.rs` — this repo has no `index.ts` — so its 12 sampled definitions
-carry the module-root gate.
+TypeScript 0.49 precision (naive file set) / 0.43 recall. The module-root
+stratum is all Rust `mod.rs`/`lib.rs` — this repo has no `index.ts` — so its 12
+sampled definitions carry the module-root gate.
 
 **No-go — part A fails.** Recall is below the committed 0.75 for both languages
-(Rust 0.59, TypeScript 0.60) and TypeScript precision is below 0.85 (0.52). The
-dominant cause is the spike's single-definition name matching: a reference is
-returned only when the name has one definition in the repo, so any name defined
-more than once (`new`, `path`, `state`, `constructor`, `reset`, …) loses every
-caller, and TypeScript's method-name collisions cost precision. The spike also
-extracts only `call_expression` references, which misses calls inside macro
-invocations (Rust `assert_eq!`, `format!`, …) that tree-sitter leaves as token
-trees. Cut the caller-facts tasks after the index (er-134 through er-138); part
-B never runs.
+(Rust 0.59, TypeScript 0.60 and at most 0.74 with test files counted on both
+sides); TypeScript precision is 0.97 with matched file coverage. The dominant
+cause is the spike's single-definition name matching: a reference is returned
+only when the name has one definition in the repo, so any name defined more than
+once (`new`, `path`, `state`, `constructor`, `reset`, …) loses every caller. The
+spike never built the import half of the resolution rule (lines 23-26 above), so
+this no-go measures single-definition matching only. The sampling hash does not
+change that: recall is 0.50 over all 1281 Rust candidates, and only 46 of 500
+resampled hash orders reach 0.75 (median 0.52). The spike also extracts only
+`call_expression` references, which misses calls inside macro invocations (Rust
+`assert_eq!`, `format!`, …) that tree-sitter leaves as token trees. The no-go
+cuts ER-134, ER-135, ER-136, ER-137 and ER-138; part B never runs.
 
 - Both parts pass: go — build the caller facts into the review flow.
-- Part A passes and part B fails: partial go — keep the on-demand query and the
-  index, cut the proactive caller-scan task.
-- Part A fails: no-go — cut the caller-facts tasks after the index.
+- Part A passes and part B fails: partial go — keep ER-134 and ER-136 (the index
+  and the on-demand query), cut ER-135, ER-137 and ER-138.
+- Part A fails: no-go — cut ER-134, ER-135, ER-136, ER-137 and ER-138.
 
 ## Considered Options
 
