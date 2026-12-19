@@ -105,6 +105,7 @@ fn pure_bucket(rounds: Vec<ReviewRound>, dispositions: Vec<FindingDisposition>) 
             ..ReviewRounds::default()
         },
         dispositions: FindingDispositions { dispositions },
+        unreadable: false,
     }
 }
 
@@ -605,6 +606,7 @@ fn reviews_group_by_depth_then_kind_and_skip_pending_rounds() {
     let metrics = aggregate(&[Bucket {
         rounds,
         dispositions: FindingDispositions::default(),
+        unreadable: false,
     }]);
 
     assert_eq!(
@@ -774,6 +776,42 @@ fn a_repo_sums_metrics_across_its_buckets() {
             category: "correctness".to_string(),
             dismissed: 1,
             decided: 1,
+        }]
+    );
+}
+
+#[test]
+fn an_unreadable_bucket_is_counted_but_the_readable_ones_still_aggregate() {
+    let (_root, store) = temp_store();
+    let readable = pr(1);
+    bucket_with(
+        &store,
+        &readable,
+        vec![round(
+            1,
+            FlowDepth::Deep,
+            RoundKind::Full,
+            "h1",
+            "2026-01-01T00:00:00Z",
+            &["k1"],
+        )],
+        Vec::new(),
+    );
+    let broken = pr(2);
+    let key = ArtifactKey::<ReviewRounds>::new(broken.clone(), ()).unwrap();
+    let path = store.path(&key);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{").unwrap();
+
+    let metrics = repo_metrics(&store, &[readable, broken]);
+
+    assert_eq!(metrics.unreadable_buckets, 1);
+    assert_eq!(
+        metrics.reviews_by_flow,
+        vec![FlowReviewCount {
+            depth: FlowDepth::Deep,
+            kind: RoundKind::Full,
+            reviews: 1,
         }]
     );
 }

@@ -29,8 +29,8 @@ use er_core::approval::approval_covers_older_commit;
 use er_core::config::InboxConfig;
 use er_protocol::{
     Branch, Branches, CheckRun, FailedCheck, GithubStatus, Inbox, InboxItem, InboxTarget, PrRow,
-    PrStatus, Project, ProjectPrs, Projects, Prs, RepoMerge, ResourceChanged, ResourceKey,
-    ResourceVersion, StatusComment, StatusReview, StatusReviewer, Worktree, Worktrees,
+    PrStatus, Project, ProjectPrs, Projects, Prs, RepoAnalytics, RepoMerge, ResourceChanged,
+    ResourceKey, ResourceVersion, StatusComment, StatusReview, StatusReviewer, Worktree, Worktrees,
 };
 
 use crate::app_records::inbox::{InboxHandle, InboxState};
@@ -79,6 +79,7 @@ pub trait SidebarOwner: Send + Sync {
     /// One PR's GitHub status at its version, by `owner/repo` and number; a
     /// PR the status cache holds nothing for reads none at version 0.
     fn pr_status(&self, remote: &str, number: u64) -> (u64, PrStatus);
+    fn analytics(&self, remote: &str) -> (u64, RepoAnalytics);
     fn versions(&self) -> Vec<(ResourceKey, u64)>;
 }
 
@@ -122,6 +123,7 @@ struct Published {
     worktrees: BTreeMap<String, Stamped<Worktrees>>,
     inbox: Option<Stamped<Inbox>>,
     pr_status: BTreeMap<(String, u64), Stamped<PrStatus>>,
+    analytics: BTreeMap<String, Stamped<RepoAnalytics>>,
 }
 
 type InboxPrefs = Box<dyn Fn() -> Option<InboxConfig> + Send + Sync>;
@@ -315,6 +317,8 @@ impl AppOwner {
     }
 
     pub fn publish(&self) -> Vec<ResourceChanged> {
+        let remotes: Vec<String> = lock(&self.published).analytics.keys().cloned().collect();
+        let analytics = build_analytics(&remotes);
         let changed = {
             // Held while building, so two publishes cannot stamp out of order.
             let mut published = lock(&self.published);
@@ -348,6 +352,7 @@ impl AppOwner {
             let mut changed =
                 published.replace(build_projects(&file), branches, prs, worktrees, inbox);
             published.replace_statuses(statuses, &mut changed);
+            published.replace_analytics(analytics, &mut changed);
             changed
         };
         if !changed.is_empty() {
@@ -498,6 +503,31 @@ impl SidebarOwner for AppOwner {
             .unwrap_or_default()
     }
 
+    fn analytics(&self, remote: &str) -> (u64, RepoAnalytics) {
+        {
+            let published = lock(&self.published);
+            if let Some(stamped) = published.analytics.get(remote) {
+                return (stamped.version, stamped.value.clone());
+            }
+        }
+        let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let value = crate::analytics_resource::repo_analytics(&store, remote);
+        let mut published = lock(&self.published);
+        if let Some(stamped) = published.analytics.get(remote) {
+            return (stamped.version, stamped.value.clone());
+        }
+        published.stamp += 1;
+        let version = published.stamp;
+        published.analytics.insert(
+            remote.to_string(),
+            Stamped {
+                version,
+                value: value.clone(),
+            },
+        );
+        (version, value)
+    }
+
     fn versions(&self) -> Vec<(ResourceKey, u64)> {
         let published = lock(&self.published);
         let statuses = published
@@ -534,6 +564,14 @@ impl SidebarOwner for AppOwner {
             .inbox
             .as_ref()
             .map(|stamped| (ResourceKey::Inbox, stamped.version));
+        let analytics = published.analytics.iter().map(|(remote, stamped)| {
+            (
+                ResourceKey::Analytics {
+                    remote: remote.clone(),
+                },
+                stamped.version,
+            )
+        });
         projects
             .into_iter()
             .chain(branches)
@@ -541,6 +579,7 @@ impl SidebarOwner for AppOwner {
             .chain(worktrees)
             .chain(inbox)
             .chain(statuses)
+            .chain(analytics)
             .collect()
     }
 }
@@ -599,6 +638,23 @@ impl Published {
 }
 
 impl Published {
+    fn replace_analytics(
+        &mut self,
+        built: BTreeMap<String, RepoAnalytics>,
+        changed: &mut Vec<ResourceChanged>,
+    ) {
+        for (remote, value) in built {
+            if self.analytics.get(&remote).map(|held| &held.value) == Some(&value) {
+                continue;
+            }
+            self.stamp += 1;
+            let version = self.stamp;
+            self.analytics
+                .insert(remote.clone(), Stamped { version, value });
+            changed.push(moved(ResourceKey::Analytics { remote }, version));
+        }
+    }
+
     fn replace_statuses(
         &mut self,
         built: BTreeMap<(String, u64), PrStatus>,
@@ -617,6 +673,19 @@ impl Published {
             changed.push(moved(ResourceKey::PrStatus { remote, number }, version));
         }
     }
+}
+
+fn build_analytics(remotes: &[String]) -> BTreeMap<String, RepoAnalytics> {
+    let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+    remotes
+        .iter()
+        .map(|remote| {
+            (
+                remote.clone(),
+                crate::analytics_resource::repo_analytics(&store, remote),
+            )
+        })
+        .collect()
 }
 
 /// Each cached status under its `owner/repo` and number. `me` decides
