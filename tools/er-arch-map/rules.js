@@ -23,7 +23,7 @@ function prjSectionHtml() {
     ${rs.length ? `<div class="tblwrap"><table><thead><tr><th>Allows</th><th>Why</th><th>Written</th><th></th></tr></thead><tbody>${rs.map(r => `<tr><td class="mono" style="white-space:nowrap">${esc(r.fromName)} → ${esc(r.toName)}${r.kind ? ` <span class="note">(${esc(r.kind)})</span>` : ''}</td><td>${esc(r.why)}</td><td class="num">${esc(r.at)}${r.by === 'claude' ? ' · Claude' : ''}</td><td><button type="button" class="linkbtn" data-prjdel="${esc(r.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div><div class="row"><button type="button" class="openbtn" data-prjcopy>Copy as architecture.json exceptions</button><span class="note" id="prjCopied"></span></div>` : '<p class="note">No project rules yet.</p>'}</section>`;
 }
 function prjJson() { return JSON.stringify({ rules: { exceptions: prjRules().map(r => Object.assign({ from: r.fromName, to: r.toName }, r.kind ? { kind: r.kind } : {}, { why: r.why })) } }, null, 2); }
-function prjRerender() { cache = new Map(); if (S) S.recCache = null; render(); }
+function prjRerender() { cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } render(); }
 document.addEventListener('click', ev => {
   if (typeof state === 'undefined') return; const q = s => ev.target.closest && ev.target.closest(s); let el;
   if ((el = q('[data-prjopen]'))) { PRJF.open = el.dataset.prjopen; renderInsp(); const i = document.querySelector('[data-prjform] input[name="why"]'); if (i) i.focus(); return; }
