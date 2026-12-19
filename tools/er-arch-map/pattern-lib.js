@@ -1,9 +1,3 @@
-/* Pattern library for er Map: the architecture-level patterns, their sources, and the Lean lens.
-   Each entry’s diagram is data (dg) so the library and the builder draw from one spec:
-     rows: layer names, top to bottom
-     n: [id, label, row, x (0..1), kind]   kind: '' part · 'n' what the pattern adds · 'o' outside system · 's' store · 'q' channel/queue
-     e: [from, to, kind, label]            kind: c call · e event · m message/command · n network · d data/file · x what the pattern prevents
-   Sources: every link below was opened and checked on 2026-11-28. Books without a free page are cited without a link. */
 const PL_SRC = {
   poeaa: { t: 'Patterns of Enterprise Application Architecture', a: 'Martin Fowler', y: '2002', p: 'Addison-Wesley', u: 'https://martinfowler.com/eaaCatalog/' },
   gof: { t: 'Design Patterns: Elements of Reusable Object-Oriented Software', a: 'Gamma, Helm, Johnson and Vlissides', y: '1994', p: 'Addison-Wesley' },
@@ -20,7 +14,6 @@ const PL_SRC = {
   msio: { t: 'microservices.io pattern language', a: 'Chris Richardson', u: 'https://microservices.io/' },
 };
 const FW = 'https://martinfowler.com/', EAA = FW + 'eaaCatalog/', EIPU = 'https://www.enterpriseintegrationpatterns.com/patterns/messaging/', PODU = FW + 'articles/patterns-of-distributed-systems/';
-/* a reference: [source key, what in it, url or '', note] */
 const PL_FAM = [
   ['structure', 'Structure', 'How the parts are arranged and which way dependencies may point.'],
   ['boundary', 'Boundaries', 'Where one part meets another, or meets the outside world.'],
@@ -31,7 +24,6 @@ const PL_FAM = [
   ['dist', 'Distributed systems', 'What changes once parts sit in different processes or machines.'],
 ];
 const PL = [
-/* ─────────── Structure ─────────── */
 { id: 'layered', name: 'Layered architecture', fam: 'structure', aka: 'Presentation–domain–data layering · tiers', det: ['layers'],
   sum: 'Stack the parts in layers. Each layer uses only the layers below it.',
   how: 'Each part is put in a layer by what it is responsible for: showing things, deciding things, or storing and fetching things. A reference may go down or stay inside a layer. A reference that points up means a lower layer knows about a higher one, so the higher one can no longer change on its own.',
@@ -187,7 +179,6 @@ const PL = [
   src: [['mud', 'Big Ball of Mud (1999)', 'http://www.laputan.org/mud/']],
   dg: { rows: ['Everything'], n: [['a', 'ui', 0, .1], ['b', 'utils', 0, .37], ['c', 'api', 0, .63], ['d', 'db', 0, .9]], e: [['a', 'c', 'x'], ['c', 'b', 'x'], ['b', 'a', 'x'], ['d', 'a', 'x'], ['c', 'd', 'x']] } },
 
-/* ─────────── Boundaries ─────────── */
 { id: 'facade', name: 'Facade', fam: 'boundary', aka: 'Front door · remote facade', det: ['door'],
   sum: 'Give a subsystem one simple entry point so callers do not reach into its parts.',
   how: 'The facade offers the few operations outsiders need, in their terms, and delegates to the parts behind it. The parts stay free to change because nobody outside names them. A remote facade does the same across a process boundary and makes each call coarse, so one request does a useful amount of work.',
@@ -310,7 +301,6 @@ const PL = [
   src: [['poeaa', 'Separated Interface', EAA + 'separatedInterface.html'], ['martin', 'The Dependency Inversion Principle', '']],
   dg: { rows: ['Higher', 'Lower'], n: [['impl', 'Implementation', 0, .5], ['use', 'Domain', 1, .3], ['i', 'Interface (owned by domain)', 1, .72, 'n']], e: [['use', 'i', 'c', 'calls'], ['impl', 'i', 'c', 'implements'], ['use', 'impl', 'x', 'points up']] } },
 
-/* ─────────── Flow and messaging ─────────── */
 { id: 'command', name: 'Commands down, events up', fam: 'flow', aka: 'Command message · event message', det: ['cmd'],
   sum: 'Front ends send commands that ask for a change; the backend sends events that say what changed.',
   how: 'A command is a request to do something, addressed to one handler, and may be refused. An event is a fact about the past, broadcast to whoever listens. Sending commands down and events up keeps lower layers ignorant of the UI while still letting the UI react.',
@@ -464,7 +454,6 @@ const PL = [
   src: [['eip', 'Dead Letter Channel', EIPU + 'DeadLetterChannel.html']],
   dg: { rows: ['Channel', 'Consumer', 'Failures'], n: [['q', 'Jobs', 0, .5, 'q'], ['c', 'Worker', 1, .5], ['d', 'Dead letters', 2, .5, 'n']], e: [['q', 'c', 'm'], ['c', 'd', 'm', 'after 3 failures']] } },
 
-/* ─────────── State and ownership ─────────── */
 { id: 'single-writer', name: 'Single writer', fam: 'state', aka: 'Actor · singular update queue · owner',
   sum: 'Give each piece of mutable state exactly one owner that applies changes one at a time; everyone else sends it requests.',
   how: 'Instead of many parts locking shared state, one owner holds it and processes a queue of requests in order. Readers get snapshots or subscribe to changes. Joshi’s Singular Update Queue is this pattern inside one server; an actor is the same idea as a language feature.',
@@ -527,7 +516,6 @@ const PL = [
   src: [['poeaa', 'Model View Controller', EAA + 'modelViewController.html'], ['fowler', 'Presentation Model (2004)', FW + 'eaaDev/PresentationModel.html']],
   dg: { rows: ['View', 'View model', 'Model'], n: [['v', 'Component', 0, .5], ['vm', 'View model / store', 1, .5, 'n'], ['m', 'Domain model', 2, .5]], e: [['v', 'vm', 'c', 'input'], ['vm', 'm', 'c'], ['vm', 'v', 'e', 'state changed']] } },
 
-/* ─────────── Change and evolution ─────────── */
 { id: 'strangler-fig', name: 'Strangler fig', fam: 'evolve', aka: 'Incremental replacement',
   sum: 'Replace a system gradually: build the new beside the old, route traffic to it piece by piece, until the old can be removed.',
   how: 'A routing layer (often a facade) sits in front. Each capability is rebuilt in the new system and the router is switched for it. The old system keeps running and shrinks. At no point is there a big-bang cutover.',
@@ -588,7 +576,6 @@ const PL = [
   src: [['fowler', 'Feature Toggles (aka Feature Flags), Pete Hodgson (2017)', FW + 'articles/feature-toggles.html']],
   dg: { rows: ['Code', 'Toggle', 'Paths'], n: [['c', 'Caller', 0, .5], ['t', 'Toggle router', 1, .5, 'n'], ['a', 'Old path', 2, .25], ['b', 'New path', 2, .75]], e: [['c', 't', 'c'], ['t', 'a', 'c', 'off'], ['t', 'b', 'c', 'on']] } },
 
-/* ─────────── Resilience ─────────── */
 { id: 'circuit-breaker', name: 'Circuit breaker', fam: 'resil', aka: 'Fail fast',
   sum: 'Wrap calls to a supplier; after repeated failures, stop calling it for a while and fail immediately instead.',
   how: 'The breaker counts failures. Past a threshold it opens: calls fail at once without reaching the supplier. After a timeout it lets a trial call through; success closes it again. It stops a slow dependency from tying up every thread that calls it.',
@@ -649,7 +636,6 @@ const PL = [
   src: [['msio', 'Pattern: Saga', 'https://microservices.io/patterns/data/saga.html']],
   dg: { rows: ['Orchestrator', 'Steps'], n: [['o', 'Booking saga', 0, .5, 'n'], ['s1', 'Hold slot', 1, .17], ['s2', 'Charge card', 1, .5, 'o'], ['s3', 'Send receipt', 1, .83, 'o']], e: [['o', 's1', 'c', '1'], ['o', 's2', 'n', '2'], ['o', 's3', 'n', '3']] } },
 
-/* ─────────── Distributed systems (read to understand) ─────────── */
 { id: 'client-server', name: 'Client–server and peer-to-peer', fam: 'dist', lvl: 'read', aka: 'System models',
   sum: 'The two basic placements of responsibility: clients ask servers, or equal peers share the work.',
   how: 'Coulouris et al. open with system models: where processes sit, how they interact, and what can fail. Client–server concentrates state and authority; peer-to-peer spreads them and trades simplicity for resilience and scale. Most apps, including desktop apps with a backend process, are client–server even on one machine.',
@@ -720,7 +706,6 @@ const PL = [
   dg: { rows: ['Proposer', 'Acceptors'], n: [['p', 'Proposer', 0, .5, 'n'], ['a1', 'Node 1', 1, .2], ['a2', 'Node 2', 1, .5], ['a3', 'Node 3', 1, .8]], e: [['p', 'a1', 'n'], ['p', 'a2', 'n'], ['p', 'a3', 'n', '2 of 3 decide']] } },
 ];
 
-/* The Lean lens: Mary and Tom Poppendieck’s seven principles, read as architecture questions. */
 const PL_LEAN = {
   intro: 'Lean Software Development (Mary and Tom Poppendieck, 2003) carries the Toyota production ideas into software. Read as architecture, its question is not "which patterns can we add?" but "which structures earn their keep, and which are inventory?". Every pattern in this library has a cost; the Lean lens is how to decide whether it is worth paying.',
   principles: [
@@ -741,12 +726,8 @@ const PL_LEAN = {
   questions: ['What does this structure remove: duplicated rules, a failure mode, a loop?', 'What does it add: parts, interfaces, a process, a format others depend on?', 'Is the decision a one-way door? If so, is now the last responsible moment?', 'Would we notice if we deleted it next month?'],
 };
 const PL_BY = Object.fromEntries(PL.map(p => [p.id, p]));
-/* detector id on the map → library entries */
 const PL_DET = {}; PL.forEach(p => (p.det || []).forEach(d => { (PL_DET[d] = PL_DET[d] || []).push(p.id); }));
 
-/* Roles and rules: what makes a pattern checkable once it is placed on real parts.
-   roles: [key, label, many]. rules: t = 'no' (no dependency from → to) · 'only' (only `who` may reach `to`) · 'has' (this edge must exist)
-   · 'noup' (no dependency points up among `in`) · 'acyclic' (no loop among `in`). Dependencies are every edge kind except events. */
 const PL_ROLES = {
   'facade': { roles: [['callers', 'Callers', 1], ['facade', 'Facade', 0], ['subsystem', 'Subsystem', 1]], rules: [
     { t: 'no', from: 'callers', to: 'subsystem', why: '{callers} reach {subsystem} only through {facade}' },

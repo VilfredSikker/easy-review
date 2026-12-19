@@ -1,29 +1,24 @@
-/* Claude chat: a drawer on every tab for planning and finding improvements.
-   Claude reads the map through tools (overview, a level in detail, evidence, search, the existing advice, the library),
-   shows what it means on the Map or the Drawing (highlight), proposes changes as previews that you accept into the
-   design or discard, and writes tasks into a list that the Plan tab shows and that copies as .scratch issues. */
-const CHT = { open: false, tab: 'chat', msgs: null, tasks: null, snap: null, busy: false, ctl: null, status: '', live: '', cards: [], sample: null, ready: false };
+const CHT = { open: false, tab: 'chat', msgs: null, tasks: null, snap: null, busy: false, ctl: null, status: '', live: '', cards: [], sample: null, ready: false, pay: [] };
+const chPay = v => (CHT.pay.push(v), CHT.pay.length - 1);
 const chKey = k => `er-${k}:` + state.snap;
 function chLoad() { if (CHT.snap === state.snap && CHT.msgs) return; CHT.snap = state.snap; try { CHT.msgs = JSON.parse(localStorage.getItem(chKey('chat')) || '[]'); } catch (_) { CHT.msgs = []; } try { CHT.tasks = JSON.parse(localStorage.getItem(chKey('tasks')) || '[]'); } catch (_) { CHT.tasks = []; } }
 function chSave() { try { localStorage.setItem(chKey('chat'), JSON.stringify(CHT.msgs.slice(-60))); localStorage.setItem(chKey('tasks'), JSON.stringify(CHT.tasks)); } catch (_) {} }
 async function chInit() { if (CHT.ready) return CHT.sample; CHT.ready = true; try { CHT.sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch (_) { CHT.sample = null; } return CHT.sample; }
 const chLevelName = l => fullName(l) || ((S.repo ? S.repo.name : S.label) + ' (whole system)');
 const chId = p => 'k' + Math.random().toString(36).slice(2, 8);
-function chResolve(ref, level) { // a part reference from Claude: a map id, a name at a level, or a name anywhere
+function chResolve(ref, level) {
   const r = String(ref || '').trim(); if (byId[r]) return r; const low = r.toLowerCase(), within = l => (byId[l] && byId[l].children || []).filter(c => !c.virtual);
   if (level != null && byId[level]) { const c = within(level).find(c => c.name.toLowerCase() === low || c.id.toLowerCase().endsWith('/' + low)); if (c) return c.id; }
   const all = Object.values(byId).filter(n => n.id && !n.virtual), hit = all.find(n => n.name.toLowerCase() === low) || all.find(n => n.id.toLowerCase().endsWith(low)); return hit ? hit.id : null;
 }
 function chWithLevel(level, fn) { const save = [VW, PT, state.path]; try { state.path = level; VW = view(level, null); PT = patterns(VW); return fn(); } finally { [VW, PT, state.path] = save; } }
 
-/* ───────── tools: read ───────── */
 function tOverview() {
   const levels = sysLevels().map(l => chWithLevel(l, () => { const own = [...VW.items.values()].filter(i => !i.boundary && i.w > 0), ex = own.filter(i => i.cat === 'break' || i.cat === 'bend'); return { level: l || '(root)', name: chLevelName(l), parts: (byId[l].children || []).filter(c => !c.virtual && c.kind !== 'external').length, exceptions: ex.length, tangles: VW.tangles.length, patterns: PT.list.filter(p => p.st !== 'neutral').map(p => `${p.name}: ${p.st}`).slice(0, 6) }; }));
   const root = byId[''], outs = (root.children || []).filter(c => c.kind === 'external').map(c => c.name), r = S.repo || {};
   const d = dsDoc(), designed = dsLevels();
   return { repo: r.name || S.label, branch: r.branch, commit: (r.commit || S.ver || '').slice(0, 10), import: chImportId(), model: S.root && S.root.source ? S.root.source.kind : 'hand-built', layersAtRoot: layerList(root), outsideSystems: outs, functionalLinesOnly: state.func, levels, designedLevels: designed.map(l => chLevelName(l)), tasks: CHT.tasks.length, currentlyViewing: { tab: state.mode, view: state.view, level: state.path || '(root)' } };
 }
-/* what identifies an import, so two people comparing numbers can tell whether they read the same one */
 function chImportId() { const r = S.repo || {}, x = S.extractor || {}; return { commit: (r.commit || '').slice(0, 10) || S.ver, uncommittedChanges: !!r.dirty, extractedAt: r.generatedAt || null, extractor: x.version ? x.version + (x.sha ? ' · ' + String(x.sha).slice(0, 10) : '') : 'unknown (older than version stamps)', note: r.dirty ? 'This import includes uncommitted local changes, so another import of the same commit can differ.' : undefined }; }
 function tLevel({ level }) {
   const l = chResolve(level, '') ?? (level === '' || level === '(root)' ? '' : null); const lv = l == null ? '' : byId[l] && byId[l].children ? l : parentOf(l);
@@ -60,7 +55,6 @@ function tAdvice() {
 }
 function tPattern({ id }) { const p = PL_BY[String(id)] || plFind(String(id)); if (!p) throw new Error('No such pattern'); return { id: p.id, name: p.name, summary: p.sum, how: p.how, flow: p.flow, use: p.use, overkill: p.avoid, cost: p.cost, door: p.door + '-way: ' + p.doorWhy, lean: p.lean, roles: PL_ROLES[p.id] ? PL_ROLES[p.id].roles.map(r => r[0] + (r[2] ? '[]' : '')) : null, rules: PL_ROLES[p.id] ? PL_ROLES[p.id].rules.map(r => r.why) : null, sources: p.src.map(r => `${PL_SRC[r[0]].a}, ${PL_SRC[r[0]].t}: ${r[1]}`) }; }
 
-/* ───────── tools: show, propose, tasks ───────── */
 function tShow({ level, parts, label, view: vw }) {
   const lv = level == null || level === '' || level === '(root)' ? '' : chResolve(level); if (lv == null || !byId[lv]) throw new Error('Unknown level: ' + level);
   const at = byId[lv].children ? lv : parentOf(lv), ids = (parts || []).map(p => chResolve(p, at)).filter(Boolean).map(id => childAt(id, at)).filter(id => id && id !== at);
@@ -129,30 +123,36 @@ async function chAsk(text) {
   text = String(text || '').trim(); if (!text || CHT.busy) return; chLoad();
   await chInit(); if (!CHT.sample) { chRender(); return; }
   CHT.msgs.push({ role: 'user', content: text }); CHT.cards = []; CHT.busy = true; CHT.status = 'Thinking…'; CHT.live = ''; chRender();
-  const ctx = `Right now the person is on the ${state.mode === 'map' ? (state.view === 'drw' ? 'Drawing' : state.view === 'dgm' ? 'Diagram' : 'Map') : state.mode} view at level "${state.path || '(root)'}" (${chLevelName(state.path)}).`;
-  const turns = CHT.msgs.slice(-12).map(m => ({ role: m.role, content: m.content + (m.cards && m.cards.length ? '\n[' + m.cards.map(c => c.type === 'proposal' ? (g => `suggestion ${c.id} "${g ? g.title : ''}" ${g ? g.state : 'gone'}`)(sgGet(c.id)) : c.type === 'task' ? `task ${c.id} "${c.title}"` : `showed ${c.parts.join(', ')} at ${c.level || 'root'}`).join('; ') + ']' : '') }));
-  while (turns.length && turns[0].role === 'assistant') turns.shift();
-  const tools = CH_TOOLS().map(t => Object.assign({}, t, { execute: async (inp, c) => { if (c.signal.aborted) throw new Error('stopped'); CHT.status = CH_STATUS[t.name] || 'Working…'; chRenderLive(); const r = await t.execute(inp || {}); chRenderLive(); return r; } }));
-  CHT.ctl = new AbortController();
   try {
+    const ctx = `Right now the person is on the ${state.mode === 'map' ? (state.view === 'drw' ? 'Drawing' : state.view === 'dgm' ? 'Diagram' : 'Map') : state.mode} view at level "${state.path || '(root)'}" (${chLevelName(state.path)}).`;
+    const turns = CHT.msgs.slice(-12).map(m => ({ role: m.role, content: m.content + (m.cards && m.cards.length ? '\n[' + m.cards.map(chCardText).join('; ') + ']' : '') }));
+    while (turns.length && turns[0].role === 'assistant') turns.shift();
+    const tools = CH_TOOLS().map(t => Object.assign({}, t, { execute: async (inp, c) => { if (c.signal.aborted) throw new Error('stopped'); CHT.status = CH_STATUS[t.name] || 'Working…'; chRenderLive(); const r = await t.execute(inp || {}); chRenderLive(); return r; } }));
+    CHT.ctl = new AbortController();
     const r = await CHT.sample([{ role: 'user', content: chRules() + '\n\n' + ctx + '\n\n(The conversation follows.)' }, ...turns], { tools, signal: CHT.ctl.signal, onText: ({ text: t }) => { CHT.live = t; chRenderLive(); } });
     CHT.msgs.push({ role: 'assistant', content: r.text.trim() + (r.truncated ? '\n\n(Cut short.)' : ''), cards: CHT.cards });
   } catch (e) {
     const msg = { cancelled: 'Stopped.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Too many requests just now. Try again in a moment.', tools_unavailable: 'This view cannot let Claude use the map tools.', refused: 'Claude declined that request.', prompt_too_large: 'That was too much to read at once. Ask about one level.' }[e && e.code] || 'Something went wrong talking to Claude. Try again.';
     CHT.msgs.push({ role: 'assistant', content: (e && e.text ? e.text.trim() + '\n\n' : '') + msg, cards: CHT.cards });
     if (e && (e.code === 'not_granted' || e.code === 'sampling_disabled')) CHT.sample = null;
+  } finally {
+    CHT.busy = false; CHT.ctl = null; CHT.live = ''; CHT.cards = []; chSave(); chRender();
   }
-  CHT.busy = false; CHT.ctl = null; CHT.live = ''; CHT.cards = []; chSave(); chRender();
+}
+function chCardText(c) {
+  if (c.type === 'proposal') { const g = sgGet(c.id); return `suggestion ${c.id} "${g ? g.title : ''}" ${g ? g.state : 'gone'}`; }
+  if (c.type === 'task') return `task ${c.id} "${c.title}"`;
+  if (c.type === 'rule') return `suggested rule ${c.from} → ${c.to}${c.kind ? ' (' + c.kind + ')' : ''}`;
+  return `showed ${(c.parts || []).join(', ')} at ${c.level || 'root'}`;
 }
 
-/* ───────── drawer ───────── */
 function chCardHtml(c) {
-  if (c.type === 'show') return `<div class="ch-card show"><span class="ch-k">Shown</span><span>${esc(c.label || c.parts.map(id => byId[id] ? byId[id].name : id).join(', '))}</span><button type="button" class="linkbtn" data-chshow='${esc(JSON.stringify({ level: c.level, parts: c.parts, label: c.label, view: c.view }))}'>Show again</button></div>`;
-  if (c.type === 'rule') { const added = prjRules().some(r => r.from === c.from && r.to === c.to && (r.kind || '') === c.kind); return `<div class="ch-card show"><span class="ch-k">${added ? 'Rule added' : 'Rule suggested'}</span><span>${esc(nameOf(c.from))} → ${esc(nameOf(c.to))}${c.kind ? ' (' + esc(c.kind) + ')' : ''}: ${esc(c.why)}</span>${added ? '' : `<button type="button" class="linkbtn" data-prjrule='${esc(JSON.stringify({ from: c.from, to: c.to, kind: c.kind, why: c.why }))}'>Add rule</button>`}</div>`; }
+  if (c.type === 'show') return `<div class="ch-card show"><span class="ch-k">Shown</span><span>${esc(c.label || (c.parts || []).map(id => byId[id] ? byId[id].name : id).join(', '))}</span><button type="button" class="linkbtn" data-chshow="${chPay({ level: c.level, parts: c.parts || [], label: c.label, view: c.view })}">Show again</button></div>`;
+  if (c.type === 'rule') { const added = prjRules().some(r => r.from === c.from && r.to === c.to && (r.kind || '') === c.kind); return `<div class="ch-card show"><span class="ch-k">${added ? 'Rule added' : 'Rule suggested'}</span><span>${esc(nameOf(c.from))} → ${esc(nameOf(c.to))}${c.kind ? ' (' + esc(c.kind) + ')' : ''}: ${esc(c.why)}</span>${added ? '' : `<button type="button" class="linkbtn" data-prjrule="${chPay({ from: c.from, to: c.to, kind: c.kind, why: c.why })}">Add rule</button>`}</div>`; }
   if (c.type === 'task') { const t = CHT.tasks.find(x => x.id === c.id); return `<div class="ch-card task"><span class="ch-k">Task</span><span>${esc(t ? t.title : c.title)} <span class="sz">${esc(c.size)}</span></span><button type="button" class="linkbtn" data-chtab="tasks">Open tasks</button></div>`; }
   if (c.type === 'proposal') { const g = sgGet(c.id); if (!g) return `<div class="ch-card prop discarded"><span class="ch-k">Proposal</span><span class="note">${esc(c.title || 'No longer saved.')}</span></div>`; const st = g.state, showing = VER.cur === 'sug:' + g.id;
     return `<div class="ch-card prop ${st}"><div class="row" style="justify-content:space-between"><span class="ch-k">Suggestion</span><span class="stt s-${st === 'accepted' ? 'holds' : st === 'discarded' ? 'neutral' : 'partly'}">${st === 'open' ? (showing ? 'Showing' : 'Open') : st === 'accepted' ? 'In your design' : 'Discarded'}</span></div><b>${esc(g.title)}</b>${g.why ? `<p class="note">${esc(g.why)}</p>` : ''}<p class="bl-led ${g.verdict}">${esc(g.ledger)}</p>${g.steps.length ? `<ol class="ch-steps">${g.steps.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}${g.steps.length > 6 ? `<li class="note">and ${g.steps.length - 6} more</li>` : ''}</ol>` : ''}${g.errors && g.errors.length ? `<p class="bl-viol">${esc(g.errors.join('; '))}</p>` : ''}
-    <div class="row">${st === 'open' ? `${showing ? '' : `<button type="button" class="bl-btn" data-chprop="preview" data-id="${g.id}">Show it</button>`}<button type="button" class="bl-btn" data-chprop="accept" data-id="${g.id}">Accept into design</button><button type="button" class="bl-btn" data-chprop="discard" data-id="${g.id}">Discard</button>` : ''}<button type="button" class="linkbtn" data-chtask="${g.id}">Make it a task</button></div></div>`; }
+    <div class="row">${st === 'open' ? `${showing ? '' : `<button type="button" class="bl-btn" data-chprop="preview" data-id="${esc(g.id)}">Show it</button>`}<button type="button" class="bl-btn" data-chprop="accept" data-id="${esc(g.id)}">Accept into design</button><button type="button" class="bl-btn" data-chprop="discard" data-id="${esc(g.id)}">Discard</button>` : ''}<button type="button" class="linkbtn" data-chtask="${esc(g.id)}">Make it a task</button></div></div>`; }
   return '';
 }
 function chMsgsHtml() {
@@ -162,13 +162,13 @@ function chMsgsHtml() {
 }
 function chTasksHtml() {
   const ts = CHT.tasks, by = s => ts.filter(t => t.status === s);
-  const row = t => `<div class="ch-task ${t.status}"><div class="row" style="justify-content:space-between;align-items:flex-start"><label class="ch-tt"><input type="checkbox" data-chdone="${t.id}" ${t.status === 'done' ? 'checked' : ''}> <b>${esc(t.title)}</b></label><span class="sz">${esc(t.size)}</span></div>${t.why ? `<p class="note">${esc(t.why)}</p>` : ''}${t.steps.length ? `<ol class="ch-steps">${t.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${t.done ? `<p class="note"><b>Done when:</b> ${esc(t.done)}</p>` : ''}<div class="row">${t.parts.length || t.level ? `<button type="button" class="linkbtn" data-chshow='${esc(JSON.stringify({ level: t.level, parts: t.parts, label: t.title }))}'>Show</button>` : ''}<select class="bl-sel sm" data-chstatus="${t.id}">${['todo', 'doing', 'done'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button type="button" class="linkbtn" data-chcopy="${t.id}">Copy as issue</button><button type="button" class="linkbtn" data-chdel="${t.id}" style="color:var(--tx3)">Delete</button></div></div>`;
+  const row = t => `<div class="ch-task ${t.status}"><div class="row" style="justify-content:space-between;align-items:flex-start"><label class="ch-tt"><input type="checkbox" data-chdone="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}> <b>${esc(t.title)}</b></label><span class="sz">${esc(t.size)}</span></div>${t.why ? `<p class="note">${esc(t.why)}</p>` : ''}${t.steps.length ? `<ol class="ch-steps">${t.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${t.done ? `<p class="note"><b>Done when:</b> ${esc(t.done)}</p>` : ''}<div class="row">${t.parts.length || t.level ? `<button type="button" class="linkbtn" data-chshow="${chPay({ level: t.level, parts: t.parts, label: t.title })}">Show</button>` : ''}<select class="bl-sel sm" data-chstatus="${esc(t.id)}">${['todo', 'doing', 'done'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button type="button" class="linkbtn" data-chcopy="${esc(t.id)}">Copy as issue</button><button type="button" class="linkbtn" data-chdel="${esc(t.id)}" style="color:var(--tx3)">Delete</button></div></div>`;
   return ts.length ? `<div class="row" style="justify-content:space-between"><span class="note">${by('todo').length} to do · ${by('doing').length} doing · ${by('done').length} done</span><button type="button" class="bl-btn" data-chcopy="all">Copy all as issues</button></div><div id="chCopied" class="note"></div>${['doing', 'todo', 'done'].map(s => by(s).length ? `<h3>${{ doing: 'Doing', todo: 'To do', done: 'Done' }[s]}</h3>${by(s).map(row).join('')}` : '').join('')}<p class="note">Tasks also show in the Plan tab. Issues follow this repo's convention: markdown with a Status line, for .scratch/&lt;feature-slug&gt;/.</p>`
     : `<p class="note">No tasks yet. Ask Claude to plan something, or say “make it a task” on a proposal.</p>`;
 }
 function chIssue(t) { return `# ${t.title}\n\nStatus: needs-triage\n\n## Why\n\n${t.why || '—'}\n${t.level || t.parts.length ? `\nWhere: ${chLevelName(t.level)}${t.parts.length ? ' · ' + t.parts.join(', ') : ''}\n` : ''}${t.pattern ? `Pattern: ${t.pattern}\n` : ''}\n## Steps\n\n${t.steps.length ? t.steps.map((s, i) => `${i + 1}. ${s}`).join('\n') : '—'}\n\n## Done when\n\n${t.done || '—'}\n\nSize: ${t.size}\n`; }
 function chRender() {
-  const el = $('chat'); if (!el) return; chLoad(); el.hidden = !CHT.open; document.body.classList.toggle('ch-on', CHT.open); const btn = $('chBtn'); if (btn) btn.setAttribute('aria-pressed', CHT.open);
+  const el = $('chat'); if (!el) return; chLoad(); CHT.pay = []; el.hidden = !CHT.open; document.body.classList.toggle('ch-on', CHT.open); const btn = $('chBtn'); if (btn) btn.setAttribute('aria-pressed', CHT.open);
   if (!CHT.open) return;
   const avail = CHT.sample ? '' : CHT.ready ? '<p class="note ch-na">Claude is not available in this view. Open the artifact in Claude to chat; tasks still work.</p>' : '';
   const sugg = ['What should we improve first, and why?', 'Explain the biggest loop and how to break it', 'Plan the next two weeks of structural work as tasks', 'What could we remove? Use the Lean lens'];
@@ -179,12 +179,10 @@ function chRender() {
 }
 function chRenderLive() { const el = $('chLive'); if (!el) { chRender(); return; } el.innerHTML = `<p class="note">${esc(CHT.status)}</p>${CHT.live ? bMd(CHT.live) : ''}${CHT.cards.map(chCardHtml).join('')}`; const b = $('chBody'); if (b) b.scrollTop = b.scrollHeight; }
 function chToggle(open) { CHT.open = open == null ? !CHT.open : open; try { localStorage.setItem('er-chat-open', CHT.open ? '1' : '0'); } catch (_) {} if (CHT.open) chInit().then(() => chRender()); chRender(); }
-/* the Plan tab lists the tasks */
 function chPlanHtml() {
   chLoad(); const ts = CHT.tasks.filter(t => t.status !== 'done'); if (!ts.length) return '';
   return `<section class="phase"><div class="phase-h"><span class="no" style="background:var(--sanc);color:#fff">T</span><div class="stack" style="gap:2px;max-width:62ch"><h2>Tasks <span class="note" style="font-weight:400">· ${ts.length} open</span></h2><p>Written with Claude in the chat. Open the chat's Tasks tab to change them.</p></div><div class="after"><button type="button" class="openbtn" data-chopen="tasks">Open tasks</button></div></div>${ts.map(t => `<div class="pstep"><div class="t"><b>${esc(t.title)}</b><span class="sz">${esc(t.size)}</span><span class="note">${esc(t.status)}${t.level ? ' · ' + esc(chLevelName(t.level)) : ''}</span></div>${t.why ? `<p>${esc(t.why)}</p>` : ''}${t.steps.length ? `<ol class="steps">${t.steps.map((s, i) => `<li><i>${i + 1}</i><span style="color:var(--tx)">${esc(s)}</span></li>`).join('')}</ol>` : ''}</div>`).join('')}</section>`;
 }
-/* the Map shows what Claude pointed at */
 function chMapTags(L, level) {
   const h = CHT.hlMap; if (!h || h.level !== level || !L) return ''; const rs = h.ids.map(id => L.pos[id]).filter(Boolean); if (!rs.length) return '';
   return `<g class="ch-hl">${rs.map(r => `<rect x="${r.x - 6}" y="${r.y - 6}" width="${r.w + 12}" height="${r.h + 12}" rx="12"/>`).join('')}</g>`;
@@ -201,7 +199,7 @@ document.addEventListener('click', ev => {
   if ((el = q('[data-chsugg]'))) { chAsk(el.dataset.chsugg); return; }
   if ((el = q('[data-chstop]'))) { if (CHT.ctl) CHT.ctl.abort(); return; }
   if ((el = q('[data-chclear]'))) { CHT.msgs = []; chSave(); chRender(); return; }
-  if ((el = q('[data-chshow]'))) { const s = JSON.parse(el.dataset.chshow); if (s.view) state.view = s.view; CHT.hlMap = { level: s.level || '', ids: s.parts || [], label: s.label || '' }; drShow(s.level || '', s.parts || [], s.label || ''); return; }
+  if ((el = q('[data-chshow]'))) { const s = CHT.pay[+el.dataset.chshow]; if (!s) return; if (s.view) state.view = s.view; CHT.hlMap = { level: s.level || '', ids: s.parts || [], label: s.label || '' }; drShow(s.level || '', s.parts || [], s.label || ''); return; }
   if ((el = q('[data-chprop]'))) { chPreviewAct(el.dataset.chprop, el.dataset.id); return; }
   if ((el = q('[data-chtask]'))) { const g = sgGet(el.dataset.chtask); if (g) { tTask({ title: g.title, why: g.why + ' ' + g.ledger, steps: g.steps, level: g.level, proposal: g.id }); CHT.tab = 'tasks'; chRender(); } return; }
   if ((el = q('[data-chcopy]'))) { const id = el.dataset.chcopy; if (id === 'all') chCopy(CHT.tasks.filter(t => t.status !== 'done').map(chIssue).join('\n---\n\n'), 'All open tasks'); else { const t = CHT.tasks.find(x => x.id === id); if (t) chCopy(chIssue(t), 'The issue'); } return; }

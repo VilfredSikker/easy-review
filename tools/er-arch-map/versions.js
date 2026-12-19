@@ -1,13 +1,8 @@
-/* Versions of one import: the code as built, your design, and saved suggestions.
-   A suggestion is a whole design for one level (stored as a diff against the code, like the design), so it survives
-   a reload and a re-import. It is drawn against your design: what it adds or removes is violet and dotted, your own
-   design stays orange. Accepting replaces your design at that level; discarding keeps it for the record. */
 const VER = { cur: 'design' };
 function sgList() { const d = dsDoc(); d.sugs = d.sugs || []; return d.sugs; }
 function sgGet(id) { return sgList().find(s => s.id === id); }
 const sgKey = lv => JSON.stringify(dsDoc().levels[lv] || null);
 function sgAdd({ level, title, why, m, before, by, steps, results }) {
-  // measured from the design at this level, which is what the suggestion is drawn against
   const c = changeLedger(before || dsApply(bFromMap(level), dsDoc().levels[level]), m), L = c.L;
   steps = bSteps(c.rel, bDiff(c.rel));
   const s = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), level, title: String(title || 'Suggestion').slice(0, 120), why: String(why || '').slice(0, 600), by: by || 'claude', at: new Date().toISOString().slice(0, 16).replace('T', ' '), diff: dsDiff(m), baseKey: sgKey(level), ledger: c.text, verdict: L.verdict, steps: (steps || bSteps(m, bDiff(m))).slice(0, 12), errors: (results || []).filter(r => /^Error/.test(r)), state: 'open' };
@@ -19,13 +14,11 @@ function sgOpen(id) { const s = sgGet(id); if (!s) return; VER.cur = 'sug:' + id
 function sgAccept(id) { const s = sgGet(id); if (!s) return; const d = dsDoc(); d.levels[s.level] = s.diff; s.state = 'accepted'; s.done = new Date().toISOString().slice(0, 10); dsPersist(); if (typeof B !== 'undefined') B.ctxKey = ''; VER.cur = 'design'; }
 function sgDiscard(id) { const s = sgGet(id); if (!s) return; s.state = 'discarded'; dsPersist(); if (VER.cur === 'sug:' + id) VER.cur = 'design'; }
 function sgCurrent() { return VER.cur.startsWith('sug:') ? sgGet(VER.cur.slice(4)) : null; }
-/* the model the Drawing shows at a level, for the chosen version */
 function verModel(level) {
   if (VER.cur === 'built') return dsApply(bFromMap(level), null);
   const s = sgCurrent(); if (s && s.level === level) return sgModel(s);
   return dsApply(bFromMap(level), dsDoc().levels[level]);
 }
-/* the design a suggestion is compared with, when a suggestion is showing at this level */
 function verCompare(level) { const s = sgCurrent(); return s && s.level === level ? dsApply(bFromMap(level), dsDoc().levels[level]) : null; }
 const sgCountFor = k => { try { const d = k === state.snap ? dsDoc() : JSON.parse(localStorage.getItem('er-design:' + k) || 'null'); return d && d.sugs ? d.sugs.filter(s => s.state === 'open').length : 0; } catch (_) { return 0; } };
 function verBarHtml(level) {

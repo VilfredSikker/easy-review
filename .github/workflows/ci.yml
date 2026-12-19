@@ -33,6 +33,7 @@ jobs:
       ui: ${{ github.event_name == 'push' || steps.filter.outputs.ui == 'true' }}
       herdr: ${{ github.event_name == 'push' || steps.filter.outputs.herdr == 'true' }}
       mcp: ${{ github.event_name == 'push' || steps.filter.outputs.mcp == 'true' }}
+      archmap: ${{ github.event_name == 'push' || steps.filter.outputs.archmap == 'true' }}
       browser: ${{ github.event_name == 'push' || steps.filter.outputs.browser == 'true' }}
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +69,10 @@ jobs:
             mcp:
               - *ci
               - 'npm/er-mcp/**'
+            archmap:
+              - *ci
+              - 'tools/er-arch-map/**'
+              - 'scripts/er-map-tests.sh'
 
   test:
     name: Test
@@ -118,6 +123,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       # The ratchet gate (ADR 0038), the type check (bun's test runner does
       # not type-check, so a renamed field passes the tests), then the suite
@@ -140,6 +147,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
       - id: playwright
         run: echo "version=$(grep -oE '"playwright@[0-9.]+"' desktop-ui/bun.lock | head -1 | tr -dc '0-9.')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
@@ -172,6 +181,23 @@ jobs:
         with:
           node-version: "20"
       - run: cd npm/er-mcp && npm test
+
+  # The page tests drive the runner's preinstalled Chrome through the Playwright
+  # package that desktop-ui pins, so only that package is installed.
+  er-map:
+    name: er Map
+    needs: changes
+    if: needs.changes.outputs.archmap == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: ./scripts/er-map-tests.sh
 
   # Also the type check: the gate runs clippy with --workspace --all-targets,
   # which covers everything `cargo check --all-targets` did.
