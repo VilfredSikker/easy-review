@@ -16,22 +16,34 @@ const outArg = opt('-o') || opt('--out'), modelArg = opt('--model'), baseArg = o
 const __times = []; let __t = performance.now(), __sec = 'start';
 const mark = (name) => { const t = performance.now(); __times.push([__sec, t - __t]); __t = t; __sec = name; };
 const repoArg = argv[0] || '.';
-const git = (...a) => execFileSync('git', ['-C', repoArg, ...a], { encoding: 'utf8', maxBuffer: 1 << 30 }).trim();
+const tty = (x) => String(x).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const GIT_ENV = (() => {
+  const env = Object.assign({}, process.env, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
+  let listed = ''; try { listed = execFileSync('git', ['-C', repoArg, 'config', '--null', '--get-regexp', '^filter\\.'], { encoding: 'utf8', env, maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+  const drivers = new Set(listed.split('\0').map((r) => /^filter\.(.+)\.[^.\n]+(?:\n|$)/.exec(r)).filter(Boolean).map((m) => m[1]));
+  const pairs = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ...[...drivers].flatMap((d) => ['clean', 'smudge', 'process'].map((k) => [`filter.${d}.${k}`, '']).concat([[`filter.${d}.required`, 'false']]))];
+  pairs.forEach(([k, v], n) => { env['GIT_CONFIG_KEY_' + n] = k; env['GIT_CONFIG_VALUE_' + n] = v; });
+  env.GIT_CONFIG_COUNT = String(pairs.length);
+  return env;
+})();
+const gitRun = (cwd, a, maxBuffer = 1 << 30) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', env: GIT_ENV, maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (...a) => gitRun(repoArg, a).trim();
 const tryGit = (...a) => { try { return git(...a); } catch { return ''; } };
 
 let ROOT;
-try { ROOT = git('rev-parse', '--show-toplevel'); } catch { console.error(`Not a git repository: ${path.resolve(repoArg)}`); process.exit(1); }
+try { ROOT = git('rev-parse', '--show-toplevel'); } catch { console.error(`Not a git repository: ${tty(path.resolve(repoArg))}`); process.exit(1); }
 const NAME = path.basename(ROOT);
 const COMMIT = tryGit('rev-parse', 'HEAD') || 'uncommitted';
 const HEAD_REF = tryGit('rev-parse', '--abbrev-ref', 'HEAD') || '';
 const ON_REMOTE = COMMIT === 'uncommitted' ? [] : (tryGit('branch', '-r', '--contains', 'HEAD', '--format=%(refname:short)') || '').split('\n').map((s) => s.trim()).filter((s) => s && !s.endsWith('/HEAD') && s.includes('/')).sort();
 const BRANCH = HEAD_REF === 'HEAD' && ON_REMOTE.length ? ON_REMOTE[0].slice(ON_REMOTE[0].indexOf('/') + 1) : HEAD_REF;
-const DIRTY = tryGit('status', '--porcelain').length > 0;
+const DIRTY = tryGit('status', '--porcelain', '--ignore-submodules=all').length > 0;
 const t0 = Date.now();
 
 mark("files");
+const MAX_CODE = 1_499_999, MAX_READ = 2_000_000;
 const NOFOLLOW = fs.constants.O_NOFOLLOW || 0, NONBLOCK = fs.constants.O_NONBLOCK || 0;
-const readCapped = (p, max = 16_000_000) => {
+const readCapped = (p, max = MAX_READ) => {
   let fd = null;
   try {
     const st = fs.lstatSync(p); if (!st.isFile() || st.size > max) return null;
@@ -40,6 +52,8 @@ const readCapped = (p, max = 16_000_000) => {
   } catch { return null; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
 };
 const read = (p) => readCapped(path.join(ROOT, p)) ?? '';
+const lineIndex = (text) => { const a = [0]; for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) a.push(i + 1); return a; };
+const lineAt = (idx, pos) => { let lo = 0, hi = idx.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (idx[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
 const REAL_ROOT = (() => { try { return fs.realpathSync(ROOT); } catch { return ROOT; } })(), ROOT_PREFIX = REAL_ROOT.endsWith(path.sep) ? REAL_ROOT : REAL_ROOT + path.sep;
 const inTree = (p) => { try { const abs = path.join(ROOT, p); return !fs.lstatSync(abs).isSymbolicLink() && fs.realpathSync(abs).startsWith(ROOT_PREFIX); } catch { return false; } };
 const CODE = /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|astro|py|go)$/;
@@ -50,7 +64,7 @@ const rels = all.filter((p) => CODE.test(p) && !SKIP.test(p));
 const fileSet = new Map(rels.map((p, i) => [p, i]));
 const langOf = (p) => /\.rs$/.test(p) ? 'rust' : /\.py$/.test(p) ? 'python' : /\.go$/.test(p) ? 'go' : 'js';
 const F = rels.map((rel) => {
-  const text = readCapped(path.join(ROOT, rel), 1_499_999) ?? '';
+  const text = readCapped(path.join(ROOT, rel), MAX_CODE) ?? '';
   return { rel, lang: langOf(rel), text, lines: text ? text.split('\n').length : 0 };
 });
 
@@ -59,12 +73,41 @@ const stripJsonc = (s) => { let o = '', q = null; for (let i = 0; i < s.length; 
 const readJson = (p) => { const t = readCapped(p); if (t == null) return null; try { return JSON.parse(stripJsonc(t)); } catch { return null; } };
 const modelPath = modelArg ? path.resolve(modelArg) : ['architecture.json', '.architecture.json'].map((f) => path.join(ROOT, f)).find((p) => { try { return fs.lstatSync(p).isFile(); } catch { return false; } });
 const MODEL = !modelPath ? null : modelArg ? (() => { try { return JSON.parse(stripJsonc(fs.readFileSync(modelPath, 'utf8'))); } catch { return null; } })() : readJson(modelPath);
-if (modelPath && !MODEL) { console.error(`Could not parse ${modelPath}. It must be JSON (comments allowed).`); process.exit(1); }
+if (modelPath && !MODEL) { console.error(`Could not parse ${tty(modelPath)}. It must be JSON (comments allowed).`); process.exit(1); }
 const warnings = [];
 
-const globRe = (g, exact) => { let s = ''; for (let i = 0; i < g.length; i++) { const c = g[i]; if (c === '*') { if (g[i + 1] === '*') { if (g[i + 2] === '/') { s += '(?:.*/)?'; i += 2; } else { s += '.*'; i++; } } else s += '[^/]*'; } else if (c === '?') s += '[^/]'; else s += c.replace(/[.+^${}()|[\]\\]/g, '\\$&'); } return new RegExp('^' + s + (exact ? '$' : '(/.*)?$')); };
-const expandBraces = (g) => { const m = g.match(/\{([^{}]*)\}/); return m ? m[1].split(',').flatMap((x) => expandBraces(g.slice(0, m.index) + x + g.slice(m.index + m[0].length))) : [g]; };
-const anyGlob = (globs) => { const rs = (globs || []).map(globRe); return (p) => rs.some((r) => r.test(p)); };
+const reEsc = (x) => String(x).replace(/[.*+?^$|()[\]{}\\/]/g, '\\$&');
+const NONE = Object.freeze(Object.create(null));
+const warnOnce = (w) => { if (!warnings.includes(w)) warnings.push(w); };
+const clip = (s, n = 120) => (s.length > n ? s.slice(0, n) + '…' : s);
+const GLOB_MAX = 500, BRACE_MAX = 256;
+const globRe = (g, exact) => {
+  g = String(g);
+  if (g.length > GLOB_MAX) { warnOnce(`Glob "${clip(g)}" is longer than ${GLOB_MAX} characters; it was skipped.`); return { test: () => false }; }
+  const T = [];
+  for (let i = 0; i < g.length; i++) { const c = g[i]; if (c === '*' && g[i + 1] === '*') { if (g[i + 2] === '/') { T.push(['skip'], ['any'], ['ch', '/']); i += 2; } else { T.push(['any']); i++; } } else if (c === '*') { if (T.length && T[T.length - 1][0] === 'star') continue; T.push(['star']); } else if (c === '?') T.push(['one']); else T.push(['ch', c]); }
+  const m = T.length;
+  const close = (S) => { for (let k = 0; k < m; k++) { if (!S[k]) continue; const t = T[k][0]; if (t === 'star' || t === 'any') S[k + 1] = 1; else if (t === 'skip') { S[k + 1] = 1; S[k + 3] = 1; } } return S; };
+  return { test(p) {
+    let S = new Uint8Array(m + 1); S[0] = 1; close(S);
+    for (let i = 0; i < p.length; i++) {
+      if (!exact && S[m] && p[i] === '/') return true;
+      const c = p[i], N = new Uint8Array(m + 1); let any = false;
+      for (let k = 0; k < m; k++) { if (!S[k]) continue; const [t, v] = T[k]; if (t === 'ch') { if (c === v) { N[k + 1] = 1; any = true; } } else if (t === 'one') { if (c !== '/') { N[k + 1] = 1; any = true; } } else if (t === 'star') { if (c !== '/') { N[k] = 1; any = true; } } else if (t === 'any') { N[k] = 1; any = true; } }
+      if (!any) return false; S = close(N);
+    }
+    return !!S[m];
+  } };
+};
+const expandBraces = (g) => {
+  let out = [g];
+  for (;;) {
+    const next = []; let more = false;
+    for (const s of out) { const m = s.match(/\{([^{}]*)\}/); if (!m) { next.push(s); continue; } more = true; for (const x of m[1].split(',')) next.push(s.slice(0, m.index) + x + s.slice(m.index + m[0].length)); if (next.length > BRACE_MAX) { warnOnce(`Glob "${clip(g)}" expands to more than ${BRACE_MAX} patterns; it was skipped.`); return []; } }
+    if (!more) return next; out = next;
+  }
+};
+const anyGlob = (globs) => { const rs = (Array.isArray(globs) ? globs : []).filter((x) => typeof x === 'string').map((x) => globRe(x)); return (p) => rs.some((r) => r.test(p)); };
 
 mark("non-functional");
 const NF = MODEL && MODEL.nonFunctional ? MODEL.nonFunctional : {};
@@ -81,9 +124,10 @@ const TEST_SUPPORT = /(^|\/|-)test-(data|helpers|utils)\.[\w.]+$|[-.]mocks\.[\w.
 const GEN_DIRS = [];
 for (const p of all.filter((x) => /\.sh$/.test(x) && !SKIP.test(x))) {
   const t = read(p);
-  const vars = {}, d = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
-  for (const m of t.matchAll(/^\s*([A-Za-z_]\w*)=["']?([\w./-]+)["']?\s*$/gm)) vars[m[1]] = m[2];
-  for (const m of t.matchAll(/\brm\s+-r[f]?\s+["']?((?:\$\{?\w+\}?|[\w.-])[\w./${}-]*)["']?/g)) { const raw = /\$\{?(\w+)\}?/.test(m[1]) && m[1].match(/\$\{?(\w+)\}?/g).some((x) => !vars[x.replace(/[${}]/g, '')]) ? '' : m[1].replace(/\$\{?(\w+)\}?/g, (_, v) => vars[v]); if (raw && !raw.startsWith('/') && raw !== '.' && new RegExp('mkdir\\s+-p\\s+["\']?' + m[1].replace(/[$.{}]/g, '\\$&')).test(t)) GEN_DIRS.push(path.posix.normalize(path.posix.join(d, raw)).replace(/\/$/, '') + '/'); }
+  const vars = Object.create(null), d = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+  for (const m of t.matchAll(/^[ \t]*([A-Za-z_]\w*)=["']?([\w./-]+)["']?[ \t]*$/gm)) vars[m[1]] = m[2];
+  const mk = [...t.matchAll(/mkdir\s+-p\s+["']?([\w./${}-]+)/g)].map((x) => x[1]).sort(), made = (a) => { let lo = 0, hi = mk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (mk[mid] < a) lo = mid + 1; else hi = mid; } return lo < mk.length && mk[lo].startsWith(a); };
+  for (const m of t.matchAll(/\brm\s+-r[f]?\s+["']?((?:\$\{?\w+\}?|[\w.-])[\w./${}-]*)["']?/g)) { const raw = /\$\{?(\w+)\}?/.test(m[1]) && m[1].match(/\$\{?(\w+)\}?/g).some((x) => !vars[x.replace(/[${}]/g, '')]) ? '' : m[1].replace(/\$\{?(\w+)\}?/g, (_, v) => vars[v]); if (raw && !raw.startsWith('/') && raw !== '.' && made(m[1])) GEN_DIRS.push(path.posix.normalize(path.posix.join(d, raw)).replace(/\/$/, '') + '/'); }
 }
 const category = (f) => {
   if (GEN_DIRS.some((g) => f.rel.startsWith(g))) return 'generated';
@@ -113,10 +157,10 @@ const pkgDirs = new Map();
 let tauriCrate = null;
 for (const m of manifests) {
   const dir = dirOf(m), base = path.posix.basename(m), t = read(m);
-  if (base === 'Cargo.toml') { const sec = t.split(/^\[/m).find((s) => s.startsWith('package]')); const nm = sec && (sec.match(/^\s*name\s*=\s*"([^"]+)"/m) || [])[1]; if (nm) { crates.set(nm.replace(/-/g, '_'), { dir, src: (dir ? dir + '/' : '') + 'src' }); pkgDirs.set(dir, nm); if (/^\s*tauri\s*=/m.test(t)) tauriCrate = nm.replace(/-/g, '_'); } }
+  if (base === 'Cargo.toml') { const sec = t.split(/^\[/m).find((s) => s.startsWith('package]')); const nm = sec && (sec.match(/^[ \t]*name[ \t]*=[ \t]*"([^"\n]+)"/m) || [])[1]; if (nm) { crates.set(nm.replace(/-/g, '_'), { dir, src: (dir ? dir + '/' : '') + 'src' }); pkgDirs.set(dir, nm); if (/^[ \t]*tauri[ \t]*=/m.test(t)) tauriCrate = nm.replace(/-/g, '_'); } }
   else if (base === 'package.json') { const j = readJson(path.join(ROOT, m)); if (j && j.name) { const ex = j.exports, subMap = ex && typeof ex === 'object' && !Array.isArray(ex) && Object.keys(ex).some((k) => k.startsWith('.')) ? ex : null; const root = subMap ? subMap['.'] : ex; npm.set(j.name, { dir, entries: [j.source, j.module, ...condLeaves(root, false, false), j.main, ...condLeaves(root, true, false)].filter((x) => typeof x === 'string' && x), subpaths: subMap || {} }); if (!j.workspaces || dir) pkgDirs.set(dir, j.name); } }
   else if (base === 'go.mod') { const mm = t.match(/^module\s+(\S+)/m); if (mm) { gomods.push({ mod: mm[1], dir }); pkgDirs.set(dir, mm[1].split('/').pop()); } }
-  else { const nm = (t.match(/^\s*name\s*=\s*["']([^"']+)/m) || [])[1]; pkgDirs.set(dir, nm || path.posix.basename(dir) || NAME); }
+  else { const nm = (t.match(/^[ \t]*name[ \t]*=[ \t]*["']([^"'\n]+)/m) || [])[1]; pkgDirs.set(dir, nm || path.posix.basename(dir) || NAME); }
 }
 
 mark("build");
@@ -163,12 +207,12 @@ let AUTO_TOOLING = 0;
   for (const [rel, name, run] of scriptRuns) if (run && name.split(/[^a-z0-9]+/i).some((w) => TOOL_STEPS.has(w.toLowerCase()))) auto.add(rel);
   const QUALITY_STEPS = new Set([...TOOL_STEPS, 'clippy', 'crap', 'coverage', 'mutants', 'bench', 'audit']);
   const runtimeDeps = new Set();
-  for (const [, c] of crates) { const t = read(path.posix.join(c.dir, 'Cargo.toml')); for (const sec of t.split(/^\[/m)) { const head = sec.slice(0, sec.indexOf(']')); if (!/(^|\.)dependencies$/.test(head) || /dev-dependencies$/.test(head)) continue; for (const m of sec.matchAll(/^\s*([A-Za-z_][\w-]*)\s*=/gm)) runtimeDeps.add(m[1].replace(/-/g, '_')); } }
+  for (const [, c] of crates) { const t = read(path.posix.join(c.dir, 'Cargo.toml')); for (const sec of t.split(/^\[/m)) { const head = sec.slice(0, sec.indexOf(']')); if (!/(^|\.)dependencies$/.test(head) || /dev-dependencies$/.test(head)) continue; for (const m of sec.matchAll(/^[ \t]*([A-Za-z_][\w-]*)[ \t]*=/gm)) runtimeDeps.add(m[1].replace(/-/g, '_')); } }
   for (const jf of all.filter((p) => /^(justfile|Justfile|\.justfile|Makefile|makefile|GNUmakefile)$/.test(p))) {
     let recipe = ''; const text = read(jf);
     for (const line of text.split('\n')) {
       if (/^[A-Za-z_]/.test(line)) { const h = /^([A-Za-z_][\w-]*)[^:=]*:(?!=)/.exec(line); recipe = h ? h[1] : ''; continue; }
-      const m = /\bcargo\s+run\b.*?(?:-p|--package)\s+([\w-]+)/.exec(line); if (!m || !recipe || !recipe.split(/[^a-z0-9]+/i).some((w) => QUALITY_STEPS.has(w.toLowerCase()))) continue;
+      const m = /\bcargo\s+run\b.{0,400}?(?:-p|--package)\s+([\w-]+)/.exec(line); if (!m || !recipe || !recipe.split(/[^a-z0-9]+/i).some((w) => QUALITY_STEPS.has(w.toLowerCase()))) continue;
       const name = m[1].replace(/-/g, '_'), c = crates.get(name), bin = (/--bin\s+([\w-]+)/.exec(line) || [])[1]; if (!c) continue;
       if (bin) { for (const f of [c.src + '/bin/' + bin + '.rs', c.src + '/bin/' + bin + '/main.rs']) if (fileSet.has(f)) auto.add(f); }
       else if (!runtimeDeps.has(name)) F.forEach((f) => { if (f.rel.startsWith((c.dir ? c.dir + '/' : '') + 'src/')) auto.add(f.rel); });
@@ -251,8 +295,8 @@ if (MODEL) {
 
 mark("resolution");
 const crateOfFile = (rel) => { let best = null; for (const [nm, c] of crates) if (rel.startsWith(c.src + '/') && (!best || c.src.length > crates.get(best).src.length)) best = nm; return best; };
-const rsMod = {};
-F.forEach((f, i) => { if (f.lang !== 'rust') return; const c = crateOfFile(f.rel); if (!c) return; const segs = f.rel.slice(crates.get(c).src.length + 1).replace(/\.rs$/, '').split('/'); if (['mod', 'lib', 'main'].includes(segs[segs.length - 1])) segs.pop(); f.crate = c; f.mod = segs; (rsMod[c] = rsMod[c] || {})[segs.join('::')] = i; });
+const rsMod = Object.create(null);
+F.forEach((f, i) => { if (f.lang !== 'rust') return; const c = crateOfFile(f.rel); if (!c) return; const segs = f.rel.slice(crates.get(c).src.length + 1).replace(/\.rs$/, '').split('/'); if (['mod', 'lib', 'main'].includes(segs[segs.length - 1])) segs.pop(); f.crate = c; f.mod = segs; (rsMod[c] = rsMod[c] || Object.create(null))[segs.join('::')] = i; });
 const RX_PREV = new Set('(,=:[!&|?{};+-*%~^');
 const RX_WORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
 function regexEnd(t, i, rx) {
@@ -316,40 +360,46 @@ function cfgTestOnly(e) {
   const args = splitTop(m[2]); return m[1] === 'any' ? args.length > 0 && args.every(cfgTestOnly) : args.some(cfgTestOnly);
 }
 const testGated = (attrs) => { for (const m of attrs.matchAll(/#\[cfg\(/g)) { let d = 1, i = m.index + m[0].length; const a = i; for (; i < attrs.length && d; i++) { if (attrs[i] === '(') d++; else if (attrs[i] === ')') d--; } if (cfgTestOnly(attrs.slice(a, i - 1))) return true; } return false; };
+const pairsOf = (C, o, c) => { const M = new Map(), st = []; for (let i = 0; i < C.length; i++) { const x = C.charCodeAt(i); if (x === o) st.push(i); else if (x === c && st.length) M.set(st.pop(), i); } return M; };
+const nextOf = (C, ch) => { let from = -1, at = -1; return (k) => { if (from >= 0 && k >= from && (at < 0 || k <= at)) return at; from = k; at = C.indexOf(ch, k); return at; }; };
+const upTo = (t, re, open, close, rest = null) => { const out = [], closeAt = nextOf(t, close); re.lastIndex = 0; let m; while ((m = re.exec(t))) { const a = m.index + m[0].length; let end = -1; if (t[a] === open) { const b = closeAt(a); if (b >= 0) end = b + 1; } if (end < 0 && rest) { rest.lastIndex = a; const r = rest.exec(t); if (r) end = a + r[0].length; } if (end < 0) { re.lastIndex = a + 1; continue; } out.push(Object.assign([m[0], m[1], m[2], t.slice(a, end)], { index: m.index })); re.lastIndex = end; } return out; };
+const MOD_DEPTH = 64;
 function innerMods(f) {
   if (f.lang !== 'rust') return;
-  const C = f.code, mods = [[]], test = [0]; let depth = 0, line = 0; const stack = [];
+  const C = f.code, mods = [[]], test = [0]; let depth = 0, line = 0, names = [], tests = 0; const stack = [];
   for (let i = 0; i < C.length; i++) {
     const c = C[i];
-    if (c === '\n') { line++; mods[line] = stack.map((s) => s.name); test[line] = stack.some((s) => s.test) ? 1 : 0; continue; }
-    if (c === '{') { depth++; const pre = C.slice(Math.max(0, i - 160), i), m = pre.match(/\bmod\s+([A-Za-z_]\w*)\s*$/); if (m) { const attr = f.text.slice(Math.max(0, i - 160), i); stack.push({ name: m[1], depth, test: m[1] === 'tests' || testGated((attr.match(/((?:#\[[^\]]*\]\s*)+)(?:pub(?:\([^)]*\))?\s*)?mod\s+\w+\s*$/) || [])[1] || '') }); } }
-    else if (c === '}') { if (stack.length && stack[stack.length - 1].depth === depth) stack.pop(); depth--; }
+    if (c === '\n') { line++; mods[line] = names; test[line] = tests ? 1 : 0; continue; }
+    if (c === '{') { depth++; if (stack.length >= MOD_DEPTH) continue; const pre = C.slice(Math.max(0, i - 160), i), m = pre.match(/\bmod\s+([A-Za-z_]\w*)\s*$/); if (m) { const attr = f.text.slice(Math.max(0, i - 160), i), t = m[1] === 'tests' || testGated((attr.match(/((?:#\[[^\]]{0,400}\]\s*)+)(?:pub(?:\([^)\n]{0,40}\))?\s*)?mod\s+\w+\s*$/) || [])[1] || ''); stack.push({ name: m[1], depth, test: t }); names = names.concat([m[1]]); if (t) tests++; } }
+    else if (c === '}') { if (stack.length && stack[stack.length - 1].depth === depth) { if (stack.pop().test) tests--; names = names.slice(0, -1); } depth--; }
   }
-  const T = f.text; let LS = null;
-  const lineOf = (p) => { if (!LS) { LS = [0]; for (let q = 0; q < T.length; q++) if (T.charCodeAt(q) === 10) LS.push(q + 1); } let lo = 0, hi = LS.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (LS[mid] <= p) lo = mid; else hi = mid - 1; } return lo; };
+  const T = f.text, LS = lineIndex(T), lineOf = (p) => lineAt(LS, p) - 1;
+  let parens = null, braces = null; const semiAt = nextOf(C, ';'), braceAt = nextOf(C, '{'), marks = new Int32Array(line + 2);
   for (const m of C.matchAll(/#\[cfg\(/g)) {
-    let d = 1, j = m.index + m[0].length; for (; j < C.length && d; j++) { if (C[j] === '(') d++; else if (C[j] === ')') d--; }
-    if (!cfgTestOnly(T.slice(m.index + m[0].length, j - 1))) continue;
-    let k = j; while (k < C.length && /[\s\]]/.test(C[k])) k++; while (C.startsWith('#[', k)) { k = C.indexOf(']', k) + 1; while (k < C.length && /\s/.test(C[k])) k++; }
+    const j = (parens || (parens = pairsOf(C, 40, 41))).get(m.index + m[0].length - 1); if (j == null) continue;
+    if (!cfgTestOnly(T.slice(m.index + m[0].length, j))) continue;
+    let k = j + 1; while (k < C.length && /[\s\]]/.test(C[k])) k++; while (C.startsWith('#[', k)) { const e = C.indexOf(']', k); if (e < 0) { k = C.length; break; } k = e + 1; while (k < C.length && /\s/.test(C[k])) k++; }
     if (/^(pub(\([^)]*\))?\s+)?mod\s/.test(C.slice(k, k + 40))) continue;
-    const semi = C.indexOf(';', k), brace = C.indexOf('{', k); let end;
-    if (semi >= 0 && (brace < 0 || semi < brace)) end = semi; else if (brace >= 0) { let b = 1; end = brace + 1; for (; end < C.length && b; end++) { if (C[end] === '{') b++; else if (C[end] === '}') b--; } } else continue;
-    for (let L = lineOf(m.index); L <= lineOf(end); L++) test[L] = 1;
+    const semi = semiAt(k), brace = braceAt(k); let end;
+    if (semi >= 0 && (brace < 0 || semi < brace)) end = semi; else if (brace >= 0) { const close = (braces || (braces = pairsOf(C, 123, 125))).get(brace); end = close == null ? C.length : close + 1; } else continue;
+    marks[lineOf(m.index)]++; marks[lineOf(end) + 1]--;
   }
+  for (let L = 0, run = 0; L <= line; L++) { run += marks[L]; if (run > 0) test[L] = 1; }
   f.modsAt = mods; f.testAt = test;
   if (!f.cat) f.nf = test.reduce((s, x) => s + x, 0);
 }
 F.forEach(innerMods);
 const isTestLine = (f, line) => (f.cat ? true : f.testAt ? !!f.testAt[line - 1] : false);
 
-const rsReexp = {};
-F.forEach((f) => { if (f.lang !== 'rust' || !f.crate) return; for (const m of f.code.matchAll(/\bpub(?:\([^)]*\))?\s+use\s+([^;]+);/g)) for (const p of expandUse(m[1])) { const nm = p.split('::').pop(); if (!nm || nm === '*') continue; const k = f.mod.join('::'); ((rsReexp[f.crate] = rsReexp[f.crate] || {})[k] = rsReexp[f.crate][k] || {})[nm] = { f, p }; } });
+const stmts = (C, re) => { const out = []; re.lastIndex = 0; let m; while ((m = re.exec(C))) { const a = m.index + m[0].length, b = C.indexOf(';', a); if (b < 0) break; if (b > a) out.push({ index: m.index, end: b + 1, 1: C.slice(a, b) }); re.lastIndex = b + 1; } return out; };
+const rsReexp = Object.create(null);
+F.forEach((f) => { if (f.lang !== 'rust' || !f.crate) return; for (const m of stmts(f.code, /\bpub(?:\([^)\n]{0,40}\))?\s+use\s+/g)) for (const p of expandUse(m[1])) { const nm = p.split('::').pop(); if (!nm || nm === '*') continue; const k = f.mod.join('::'); ((rsReexp[f.crate] = rsReexp[f.crate] || Object.create(null))[k] = rsReexp[f.crate][k] || Object.create(null))[nm] = { f, p }; } });
 const resolveRs = (f, full, depth = 0, inner = null) => {
   const segs = full.split('::'); let head = segs.shift(), crate = f.crate, base = [];
   const here = (f.mod || []).concat(inner || []);
   if (head === 'crate') { if (!crate) return null; } else if (head === 'self') { base = here.slice(); } else if (head === 'super') { base = here.slice(0, -1); while (segs[0] === 'super') { segs.shift(); base.pop(); } } else if (rsMod[head]) crate = head; else return null;
   const idx = rsMod[crate]; if (!idx) return null; const all2 = base.concat(segs);
-  for (let k = all2.length; k >= 0; k--) { const hit = idx[all2.slice(0, k).join('::')]; if (hit != null && k < all2.length && depth < 4) { const rx = ((rsReexp[crate] || {})[all2.slice(0, k).join('::')] || {})[all2[k]]; if (rx) { const p2 = rx.p.replace(/^::/, ''), r2 = resolveRs(rx.f, /^(crate|self|super)\b/.test(p2) || rsMod[p2.split('::')[0]] ? p2 : 'self::' + p2, depth + 1); if (r2) {
+  for (let k = all2.length; k >= 0; k--) { const hit = idx[all2.slice(0, k).join('::')]; if (hit != null && k < all2.length && depth < 4) { const rx = ((rsReexp[crate] || NONE)[all2.slice(0, k).join('::')] || NONE)[all2[k]]; if (rx) { const p2 = rx.p.replace(/^::/, ''), r2 = resolveRs(rx.f, /^(crate|self|super)\b/.test(p2) || rsMod[p2.split('::')[0]] ? p2 : 'self::' + p2, depth + 1); if (r2) {
         if (depth === 0 && f.crate !== crate && F[r2.i].crate !== crate) return { i: hit, sym: all2.slice(Math.max(0, k - 1)).slice(-2).join('::') || '(module)', def: r2.i }; return r2; } } } if (hit != null) return { i: hit, sym: all2.slice(Math.max(0, k - 1)).slice(-2).join('::') || '(module)' }; }
   return null;
 };
@@ -415,15 +465,15 @@ const declared = new Set(), declaredFiles = new Set();
 {
   const decls = [];
   F.forEach((f, i) => {
-    if (f.lang !== 'rust' || !f.crate) return;
-    for (const m of f.code.matchAll(/(?:^|[;{}\s])(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/g)) {
-      const ln = f.code.slice(0, m.index + m[0].length - 1).split('\n').length, inner = (f.modsAt && f.modsAt[ln - 1]) || [], key = (f.mod || []).concat(inner, [m[1]]).join('::');
+    if (f.lang !== 'rust' || !f.crate) return; let LIm = null;
+    for (const m of f.code.matchAll(/(?:^|[;{}\s])(?:pub(?:\([^)\n]{0,40}\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/g)) {
+      const ln = lineAt(LIm || (LIm = lineIndex(f.code)), m.index + m[0].length - 1), inner = (f.modsAt && f.modsAt[ln - 1]) || [], key = (f.mod || []).concat(inner, [m[1]]).join('::');
       declared.add(f.crate + '::' + key);
-      const attr = f.text.slice(Math.max(0, m.index - 240), m.index + 1).match(/#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?$/);
+      const attr = f.text.slice(Math.max(0, m.index - 240), m.index + 1).match(/#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]{0,400}\]\s*)*(?:pub(?:\([^)\n]{0,40}\))?\s+)?$/);
       let to = null;
       if (attr) { to = fileSet.get(path.posix.normalize(path.posix.join(dirOf(f.rel), attr[1]))); if (to != null) declaredFiles.add(to); }
-      else to = (rsMod[f.crate] || {})[key];
-      const attrs = (f.text.slice(Math.max(0, m.index - 240), m.index + 1).match(/((?:#\[[^\]]*\]\s*)+)(?:pub(?:\([^)]*\))?\s+)?$/) || [])[1] || '';
+      else to = (rsMod[f.crate] || NONE)[key];
+      const attrs = (f.text.slice(Math.max(0, m.index - 240), m.index + 1).match(/((?:#\[[^\]]{0,400}\]\s*)+)(?:pub(?:\([^)\n]{0,40}\))?\s+)?$/) || [])[1] || '';
       if (to != null) decls.push([i, ln, to, testGated(attrs)]);
     }
   });
@@ -441,8 +491,6 @@ const OPENER = /^(open|xdg-open|explorer(\.exe)?|start|gio|wslview|rundll32(\.ex
 const KILLER = /^(kill|pkill|killall|taskkill(\.exe)?)$/;
 const procId = (cmd) => OPENER.test(cmd || '') ? ext('x-proc-os-open', 'OS opener', 'subprocess') : KILLER.test(cmd || '') ? ext('x-proc-os-kill', 'OS process control', 'subprocess') : ext('x-proc-' + (cmd || 'dynamic').replace(/[^\w.-]/g, '_').slice(0, 40), cmd ? cmd : 'other processes', 'subprocess');
 const E = new Map();
-const lineIndex = (text) => { const a = [0]; for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) a.push(i + 1); return a; };
-const lineAt = (idx, pos) => { let lo = 0, hi = idx.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (idx[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
 let CUR = null;
 const add = (i, to, kind, sym, line, typeOnly = 0) => {
   if (to == null || to === i) return; const f = F[i], nf = isTestLine(f, line) ? 1 : 0, M = CUR || E;
@@ -505,7 +553,7 @@ const traceName = (rel, text, name, depth = 0) => {
     for (const g of F) {
       if (g.lang !== 'js' || !g.text || g.rel === rel || !g.text.includes('<' + comp)) continue;
       for (const m of g.text.matchAll(new RegExp('\\b' + esc + '=\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\(\\s*(?:([\'"`])([^\'"`]*)\\2)?', 'g'))) vals.push(fnReturnsPath(g.rel, g.text, m[1], m[3] ?? null));
-      for (const m of g.text.matchAll(new RegExp('<' + comp + '\\b[^>]*?(?:\\{\\s*' + esc + '\\s*\\}|\\b' + esc + '=\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\})', 'g'))) vals.push(traceName(g.rel, g.text, m[1] || name, depth + 1));
+      for (const m of g.text.matchAll(new RegExp('<' + reEsc(comp) + '\\b[^>]*?(?:\\{\\s*' + esc + '\\s*\\}|\\b' + esc + '=\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\})', 'g'))) vals.push(traceName(g.rel, g.text, m[1] || name, depth + 1));
     }
     return vals.length && vals.every((v) => typeof v === 'string' && v.startsWith('/')) ? vals[0] : null;
   }
@@ -542,10 +590,11 @@ function scanFile(f, i) {
   let SBL; const netView = (L) => { if (SBL === undefined) SBL = /\b(fetch|axios|got|ky|ofetch|WebSocket|EventSource|https?\.)/.test(T) ? codeOnly(T, f.lang, true).split('\n') : null; return SBL ? SBL[L - 1] : null; };
   if (f.lang === 'rust') {
     const tst = (L) => (f.modsAt && f.modsAt[L - 1]) || [];
-    const localMods = new Set([...C.matchAll(/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+([a-z_][a-z0-9_]*)[ \t]*;/gm)].map((x) => x[1]));
+    const localMods = new Set([...C.matchAll(/^[ \t]*(?:pub(?:\([^)\n]{0,40}\))?[ \t]+)?mod[ \t]+([a-z_][a-z0-9_]*)[ \t]*;/gm)].map((x) => x[1]));
     const local = (p) => (localMods.has(p.split('::')[0]) ? 'self::' + p : p);
-    for (const m of C.matchAll(/\buse\s+([^;]+);/g)) { const ln = at(m.index); { const head = m[1].trim().split('::')[0]; if (!rsMod[head] && !['crate', 'self', 'super', 'std', 'core', 'alloc'].includes(head)) { const svc = sdkOf(head); if (svc) add(i, svc, 'net', head, ln); } } for (const p of expandUse(m[1])) { const r = resolveRs(f, p.startsWith('::') ? p.slice(2) : local(p), 0, tst(ln)); if (r) addRs(i, r, ln); } }
-    const masked = C.replace(/\buse\s+[^;]+;/g, (s) => s.replace(/[^\n]/g, ' '));
+    const useAt = stmts(C, /\buse\s+/g);
+    for (const m of useAt) { const ln = at(m.index); { const head = m[1].trim().split('::')[0]; if (!rsMod[head] && !['crate', 'self', 'super', 'std', 'core', 'alloc'].includes(head)) { const svc = sdkOf(head); if (svc) add(i, svc, 'net', head, ln); } } for (const p of expandUse(m[1])) { const r = resolveRs(f, p.startsWith('::') ? p.slice(2) : local(p), 0, tst(ln)); if (r) addRs(i, r, ln); } }
+    let masked = '', mp = 0; for (const u of useAt) { masked += C.slice(mp, u.index) + C.slice(u.index, u.end).replace(/[^\n]/g, ' '); mp = u.end; } masked += C.slice(mp);
     let netCalled = false, netType = null;
     masked.split('\n').forEach((ln, li) => { const L = li + 1, orig = OL[li] || '';
       for (const m of ln.matchAll(/\b(crate|super|self|[a-z_][a-z0-9_]*)::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)/g)) { if (m[1] !== 'crate' && m[1] !== 'super' && m[1] !== 'self' && !rsMod[m[1]] && !localMods.has(m[1])) continue; if (m.index > 0 && ln[m.index - 1] === ':') continue; const r = resolveRs(f, local(m[1] + '::' + m[2]), 0, tst(L)); if (r) addRs(i, r, L); }
@@ -555,7 +604,7 @@ function scanFile(f, i) {
     });
     if (!netCalled && netType) net(i, netType[0], netType[1]);
   } else if (f.lang === 'js') {
-    for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{}\s,]+?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
+    for (const m of C.matchAll(/(?:^|[^\w$.])(?:import|export)\s+(type\s+)?(?:([\w$*{}\s,]{1,2000}?)\s+from\s+)?['"]([^'"\n]+)['"]|(?:import|require)\(\s*['"]([^'"\n]+)['"]\s*\)|new\s+URL\(\s*['"](\.[^'"\n]+)['"]\s*,\s*import\.meta\.url/g)) {
       const spec = m[3] || m[4] || m[5], L = at(m.index + (/^[\w$]/.test(m[0]) ? 0 : 1)); const to = resolveJs(f.rel, spec); if (to == null) { const svc = !spec.startsWith('.') && sdkOf(spec); if (svc && !typeOnlyImport(m[1], m[2])) add(i, svc, 'net', spec, L); continue; }
       const typeExpr = m[4] != null && /(?:[:<|&,]|\btypeof)\s*$/.test(C.slice(Math.max(0, m.index - 12), m.index + (/^[\w$]/.test(m[0]) ? 0 : 1))) && /^\s*\.\s*[A-Za-z_$][\w$]*(?!\s*\()/.test(C.slice(m.index + m[0].length));
       const allType = m[1] || typeExpr ? 1 : 0;
@@ -581,7 +630,7 @@ function scanFile(f, i) {
     });
   } else if (f.lang === 'python') {
     const pkg = pyModOf(f).slice(0, -1); const isInit = /__init__\.py$/.test(f.rel); const here = isInit ? pyModOf(f).slice(0, -1).concat([]) : pkg;
-    for (const m of C.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)/gm)) {
+    for (const m of upTo(C, /^[ \t]*from[ \t]+(\.*)(\w[\w.]*|)[ \t]+import[ \t]+(?=[^\s#])/gm, '(', ')', /[^\n#]+/y)) {
       const L = at(m.index), dots = m[1].length, names = m[3].replace(/[()\n\\]/g, ' ').split(',').map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean);
       let baseMod; if (dots) { const up = here.slice(0, Math.max(0, here.length - (dots - 1))); baseMod = up.concat(m[2] ? m[2].split('.') : []).join('.'); } else baseMod = m[2];
       if (!dots && m[2] && resolvePy(m[2]) == null) { const svc = sdkOf(m[2].split('.')[0]) || sdkOf(m[2]); if (svc) add(i, svc, 'net', m[2], L); }
@@ -591,11 +640,12 @@ function scanFile(f, i) {
     eachLine((ln, L) => {
       const c = ln.match(/\bsubprocess\.(?:run|Popen|call|check_output|check_call)\(\s*\[?\s*f?['"]([^'"\s]+)/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', 'subprocess: ' + c[1], L); else if (/\b(subprocess\.(run|Popen|call|check_output|check_call)|os\.(system|popen)|asyncio\.create_subprocess_\w+)\(/.test(ln)) add(i, procId(''), 'spawn', 'subprocess(…)', L);
       if (/\b(requests|httpx|aiohttp|urllib\.request|urllib3|grpc)\.\w+\(/.test(ln)) net(i, L, (ln.match(/\b(requests|httpx|aiohttp|urllib|grpc)/) || ['', 'http'])[1]);
-      if (/\bopen\([^)]*,\s*['"][wax]b?\+?['"]|\.write_(text|bytes)\(|\bshutil\.(copy\w*|move|rmtree)\(|\bos\.(remove|unlink|rename|replace|makedirs)\(/.test(ln)) write(i, L);
+      if (/\bopen\([^)\n]{0,400},\s*['"][wax]b?\+?['"]|\.write_(text|bytes)\(|\bshutil\.(copy\w*|move|rmtree)\(|\bos\.(remove|unlink|rename|replace|makedirs)\(/.test(ln)) write(i, L);
     });
   } else if (f.lang === 'go') {
-    const imports = []; for (const m of C.matchAll(/^import\s*\(([\s\S]*?)^\)/gm)) for (const x of m[1].matchAll(/^\s*(?:[\w.]+\s+)?"([^"]+)"/gm)) imports.push([x[1], at(m.index + x.index)]);
-    for (const m of C.matchAll(/^import\s+(?:[\w.]+\s+)?"([^"]+)"/gm)) imports.push([m[1], at(m.index)]);
+    const imports = []; let goNext = 0;
+    for (const m of C.matchAll(/^import[ \t]*\(/gm)) { if (m.index < goNext) continue; const a = m.index + m[0].length, b = C.indexOf('\n)', a); if (b < 0) break; goNext = b + 2; for (const x of C.slice(a, b + 1).matchAll(/^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"/gm)) imports.push([x[1], at(a + x.index)]); }
+    for (const m of C.matchAll(/^import[ \t]+(?:[\w.]+[ \t]+)?"([^"\n]+)"/gm)) imports.push([m[1], at(m.index)]);
     for (const [imp, L] of imports) { const to = resolveGo(imp); if (to == null) { const svc = sdkOf(imp); if (svc) add(i, svc, 'net', imp, L); } if (to != null) add(i, to, 'import', imp.split('/').pop(), L); }
     eachLine((ln, L) => {
       const c = ln.match(/exec\.Command(?:Context)?\(\s*(?:\w+,\s*)?"([^"]+)"/); if (c) add(i, procId(path.posix.basename(c[1])), 'spawn', `exec.Command("${c[1]}")`, L); else if (/exec\.Command(Context)?\(/.test(ln)) add(i, procId(''), 'spawn', 'exec.Command(…)', L);
@@ -613,10 +663,11 @@ let CHANGE = null;
   const mb = !baseRef ? '' : baseArg ? (tryGit('merge-base', baseArg, 'HEAD') || tryGit('rev-parse', '--verify', baseArg + '^{commit}')) : tryGit('rev-parse', 'HEAD');
   if (baseArg && !mb) warnings.push(`--base ${baseArg}: not a commit this repository knows.`);
   if (mb) {
-    const raw = (...a) => { try { return execFileSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: 1 << 30 }); } catch { return null; } };
+    const raw = (...a) => { try { return gitRun(ROOT, a); } catch { return null; } };
+    const rawCapped = (...a) => { try { return gitRun(ROOT, a, MAX_CODE); } catch { return null; } };
     const isCode = (p) => CODE.test(p) && !SKIP.test(p), entries2 = [];
-    const status = new Map(), z = (raw('diff', '--name-status', '-M', '-z', mb) || '').split('\0'); for (let k = 0; k < z.length - 1;) { const st = z[k++]; if (!st) continue; if (st[0] === 'R' || st[0] === 'C') { const from = z[k++], to = z[k++]; status.set(to, ['R', from]); } else status.set(z[k++], [st[0], null]); }
-    const nz = (raw('diff', '--numstat', '-M', '-z', mb) || '').split('\0'); for (let k = 0; k < nz.length - 1;) { const head = nz[k++]; if (!head) continue; const [a, d, p] = head.split('\t'); let pth = p; if (!p) { k++; pth = nz[k++]; } const s = status.get(pth); if (s) s.push(a === '-' ? 0 : +a, d === '-' ? 0 : +d); }
+    const status = new Map(), z = (raw('diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--name-status', '-M', '-z', mb) || '').split('\0'); for (let k = 0; k < z.length - 1;) { const st = z[k++]; if (!st) continue; if (st[0] === 'R' || st[0] === 'C') { const from = z[k++], to = z[k++]; status.set(to, ['R', from]); } else status.set(z[k++], [st[0], null]); }
+    const nz = (raw('diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--numstat', '-M', '-z', mb) || '').split('\0'); for (let k = 0; k < nz.length - 1;) { const head = nz[k++]; if (!head) continue; const [a, d, p] = head.split('\t'); let pth = p; if (!p) { k++; pth = nz[k++]; } const s = status.get(pth); if (s) s.push(a === '-' ? 0 : +a, d === '-' ? 0 : +d); }
     for (const p of (raw('ls-files', '--others', '--exclude-standard', '-z') || '').split('\0').filter(Boolean)) if (!status.has(p)) { const i = fileSet.get(p); status.set(p, ['A', null, i != null ? F[i].lines - (F[i].text.endsWith('\n') ? 1 : 0) : 0, 0]); }
     const deps = [], gone = [], nHead = F.length, aliased = [];
     const extHead = new Map(EXT), reexportsHead = new Map(reexports);
@@ -631,7 +682,7 @@ let CHANGE = null;
       const cur = new Map(); for (const e of E.values()) if (e.i === i) cur.set(`${e.to}|${e.kind}|${e.nf}`, e);
       let bas = new Map();
       if (st !== 'A') {
-        const text = raw('show', `${mb}:${from || p}`);
+        const text = rawCapped('show', '--no-textconv', `${mb}:${from || p}`);
         if (text != null) {
           const fb = Object.assign({}, F[i], { text, lines: text.split('\n').length, modsAt: null, testAt: null });
           fb.code = codeOnly(text, fb.lang, fb.lang === 'rust' || fb.lang === 'python'); innerMods(fb);
@@ -656,16 +707,15 @@ let CHANGE = null;
 mark("IPC");
 {
   const cmds = new Map();
-  F.forEach((f, i) => { if (f.lang !== 'rust') return; for (const m of f.code.matchAll(/#\[(?:tauri::)?command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_][a-z0-9_]*)/g)) if (!cmds.has(m[1])) cmds.set(m[1], i); });
+  F.forEach((f, i) => { if (f.lang !== 'rust') return; for (const m of f.code.matchAll(/#\[(?:tauri::)?command[^\]]{0,400}\]\s*(?:#\[[^\]]{0,400}\]\s*)*(?:pub(?:\([^)\n]{0,40}\))?\s+)?(?:async\s+)?fn\s+([a-z_][a-z0-9_]*)/g)) if (!cmds.has(m[1])) cmds.set(m[1], i); });
   const wrapCache = new Map();
   const wrappers = (k) => {
-    if (wrapCache.has(k)) return wrapCache.get(k); const C = F[k].code || '', names = new Map();
-    for (const m of C.matchAll(/(?:function\s+([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*(?:=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=>|\((?=[^)]*\)\s*(?::[^{]{0,80})?\{)))/g)) {
+    if (wrapCache.has(k)) return wrapCache.get(k); const C = F[k].code || '', names = new Map(), braces = pairsOf(C, 123, 125), braceAt = nextOf(C, '{'), calls = [...C.matchAll(/\binvoke\s*(?:<[^>]{0,200}>)?\s*\(\s*[A-Za-z_$]/g)].map((x) => x.index); let LI = null;
+    for (const m of C.matchAll(/(?:function\s+([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*(?:=\s*(?:async\s*)?(?:\([^)]{0,300}\)|[A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=>|\((?=[^)]{0,300}\)\s*(?::[^{]{0,80})?\{)))/g)) {
       const name = m[1] || m[2]; if (!name || ['if', 'for', 'while', 'switch', 'catch', 'return', 'function'].includes(name)) continue;
-      let k2 = C.indexOf('{', m.index + m[0].length - 1), d = 0, e = k2; if (k2 < 0 || k2 - m.index > 300) continue;
-      for (; e < C.length; e++) { if (C[e] === '{') d++; else if (C[e] === '}' && --d === 0) break; }
-      const body = C.slice(k2, e), call = /\binvoke\s*(?:<[^>]*>)?\s*\(\s*[A-Za-z_$]/.exec(body);
-      if (call && !names.has(name)) names.set(name, lineAt(lineIndex(F[k].text), k2 + call.index));
+      const k2 = braceAt(m.index + m[0].length - 1); if (k2 < 0 || k2 - m.index > 300) continue;
+      const close = braces.get(k2), e = close == null ? C.length : close; let lo = 0, hi = calls.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (calls[mid] < k2) lo = mid + 1; else hi = mid; }
+      if (lo < calls.length && calls[lo] < e && !names.has(name)) names.set(name, lineAt(LI || (LI = lineIndex(F[k].text)), calls[lo]));
     }
     wrapCache.set(k, names); return names;
   };
@@ -673,7 +723,7 @@ mark("IPC");
   if (cmds.size) F.forEach((f, i) => {
     if (f.lang !== 'js') return;
     const LI = lineIndex(f.text), selfInvokes = /\binvoke\s*(?:<[^>]*>)?\s*\(\s*[A-Za-z_$]/.test(f.code);
-    const imported = new Map(); for (const m of f.code.matchAll(/\bimport\s+(?:type\s+)?(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)) { const to = resolveJs(f.rel, m[3]); if (to == null) continue; if (m[1]) imported.set(m[1], to); for (const n of (m[2] || '').split(',')) { const p = n.trim().replace(/^type\s+/, '').split(/\s+as\s+/); if (p[0]) imported.set((p[1] || p[0]).trim(), to); } }
+    const imported = new Map(); for (const m of f.code.matchAll(/\bimport\s+(?:type\s+)?(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\{([^}]{0,4000})\})?\s*from\s*['"]([^'"\n]+)['"]/g)) { const to = resolveJs(f.rel, m[3]); if (to == null) continue; if (m[1]) imported.set(m[1], to); for (const n of (m[2] || '').split(',')) { const p = n.trim().replace(/^type\s+/, '').split(/\s+as\s+/); if (p[0]) imported.set((p[1] || p[0]).trim(), to); } }
     const notCall = (at, len) => /(?:[=!]==?|(?<!\|)\|)\s*$/.test(f.code.slice(Math.max(0, at - 6), at)) || /^\s*(?:[=!]==?|\|(?!\|))/.test(f.code.slice(at + len, at + len + 6));
     for (const m of f.code.matchAll(/['"`]([a-z_][a-z0-9_]*)['"`]/g)) {
       const to = cmds.get(m[1]); if (to == null || notCall(m.index, m[0].length)) continue;
@@ -734,7 +784,7 @@ const entries = new Set();
   F.forEach((f, i) => {
     const b = path.posix.basename(f.rel);
     if (f.lang === 'rust' && (/(^|\/)src\/(main|lib)\.rs$/.test(f.rel) || /(^|\/)(build\.rs|src\/bin\/[^/]+\.rs)$/.test(f.rel) || /(^|\/)(tests|benches|examples)\/[^/]+\.rs$/.test(f.rel))) entries.add(i);
-    if (f.lang === 'go' && /^\s*package\s+main\b/m.test(f.code)) entries.add(i);
+    if (f.lang === 'go' && /^[ \t]*package[ \t]+main\b/m.test(f.code)) entries.add(i);
     if (f.lang === 'python' && (b === '__main__.py' || /^if\s+__name__\s*==\s*['"]__main__['"]/m.test(f.text) || b === 'manage.py' || b === 'wsgi.py' || b === 'asgi.py')) entries.add(i);
     if (f.lang === 'js' && (/(^|\/)(routes|pages|app)\/.*(\+(page|layout|server|error)(@[^/.]*)?|page|layout|route|loading|error)(\.[\w]+)*\.(svelte|tsx?|jsx?|vue)$/.test(f.rel) || /(^|\/)(hooks(\.(server|client))?|instrumentation\.server|service-worker|sw)\.(ts|js)$/.test(f.rel) || /(^|\/)src\/params\/[^/]+\.(ts|js)$/.test(f.rel) || /(^|\/)supabase\/functions\/[^/_][^/]*\/index\.(ts|js|tsx)$/.test(f.rel))) entries.add(i);
   });
@@ -749,11 +799,11 @@ const entries = new Set();
       if (pos.length) rels.forEach((r, i) => { if (pos.some((x) => x.test(r)) && !neg.some((x) => x.test(r))) entries.add(i); });
     }
   }
-  for (const p of all.filter((x) => /(^|\/)bunfig\.toml$/.test(x) && !SKIP.test(x))) for (const m of (read(p) || '').matchAll(/^\s*preload\s*=\s*\[([^\]]*)\]/gm)) for (const s of m[1].matchAll(/["']([^"']+)["']/g)) tryJs(dirOf(p), s[1]);
+  for (const p of all.filter((x) => /(^|\/)bunfig\.toml$/.test(x) && !SKIP.test(x))) for (const m of upTo(read(p) || '', /^[ \t]*preload[ \t]*=[ \t]*(?=\[)/gm, '[', ']')) for (const s of m[3].matchAll(/["']([^"']+)["']/g)) tryJs(dirOf(p), s[1]);
   F.forEach((f, i) => { if (f.lang === 'js' && /(^|\/)(static|public)\/[^]*\.(js|mjs)$/.test(f.rel) && manifests.some((m) => /package\.json$/.test(m) && f.rel.startsWith((dirOf(m) ? dirOf(m) + '/' : '') + (f.rel.includes('/static/') || f.rel.startsWith('static/') ? 'static/' : 'public/')))) entries.add(i); });
   for (const p of all.filter((x) => /(^|\/)Dockerfile[\w.-]*$/.test(x) && !SKIP.test(x))) {
     const d = dirOf(p), up = dirOf(d);
-    for (const m of read(p).matchAll(/^\s*(?:CMD|ENTRYPOINT)\s+(.+)$/gm)) {
+    for (const m of read(p).matchAll(/^[ \t]*(?:CMD|ENTRYPOINT)[ \t]+(.+)$/gm)) {
       const toks = m[1].trim().startsWith('[') ? [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]) : m[1].trim().split(/\s+/);
       toks.forEach((t, k) => {
         if (/\.(ts|tsx|js|mjs|cjs|py)$/.test(t)) { const tail = t.replace(/^\/?(app|usr\/src\/app|srv|code)\//, '').replace(/^\.\//, ''); for (const c of [path.posix.join(d, tail), path.posix.join(up, tail), tail]) { const i = fileSet.get(path.posix.normalize(c)); if (i != null) { entries.add(i); break; } } }
@@ -781,7 +831,7 @@ const pathRefs = [];
 }
 {
   for (const m of manifests.filter((x) => /package\.json$/.test(x) && !SKIP.test(x))) {
-    const j = readJson(path.join(ROOT, m)) || {}, deps = Object.assign({}, j.dependencies, j.devDependencies, j.peerDependencies), base = dirOf(m) ? dirOf(m) + '/' : '';
+    const j = readJson(path.join(ROOT, m)) || {}, deps = Object.assign(Object.create(null), j.dependencies, j.devDependencies, j.peerDependencies), base = dirOf(m) ? dirOf(m) + '/' : '';
     const under = (re) => F.forEach((f, i) => { if (f.lang === 'js' && f.rel.startsWith(base) && re.test(f.rel.slice(base.length)) && !RX.test.test(f.rel)) entries.add(i); });
     if (deps.next) under(/^(src\/)?(app\/(.*\/)?(page|layout|route|loading|error|global-error|not-found|template|default|opengraph-image|twitter-image|icon|apple-icon|sitemap|robots|manifest)\.(tsx?|jsx?|mdx?)|pages\/.+\.(tsx?|jsx?|mdx?)|(middleware|instrumentation(-client)?)\.(ts|js))$/);
     if (deps.nuxt) under(/^(app\.vue|error\.vue|app\.config\.(ts|js)|(pages|layouts|middleware|plugins|server)\/.+)$/);
@@ -793,7 +843,7 @@ const pathRefs = [];
       const names = [];
       for (const [f, i] of files) {
         const r = f.rel.slice(base.length);
-        const c = /^components\/(.+)\.vue$/.exec(r); if (c) { const pascal = c[1].split('/').map((s) => s.replace(/(^|[-_])(\w)/g, (_, __, ch) => ch.toUpperCase())).join(''); const own = pascal.replace(/^.*?([A-Z][a-z0-9]*[^A-Z]*)$/, '$1'); for (const n of new Set([pascal, path.posix.basename(c[1]).replace(/(^|[-_])(\w)/g, (_, __, ch) => ch.toUpperCase())])) names.push([i, n, new RegExp('<(?:' + n + '|' + n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase() + ')[\\s/>]')]); void own; }
+        const c = /^components\/(.+)\.vue$/.exec(r); if (c) { const pascal = c[1].split('/').map((s) => s.replace(/(^|[-_])(\w)/g, (_, __, ch) => ch.toUpperCase())).join(''); const own = pascal.replace(/^.*?([A-Z][a-z0-9]*[^A-Z]*)$/, '$1'); for (const n of new Set([pascal, path.posix.basename(c[1]).replace(/(^|[-_])(\w)/g, (_, __, ch) => ch.toUpperCase())])) names.push([i, n, new RegExp('<(?:' + reEsc(n) + '|' + reEsc(n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()) + ')[\\s/>]')]); void own; }
         if (/^(composables|utils)\/[^/]+\.(ts|js)$/.test(r)) for (const m2 of f.code.matchAll(/\bexport\s+(?:const|function|async\s+function|let)\s+([A-Za-z_$][\w$]*)/g)) names.push([i, m2[1], new RegExp('\\b' + m2[1].replace(/\$/g, '\\$') + '\\s*[(<]')]);
       }
       for (const [f, i] of files) for (const [to, n, re] of names) { if (to === i) continue; const mm = re.exec(f.text); if (mm) add(i, to, 'import', n + ' (auto-import)', lineAt(lineIndex(f.text), mm.index)); }
@@ -801,15 +851,15 @@ const pathRefs = [];
   }
   const tryJs2 = (dir, spec) => { if (!spec || typeof spec !== 'string') return; const i = findFile(path.posix.join(dir, spec.replace(/^\.\//, ''))); if (i != null) entries.add(i); };
   const handlerFile = (dir, h) => { const stem = h.replace(/\.[A-Za-z_$][\w$]*$/, ''); for (const ext of ['.ts', '.js', '.mjs', '.cjs', '.py', '']) { const i = fileSet.get(path.posix.normalize(path.posix.join(dir, stem + ext))); if (i != null) return i; } return null; };
-  for (const p of all.filter((x) => /(^|\/)serverless\.ya?ml$/.test(x) && !SKIP.test(x))) for (const m of (read(p) || '').matchAll(/^\s*handler:\s*["']?([\w./-]+)["']?\s*$/gm)) { const i = handlerFile(dirOf(p), m[1]); if (i != null) entries.add(i); }
+  for (const p of all.filter((x) => /(^|\/)serverless\.ya?ml$/.test(x) && !SKIP.test(x))) for (const m of (read(p) || '').matchAll(/^[ \t]*handler:[ \t]*["']?([\w./-]+)["']?[ \t]*$/gm)) { const i = handlerFile(dirOf(p), m[1]); if (i != null) entries.add(i); }
   for (const p of all.filter((x) => /(^|\/)(template|samconfig)[\w.-]*\.ya?ml$/.test(x) && !SKIP.test(x))) { const t = read(p) || ''; if (!/AWS::Serverless::Function/.test(t)) continue; for (const blk of t.split(/AWS::Serverless::Function/).slice(1)) { const cu = (/CodeUri:\s*["']?([\w./-]+)/.exec(blk) || [])[1] || '', h = (/Handler:\s*["']?([\w./-]+)/.exec(blk) || [])[1]; if (h) { const i = handlerFile(path.posix.join(dirOf(p), cu), h); if (i != null) entries.add(i); } } }
-  for (const p of all.filter((x) => /(^|\/)wrangler\.(toml|jsonc?)$/.test(x) && !SKIP.test(x))) { const m = /["']?main["']?\s*[=:]\s*["']([^"']+)["']/.exec(read(p) || ''); if (m) tryJs2(dirOf(p), m[1]); }
+  for (const p of all.filter((x) => /(^|\/)wrangler\.(toml|jsonc?)$/.test(x) && !SKIP.test(x))) { const m = /["']?main["']?\s*[=:]\s*["']([^"'\n]{1,1000})["']/.exec(read(p) || ''); if (m) tryJs2(dirOf(p), m[1]); }
   for (const p of all.filter((x) => /(^|\/)vercel\.json$/.test(x) && !SKIP.test(x))) { const base = dirOf(p) ? dirOf(p) + '/' : ''; F.forEach((f, i) => { if (f.lang === 'js' && f.rel.startsWith(base + 'api/') && !RX.test.test(f.rel)) entries.add(i); }); }
-  for (const p of all.filter((x) => /(^|\/)netlify\.toml$/.test(x) && !SKIP.test(x))) { const d2 = (/^\s*directory\s*=\s*["']([^"']+)["']/m.exec(read(p) || '') || [])[1] || 'netlify/functions', base = path.posix.join(dirOf(p), d2) + '/'; F.forEach((f, i) => { if (f.rel.startsWith(base) && !RX.test.test(f.rel)) entries.add(i); }); }
+  for (const p of all.filter((x) => /(^|\/)netlify\.toml$/.test(x) && !SKIP.test(x))) { const d2 = (/^[ \t]*directory[ \t]*=[ \t]*["']([^"'\n]+)["']/m.exec(read(p) || '') || [])[1] || 'netlify/functions', base = path.posix.join(dirOf(p), d2) + '/'; F.forEach((f, i) => { if (f.rel.startsWith(base) && !RX.test.test(f.rel)) entries.add(i); }); }
   for (const p of all.filter((x) => /(^|\/)deno\.jsonc?$/.test(x) && !SKIP.test(x))) { const j2 = readJson(path.join(ROOT, p)) || {}; for (const cmd of Object.values(j2.tasks || {})) for (const tok of String(cmd).split(/\s+/)) if (/\.(ts|tsx|js|mjs)$/.test(tok)) tryJs2(dirOf(p), tok); if (typeof j2.main === 'string') tryJs2(dirOf(p), j2.main); }
-  for (const p of all.filter((x) => /(^|\/)(pyproject\.toml|setup\.py|setup\.cfg)$/.test(x) && !SKIP.test(x))) { const t = read(p) || ''; for (const m of t.matchAll(/["']?[\w.-]+["']?\s*=\s*["']([a-z_][\w.]*):[\w.]+["']|["'][\w.-]+\s*=\s*([a-z_][\w.]*):[\w.]+["']/g)) { const i = resolvePy(m[1] || m[2]); if (i != null) entries.add(i); } }
+  for (const p of all.filter((x) => /(^|\/)(pyproject\.toml|setup\.py|setup\.cfg)$/.test(x) && !SKIP.test(x))) { const t = read(p) || ''; for (const m of t.matchAll(/(?<![\w.-])["']?[\w.-]+["']?[ \t]*=[ \t]*["']([a-z_][\w.]*):[\w.]+["']|["'][\w.-]+[ \t]*=[ \t]*([a-z_][\w.]*):[\w.]+["']/g)) { const i = resolvePy(m[1] || m[2]); if (i != null) entries.add(i); } }
   if (all.some((p) => /(^|\/)(pyproject\.toml|requirements[\w.-]*\.txt)$/.test(p) && /\bcelery\b/i.test(read(p) || ''))) F.forEach((f, i) => { if (f.lang === 'python' && /(^|\/)tasks\.py$/.test(f.rel) && !RX.test.test(f.rel)) entries.add(i); });
-  for (const p of all.filter((x) => /(^|\/)alembic\.ini$/.test(x) && !SKIP.test(x))) { const loc = (/^\s*script_location\s*=\s*(\S+)/m.exec(read(p) || '') || [])[1]; if (!loc) continue; const base = path.posix.join(dirOf(p), loc.replace(/^%\(here\)s\/?/, '')) + '/'; F.forEach((f, i) => { if (f.lang === 'python' && f.rel.startsWith(base) && (/\/env\.py$/.test(f.rel) || f.rel.startsWith(base + 'versions/'))) entries.add(i); }); }
+  for (const p of all.filter((x) => /(^|\/)alembic\.ini$/.test(x) && !SKIP.test(x))) { const loc = (/^[ \t]*script_location[ \t]*=[ \t]*(\S+)/m.exec(read(p) || '') || [])[1]; if (!loc) continue; const base = path.posix.join(dirOf(p), loc.replace(/^%\(here\)s\/?/, '')) + '/'; F.forEach((f, i) => { if (f.lang === 'python' && f.rel.startsWith(base) && (/\/env\.py$/.test(f.rel) || f.rel.startsWith(base + 'versions/'))) entries.add(i); }); }
   if (all.some((p) => /(^|\/)manage\.py$/.test(p)) || all.some((p) => /(^|\/)(pyproject\.toml|requirements[\w.-]*\.txt)$/.test(p) && /\bdjango\b/i.test(read(p) || ''))) {
     const appDirs = new Set(all.filter((p) => /(^|\/)apps\.py$/.test(p)).map(dirOf));
     F.forEach((f, i) => { if (f.lang !== 'python' || RX.test.test(f.rel)) return; const d = dirOf(f.rel), b = path.posix.basename(f.rel);
@@ -831,7 +881,7 @@ const pathRefs = [];
   }
   for (const p of all.filter((x) => /(^|\/)pyproject\.toml$/.test(x) && !SKIP.test(x))) {
     const t = read(p) || '', d = dirOf(p), pk = [];
-    for (const m of t.matchAll(/^\s*packages\s*=\s*\[([\s\S]*?)\]/gm)) { for (const x of m[1].matchAll(/include\s*=\s*"([^"]+)"/g)) pk.push(x[1]); if (!/include\s*=/.test(m[1])) for (const x of m[1].matchAll(/"([^"]+)"/g)) pk.push(x[1]); }
+    for (const m of upTo(t, /^[ \t]*packages[ \t]*=[ \t]*(?=\[)/gm, '[', ']').map((x) => ({ 1: x[3].slice(1, -1) }))) { for (const x of m[1].matchAll(/include\s*=\s*"([^"]+)"/g)) pk.push(x[1]); if (!/include\s*=/.test(m[1])) for (const x of m[1].matchAll(/"([^"]+)"/g)) pk.push(x[1]); }
     for (const q of pk) { const base = path.posix.join(d, q).replace(/\/$/, '') + '/'; F.forEach((f, i) => { if (f.lang === 'python' && f.rel.startsWith(base) && !RX.test.test(f.rel)) entries.add(i); }); }
   }
   const runs = new Set(entries); for (const e of E.values()) if (typeof e.to === 'number' && (F[e.to].lang === 'python' || F[e.to].lang === 'go')) runs.add(e.to);
@@ -852,7 +902,7 @@ const mentions = [];
     const dottedRe = dotted.map((s) => [s, new RegExp('(^|[^\\w$-])' + esc(s) + '([^\\w$-]|$)')]);
     for (const p of hay) {
       if (/(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|composer\.lock)$/.test(p)) continue;
-      let t; if (fileSet.has(p)) t = F[fileSet.get(p)].text; else { t = readCapped(path.join(ROOT, p), 2_000_000); if (t == null) continue; }
+      let t; if (fileSet.has(p)) t = F[fileSet.get(p)].text; else { t = readCapped(path.join(ROOT, p)); if (t == null) continue; }
       if (words.size) for (const w of t.split(/[^\w$-]+/)) if (words.has(w)) hit(w, p);
       for (const [s, re] of dottedRe) if (t.includes(s) && re.test(t)) hit(s, p);
     }
@@ -913,7 +963,7 @@ const out = {
 };
 const outPath = path.resolve(outArg || `${NAME}.er-arch.json`);
 const draftPath = !MODEL && !outPath.startsWith('/dev/') ? outPath.replace(/\.er-arch\.json$|\.json$/, '') + '.architecture.draft.json' : null;
-for (const p of [outPath, draftPath]) { if (!p || p.startsWith('/dev/')) continue; let isLink = false; try { isLink = fs.lstatSync(p).isSymbolicLink(); } catch {} if (isLink) { console.error(`Refusing to write through a symlink: ${p}`); process.exit(1); } }
+for (const p of [outPath, draftPath]) { if (!p || p.startsWith('/dev/')) continue; let isLink = false; try { isLink = fs.lstatSync(p).isSymbolicLink(); } catch {} if (isLink) { console.error(`Refusing to write through a symlink: ${tty(p)}`); process.exit(1); } }
 const writeOut = (p, data) => { if (p.startsWith('/dev/')) return fs.writeFileSync(p, data); const fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | NOFOLLOW, 0o666); try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); } };
 writeOut(outPath, JSON.stringify(out));
 if (draftPath) {
@@ -930,14 +980,14 @@ if (draftPath) {
   writeOut(draftPath, JSON.stringify(draft, null, 2) + '\n');
 }
 const lines = F.reduce((s, f) => s + f.lines, 0), nfl = F.reduce((s, f) => s + f.nf, 0), langs = {}; F.forEach((f) => { langs[f.lang] = (langs[f.lang] || 0) + f.lines; });
-console.log(`er-arch-extract ${VERSION} (${SELF}) · ${NAME} @ ${COMMIT.slice(0, 10)}${DIRTY ? ' (with local changes)' : ''}`);
+console.log(`er-arch-extract ${VERSION} (${SELF}) · ${tty(NAME)} @ ${COMMIT.slice(0, 10)}${DIRTY ? ' (with local changes)' : ''}`);
 console.log(`  ${F.length} code files, ${lines.toLocaleString()} lines (${Object.entries(langs).map(([k, v]) => `${k} ${Math.round(v / lines * 100)}%`).join(', ')})`);
 console.log(`  ${Math.round(nfl / (lines || 1) * 100)}% non-functional (tests, generated, stories, tooling)`);
 if (AUTO_TOOLING) console.log(`  ${AUTO_TOOLING} file${AUTO_TOOLING > 1 ? 's' : ''} recognised as build tooling (code generators, xtask, package.json build scripts)`);
-if (CHANGE) { const fa = CHANGE.files.reduce((s, x) => s + x[3], 0), fd = CHANGE.files.reduce((s, x) => s + x[4], 0), up = CHANGE.deps.filter((d) => d[4] > 0 && !d[3]).length, dn = CHANGE.deps.filter((d) => d[4] < 0 && !d[3]).length; console.log(`  change since ${CHANGE.base === 'HEAD' ? 'HEAD (uncommitted)' : CHANGE.base} @ ${CHANGE.mergeBase.slice(0, 10)}: ${CHANGE.files.length} code files, +${fa} −${fd}; ${up} dependencies added, ${dn} removed`); }
+if (CHANGE) { const fa = CHANGE.files.reduce((s, x) => s + x[3], 0), fd = CHANGE.files.reduce((s, x) => s + x[4], 0), up = CHANGE.deps.filter((d) => d[4] > 0 && !d[3]).length, dn = CHANGE.deps.filter((d) => d[4] < 0 && !d[3]).length; console.log(`  change since ${CHANGE.base === 'HEAD' ? 'HEAD (uncommitted)' : tty(CHANGE.base)} @ ${CHANGE.mergeBase.slice(0, 10)}: ${CHANGE.files.length} code files, +${fa} −${fd}; ${up} dependencies added, ${dn} removed`); }
 console.log(`  ${partsMeta.length} parts (${partSource}), ${E.size} file-level dependencies, ${EXT.size} outside systems`);
-for (const w of warnings) console.log(`  warning: ${w}`);
-console.log(`  wrote ${outPath} (${Math.round(fs.statSync(outPath).size / 1024)} KB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-if (draftPath) console.log(`  wrote ${draftPath}\n  No architecture.json found: parts and layers were inferred. Edit the draft and save it as architecture.json in the repo root to declare them.`);
+for (const w of warnings) console.log(`  warning: ${tty(w)}`);
+console.log(`  wrote ${tty(outPath)} (${Math.round(fs.statSync(outPath).size / 1024)} KB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+if (draftPath) console.log(`  wrote ${tty(draftPath)}\n  No architecture.json found: parts and layers were inferred. Edit the draft and save it as architecture.json in the repo root to declare them.`);
 if (TIMINGS) { mark('end'); console.log('\n  timings (' + (typeof Bun !== 'undefined' ? 'bun ' + Bun.version : 'node ' + process.versions.node) + ')'); for (const [s, ms] of __times) if (ms >= 1) console.log(`  ${String(Math.round(ms)).padStart(7)} ms  ${s}`); }
 console.log('\nNext: open er Map, choose Import, and pick the .er-arch.json file.');
