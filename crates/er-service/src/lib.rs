@@ -17,6 +17,7 @@ mod actor;
 pub mod agent_jobs;
 mod ai_extras;
 mod ai_labels;
+pub mod analytics;
 mod annotations;
 mod annotations_resource;
 pub mod app_records;
