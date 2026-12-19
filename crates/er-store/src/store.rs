@@ -88,7 +88,7 @@ impl ArtifactStore {
                 .join("repos")
                 .join(repo.as_str())
                 .join("prs")
-                .join(format!("pr-{number}")),
+                .join(crate::layout::pr_dir_name(*number)),
             Scope::Repo { repo } => self.root.join("repos").join(repo.as_str()),
             Scope::App => self.root.join("app"),
             Scope::Dir(dir) => dir.as_path().to_path_buf(),
@@ -307,22 +307,19 @@ impl ArtifactStore {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
-        let mut scopes: Vec<(u64, Scope)> = entries
+        let mut numbers: Vec<u64> = entries
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter_map(|entry| {
-                let name = entry.file_name();
-                let number: u64 = name.to_str()?.strip_prefix("pr-")?.parse().ok()?;
-                let scope = Scope::Pr {
-                    repo: repo.clone(),
-                    number,
-                };
-                let canonical = self.scope_dir(&scope).file_name()? == name.as_os_str();
-                canonical.then_some((number, scope))
-            })
+            .filter_map(|entry| crate::layout::parse_pr_dir_name(entry.file_name().to_str()?))
             .collect();
-        scopes.sort_unstable_by_key(|(number, _)| *number);
-        scopes.into_iter().map(|(_, scope)| scope).collect()
+        numbers.sort_unstable();
+        numbers
+            .into_iter()
+            .map(|number| Scope::Pr {
+                repo: repo.clone(),
+                number,
+            })
+            .collect()
     }
 
     pub fn list<T: Artifact>(&self, scope: &Scope) -> Result<Vec<T::Slot>, StoreError> {

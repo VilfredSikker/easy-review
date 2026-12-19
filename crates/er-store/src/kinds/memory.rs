@@ -135,13 +135,25 @@ mod tests {
 
     #[test]
     fn unknown_pieces_from_a_newer_writer_are_written_back_unchanged() {
+        for source in [
+            serde_json::json!("bot"),
+            serde_json::json!({"bot": "x"}),
+            serde_json::json!(0),
+            serde_json::json!(null),
+            serde_json::json!(["x"]),
+        ] {
+            round_trips_unchanged(source);
+        }
+    }
+
+    fn round_trips_unchanged(source: serde_json::Value) {
         let dir = tempfile::tempdir().unwrap();
         let store = ArtifactStore::new(dir.path());
         let key = memory_key("acme", "widgets").unwrap();
         let newer = serde_json::json!({
             "id": "bot-1",
             "text": "from a newer writer",
-            "source": "bot",
+            "source": source,
             "origin": {"kind": "bot", "handle": "crawler", "depth": 2},
             "evidence": [],
             "enabled": true,
@@ -167,6 +179,7 @@ mod tests {
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(store.path(&key)).unwrap()).unwrap();
         let entries = raw["payload"]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
         assert_eq!(entries[0], newer);
         assert_eq!(entries[1]["text"], "new");
     }

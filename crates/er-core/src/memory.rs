@@ -19,7 +19,7 @@ pub enum MemorySource {
     Learned,
     User,
     #[serde(untagged)]
-    Unknown(String),
+    Unknown(serde_json::Value),
 }
 
 impl MemorySource {
@@ -28,7 +28,7 @@ impl MemorySource {
             Self::Setup => "setup",
             Self::Learned => "learned",
             Self::User => "user",
-            Self::Unknown(raw) => raw,
+            Self::Unknown(raw) => raw.as_str().unwrap_or("unknown"),
         }
     }
 
@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(artifact.entries.len(), 1);
         assert_eq!(
             artifact.entries[0].source,
-            MemorySource::Unknown("bot".to_string())
+            MemorySource::Unknown(serde_json::json!("bot"))
         );
     }
 
@@ -524,7 +524,7 @@ mod tests {
         let unknown = entry(
             "x",
             "not rendered",
-            MemorySource::Unknown("bot".to_string()),
+            MemorySource::Unknown(serde_json::json!("bot")),
             true,
             false,
         );

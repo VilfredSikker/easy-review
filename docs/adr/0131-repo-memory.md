@@ -22,10 +22,10 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   `repo: "owner/repo"` and the read refuses a payload whose `repo` differs, as
   the risk-rules load does (ADR 0064). An update refuses such a file with an
   error instead of starting from an empty list, so a slug collision or a hand
-  edit never overwrites the other repository's memory. The comparison on read is normalized
-  (lowercase, `.git` stripped), and a write stores that normalized name, so a
-  case variant or a `.git` suffix is not a change. Risk rules keep their `rules_key` key for
-  1.0; ADR 0132 records the split. For 1.0 memory sits only in managed storage,
+  edit never overwrites the other repository's memory. The comparison on read
+  is normalized (lowercase, `.git` stripped), and a write stores that
+  normalized name, so a case variant or a `.git` suffix is not a change. Risk
+  rules keep their `rules_key` key for 1.0; ADR 0132 records the split. For 1.0 memory sits only in managed storage,
   with the buckets it learns from; a copy committed in the repository is later
   work.
 - **The payload and the entry.** The payload is `{ repo, entries }`. An entry
@@ -48,15 +48,22 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   say) does not make an older binary drop the entry (ADR 0056). Only the three
   known sources have a group in the prompt order; an entry with a source this
   build does not know stays in the file and is not rendered. "Stays" means
-  byte-for-byte: an unknown source keeps its string, an unknown origin keeps
-  its raw JSON, and an entry field this build does not know is kept beside the
-  known ones, so a rewrite by this build writes all of them back as read. A
-  known origin kind is the one exception: a field a newer writer added to it
-  is not kept, because the tagged origin has no slot for it.
+  kept value for value, as read, not byte for byte: a rewrite puts unknown
+  entry fields after the known ones, sorts their keys and normalizes how
+  numbers are spelled. An unknown source keeps its raw JSON value, whether a
+  string or a shape such as `{"bot": "x"}`; an unknown origin keeps its raw
+  JSON; and an entry field this build does not know is kept beside the known
+  ones. An origin whose `kind` is known but whose fields do not fit that kind
+  is kept as an unknown origin. Two gaps remain. A field a newer writer adds to
+  a known origin kind is dropped, because the tagged origin has no slot for
+  it. An entry whose known field has the wrong type (`"enabled": "yes"`,
+  `"edited": null`, an `evidence` that is not a list) is dropped on its own
+  (ADR 0079), and the next rewrite erases it.
 - **Origin and edits.** A setup entry records `{file, hash, rule_key}`: the
   instruction file, its hash at that read, and the rule within it. A learned
   entry records `{repeat_key, lens, category}` from the newest record it
-  counted; a user entry has no origin field, and an old file that carries `{"kind":"user"}` still reads. Editing a setup or learned entry sets
+  counted; a user entry has no origin field, and an old file that carries
+  `{"kind":"user"}` still reads. Editing a setup or learned entry sets
   `edited`, and from then on it is a person's: a setup re-run, the condense rule
   and the prompt order treat it as user-owned. A re-run or the rule never
   touches it again.
