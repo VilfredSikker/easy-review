@@ -1,5 +1,5 @@
 use er_core::memory::{MemoryArtifact, MemoryEntry};
-use er_core::slug::repo_storage_slug;
+use er_core::slug::{repo_name, repo_storage_slug};
 
 use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug, DEFAULT_LOCK_TIMEOUT};
 
@@ -11,11 +11,19 @@ fn memory_key(owner: &str, repo: &str) -> anyhow::Result<ArtifactKey<MemoryArtif
     )?)
 }
 
+fn repo_matches(owner: &str, repo: &str, stored: &str) -> bool {
+    let Some((stored_owner, stored_repo)) = stored.split_once('/') else {
+        return false;
+    };
+    repo_name(owner, repo) == repo_name(stored_owner, stored_repo)
+}
+
 pub fn load_memory(owner: &str, repo: &str, store: &ArtifactStore) -> Option<MemoryArtifact> {
     let key = memory_key(owner, repo).ok()?;
-    let expected = format!("{owner}/{repo}");
     match store.read(&key).ok()? {
-        Loaded::Found(stored) if stored.value.repo == expected => Some(stored.value),
+        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => {
+            Some(stored.value)
+        }
         _ => None,
     }
 }
@@ -24,27 +32,34 @@ pub fn update_memory(
     owner: &str,
     repo: &str,
     store: &ArtifactStore,
-    entries: Vec<MemoryEntry>,
-) -> anyhow::Result<()> {
+    change: impl FnOnce(&mut Vec<MemoryEntry>),
+) -> anyhow::Result<bool> {
     let key = memory_key(owner, repo)?;
     let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
+    let mut entries = match store.read(&key)? {
+        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => {
+            stored.value.entries
+        }
+        _ => Vec::new(),
+    };
+    change(&mut entries);
     let artifact = MemoryArtifact {
         repo: format!("{owner}/{repo}"),
         entries,
     };
     if let Loaded::Found(stored) = store.read(&key)? {
         if stored.value == artifact {
-            return Ok(());
+            return Ok(false);
         }
     }
     store.write_durable_locked(&guard, &key, &artifact)?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_core::memory::{MemoryOrigin, MemorySource};
+    use er_core::memory::{upsert, MemoryOrigin, MemorySource};
     use std::time::Duration;
 
     fn entry(id: &str, text: &str) -> MemoryEntry {
@@ -65,7 +80,10 @@ mod tests {
     fn a_round_trip_writes_and_reads_back() {
         let dir = tempfile::tempdir().unwrap();
         let store = ArtifactStore::new(dir.path());
-        update_memory("acme", "widgets", &store, vec![entry("a", "remembered")]).unwrap();
+        update_memory("acme", "widgets", &store, |entries| {
+            entries.push(entry("a", "remembered"));
+        })
+        .unwrap();
         let loaded = load_memory("acme", "widgets", &store).expect("reads back");
         assert_eq!(loaded.repo, "acme/widgets");
         assert_eq!(loaded.entries.len(), 1);
@@ -92,13 +110,20 @@ mod tests {
     fn an_unchanged_write_leaves_the_mtime_alone() {
         let dir = tempfile::tempdir().unwrap();
         let store = ArtifactStore::new(dir.path());
-        let entries = vec![entry("a", "remembered")];
-        update_memory("acme", "widgets", &store, entries.clone()).unwrap();
+        let wrote = update_memory("acme", "widgets", &store, |entries| {
+            upsert(entries, entry("a", "remembered"));
+        })
+        .unwrap();
+        assert!(wrote);
         let path = store.path(&memory_key("acme", "widgets").unwrap());
         let before = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::thread::sleep(Duration::from_millis(50));
-        update_memory("acme", "widgets", &store, entries).unwrap();
+        let wrote_again = update_memory("acme", "widgets", &store, |entries| {
+            upsert(entries, entry("a", "remembered"));
+        })
+        .unwrap();
         let after = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(!wrote_again);
         assert_eq!(before, after);
     }
 
@@ -124,19 +149,14 @@ mod tests {
     fn two_concurrent_updates_both_land() {
         let dir = tempfile::tempdir().unwrap();
         let store = ArtifactStore::new(dir.path());
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
         let mut handles = Vec::new();
         for id in ["a", "b"] {
             let store = store.clone();
-            let barrier = std::sync::Arc::clone(&barrier);
             handles.push(std::thread::spawn(move || {
-                let current = load_memory("acme", "widgets", &store)
-                    .map(|artifact| artifact.entries)
-                    .unwrap_or_default();
-                let mut entries = current;
-                entries.push(entry(id, id));
-                barrier.wait();
-                update_memory("acme", "widgets", &store, entries).unwrap();
+                update_memory("acme", "widgets", &store, |entries| {
+                    entries.push(entry(id, id));
+                })
+                .unwrap();
             }));
         }
         for handle in handles {
