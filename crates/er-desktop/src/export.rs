@@ -118,6 +118,8 @@ mod tests {
             line_start: Some(3),
             line_end: None,
             line_content: String::new(),
+            commit: None,
+            line_text: Vec::new(),
             text: text.into(),
             resolved,
             stale: false,

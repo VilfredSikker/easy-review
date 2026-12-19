@@ -39,6 +39,7 @@ fn context(bucket: &str, repo_root: &str) -> TabContext {
         checkout_root: None,
         branch_diff_hash: String::new(),
         diff_hash: "diff-hash".to_string(),
+        head_oid: None,
     }
 }
 

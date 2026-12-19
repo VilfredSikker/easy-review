@@ -179,6 +179,7 @@
 |    "anchor_status": "original",
 |    "author": "you",
 |    "comment": "Why gone?",
+|    "commit": "9e7fdfa306478f83f0f456c09b487bc368cc4992",
 |    "context_after": [
 |      "let changed_3 = 3; // edited",
 |      "let line_4 = 4;",
@@ -198,6 +199,9 @@
 |    "line_content": "let line_3 = 3;",
 |    "line_end": null,
 |    "line_start": 4,
+|    "line_text": [
+|      "let line_3 = 3;"
+|    ],
 |    "old_line_start": 4,
 |    "outdated": false,
 |    "relocated_at_hash": "8fcee69e11031573c8ead89cada23c42a49863f895d28083b23d7d4684b074fa",

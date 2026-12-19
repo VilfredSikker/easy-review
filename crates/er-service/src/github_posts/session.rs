@@ -115,6 +115,7 @@ pub struct PostedGitHubCommentLocation {
     pub line_start: Option<usize>,
     pub line_end: Option<usize>,
     pub line_content: String,
+    pub line_text: Vec<String>,
     pub context_before: Vec<String>,
     pub context_after: Vec<String>,
     pub old_line_start: Option<usize>,
@@ -134,6 +135,7 @@ pub struct GitHubPostTicket {
     pub started_at: String,
     pub known_ids: HashSet<u64>,
     pub location: PostedGitHubCommentLocation,
+    pub head_oid: Option<String>,
     _in_flight: InFlightGuard,
 }
 
@@ -156,6 +158,7 @@ pub struct PostBegin<'a> {
     pub diff_hash: String,
     pub client_id: String,
     pub expected_head: Option<String>,
+    pub head_oid: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -233,6 +236,7 @@ impl PostSession {
                     input.diff_file,
                     *hunk_idx,
                     *line_start,
+                    *line_end,
                     Some(&side),
                 );
                 let location = PostedGitHubCommentLocation {
@@ -244,6 +248,7 @@ impl PostSession {
                         _ => None,
                     },
                     line_content: anchor.line_content,
+                    line_text: anchor.line_text,
                     context_before: anchor.context_before,
                     context_after: anchor.context_after,
                     old_line_start: anchor.old_line_start,
@@ -278,6 +283,7 @@ impl PostSession {
                     line_start: parent.line_start,
                     line_end: parent.line_end,
                     line_content: parent.line_content.clone(),
+                    line_text: Vec::new(),
                     context_before: parent.context_before.clone(),
                     context_after: parent.context_after.clone(),
                     old_line_start: parent.old_line_start,
@@ -335,6 +341,7 @@ impl PostSession {
             started_at: now_rfc3339(),
             known_ids,
             location,
+            head_oid: input.head_oid,
             _in_flight: guard,
         })
     }
@@ -447,6 +454,7 @@ impl PostSession {
         .map_err(|e| GitHubPostError::RecordFailed(format!("{e}")))?;
         let store_id = format!("gh-{github_id}");
         let location = &ticket.location;
+        let is_reply = location.in_reply_to.is_some();
         let new_comment = er_core::annotations::GithubComment {
             id: store_id.clone(),
             timestamp: created_at,
@@ -455,6 +463,16 @@ impl PostSession {
             line_start: location.line_start,
             line_end: location.line_end,
             line_content: location.line_content.clone(),
+            commit: if is_reply {
+                None
+            } else {
+                ticket.head_oid.clone()
+            },
+            line_text: if is_reply {
+                Vec::new()
+            } else {
+                location.line_text.clone()
+            },
             comment: body,
             in_reply_to: location.in_reply_to.clone(),
             resolved: false,
