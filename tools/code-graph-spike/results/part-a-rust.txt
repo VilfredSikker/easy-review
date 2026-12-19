@@ -1,0 +1,42 @@
+== part A comparison (rust) ==
+sample size: 30
+module-root selected: 12
+ambiguous (multi-def name) sampled defs: 9
+pooled caller-file precision: 1.0000
+pooled caller-file recall:    0.5874
+module-root pooled precision: 1.0000
+per-symbol mean precision:    1.0000
+per-symbol mean recall:       0.6333
+
+sum TP=84 returned=84 truth=143
+
+crates/er-service/src/review_flow/driver/mod.rs:468 advance_review_flow  truth=1 returned=1 tp=1 fp=0 fn=0 root=true amb=false
+crates/er-service/src/review_flow/driver/mod.rs:461 advance_review_flows  truth=2 returned=2 tp=2 fp=0 fn=0 root=true amb=false
+crates/er-service/src/review_flow/driver/mod.rs:1342 flow_notification_message  truth=3 returned=3 tp=3 fp=0 fn=0 root=true amb=false
+crates/er-service/src/review_flow/driver/mod.rs:102 rerun_review_flow  truth=2 returned=2 tp=2 fp=0 fn=0 root=true amb=false
+crates/er-desktop/src/tests/mod.rs:53 git_fixture_command  truth=1 returned=1 tp=1 fp=0 fn=0 root=true amb=false
+crates/er-service/src/config/mod.rs:32 supplement_ai_hub  truth=6 returned=0 tp=0 fp=0 fn=6 root=true amb=true
+crates/er-service/src/config/mod.rs:36 remove_ai_provider  truth=3 returned=0 tp=0 fp=0 fn=3 root=true amb=true
+crates/er-desktop/src/tests/mod.rs:47 path  truth=29 returned=0 tp=0 fp=0 fn=29 root=true amb=true
+crates/er-desktop/src/tests/mod.rs:43 new  truth=12 returned=0 tp=0 fp=0 fn=12 root=true amb=true
+crates/er-service/src/config/mod.rs:26 ai_hub_catalog  truth=1 returned=1 tp=1 fp=0 fn=0 root=true amb=false
+crates/er-desktop/src/tests/mod.rs:67 review_flow_test_state  truth=16 returned=16 tp=16 fp=0 fn=0 root=true amb=false
+crates/er-service/src/config/mod.rs:40 remove_ai_model  truth=2 returned=0 tp=0 fp=0 fn=2 root=true amb=true
+crates/er-github/src/lookup.rs:532 pr_summary_query  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=false
+crates/er-github/src/lookup.rs:525 pr_list_summary_query  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=false
+crates/er-desktop/src/tests/tab_resource_tests.rs:78 with_storage  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+crates/er-desktop/src/tests/tab_resource_tests.rs:71 state  truth=2 returned=0 tp=0 fp=0 fn=2 root=false amb=true
+crates/er-desktop/src/tests/tab_resource_tests.rs:90 register_project  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+crates/er-desktop/src/tests/tab_resource_tests.rs:84 dir_in  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+crates/er-git/src/fake.rs:285 with_read_blob_hook  truth=2 returned=2 tp=2 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:297 with_paths_present_at  truth=5 returned=5 tp=5 fp=0 fn=0 root=false amb=false
+crates/er-desktop/src/native_notify.rs:214 native_notifier  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:201 with_diff_shortstat  truth=26 returned=26 tp=26 fp=0 fn=0 root=false amb=false
+crates/er-desktop/src/native_notify.rs:230 show_test_notification  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:225 with_commit  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:237 with_log_range  truth=5 returned=5 tp=5 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:243 with_log_head  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:249 with_commit_shortstats  truth=5 returned=5 tp=5 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:255 with_unpushed_shas  truth=5 returned=5 tp=5 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:261 with_list_worktrees  truth=5 returned=5 tp=5 fp=0 fn=0 root=false amb=false
+crates/er-git/src/fake.rs:267 with_list_worktrees_hook  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false

@@ -1,0 +1,42 @@
+== part A comparison (ts) ==
+sample size: 30
+module-root selected: 0
+ambiguous (multi-def name) sampled defs: 10
+pooled caller-file precision: 0.5179
+pooled caller-file recall:    0.6042
+module-root pooled precision: 0.0000
+per-symbol mean precision:    0.4855
+per-symbol mean recall:       0.4333
+
+sum TP=29 returned=56 truth=48
+
+src/lib/highlightPlan.ts:13 buildHighlightSides  truth=1 returned=2 tp=1 fp=1 fn=0 root=false amb=false
+src/lib/highlightPlan.ts:78 lineNeedsSyntaxSpans  truth=1 returned=1 tp=0 fp=1 fn=1 root=false amb=false
+src/lib/highlightPlan.ts:74 hasColoredSyntaxSpans  truth=1 returned=2 tp=1 fp=1 fn=0 root=false amb=false
+src/lib/highlightPlan.ts:40 spansToHunksFromSides  truth=1 returned=2 tp=1 fp=1 fn=0 root=false amb=false
+src/lib/highlightPlan.ts:83 fileNeedsSyntaxSpans  truth=1 returned=2 tp=0 fp=2 fn=1 root=false amb=false
+src/lib/stores/diffAdapter.ts:37 diffKey  truth=2 returned=5 tp=2 fp=3 fn=0 root=false amb=false
+src/lib/protocol/client.ts:70 isInvalid  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+src/lib/protocol/client.ts:66 isNotFound  truth=1 returned=2 tp=1 fp=1 fn=0 root=false amb=false
+src/lib/protocol/client.ts:56 asErError  truth=8 returned=9 tp=8 fp=1 fn=0 root=false amb=false
+src/lib/protocol/client.ts:82 resourceClient  truth=9 returned=20 tp=9 fp=11 fn=0 root=false amb=false
+src/lib/components/settings/settingsModel.ts:122 optionLabel  truth=1 returned=1 tp=0 fp=1 fn=1 root=false amb=false
+src/lib/components/settings/settingsModel.ts:116 matchesQuery  truth=1 returned=2 tp=1 fp=1 fn=0 root=false amb=false
+src/lib/stores/browserView.ts:37 read  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/stores/browserView.ts:33 tab  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/stores/browserView.ts:31 constructor  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/confirmGate.ts:4 constructor  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/confirmGate.ts:19 reset  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/confirmGate.ts:13 arm  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/components/overview/overviewModel.ts:251 overviewSectionInAside  truth=1 returned=2 tp=1 fp=1 fn=0 root=false amb=false
+src/lib/stores/projectsAdapter.ts:187 remotes  truth=2 returned=0 tp=0 fp=0 fn=2 root=false amb=false
+src/lib/stores/projectsAdapter.ts:182 projectIds  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=false
+src/lib/stores/projectsAdapter.ts:193 heldPrs  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/stores/projectsAdapter.ts:157 constructor  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/stores/projectsAdapter.ts:163 projects  truth=2 returned=1 tp=0 fp=1 fn=2 root=false amb=false
+src/lib/stores/projectsAdapter.ts:178 loaded  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true
+src/lib/highlightPlan.ts:102 fileHasDeletions  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+src/lib/menuOwnedKeys.ts:2 isMenuOwnedKey  truth=1 returned=1 tp=0 fp=1 fn=1 root=false amb=false
+src/lib/openExternalUrl.ts:3 openExternalUrl  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+src/lib/stores/browser.svelte.ts:85 setAnnotateMode  truth=1 returned=1 tp=1 fp=0 fn=0 root=false amb=false
+src/lib/stores/browser.svelte.ts:32 annotateMode  truth=1 returned=0 tp=0 fp=0 fn=1 root=false amb=true

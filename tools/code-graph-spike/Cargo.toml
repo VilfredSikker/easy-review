@@ -7,6 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
+protobuf = "3.7.2"
+scip = "0.10.0"
 tree-sitter = "=0.24.7"
 tree-sitter-rust = "=0.23.3"
 tree-sitter-typescript = "=0.23.2"

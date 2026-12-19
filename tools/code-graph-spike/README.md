@@ -7,8 +7,16 @@ lives on `agents/osr-er133-spike`.
 What it does today: walks a repo, parses `.rs` / `.ts` / `.tsx` with tree-sitter,
 extracts definitions (name, kind, file, line) and call references, then prints,
 for every name with a single definition, the caller files outside that file.
-Resolution is name-based and single-def only — the import-based resolution and
-the SCIP comparison are the next slices.
+Resolution is name-based and single-def only.
+
+Binaries:
+
+- `code-graph-spike <repo-root>` — the extractor (defs + call refs).
+- `compare --scip <index.scip> --repo <root> --changed <list.txt> --lang rust|ts`
+  — reads a SCIP ground-truth index and measures caller-file precision/recall
+  over the ADR 0133 sample. Results and method notes are in `results/`.
+- `dump <index.scip> [file-substring]` — prints raw SCIP occurrences.
+- `nameprobe <root> <name>` — prints one name's defs/refs from the extraction.
 
 Build and run:
 
@@ -35,14 +43,16 @@ bun install --cwd desktop-ui
 npx @sourcegraph/scip-typescript index --output er-ts.scip desktop-ui
 ```
 
-The comparison script (caller-file precision/recall against these files) is the
-next slice.
+The comparison (`compare`, with `dump` and `nameprobe` for debugging) is the
+part-A slice; `results/` holds the 2026-12-19 run and its method notes.
 
 ## Known gaps (not product code)
 
 - No import-based resolution: a reference to a name is a caller only when the
   name has one definition in the repo. Multi-def names are dropped, not counted
   as ambiguous yet.
+- Only `call_expression` nodes become references; calls inside macro
+  invocations (`assert_eq!`, `format!`, …) sit in token trees and are missed.
 - `.svelte` is not parsed (scip-typescript does not read it either); `.js` /
   `.jsx` are not indexed in this slice.
 - defs/refs are a first pass over a handful of node kinds, not a full tags
