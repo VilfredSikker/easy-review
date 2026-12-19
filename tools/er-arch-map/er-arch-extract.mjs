@@ -46,25 +46,36 @@ const t0 = Date.now();
 
 mark("files");
 // ── files ───────────────────────────────────────────────────────────────────
+const NOFOLLOW = fs.constants.O_NOFOLLOW || 0, NONBLOCK = fs.constants.O_NONBLOCK || 0;
+const readCapped = (p, max = 16_000_000) => {
+  let fd = null;
+  try {
+    const st = fs.lstatSync(p); if (!st.isFile() || st.size > max) return null;
+    fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK); const st2 = fs.fstatSync(fd); if (!st2.isFile() || st2.size > max) return null;
+    return fs.readFileSync(fd, 'utf8');
+  } catch { return null; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
+};
+const read = (p) => readCapped(path.join(ROOT, p)) ?? '';
+const REAL_ROOT = (() => { try { return fs.realpathSync(ROOT); } catch { return ROOT; } })(), ROOT_PREFIX = REAL_ROOT.endsWith(path.sep) ? REAL_ROOT : REAL_ROOT + path.sep;
+const inTree = (p) => { try { const abs = path.join(ROOT, p); return !fs.lstatSync(abs).isSymbolicLink() && fs.realpathSync(abs).startsWith(ROOT_PREFIX); } catch { return false; } };
 const CODE = /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|astro|py|go)$/;
 const SKIP = /(^|\/)(node_modules|vendor|dist|build|out|target|\.next|\.nuxt|\.svelte-kit|\.output|coverage|__pycache__|\.venv|venv|env|site-packages|\.git)(\/|$)|\.min\.(js|mjs)$|\.bundle\.js$/;
 const listed = git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean);
-const all = listed.filter((p) => fs.existsSync(path.join(ROOT, p)));
+const all = listed.filter(inTree);
 const rels = all.filter((p) => CODE.test(p) && !SKIP.test(p));
 const fileSet = new Map(rels.map((p, i) => [p, i]));
 const langOf = (p) => /\.rs$/.test(p) ? 'rust' : /\.py$/.test(p) ? 'python' : /\.go$/.test(p) ? 'go' : 'js';
 const F = rels.map((rel) => {
-  let text = '';
-  try { const st = fs.statSync(path.join(ROOT, rel)); if (st.size < 1_500_000) text = fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch {}
+  const text = readCapped(path.join(ROOT, rel), 1_499_999) ?? '';
   return { rel, lang: langOf(rel), text, lines: text ? text.split('\n').length : 0 };
 });
 
 mark("model");
 // ── model file ──────────────────────────────────────────────────────────────
 const stripJsonc = (s) => { let o = '', q = null; for (let i = 0; i < s.length; i++) { const c = s[i], d = s[i + 1]; if (q) { o += c; if (c === '\\') { o += d; i++; } else if (c === q) q = null; continue; } if (c === '"' || c === "'") { q = c; o += c; continue; } if (c === '/' && d === '/') { while (i < s.length && s[i] !== '\n') i++; o += '\n'; continue; } if (c === '/' && d === '*') { i += 2; while (i < s.length && !(s[i] === '*' && s[i + 1] === '/')) i++; i++; continue; } o += c; } return o.replace(/,(\s*[}\]])/g, '$1'); };
-const readJson = (p) => { try { return JSON.parse(stripJsonc(fs.readFileSync(p, 'utf8'))); } catch { return null; } };
-const modelPath = modelArg ? path.resolve(modelArg) : ['architecture.json', '.architecture.json'].map((f) => path.join(ROOT, f)).find((p) => fs.existsSync(p));
-const MODEL = modelPath ? readJson(modelPath) : null;
+const readJson = (p) => { const t = readCapped(p); if (t == null) return null; try { return JSON.parse(stripJsonc(t)); } catch { return null; } };
+const modelPath = modelArg ? path.resolve(modelArg) : ['architecture.json', '.architecture.json'].map((f) => path.join(ROOT, f)).find((p) => { try { return fs.lstatSync(p).isFile(); } catch { return false; } });
+const MODEL = !modelPath ? null : modelArg ? (() => { try { return JSON.parse(stripJsonc(fs.readFileSync(modelPath, 'utf8'))); } catch { return null; } })() : readJson(modelPath);
 if (modelPath && !MODEL) { console.error(`Could not parse ${modelPath}. It must be JSON (comments allowed).`); process.exit(1); }
 const warnings = [];
 
@@ -94,7 +105,7 @@ const TEST_SUPPORT = /(^|\/|-)test-(data|helpers|utils)\.[\w.]+$|[-.]mocks\.[\w.
 // A folder a shell script wipes and recreates (`out=gen/types; rm -rf "$out"; mkdir -p "$out"`) holds generated files.
 const GEN_DIRS = [];
 for (const p of all.filter((x) => /\.sh$/.test(x) && !SKIP.test(x))) {
-  let t = ''; try { t = fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch {}
+  const t = read(p);
   const vars = {}, d = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
   for (const m of t.matchAll(/^\s*([A-Za-z_]\w*)=["']?([\w./-]+)["']?\s*$/gm)) vars[m[1]] = m[2];
   for (const m of t.matchAll(/\brm\s+-r[f]?\s+["']?((?:\$\{?\w+\}?|[\w.-])[\w./${}-]*)["']?/g)) { const raw = /\$\{?(\w+)\}?/.test(m[1]) && m[1].match(/\$\{?(\w+)\}?/g).some((x) => !vars[x.replace(/[${}]/g, '')]) ? '' : m[1].replace(/\$\{?(\w+)\}?/g, (_, v) => vars[v]); if (raw && !raw.startsWith('/') && raw !== '.' && new RegExp('mkdir\\s+-p\\s+["\']?' + m[1].replace(/[$.{}]/g, '\\$&')).test(t)) GEN_DIRS.push(path.posix.normalize(path.posix.join(d, raw)).replace(/\/$/, '') + '/'); }
@@ -118,7 +129,9 @@ mark("packages");
 // ── packages and manifests ──────────────────────────────────────────────────
 const dirOf = (p) => { const d = path.posix.dirname(p); return d === '.' ? '' : d; };
 const manifests = all.filter((p) => !SKIP.test(p) && /(^|\/)(Cargo\.toml|package\.json|go\.mod|pyproject\.toml|setup\.py)$/.test(p));
-const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { return ''; } };
+const TYPE_KEYS = new Set(['types', 'typings']);
+const condLeaves = (v, types, inTypes) => typeof v === 'string' ? (inTypes === types ? [v] : []) : Array.isArray(v) ? v.flatMap((x) => condLeaves(x, types, inTypes)) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => condLeaves(x, types, inTypes || TYPE_KEYS.has(k))) : [];
+const exportLeaves = (v) => [...condLeaves(v, false, false), ...condLeaves(v, true, false)];
 const crates = new Map(); // snake name → { dir, src }
 const npm = new Map(); // package name → { dir, entry }
 const gomods = []; // { mod, dir }
@@ -127,7 +140,7 @@ let tauriCrate = null;
 for (const m of manifests) {
   const dir = dirOf(m), base = path.posix.basename(m), t = read(m);
   if (base === 'Cargo.toml') { const sec = t.split(/^\[/m).find((s) => s.startsWith('package]')); const nm = sec && (sec.match(/^\s*name\s*=\s*"([^"]+)"/m) || [])[1]; if (nm) { crates.set(nm.replace(/-/g, '_'), { dir, src: (dir ? dir + '/' : '') + 'src' }); pkgDirs.set(dir, nm); if (/^\s*tauri\s*=/m.test(t)) tauriCrate = nm.replace(/-/g, '_'); } }
-  else if (base === 'package.json') { const j = readJson(path.join(ROOT, m)); if (j && j.name) { const ex = j.exports && (typeof j.exports === 'string' ? j.exports : typeof j.exports['.'] === 'string' ? j.exports['.'] : null); npm.set(j.name, { dir, entry: j.source || j.module || ex || j.main || '' }); if (!j.workspaces || dir) pkgDirs.set(dir, j.name); } }
+  else if (base === 'package.json') { const j = readJson(path.join(ROOT, m)); if (j && j.name) { const ex = j.exports, subMap = ex && typeof ex === 'object' && !Array.isArray(ex) && Object.keys(ex).some((k) => k.startsWith('.')) ? ex : null; const root = subMap ? subMap['.'] : ex; npm.set(j.name, { dir, entries: [j.source, j.module, ...condLeaves(root, false, false), j.main, ...condLeaves(root, true, false)].filter((x) => typeof x === 'string' && x), subpaths: subMap || {} }); if (!j.workspaces || dir) pkgDirs.set(dir, j.name); } }
   else if (base === 'go.mod') { const mm = t.match(/^module\s+(\S+)/m); if (mm) { gomods.push({ mod: mm[1], dir }); pkgDirs.set(dir, mm[1].split('/').pop()); } }
   else { const nm = (t.match(/^\s*name\s*=\s*["']([^"']+)/m) || [])[1]; pkgDirs.set(dir, nm || path.posix.basename(dir) || NAME); }
 }
@@ -185,9 +198,9 @@ let AUTO_TOOLING = 0;
   // unless another crate depends on it at run time; with --bin, only that binary
   const QUALITY_STEPS = new Set([...TOOL_STEPS, 'clippy', 'crap', 'coverage', 'mutants', 'bench', 'audit']);
   const runtimeDeps = new Set();
-  for (const [, c] of crates) { let t = ''; try { t = fs.readFileSync(path.join(ROOT, c.dir, 'Cargo.toml'), 'utf8'); } catch {} for (const sec of t.split(/^\[/m)) { const head = sec.slice(0, sec.indexOf(']')); if (!/(^|\.)dependencies$/.test(head) || /dev-dependencies$/.test(head)) continue; for (const m of sec.matchAll(/^\s*([A-Za-z_][\w-]*)\s*=/gm)) runtimeDeps.add(m[1].replace(/-/g, '_')); } }
+  for (const [, c] of crates) { const t = read(path.posix.join(c.dir, 'Cargo.toml')); for (const sec of t.split(/^\[/m)) { const head = sec.slice(0, sec.indexOf(']')); if (!/(^|\.)dependencies$/.test(head) || /dev-dependencies$/.test(head)) continue; for (const m of sec.matchAll(/^\s*([A-Za-z_][\w-]*)\s*=/gm)) runtimeDeps.add(m[1].replace(/-/g, '_')); } }
   for (const jf of all.filter((p) => /^(justfile|Justfile|\.justfile|Makefile|makefile|GNUmakefile)$/.test(p))) {
-    let recipe = '', text = ''; try { text = fs.readFileSync(path.join(ROOT, jf), 'utf8'); } catch {}
+    let recipe = ''; const text = read(jf);
     for (const line of text.split('\n')) {
       if (/^[A-Za-z_]/.test(line)) { const h = /^([A-Za-z_][\w-]*)[^:=]*:(?!=)/.exec(line); recipe = h ? h[1] : ''; continue; }
       const m = /\bcargo\s+run\b.*?(?:-p|--package)\s+([\w-]+)/.exec(line); if (!m || !recipe || !recipe.split(/[^a-z0-9]+/i).some((w) => QUALITY_STEPS.has(w.toLowerCase()))) continue;
@@ -293,8 +306,31 @@ const rsMod = {};
 F.forEach((f, i) => { if (f.lang !== 'rust') return; const c = crateOfFile(f.rel); if (!c) return; const segs = f.rel.slice(crates.get(c).src.length + 1).replace(/\.rs$/, '').split('/'); if (['mod', 'lib', 'main'].includes(segs[segs.length - 1])) segs.pop(); f.crate = c; f.mod = segs; (rsMod[c] = rsMod[c] || {})[segs.join('::')] = i; });
 // Comments always go; string contents go when blankStrings is set. Newlines and
 // offsets are kept, so line numbers still point at the source.
+const RX_PREV = new Set('(,=:[!&|?{};+-*%~^');
+const RX_WORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+function regexEnd(t, i, rx) {
+  let k = i - 1; while (k >= 0 && /\s/.test(t[k])) k--;
+  if (k >= 0) {
+    const p = t[k];
+    if (/[\w$]/.test(p)) { let s = k; while (s > 0 && /[\w$]/.test(t[s - 1])) s--; if (!RX_WORDS.has(t.slice(s, k + 1)) || t[s - 1] === '.') return -1; }
+    else if (!RX_PREV.has(p) && !(p === '>' && t[k - 1] === '=')) return -1;
+  }
+  let cls = false, j = i + 1;
+  if (i < rx.failEnd) {
+    for (; j < t.length; j++) { const c = t[j]; if (c === '\n') return -1; if (c === '\\') { if (t[j + 1] === '\n') return -1; j++; continue; } if (c === '/') return j + 1; if (c === '[' || c === ']') return -1; }
+    return -1;
+  }
+  for (; j < t.length; j++) {
+    const c = t[j];
+    if (c === '\n') break;
+    if (c === '\\') { if (t[j + 1] === '\n') break; j++; continue; }
+    if (cls) { if (c === ']') cls = false; } else if (c === '[') cls = true; else if (c === '/') return j + 1;
+  }
+  rx.failEnd = j;
+  return -1;
+}
 function codeOnly(t, lang, blankStrings) {
-  const out = [], n = t.length, blank = (s) => s.replace(/[^\n]/g, ' ');
+  const out = [], n = t.length, blank = (s) => s.replace(/[^\n]/g, ' '), rx = { failEnd: -1 };
   let i = 0, run = 0; // run: start of the plain text not yet copied
   const flush = () => { if (run < i) out.push(t.slice(run, i)); };
   while (i < n) {
@@ -304,6 +340,7 @@ function codeOnly(t, lang, blankStrings) {
     const ch = t[i], d = t[i + 1];
     if (lang !== 'python' && ch === '/' && d === '/') { flush(); let j = t.indexOf('\n', i); if (j < 0) j = n; out.push(' '.repeat(j - i)); i = run = j; continue; }
     if (lang !== 'python' && ch === '/' && d === '*') { flush(); let j = t.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; out.push(blank(t.slice(i, j))); i = run = j; continue; }
+    if (lang === 'js' && ch === '/') { const j = regexEnd(t, i, rx); if (j > 0) { flush(); out.push(blankStrings ? '/' + blank(t.slice(i + 1, j - 1)) + '/' : t.slice(i, j)); i = run = j; continue; } }
     if (lang === 'python' && ch === '#') { flush(); let j = t.indexOf('\n', i); if (j < 0) j = n; out.push(' '.repeat(j - i)); i = run = j; continue; }
     if (lang === 'rust' && ch === 'r' && /^r#*"/.test(t.slice(i, i + 12)) && !/\w/.test(t[i - 1] || '')) {
       flush(); const hs = t.slice(i + 1).match(/^#*/)[0], end = '"' + hs, j0 = i + 2 + hs.length;
@@ -376,7 +413,7 @@ const resolveRs = (f, full, depth = 0, inner = null) => {
         if (depth === 0 && f.crate !== crate && F[r2.i].crate !== crate) return { i: hit, sym: all2.slice(Math.max(0, k - 1)).slice(-2).join('::') || '(module)', def: r2.i }; return r2; } } } if (hit != null) return { i: hit, sym: all2.slice(Math.max(0, k - 1)).slice(-2).join('::') || '(module)' }; }
   return null;
 };
-function expandUse(s) { s = s.replace(/\s+/g, ''); const out = []; (function go(pre, str) { let depth = 0, cur = ''; const parts = []; for (const ch of str) { if (ch === '{') depth++; if (ch === '}') depth--; if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch; } if (cur) parts.push(cur); for (const p of parts) { const i = p.indexOf('{'); if (i < 0) { let q = p.split(/as(?=[A-Za-z_])/)[0]; if (q === 'self' || q === '*') q = ''; out.push(pre + (q ? (pre ? '::' : '') + q : '')); } else { const head = p.slice(0, i).replace(/::$/, ''), inner = p.slice(i + 1, p.lastIndexOf('}')); go(pre + (pre && head ? '::' : '') + head, inner); } } })('', s); return out.map((x) => x.replace(/::\*$/, '')); };
+function expandUse(s) { s = s.replace(/\s+as\s+[A-Za-z_]\w*/g, '').replace(/\s+/g, ''); const out = []; (function go(pre, str) { let depth = 0, cur = ''; const parts = []; for (const ch of str) { if (ch === '{') depth++; if (ch === '}') depth--; if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch; } if (cur) parts.push(cur); for (const p of parts) { const i = p.indexOf('{'); if (i < 0) { let q = p; if (q === 'self' || q === '*') q = ''; out.push(pre + (q ? (pre ? '::' : '') + q : '')); } else { const head = p.slice(0, i).replace(/::$/, ''), inner = p.slice(i + 1, p.lastIndexOf('}')); go(pre + (pre && head ? '::' : '') + head, inner); } } })('', s); return out.map((x) => x.replace(/::\*$/, '')); };
 
 // JS/TS: tsconfig paths, svelte $lib, workspace packages
 const tsconfigs = all.filter((p) => !SKIP.test(p) && /(^|\/)(tsconfig|jsconfig)(\.[\w-]+)?\.json$/.test(p)).map((p) => { const j = readJson(path.join(ROOT, p)) || {}; const co = j.compilerOptions || {}; return { dir: dirOf(p), base: co.baseUrl || '.', paths: co.paths || {} }; }).filter((t) => Object.keys(t.paths).length);
@@ -406,6 +443,15 @@ const resolveGlob = (rel, pats) => {
 };
 const JS_EXT = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.svelte', '.vue', '.astro', '.svelte.ts', '.svelte.js'];
 const findFile = (base) => { base = path.posix.normalize(base).replace(/^\.\//, ''); const cands = []; for (const e of JS_EXT) cands.push(base + e); for (const e of JS_EXT.slice(1)) cands.push(base + '/index' + e); if (/\.(js|jsx|mjs|cjs)$/.test(base)) { const s = base.replace(/\.(js|jsx|mjs|cjs)$/, ''); for (const e of ['.ts', '.tsx', '.mts', '.cts']) cands.push(s + e); } for (const c of cands) if (fileSet.has(c)) return fileSet.get(c); return null; };
+const toSrc = (t) => { const m = /^(?:dist|build|lib|out)\/(.+?)(?:\.d)?\.[mc]?[jt]sx?$/.exec(t); return m ? ['src/' + m[1]] : []; };
+const pkgFile = (dir, targets) => { for (const t0 of targets) { const t = t0.replace(/^\.\//, ''); for (const c of [t, ...toSrc(t)]) { const hit = findFile(path.posix.join(dir, c)); if (hit != null) return hit; } } return null; };
+const subTargets = (map, sub) => {
+  const key = './' + sub; if (Object.hasOwn(map, key)) return map[key] === null ? null : exportLeaves(map[key]);
+  let best = null;
+  for (const [k, v] of Object.entries(map)) { const star = k.indexOf('*'); if (star < 0 || k.indexOf('*', star + 1) >= 0) continue; const pre = k.slice(0, star), post = k.slice(star + 1); if (key.length >= k.length && key.startsWith(pre) && key.endsWith(post) && (!best || pre.length > best[0].length || (pre.length === best[0].length && k.length > best[2]))) best = [pre, v, k.length, key.slice(pre.length, key.length - post.length)]; }
+  if (!best) return []; if (best[1] === null) return null;
+  return exportLeaves(best[1]).map((x) => x.split('*').join(best[3]));
+};
 const near = (list, rel) => list.filter((d) => d === '' || rel.startsWith(d + '/')).sort((a, b) => b.length - a.length)[0];
 const resolveJs = (rel, spec) => {
   if (spec.startsWith('.')) return findFile(path.posix.join(dirOf(rel), spec));
@@ -413,7 +459,7 @@ const resolveJs = (rel, spec) => {
   const tcs = tsconfigs.filter((t) => t.dir === '' || rel.startsWith(t.dir + '/')).sort((a, b) => b.dir.length - a.dir.length);
   for (const t of tcs) for (const [pat, targets] of Object.entries(t.paths)) { const star = pat.indexOf('*'); const pre = star < 0 ? pat : pat.slice(0, star); if (star < 0 ? spec !== pat : !spec.startsWith(pre)) continue; const rest = star < 0 ? '' : spec.slice(pre.length); for (const tg of targets) { const hit = findFile(path.posix.join(t.dir, t.base, tg.replace('*', rest))); if (hit != null) return hit; } }
   if (spec === '$lib' || spec.startsWith('$lib/')) { const d = near(svelteDirs, rel); if (d != null) return findFile(path.posix.join(d, 'src/lib', spec.slice(4))); }
-  for (const [nm, p] of npm) if (spec === nm || spec.startsWith(nm + '/')) { const sub = spec.slice(nm.length + 1); return findFile(path.posix.join(p.dir, sub || p.entry.replace(/^\.\//, '') || 'src/index')) ?? findFile(path.posix.join(p.dir, 'index')); }
+  for (const [nm, p] of npm) if (spec === nm || spec.startsWith(nm + '/')) { const sub = spec.slice(nm.length + 1); if (sub) { const st = subTargets(p.subpaths, sub); return st === null ? null : pkgFile(p.dir, [...st, sub]); } return pkgFile(p.dir, [...p.entries, 'src/index', 'index']); }
   return null;
 };
 
@@ -767,7 +813,7 @@ const adrs = [];
 {
   const names = new Set(); for (const e of E.values()) if (e.kind === 'event') for (const s of e.s.keys()) { const m = /^emit\("(.+)"\)$/.exec(s); if (m) names.add(m[1]); }
   if (names.size) for (const p of all.filter((p) => /(^|\/)(adr|adrs|decisions)\/[^/]+\.md$/i.test(p)).sort()) {
-    let text = ''; try { text = fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { continue; }
+    const text = read(p);
     const lines = text.split('\n'), hits = new Map(), title = (lines.find((l) => l.startsWith('# ')) || '').slice(2).trim() || path.basename(p, '.md');
     lines.forEach((l, k) => { const sp = l.split('`'); for (let q = 1; q < sp.length - 1; q += 2) if (names.has(sp[q]) && !hits.has(sp[q])) hits.set(sp[q], k + 1); });
     if (hits.size) adrs.push([p, title, [...hits.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))]);
@@ -943,7 +989,7 @@ const mentions = [];
     const dottedRe = dotted.map((s) => [s, new RegExp('(^|[^\\w$-])' + esc(s) + '([^\\w$-]|$)')]);
     for (const p of hay) {
       if (/(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|composer\.lock)$/.test(p)) continue;
-      let t; if (fileSet.has(p)) t = F[fileSet.get(p)].text; else { try { if (fs.statSync(path.join(ROOT, p)).size > 2_000_000) continue; } catch { continue; } t = read(p); }
+      let t; if (fileSet.has(p)) t = F[fileSet.get(p)].text; else { t = readCapped(path.join(ROOT, p), 2_000_000); if (t == null) continue; }
       if (words.size) for (const w of t.split(/[^\w$-]+/)) if (words.has(w)) hit(w, p);
       for (const [s, re] of dottedRe) if (t.includes(s) && re.test(t)) hit(s, p);
     }
@@ -1006,10 +1052,11 @@ const out = {
   warnings,
 };
 const outPath = path.resolve(outArg || `${NAME}.er-arch.json`);
-fs.writeFileSync(outPath, JSON.stringify(out));
-let draftPath = null;
-if (!MODEL && !outPath.startsWith('/dev/')) {
-  draftPath = outPath.replace(/\.er-arch\.json$|\.json$/, '') + '.architecture.draft.json';
+const draftPath = !MODEL && !outPath.startsWith('/dev/') ? outPath.replace(/\.er-arch\.json$|\.json$/, '') + '.architecture.draft.json' : null;
+for (const p of [outPath, draftPath]) { if (!p || p.startsWith('/dev/')) continue; let isLink = false; try { isLink = fs.lstatSync(p).isSymbolicLink(); } catch {} if (isLink) { console.error(`Refusing to write through a symlink: ${p}`); process.exit(1); } }
+const writeOut = (p, data) => { if (p.startsWith('/dev/')) return fs.writeFileSync(p, data); const fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | NOFOLLOW, 0o666); try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); } };
+writeOut(outPath, JSON.stringify(out));
+if (draftPath) {
   const draft = {
     name: NAME,
     description: 'Draft written by er-arch-extract. Rename the layers, move parts between them, add rules, then save as architecture.json in the repo root and run the script again.',
@@ -1021,7 +1068,7 @@ if (!MODEL && !outPath.startsWith('/dev/')) {
     decisions: [],
     flows: [],
   };
-  fs.writeFileSync(draftPath, JSON.stringify(draft, null, 2) + '\n');
+  writeOut(draftPath, JSON.stringify(draft, null, 2) + '\n');
 }
 const lines = F.reduce((s, f) => s + f.lines, 0), nfl = F.reduce((s, f) => s + f.nf, 0), langs = {}; F.forEach((f) => { langs[f.lang] = (langs[f.lang] || 0) + f.lines; });
 console.log(`er-arch-extract ${VERSION} (${SELF}) · ${NAME} @ ${COMMIT.slice(0, 10)}${DIRTY ? ' (with local changes)' : ''}`);
