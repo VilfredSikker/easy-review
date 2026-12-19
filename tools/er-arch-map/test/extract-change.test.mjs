@@ -86,16 +86,84 @@ test('a dependency on a renamed file is neither added nor removed', () => {
 });
 
 test('without --base, the uncommitted edits are reported against HEAD', () => {
-  r.put('src/keep.ts', "import { util } from './util';\nexport const keep = util;\n");
-  const k = r.extract();
-  assert.equal(k.change.base, 'HEAD');
-  assert.deepEqual(named(k.change.deps), [['src/keep.ts', 'src/util.ts', 'import', 1]]);
-  assert.equal(fileIndex(k, 'src/keep.ts') >= 0, true);
+  const p = repo('er-arch-dirty-');
+  try {
+    p.put('src/util.ts', 'export const util = 1;\n');
+    p.put('src/keep.ts', 'export const keep = 1;\n');
+    p.commit('base');
+    p.put('src/keep.ts', "import { util } from './util';\nexport const keep = util;\n");
+    const k = p.extract();
+    assert.equal(k.change.base, 'HEAD');
+    const n = (x) => k.files[x][0];
+    assert.deepEqual(k.change.deps.map((d) => [n(d[0]), n(d[1]), d[2], d[4]]), [['src/keep.ts', 'src/util.ts', 'import', 1]]);
+  } finally { p.cleanup(); }
 });
 
 test('a base the repository does not know is a warning, not a change report', () => {
-  r.git('checkout', '-q', '--', '.');
-  const k = r.extract('--base', 'no-such-ref');
-  assert.equal(k.change, null);
-  assert.match(k.warnings.join('\n'), /no-such-ref/);
+  const p = repo('er-arch-nobase-');
+  try {
+    p.put('src/a.ts', 'export const a = 1;\n');
+    p.commit('base');
+    const k = p.extract('--base', 'no-such-ref');
+    assert.equal(k.change, null);
+    assert.match(k.warnings.join('\n'), /no-such-ref/);
+  } finally { p.cleanup(); }
+});
+
+const rm = (p, rel) => fs.rmSync(path.join(p.dir, rel));
+const without = (m) => { const c = structuredClone(m); delete c.change; delete c.repo.generatedAt; return c; };
+
+test('the base scan leaves the head output as it would be without --base', () => {
+  const p = repo('er-arch-leak-');
+  try {
+    p.put('package.json', '{"name":"app","dependencies":{"@supabase/supabase-js":"2"}}');
+    p.put('src/live.ts', "export const live = () => 1;\n");
+    p.put('src/old.ts', [
+      "import { createClient } from '@supabase/supabase-js';",
+      "import fs from 'node:fs';",
+      "import { live } from './live';",
+      'const s = createClient("", "");',
+      "export const a = () => { fs.writeFileSync('x', 'y'); fetch('https://example.com'); return s.from('users').select() && live(); };",
+      '',
+    ].join('\n'));
+    p.commit('base');
+    rm(p, 'src/old.ts');
+    p.commit('head');
+    const plain = p.extract(), based = p.extract('--base', 'HEAD~1');
+    assert.deepEqual(plain.externals, []);
+    assert.deepEqual(without(based), without(plain));
+    const targets = based.change.gone.map((g) => g[1]).sort();
+    assert.deepEqual(targets, ['network', 'files on disk', 'Supabase', 'src/live.ts'].sort());
+  } finally { p.cleanup(); }
+});
+
+test('a dependency dropped by a changed file on an outside system the head no longer has is named, not left as a dangling id', () => {
+  const p = repo('er-arch-dropped-');
+  try {
+    p.put('src/a.ts', "import fs from 'node:fs';\nexport const a = () => fs.writeFileSync('x', 'y');\n");
+    p.commit('base');
+    p.put('src/a.ts', 'export const a = () => 1;\n');
+    p.commit('head');
+    const k = p.extract('--base', 'HEAD~1');
+    assert.deepEqual(k.externals, []);
+    assert.deepEqual(k.change.deps, []);
+    assert.deepEqual(k.change.gone.map((g) => [g[0], g[1], g[4]]), [['src/a.ts', 'files on disk', -1]]);
+  } finally { p.cleanup(); }
+});
+
+test('a dependency on a subprocess folded into "other processes" is remapped there too', () => {
+  const p = repo('er-arch-foldgone-');
+  try {
+    p.put('Cargo.toml', '[workspace]\nmembers = ["c"]\n');
+    p.put('c/Cargo.toml', '[package]\nname = "c"\nversion = "0.1.0"\n');
+    const names = ['git', 'ls', 'cat', 'sh', 'tar', 'cp', 'mv', 'rm'];
+    p.put('c/src/lib.rs', names.map((n, k) => Array.from({ length: k + 1 }, (_, m) => `pub fn ${n}_${m}() { std::process::Command::new("${n}").spawn().unwrap(); }`).join('\n')).join('\n') + '\n');
+    p.put('tools/old.mjs', "import { spawn } from 'node:child_process';\nspawn('git', ['status']);\n");
+    p.commit('base');
+    rm(p, 'tools/old.mjs');
+    p.commit('head');
+    const k = p.extract('--base', 'HEAD~1');
+    assert.equal(k.externals.find((x) => x.id === 'x-proc-other').note, 'Folded: git, ls');
+    assert.deepEqual(k.change.gone.map((g) => [g[0], g[1]]), [['tools/old.mjs', 'x-proc-other']]);
+  } finally { p.cleanup(); }
 });

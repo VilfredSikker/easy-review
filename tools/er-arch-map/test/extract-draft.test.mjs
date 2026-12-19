@@ -7,7 +7,7 @@ import path from 'node:path';
 import { repo, script } from './fixture.mjs';
 
 let r;
-const draftFile = () => path.join(r.dir, 'out.architecture.draft.json');
+const draftFile = () => path.join(r.outDir, 'out.architecture.draft.json');
 const strip = (j) => { const c = structuredClone(j); delete c.repo.generatedAt; return c; };
 const bytes = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'er-arch-bytes-'));

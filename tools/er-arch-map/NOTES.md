@@ -57,7 +57,7 @@ wrong category on an importer makes everything it imports look test-only.
   `storage.from`, `Buffer.from` and similar are skipped. er Map ignores the `tables` list.
 - `change.deps` symbols are the ones whose count moved, with the delta, so a new table read shows by name.
 - `change.gone` lists the dependencies `deps` cannot name, because the file or its target no longer exists in
-  the head: `[from, to, kind, test, delta, symbols]` by path. A renamed file counts as the same target.
+  the head: `[from, to, kind, test, delta, symbols]` by path. An outside system only the base had is named, not given an id. A renamed file counts as the same target.
 
 ## Added in 2026.11.29
 
