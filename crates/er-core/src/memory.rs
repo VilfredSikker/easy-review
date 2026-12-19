@@ -73,7 +73,7 @@ pub struct MemoryEntry {
     pub source: MemorySource,
     #[serde(default, skip_serializing_if = "MemoryOrigin::is_user")]
     pub origin: MemoryOrigin,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_evidence")]
     pub evidence: Vec<MemoryEvidence>,
     pub enabled: bool,
     pub created_at: String,
@@ -198,6 +198,17 @@ fn group_order(entry: &MemoryEntry) -> u8 {
     }
 }
 
+fn lenient_evidence<'de, D>(deserializer: D) -> Result<Vec<MemoryEvidence>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
 fn lenient_entries<'de, D>(deserializer: D) -> Result<Vec<MemoryEntry>, D::Error>
 where
     D: Deserializer<'de>,
@@ -293,19 +304,27 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_disposition_kind_keeps_the_entry() {
+    fn an_unknown_evidence_kind_drops_only_that_item() {
         let artifact: MemoryArtifact = serde_json::from_value(serde_json::json!({
             "repo": "acme/widgets",
             "entries": [{
                 "id": "l",
                 "text": "rule",
                 "source": "learned",
-                "evidence": [{
-                    "pr": 1,
-                    "repeat_key": "k",
-                    "kind": "postponed",
-                    "recorded_at": "2026-12-01T00:00:00Z"
-                }],
+                "evidence": [
+                    {
+                        "pr": 1,
+                        "repeat_key": "k",
+                        "kind": "postponed",
+                        "recorded_at": "2026-12-01T00:00:00Z"
+                    },
+                    {
+                        "pr": 2,
+                        "repeat_key": "k",
+                        "kind": "wrong",
+                        "recorded_at": "2026-12-01T00:00:00Z"
+                    }
+                ],
                 "enabled": false,
                 "created_at": "2026-12-01T00:00:00Z",
                 "updated_at": "2026-12-01T00:00:00Z"
@@ -313,10 +332,8 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(artifact.entries.len(), 1);
-        assert_eq!(
-            artifact.entries[0].evidence[0].kind,
-            DispositionKind::Unknown
-        );
+        assert_eq!(artifact.entries[0].evidence.len(), 1);
+        assert_eq!(artifact.entries[0].evidence[0].kind, DispositionKind::Wrong);
     }
 
     #[test]
