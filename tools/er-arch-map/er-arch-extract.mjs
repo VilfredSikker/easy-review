@@ -308,20 +308,23 @@ F.forEach((f, i) => { if (f.lang !== 'rust') return; const c = crateOfFile(f.rel
 // offsets are kept, so line numbers still point at the source.
 const RX_PREV = new Set('(,=:[!&|?{};+-*%~^');
 const RX_WORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+let rxFailText = null, rxFailEnd = -1;
 function regexEnd(t, i) {
+  if (t === rxFailText && i < rxFailEnd) return -1;
   let k = i - 1; while (k >= 0 && /\s/.test(t[k])) k--;
   if (k >= 0) {
     const p = t[k];
     if (/[\w$]/.test(p)) { let s = k; while (s > 0 && /[\w$]/.test(t[s - 1])) s--; if (!RX_WORDS.has(t.slice(s, k + 1)) || t[s - 1] === '.') return -1; }
     else if (!RX_PREV.has(p) && !(p === '>' && t[k - 1] === '=')) return -1;
   }
-  let cls = false;
-  for (let j = i + 1; j < t.length; j++) {
+  let cls = false, j = i + 1;
+  for (; j < t.length; j++) {
     const c = t[j];
-    if (c === '\n') return -1;
-    if (c === '\\') { if (t[j + 1] === '\n') return -1; j++; continue; }
+    if (c === '\n') break;
+    if (c === '\\') { if (t[j + 1] === '\n') break; j++; continue; }
     if (cls) { if (c === ']') cls = false; } else if (c === '[') cls = true; else if (c === '/') return j + 1;
   }
+  rxFailText = t; rxFailEnd = j;
   return -1;
 }
 function codeOnly(t, lang, blankStrings) {

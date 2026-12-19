@@ -49,3 +49,19 @@ test('imports after regex literals that contain /* or a backtick are still found
 test('a real block comment still hides what it holds', () => {
   assert.ok(!has('src/main.ts', 'src/g.ts'));
 });
+
+test('a long line of unclosed regex starts is scanned in linear time', () => {
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'er-arch-rx-long-'));
+  try {
+    fs.mkdirSync(path.join(d2, 'src'));
+    fs.writeFileSync(path.join(d2, 'package.json'), JSON.stringify({ name: 'long' }));
+    fs.writeFileSync(path.join(d2, 'src', 'a.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(d2, 'src', 'main.ts'), 'x=' + '(/['.repeat(150000) + "\nimport { a } from './a';\n");
+    execFileSync('git', ['init', '-q'], { cwd: d2 });
+    const out = path.join(d2, 'out.er-arch.json'), t = Date.now();
+    execFileSync(process.execPath, [script, d2, '-o', out], { stdio: 'pipe', timeout: 20000, killSignal: 'SIGKILL' });
+    assert.ok(Date.now() - t < 20000);
+    const k = JSON.parse(fs.readFileSync(out, 'utf8')), ix = (r) => k.files.findIndex((f) => f[0] === r);
+    assert.ok(k.edges.some((e) => e[0] === ix('src/main.ts') && e[1] === ix('src/a.ts')));
+  } finally { fs.rmSync(d2, { recursive: true, force: true }); }
+});
