@@ -238,6 +238,29 @@ From running ink-booking and tech-professor with and without an architecture.jso
 - er Map: a connection made only of requests closes no loop and does not count towards a merge. The emit() regression
   test's real-loop case now turns the commands into imports too, so both directions are imports.
 
+## Added in 2026.12.19.1
+
+For running on a repo cloned for review, which may be hostile:
+
+- git runs with `core.fsmonitor`, hooks and every configured filter driver turned off (through `GIT_CONFIG_*`, so a
+  driver name cannot break the override), diffs run with `--no-ext-diff --no-textconv`, and submodules are left alone.
+  Reading the config executes nothing.
+- Globs (architecture.json parts, `nonFunctional`, exception paths, knip entries, `import.meta.glob`) are matched in
+  linear time instead of as backtracking regexes. A glob over 500 characters, or one whose braces expand to more than
+  256 patterns, is skipped with a warning. Every glob in a list now matches a folder by its path; only the first did.
+- File names put into a RegExp (Nuxt components, Svelte props) are escaped.
+- The line scans stay linear on crafted source: line-anchored regexes no longer let `\s` cross lines, unterminated
+  `use`, `import (`, `from … import (`, `packages = [`, `#[cfg(` and brace scans stop instead of rescanning the
+  file, and non-code reads are capped at 2 MB. The base side of a change is capped at 1.5 MB, like the head.
+- The comment stripper follows Rust nested block comments and `br"…"` raw strings, Go raw strings and JS
+  template `${…}` expressions, so code after them is no longer hidden.
+- Code files over 1.5 MB and `*.min.js` / `*.bundle.js` files are named in the warnings.
+- A file the repo itself marks as generated, test or tooling (a header comment, architecture.json or a build
+  script) that production code imports keeps its outside-system references as production, with a warning.
+- A spawned program with a path is its own outside system (`/tmp/.x/git`, not `git`) and is never the OS opener.
+- Maps keyed by crate and shell-variable names have no prototype, and control characters are escaped in what the
+  script prints.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
