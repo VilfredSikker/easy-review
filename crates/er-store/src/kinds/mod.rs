@@ -8,6 +8,7 @@ pub mod experts;
 pub mod finding_cleanup;
 pub mod finding_responses;
 pub mod loader;
+pub mod memory;
 pub mod panel_run;
 pub mod pr_open_cache;
 pub mod prepared_inputs;
@@ -54,6 +55,7 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::panel::PanelRun>()?;
     registry.register::<er_core::accepted_findings::AcceptedFindings>()?;
     registry.register::<er_core::config::RiskRulesArtifact>()?;
+    registry.register::<er_core::memory::MemoryArtifact>()?;
     registry.register_text("summary", "summary.md")?;
     Ok(())
 }
@@ -163,6 +165,11 @@ mod tests {
             er_core::accepted_findings::AcceptedFindings,
             (),
             serde_json::json!({"version": 1, "findings": []})
+        );
+        check!(
+            er_core::memory::MemoryArtifact,
+            (),
+            serde_json::json!({"repo": "acme/widgets", "entries": []})
         );
     }
 
