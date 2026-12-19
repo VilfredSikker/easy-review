@@ -1,10 +1,3 @@
-/* Drawing: a C4-style container drawing generated from the map, so it cannot drift from the code.
-   Two levels at once: each part is a titled container showing what it holds; layers are titled frames; outside systems
-   get shapes (stores are cylinders). Arrows connect containers, not files, say what flows, and only the strongest
-   references are drawn: exceptions always, then each part's main dependencies. Layout by ELK (Eclipse Layout Kernel),
-   layered top to bottom with right-angle routing. Exports as Mermaid.
-   The drawing shows the design layer too (new parts, removed parts, designed arrows, placed patterns), and can show a
-   preview of a proposed change and a highlight, which is how Claude's chat shows its suggestions. */
 const DR = { all: false, elk: null, loading: null, seq: 0, last: null, nodes: {}, preview: null, hl: null };
 const DR_KIND = { import: '', ipc: 'commands', event: 'events', net: 'network', spawn: 'runs', fs: 'files' };
 const DR_REV = { c: 'import', m: 'ipc', e: 'event', n: 'net', d: 'fs' };
@@ -17,15 +10,12 @@ function drLoadElk() {
 }
 const dn = id => DR.nodes[id] || byId[id] || { id, name: id, kind: 'part', layer: 0 };
 const drFold = n => (n.children || []).filter(k => !k.virtual);
-/* the design model of a level: the code as built, the saved design, or a preview of a proposal */
 function drDesignModel(level) {
   return verModel(level);
 }
-/* the model of one drawing: containers, their contents, outside systems, and the arrows worth drawing */
 function drModel(level) {
   const m = drDesignModel(level), base = m.base, bn = new Map(base.nodes.map(n => [n.id, n])), v = view(level, null), ck = bCheck(m);
   const dm = verCompare(level), dn0 = dm ? new Map(dm.nodes.map(n => [n.id, n])) : null, de = dm ? new Set(dm.edges.map(ek)) : null, lidOf = (mm, i) => (mm.layers[i] || {}).id;
-  // with a suggestion showing, anything it changes beyond your design is "proposed"; your own design keeps its marks
   const mark = (n, b0) => { const own = !b0 ? 'new' : lidOf(base, b0.layer) !== lidOf(m, n.layer) ? 'moved' : n.name !== b0.name ? 'renamed' : ''; if (!dm || !own) return own; const d0 = dn0.get(n.id); if (!d0) return 'proposed'; if (lidOf(dm, d0.layer) !== lidOf(m, n.layer) || d0.name !== n.name) return 'proposed'; return own; };
   DR.nodes = {};
   const mk = n => { const real = n.ref && byId[n.ref], b0 = bn.get(n.id);
@@ -40,14 +30,13 @@ function drModel(level) {
     edges.push({ key: e.id, from: e.a, to: e.b, w: e.w || (real ? real.w : 1), kinds: real ? Object.assign({}, real.kinds) : { [DR_REV[e.kind] || 'import']: 1 }, cat: real ? (real.cat === 'break' || real.cat === 'bend' ? real.cat : 'follow') : upIds.has(e.id) ? 'break' : 'follow', cls: real ? real.cls : null, design: !real, proposed: !real && !!dm && !de.has(ek(e)), label: e.label || '' });
   }
   const bad = it => it.cat === 'break' || it.cat === 'bend';
-  // keep: every exception, everything designed, every arrow to an outside system, and each part's two strongest dependencies
   const keep = new Set(), bySrc = {};
   edges.forEach(it => { if (bad(it) || it.design || dn(it.to).kind === 'external') keep.add(it.key); (bySrc[it.from] = bySrc[it.from] || []).push(it); });
   Object.values(bySrc).forEach(list => list.filter(it => !keep.has(it.key)).sort((a, b) => b.w - a.w).slice(0, 2).forEach(it => keep.add(it.key)));
   let implied = 0; if (!DR.all) { const inner = edges.filter(it => keep.has(it.key) && !bad(it) && !it.design && dn(it.to).kind !== 'external'), has = new Set(inner.map(it => it.from + '>' + it.to));
     inner.forEach(it => { if (inner.some(x => x.from === it.from && x.to !== it.to && has.has(x.to + '>' + it.to))) { keep.delete(it.key); implied++; } }); }
   const shown = DR.all ? edges : edges.filter(it => keep.has(it.key));
-  const pair = new Map(); // merge A→B and B→A into one two-headed arrow when neither is an exception or designed
+  const pair = new Map();
   shown.forEach(it => { const k = [it.from, it.to].sort().join('|'), o = pair.get(k); if (o && !bad(o) && !bad(it) && !o.design && !it.design) { o.both = true; o.w += it.w; Object.entries(it.kinds || {}).forEach(([kk, w]) => { o.kinds[kk] = (o.kinds[kk] || 0) + w; }); } else pair.set(o ? k + '|r' + it.key : k, { from: it.from, to: it.to, w: it.w, kinds: Object.assign({}, it.kinds), bad: bad(it), both: false, why: it.cls && it.cls.short, design: it.design, proposed: it.proposed, label: it.label }); });
   return { m, parts: parts.concat(gone.filter(g => g.kind !== 'external')), outs: outs.concat(gone.filter(g => g.kind === 'external')), layers, arrows: [...pair.values()], hidden: edges.length - shown.length, implied, total: edges.length, inst: m.inst || [], ck };
 }
@@ -81,7 +70,6 @@ function drPaint(M, L) {
   const inf = byId[state.path] && byId[state.path].source && byId[state.path].source.kind !== 'declared';
   const frames = M.layers.map(l => ({ name: l.name + (inf ? ' · inferred' : ''), ys: l.parts.map(p => pos[p.id]).filter(Boolean) })).concat(M.outs.length ? [{ name: 'Outside systems', ys: M.outs.map(x => pos[x.id]).filter(Boolean), out: true }] : []);
   frames.forEach(f => { if (!f.ys.length) return; const y1 = Math.min(...f.ys.map(r => r.y)) + 15 - 26, y2 = Math.max(...f.ys.map(r => r.y + r.height)) + 15 + 10; o.push(`<g class="dr-frame ${f.out ? 'out' : ''}"><rect x="6" y="${y1}" width="${W - 12}" height="${y2 - y1}" rx="10"/><text x="16" y="${y1 + 15}">${esc(f.name)}</text></g>`); });
-  // outlines: placed patterns, and whatever Claude is pointing at
   const hullOf = (ids, pad) => { const rs = ids.map(id => pos[id]).filter(Boolean); if (!rs.length) return null; return { x: Math.min(...rs.map(r => r.x)) + padX - pad, y: Math.min(...rs.map(r => r.y)) + 15 - pad, x2: Math.max(...rs.map(r => r.x + r.width)) + padX + pad, y2: Math.max(...rs.map(r => r.y + r.height)) + 15 + pad }; };
   const hulls = M.inst.map((inst, i) => { const r = M.ck.rules[i], h = hullOf(Object.values(inst.roles).flat(), 10 + i * 4); if (!h) return ''; const lab = `${PL_BY[inst.pat].name} · ${r.ok ? 'holds' : r.viol.length + ' broken'}`; return `<g class="dr-hull ${r.ok ? 'ok' : 'bad'}"><rect x="${h.x}" y="${h.y}" width="${h.x2 - h.x}" height="${h.y2 - h.y}" rx="14"/><g transform="translate(${h.x + 10},${h.y - 8})"><rect width="${lab.length * 6.2 + 12}" height="16" rx="4"/><text x="6" y="11.5">${esc(lab)}</text></g></g>`; }).join('');
   const hlIds = DR.hl && DR.hl.level === state.path ? DR.hl.ids.map(id => pos[id] ? id : pos['p:' + id] ? 'p:' + id : null).filter(Boolean) : [];
@@ -110,7 +98,6 @@ function drPaint(M, L) {
   $('drFoot').innerHTML = `<span class="lg"><i></i>depends on</span><span class="lg" style="color:var(--break)"><i></i>points up or closes a loop</span>${hasD ? '<span class="lg" style="color:var(--accent)"><i style="border-top-style:dashed"></i>your design</span>' : ''}${hasP ? '<span class="lg" style="color:var(--sanc)"><i style="border-top-style:dotted"></i>suggested</span>' : ''}<span class="lg"><b>⇄</b> both ways</span><span class="lg">▭ part, with what it holds · ⛁ data store · ▢ outside system</span><span class="grow"></span><span>Generated from the code at ${esc(S.repo ? S.repo.commit.slice(0, 7) : S.ver || '')}${hasD ? ', with your design' : ''}. Click a part or a folder to open it.</span>`;
   const h0 = stage.querySelector('.dr-hl'); if (h0 && DR.hl && DR.hl.scroll) { DR.hl.scroll = false; h0.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }
 }
-/* Mermaid: so the same drawing can live in a README or an ADR and be regenerated */
 function drMermaid() {
   if (!DR.last) return ''; const { M } = DR.last, id = s => 'n_' + String(s).replace(/[^A-Za-z0-9]/g, '_'), q = s => '"' + String(s).replace(/"/g, "'") + '"';
   const out = ['flowchart TB'];
@@ -121,7 +108,6 @@ function drMermaid() {
   const bad = ar.map((a, i) => a.bad ? i : -1).filter(i => i >= 0); if (bad.length) out.push(`  linkStyle ${bad.join(',')} stroke:#ef5f5b,stroke-width:2px`);
   return out.join('\n') + '\n';
 }
-/* used by the chat: point at parts, optionally on another level, and say why */
 function drShow(level, ids, label) {
   if (!byId[level]) level = '';
   DR.hl = { level, ids: ids || [], label: label || '', scroll: true };

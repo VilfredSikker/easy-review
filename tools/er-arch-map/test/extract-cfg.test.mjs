@@ -1,5 +1,3 @@
-// Tests for er-arch-extract's Rust test detection, run on a small git repo made in a temp folder.
-//   node --test 'tools/er-arch-map/test/*.test.mjs'
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -1,5 +1,3 @@
-/* Patterns tab: the library (reading pages), the Lean lens, the sources, and the hand-off to the builder.
-   Depends on pattern-lib.js and on er-map's globals (state, S, byId, sysLevels, view, patterns, render, esc, $). */
 const LIB = { tab: 'lib', id: 'layered', q: '', filter: 'all', found: null, foundKey: '' };
 const PL_ALIAS = { 'cyclic dependency': 'acyclic', 'layering': 'layered', 'service and state': 'single-writer', 'no port in between': 'ports-adapters', 'entangled pair': 'acyclic', 'high cohesion': 'bounded-context', 'declared dependencies': 'layered', 'no loops': 'acyclic', 'single core': 'ports-adapters', 'shared base': 'shared-kernel', 'toolbox': 'shared-kernel', 'several things under one name': 'bounded-context' };
 function plFind(name) {
@@ -8,13 +6,11 @@ function plFind(name) {
   if (PL_ALIAS[k]) return PL_BY[PL_ALIAS[k]];
   return PL.find(p => p.name.toLowerCase() === k) || PL.find(p => (p.aka || '').toLowerCase().split(' · ').includes(k)) || null;
 }
-/* a small "about this pattern" link for other pages; '' when the library has no entry */
 function libLink(nameOrPid, label) {
   const base = String(nameOrPid || '').split(':')[0], p = (PL_DET[base] && PL_BY[PL_DET[base][0]]) || plFind(nameOrPid);
   return p ? `<button type="button" class="linkbtn" data-lib="${p.id}" style="white-space:nowrap">${esc(label || 'About ' + p.name.toLowerCase().replace(/^cqrs$/, 'CQRS'))} →</button>` : '';
 }
 
-/* ───────── diagrams: one renderer for the library and the builder palette ───────── */
 const PD_EDGE = { c: ['var(--follow)', '', 'call'], e: ['var(--side)', '5 4', 'event'], m: ['var(--sanc)', '', 'command / message'], n: ['var(--tx2)', '1 4', 'network'], d: ['var(--tx3)', '3 3', 'data / file'], x: ['var(--break)', '4 4', 'what it prevents'] };
 function plDiagram(dg, o = {}) {
   const W = o.w || 600, RH = o.rh || 78, top = 8, padL = o.compact ? 10 : 96, padR = 16, H = top + dg.rows.length * RH + 6;
@@ -55,7 +51,6 @@ function plLegend(dg) {
   return `<div class="pd-lg">${nk.has('n') ? '<span><i class="pd-sw n"></i>what the pattern adds</span>' : ''}${nk.has('o') ? '<span><i class="pd-sw o"></i>outside system</span>' : ''}${nk.has('s') ? '<span><i class="pd-sw s"></i>store</span>' : ''}${nk.has('q') ? '<span><i class="pd-sw q"></i>channel / queue</span>' : ''}${kinds.map(k => `<span><i class="pd-ln" style="border-top-color:${PD_EDGE[k][0]};border-top-style:${PD_EDGE[k][1] ? 'dashed' : 'solid'}"></i>${PD_EDGE[k][2]}</span>`).join('')}</div>`;
 }
 
-/* ───────── which library entries the map has found in this repo ───────── */
 function plFound() {
   const key = state.snap + '|' + state.func;
   if (LIB.foundKey === key && LIB.found) return LIB.found;
@@ -77,7 +72,6 @@ function plFound() {
 }
 const PL_STL = { holds: 'Holds', partly: 'Partly', against: 'Against the grain', neutral: 'Present' };
 
-/* ───────── rendering ───────── */
 function renderPatterns() {
   const el = $('pat'); if (!el) return;
   const tabs = [['lib', 'Library'], ['lean', 'Lean lens'], ['src', 'Sources'], ['build', 'Blank canvas']];
@@ -129,7 +123,6 @@ function srcPage() {
     <div class="tblwrap"><table><thead><tr><th>Source</th><th>Patterns it backs here</th></tr></thead><tbody>${Object.entries(PL_SRC).filter(([k]) => by[k]).map(([k, s]) => `<tr><td style="min-width:260px"><b>${esc(s.t)}</b><br><span class="note">${esc(s.a)}${s.y ? ', ' + s.y : ''}${s.p ? ' · ' + esc(s.p) : ''}</span>${s.u ? `<br><a href="${s.u}" target="_blank" rel="noopener noreferrer" class="note">${esc(s.u.replace(/^https?:\/\/(www\.)?/, ''))} ↗</a>` : ''}</td><td><div class="kinds">${[...by[k]].map(id => PL_BY[id]).filter(Boolean).map(p => `<button type="button" class="kind" data-lib="${p.id}">${esc(p.name)}</button>`).join('')}</div></td></tr>`).join('')}</tbody></table></div></div></div>`;
 }
 
-/* ───────── events ───────── */
 document.addEventListener('click', ev => {
   const q = s => ev.target.closest(s); let el;
   if ((el = q('[data-lib]'))) { ev.stopPropagation(); LIB.id = el.dataset.lib; LIB.tab = 'lib'; if (state.mode !== 'pat') { state.mode = 'pat'; render(); } else renderPatterns(); const d = $('pldoc'); if (d) d.scrollTop = 0; return; }
@@ -142,7 +135,6 @@ document.addEventListener('click', ev => {
 function plToDiagram() { state.mode = 'map'; state.view = 'dgm'; try { localStorage.setItem('er-map-view', 'dgm'); } catch (_) {} if (typeof B !== 'undefined') B.ctxKey = ''; render(); }
 document.addEventListener('input', ev => { if (ev.target.id === 'plq') { LIB.q = ev.target.value; const pos = ev.target.selectionStart; renderPatterns(); const i = $('plq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
 
-/* ───────── styles ───────── */
 (function () {
   const css = `
 #pat{min-height:0;display:flex;flex-direction:column;overflow:hidden}
