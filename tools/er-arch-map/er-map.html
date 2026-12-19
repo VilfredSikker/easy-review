@@ -1340,16 +1340,17 @@ function renderPlan() {
 
 /* ───────── import: an er-arch.json written by er-arch-extract ───────── */
 const slugId = s => String(s).replace(/^\(|\)$/g, '').replace(/[^\w.-]+/g, '·').replace(/^·|·$/g, '') || 'root';
-function layerKids(kids, id, edges) {
-  const cid = x => { if (x === id || !x.startsWith(id + '/')) return null; const rest = x.slice(id.length + 1), k = kids.find(c => { const r = c.id.slice(id.length + 1); return rest === r || rest.startsWith(r + '/'); }); return k ? k.id : null; };
-  const adj = new Map(kids.map(k => [k.id, new Set()])); for (const e of edges) { const a = cid(e.a), b = cid(e.b); if (a && b && a !== b) adj.get(a).add(b); }
+function edgesByLca(edges) { const m = new Map(); for (const e of edges) { const l = lca(e.a, e.b); if (!m.has(l)) m.set(l, []); m.get(l).push(e); } return m; }
+function layerKids(kids, id, byLca) {
+  const adj = new Map(kids.map(k => [k.id, new Set()])), cid = x => { if (x === id || !isUnder(x, id)) return null; const c = childAt(x, id); return adj.has(c) ? c : null; };
+  for (const e of byLca.get(id) || []) { const a = cid(e.a), b = cid(e.b); if (a && b && a !== b) adj.get(a).add(b); }
   let ix = 0; const idx = new Map(), low = new Map(), st = [], on = new Set(), comp = new Map(); let cn = 0;
   const go = v => { idx.set(v, ix); low.set(v, ix); ix++; st.push(v); on.add(v); for (const x of adj.get(v)) { if (!idx.has(x)) { go(x); low.set(v, Math.min(low.get(v), low.get(x))); } else if (on.has(x)) low.set(v, Math.min(low.get(v), idx.get(x))); } if (low.get(v) === idx.get(v)) { let x; do { x = st.pop(); on.delete(x); comp.set(x, cn); } while (x !== v); cn++; } };
   for (const k of kids) if (!idx.has(k.id)) go(k.id);
   const pred = new Map(); for (const [a, s] of adj) for (const b of s) { const ca = comp.get(a), cb = comp.get(b); if (ca !== cb) { if (!pred.has(cb)) pred.set(cb, new Set()); pred.get(cb).add(ca); } }
   const memo = new Map(), depth = c => { if (memo.has(c)) return memo.get(c); memo.set(c, 0); let d = 0; for (const p of (pred.get(c) || [])) d = Math.max(d, 1 + depth(p)); memo.set(c, d); return d; };
   let mx = 0; kids.forEach(k => { k.layer = depth(comp.get(k.id)); mx = Math.max(mx, k.layer); }); if (mx > 5) { kids.forEach(k => { k.layer = Math.round(k.layer * 5 / mx); }); mx = 5; }
-  kids.forEach(k => { if (k.children) { k.layers = layerKids(k.children, k.id, edges); k.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; k.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
+  kids.forEach(k => { if (k.children) { k.layers = layerKids(k.children, k.id, byLca); k.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; k.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   return Array.from({ length: mx + 1 }, (_, i) => mx === 0 ? 'Files' : i === 0 ? 'Entry' : i === mx ? 'Leaves' : 'Depth ' + i);
 }
 const EDGE_KINDS = new Set(['import', 'ipc', 'event', 'net', 'spawn', 'fs']);
@@ -1394,7 +1395,8 @@ function importArch(j0) {
   // file-level edges, functional and test sites merged into one record each
   const fm = new Map(); for (const e of j.edges) { const a = nodeOf[e[0]], b = target(e[1]); if (!a || !b || a === b) continue; const k = a + '|' + b + '|' + e[2]; let r = fm.get(k); if (!r) { r = { a, b, kind: e[2], w: 0, nf: 0, sm: new Map(), l: [] }; fm.set(k, r); } r.w += e[4]; if (e[3]) r.nf += e[4]; e[5].forEach(([s, c]) => r.sm.set(s, (r.sm.get(s) || 0) + c)); r.l = r.l.concat(e[6]).slice(0, 3); }
   const fedges = [...fm.values()].map(r => ({ sanc: r.kind === 'event' ? 'Events flow up on purpose: the sender does not depend on who listens.' : undefined, a: r.a, b: r.b, w: r.w, nf: r.nf, kind: r.kind, s: [...r.sm.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5), l: r.l }));
-  leafParts.forEach(p => { if (p.children) { p.layers = layerKids(p.children, p.id, fedges); p.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; p.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
+  const byLca = edgesByLca(fedges);
+  leafParts.forEach(p => { if (p.children) { p.layers = layerKids(p.children, p.id, byLca); p.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; p.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   // part-level edges and evidence
   const partOfFile = i => full.get(files[i][1]) || files[i][1], pe = new Map(), ev = {}, evx = {};
   // exceptions from architecture.json. One that names a path glob covers only references made from files it matches
