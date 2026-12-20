@@ -106,16 +106,8 @@ pub(super) fn read(kind: ManifestKind, path: &str, text: &str, cx: &Context<'_>)
     match kind {
         ManifestKind::Cargo => cargo(path, text, cx),
         ManifestKind::PackageJson => package_json(path, text, cx),
-        ManifestKind::Justfile => Facts {
-            build: named_targets(&justfile_recipes(text), "build", "just"),
-            test: named_targets(&justfile_recipes(text), "test", "just"),
-            ..Facts::default()
-        },
-        ManifestKind::Makefile => Facts {
-            build: named_targets(&make_targets(text), "build", "make"),
-            test: named_targets(&make_targets(text), "test", "make"),
-            ..Facts::default()
-        },
+        ManifestKind::Justfile => runner_facts(&justfile_recipes(text), "just"),
+        ManifestKind::Makefile => runner_facts(&make_targets(text), "make"),
         ManifestKind::PyProject => python(text),
         ManifestKind::GoMod => go_mod(path, text, cx),
         ManifestKind::Gemfile => Facts {
@@ -123,6 +115,14 @@ pub(super) fn read(kind: ManifestKind, path: &str, text: &str, cx: &Context<'_>)
             frameworks: matched(RUBY_FRAMEWORKS, &gem_names(text)),
             ..Facts::default()
         },
+    }
+}
+
+fn runner_facts(names: &[String], runner: &str) -> Facts {
+    Facts {
+        build: named_targets(names, "build", runner, false),
+        test: named_targets(names, "test", runner, false),
+        ..Facts::default()
     }
 }
 
@@ -186,19 +186,28 @@ fn cargo(path: &str, text: &str, cx: &Context<'_>) -> Facts {
 fn cargo_dependencies(text: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut in_deps = false;
+    let mut in_dep_table = false;
     for line in text.lines().map(str::trim) {
-        if let Some(header) = line.strip_prefix('[') {
-            let header = header.trim_start_matches('[').trim_end_matches(']').trim();
+        if line.starts_with('[') {
+            let header = line.trim_start_matches('[');
+            let header = header.split(']').next().unwrap_or_default().trim();
             in_deps = header.ends_with("dependencies");
-            if let Some(name) = header
-                .split_once("dependencies.")
-                .map(|(_, name)| name.trim_matches('"'))
-            {
-                names.insert(name.to_string());
+            in_dep_table = false;
+            if let Some((_, name)) = header.split_once("dependencies.") {
+                names.insert(name.trim_matches(['"', '\'']).to_string());
+                in_dep_table = true;
             }
             continue;
         }
-        if !in_deps || line.starts_with('#') {
+        if line.starts_with('#') {
+            continue;
+        }
+        if in_dep_table || in_deps {
+            if let Some(renamed) = package_rename(line) {
+                names.insert(renamed);
+            }
+        }
+        if !in_deps {
             continue;
         }
         let Some((key, _)) = line.split_once('=') else {
@@ -206,12 +215,58 @@ fn cargo_dependencies(text: &str) -> BTreeSet<String> {
         };
         let key = key.trim();
         let key = key.split_once('.').map_or(key, |(head, _)| head);
-        let key = key.trim().trim_matches('"');
+        let key = key.trim().trim_matches(['"', '\'']);
         if !key.is_empty() {
             names.insert(key.to_string());
         }
     }
     names
+}
+
+fn package_rename(line: &str) -> Option<String> {
+    let mut rest = line;
+    while let Some(at) = rest.find("package") {
+        let before = rest.get(..at)?.chars().next_back();
+        let after = rest.get(at + "package".len()..)?;
+        rest = after;
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '"')) {
+            continue;
+        }
+        let Some(value) = after.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        if let Some(name) = quoted_strings(value).into_iter().next() {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+fn quoted_strings(line: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = line;
+    while let Some(open) = rest.find(['"', '\'']) {
+        let Some(quote) = rest.get(open..=open) else {
+            break;
+        };
+        let Some(after) = rest.get(open + 1..) else {
+            break;
+        };
+        let Some(close) = after.find(quote) else {
+            break;
+        };
+        found.extend(after.get(..close));
+        rest = after.get(close + 1..).unwrap_or_default();
+    }
+    found
+}
+
+fn without_quoted(line: &str) -> String {
+    let mut out = line.to_string();
+    for quoted in quoted_strings(line) {
+        out = out.replacen(quoted, "", 1);
+    }
+    out
 }
 
 fn package_json(path: &str, text: &str, cx: &Context<'_>) -> Facts {
@@ -241,8 +296,8 @@ fn package_json(path: &str, text: &str, cx: &Context<'_>) -> Facts {
     Facts {
         languages,
         frameworks: matched(PACKAGE_FRAMEWORKS, &deps),
-        build: named_targets(&scripts, "build", &run),
-        test: named_targets(&scripts, "test", &run),
+        build: named_targets(&scripts, "build", &run, true),
+        test: named_targets(&scripts, "test", &run, true),
     }
 }
 
@@ -266,9 +321,20 @@ fn package_manager(path: &str, value: &serde_json::Value, cx: &Context<'_>) -> &
     "npm"
 }
 
-fn named_targets(names: &[String], wanted: &str, runner: &str) -> Vec<String> {
+const MAX_TARGET_NAME: usize = 64;
+
+fn safe_target(name: &str, allow_colon: bool) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_TARGET_NAME
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || (allow_colon && c == ':'))
+}
+
+fn named_targets(names: &[String], wanted: &str, runner: &str, allow_colon: bool) -> Vec<String> {
     names
         .iter()
+        .filter(|name| safe_target(name, allow_colon))
         .filter(|name| {
             name.as_str() == wanted
                 || name
@@ -281,8 +347,30 @@ fn named_targets(names: &[String], wanted: &str, runner: &str) -> Vec<String> {
 
 fn justfile_recipes(text: &str) -> Vec<String> {
     let mut recipes = Vec::new();
+    let mut open_string: Option<&str> = None;
+    let mut private_next = false;
     for line in text.lines() {
-        if line.starts_with([' ', '\t', '#', '[']) || line.contains(":=") {
+        if let Some(delimiter) = open_string {
+            if line.contains(delimiter) {
+                open_string = None;
+            }
+            continue;
+        }
+        open_string = ["'''", "\"\"\""]
+            .into_iter()
+            .find(|delimiter| line.matches(delimiter).count() % 2 == 1);
+        if line.starts_with([' ', '\t']) || line.trim().is_empty() {
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            private_next |= line.contains("private");
+            continue;
+        }
+        let private = std::mem::take(&mut private_next);
+        if line.contains(":=") {
             continue;
         }
         let Some((head, _)) = line.split_once(':') else {
@@ -292,14 +380,13 @@ fn justfile_recipes(text: &str) -> Vec<String> {
             continue;
         };
         let name = name.trim_start_matches('@');
-        if matches!(name, "set" | "alias" | "import" | "mod" | "export") || name.starts_with('_') {
+        if private
+            || name.starts_with('_')
+            || matches!(name, "set" | "alias" | "import" | "mod" | "export")
+        {
             continue;
         }
-        if name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            && !name.is_empty()
-        {
+        if safe_target(name, false) {
             recipes.push(name.to_string());
         }
     }
@@ -308,7 +395,17 @@ fn justfile_recipes(text: &str) -> Vec<String> {
 
 fn make_targets(text: &str) -> Vec<String> {
     let mut targets = Vec::new();
+    let mut in_define = false;
     for line in text.lines() {
+        let trimmed = line.trim();
+        if in_define {
+            in_define = !trimmed.starts_with("endef");
+            continue;
+        }
+        if trimmed == "define" || trimmed.starts_with("define ") {
+            in_define = true;
+            continue;
+        }
         if line.starts_with([' ', '\t', '#', '.']) || line.contains(":=") || line.contains("::") {
             continue;
         }
@@ -318,7 +415,11 @@ fn make_targets(text: &str) -> Vec<String> {
         if head.contains(['=', '%', '$']) {
             continue;
         }
-        targets.extend(head.split_whitespace().map(str::to_string));
+        targets.extend(
+            head.split_whitespace()
+                .filter(|name| safe_target(name, false))
+                .map(str::to_string),
+        );
     }
     targets
 }
@@ -340,20 +441,51 @@ fn python(text: &str) -> Facts {
 
 fn python_names(text: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    let mut in_deps = false;
+    let mut section = String::new();
+    let mut array_depth = 0usize;
     for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_deps = line.contains("dependencies");
+        if line.starts_with('#') {
             continue;
         }
-        for quoted in line.split('"').skip(1).step_by(2) {
-            names.insert(leading_name(quoted));
+        if array_depth == 0 && line.starts_with('[') {
+            section = line
+                .trim_start_matches('[')
+                .split(']')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if section == "tool.pytest" || section.starts_with("tool.pytest.") {
+                names.insert("pytest".to_string());
+            }
+            continue;
         }
-        if in_deps {
-            if let Some((key, _)) = line.split_once('=') {
-                names.insert(leading_name(key.trim()));
+        let dep_section = section.contains("dependencies") || section == "dependency-groups";
+        let key = line
+            .split_once('=')
+            .map(|(key, _)| key.trim().trim_matches(['"', '\'']));
+        let opens_array = array_depth == 0
+            && (dep_section || (section == "project" && key == Some("dependencies")));
+        if array_depth == 0 && !opens_array {
+            continue;
+        }
+        if dep_section && array_depth == 0 {
+            if let Some(key) = key {
+                names.insert(leading_name(key));
             }
         }
+        let value = if array_depth == 0 {
+            line.split_once('=').map_or(line, |(_, value)| value)
+        } else {
+            line
+        };
+        for quoted in quoted_strings(value) {
+            names.insert(leading_name(quoted));
+        }
+        let bare = without_quoted(value);
+        let opened = bare.matches('[').count();
+        let closed = bare.matches(']').count();
+        array_depth = (array_depth + opened).saturating_sub(closed);
     }
     names.remove("");
     names

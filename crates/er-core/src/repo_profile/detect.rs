@@ -75,12 +75,16 @@ fn instruction_kind(path: &str, name: &str) -> Option<InstructionKind> {
         "AGENTS.md" => InstructionKind::Agents,
         "CONTEXT.md" => InstructionKind::Context,
         ".cursorrules" => InstructionKind::CursorRule,
-        _ if path.starts_with("docs/adr/") && name.ends_with(".md") => InstructionKind::Adr,
+        _ if path.starts_with("docs/adr/") && is_adr_name(name) => InstructionKind::Adr,
         _ if path.starts_with(".cursor/rules/") || path.contains("/.cursor/rules/") => {
             InstructionKind::CursorRule
         }
         _ => return None,
     })
+}
+
+fn is_adr_name(name: &str) -> bool {
+    name.ends_with(".md") && name != "README.md" && !name.to_lowercase().contains("template")
 }
 
 fn marker_language(name: &str) -> Option<&'static str> {

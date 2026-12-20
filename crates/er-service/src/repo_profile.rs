@@ -18,31 +18,32 @@ pub struct ProfileSource<'a> {
 pub fn scan_repo_profile(git: &dyn Git, source: &ProfileSource<'_>) -> anyhow::Result<RepoProfile> {
     let files = git.regular_files_at(source.repo_root, source.rev, TREE_LISTING_MAX_BYTES)?;
     let plan = plan_scan(files.iter().map(|file| (file.path.as_str(), file.size)));
-    let read = |path: &str| {
+    let read = |path: &str| -> anyhow::Result<Vec<u8>> {
         git.read_blob(
             source.repo_root,
             &format!("{}:{path}", source.rev),
             usize::try_from(MAX_FILE_BYTES).unwrap_or(usize::MAX),
         )
-        .ok()
+        .map_err(|error| anyhow::anyhow!("{path} could not be read at {}: {error}", source.rev))
     };
-    let texts: BTreeMap<String, String> = plan
-        .manifests
-        .iter()
-        .filter_map(|(path, _)| Some((path.clone(), String::from_utf8(read(path)?).ok()?)))
-        .collect();
+    let mut texts = BTreeMap::new();
+    for (path, _) in &plan.manifests {
+        if let Ok(text) = String::from_utf8(read(path)?) {
+            texts.insert(path.clone(), text);
+        }
+    }
     let instruction_files = plan
         .instructions
         .iter()
-        .filter_map(|(path, kind)| {
-            Some(InstructionFile {
+        .map(|(path, kind)| {
+            Ok(InstructionFile {
                 path: path.clone(),
                 kind: kind.clone(),
                 hash: content_hash(&read(path)?),
                 extra: serde_json::Map::new(),
             })
         })
-        .collect();
+        .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(assemble(
         repo_name(source.owner, source.repo),
         &plan,
@@ -211,6 +212,39 @@ mod tests {
             .find(|f| f.path == "CLAUDE.md")
             .unwrap();
         assert_eq!(claude.hash, content_hash(b"new rules"));
+    }
+
+    fn fake_tree(paths: &[&str]) -> er_git::FakeGit {
+        er_git::FakeGit::default().with_regular_files_at(Ok(paths
+            .iter()
+            .map(|path| er_git::TreeFile {
+                path: (*path).to_string(),
+                size: 10,
+            })
+            .collect()))
+    }
+
+    #[test]
+    fn an_unreadable_instruction_file_fails_the_scan() {
+        let git = fake_tree(&["CLAUDE.md"]).with_read_blob(Err(er_git::GitError::Failed {
+            context: "timed out".into(),
+            stderr: String::new(),
+        }));
+        let error = scan_repo_profile(&git, &source(Path::new("/repo"))).unwrap_err();
+        assert!(error.to_string().contains("CLAUDE.md"), "{error}");
+    }
+
+    #[test]
+    fn an_unreadable_manifest_fails_the_scan_and_a_non_utf8_one_is_skipped() {
+        let failing = fake_tree(&["Cargo.toml"]).with_read_blob(Err(er_git::GitError::Failed {
+            context: "spawn".into(),
+            stderr: String::new(),
+        }));
+        assert!(scan_repo_profile(&failing, &source(Path::new("/repo"))).is_err());
+        let binary = fake_tree(&["package.json"]).with_read_blob(Ok(vec![0xff, 0xfe]));
+        let profile = scan_repo_profile(&binary, &source(Path::new("/repo"))).unwrap();
+        assert!(profile.build_commands.is_empty());
+        assert!(profile.languages.is_empty());
     }
 
     #[test]

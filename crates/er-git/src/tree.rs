@@ -23,6 +23,7 @@ pub(crate) fn git_regular_files_at(
             "-z",
             "--full-tree",
             rev,
+            "--",
         ]),
         std::time::Duration::from_secs(20),
         max_bytes,
@@ -34,12 +35,14 @@ pub(crate) fn git_regular_files_at(
             stderr: String::new(),
         });
     }
-    Ok(parse_long_tree(&String::from_utf8_lossy(&output.stdout)))
+    Ok(parse_long_tree(&output.stdout))
 }
 
-fn parse_long_tree(text: &str) -> Vec<TreeFile> {
-    text.split('\0')
+fn parse_long_tree(bytes: &[u8]) -> Vec<TreeFile> {
+    bytes
+        .split(|byte| *byte == 0)
         .filter_map(|record| {
+            let record = std::str::from_utf8(record).ok()?;
             let (meta, path) = record.split_once('\t')?;
             let mut fields = meta.split_whitespace();
             let mode = fields.next()?;
@@ -60,14 +63,17 @@ mod tests {
 
     #[test]
     fn only_regular_blobs_are_listed() {
-        let text = concat!(
+        let mut text = concat!(
             "100644 blob aaaa      12\tREADME.md\0",
             "100755 blob bbbb       3\tscripts/run.sh\0",
             "120000 blob cccc       9\tlink\0",
             "160000 commit dddd       -\tvendor/sub\0",
-        );
+        )
+        .as_bytes()
+        .to_vec();
+        text.extend_from_slice(b"100644 blob eeee       1\tbad-\xff.md\0");
         assert_eq!(
-            parse_long_tree(text),
+            parse_long_tree(&text),
             vec![
                 TreeFile {
                     path: "README.md".into(),
