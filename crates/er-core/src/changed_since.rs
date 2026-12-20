@@ -54,7 +54,7 @@ pub fn changed_since(
     side: Option<&str>,
     now: CodeNow<'_>,
 ) -> bool {
-    if place.is_detached() {
+    if place.is_detached() || place == Place::Unverified {
         return false;
     }
     let Some((start, end)) = at.and_then(|at| at.line_start.map(|start| (start, at.line_end)))
@@ -200,6 +200,19 @@ diff --git a/src/a.rs b/src/a.rs
         assert!(!changed_since(
             saved(&text, "something else", None),
             place,
+            at(2, None),
+            None,
+            CodeNow::Hunk(&files[0].hunks[0]),
+        ));
+    }
+
+    #[test]
+    fn an_unverified_item_never_reads_changed_since() {
+        let files = parse_diff(RAW);
+        let text = lines(&["something else"]);
+        assert!(!changed_since(
+            saved(&text, "something else", None),
+            Place::Unverified,
             at(2, None),
             None,
             CodeNow::Hunk(&files[0].hunks[0]),

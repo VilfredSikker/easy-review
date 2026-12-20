@@ -99,3 +99,51 @@ fn a_thread_whose_own_lines_moved_on_reads_changed_since() -> anyhow::Result<()>
         Ok(())
     })
 }
+
+const RENAMED: &str = "\
+diff --git a/src/old.rs b/src/new.rs
+similarity index 80%
+rename from src/old.rs
+rename to src/new.rs
+--- a/src/old.rs
++++ b/src/new.rs
+@@ -1,3 +1,5 @@
+ fn one() {}
++let x = 1;
++let y = 20;
++let z = 3;
+ fn tail() {}
+";
+
+#[test]
+fn a_thread_under_a_renamed_files_old_path_reads_the_new_path() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(git(RENAMED));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let on_old_path = |id: &str, line_text: &[&str]| {
+            let mut row = question(id, line_text);
+            row["file"] = json!("src/old.rs");
+            row
+        };
+        write_rows(
+            &bucket(&handle, key)?,
+            vec![
+                on_old_path("q-same", &["let x = 1;", "let y = 20;", "let z = 3;"]),
+                on_old_path("q-moved", &["let x = 1;", "let y = 2;", "let z = 3;"]),
+            ],
+            Vec::new(),
+        );
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        assert_eq!(
+            changed(&handle, key)?,
+            [
+                ("q-moved".to_string(), true, false),
+                ("q-same".to_string(), false, false),
+            ]
+        );
+        Ok(())
+    })
+}

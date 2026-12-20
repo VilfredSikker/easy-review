@@ -4,9 +4,17 @@ use er_core::comments::CommentRef;
 use er_core::preview_key::file_text_key;
 
 use crate::content::TabContent;
-use crate::file_texts::current_path;
+use crate::file_texts::{current_path, KeptTexts};
 
 pub fn comment_changed_since(content: &TabContent, comment: &CommentRef<'_>) -> bool {
+    changed_since_over(content, &content.ai.reattachment.texts, comment)
+}
+
+pub(crate) fn changed_since_over(
+    content: &TabContent,
+    kept: &KeptTexts,
+    comment: &CommentRef<'_>,
+) -> bool {
     let ai = &content.ai.state;
     let at = ai.comment_placed(comment);
     changed_since(
@@ -14,11 +22,16 @@ pub fn comment_changed_since(content: &TabContent, comment: &CommentRef<'_>) -> 
         ai.comment_place(comment),
         at,
         comment.side(),
-        code_now(content, comment.file(), at),
+        code_now(content, kept, comment.file(), at),
     )
 }
 
-fn code_now<'a>(content: &'a TabContent, file: &str, at: Option<Placement>) -> CodeNow<'a> {
+fn code_now<'a>(
+    content: &'a TabContent,
+    kept: &'a KeptTexts,
+    file: &str,
+    at: Option<Placement>,
+) -> CodeNow<'a> {
     let Some(at) = at else {
         return CodeNow::Unread;
     };
@@ -35,11 +48,7 @@ fn code_now<'a>(content: &'a TabContent, file: &str, at: Option<Placement>) -> C
             .map_or(CodeNow::Unread, CodeNow::Hunk);
     }
     let key = file_text_key(&content.preview_key_inputs(), &path);
-    content
-        .ai
-        .reattachment
-        .texts
-        .get(&path)
+    kept.get(&path)
         .filter(|kept| kept.key == key)
         .and_then(|kept| kept.text.as_deref())
         .map_or(CodeNow::Unread, CodeNow::Document)
