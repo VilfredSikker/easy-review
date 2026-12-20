@@ -40,7 +40,7 @@ jobs:
 
   post:
     needs: review
-    if: always() && needs.review.result != 'skipped'
+    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

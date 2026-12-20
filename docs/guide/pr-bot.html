@@ -92,7 +92,7 @@ jobs:
 
   post:
     needs: review
-    if: always() &amp;&amp; needs.review.result != 'skipped'
+    if: ${{ !cancelled() &amp;&amp; needs.review.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -129,10 +129,18 @@ jobs:
         time <code>git</code> runs.</li>
     </ul>
     <p>
-      The post job runs with <code>if: always()</code>, so a review that failed, timed out or did not finish still
-      posts its summary, which says the review is incomplete and posts no line comment. When a newer push cancels a
-      run, that run's post job still posts its incomplete summary, and the newer run edits it.
+      The post job runs unless the run was cancelled (<code>!cancelled()</code>), so a review that failed or did not
+      finish still posts its summary, which says the review is incomplete and posts no line comment. When a newer push
+      cancels a run, that run posts nothing: its commit is no longer the pull request's head, so its post would be
+      refused anyway. The newer run posts instead.
     </p>
+    <div class="callout warn">
+      <span class="ico">▲</span>
+      <div><p><strong>Never use <code>uses: ./</code> in the post job.</strong> That runs the action from the pull
+      request's own checkout, so the pull request's author would write the code that runs with the token. Always
+      name the action by its full commit sha. The artifact the review job uploads is readable by anyone who can read
+      the repository, for one day.</p></div>
+    </div>
 
     <h2>Forks, <code>pull_request</code> and <code>pull_request_target</code></h2>
     <p>
@@ -193,7 +201,8 @@ jobs:
     <p>
       The action downloads <code>er</code> from the easy-review release for the runner's platform (Linux x64, macOS
       arm64 or x64) and checks it against the release's <code>SHA256SUMS</code> before running it. By default it
-      takes the release whose version matches the action's own ref, so pinning the action pins the binary.
+      takes the release whose version is in the <code>Cargo.toml</code> at the action's ref. That is the release the
+      commit was built on, not that commit's own code: a commit between two releases installs the earlier release.
       <code>version: source</code> builds <code>er</code> from the action's ref with cargo instead, which takes
       minutes per job; use it only to try a commit that has no release yet.
     </p>

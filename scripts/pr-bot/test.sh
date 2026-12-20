@@ -41,11 +41,20 @@ make_release() {
   local kind="$2" dir="$work/site/download/$1" bin="$work/build-$1"
   mkdir -p "$dir" "$bin"
   if [ "$kind" = no-review ]; then
-    printf '#!/bin/sh\nexit 2\n' >"$bin/er"
+    cat >"$bin/er" <<'SH'
+#!/bin/sh
+echo "Usage: er [OPTIONS] [PATHS]... [COMMAND]"
+echo "Commands: uninstall update"
+exit 0
+SH
   else
     cat >"$bin/er" <<'SH'
 #!/bin/sh
-[ "$1 $2" = "review --help" ] && exit 0
+if [ "$1 $2" = "review --help" ]; then
+  echo "Usage: er review [OPTIONS] --pr <PR>"
+  echo "      --post  Post the stored review to the pull request; starts no agent"
+  exit 0
+fi
 exit 2
 SH
   fi
@@ -147,6 +156,31 @@ run_case "review: a base is passed on" review 0 false 0 "review --pr 42 --base o
 run_case "post: Important findings pass by default" post 1 false 0 "review --pr 42 --post"
 run_case "post: Important findings fail when asked" post 1 true 1 "review --pr 42 --post"
 run_case "post: an error fails" post 2 false 2 "review --pr 42 --post"
+
+loud="$work/loud-er"
+cat >"$loud" <<'SH'
+#!/bin/sh
+echo '::error::planted by a finding'
+echo 'a title with ``` in it'
+exit 0
+SH
+chmod +x "$loud"
+ER="$loud" GITHUB_STEP_SUMMARY="$work/loud-summary" bash "$here/run-er.sh" review 42 >"$work/loud-log" 2>&1 || true
+stop="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' "$work/loud-log")"
+if [ -n "$stop" ] && [ "$(sed -n 1p "$work/loud-log")" = "::stop-commands::$stop" ] \
+  && grep -qx "::$stop::" "$work/loud-log" \
+  && [ "$(grep -n '^::error::planted' "$work/loud-log" | cut -d: -f1)" -lt "$(grep -nx "::$stop::" "$work/loud-log" | cut -d: -f1)" ]; then
+  pass "er's output runs with workflow commands stopped"
+else
+  flunk "er's output runs with workflow commands stopped"
+  cat "$work/loud-log"
+fi
+if [ "$(grep -c '^````$' "$work/loud-summary")" = 2 ]; then
+  pass "a fence in er's output does not close the summary's fence"
+else
+  flunk "a fence in er's output does not close the summary's fence"
+  cat "$work/loud-summary"
+fi
 
 if ER="$fake" bash "$here/run-er.sh" review "12; rm -rf /" >/dev/null 2>&1; then
   flunk "a pull request number that is not a number is refused"

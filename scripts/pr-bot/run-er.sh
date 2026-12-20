@@ -29,16 +29,24 @@ esac
 
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
+token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+echo "::stop-commands::$token"
 "$er" "${args[@]}" | tee "$out"
 code="${PIPESTATUS[0]}"
+echo "::$token::"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  longest="$(grep -o '`*' "$out" | awk '{ if (length($0) > n) n = length($0) } END { print n + 0 }')"
+  fence='```'
+  while [ "${#fence}" -le "$longest" ]; do
+    fence="$fence\`"
+  done
   {
     echo "### er review ($mode), exit $code"
     echo
-    echo '```'
+    echo "$fence"
     cat "$out"
-    echo '```'
+    echo "$fence"
   } >>"$GITHUB_STEP_SUMMARY"
 fi
 

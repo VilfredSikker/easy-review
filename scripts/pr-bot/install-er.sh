@@ -97,6 +97,7 @@ case "$version" in
   *) install_release "v$version" ;;
 esac
 
-if ! "$dest/er" review --help >/dev/null 2>&1; then
+review_help="$("$dest/er" review --help 2>&1 || true)"
+if [[ "$review_help" != *--post* ]]; then
   fail "this er has no \`er review\` command; pick a release that has it, or use version: source"
 fi
