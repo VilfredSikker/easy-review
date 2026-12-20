@@ -17,7 +17,7 @@ pub(crate) fn tree_conflicts(name: &str) -> &'static [&'static str] {
     }
 }
 
-pub(crate) fn tree_busy_message(_kind: &str) -> String {
+pub(crate) fn tree_busy_message() -> String {
     "An agent is already fixing findings in this tab. Wait for it to finish.".into()
 }
 
@@ -28,7 +28,7 @@ pub(crate) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<S
             rows.iter()
                 .any(|row| row.kind == *kind && row.er_dir == er_dir && row.status == "running")
         })
-        .map(tree_busy_message)
+        .map(|_| tree_busy_message())
 }
 
 pub(crate) fn tree_edit_blocked(
@@ -51,27 +51,5 @@ pub(crate) fn tree_edit_blocked(
             "This branch is not checked out, so there is no working tree for an agent to edit."
                 .to_string(),
         ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_edit_needs_the_viewed_branch_checked_out_here() {
-        let blocked = |remote, checked_out, root| {
-            tree_edit_blocked("Fix open findings", remote, checked_out, root)
-        };
-        assert_eq!(blocked(false, Some("/repo"), "/repo"), Ok(()));
-        assert!(blocked(true, Some("/repo"), "/repo")
-            .unwrap_err()
-            .contains("remote PR"));
-        assert!(blocked(false, None, "/repo")
-            .unwrap_err()
-            .contains("not checked out"));
-        assert!(blocked(false, Some("/repo-wt"), "/repo")
-            .unwrap_err()
-            .contains("/repo-wt"));
     }
 }

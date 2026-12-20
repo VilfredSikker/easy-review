@@ -346,3 +346,29 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn a_fix_holds_the_tree_against_another_fix() -> anyhow::Result<()> {
+    in_storage(|bucket| {
+        let host = TaskHost::default();
+        let hooks = quiet_hooks();
+        let mut held = Vec::new();
+        let mut hold = |name: &str| {
+            tasks::hold_agent(&host, &hooks, target(bucket), name, |_| {
+                let (done, result) = std::sync::mpsc::channel();
+                held.push(done);
+                Ok(AgentPromptRun {
+                    run: AgentRunHandle::new(),
+                    result,
+                })
+            })
+        };
+        let fix = crate::runs::fix::FIX_FINDINGS_COMMAND;
+        hold(fix).map_err(anyhow::Error::msg)?;
+        let refused = hold(fix).err().unwrap_or_default();
+        assert!(refused.contains("already"), "{refused}");
+        assert!(hold("notes").is_ok(), "other agents are not tree editors");
+        drop(held);
+        Ok(())
+    })
+}

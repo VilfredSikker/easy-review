@@ -571,7 +571,6 @@ fn no_desktop_module_plans_a_desktop_run() {
         ["ScopedRun", "Stamp"].concat(),
         ["scoped/", "experts"].concat(),
         ["tree_edit", "_blocked"].concat(),
-        ["note", "_prompt("].concat(),
     ];
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();

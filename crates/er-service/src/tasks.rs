@@ -414,13 +414,13 @@ fn hold(
             target.display_label()
         ));
     }
-    let editing = tasks.iter().find(|task| {
+    let editing = tasks.iter().any(|task| {
         task.target.er_dir == target.er_dir
             && task.run.is_some()
             && conflicts.contains(&task.row.kind.as_str())
     });
-    if let Some(task) = editing {
-        return Err(crate::runs::tree::tree_busy_message(&task.row.kind));
+    if editing {
+        return Err(crate::runs::tree::tree_busy_message());
     }
     let (lines_tx, lines) = std::sync::mpsc::channel();
     let started = launch(lines_tx).map_err(|e| e.to_string())?;
