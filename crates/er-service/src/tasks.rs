@@ -371,7 +371,7 @@ pub(crate) fn hold_agent(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    let conflicts = crate::runs::note::tree_conflicts(name);
+    let conflicts = crate::runs::tree::tree_conflicts(name);
     hold(host, hooks, target, name, conflicts, true, launch)
 }
 
@@ -385,7 +385,7 @@ pub(crate) fn hold_agent_unadmitted(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    let conflicts = crate::runs::note::tree_conflicts(name);
+    let conflicts = crate::runs::tree::tree_conflicts(name);
     hold(host, hooks, target, name, conflicts, false, launch)
 }
 
@@ -420,7 +420,7 @@ fn hold(
             && conflicts.contains(&task.row.kind.as_str())
     });
     if let Some(task) = editing {
-        return Err(crate::runs::note::tree_busy_message(&task.row.kind));
+        return Err(crate::runs::tree::tree_busy_message(&task.row.kind));
     }
     let (lines_tx, lines) = std::sync::mpsc::channel();
     let started = launch(lines_tx).map_err(|e| e.to_string())?;

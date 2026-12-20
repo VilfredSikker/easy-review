@@ -527,13 +527,6 @@ fn the_runs_refuse_a_bad_request_before_the_tab_resolves() {
                 },
                 "No reviewers selected",
             ),
-            (
-                Command::SendNoteToAgent {
-                    tab,
-                    note_id: "q-1".into(),
-                },
-                "Send to agent works on notes only",
-            ),
         ];
         for (command, text) in commands {
             let refused = send(&state, "a run", command)
@@ -577,7 +570,7 @@ fn no_desktop_module_plans_a_desktop_run() {
         ["append_file_scope", "_if_present"].concat(),
         ["ScopedRun", "Stamp"].concat(),
         ["scoped/", "experts"].concat(),
-        ["send_note", "_blocked"].concat(),
+        ["tree_edit", "_blocked"].concat(),
         ["note", "_prompt("].concat(),
     ];
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -730,121 +723,6 @@ fn the_tick_is_off_the_app() {
     for word in ["poll_background_tasks", "process_ai_task_inbox"] {
         assert!(!tick.contains(word), "the tick runs {word}");
     }
-}
-
-fn note(
-    state: &DesktopState,
-    (key, tab): &(TabKey, er_service::front_end::tabs_record::TabDescriptor),
-) -> String {
-    let content = state
-        .service
-        .tab_content(*key, tab)
-        .unwrap_or_else(|| panic!("no content"));
-    let written = state.service.send_and_wait(
-        &crate::service::actor_key(tab),
-        er_service::Command::AddNote {
-            context: content.context.clone(),
-            target: er_service::AnnotationTarget {
-                file: "src/f0.rs".into(),
-                hunk_idx: 0,
-                line_num: Some(1),
-                line_num_end: None,
-            },
-            body: "Rename this".into(),
-            side: None,
-            client_id: None,
-            reply_to: None,
-            finding_ref: None,
-        },
-    );
-    match written {
-        Ok(er_service::Reply::AnnotationWritten { id }) => {
-            wait_until("the note in the content", || {
-                state.service.tab_content(*key, tab).is_some_and(|c| {
-                    c.ai.state
-                        .notes
-                        .as_ref()
-                        .is_some_and(|n| n.notes.iter().any(|n| n.id == id))
-                })
-            });
-            id
-        }
-        other => panic!("no note: {other:?}"),
-    }
-}
-
-#[test]
-fn a_note_goes_to_the_agent_from_the_ai_section() {
-    with_storage(|dir| {
-        let (state, agent) = tasking(dir, 50);
-        let tab = open(&state, dir.path(), "a");
-        let bucket = bucket(&state, &tab);
-        let id = note(&state, &tab);
-        let command = Command::SendNoteToAgent {
-            tab: er_service::wire_tab_key(tab.0),
-            note_id: id,
-        };
-        let sent = send(&state, "send_note_to_agent", command);
-        assert!(sent.is_ok(), "{sent:?}");
-        let row = tasks(&state)
-            .into_iter()
-            .find(|row| row.kind == er_service::runs::note::SEND_NOTE_COMMAND)
-            .unwrap_or_else(|| panic!("no note task: {:?}", tasks(&state)));
-        assert_eq!(
-            (row.er_dir.as_str(), row.status.as_str()),
-            (bucket.as_str(), "running")
-        );
-        wait_until("the agent's first line in the task log", || {
-            log(&state, &row.id).iter().any(|line| line == "line-a")
-        });
-        open_gate(&agent.first);
-        open_gate(&agent.second);
-        wait_until("the note task to finish", || {
-            tasks(&state)
-                .iter()
-                .any(|r| r.id == row.id && r.status == "done")
-        });
-    });
-}
-
-#[test]
-fn a_note_goes_to_the_agent_on_a_detached_head() {
-    with_storage(|dir| {
-        let git: Arc<dyn er_git::Git> = Arc::new(
-            er_git::FakeGit::default()
-                .with_current_branch(Ok(String::new()))
-                .with_detect_base_branch(Ok("main".to_string()))
-                .with_diff_raw(Ok(raw_diff()))
-                .with_diff_shortstat((3, 3, 3))
-                .with_rev_parse_verify(Ok(Some("b".repeat(40))))
-                .with_is_merge_in_progress(false),
-        );
-        let (state, agent) = tasking_on(dir, 50, er_github::Ports::with_git(git));
-        let tab = open(&state, dir.path(), "a");
-        let id = note(&state, &tab);
-        let content = state
-            .service
-            .tab_content(tab.0, &tab.1)
-            .unwrap_or_else(|| panic!("no content"));
-        assert_eq!(
-            content.tab.checkout_root, None,
-            "the fixture's detached HEAD"
-        );
-        let command = Command::SendNoteToAgent {
-            tab: er_service::wire_tab_key(tab.0),
-            note_id: id,
-        };
-        let sent = send(&state, "send_note_to_agent", command);
-        assert!(sent.is_ok(), "{sent:?}");
-        assert!(
-            tasks(&state)
-                .iter()
-                .any(|row| row.kind == er_service::runs::note::SEND_NOTE_COMMAND),
-            "{:?}",
-            tasks(&state)
-        );
-        release(&state, &agent);
-    });
 }
 
 #[test]
