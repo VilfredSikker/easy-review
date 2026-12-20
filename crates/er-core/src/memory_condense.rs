@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::parse_rfc3339_secs;
 use crate::dispositions::DispositionKind;
-use crate::memory::{entry_id, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource};
+use crate::memory::{
+    entry_id, is_invisible_format, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource,
+};
 use crate::memory_feedback::{FeedbackEvent, FeedbackKind, FeedbackScope, Trust};
 
 pub const MEMORY_CONDENSE_JSON_BEGIN: &str = "===MEMORY_CONDENSE_JSON_BEGIN===";
@@ -96,10 +98,20 @@ pub fn condense_groups(events: &[FeedbackEvent], now_secs: i64) -> Vec<CondenseG
 }
 
 pub fn render_groups(groups: &[CondenseGroup]) -> String {
-    serde_json::to_string_pretty(groups)
-        .unwrap_or_else(|_| "[]".to_string())
-        .replace(MEMORY_CONDENSE_JSON_BEGIN, "")
-        .replace(MEMORY_CONDENSE_JSON_END, "")
+    let mut rendered = serde_json::to_string_pretty(groups).unwrap_or_else(|_| "[]".to_string());
+    loop {
+        let stripped = rendered
+            .replace(MEMORY_CONDENSE_JSON_BEGIN, "")
+            .replace(MEMORY_CONDENSE_JSON_END, "");
+        if stripped == rendered {
+            return rendered;
+        }
+        rendered = stripped;
+    }
+}
+
+fn refused_char(c: char) -> bool {
+    c.is_control() || is_invisible_format(c)
 }
 
 fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<CondenseGroup> {
@@ -115,12 +127,9 @@ fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<C
         ) {
             continue;
         }
-        let Some(at) = parse_rfc3339_secs(&event.at) else {
+        let Some(at) = recent(event, now_secs) else {
             continue;
         };
-        if at > now_secs || now_secs - at > CONDENSE_WINDOW_SECS {
-            continue;
-        }
         if seen.insert((&event.scope, &facts.key, &facts.diff_hash)) {
             counted.push(Counted {
                 event,
@@ -143,8 +152,16 @@ fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<C
             reasons.push(reason);
         }
     }
-    let count = |kind: FeedbackKind| events.iter().filter(|event| event.kind == kind).count();
-    let fixed = events
+    let in_window: Vec<&FeedbackEvent> = events
+        .iter()
+        .copied()
+        .filter(|event| recent(event, now_secs).is_some())
+        .collect();
+    let accepted = in_window
+        .iter()
+        .filter(|event| event.kind == FeedbackKind::Accepted)
+        .count();
+    let fixed = in_window
         .iter()
         .filter(|event| {
             event.kind == FeedbackKind::Resolved
@@ -162,7 +179,7 @@ fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<C
         category: facts.category.clone(),
         dismissed: counted.len(),
         fixed,
-        accepted: count(FeedbackKind::Accepted),
+        accepted,
         reasons,
         newest: newest.at,
         evidence: counted
@@ -181,12 +198,20 @@ fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<C
     })
 }
 
+fn recent(event: &FeedbackEvent, now_secs: i64) -> Option<i64> {
+    let at = parse_rfc3339_secs(&event.at)?;
+    (at <= now_secs && now_secs - at <= CONDENSE_WINDOW_SECS).then_some(at)
+}
+
 pub fn proposals_from_reply(reply: &str) -> Option<Vec<CondenseProposal>> {
     if reply.len() > CONDENSE_MAX_REPLY_BYTES {
         return None;
     }
-    let (_, rest) = reply.split_once(MEMORY_CONDENSE_JSON_BEGIN)?;
-    let (body, _) = rest.split_once(MEMORY_CONDENSE_JSON_END)?;
+    let body = crate::marked_block::last_marked_block(
+        reply,
+        MEMORY_CONDENSE_JSON_BEGIN,
+        MEMORY_CONDENSE_JSON_END,
+    )?;
     let parsed: RawReply = serde_json::from_str(body.trim()).ok()?;
     if parsed.proposals.len() > CONDENSE_MAX_PROPOSALS {
         return None;
@@ -218,7 +243,7 @@ pub fn validate_proposals(
         let valid = group.is_some()
             && !text.is_empty()
             && text.chars().count() <= CONDENSE_MAX_TEXT_CHARS
-            && !text.chars().any(char::is_control)
+            && !text.chars().any(refused_char)
             && taken.insert(proposal.repeat_key.clone());
         match group.filter(|_| valid) {
             Some(group) => outcome.entries.push(learned_entry(group, text, now)),

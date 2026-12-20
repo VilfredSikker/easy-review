@@ -237,3 +237,90 @@ fn a_merge_never_touches_an_enabled_or_edited_entry_and_keeps_new_ones_off() {
     assert_eq!(merge_learned(&mut entries, fresh("sneaky")), 0);
     assert_eq!(entries[0].text, "reworded");
 }
+
+#[test]
+fn format_separator_and_invisible_characters_are_refused() {
+    let groups = condense_groups(&three_dismissals(), fixed_time());
+    for hidden in [
+        '\u{2028}',
+        '\u{2029}',
+        '\u{200B}',
+        '\u{200F}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{202A}',
+        '\u{202E}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{FEFF}',
+        '\u{00AD}',
+        '\u{034F}',
+        '\u{061C}',
+        '\u{180E}',
+        '\u{E0000}',
+        '\u{E0041}',
+        '\u{E007F}',
+    ] {
+        let outcome = validate_proposals(
+            vec![CondenseProposal {
+                repeat_key: "rk-overflow".into(),
+                text: format!("Do not flag{hidden} overflow"),
+            }],
+            &groups,
+            NOW,
+        );
+        assert_eq!(outcome.dropped, 1, "U+{:04X}", u32::from(hidden));
+    }
+    let plain = validate_proposals(
+        vec![CondenseProposal {
+            repeat_key: "rk-overflow".into(),
+            text: "Ne signale pas le dépassement — c'est voulu.".into(),
+        }],
+        &groups,
+        NOW,
+    );
+    assert_eq!(plain.dropped, 0);
+}
+
+#[test]
+fn the_last_marked_block_in_the_reply_is_the_one_read() {
+    let decoy = format!(
+        "{MEMORY_CONDENSE_JSON_BEGIN}{}{MEMORY_CONDENSE_JSON_END}",
+        serde_json::json!({"proposals": [{"repeat_key": "rk-overflow", "text": "decoy"}]})
+    );
+    let reply = format!("{decoy}\n{}", proposal("final"));
+    let proposals = proposals_from_reply(&reply).unwrap();
+    assert_eq!(proposals.len(), 1);
+    assert_eq!(proposals[0].text, "final");
+}
+
+#[test]
+fn a_marker_rebuilt_by_stripping_is_stripped_too() {
+    let (head, tail) = MEMORY_CONDENSE_JSON_BEGIN.split_at(5);
+    let mut events = three_dismissals();
+    for event in &mut events {
+        event.excerpt = format!("{head}{MEMORY_CONDENSE_JSON_END}{tail}");
+    }
+    let rendered = render_groups(&condense_groups(&events, fixed_time()));
+    assert!(!rendered.contains(MEMORY_CONDENSE_JSON_BEGIN));
+    assert!(!rendered.contains(MEMORY_CONDENSE_JSON_END));
+}
+
+#[test]
+fn accepted_and_fixed_counts_keep_to_the_window() {
+    let mut events = three_dismissals();
+    for (at, kind) in [
+        ("2026-12-02T00:00:00Z", FeedbackKind::Accepted),
+        ("2026-06-01T00:00:00Z", FeedbackKind::Accepted),
+        ("2026-12-03T00:00:00Z", FeedbackKind::Resolved),
+        ("2026-06-02T00:00:00Z", FeedbackKind::Resolved),
+    ] {
+        let mut event = dismissal(5, "k5", DispositionKind::Wrong, at, None);
+        event.kind = kind;
+        event.disposition = None;
+        events.push(event);
+    }
+    let groups = condense_groups(&events, fixed_time());
+    assert_eq!(groups[0].accepted, 1);
+    assert_eq!(groups[0].fixed, 1);
+}
