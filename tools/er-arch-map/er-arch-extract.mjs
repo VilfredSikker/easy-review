@@ -1176,5 +1176,5 @@ console.log(`  ${partsMeta.length} parts (${partSource}), ${E.size} file-level d
 for (const w of warnings) console.log(`  warning: ${tty(w)}`);
 console.log(`  wrote ${tty(outPath)} (${Math.round(fs.statSync(outPath).size / 1024)} KB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 if (draftPath) console.log(`  wrote ${tty(draftPath)}\n  No architecture.json found: parts and layers were inferred. Edit the draft and save it as architecture.json in the repo root to declare them.`);
-if (TIMINGS) { mark('end'); console.log('\n  timings (' + (typeof Bun !== 'undefined' ? 'bun ' + Bun.version : 'node ' + process.versions.node) + ')'); for (const [s, ms] of __times) if (ms >= 1) console.log(`  ${String(Math.round(ms)).padStart(7)} ms  ${s}`); }
+if (TIMINGS) { mark('end'); console.log('\n  timings (' + (typeof Bun !== 'undefined' ? 'bun ' + Bun.version : 'node ' + process.versions.node) + ')'); for (const [s, ms] of __times) console.log(`  ${String(Math.round(ms)).padStart(7)} ms  ${s}`); }
 console.log('\nNext: open er Map, choose Import, and pick the .er-arch.json file.');

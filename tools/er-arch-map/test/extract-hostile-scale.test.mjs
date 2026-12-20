@@ -9,11 +9,12 @@ const HANG = 60000;
 const timings = (r, ...args) => {
   const res = spawnSync(process.execPath, [script, r.dir, '-o', r.dir + '-out.er-arch.json', '--timings', ...args], { encoding: 'utf8', timeout: HANG, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.equal(res.status, 0, `finished within the ${HANG} ms hang guard: ${res.stderr}`);
-  const t = Object.create(null); for (const m of res.stdout.matchAll(/^\s+(\d+) ms  (\S+)$/gm)) t[m[2]] = +m[1];
-  return (...names) => Math.max(1, names.reduce((s, n) => s + (t[n] || 0), 0));
+  const t = Object.create(null); for (const m of res.stdout.matchAll(/^\s+(\d+) ms  (\S+)$/gm)) t[m[2]] = (t[m[2]] || 0) + +m[1];
+  return (...names) => names.reduce((s, n) => { assert.ok(n in t, `--timings printed no ${n} phase: ${Object.keys(t).join(', ')}`); return s + t[n]; }, 0);
 };
 const fresh = (prefix) => { const r = repo(prefix); made.push(r); return r; };
-const within = (cost, base, k, what) => assert.ok(cost < k * base, `${what}: ${cost} ms against a ${base} ms baseline, over ${k}x`);
+const FLOOR = 250;
+const within = (cost, base, k, what) => { const b = Math.max(base, FLOOR); assert.ok(cost < k * b, `${what}: ${cost} ms against a ${base} ms baseline (floor ${FLOOR} ms), over ${k}x`); };
 
 test('a file stem with many dots does not make the mention scan quadratic', () => {
   const r = fresh('er-arch-scale-dots-'), big = Array.from({ length: 200000 }, () => 'a').join('.');
@@ -23,7 +24,7 @@ test('a file stem with many dots does not make the mention scan quadratic', () =
   r.put('src/big.ts', 'export const x = "' + big + '";\n');
   r.commit('fixture');
   const t = timings(r);
-  within(t('reachability'), t('files', 'resolution', 'scan'), 40, 'the mention scan, against reading and scanning the same text');
+  within(t('reachability'), t('files', 'resolution', 'scan'), 8, 'the mention scan, against reading and scanning the same text');
 });
 
 test('a shell script with many rm -rf lines does not rescan the file list for each', () => {

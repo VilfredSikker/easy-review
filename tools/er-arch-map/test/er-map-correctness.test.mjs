@@ -268,6 +268,28 @@ test('a second repo with the same root does not take the rules of one still reme
   assert.deepEqual(out.kept, ['er-rules:fix@' + 'd'.repeat(40)]);
 });
 
+const branched = (name, branch, root) => JSON.stringify(mk({ parts: [['lo', 1], ['hi', 0]], files: ['lo/a.ts', 'hi/a.ts'], edges: [['lo/a.ts', 'hi/a.ts', 'import', 1]], repo: { name, branch, root } }));
+
+test('a remembered import on a branch with @ in its name still guards its rules', async () => {
+  const root = 'd'.repeat(40);
+  const out = await reopened([[['imp:fix2@main', named('fix2', root)], ['imp:fix@feat@x', branched('fix', 'feat@x', root)]], { 'er-map-snap': 'imp:fix2@main', ['er-rules:fix@' + root]: repoRule('fix rule') }],
+    () => ({ mine: prjRules().length, kept: Object.keys(localStorage).filter((x) => x.startsWith('er-rules:')).sort() }));
+  assert.equal(out.mine, 0);
+  assert.deepEqual(out.kept, ['er-rules:fix@' + 'd'.repeat(40)]);
+});
+
+test('an import key reads back the repo name when the name or the branch holds @', async () => {
+  const { out } = await inMap(null, () => [['@scope/app', 'feat@x'], ['a@b', 'main'], ['plain', 'rel@1@2']].map(([name, branch]) => impName(importKey({ name, branch, root: 'c'.repeat(40) }))));
+  assert.deepEqual(out, ['@scope/app', 'a@b', 'plain']);
+});
+
+test('deleting an import forgets its repo name once no other remembered import carries it', async () => {
+  const { out } = await inMap(null, ([a, b, c]) => { const ka = useImport(a, false), kb = useImport(b, false), kc = useImport(c, false), seen = [];
+    deleteImport(ka); seen.push(IMP_NAMES.has('fix')); deleteImport(kb); seen.push(IMP_NAMES.has('fix'), IMP_NAMES.has('other')); return seen; },
+  [branched('fix', 'main'), branched('fix', 'dev'), branched('other', 'main')]);
+  assert.deepEqual(out, [true, false, true]);
+});
+
 test('moving stores to a new import key keeps the old data when the new key already holds something else', async () => {
   const { out } = await inMap(null, () => { localStorage.setItem('er-design:old', 'A'); localStorage.setItem('er-design:new', 'B'); localStorage.setItem('er-chat:old', 'C'); moveSnapStores('old', 'new'); return ['er-design:old', 'er-design:new', 'er-chat:old', 'er-chat:new'].map((k) => localStorage.getItem(k)); });
   assert.deepEqual(out, ['A', 'B', null, 'C']);
