@@ -240,15 +240,19 @@ jobs:
 
     <h2>Troubleshooting</h2>
     <ul>
-      <li><strong>“the review step holds a GitHub token”</strong> — <code>GH_TOKEN</code> or
-        <code>GITHUB_TOKEN</code> is set in the review job's environment. Remove it; only the post job gets a
-        token.</li>
-      <li><strong>“this checkout stores a GitHub credential in .git/config”</strong> — add
-        <code>persist-credentials: false</code> to the review job's checkout.</li>
+      <li><strong>“the review step holds a GitHub token in …”</strong> — the named variable is a GitHub token
+        variable, or its value starts with a GitHub token prefix (<code>ghp_</code>, <code>ghs_</code>,
+        <code>github_pat_</code> and the rest), or it is the OIDC request token that <code>id-token: write</code> adds.
+        Remove it from the review job; only the post job gets a token.</li>
+      <li><strong>“the git config this checkout reads stores a credential an agent could use: …”</strong> — the
+        message names the config key, never its value. Add <code>persist-credentials: false</code> to the review job's
+        checkout, and remove any credential helper, extraheader or URL with credentials from the runner's git
+        config.</li>
       <li><strong>“no provider key is set for the review agents”</strong> — the secret is missing or empty. Runs from
         forks and from Dependabot get no secrets.</li>
-      <li><strong>“no review of … is stored here”</strong> — the review job stopped before it stored anything, so
-        the post job has nothing to post. The review job's log says why.</li>
+      <li><strong>The summary says “The review step recorded no review”</strong> — the review job refused or failed
+        before the review flow started, so the post job posted only that incomplete summary and exited 2. The review
+        job's log says why.</li>
       <li><strong>“the checkout is at … but the pull request's head is …”</strong> — check out
         <code>github.event.pull_request.head.sha</code>, not the default merge commit; line comments are anchored to
         the reviewed commit.</li>
