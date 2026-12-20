@@ -114,7 +114,78 @@ pub struct SummaryPlan {
 
 const ZERO_WIDTH_JOINER: char = '\u{200D}';
 
+const MAX_BODY_CHARS: usize = 32_000;
+
+const TRUNCATED: &str = "\n\n_(truncated: longer than a GitHub comment allows)_";
+
+fn fit(text: String) -> String {
+    if text.chars().count() <= MAX_BODY_CHARS {
+        return text;
+    }
+    let mut cut: String = text.chars().take(MAX_BODY_CHARS).collect();
+    cut.push_str(TRUNCATED);
+    cut
+}
+
+fn at_entity_len(tail: &str) -> Option<usize> {
+    let bytes = tail.as_bytes();
+    if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"&commat;") {
+        return Some(8);
+    }
+    if bytes.get(1) != Some(&b'#') {
+        return None;
+    }
+    let hex = matches!(bytes.get(2), Some(b'x' | b'X'));
+    let start = if hex { 3 } else { 2 };
+    let digits = bytes[start..]
+        .iter()
+        .take_while(|byte| {
+            if hex {
+                byte.is_ascii_hexdigit()
+            } else {
+                byte.is_ascii_digit()
+            }
+        })
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    let number = std::str::from_utf8(&bytes[start..start + digits]).ok()?;
+    let wanted = if hex { "40" } else { "64" };
+    if number.trim_start_matches('0') != wanted {
+        return None;
+    }
+    let end = start + digits;
+    Some(if bytes.get(end) == Some(&b';') {
+        end + 1
+    } else {
+        end
+    })
+}
+
+fn decode_at_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('&') {
+        out.push_str(before);
+        let tail = rest.get(before.len()..).unwrap_or_default();
+        match at_entity_len(tail).and_then(|len| tail.get(len..)) {
+            Some(next) => {
+                out.push('@');
+                rest = next;
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn neutralize_mentions(text: &str) -> String {
+    let text = decode_at_entities(text);
     let mut out = String::with_capacity(text.len());
     let mut previous: Option<char> = None;
     let mut chars = text.chars().peekable();
@@ -200,9 +271,11 @@ pub fn incomplete_summary(notes: &[String]) -> String {
         "**Easy Review** — the review is incomplete, so no line comment was posted".to_string(),
     ];
     push_notes(&mut lines, notes);
-    lines.push(String::new());
-    lines.push(SUMMARY_MARKER.to_string());
-    lines.join("\n")
+    with_summary_marker(&lines)
+}
+
+fn with_summary_marker(lines: &[String]) -> String {
+    format!("{}\n\n{SUMMARY_MARKER}", fit(lines.join("\n")))
 }
 
 fn push_notes(lines: &mut Vec<String>, notes: &[String]) {
@@ -235,13 +308,13 @@ fn finding_key(finding: &PrBotFindingInput) -> String {
 }
 
 fn render_body(finding: &PrBotFindingInput, key: &str) -> String {
-    format!(
-        "**{}** {}\n\n{}\n\n<!-- er-finding:v1:{} -->",
+    let text = fit(format!(
+        "**{}** {}\n\n{}",
         finding.mark.label(),
         neutralize_mentions(&finding.title),
         neutralize_mentions(&finding.body),
-        key
-    )
+    ));
+    format!("{text}\n\n<!-- er-finding:v1:{key} -->")
 }
 
 fn in_diff(
@@ -324,9 +397,7 @@ fn build_summary(
             lines.push(format!("- {}", neutralize_mentions(title)));
         }
     }
-    lines.push(String::new());
-    lines.push(SUMMARY_MARKER.to_string());
-    lines.join("\n")
+    with_summary_marker(&lines)
 }
 
 pub fn plan_posts(
@@ -789,5 +860,50 @@ mod tests {
         assert!(body.contains("The arbiter did not finish."), "{body}");
         assert!(is_summary(&body));
         assert_eq!(parse_marker(&body), None);
+    }
+
+    #[test]
+    fn html_entity_forms_of_at_are_broken_too() {
+        for raw in [
+            "&#64;octocat",
+            "&#0064;octocat",
+            "&#x40;octocat",
+            "&#X0040;octocat",
+            "&commat;octocat",
+            "&COMMAT;octocat",
+            "&#64octocat",
+        ] {
+            let out = neutralize_mentions(raw);
+            assert_eq!(out, "@\u{200D}octocat", "{raw}");
+        }
+        assert_eq!(
+            neutralize_mentions("&amp; &#65; &#x41;"),
+            "&amp; &#65; &#x41;"
+        );
+        assert_eq!(neutralize_mentions("a&#64;b.com"), "a@b.com");
+    }
+
+    #[test]
+    fn a_long_agent_body_is_cut_to_fit_and_keeps_its_marker() {
+        let long = "x".repeat(MAX_BODY_CHARS * 2);
+        let plan = plan_posts(
+            &[
+                finding("src/a.rs", 7, Side::New, "Title", &long),
+                finding("src/a.rs", 99, Side::New, &long, "desc"),
+            ],
+            &[],
+            &diff(),
+            SummaryInput::default(),
+        );
+        let body = &plan.create[0].body;
+        assert!(
+            body.chars().count() < MAX_BODY_CHARS + 200,
+            "{}",
+            body.len()
+        );
+        assert!(body.contains("truncated"));
+        assert_eq!(parse_marker(body), Some(no_repeat_key("src/a.rs", "Title")));
+        assert!(plan.summary_body.chars().count() < MAX_BODY_CHARS + 200);
+        assert!(is_summary(&plan.summary_body));
     }
 }

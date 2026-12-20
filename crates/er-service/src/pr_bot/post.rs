@@ -26,6 +26,7 @@ pub fn post_findings(
 ) -> Result<PostedCounts> {
     let github = &*ports.github;
     let (owner, repo, pr) = (target.owner.as_str(), target.repo.as_str(), target.pr);
+    let commit = reviewed_head(ports, target)?;
     let mut counts = PostedCounts::default();
     let summary_body = if inputs.complete {
         let review_comments = github
@@ -66,7 +67,6 @@ pub fn post_findings(
             })
             .collect::<Result<Vec<ReviewBatchEntry>>>()?;
         if !entries.is_empty() {
-            let commit = reviewed_head(ports, target)?;
             github
                 .submit_review_remote(owner, repo, pr, &commit, &entries, "COMMENT", "")
                 .map_err(gh("post the review's line comments"))?;

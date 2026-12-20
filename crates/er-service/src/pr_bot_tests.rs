@@ -180,7 +180,7 @@ fn the_bots_comments_are_edited_and_its_duplicates_deleted() {
     assert_eq!(counts.duplicates_deleted, 2);
     assert_eq!(counts.summary, "updated");
     assert!(calls_named(&github, "submit_review_remote").is_empty());
-    assert!(calls_named(&github, "pr_head_oid_remote").is_empty());
+    assert_eq!(calls_named(&github, "pr_head_oid_remote").len(), 1);
     let updated = calls_named(&github, "update_review_comment");
     assert_eq!(updated.len(), 1);
     assert!(updated[0].contains("comment_id=10"), "{}", updated[0]);
@@ -243,44 +243,107 @@ fn a_checkout_off_the_pull_requests_head_posts_nothing() {
 }
 
 #[test]
-fn a_stored_credential_header_refuses_the_review() {
+fn a_stored_credential_in_any_config_scope_refuses_the_review() {
     let with = |config: Result<String, GitError>| Ports {
-        git: Arc::new(FakeGit::default().with_config_get_regexp(config)),
+        git: Arc::new(FakeGit::default().with_config_list_all(config)),
         github: Arc::new(FakeGitHub::default()),
     };
-    let stored = with(Ok(
-        "http.https://github.com/.extraheader AUTHORIZATION: basic x\n".into(),
+    let header = with(Ok(
+        "local\0http.https://github.com/.extraheader\nAUTHORIZATION: basic SECRET\0".into(),
     ));
-    let error = refuse_stored_credential(&stored, "/repo").unwrap_err();
+    let error = refuse_stored_credential(&header, "/repo", false).unwrap_err();
     assert!(error.to_string().contains("persist-credentials"), "{error}");
+    assert!(!error.to_string().contains("SECRET"), "{error}");
 
-    let absent = with(Err(GitError::Failed {
-        context: "git config --local --get-regexp failed".into(),
-        stderr: String::new(),
-    }));
-    refuse_stored_credential(&absent, "/repo").unwrap();
+    let url = with(Ok(
+        "local\0remote.origin.url\nhttps://x-access-token:SECRET@github.com/acme/app\0".into(),
+    ));
+    let error = refuse_stored_credential(&url, "/repo", false).unwrap_err();
+    assert!(
+        error.to_string().contains("URL with credentials"),
+        "{error}"
+    );
+    assert!(!error.to_string().contains("SECRET"), "{error}");
+
+    let helper = || with(Ok("global\0credential.helper\nstore\0".into()));
+    refuse_stored_credential(&helper(), "/repo", false).unwrap();
+    assert!(refuse_stored_credential(&helper(), "/repo", true).is_err());
+
+    let clean = with(Ok(
+        "local\0remote.origin.url\nhttps://github.com/acme/app\0".into(),
+    ));
+    refuse_stored_credential(&clean, "/repo", true).unwrap();
 
     let broken = with(Err(GitError::Failed {
-        context: "git config --local --get-regexp failed".into(),
-        stderr: "fatal: not in a git directory".into(),
+        context: "git config --list failed".into(),
+        stderr: String::new(),
     }));
-    assert!(refuse_stored_credential(&broken, "/repo").is_err());
+    assert!(refuse_stored_credential(&broken, "/repo", false).is_err());
+}
+
+#[test]
+fn a_real_checkout_with_an_included_credential_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    let included = dir.path().join("credentials.cfg");
+    std::fs::write(
+        &included,
+        "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic x\n",
+    )
+    .unwrap();
+    let key = format!("includeIf.gitdir:{}/.git.path", repo.display());
+    git(&repo, &["config", &key, included.to_str().unwrap()]);
+    let root = repo.to_string_lossy().into_owned();
+    assert!(refuse_stored_credential(&Ports::cli(), &root, false).is_err());
+}
+
+fn vars(pairs: &[(&str, &str)]) -> EnvVars {
+    EnvVars::new(
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect(),
+    )
 }
 
 #[test]
 fn a_review_step_in_actions_refuses_a_github_token() {
-    let env = |vars: &'static [(&'static str, &'static str)]| {
-        move |name: &str| {
-            vars.iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| (*value).to_string())
-        }
-    };
-    let actions_with_token = env(&[("GITHUB_ACTIONS", "true"), ("GITHUB_TOKEN", "t")]);
-    let error = refuse_token_in_ci(&actions_with_token).unwrap_err();
+    let error = refuse_token_in_ci(&vars(&[("GITHUB_ACTIONS", "true"), ("GITHUB_TOKEN", "t")]))
+        .unwrap_err();
     assert!(error.to_string().contains("GITHUB_TOKEN"), "{error}");
-    refuse_token_in_ci(&env(&[("GITHUB_ACTIONS", "true")])).unwrap();
-    refuse_token_in_ci(&env(&[("GH_TOKEN", "t")])).unwrap();
+    let error = refuse_token_in_ci(&vars(&[
+        ("GITHUB_ACTIONS", "true"),
+        ("INPUT_SECRET", "ghs_SECRETVALUE"),
+    ]))
+    .unwrap_err();
+    assert!(error.to_string().contains("INPUT_SECRET"), "{error}");
+    assert!(!error.to_string().contains("SECRETVALUE"), "{error}");
+    refuse_token_in_ci(&vars(&[("GITHUB_ACTIONS", "true")])).unwrap();
+    refuse_token_in_ci(&vars(&[("GH_TOKEN", "t")])).unwrap();
+}
+
+#[test]
+fn a_head_mismatch_stops_edits_and_the_summary_too() {
+    let github = Arc::new(github(
+        vec![review_comment(10, BOT, &marked("Bug", "old"))],
+        vec![issue_comment(20, BOT, &format!("old\n\n{SUMMARY_MARKER}"))],
+    ));
+    let findings = [finding("Bug", 2, FindingMark::Important, "new")];
+    let error =
+        post_findings(&ports(&github, "other"), &target(), inputs(true, &findings)).unwrap_err();
+    assert!(format!("{error:#}").contains("head"), "{error:#}");
+    for write in [
+        "submit_review_remote",
+        "update_review_comment",
+        "delete_comment",
+        "post_general",
+        "update_issue_comment",
+        "delete_issue_comment",
+    ] {
+        assert!(calls_named(&github, write).is_empty(), "{write} ran");
+    }
 }
 
 #[cfg(test)]
@@ -369,11 +432,11 @@ fn a_deep_triage_runs_standard_headlessly_and_the_stored_review_says_so() {
         };
         let config = fake_agents(&target.bucket());
         let ports = Ports::cli();
-        refuse_stored_credential(&ports, &target.repo_root).unwrap();
-        preflight_agents(&config, &|_| None).unwrap();
+        refuse_stored_credential(&ports, &target.repo_root, false).unwrap();
+        preflight_agents(&config, &EnvVars::default()).unwrap();
         run_review(&ports, &config, &target, "main").unwrap();
 
-        let stored = read_review(&target).unwrap();
+        let stored = read_review(&target, false).unwrap();
         assert!(stored.outcome.complete, "{:?}", stored.outcome);
         assert!(stored.outcome.capped_from_deep, "{:?}", stored.outcome);
         assert_eq!(
@@ -389,10 +452,31 @@ fn a_deep_triage_runs_standard_headlessly_and_the_stored_review_says_so() {
 }
 
 #[test]
-fn a_post_before_any_review_names_the_missing_step() {
+fn a_post_before_any_review_posts_an_incomplete_summary() {
     let dir = tempfile::tempdir().unwrap();
     er_store::root::with_test_storage_root(dir.path(), || {
-        let error = read_review(&target()).err().unwrap();
+        let error = read_review(&target(), false).err().unwrap();
         assert!(error.to_string().contains("er review --pr 7"), "{error}");
+
+        let stored = read_review(&target(), true).unwrap();
+        assert!(!stored.outcome.recorded && !stored.outcome.complete);
+        assert_eq!(report(&target(), &stored).exit_code(), EXIT_ERROR);
+
+        let github = Arc::new(github(Vec::new(), Vec::new()));
+        post_findings(
+            &ports(&github, HEAD),
+            &target(),
+            PostInputs {
+                complete: stored.outcome.complete,
+                findings: &stored.findings,
+                notes: stored.notes.clone(),
+                diff: &stored.diff,
+                bot_login: BOT,
+            },
+        )
+        .unwrap();
+        let summary = calls_named(&github, "post_general").join("\n");
+        assert!(summary.contains("incomplete"), "{summary}");
+        assert!(summary.contains("recorded no review"), "{summary}");
     });
 }

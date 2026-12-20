@@ -63,6 +63,7 @@ struct FakeState {
     for_each_ref: Option<Result<String, GitError>>,
     ls_remote: Option<Result<String, GitError>>,
     config_get_regexp: Option<Result<String, GitError>>,
+    config_list_all: Option<Result<String, GitError>>,
     rev_list_count: Option<Result<String, GitError>>,
     branch_merged: Option<Result<String, GitError>>,
 }
@@ -387,6 +388,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_config_get_regexp(self, value: Result<String, GitError>) -> Self {
         self.lock().config_get_regexp = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_config_list_all(self, value: Result<String, GitError>) -> Self {
+        self.lock().config_list_all = Some(value);
         self
     }
 
@@ -836,6 +843,13 @@ impl Git for FakeGit {
         .ls_remote
         .clone()
         .unwrap_or_else(|| Err(unscripted("ls_remote")))
+    }
+
+    fn config_list_all(&self, root: &str) -> Result<String, GitError> {
+        self.record(format!("config_list_all(root={root:?})"))
+            .config_list_all
+            .clone()
+            .unwrap_or_else(|| Err(unscripted("config_list_all")))
     }
 
     fn config_get_regexp(&self, root: &str, pattern: &str) -> Result<String, GitError> {

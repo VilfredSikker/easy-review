@@ -63,34 +63,48 @@ workflow, which ER-142 adds.
   posted twice. The workflow puts each pull request in one `concurrency`
   group, so two pushes do not race to create the same comment.
 
-## The command and its two steps
+## The command and its two jobs
 
-`er review --pr <n>` is the review step and `er review --pr <n> --post` is the
-post step; both print the result, as JSON with `--json`. The post step does not
-re-run the review: it reads the review the first step stored in the job's
-storage root, so both steps run with the same `ER_STORAGE_ROOT` and checkout.
-It reads no record of its own: the workflow record, triage and the graded
-findings are the sidecars the review already writes, so the PR bot adds no
-stored format.
+`er review --pr <n>` reviews and `er review --pr <n> --post` posts; both print
+the result, as JSON with `--json`. They run in two jobs on two fresh runners
+(ADR 0137 says why one job is not enough). The review job checks out
+`pull_request.head.sha`, never the merge commit, since line comments are
+anchored to the head's line numbers, and uploads its storage root as an
+artifact. The post job checks out the same sha, downloads that artifact as its
+`ER_STORAGE_ROOT`, and posts. `--post` does not re-run the review: it reads the
+workflow record, triage and graded findings the review already wrote, so the
+PR bot adds no stored format. The artifact was written next to agents that
+read hostile text, so the post job treats it as untrusted data: it parses it
+and runs nothing from it, no hook, path or config. The checkout it runs `git`
+in is its own.
+
+The CLI is built; ER-142 builds the two-job workflow.
 
 - **Exit codes.** 0 when the review finished with no Important Confirmed
   finding, 1 when it has one, 2 on any error, an incomplete review included.
-  A job fails on 1 only if the workflow chooses to; the post step still runs
-  after a failed review step and posts the incomplete summary.
-- **Fail before an agent starts.** The review step refuses when no installed
-  agent CLI backs the Fast and Standard models, and, on Actions, when a known
-  CLI's key (`ANTHROPIC_API_KEY` for `claude`, for one) is unset, since a fresh
-  runner has no stored login to fall back on. It also refuses on Actions when
-  the step holds a GitHub token, which ADR 0137 keeps out of it.
+  The code comes from sidecars an agent could write, so it is a signal for
+  the log and never a merge gate. The post job runs even when the review job
+  failed: with no stored review it posts the incomplete summary, says that no
+  review was recorded, and exits 2.
+- **Fail before an agent starts.** The review refuses when no installed agent
+  CLI backs the Fast and Standard models, and, on Actions, when a known CLI's
+  key (`ANTHROPIC_API_KEY` for `claude`, for one) is unset, since a fresh
+  runner has no stored login to fall back on. It refuses when the checkout's
+  git config stores a credential, and on Actions when it holds a GitHub token
+  (ADR 0137).
 - **Line comments go out as one review.** New line comments are submitted
-  together as one `COMMENT` review on the head commit, so a push notifies once,
-  and the post step refuses when the checkout's HEAD is not the pull request's
-  head, since the line numbers are the reviewed commit's.
+  together as one `COMMENT` review on the head commit, so a push notifies
+  once. The post refuses before any write when the checkout's HEAD is not
+  the pull request's head.
 - **A second comment with a finding's key is deleted.** When the bot's own
   comments carry the same marker twice (two runs that raced, or an adopted
-  create beside a retried one), the oldest is kept and edited and the others are
-  deleted; the same holds for a second summary comment. The oldest is the one a
-  reply is most likely to sit under.
+  create beside a retried one), the oldest is kept and edited and the others
+  are deleted; the same holds for a second summary comment. The oldest is the
+  one a reply is most likely to sit under.
+- **The summary says what the review lacked.** It names a Deep request run as
+  Standard, a finder lens that failed, a triage that skipped the change, and
+  an incomplete review. A body longer than a GitHub comment allows is cut with
+  a note, so a long finding cannot fail a post halfway.
 
 ## Consequences
 

@@ -6,17 +6,18 @@ The PR bot (ADR 0134) runs agents over a pull request whose author may be
 hostile. A prompt-injected agent that holds a token with `pull-requests:
 write` can post as the bot, approve, or push, so no agent may hold one.
 
-Built: the environment stripping, the checkout check, the author filter and
-mention neutralisation, and the split of `er review --pr` (review) from
-`er review --pr --post` (post, starting no agent). Not yet built: the workflow
-that runs the two as separate steps, which ER-142 adds.
+Built: the environment stripping, the credential and token checks, the author
+filter, mention neutralisation, and the split of `er review --pr` (review)
+from `er review --pr --post` (post, starting no agent). Not yet built: the
+two-job workflow, which ER-142 adds.
 
 ## Decisions
 
 - **Every agent spawn strips GitHub tokens, by default.** The child's
   environment loses `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
   `GITHUB_ENTERPRISE_TOKEN` and the Actions runtime tokens
-  (`crates/er-agent/src/provider.rs`). Stripping is what `ProviderSpec::new`
+  (one list, in `crates/er-core/src/pr_bot.rs`, which
+  `crates/er-agent/src/provider.rs` strips). Stripping is what `ProviderSpec::new`
   gives and the flag is private, so a spawn path added later strips without
   being told to. Only a spawn whose purpose is the user's own command, the
   configured shell command, opts out. A token set in a stripping spec's own
@@ -24,19 +25,30 @@ that runs the two as separate steps, which ER-142 adds.
   list is by name: a token under any other name is not stripped, and that
   includes an action input, which GitHub delivers as `INPUT_<NAME>`, so the
   review step is never given the token as an input.
-- **The checkout's stored credential is refused.** `actions/checkout` saves
-  the token in `.git/config` as `http.https://github.com/.extraheader`, where
-  an agent reading the repository would find it. The action is to check out
-  with `persist-credentials: false`, and `er review` refuses to start a
-  headless review while such a header is set in the repository's local config. It refuses rather than deletes it,
-  because `er` does not rewrite a repository's git config.
-- **Posting is a separate step from reviewing.** The review step has no
-  GitHub token in its environment at all (on Actions `er review` refuses to
-  start when it finds one), and a later step, which starts no
-  agent, runs `er` with the token to post. Stripping a child's environment is
-  not enough when its parent holds the token: a process can read the starting
-  environment of another process of the same user, its parent included, from
-  `/proc/<pid>/environ`.
+- **A stored credential is refused.** `actions/checkout` saves the token in
+  git config as an `http.<url>.extraheader`, from v6 through an `includeIf`
+  file, where an agent reading the repository would find it. The action is to
+  check out with `persist-credentials: false`, and `er review` refuses to
+  start while any config git reads for the checkout (every scope, includes,
+  worktree config and `GIT_CONFIG_*` from the environment) holds an
+  extraheader, a remote or `insteadOf` URL with credentials in it, or, on
+  Actions, a credential helper. It refuses rather than deletes, because `er`
+  does not rewrite git config, and its message names the key, never the
+  value.
+- **The review job holds no token.** On Actions `er review` refuses to start
+  when a token variable from the list above is set, or when any variable's
+  value starts with a GitHub token prefix (`ghp_`, `ghs_`, `github_pat_` and
+  the rest), which catches a token under another name. The message names the
+  variable, never the value.
+- **Posting runs in a separate job, on a fresh runner.** Separate steps of one
+  job are not separate enough. An agent runs as the job's user, so it can
+  leave a process behind that reads the post step's environment from
+  `/proc/<pid>/environ`, write `$GITHUB_ENV` or `$GITHUB_PATH` to plant an
+  `LD_PRELOAD` or a fake `git`, `gh` or `er`, or set `core.fsmonitor` or
+  `core.hooksPath` in the checkout for the post step's `git` to run. A second
+  job starts from a clean runner, checks out the head sha afresh, and takes
+  only the review's storage as an artifact, which `--post` reads as data and
+  never executes.
 - **Only the bot's own comments count as existing.** A comment matches a
   finding only when its author is the bot's login and its last line is a
   well-formed marker. Anyone can write the marker: with the marker alone, the
@@ -48,11 +60,22 @@ that runs the two as separate steps, which ER-142 adds.
   body come from an agent that read the author's text, so a mention in them
   could ping any user or team on the agent's say-so. Before posting, `er`
   breaks every `@name` so GitHub renders it as plain text, by putting a
-  zero-width joiner after the `@`. The marker is
+  zero-width joiner after the `@`; the HTML entity forms of `@` (`&#64;`,
+  `&#x40;`, `&commat;`, in any case and with leading zeros) are turned into
+  `@` first, so they are broken too. The marker is
   written by `er` after the agent's text and only the last line is read as a
   marker, so a marker inside a finding's body is never taken for one.
 
 ## Consequences
+
+- Only mentions are neutralised. `#N` cross-references and links in an
+  agent's text are posted as given, so a finding can link to another issue or
+  page.
+- The marker check trusts the bot's login, and every workflow in the
+  repository that posts with the default token posts as `github-actions[bot]`.
+  A `pull_request_target` workflow elsewhere in the repository that echoes
+  author text into a comment could plant a marker as the bot. A dedicated
+  GitHub App identity for the PR bot would close that.
 
 - Locally, stripping protects nothing that `gh` has stored: an agent that
   runs `gh`, or `git` through `gh`'s credential helper, still uses the login
