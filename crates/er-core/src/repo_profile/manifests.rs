@@ -402,8 +402,10 @@ fn justfile_recipes(text: &str) -> Vec<String> {
     let mut private_next = false;
     for line in text.lines() {
         if let Some(delimiter) = open_string {
-            if line.contains(delimiter) {
-                open_string = None;
+            if let Some(close) = line.find(delimiter) {
+                open_string = line
+                    .get(close + delimiter.len()..)
+                    .and_then(open_multiline_string);
             }
             continue;
         }
@@ -500,8 +502,10 @@ fn python_names(text: &str) -> BTreeSet<String> {
     let mut open_string: Option<&str> = None;
     for line in text.lines().map(str::trim) {
         if let Some(delimiter) = open_string {
-            if line.contains(delimiter) {
-                open_string = None;
+            if let Some(close) = line.find(delimiter) {
+                open_string = line
+                    .get(close + delimiter.len()..)
+                    .and_then(open_multiline_string);
             }
             continue;
         }

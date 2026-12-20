@@ -1,7 +1,7 @@
 use er_core::repo_profile::RepoProfile;
 use er_core::slug::{repo_name, repo_storage_slug};
 
-use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug, DEFAULT_LOCK_TIMEOUT};
+use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug, Unreadable, DEFAULT_LOCK_TIMEOUT};
 
 fn profile_key(owner: &str, repo: &str) -> anyhow::Result<ArtifactKey<RepoProfile>> {
     let slug = Slug::new(&repo_storage_slug(owner, repo))?;
@@ -26,6 +26,30 @@ pub fn load_repo_profile(owner: &str, repo: &str, store: &ArtifactStore) -> Opti
         }
         _ => None,
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProfileState {
+    Absent,
+    Found(RepoProfile),
+    Unreadable(Unreadable),
+    ForeignRepo(String),
+}
+
+pub fn read_repo_profile(
+    owner: &str,
+    repo: &str,
+    store: &ArtifactStore,
+) -> anyhow::Result<ProfileState> {
+    let key = profile_key(owner, repo)?;
+    Ok(match store.read(&key)? {
+        Loaded::Absent => ProfileState::Absent,
+        Loaded::Unreadable(reason) => ProfileState::Unreadable(reason),
+        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => {
+            ProfileState::Found(stored.value)
+        }
+        Loaded::Found(stored) => ProfileState::ForeignRepo(stored.value.repo),
+    })
 }
 
 pub fn store_repo_profile(
@@ -139,6 +163,41 @@ mod tests {
         assert!(load_repo_profile("acme", "widgets", &store).is_none());
         assert!(store_repo_profile("acme", "widgets", &store, profile()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn read_repo_profile_tells_absent_found_foreign_and_unreadable_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        assert_eq!(
+            read_repo_profile("acme", "widgets", &store).unwrap(),
+            ProfileState::Absent
+        );
+        write_raw(&store, &profile());
+        assert!(matches!(
+            read_repo_profile("acme", "widgets", &store).unwrap(),
+            ProfileState::Found(_)
+        ));
+        let path = store.path(&profile_key("acme", "widgets").unwrap());
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["payload"]["repo"] = "other/widgets".into();
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(
+            read_repo_profile("acme", "widgets", &store).unwrap(),
+            ProfileState::ForeignRepo("other/widgets".into())
+        );
+        raw["version"] = 99.into();
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(
+            read_repo_profile("acme", "widgets", &store).unwrap(),
+            ProfileState::Unreadable(Unreadable::NewerVersion { found: 99 })
+        );
+        std::fs::write(&path, b"{not json").unwrap();
+        assert!(matches!(
+            read_repo_profile("acme", "widgets", &store).unwrap(),
+            ProfileState::Unreadable(Unreadable::Malformed(_))
+        ));
     }
 
     #[test]

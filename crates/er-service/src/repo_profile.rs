@@ -4,8 +4,8 @@ use er_core::repo_profile::{
 };
 use er_core::slug::repo_name;
 use er_git::Git;
-use er_store::kinds::repo_profile::{load_repo_profile, store_repo_profile};
-use er_store::ArtifactStore;
+use er_store::kinds::repo_profile::{read_repo_profile, store_repo_profile, ProfileState};
+use er_store::{ArtifactStore, Unreadable};
 use std::collections::BTreeMap;
 
 pub struct ProfileSource<'a> {
@@ -71,8 +71,18 @@ pub fn repo_setup_staleness(
     store: &ArtifactStore,
     source: &ProfileSource<'_>,
 ) -> anyhow::Result<SetupStaleness> {
-    let Some(stored) = load_repo_profile(source.owner, source.repo, store) else {
-        return Ok(SetupStaleness::NeverSetUp);
+    let stored = match read_repo_profile(source.owner, source.repo, store)? {
+        ProfileState::Absent => return Ok(SetupStaleness::NeverSetUp),
+        ProfileState::Found(stored) => stored,
+        ProfileState::Unreadable(Unreadable::Malformed(_)) => {
+            return Ok(SetupStaleness::NeverSetUp)
+        }
+        ProfileState::Unreadable(reason) => {
+            anyhow::bail!("the stored repo profile cannot be read: {reason:?}")
+        }
+        ProfileState::ForeignRepo(held) => {
+            anyhow::bail!("the stored repo profile belongs to {held}")
+        }
     };
     let plan = list_plan(git, source)?;
     let current = hash_instruction_files(git, source, &plan)?;
@@ -270,6 +280,62 @@ mod tests {
         scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap();
         let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
         assert_eq!(verdict, SetupStaleness::Current);
+    }
+
+    fn stored_file(store_dir: &Path) -> std::path::PathBuf {
+        fn find(dir: &Path) -> Option<std::path::PathBuf> {
+            for entry in std::fs::read_dir(dir).ok()? {
+                let path = entry.ok()?.path();
+                if path.is_dir() {
+                    if let Some(found) = find(&path) {
+                        return Some(found);
+                    }
+                } else if path.file_name().is_some_and(|n| n == "repo-profile.json") {
+                    return Some(path);
+                }
+            }
+            None
+        }
+        find(store_dir).expect("stored profile")
+    }
+
+    fn edit_stored(store_dir: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+        let path = stored_file(store_dir);
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        edit(&mut raw);
+        std::fs::write(path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_profile_that_cannot_be_finished_against_is_an_error_not_a_first_run() {
+        let dir = fixture();
+        let root = dir.path();
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(store_dir.path());
+        scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap();
+        edit_stored(store_dir.path(), |raw| raw["version"] = 99.into());
+        let error = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap_err();
+        assert!(error.to_string().contains("cannot be read"), "{error}");
+        edit_stored(store_dir.path(), |raw| {
+            raw["version"] = 1.into();
+            raw["payload"]["repo"] = "other/widgets".into();
+        });
+        let error = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap_err();
+        assert!(error.to_string().contains("other/widgets"), "{error}");
+    }
+
+    #[test]
+    fn a_malformed_profile_reads_as_never_set_up_because_a_run_overwrites_it() {
+        let dir = fixture();
+        let root = dir.path();
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(store_dir.path());
+        scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap();
+        std::fs::write(stored_file(store_dir.path()), b"{not json").unwrap();
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        assert_eq!(verdict, SetupStaleness::NeverSetUp);
+        assert!(scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap());
     }
 
     #[test]
