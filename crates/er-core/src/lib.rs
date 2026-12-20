@@ -7,6 +7,7 @@ pub mod arena;
 pub mod artifact;
 pub mod attach;
 pub mod change_facts;
+pub mod changed_since;
 pub mod checklist;
 pub mod clock;
 pub mod code_fix;
