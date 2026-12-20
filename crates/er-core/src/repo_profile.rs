@@ -6,9 +6,11 @@ use sha2::{Digest, Sha256};
 
 mod detect;
 mod manifests;
+mod staleness;
 
 pub use detect::{assemble, classify, plan_scan, ProfileFile, ScanPlan};
 pub use manifests::ManifestKind;
+pub use staleness::{setup_staleness, SetupStaleness, StaleFiles};
 
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_FILE_BYTES: u64 = 256 * 1024;

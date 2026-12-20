@@ -108,6 +108,17 @@ A run spends agent jobs and writes the repository's profile, risk rules and
 memory, so er only offers it: on first open, and as a suggestion when an
 instruction file has changed. Neither starts a run; a person starts it.
 
+A re-run is suggested when the instruction files at the default branch differ
+from the stored profile's by path or hash: a file added, removed or changed. A
+manifest change, a working-tree edit and a profile that was never stored do not
+suggest it; with no profile the offer is the first-open one. Anything but an absent or malformed
+stored profile (a newer version, another repository's, an I/O error) is an
+error, not a first run; a malformed one reads as never set up, since a run
+overwrites it. Instruction files over
+256 KB or past the 1000-file cap are outside the check. A newer build that
+classifies new paths under a known kind can make an older build report files as
+removed, the same version flap as an unknown kind.
+
 ## Consequences
 
 - **A huge repository fails the scan.** The tree listing at the default branch
