@@ -57,6 +57,7 @@ mod os_launch;
 mod pending_review;
 mod people_facts;
 pub mod pr_actions;
+pub mod pr_bot;
 mod pr_posts;
 mod pr_resource;
 mod protocol;

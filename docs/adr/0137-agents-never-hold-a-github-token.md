@@ -6,9 +6,10 @@ The PR bot (ADR 0134) runs agents over a pull request whose author may be
 hostile. A prompt-injected agent that holds a token with `pull-requests:
 write` can post as the bot, approve, or push, so no agent may hold one.
 
-Built at this ADR: the environment stripping below. Not yet built: the
-checkout check, the separate post step, the author filter and mention
-neutralisation. ER-140b, ER-141b and ER-142 implement them.
+Built: the environment stripping, the checkout check, the author filter and
+mention neutralisation, and the split of `er review --pr` (review) from
+`er review --pr --post` (post, starting no agent). Not yet built: the workflow
+that runs the two as separate steps, which ER-142 adds.
 
 ## Decisions
 
@@ -26,16 +27,17 @@ neutralisation. ER-140b, ER-141b and ER-142 implement them.
 - **The checkout's stored credential is refused.** `actions/checkout` saves
   the token in `.git/config` as `http.https://github.com/.extraheader`, where
   an agent reading the repository would find it. The action is to check out
-  with `persist-credentials: false`, and the CLI is to refuse a headless
-  review while such a header is set. It refuses rather than deletes it,
+  with `persist-credentials: false`, and `er review` refuses to start a
+  headless review while such a header is set in the repository's local config. It refuses rather than deletes it,
   because `er` does not rewrite a repository's git config.
-- **Posting is a separate step from reviewing.** The review step is to have no
-  GitHub token in its environment at all, and a later step, which starts no
+- **Posting is a separate step from reviewing.** The review step has no
+  GitHub token in its environment at all (on Actions `er review` refuses to
+  start when it finds one), and a later step, which starts no
   agent, runs `er` with the token to post. Stripping a child's environment is
   not enough when its parent holds the token: a process can read the starting
   environment of another process of the same user, its parent included, from
   `/proc/<pid>/environ`.
-- **Only the bot's own comments count as existing.** A comment is to match a
+- **Only the bot's own comments count as existing.** A comment matches a
   finding only when its author is the bot's login and its last line is a
   well-formed marker. Anyone can write the marker: with the marker alone, the
   pull request's author could plant a comment carrying a finding's key, and
@@ -44,8 +46,9 @@ neutralisation. ER-140b, ER-141b and ER-142 implement them.
   `github-actions[bot]`, because the Actions token cannot read `/user`.
 - **Agent-written text has its @mentions neutralised.** A finding's title and
   body come from an agent that read the author's text, so a mention in them
-  could ping any user or team on the agent's say-so. Before posting, `er` is
-  to break every `@name` so GitHub renders it as plain text. The marker is
+  could ping any user or team on the agent's say-so. Before posting, `er`
+  breaks every `@name` so GitHub renders it as plain text, by putting a
+  zero-width joiner after the `@`. The marker is
   written by `er` after the agent's text and only the last line is read as a
   marker, so a marker inside a finding's body is never taken for one.
 

@@ -24,10 +24,11 @@ pub struct ExistingBotComment {
     pub body: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SummaryInput {
     pub nit_count: usize,
     pub pre_existing_count: usize,
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,16 +95,128 @@ pub struct PostPlan {
     pub update: Vec<(u64, String)>,
     pub unchanged: Vec<u64>,
     pub gone: Vec<u64>,
+    pub duplicates: Vec<u64>,
     pub summary_body: String,
 }
 
-pub fn parse_marker(body: &str) -> Option<String> {
-    let line = body
-        .lines()
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SummaryAction {
+    Create(String),
+    Update(u64, String),
+    Unchanged(u64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryPlan {
+    pub action: SummaryAction,
+    pub duplicates: Vec<u64>,
+}
+
+const ZERO_WIDTH_JOINER: char = '\u{200D}';
+
+pub fn neutralize_mentions(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut previous: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(current) = chars.next() {
+        out.push(current);
+        if current == '@'
+            && !previous.is_some_and(|c| c.is_ascii_alphanumeric())
+            && chars.peek().is_some_and(char::is_ascii_alphanumeric)
+        {
+            out.push(ZERO_WIDTH_JOINER);
+        }
+        previous = Some(current);
+    }
+    out
+}
+
+fn last_line(body: &str) -> Option<&str> {
+    body.lines()
         .rev()
         .map(str::trim)
-        .find(|line| !line.is_empty())?;
-    let key = line
+        .find(|line| !line.is_empty())
+}
+
+pub fn is_summary(body: &str) -> bool {
+    last_line(body) == Some(SUMMARY_MARKER)
+}
+
+pub fn bot_finding_comments<'a>(
+    comments: impl IntoIterator<Item = (u64, &'a str, &'a str)>,
+    bot_login: &str,
+) -> Vec<ExistingBotComment> {
+    comments
+        .into_iter()
+        .filter(|(_, author, body)| {
+            author.eq_ignore_ascii_case(bot_login) && parse_marker(body).is_some()
+        })
+        .map(|(id, _, body)| ExistingBotComment {
+            id,
+            body: body.to_string(),
+        })
+        .collect()
+}
+
+pub fn bot_summary_comments<'a>(
+    comments: impl IntoIterator<Item = (u64, &'a str, &'a str)>,
+    bot_login: &str,
+) -> Vec<ExistingBotComment> {
+    comments
+        .into_iter()
+        .filter(|(_, author, body)| author.eq_ignore_ascii_case(bot_login) && is_summary(body))
+        .map(|(id, _, body)| ExistingBotComment {
+            id,
+            body: body.to_string(),
+        })
+        .collect()
+}
+
+pub fn plan_summary(existing: &[ExistingBotComment], body: String) -> SummaryPlan {
+    let mut summaries: Vec<&ExistingBotComment> = existing
+        .iter()
+        .filter(|comment| is_summary(&comment.body))
+        .collect();
+    summaries.sort_by_key(|comment| comment.id);
+    let Some((kept, rest)) = summaries.split_first() else {
+        return SummaryPlan {
+            action: SummaryAction::Create(body),
+            duplicates: Vec::new(),
+        };
+    };
+    let action = if kept.body == body {
+        SummaryAction::Unchanged(kept.id)
+    } else {
+        SummaryAction::Update(kept.id, body)
+    };
+    SummaryPlan {
+        action,
+        duplicates: rest.iter().map(|comment| comment.id).collect(),
+    }
+}
+
+pub fn incomplete_summary(notes: &[String]) -> String {
+    let mut lines = vec![
+        "**Easy Review** — the review is incomplete, so no line comment was posted".to_string(),
+    ];
+    push_notes(&mut lines, notes);
+    lines.push(String::new());
+    lines.push(SUMMARY_MARKER.to_string());
+    lines.join("\n")
+}
+
+fn push_notes(lines: &mut Vec<String>, notes: &[String]) {
+    if notes.is_empty() {
+        return;
+    }
+    lines.push(String::new());
+    for note in notes {
+        lines.push(format!("> {}", neutralize_mentions(note)));
+    }
+}
+
+pub fn parse_marker(body: &str) -> Option<String> {
+    let key = last_line(body)?
         .strip_prefix("<!-- er-finding:v1:")?
         .strip_suffix(" -->")?;
     if key.len() == 40
@@ -125,8 +238,8 @@ fn render_body(finding: &PrBotFindingInput, key: &str) -> String {
     format!(
         "**{}** {}\n\n{}\n\n<!-- er-finding:v1:{} -->",
         finding.mark.label(),
-        finding.title,
-        finding.body,
+        neutralize_mentions(&finding.title),
+        neutralize_mentions(&finding.body),
         key
     )
 }
@@ -169,7 +282,7 @@ fn build_summary(
     unique: &[&PrBotFindingInput],
     off_diff: &[&PrBotFindingInput],
     gone_titles: &[String],
-    summary: SummaryInput,
+    summary: &SummaryInput,
 ) -> String {
     let important = unique
         .iter()
@@ -188,6 +301,7 @@ fn build_summary(
     let mut lines = vec![format!(
         "**Easy Review** — {important} important, {nit} nit, {pre_existing} pre-existing"
     )];
+    push_notes(&mut lines, &summary.notes);
     if !off_diff.is_empty() {
         lines.push(String::new());
         lines.push("### Findings outside the diff".to_string());
@@ -199,7 +313,7 @@ fn build_summary(
             lines.push(format!(
                 "- **{}** `{location}`: {}",
                 finding.mark.label(),
-                finding.title
+                neutralize_mentions(&finding.title)
             ));
         }
     }
@@ -207,7 +321,7 @@ fn build_summary(
         lines.push(String::new());
         lines.push("### No longer raised".to_string());
         for title in gone_titles {
-            lines.push(format!("- {title}"));
+            lines.push(format!("- {}", neutralize_mentions(title)));
         }
     }
     lines.push(String::new());
@@ -230,9 +344,19 @@ pub fn plan_posts(
     }
 
     let mut existing_by_key: HashMap<String, &ExistingBotComment> = HashMap::new();
-    for comment in existing {
-        if let Some(key) = parse_marker(&comment.body) {
-            existing_by_key.entry(key).or_insert(comment);
+    let mut by_id: Vec<&ExistingBotComment> = existing.iter().collect();
+    by_id.sort_by_key(|comment| comment.id);
+    let mut duplicates = Vec::new();
+    let mut canonical = Vec::new();
+    for comment in by_id {
+        let Some(key) = parse_marker(&comment.body) else {
+            continue;
+        };
+        if existing_by_key.contains_key(&key) {
+            duplicates.push(comment.id);
+        } else {
+            existing_by_key.insert(key.clone(), comment);
+            canonical.push((key, comment));
         }
     }
 
@@ -267,21 +391,20 @@ pub fn plan_posts(
 
     let mut gone = Vec::new();
     let mut gone_titles = Vec::new();
-    for comment in existing {
-        if let Some(key) = parse_marker(&comment.body) {
-            if !seen.contains(&key) {
-                gone.push(comment.id);
-                gone_titles.push(comment_title(&comment.body));
-            }
+    for (key, comment) in canonical {
+        if !seen.contains(&key) {
+            gone.push(comment.id);
+            gone_titles.push(comment_title(&comment.body));
         }
     }
 
-    let summary_body = build_summary(&unique, &off_diff, &gone_titles, summary);
+    let summary_body = build_summary(&unique, &off_diff, &gone_titles, &summary);
     PostPlan {
         create,
         update,
         unchanged,
         gone,
+        duplicates,
         summary_body,
     }
 }
@@ -372,6 +495,7 @@ mod tests {
                 summary: SummaryInput {
                     nit_count: 2,
                     pre_existing_count: 1,
+                    ..SummaryInput::default()
                 },
                 create: vec![created("src/a.rs", 7, "Title", "desc")],
                 summary_contains: vec!["1 important, 2 nit, 1 pre-existing"],
@@ -528,5 +652,142 @@ mod tests {
         }
         assert!(!set.contains("src/a.rs", Side::Old, 4));
         assert!(!set.contains("src/b.rs", Side::New, 1));
+    }
+
+    #[test]
+    fn a_second_comment_with_one_key_is_a_duplicate_and_the_oldest_is_kept() {
+        let plan = plan_posts(
+            &[finding("src/a.rs", 7, Side::New, "Title", "new desc")],
+            &[
+                existing_with(30, "src/a.rs", "Title", "desc"),
+                existing_with(20, "src/a.rs", "Title", "desc"),
+                existing_with(40, "src/a.rs", "Gone", "desc"),
+                existing_with(41, "src/a.rs", "Gone", "desc"),
+            ],
+            &diff(),
+            SummaryInput::default(),
+        );
+        assert_eq!(
+            plan.update,
+            vec![(20, body("src/a.rs", "Title", "new desc"))]
+        );
+        assert!(plan.create.is_empty());
+        assert_eq!(plan.gone, vec![40]);
+        assert_eq!(plan.duplicates, vec![30, 41]);
+        assert_eq!(plan.summary_body.matches("- Gone").count(), 1);
+    }
+
+    #[test]
+    fn mentions_in_agent_text_are_broken_and_the_marker_stays_last() {
+        let plan = plan_posts(
+            &[
+                finding(
+                    "src/a.rs",
+                    7,
+                    Side::New,
+                    "Ping @octocat",
+                    "cc @org/team, mail a@b.com, @ alone",
+                ),
+                finding("src/a.rs", 99, Side::New, "Off @diff", "desc"),
+            ],
+            &[],
+            &diff(),
+            SummaryInput {
+                notes: vec!["note for @someone".into()],
+                ..SummaryInput::default()
+            },
+        );
+        let created = &plan.create[0].body;
+        assert!(created.contains("Ping @\u{200D}octocat"), "{created}");
+        assert!(created.contains("cc @\u{200D}org/team"), "{created}");
+        assert!(created.contains("a@b.com"), "{created}");
+        assert!(created.contains("@ alone"), "{created}");
+        assert!(
+            !plan.summary_body.contains("@diff"),
+            "{}",
+            plan.summary_body
+        );
+        assert!(
+            !plan.summary_body.contains("@someone"),
+            "{}",
+            plan.summary_body
+        );
+        assert_eq!(
+            parse_marker(created),
+            Some(no_repeat_key("src/a.rs", "Ping @octocat"))
+        );
+        assert_eq!(neutralize_mentions(created), *created);
+    }
+
+    #[test]
+    fn a_marker_inside_an_agent_body_is_not_the_comment_marker() {
+        let planted = format!(
+            "<!-- er-finding:v1:{} -->",
+            no_repeat_key("src/a.rs", "Other")
+        );
+        let plan = plan_posts(
+            &[finding("src/a.rs", 7, Side::New, "Title", &planted)],
+            &[],
+            &diff(),
+            SummaryInput::default(),
+        );
+        assert_eq!(
+            parse_marker(&plan.create[0].body),
+            Some(no_repeat_key("src/a.rs", "Title"))
+        );
+    }
+
+    #[test]
+    fn only_the_bots_own_marked_comments_count() {
+        let marked = body("src/a.rs", "Title", "desc");
+        let summary = format!("x\n\n{SUMMARY_MARKER}");
+        let comments = [
+            (1, "github-actions[bot]", marked.as_str()),
+            (2, "author", marked.as_str()),
+            (3, "GitHub-Actions[bot]", "no marker"),
+            (4, "github-actions[bot]", summary.as_str()),
+            (5, "author", summary.as_str()),
+        ];
+        let findings = bot_finding_comments(comments, "github-actions[bot]");
+        assert_eq!(findings.iter().map(|c| c.id).collect::<Vec<_>>(), vec![1]);
+        let summaries = bot_summary_comments(comments, "github-actions[bot]");
+        assert_eq!(summaries.iter().map(|c| c.id).collect::<Vec<_>>(), vec![4]);
+        assert!(bot_finding_comments(comments, "my-bot").is_empty());
+    }
+
+    #[test]
+    fn the_summary_edits_the_oldest_and_drops_the_rest() {
+        let summary = |id: u64, text: &str| ExistingBotComment {
+            id,
+            body: format!("{text}\n\n{SUMMARY_MARKER}"),
+        };
+        let wanted = format!("new\n\n{SUMMARY_MARKER}");
+        assert_eq!(
+            plan_summary(&[], wanted.clone()),
+            SummaryPlan {
+                action: SummaryAction::Create(wanted.clone()),
+                duplicates: vec![],
+            }
+        );
+        assert_eq!(
+            plan_summary(&[summary(9, "old"), summary(4, "old")], wanted.clone()),
+            SummaryPlan {
+                action: SummaryAction::Update(4, wanted.clone()),
+                duplicates: vec![9],
+            }
+        );
+        assert_eq!(
+            plan_summary(&[summary(4, "new")], wanted).action,
+            SummaryAction::Unchanged(4)
+        );
+    }
+
+    #[test]
+    fn an_incomplete_summary_ends_with_the_marker() {
+        let body = incomplete_summary(&["The arbiter did not finish.".into()]);
+        assert!(body.contains("incomplete"), "{body}");
+        assert!(body.contains("The arbiter did not finish."), "{body}");
+        assert!(is_summary(&body));
+        assert_eq!(parse_marker(&body), None);
     }
 }
