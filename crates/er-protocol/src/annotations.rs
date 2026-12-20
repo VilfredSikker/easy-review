@@ -126,6 +126,7 @@ pub struct Thread {
     pub stale: bool,
     pub detached: bool,
     pub unverified: bool,
+    pub changed_since: bool,
     pub resolved: bool,
     pub root: ThreadMessage,
     pub replies: Vec<ThreadMessage>,
