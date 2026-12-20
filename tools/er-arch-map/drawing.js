@@ -5,9 +5,17 @@ const DR_STORE = /disk|storage|database|\bdb\b|supabase|postgres|sqlite|redis|mo
 function drLoadElk() {
   if (DR.elk) return Promise.resolve(DR.elk);
   if (DR.loading) return DR.loading;
-  DR.loading = new Promise((res, rej) => { if (window.ELK) { DR.elk = new window.ELK(); res(DR.elk); return; } const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js'; s.integrity = 'sha384-KO35c6PFq7tFxAEx6FtATwL9vOBOmCzQYr7GM0iTr3oO22s7Jc9OkclOH4AV7jwK'; s.crossOrigin = 'anonymous'; s.onload = () => { try { DR.elk = new window.ELK(); res(DR.elk); } catch (e) { rej(e); } }; s.onerror = () => { DR.loading = null; rej(new Error('The layout library could not be loaded.')); }; document.head.appendChild(s); });
+  DR.loading = new Promise((res, rej) => { if (window.ELK) { DR.elk = new window.ELK(); res(DR.elk); return; } const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js'; s.integrity = 'sha384-KO35c6PFq7tFxAEx6FtATwL9vOBOmCzQYr7GM0iTr3oO22s7Jc9OkclOH4AV7jwK'; s.crossOrigin = 'anonymous'; s.onload = () => { try { DR.elk = new window.ELK(); res(DR.elk); } catch (e) { rej(e); } }; s.onerror = () => { DR.elk = DR_GRID; DR.offline = true; res(DR.elk); }; document.head.appendChild(s); });
   return DR.loading;
 }
+const DR_GRID = { layout(g) {
+  const rows = new Map(); g.children.forEach(c => { const k = +((c.layoutOptions || {})['elk.partitioning.partition'] || 0); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(c); });
+  const keys = [...rows.keys()].sort((a, b) => a - b), at = new Map(), maxW = 1400; let y = 0, width = 0;
+  for (const k of keys) { let x = 0, h = 0; for (const c of rows.get(k)) { if (x && x + c.width > maxW) { y += h + 40; x = 0; h = 0; } at.set(c.id, Object.assign({}, c, { x, y })); x += c.width + 28; h = Math.max(h, c.height); width = Math.max(width, x - 28); } y += h + 72; }
+  const edges = g.edges.map(e => { const a = at.get(e.sources[0]), b = at.get(e.targets[0]); if (!a || !b) return Object.assign({}, e, { sections: [] }); const down = b.y >= a.y, s0 = { x: a.x + a.width / 2, y: down ? a.y + a.height : a.y }, t0 = { x: b.x + b.width / 2, y: down ? b.y : b.y + b.height }, my = (s0.y + t0.y) / 2;
+    return Object.assign({}, e, { sections: [{ startPoint: s0, bendPoints: [{ x: s0.x, y: my }, { x: t0.x, y: my }], endPoint: t0 }], labels: (e.labels || []).map(l => Object.assign({}, l, { x: (s0.x + t0.x) / 2 - l.width / 2, y: my - l.height - 2 })) }); });
+  return Promise.resolve(Object.assign({}, g, { children: [...at.values()], edges, width, height: Math.max(0, y - 72) }));
+} };
 const dn = id => DR.nodes[id] || byId[id] || { id, name: id, kind: 'part', layer: 0 };
 const drFold = n => (n.children || []).filter(k => !k.virtual);
 function drDesignModel(level) {
@@ -37,7 +45,7 @@ function drModel(level) {
     inner.forEach(it => { if (inner.some(x => x.from === it.from && x.to !== it.to && has.has(x.to + '>' + it.to))) { keep.delete(it.key); implied++; } }); }
   const shown = DR.all ? edges : edges.filter(it => keep.has(it.key));
   const pair = new Map();
-  shown.forEach(it => { const k = [it.from, it.to].sort().join('|'), o = pair.get(k); if (o && !bad(o) && !bad(it) && !o.design && !it.design) { o.both = true; o.w += it.w; Object.entries(it.kinds || {}).forEach(([kk, w]) => { o.kinds[kk] = (o.kinds[kk] || 0) + w; }); } else pair.set(o ? k + '|r' + it.key : k, { from: it.from, to: it.to, w: it.w, kinds: Object.assign({}, it.kinds), bad: bad(it), both: false, why: it.cls && it.cls.short, design: it.design, proposed: it.proposed, label: it.label }); });
+  shown.forEach(it => { const k = [it.from, it.to].sort().join('|'), o = pair.get(k); if (o && !o.bad && !bad(it) && !o.design && !it.design) { o.both = true; o.w += it.w; Object.entries(it.kinds || {}).forEach(([kk, w]) => { o.kinds[kk] = (o.kinds[kk] || 0) + w; }); } else pair.set(o ? k + '|r' + it.key : k, { from: it.from, to: it.to, w: it.w, kinds: Object.assign({}, it.kinds), bad: bad(it), both: false, why: it.cls && it.cls.short, design: it.design, proposed: it.proposed, label: it.label }); });
   return { m, parts: parts.concat(gone.filter(g => g.kind !== 'external')), outs: outs.concat(gone.filter(g => g.kind === 'external')), layers, arrows: [...pair.values()], hidden: edges.length - shown.length, implied, total: edges.length, inst: m.inst || [], ck };
 }
 function drLabel(a) {

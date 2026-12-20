@@ -20,7 +20,8 @@ function verModel(level) {
   return dsApply(bFromMap(level), dsDoc().levels[level]);
 }
 function verCompare(level) { const s = sgCurrent(); return s && s.level === level ? dsApply(bFromMap(level), dsDoc().levels[level]) : null; }
-const sgCountFor = k => { try { const d = k === state.snap ? dsDoc() : JSON.parse(localStorage.getItem('er-design:' + k) || 'null'); return d && d.sugs ? d.sugs.filter(s => s.state === 'open').length : 0; } catch (_) { return 0; } };
+const SG_N = new Map();
+const sgCountFor = k => { try { if (k === state.snap) { const d = dsDoc(); return d && d.sugs ? d.sugs.filter(s => s.state === 'open').length : 0; } const raw = localStorage.getItem('er-design:' + k) || ''; const c = SG_N.get(k); if (c && c[0] === raw.length && c[1] === raw.slice(-64)) return c[2]; const d = raw ? JSON.parse(raw) : null, n = d && d.sugs ? d.sugs.filter(s => s.state === 'open').length : 0; SG_N.set(k, [raw.length, raw.slice(-64), n]); return n; } catch (_) { return 0; } };
 function verBarHtml(level) {
   const d = dsDoc(), x = d.levels[level], m = dsApply(bFromMap(level), x), df = bDiff(m), n = df.added.length + df.removed.length + df.moved.length + df.renamed.length + df.eAdded.length + df.eRemoved.length + (m.inst || []).length;
   const open = sgList().filter(s => s.state === 'open'), here = open.filter(s => s.level === level), else_ = open.filter(s => s.level !== level), s = sgCurrent();

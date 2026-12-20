@@ -467,7 +467,8 @@ function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boole
    as allowed instead of broken. Stored in this browser; they can be copied into architecture.json as exceptions. */
 const PRJ = { key: '', list: [] };
 const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name + (typeof S.repo.root === 'string' && /^[0-9a-f]{40,64}$/.test(S.repo.root) ? '@' + S.repo.root : '') : 'easy-review');
-function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const list = JSON.parse(own ?? legacy ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
+function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const renamed = own == null && legacy == null ? prjRenamed(k) : null; const list = JSON.parse(own ?? legacy ?? renamed ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
+function prjRenamed(k) { const at = k.lastIndexOf('@'); if (at < 0 || !/^@[0-9a-f]{40,64}$/.test(k.slice(at))) return null; const tail = k.slice(at); for (let i = 0; i < localStorage.length; i++) { const o = localStorage.key(i); if (o && o !== k && o.startsWith('er-rules:') && o.endsWith(tail)) { const v = localStorage.getItem(o); localStorage.setItem(k, v); localStorage.removeItem(o); return v; } } return null; }
 function prjSave() { try { localStorage.setItem(prjKey(), JSON.stringify(PRJ.list)); } catch (_) {} cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } if (typeof LIB !== 'undefined') LIB.foundKey = ''; }
 function prjMatch(ed) { for (const r of prjRules()) if (isUnder(ed.a, r.from) && isUnder(ed.b, r.to) && (!r.kind || r.kind === ed.kind)) return r; return null; }
 function classify(anc, ca, cb, ed) {
@@ -476,7 +477,7 @@ function classify(anc, ca, cb, ed) {
   const pr = ed.sanc ? null : prjMatch(ed);
   if (ed.sanc || pr) return { dir, verdict: 'sanc', short: pr ? 'Allowed by a project rule' : 'Allowed on purpose', reason: pr ? pr.why : ed.sanc, rule: pr ? 'Project rule' : 'A recorded exception', prj: pr ? pr.id : undefined };
   // a request across the process boundary (a page calling its own API, a UI invoking its backend) imports nothing, so it cannot point up
-  if (dir === 'up' && ed.kind === 'ipc') return { dir, verdict: 'ok', short: 'A request, not an import', reason: `${A.name} sends requests to ${B.name}; it does not import its code.`, rule: 'Requests cross the process boundary' };
+  if (dir === 'up' && ed.kind === 'ipc') return { dir, verdict: 'ok', req: true, short: 'A request, not an import', reason: `${A.name} sends requests to ${B.name}; it does not import its code.`, rule: 'Requests cross the process boundary' };
   if (dir === 'up') return { dir, verdict: 'break', short: 'Points up a layer', reason: `${A.name} sits in ${Lv.layers[la]}, below ${B.name} in ${Lv.layers[lb]}.`, rule: declared ? 'Dependencies point down only (plan §3.1)' : 'Inferred layering' };
   for (const r of (Lv.rules || [])) { const v = r(A, B, la, lb, dir, ed); if (v) { if (v.verdict === 'bend' && !v.short) v.short = v.reason.startsWith('Goes around') ? 'Goes around er-service' : v.reason.startsWith('Reaches') ? 'No port in between' : 'Adapter depends on adapter'; return Object.assign({ dir }, v); } }
   return { dir, verdict: 'ok', short: { down: 'Points down one layer', skip: 'Points down past a layer', side: 'Sideways, same layer' }[dir], reason: { down: 'Points down one layer.', skip: 'Points down past a layer.', side: 'Sideways, within one layer.' }[dir], rule: declared ? 'Declared layering (plan §3.1)' : 'Inferred layering' };
@@ -486,21 +487,29 @@ const catOf = c => c.verdict === 'break' ? 'break' : c.verdict === 'bend' ? 'ben
 function edgesWith(pr) {
   const list = S.edges.map(x => Object.assign({}, x));
   if (!pr) return list;
-  for (const [a, b, w] of pr.remove) { const t = list.find(x => x.a === a && x.b === b); if (t) { t.w = Math.max(0, t.w - w); t.removed = true; } }
-  for (const [a, b, w] of pr.add) { const t = list.find(x => x.a === a && x.b === b); if (t) { t.w += w; t.added = true; } else list.push({ a, b, w, kind: 'import', added: true }); }
+  const same = (x, a, b, kind, xpath) => x.a === a && x.b === b && (kind == null || x.kind === kind) && (kind == null || (x.xpath || null) === (xpath || null));
+  for (const [a, b, w, kind, , xpath] of pr.remove) { const t = list.find(x => same(x, a, b, kind, xpath)); if (t) { t.w = Math.max(0, t.w - w); t.removed = true; } }
+  for (const [a, b, w, kind, sanc, xpath] of pr.add) { const t = list.find(x => same(x, a, b, kind, xpath)); if (t) { t.w += w; t.added = true; } else list.push(Object.assign({ a, b, w, kind: kind || 'import', added: true }, sanc ? { sanc } : {}, xpath ? { xpath } : {})); }
   return list.filter(x => x.w > 0);
+}
+function tarjan(ids, adj) {
+  let i = 0; const idx = new Map(), low = new Map(), st = [], on = new Set(), out = [];
+  for (const root of ids) {
+    if (idx.has(root)) continue;
+    const work = [[root, 0]]; idx.set(root, i); low.set(root, i); i++; st.push(root); on.add(root);
+    while (work.length) {
+      const top = work[work.length - 1], v = top[0], ns = adj.get(v) || [];
+      if (top[1] < ns.length) { const w = ns[top[1]++]; if (!idx.has(w)) { idx.set(w, i); low.set(w, i); i++; st.push(w); on.add(w); work.push([w, 0]); } else if (on.has(w)) low.set(v, Math.min(low.get(v), idx.get(w))); continue; }
+      work.pop(); if (work.length) { const u = work[work.length - 1][0]; low.set(u, Math.min(low.get(u), low.get(v))); }
+      if (low.get(v) === idx.get(v)) { const c = []; let w; do { w = st.pop(); on.delete(w); c.push(w); } while (w !== v); out.push(c); }
+    }
+  }
+  return out;
 }
 function sccs(es) {
   const adj = new Map();
   for (const e of es) { if (!adj.has(e.from)) adj.set(e.from, []); if (!adj.has(e.to)) adj.set(e.to, []); adj.get(e.from).push(e.to); }
-  let i = 0; const idx = new Map(), low = new Map(), st = [], on = new Set(), out = [];
-  const go = v => {
-    idx.set(v, i); low.set(v, i); i++; st.push(v); on.add(v);
-    for (const w of adj.get(v)) { if (!idx.has(w)) { go(w); low.set(v, Math.min(low.get(v), low.get(w))); } else if (on.has(w)) low.set(v, Math.min(low.get(v), idx.get(w))); }
-    if (low.get(v) === idx.get(v)) { const c = []; let w; do { w = st.pop(); on.delete(w); c.push(w); } while (w !== v); if (c.length > 1) out.push(c); }
-  };
-  for (const v of adj.keys()) if (!idx.has(v)) go(v);
-  return out;
+  return tarjan([...adj.keys()], adj).filter(c => c.length > 1);
 }
 function isFileLevel(id) { for (let x = id; ; x = parentOf(x)) { const n = byId[x]; if (n && n.part) return !!n.children; if (x === '') return false; } }
 function build(viewId, edges) {
@@ -565,7 +574,8 @@ function view(viewId, pr) {
   const ck = (pr ? pr.id : '') + '|' + viewId;
   if (cache.has(ck)) return cache.get(ck);
   const base = build(viewId, pr && pr.inverse ? edgesWith({ add: pr.remove, remove: pr.add }) : edgesWith(null)), after = pr ? build(viewId, pr.inverse ? edgesWith(null) : edgesWith(pr)) : base, items = new Map();
-  for (const g of after.aggs.values()) { const b = base.aggs.get(g.key); items.set(g.key, Object.assign({}, g, { baseW: b ? b.w : 0, status: !b ? 'added' : g.leaves.some(l => l.added || l.removed) || b.w !== g.w ? 'changed' : '' })); }
+  const loudW = g => g ? g.leaves.filter(l => !l.sanc).reduce((s, l) => s + l.w, 0) : 0;
+  for (const g of after.aggs.values()) { const b = base.aggs.get(g.key); items.set(g.key, Object.assign({}, g, { baseW: b ? b.w : 0, loudW: loudW(g), loudBase: loudW(b), status: !b ? 'added' : g.leaves.some(l => l.added || l.removed) || b.w !== g.w ? 'changed' : '' })); }
   for (const g of base.aggs.values()) if (!after.aggs.has(g.key)) items.set(g.key, Object.assign({}, g, { baseW: g.w, w: 0, status: 'removed' }));
   const V = byId[viewId], res = { V, items, ghosts: new Map([...base.ghosts, ...after.ghosts]), mBase: metrics(base.aggs), mAfter: metrics(after.aggs), tangles: after.tangles, touched: new Map(), reached: new Set(), alertIn: new Set(), worst: new Map() };
   const rank = { break: 2, bend: 1 };
@@ -584,15 +594,21 @@ function view(viewId, pr) {
 
 /* ───────── patterns: named shapes detected from the graph at one level ───────── */
 function patterns(vw) {
+  const memo = state.func + '|' + !!(S && S.ev); if (vw.pt && vw.ptKey === memo) return vw.pt;
+  const res = patternsNow(vw); vw.pt = res; vw.ptKey = memo; return res;
+}
+function patternsNow(vw) {
   const V = vw.V, kids = V.children || [], n = kids.length, out = [];
   const its = [...vw.items.values()].filter(i => i.w > 0), inner = its.filter(i => !i.boundary), total = inner.reduce((s, i) => s + i.w, 0);
-  const outs = id => inner.filter(i => i.from === id), ins = id => inner.filter(i => i.to === id), sumW = a => a.reduce((s, i) => s + i.w, 0);
+  const OUT = new Map(), IN = new Map(); for (const i of inner) { if (!OUT.has(i.from)) OUT.set(i.from, []); OUT.get(i.from).push(i); if (!IN.has(i.to)) IN.set(i.to, []); IN.get(i.to).push(i); }
+  const outs = id => OUT.get(id) || [], ins = id => IN.get(id) || [], sumW = a => a.reduce((s, i) => s + i.w, 0);
   const roles = new Map();
   // layering
-  if (total >= 20) {
-    const m = vw.mAfter, declared = V.source.kind === 'declared', dirW = d => inner.filter(i => d.includes(i.cls.dir) && i.cls.verdict !== 'sanc').reduce((s, i) => s + i.w, 0), down = dirW(['down', 'skip']) / total, up = dirW(['up']) / total;
+  const code = inner.filter(i => !i.cls.req), codeW = sumW(code), reqOut = total - codeW;
+  if (codeW >= 20) {
+    const total = codeW, m = vw.mAfter, declared = V.source.kind === 'declared', dirW = d => code.filter(i => d.includes(i.cls.dir) && i.cls.verdict !== 'sanc').reduce((s, i) => s + i.w, 0), down = dirW(['down', 'skip']) / total, up = dirW(['up']) / total;
     const side = dirW(['side']) / total, st = up > .1 ? 'against' : up > .02 || side > .3 ? 'partly' : 'holds';
-    out.push({ id: 'layers', layerSource: layerCounts(V), glyph: 'layers', name: declared ? 'Layered, as declared' : 'Layered', st, ev: `${Math.round(down * 100)}% of ${total.toLocaleString()} ${state.func ? 'production ' : ''}references point down through ${V.layers.length} layers (${layerPhrase(V)})${dirW(['side']) ? `, ${Math.round(dirW(['side']) / total * 100)}% move sideways` : ''}${up ? `, ${Math.max(1, Math.round(up * 100))}% point back up` : ', none point up'}${m.sanc ? `, ${Math.max(1, Math.round(m.sanc / total * 100))}% flow up on purpose` : ''}.${side > .3 ? ' The layers are coarse: much of the traffic stays inside one of them.' : ''}${!declared ? ' These layers are inferred from who uses whom, not declared, so "up" and "sideways" are estimates.' : ''}`, nodes: [], keys: inner.filter(i => i.cat === 'follow').map(i => i.key) });
+    out.push({ id: 'layers', layerSource: layerCounts(V), glyph: 'layers', name: declared ? 'Layered, as declared' : 'Layered', st, ev: `${Math.round(down * 100)}% of ${total.toLocaleString()} ${state.func ? 'production ' : ''}references point down through ${V.layers.length} layers (${layerPhrase(V)})${dirW(['side']) ? `, ${Math.round(dirW(['side']) / total * 100)}% move sideways` : ''}${up ? `, ${Math.max(1, Math.round(up * 100))}% point back up` : ', none point up'}${m.sanc ? `, ${Math.max(1, Math.round(m.sanc / total * 100))}% flow up on purpose` : ''}.${side > .3 ? ' The layers are coarse: much of the traffic stays inside one of them.' : ''}${reqOut ? ` ${reqOut.toLocaleString()} request${reqOut === 1 ? '' : 's'} across a process boundary ${reqOut === 1 ? 'is' : 'are'} left out: a request imports no code.` : ''}${!declared ? ' These layers are inferred from who uses whom, not declared, so "up" and "sideways" are estimates.' : ''}`, nodes: [], keys: inner.filter(i => i.cat === 'follow').map(i => i.key) });
   }
   // service layer adoption (declared: one part alone in the row under the top)
   if (V.source.kind === 'declared' && V.id === '' && V.layers.length >= 4) {
@@ -615,13 +631,13 @@ function patterns(vw) {
   for (const k of kids) {
     const o = outs(k.id), inRepo = kids.filter(x => x.kind !== 'external').length, reach = new Set(o.filter(i => byId[i.to] && byId[i.to].kind !== 'external').map(i => i.to)).size, share = total ? sumW(o) / total : 0;
     if (inRepo >= 5 && reach >= Math.max(4, Math.ceil(.6 * (inRepo - 1))) && share >= .25) {
-      const mass = V.loc ? k.loc / V.loc : 0, sub = k.children ? view(k.id, null) : null, sk = sub ? sub.V.children.filter(c => c.kind !== 'external').length : 0, subLinks = sub ? new Set([...sub.items.values()].filter(i => i.w > 0 && !i.boundary).flatMap(i => [i.from, i.to])).size : 0, root = sk >= 6 && subLinks <= sk / 2, god = mass >= .25 && !root;
+      const mass = V.loc ? k.loc / V.loc : 0, sub = k.children ? view(k.id, null) : null, sk = sub ? sub.V.children.filter(c => c.kind !== 'external').length : 0, subLinks = sub ? new Set([...sub.items.values()].filter(i => i.w > 0 && !i.boundary).flatMap(i => [i.from, i.to])).size : 0, god = mass >= .25, root = !god && sk >= 6 && subLinks <= sk / 2;
       out.push({ id: 'hub:' + k.id, marks: [[k.id, 'reaches ' + reach]], glyph: 'hub', name: god ? 'Hub (god module)' : root ? 'Composition root' : 'Orchestrator', st: god ? 'against' : 'neutral', ev: `${k.name} reaches ${reach} of the ${inRepo - 1} other parts and starts ${Math.round(share * 100)}% of all references here. It holds ${Math.round(mass * 100)}% of the code.${root ? ` Its ${sk} pieces barely reference each other, so it wires independent entry points together rather than holding the logic.` : ''}`, nodes: [k.id, ...o.map(i => i.to)], keys: o.map(i => i.key) });
       roles.set(k.id, 'hub');
     }
   }
   // shared base
-  const bases = kids.filter(k => { const i = ins(k.id); return k.kind !== 'external' && n >= 5 && new Set(i.map(x => x.from)).size >= Math.max(4, Math.ceil(.45 * (n - 1))) && outs(k.id).length <= 2; });
+  const nIn = kids.filter(k => k.kind !== 'external').length, bases = kids.filter(k => { const i = ins(k.id); return k.kind !== 'external' && nIn >= 5 && new Set(i.map(x => x.from)).size >= Math.max(4, Math.ceil(.45 * (nIn - 1))) && outs(k.id).length <= 2; });
   if (bases.length) {
     const b = bases.slice(0, 3), txt = b.map(k => `${k.name} (${new Set(ins(k.id).map(x => x.from)).size} lean on it)`).join(', ');
     out.push({ id: 'base', marks: b.map(k => [k.id, new Set(ins(k.id).map(x => x.from)).size + ' lean on it']), glyph: 'base', name: 'Shared base', st: 'holds', ev: `${txt}. ${b.length > 1 ? 'They depend' : 'It depends'} on almost nothing, so many parts can rely on ${b.length > 1 ? 'them' : 'it'} safely.`, nodes: b.map(k => k.id).concat(b.flatMap(k => ins(k.id).map(i => i.from))), keys: b.flatMap(k => ins(k.id).map(i => i.key)) });
@@ -630,10 +646,11 @@ function patterns(vw) {
   // ports to the outside
   // a bucket of unrelated programs (the folded "other processes", or programs named only at run time) is not one system with doors
   const exts = kids.filter(k => k.kind === 'external' && !k.mixed);
-  if (exts.length) {
+  const extRows = exts.map(x => ({ x, from: [...new Set(ins(x.id).filter(i => (byId[i.from] || {}).kind !== 'tool' && i.cat !== 'sanc').map(i => i.from))] })).filter(r => r.from.length);
+  if (extRows.length) {
     // tool parts (build steps, lint gates) are not doors to the outside the product uses
     // nor is a reference an exception or project rule fully allows: that door is on record
-    const rows = exts.map(x => ({ x, from: [...new Set(ins(x.id).filter(i => (byId[i.from] || {}).kind !== 'tool' && i.cat !== 'sanc').map(i => i.from))] })).filter(r => r.from.length);
+    const rows = extRows;
     const leaky = rows.filter(r => r.from.length > 1), tight = rows.filter(r => r.from.length === 1);
     const declared = V.source.kind === 'declared';
     out.push({ id: 'ports', marks: rows.map(r => [r.x.id, r.from.length + (r.from.length > 1 ? ' doors' : ' door')]), glyph: 'port', name: declared ? 'Ports and adapters' : 'Doors to the outside', st: !leaky.length ? 'holds' : tight.length ? 'partly' : 'against',
@@ -713,7 +730,7 @@ const KW = { net: 'calls', ipc: 'commands', event: 'events', spawn: 'spawns', fs
 function exOrder() {
   const own = [...VW.items.values()].filter(i => !i.boundary && isEx(i.cat)), out = [];
   VW.tangles.forEach(t => t.back.map(k => VW.items.get(k)).filter(Boolean).sort((a, b) => b.w - a.w).forEach(i => out.push(i.key)));
-  own.filter(i => i.cat === 'break' && !out.includes(i.key)).forEach(i => out.push(i.key));
+  const seen = new Set(out); own.filter(i => i.cat === 'break' && !seen.has(i.key)).forEach(i => out.push(i.key));
   own.filter(i => i.cat === 'bend').sort((a, b) => (b.w || b.baseW) - (a.w || a.baseW)).forEach(i => out.push(i.key));
   return new Map(out.map((k, i) => [k, i + 1]));
 }
@@ -735,6 +752,7 @@ function prFacts(pr) {
     let kind, text;
     if (isEx(it.cat)) {
       if (it.status === 'added') { kind = it.cls.loop ? 'newloop' : it.cat === 'break' ? 'newup' : 'newbend'; text = `New ${it.cls.loop ? 'back-reference' : it.cat === 'break' ? 'upward dependency' : 'rule bend'}: ${nm}. ${esc(it.cls.short)}.`; }
+      else if (it.loudW <= it.loudBase) { kind = 'ok'; text = `${nm} grows ${it.baseW} → ${it.w}; the new references are allowed by a recorded exception.`; }
       else { kind = 'thicker'; text = `Leans harder on an existing exception: ${nm}, ${it.baseW} → ${it.w} references. ${esc(it.cls.short)}.`; }
     } else if (it.inTangle != null) { kind = 'tighter'; text = `Tightens a tangle: ${nm} joins parts that already loop.`; }
     else { kind = 'ok'; text = it.status === 'added' ? `New dependency ${nm} follows the layers.` : `${nm} grows ${it.baseW} → ${it.w} and follows the layers.`; }
@@ -789,7 +807,7 @@ function layout(vw, w, h) {
 
 /* ───────── render ───────── */
 const svg = $('svg'), stage = $('stage');
-let L = null, VW = null, PT = null, vb = [0, 0, 1000, 600], minis = {};
+let L = null, VW = null, PT = null, EL = { path: new Map(), num: new Map(), node: new Map() }, vb = [0, 0, 1000, 600], minis = {};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n);
 const pct = x => Math.round(x * 100) + '%';
@@ -824,7 +842,7 @@ function render() {
   WI = baseline();
   VW = view(state.path, state.pr); PT = patterns(VW); VW.order = exOrder();
   SIM = WI ? simDiff(WI.items, VW) : null;
-  const w = Math.max(680, stage.clientWidth), h = Math.max(440, stage.clientHeight - 2);
+  drawnAt = stage.clientWidth + 'x' + stage.clientHeight; const w = Math.max(680, stage.clientWidth), h = Math.max(440, stage.clientHeight - 2);
   L = layout(VW, w, h); minis = {};
   const ring = state.ring && state.ring.path === state.path ? VW.tangles[state.ring.i] : null;
   if (!ring) state.ring = null; else {
@@ -889,13 +907,16 @@ function render() {
   }
   o.push('<g id="tags"></g><g id="labels"></g></g>');
   svg.innerHTML = o.join('');
+  EL = { path: new Map(), num: new Map(), node: new Map() }; svg.querySelectorAll('path.e').forEach(p => EL.path.set(p.dataset.key, p)); svg.querySelectorAll('.tile[data-node]').forEach(g => EL.node.set(g.dataset.node, g));
   svg.setAttribute('width', w); svg.setAttribute('height', L.H); setVB([0, 0, w, L.H]);
   svg.classList.toggle('pr', !!state.pr); svg.classList.toggle('full', state.full); svg.classList.toggle('good', state.show === 'good'); svg.classList.toggle('flowing', !!state.flow);
   // PR tags on changed edges
   const tg = [];
-  for (const it of VW.items.values()) if (it.status === 'added' || it.status === 'removed') { const p = svg.querySelector(`path.e[data-key="${CSS.escape(it.key)}"]`); if (!p) continue; const pt = p.getPointAtLength(p.getTotalLength() * .5), tx = it.status === 'added' ? 'new' : 'removed', tw = tx.length * 6.2 + 10; tg.push(`<g class="elabel ${it.status === 'added' ? 'new' : 'gone'}"><rect x="${pt.x - tw / 2}" y="${pt.y - 8}" width="${tw}" height="16" rx="4"/><text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle">${tx}</text></g>`); }
-  const mid = (k, t) => { const p = svg.querySelector(`path.e[data-key="${CSS.escape(k)}"]`); return p ? p.getPointAtLength(p.getTotalLength() * t) : null; };
-  for (const [k, nn] of VW.order) { const it = VW.items.get(k); if (it.status === 'added' || it.status === 'removed') continue; const free = q => q && !Object.values(L.pos).some(r => q.x > r.x - 9 && q.x < r.x + r.w + 9 && q.y > r.y - 9 && q.y < r.y + r.h + 9), ts = [.5, .4, .6, .3, .7, .22, .78, .14, .86], sh = nn % 3; let pt = null; for (let i = 0; i < ts.length && !pt; i++) { const c = mid(k, ts[(i + sh) % ts.length]); if (free(c)) pt = c; } if (!pt) pt = mid(k, .5); if (pt) tg.push(`<g class="num ${it.cat}" data-edge="${esc(k)}" style="cursor:pointer"><circle cx="${pt.x}" cy="${pt.y}" r="8.5"/><text x="${pt.x}" y="${pt.y + 3.4}" text-anchor="middle">${nn}</text></g>`); }
+  for (const it of VW.items.values()) if (it.status === 'added' || it.status === 'removed') { const p = EL.path.get(it.key); if (!p) continue; const pt = p.getPointAtLength(p.getTotalLength() * .5), tx = it.status === 'added' ? 'new' : 'removed', tw = tx.length * 6.2 + 10; tg.push(`<g class="elabel ${it.status === 'added' ? 'new' : 'gone'}"><rect x="${pt.x - tw / 2}" y="${pt.y - 8}" width="${tw}" height="16" rx="4"/><text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle">${tx}</text></g>`); }
+  const lens = new Map(), mid = (k, t) => { const p = EL.path.get(k); if (!p) return null; if (!lens.has(k)) lens.set(k, p.getTotalLength()); return p.getPointAtLength(lens.get(k) * t); };
+  const CELL = 120, grid = new Map(); for (const r of Object.values(L.pos)) for (let gx = Math.floor((r.x - 9) / CELL); gx <= Math.floor((r.x + r.w + 9) / CELL); gx++) for (let gy = Math.floor((r.y - 9) / CELL); gy <= Math.floor((r.y + r.h + 9) / CELL); gy++) { const gk = gx + ',' + gy; if (!grid.has(gk)) grid.set(gk, []); grid.get(gk).push(r); }
+  const free = q => q && !(grid.get(Math.floor(q.x / CELL) + ',' + Math.floor(q.y / CELL)) || []).some(r => q.x > r.x - 9 && q.x < r.x + r.w + 9 && q.y > r.y - 9 && q.y < r.y + r.h + 9);
+  for (const [k, nn] of VW.order) { const it = VW.items.get(k); if (it.status === 'added' || it.status === 'removed') continue; const ts = [.5, .4, .6, .3, .7, .22, .78, .14, .86], sh = nn % 3; let pt = null; for (let i = 0; i < ts.length && !pt; i++) { const c = mid(k, ts[(i + sh) % ts.length]); if (free(c)) pt = c; } if (!pt) pt = mid(k, .5); if (pt) tg.push(`<g class="num ${it.cat}" data-edge="${esc(k)}" style="cursor:pointer"><circle cx="${pt.x}" cy="${pt.y}" r="8.5"/><text x="${pt.x}" y="${pt.y + 3.4}" text-anchor="middle">${nn}</text></g>`); }
   const own = [...VW.items.values()].filter(i => !i.boundary && i.w > 0);
   if (own.length <= 8) for (const it of own) { if (VW.order.has(it.key) || it.status) continue; const pt = mid(it.key, .5); if (!pt) continue; const ks = Object.keys(it.kinds), tx = it.w + (ks.length === 1 && KW[ks[0]] ? ' ' + KW[ks[0]] : it.w === 1 ? ' ref' : ' refs'), tw = tx.length * 6.3 + 12; tg.push(`<g class="elabel"><rect x="${pt.x - tw / 2}" y="${pt.y - 8}" width="${tw}" height="16" rx="4"/><text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle">${tx}</text></g>`); }
   if (state.flow) { const mp = id => isUnder(id, state.path) ? childAt(id, state.path) : 'g:' + childAt(id, lca(id, state.path)); state.flow.steps.forEach((st, i) => {
@@ -907,7 +928,7 @@ function render() {
   }); }
   if (typeof dsMapTags === 'function') tg.push(dsMapTags(L, state.path));
   if (typeof chMapTags === 'function') tg.push(chMapTags(L, state.path));
-  svg.querySelector('#tags').innerHTML = tg.join('');
+  svg.querySelector('#tags').innerHTML = tg.join(''); svg.querySelectorAll('#tags .num[data-edge]').forEach(g => EL.num.set(g.dataset.edge, g));
   applyFocus(); renderChrome();
 }
 
@@ -919,19 +940,16 @@ function focusSet() {
   return null;
 }
 function applyFocus() {
-  const f = focusSet();
+  const f = focusSet(), lab = svg.querySelector('#labels'), out = [];
+  if (f && f.labels) { EL.mid = EL.mid || new Map(); for (const k of f.keys) { const p = EL.path.get(k), it = VW.items.get(k); if (!p || !it) continue; if (!EL.mid.has(k)) EL.mid.set(k, p.getPointAtLength(p.getTotalLength() * .5)); const pt = EL.mid.get(k), tx = it.status === 'removed' ? `−${it.baseW}` : it.status && it.baseW !== it.w ? `${it.baseW}→${it.w}` : String(it.w), tw = tx.length * 6.4 + 10;
+    out.push(`<g class="elabel"><rect x="${pt.x - tw / 2}" y="${pt.y - 8}" width="${tw}" height="16" rx="4"/><text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle">${tx}</text></g>`); } }
   svg.classList.toggle('focus', !!f);
-  svg.querySelectorAll('.hl').forEach(x => x.classList.remove('hl', 'pat'));
-  const lab = svg.querySelector('#labels'); if (lab) lab.innerHTML = '';
+  if (EL.lit) EL.lit.forEach(x => x.classList.remove('hl', 'pat')); else svg.querySelectorAll('.hl').forEach(x => x.classList.remove('hl', 'pat'));
+  const lit = EL.lit = [], on = (x, pat) => { if (!x) return; x.classList.add('hl'); if (pat) x.classList.add('pat'); lit.push(x); };
+  if (lab) lab.innerHTML = '';
   if (!f) return;
-  f.nodes.forEach(n => svg.querySelector(`[data-node="${CSS.escape(n)}"]`)?.classList.add('hl'));
-  const out = [];
-  for (const k of f.keys) {
-    const p = svg.querySelector(`path.e[data-key="${CSS.escape(k)}"]`); if (!p) continue; p.classList.add('hl'); if (f.pat) p.classList.add('pat'); svg.querySelector(`.num[data-edge="${CSS.escape(k)}"]`)?.classList.add('hl');
-    if (!f.labels) continue;
-    const it = VW.items.get(k); if (!it) continue; const pt = p.getPointAtLength(p.getTotalLength() * .5), tx = it.status === 'removed' ? `−${it.baseW}` : it.status && it.baseW !== it.w ? `${it.baseW}→${it.w}` : String(it.w), tw = tx.length * 6.4 + 10;
-    out.push(`<g class="elabel"><rect x="${pt.x - tw / 2}" y="${pt.y - 8}" width="${tw}" height="16" rx="4"/><text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle">${tx}</text></g>`);
-  }
+  f.nodes.forEach(n => on(EL.node.get(n)));
+  for (const k of f.keys) { const p = EL.path.get(k); if (!p) continue; on(p, f.pat); on(EL.num.get(k)); }
   for (const [id, tx] of (f.marks || [])) { const q = L.pos[id]; if (!q) continue; const tw = String(tx).length * 6.3 + 12; out.push(`<g class="pmark"><rect x="${q.x + 6}" y="${q.y - 9}" width="${tw}" height="17" rx="4"/><text x="${q.x + 6 + tw / 2}" y="${q.y + 3}" text-anchor="middle">${esc(tx)}</text></g>`); }
   if (lab) lab.innerHTML = out.join('');
 }
@@ -943,7 +961,12 @@ function reading() {
   const hub = PT.list.find(p => p.id.startsWith('hub:') && p.st === 'against'), door = P('door'), svc = P('service'), coh = P('cohesion'), cmd = P('cmd'), core = P('core'), ports = P('ports');
   const backs = T.reduce((s, t) => s + t.back.length, 0), tangled = T.reduce((s, t) => s + t.nodes.length, 0), cross = [...VW.items.values()].filter(i => i.boundary && isEx(i.cat) && i.w > 0).length;
   const tail = cross ? ` ${cross} exception${cross > 1 ? 's cross' : ' crosses'} its boundary and ${cross > 1 ? 'are' : 'is'} judged one level up.` : '';
-  if (svc) { const bends = [...VW.items.values()].filter(i => i.cat === 'bend' && i.w > 0 && !i.boundary); return { head: `A migration, ${pct(m.conf)} of the way to its target`, body: `The declared layers hold where they are used: nothing points up and nothing loops. What is left is ${bends.length} dependencies that still go around the target path, almost all of them front ends reaching past the service.` }; }
+  if (svc) {
+    const own = [...VW.items.values()].filter(i => i.w > 0 && !i.boundary), bends = own.filter(i => i.cat === 'bend'), ups = own.filter(i => i.cat === 'break' && !i.cls.loop).length, around = bends.filter(i => i.cls.short === 'Goes around er-service' && (byId[i.from] || {}).layer === 0).length;
+    const held = !ups && !T.length ? 'The declared layers hold where they are used: nothing points up and nothing loops.' : `${ups ? `${ups} dependenc${ups === 1 ? 'y points' : 'ies point'} up` : 'Nothing points up'}${T.length ? ` and ${T.length > 1 ? numWord(T.length) + ' loops remain' : 'one loop remains'}` : ' and nothing loops'}.`;
+    const left = !bends.length ? 'No dependency bends a declared rule.' : `What is left is ${bends.length} dependenc${bends.length === 1 ? 'y' : 'ies'} that bend a declared rule${around ? `, ${around === bends.length ? (bends.length === 1 ? 'a front end' : 'all of them front ends') : around + ' of them front ends'} reaching past the service` : ''}.`;
+    return { head: `A migration, ${pct(m.conf)} of the way to its target`, body: `${held} ${left}` };
+  }
   if (hub && T.length) return { head: `One hub inside ${T.length > 1 ? numWord(T.length) + ' tangles' : 'one tangle'}`, body: `${nameOf(hub.id.slice(4))} starts most of what happens here, and ${tangled} of the ${n} parts can reach each other in a circle. ${backs} back-references hold that circle together.` };
   if (T.length) return { head: T.length === 1 ? (T[0].nodes.length > 2 ? `One tangle of ${numWord(T[0].nodes.length)}` : 'One loop') + (door && door.st !== 'holds' ? ', no front door' : '') : `${cap(numWord(T.length))} tangles${door && door.st !== 'holds' ? ', no front door' : ''}`, body: `${tangled} of the ${n} parts sit in a loop, held by ${backs} back-reference${backs > 1 ? 's' : ''}.${door && door.st !== 'holds' ? ' Outside code reaches in at many points, so there is no single surface to keep stable.' : ''}${coh && coh.kind === 'split' ? ' Some parts here never touch the rest.' : ''}` };
   if (coh && coh.kind === 'toolbox') return { head: 'A toolbox, not a subsystem', body: coh.ev + ' Read the pills on each tile to see which helpers carry the load.' };
@@ -966,13 +989,13 @@ function applySpec(sp) {
   if (sp.type === 'merge') { const mv = id => isUnder(id, sp.from) ? sp.into : id, mvAll = list => list.map(e => isUnder(e.a, sp.from) || isUnder(e.b, sp.from) ? Object.assign({}, e, { a: mv(e.a), b: mv(e.b) }) : e).filter(e => e.a !== e.b); S.edges = mvAll(E); S.fcur = mvAll(S.fcur || []); const par = byId[parentOf(sp.from)]; if (par && par.children) par.children = par.children.filter(c => c.id !== sp.from); return; }
   if (sp.type === 'cut') { const [f, t] = sp.key.split('>'); S.edges = E.filter(e => !(isUnder(e.a, f) && isUnder(e.b, t))); return; }
   if (sp.type === 'shared') {
-    const backs = view(L0, null).tangles.flatMap(t => t.back).map(k => k.split('>')); if (!backs.length) return; const sid = addVirtual(L0, 'shared', lowest());
-    for (const e of E) { if (backs.some(([f, t]) => isUnder(e.a, f) && isUnder(e.b, t))) out.push({ a: e.a, b: sid, w: e.w, kind: 'import' }, { a: e.b, b: sid, w: e.w, kind: 'import' }); else out.push(e); }
+    const backs = new Set(view(L0, null).tangles.flatMap(t => t.back)); if (!backs.size) return; const sid = addVirtual(L0, 'shared', lowest());
+    for (const e of E) { if (under(e.a) && under(e.b) && e.a !== L0 && e.b !== L0 && backs.has(childAt(e.a, L0) + '>' + childAt(e.b, L0))) out.push({ a: e.a, b: sid, w: e.w, kind: 'import' }, { a: e.b, b: sid, w: e.w, kind: 'import' }); else out.push(e); }
     S.edges = out; return;
   }
   if (sp.type === 'port') {
     const pid = addVirtual(L0, 'port-' + sp.kd, lowest()), agg = new Map();
-    for (const e of E) { if (e.kind === sp.kd && under(e.a) && !under(e.b)) { out.push({ a: e.a, b: pid, w: e.w, kind: 'import' }); agg.set(e.b, (agg.get(e.b) || 0) + e.w); } else out.push(e); }
+    for (const e of E) { if (e.kind === sp.kd && under(e.a) && !under(e.b) && !(sp.kd === 'net' && String(e.b).startsWith('x-svc-'))) { out.push({ a: e.a, b: pid, w: e.w, kind: 'import' }); agg.set(e.b, (agg.get(e.b) || 0) + e.w); } else out.push(e); }
     agg.forEach((w, b2) => out.push({ a: pid, b: b2, w, kind: sp.kd })); S.edges = out; return;
   }
   if (sp.type === 'facade') {
@@ -981,9 +1004,9 @@ function applySpec(sp) {
     agg.forEach((w, b2) => out.push({ a: fid, b: b2, w, kind: 'import' })); S.edges = out; return;
   }
   if (sp.type === 'viaService' || sp.type === 'viaPort' || sp.type === 'reroute') {
-    const v = view('', null), want = sp.type === 'viaService' ? 'Goes around er-service' : 'No port in between', hits = [...v.items.values()].filter(i => i.cat === 'bend' && i.w > 0 && i.cls.short !== 'Adapter depends on adapter' && (sp.type === 'reroute' ? i.key === sp.key : i.cls.short === want));
-    const svc = V.children.find(c => c.layer === 1 && (c.part || !c.children)), adapterFor = ext => { if (S.portOf && S.portOf[ext]) return S.portOf[ext]; const c = [...v.items.values()].filter(i => i.to === ext && byId[i.from].layer === 3 && (byId[i.from].part || !byId[i.from].children)).sort((x, y) => y.w - x.w)[0]; return c ? c.from : null; };
-    for (const e of E) { const hit = hits.find(i => isUnder(e.a, i.from) && isUnder(e.b, i.to)), mid = hit ? (hit.cls.short === 'Goes around er-service' ? (svc && svc.id) : adapterFor(hit.to)) : null; if (!mid) { out.push(e); continue; } out.push({ a: e.a, b: mid, w: e.w, kind: 'import' }, { a: mid, b: e.b, w: e.w, kind: e.kind }); }
+    const v = view('', null), want = sp.type === 'viaService' ? 'Goes around er-service' : 'No port in between', keys = sp.keys || new Set([sp.key]), hitList = [...v.items.values()].filter(i => i.cat === 'bend' && i.w > 0 && i.cls.short !== 'Adapter depends on adapter' && (sp.type === 'reroute' ? keys.has(i.key) : i.cls.short === want)), hitAt = new Map(hitList.map(i => [i.key, i])), hits = { find: (f) => { const i = hitAt.get(childAt(f.a, '') + '>' + childAt(f.b, '')); return i; } };
+    const svc = V.children.find(c => c.layer === 1 && (c.part || !c.children)), adMemo = new Map(), adapterFor = ext => adMemo.has(ext) ? adMemo.get(ext) : adMemo.set(ext, adapterNow(ext)).get(ext), adapterNow = ext => { if (S.portOf && S.portOf[ext]) return S.portOf[ext]; const c = [...v.items.values()].filter(i => i.to === ext && byId[i.from].layer === 3 && (byId[i.from].part || !byId[i.from].children)).sort((x, y) => y.w - x.w)[0]; return c ? c.from : null; };
+    for (const e of E) { const hit = hits.find(e), mid = hit ? (hit.cls.short === 'Goes around er-service' ? (svc && svc.id) : adapterFor(hit.to)) : null; if (!mid) { out.push(e); continue; } out.push({ a: e.a, b: mid, w: e.w, kind: 'import' }, { a: mid, b: e.b, w: e.w, kind: e.kind }); }
     S.edges = out;
   }
 }
@@ -1003,6 +1026,7 @@ function rebuildSim() {
   const ap = S.applied;
   for (let i = 0; i < ap.length;) {
     if (ap[i].type === 'cut') { let k = i; while (k < ap.length && ap[k].type === 'cut') k++; cutAll(ap.slice(i, k)); cache = new Map(); i = k; continue; }
+    if (ap[i].type === 'reroute') { let k = i; while (k < ap.length && ap[k].type === 'reroute') k++; cache = new Map(); applySpec({ level: '', type: 'reroute', keys: new Set(ap.slice(i, k).map(x => x.key)) }); cache = new Map(); i = k; continue; }
     if (VIEW_SPECS.has(ap[i].type)) cache = new Map();
     applySpec(ap[i]); cache = new Map(); i++;
   }
@@ -1050,16 +1074,22 @@ function whatIf() {
 }
 function proposals() {
   const lv = state.path, V = VW.V, out = [], P = id => PT.list.filter(p => p.id === id || p.id.startsWith(id + ':'));
-  const add = (sp, title, pattern, text) => { sp.id = [sp.level, sp.type, sp.kd || ''].join('|'); if (out.some(o => o.sp && o.sp.id === sp.id)) return; Object.assign(sp, { title, pattern, text }); out.push({ sp, title, pattern, text, on: S.applied.some(s => s.id === sp.id) }); };
-  S.applied.filter(s => s.level === lv && s.type !== 'cut').forEach(s => add(s, s.title, s.pattern, s.text));
+  const add = (sp, title, pattern, text) => { sp.id = sp.id || [sp.level, sp.type, sp.kd || ''].join('|'); if (out.some(o => o.sp && o.sp.id === sp.id)) return; Object.assign(sp, { title, pattern, text }); out.push({ sp, title, pattern, text, on: S.applied.some(s => s.id === sp.id) }); };
+  S.applied.filter(s => s.level === lv && s.type !== 'cut').forEach(s => add(s, s.title || specTitle(s), s.pattern || 'What if', s.text || ''));
   const backs = VW.tangles.reduce((s, t) => s + t.back.length, 0);
   if (backs) add({ level: lv, type: 'shared' }, 'Put what both sides share below the loop', 'Shared kernel', `The ${backs} back-references need something lower to point at. A small part under both sides holds what they share, and the loop opens. It works when those references are to types and constants; check "Where exactly" on each one.`);
   const PW = { net: ['One client for the network', 'Every part that calls the network goes through one client. Retries, timeouts, auth and tests then live in one place.'], spawn: ['One port for starting processes', 'Every part that starts a process asks one part to do it. Timeouts, errors and tests then live in one place.'], fs: ['One port for the disk', 'One part owns reading and writing files. That is also the first step to a single writer.'], ipc: ['One bridge to the backend', 'Views and stores call one typed client. The wire format can then change in one place.'] };
   P('bridge').filter(p => p.st !== 'holds').forEach(p => { const kd = p.id.split(':')[1]; add({ level: lv, type: 'port', kd }, PW[kd][0], 'Ports and adapters', PW[kd][1]); });
   const door = P('door')[0]; if (door && door.st !== 'holds') add({ level: lv, type: 'facade' }, 'Give it a front door', 'Facade', 'Outside code calls one surface, and that surface forwards inward. The inside can then be rearranged without touching its callers.');
   if (lv === '' && V.source.kind === 'declared') { const sh = new Set([...VW.items.values()].filter(i => i.cat === 'bend' && i.w > 0).map(i => i.cls.short)); if (sh.has('Goes around er-service')) add({ level: lv, type: 'viaService' }, 'Route the front ends through the service', 'Service layer', 'Every front-end reference that reaches past the service goes to it, and the service forwards. This is the target the plan declares.'); if (sh.has('No port in between')) add({ level: lv, type: 'viaPort' }, 'Send outside calls through their port', 'Ports and adapters', 'Each call to an outside tool goes to the adapter that already owns that tool.'); }
-  const hub = P('hub')[0]; if (hub && hub.st === 'against') out.push({ nosim: true, title: `Split ${nameOf(hub.id.slice(4))} in two`, pattern: 'Service and state', text: 'A hub this size usually holds two things: the state, and the rules for changing it. Separating them gives a state part others can read and a service part that is the only writer.' });
+  P('hub').filter(h => h.st === 'against').forEach(hub => out.push({ nosim: true, hub: hub.id, title: `Split ${nameOf(hub.id.slice(4))} in two`, pattern: 'Service and state', text: 'A hub this size usually holds two things: the state, and the rules for changing it. Separating them gives a state part others can read and a service part that is the only writer.' }));
   return out;
+}
+function specTitle(sp) {
+  if (sp.type === 'merge') return `Fold ${nameOf(sp.from)} into ${nameOf(sp.into)}`;
+  const [f, t] = String(sp.key || '').split('>');
+  if (sp.type === 'reroute') return `Move ${nameOf(f)} → ${nameOf(t)} onto its declared route`;
+  return sp.key ? `${sp.type} ${nameOf(f)} → ${nameOf(t)}` : sp.type;
 }
 function happyBox() {
   if (isFileLevel(state.path)) return '';
@@ -1240,7 +1270,7 @@ function renderArch() {
   const svcP = rootP('service'), svc = svcP ? svcP.ev : '', fill = t => t.replace('{fe}', feW.toLocaleString()).replace('{feParts}', feParts).replace('{git}', gitSp).replace('{writers}', W ? W.length : 'Several').replace('{svc}', svc);
   const STL = { holds: 'In place', partly: 'Partly', against: 'Against it', neutral: 'In use', absent: 'Absent' }, stc = st => st === 'absent' ? 'style="color:var(--tx3)"' : `class="stt s-${st}"`;
   // pattern rows
-  const rows = [], add = (name, what, st, ev, level, pid) => rows.push({ name, what, st, ev, level, pid });
+  const rows = [], add = (name, what, st, ev, level, pid) => rows.push({ name, what, st, ev, level: byId[level] && byId[level].children ? level : '', pid });
   const lay = rootP('layers'); if (lay) add('Layered architecture', 'Dependencies run one way, top to bottom.', lay.st, lay.ev, '', 'layers');
   const po = rootP('ports'); if (po) add('Ports and adapters', 'Each outside system is reached through one part that owns it.', po.st, po.ev, '', 'ports');
   if (svcP) add('Service layer', 'One part stands between the interfaces and the state.', svcP.st, svcP.ev, '', 'service'); else add('Service layer', 'One part stands between the interfaces and the state.', 'absent', `Nothing sits between the front ends and ${CORE ? 'the engine' : 'the rest'}. They reach ${feParts} ${CORE ? 'engine ' : ''}parts directly (${feW.toLocaleString()} references).`, '', 'core');
@@ -1357,16 +1387,16 @@ function renderPlan() {
 }
 
 /* ───────── import: an er-arch.json written by er-arch-extract ───────── */
-const slugId = s => String(s).replace(/^\(|\)$/g, '').replace(/[^\w.-]+/g, '·').replace(/^·|·$/g, '') || 'root';
+const slugId = s => String(s).replace(/\/\(([^/()]*)\)/g, '/$1-group').replace(/^\(|\)$/g, '').replace(/[^\w.-]+/g, '·').replace(/^·|·$/g, '') || 'root';
 function edgesByLca(edges) { const m = new Map(); for (const e of edges) { const l = lca(e.a, e.b); if (!m.has(l)) m.set(l, []); m.get(l).push(e); } return m; }
 function layerKids(kids, id, byLca) {
   const adj = new Map(kids.map(k => [k.id, new Set()])), cid = x => { if (x === id || !isUnder(x, id)) return null; const c = childAt(x, id); return adj.has(c) ? c : null; };
   for (const e of byLca.get(id) || []) { const a = cid(e.a), b = cid(e.b); if (a && b && a !== b) adj.get(a).add(b); }
-  let ix = 0; const idx = new Map(), low = new Map(), st = [], on = new Set(), comp = new Map(); let cn = 0;
-  const go = v => { idx.set(v, ix); low.set(v, ix); ix++; st.push(v); on.add(v); for (const x of adj.get(v)) { if (!idx.has(x)) { go(x); low.set(v, Math.min(low.get(v), low.get(x))); } else if (on.has(x)) low.set(v, Math.min(low.get(v), idx.get(x))); } if (low.get(v) === idx.get(v)) { let x; do { x = st.pop(); on.delete(x); comp.set(x, cn); } while (x !== v); cn++; } };
-  for (const k of kids) if (!idx.has(k.id)) go(k.id);
+  const comp = new Map(), comps = tarjan(kids.map(k => k.id), new Map([...adj].map(([k, v]) => [k, [...v]])));
+  comps.forEach((c, cn) => c.forEach(x => comp.set(x, cn)));
   const pred = new Map(); for (const [a, s] of adj) for (const b of s) { const ca = comp.get(a), cb = comp.get(b); if (ca !== cb) { if (!pred.has(cb)) pred.set(cb, new Set()); pred.get(cb).add(ca); } }
-  const memo = new Map(), depth = c => { if (memo.has(c)) return memo.get(c); memo.set(c, 0); let d = 0; for (const p of (pred.get(c) || [])) d = Math.max(d, 1 + depth(p)); memo.set(c, d); return d; };
+  const memo = new Map(); for (let c = comps.length - 1; c >= 0; c--) { let d = 0; for (const p of (pred.get(c) || [])) d = Math.max(d, 1 + memo.get(p)); memo.set(c, d); }
+  const depth = c => memo.get(c);
   let mx = 0; kids.forEach(k => { k.layer = depth(comp.get(k.id)); mx = Math.max(mx, k.layer); }); if (mx > 5) { kids.forEach(k => { k.layer = Math.round(k.layer * 5 / mx); }); mx = 5; }
   kids.forEach(k => { if (k.children) { k.layers = layerKids(k.children, k.id, byLca); k.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; k.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   return Array.from({ length: mx + 1 }, (_, i) => mx === 0 ? 'Files' : i === 0 ? 'Entry' : i === mx ? 'Leaves' : 'Depth ' + i);
@@ -1391,9 +1421,11 @@ function importArch(j0) {
   const j = cleanArch(j0), M = j.model || {}, declared = M.source === 'declared' && Array.isArray(M.layers) && M.layers.length, files = j.files, rules = M.rules || {};
   const layerNames = (declared ? M.layers : (j.inferredLayers && j.inferredLayers.length ? j.inferredLayers : ['All parts'])).concat(['Out of process']), lastL = layerNames.length - 1;
   const byPart = new Map(); files.forEach((f, i) => { if (!byPart.has(f[1])) byPart.set(f[1], []); byPart.get(f[1]).push(i); });
-  const groups = new Map((M.groups || []).map(g => [g.id, g])), gfull = id => { const g = groups.get(id); return g && g.group && groups.has(g.group) && g.group !== id ? gfull(g.group) + '/' + id : id; }, full = new Map(j.parts.map(p => [p.id, p.group && groups.has(p.group) ? gfull(p.group) + '/' + p.id : p.id])), fid = x => full.get(slugId(x)) || (groups.has(slugId(x)) ? gfull(slugId(x)) : slugId(x));
+  const groups = new Map(arr(M.groups).filter(g => g && typeof g === 'object' && typeof g.id === 'string').map(g => [g.id, Object.assign({}, g, { layers: arr(g.layers) })])), gpar = new Map([...groups.values()].map(g => [g.id, g.group && groups.has(g.group) && g.group !== g.id ? g.group : null])), loopWarn = [];
+  for (const id of groups.keys()) { const seen = new Set([id]); let x = id; while (gpar.get(x)) { const up = gpar.get(x); if (seen.has(up)) { gpar.set(x, null); loopWarn.push(`Group "${x}" sits inside itself through its parent groups; it is shown one level up.`); break; } seen.add(up); x = up; } }
+  const gfull = id => { const p = []; for (let x = id; x; x = gpar.get(x)) p.unshift(x); return p.join('/') || id; }, full = new Map(j.parts.map(p => [p.id, p.group && groups.has(p.group) ? gfull(p.group) + '/' + p.id : p.id])), fid = x => full.get(slugId(x)) || (groups.has(slugId(x)) ? gfull(slugId(x)) : slugId(x));
   const nodeOf = [], parts = [], gnodes = new Map();
-  for (const g of groups.values()) { const pl = g.group && groups.has(g.group) ? (groups.get(g.group).layers || []) : declared ? M.layers : [], li = pl.indexOf(g.layer); gnodes.set(g.id, { id: gfull(g.id), parentG: g.group && groups.has(g.group) ? g.group : null, name: g.name, layer: li < 0 ? 0 : li, kind: 'group', desc: g.description || '', layers: g.layers.length ? g.layers : ['Parts'], layerSrc: g.layers.length ? g.layers.map(() => 'declared') : ['map'], source: { kind: 'declared', text: `Declared as a group in ${M.file || 'architecture.json'}.` }, ruleText: ['Dependencies point down the layers declared for this group.'], children: [] }); }
+  for (const g of groups.values()) { const pg = gpar.get(g.id), pl = pg ? (groups.get(pg).layers || []) : declared ? M.layers : [], li = pl.indexOf(g.layer); gnodes.set(g.id, { id: gfull(g.id), parentG: pg, name: g.name, layer: li < 0 ? 0 : li, kind: 'group', desc: g.description || '', layers: g.layers.length ? g.layers : ['Parts'], layerSrc: g.layers.length ? g.layers.map(() => 'declared') : ['map'], source: { kind: 'declared', text: `Declared as a group in ${M.file || 'architecture.json'}.` }, ruleText: ['Dependencies point down the layers declared for this group.'], children: [] }); }
   for (const p of j.parts) {
     const list = byPart.get(p.id) || []; if (!list.length) continue;
     const g = p.group && gnodes.get(p.group), lnames = g ? g.layers : declared ? M.layers : null;
@@ -1425,13 +1457,13 @@ function importArch(j0) {
   const partOfFile = i => full.get(files[i][1]) || files[i][1], pe = new Map(), ev = Object.create(null), evx = Object.create(null);
   // exceptions from architecture.json. One that names a path glob covers only references made from files it matches
   // "to" may name an outside system the way rules.ports does (disk, network, process:<name>, service:<name>)
-  const excAll = (rules.exceptions || []).map(x => ({ from: fid(x.from), to: /^(network|disk|ipc|process:|service:)/.test(x.to || '') ? extId(x.to) : fid(x.to), kind: x.kind || null, why: x.why || 'Allowed in architecture.json.', path: x.path || null, re: x.path ? globToRe(x.path) : null }));
-  const excPath = (file, a, b, kind) => { const x = excAll.find(q => q.re && q.re.test(file) && isUnder(a, q.from) && isUnder(b, q.to) && (!q.kind || q.kind === kind)); if (x) x.used = true; return x; };
+  const excAll = (rules.exceptions || []).map(x => ({ from: fid(x.from), to: /^(network|disk|ipc|process:|service:)/.test(x.to || '') ? extId(x.to) : fid(x.to), kind: x.kind || null, why: x.why || 'Allowed in architecture.json.', path: x.path || null, re: x.path ? globToRe(x.path) : null, raw: [String(x.from ?? ''), String(x.to ?? '')] }));
+  const excFind = (file, a, b, kind) => excAll.find(q => q.re && q.re.test(file) && isUnder(a, q.from) && isUnder(b, q.to) && (!q.kind || q.kind === kind)), excPath = (file, a, b, kind) => { const x = excFind(file, a, b, kind); if (x) x.used = true; return x; };
   // which event names an ADR names (from the extractor's adrs), counted onto each part-level event edge
   const adrOf = new Map(); (j.adrs || []).forEach(([p, , ns]) => ns.forEach(([nm, ln]) => { if (!adrOf.has(nm)) adrOf.set(nm, []); adrOf.get(nm).push(p + ':' + ln); }));
   const adrCount = (r, syms) => syms.forEach(([s, c]) => { const m = /^emit\("(.+)"\)$/.exec(s), at = m && adrOf.get(m[1]); if (at) { r.adrW = (r.adrW || 0) + c; (r.adr = r.adr || {})[m[1]] = at; } });
   for (const e of j.edges) { const a = partOfFile(e[0]), b = typeof e[1] === 'number' ? partOfFile(e[1]) : e[1]; if (!a || !b || a === b) continue;
-    const xp = excPath(files[e[0]][0], a, b, e[2]), k = a + '|' + b + '|' + e[2] + (xp ? '|' + xp.path : ''), r = pe.get(k) || Object.assign({ a, b, kind: e[2], w: 0, nf: 0 }, xp ? { sanc: xp.why } : {}); r.w += e[4]; if (e[3]) r.nf += e[4]; pe.set(k, r); if (e[2] === 'event' && adrOf.size) adrCount(r, e[5]);
+    const xp = excPath(files[e[0]][0], a, b, e[2]), k = a + '|' + b + '|' + e[2] + (xp ? '|' + xp.path : ''), r = pe.get(k) || Object.assign({ a, b, kind: e[2], w: 0, nf: 0 }, xp ? { sanc: xp.why, xpath: xp.path } : {}); r.w += e[4]; if (e[3]) r.nf += e[4]; pe.set(k, r); if (e[2] === 'event' && adrOf.size) adrCount(r, e[5]);
     const M2 = e[3] ? evx : ev, ek = a + '|' + b, x = M2[ek] = M2[ek] || { n: 0, sm: new Map(), fm: new Map() }; x.n += e[4]; e[5].forEach(([s, c]) => x.sm.set(s, (x.sm.get(s) || 0) + c)); const fp = files[e[0]][0], fr = x.fm.get(fp) || [0, []]; fr[0] += e[4]; fr[1] = fr[1].concat(e[6]).slice(0, 3); x.fm.set(fp, fr); }
   const pack = o => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { n: x.n, fc: x.fm.size, s: [...x.sm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10), f: [...x.fm.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 8).map(([f, v]) => [f, v[0], v[1]]) }]));
   const exc = excAll;
@@ -1449,13 +1481,14 @@ function importArch(j0) {
   if (Object.keys(allowed).length) R.push((A, B, la, lb, dir, ed) => { const a = ed ? Object.keys(allowed).find(k => isUnder(ed.a, k)) : A.id, b = ed ? ed.b : B.id; return a && allowed[a] && B.kind !== 'external' && !allowed[a].some(x => isUnder(b, x)) ? { verdict: 'bend', short: 'Not on the allowed list', reason: `${nameOf(a)} may only use ${allowed[a].map(x => (byId[x] || {}).name || x).join(', ') || 'nothing'}. ${nameOf(b)} is not on that list.`, rule: 'architecture.json · rules.allowed' } : null; });
   if (indep.size) R.push((A, B, la, lb, dir, ed) => { const a = ed ? [...indep].find(k => isUnder(ed.a, k)) : A.id, b = ed ? [...indep].find(k => isUnder(ed.b, k)) : B.id; return a && b && a !== b && indep.has(a) && indep.has(b) ? { verdict: 'bend', short: 'Should be independent', reason: `${nameOf(a)} and ${nameOf(b)} are declared independent of each other.`, rule: 'architecture.json · rules.independent' } : null; });
   const ruleText = declared ? ['Dependencies point down the declared layers.'].concat(Object.keys(allowed).length ? ['Parts listed under rules.allowed may only use what is listed.'] : [], Object.keys(portOf).length ? ['Outside systems listed under rules.ports are reached only through their port.'] : [], indep.size ? ['Parts under rules.independent do not depend on each other.'] : [], exc.length ? [`${exc.length} dependencies are allowed as exceptions.`] : []) : ['No architecture.json: layers are inferred from which way imports point.', 'Anything pointing up, or closing a loop, is an exception.'];
+  for (const g of gnodes.values()) { g.rules = R; g.allows = Object.keys(allowed).length ? allows : null; }
   const root = { id: '', name: j.repo.name, kind: 'workspace', desc: M.description || `Imported from ${j.repo.name} at ${j.repo.commit.slice(0, 10)}.`, allows: Object.keys(allowed).length ? allows : null, layers: layerNames, layerSrc: (declared ? M.layers.map(() => 'declared') : layerNames.slice(0, -1).map(() => 'inferred')).concat(['map']), rules: R, ruleText,
     source: declared ? { kind: 'declared', text: `Declared in ${M.file || 'architecture.json'}.` } : { kind: 'inferred', text: 'No architecture.json in the repo: parts come from packages and folders, layers from which way imports point.' },
     children: parts.concat(exts) };
   const flows = (M.flows || []).map(f => ({ name: f.name || 'Flow', steps: (f.steps || []).map(s => [fid(s[0]), fid(s[1]), s[2] || '', ['call', 'ipc', 'event', 'spawn', 'fs', 'net'].includes(s[3]) ? s[3] : 'call']) }));
   const decisions = (M.decisions || []).map(d => [d.ref || '', d.title || '', d.door === 'one' ? 'one' : 'two', d.why || '']);
   const known = id => full.has(id) || [...full.values()].includes(id) || groups.has(id), rot = [], mf = M.file || 'architecture.json';
-  exc.filter(x => !x.used).forEach(x => rot.push({ title: `Remove the exception ${x.from} → ${x.to}`, why: `${mf} allows it, but no dependency uses it any more.`, how: 'Delete the entry. An exception nothing needs keeps the door open for the next one.' }));
+  exc.forEach((x, n) => { if (!x.used) rot.push({ title: `Remove the exception ${x.raw[0]} → ${x.raw[1]}${x.kind ? ` (${x.kind})` : ''}${x.path ? ` for ${x.path}` : ''}`, why: `${mf} allows it in rules.exceptions[${n}], but no ${x.path ? `reference from a file matching ${x.path}` : 'dependency'} uses it any more.`, how: 'Delete the entry. An exception nothing needs keeps the door open for the next one.' }); });
   Object.keys(rules.allowed || {}).filter(k => !known(fid(k))).forEach(k => rot.push({ title: `Remove allowed-list entry "${k}"`, why: `${mf} has an allowed list for ${k}, but no part has that id.`, how: 'Delete it, or fix the id.' }));
   Object.keys(rules.ports || {}).filter(k => !exts.some(x => x.id === extId(k))).forEach(k => rot.push({ title: `Remove the port rule for "${k}"`, why: 'Nothing in the code reaches that outside system.', how: 'Delete it, or check the name (network, disk, ipc, process:<name>).' }));
   if (declared) M.layers.forEach((ln, li) => { if (!j.parts.some(p => !p.group && p.layer === ln) && !(M.groups || []).some(g => !g.group && g.layer === ln)) rot.push({ title: `Remove the empty layer "${ln}"`, why: `No part or group in ${mf} sits in it.`, how: 'Delete the layer, or move the parts that belong there into it.' }); });
@@ -1465,15 +1498,16 @@ function importArch(j0) {
   if (j.change && j.change.files && j.change.files.length) {
     const C = j.change, touched = Object.create(null), addM = new Map(), remM = new Map();
     for (const [i, p, st, a, d] of C.files) { const id = i >= 0 ? nodeOf[i] : null; if (id) touched[id] = [a, d]; }
-    for (const [i, to, kind, nf, delta] of C.deps) { if (nf) continue; const a = partOfFile(i), b = typeof to === 'number' ? partOfFile(to) : to; if (!a || !b || a === b) continue; const M = delta > 0 ? addM : remM, k = a + '|' + b; M.set(k, (M.get(k) || 0) + Math.abs(delta)); }
-    const asList = M => [...M.entries()].map(([k, w]) => { const [a, b] = k.split('|'); return [a, b, w]; });
+    for (const [i, to, kind, nf, delta] of C.deps) { if (nf) continue; const a = partOfFile(i), b = typeof to === 'number' ? partOfFile(to) : to; if (!a || !b || a === b) continue; const xp = excFind(files[i][0], a, b, kind), M = delta > 0 ? addM : remM, k = JSON.stringify([a, b, kind, xp ? xp.path : null]); M.set(k, (M.get(k) || 0) + Math.abs(delta)); }
+    const sancOf = (a, b, kind, xpath) => { if (xpath) { const x = excAll.find(q => q.path === xpath && isUnder(a, q.from) && isUnder(b, q.to)); return x && x.why; } const x = exc.find(q => !q.re && isUnder(a, q.from) && isUnder(b, q.to) && (!q.kind || q.kind === kind)); return x && x.why; };
+    const asList = M => [...M.entries()].map(([k, w]) => { const [a, b, kind, xpath] = JSON.parse(k); return [a, b, w, kind, sancOf(a, b, kind, xpath), xpath]; });
     const fa = C.files.reduce((s, x) => s + x[3], 0), fd = C.files.reduce((s, x) => s + x[4], 0), del = C.files.filter(x => x[2] === 'D').length, nw = C.files.filter(x => x[2] === 'A').length;
     const uncommitted = C.base === 'HEAD';
     prs.push({ id: 'change', real: true, inverse: true, uncommitted, title: uncommitted ? 'Uncommitted changes' : `Changes since ${C.base}`, branch: uncommitted ? `${j.repo.branch && j.repo.branch !== 'HEAD' ? j.repo.branch : 'detached'} @ ${C.mergeBase.slice(0, 7)}, not yet committed` : `${j.repo.branch && j.repo.branch !== 'HEAD' ? j.repo.branch : 'HEAD'} vs ${C.base} (merge base ${C.mergeBase.slice(0, 7)})`, files: C.files.length, add: asList(addM), remove: asList(remM), touched,
       why: `${C.files.length} code file${C.files.length > 1 ? 's' : ''} changed (+${fa} −${fd})${nw ? `, ${nw} new` : ''}${del ? `, ${del} deleted` : ''}. Changed files were parsed again at the base to find which dependencies the change adds or removes.` });
   }
   const outdated = !j.extractor;
-  return { prs, outdated, extractor: j.extractor || null, modelWarnings: j.warnings || [], reach, rot, label: j.repo.name, ver: j.repo.commit.slice(0, 7) + (j.repo.dirty ? '*' : ''), imported: true, repo: j.repo, modelFile: M.file, modelDesc: M.description, root, edges, nfCats: cats, ev: { ev: pack(ev), evx: pack(evx), writers, writersX }, fedges, fileCat: new Map(files.map((f, i) => [nodeOf[i], f[4] || '']).filter(x => x[0])), procs: { common: exts.map(x => [x.id, x.name, [x.id]]), lib: parts.map(p => p.id), libName: j.repo.name }, front: parts.filter(p => p.layer === 0 && p.kind !== 'tool').map(p => p.id), portOf, warnings: j.warnings || [],
+  return { prs, outdated, extractor: j.extractor || null, modelWarnings: (j.warnings || []).concat(loopWarn), reach, rot, label: j.repo.name, ver: j.repo.commit.slice(0, 7) + (j.repo.dirty ? '*' : ''), imported: true, repo: j.repo, modelFile: M.file, modelDesc: M.description, root, edges, nfCats: cats, ev: { ev: pack(ev), evx: pack(evx), writers, writersX }, fedges, fileCat: new Map(files.map((f, i) => [nodeOf[i], f[4] || '']).filter(x => x[0])), procs: { common: exts.map(x => [x.id, x.name, [x.id]]), lib: parts.map(p => p.id), libName: j.repo.name }, front: parts.filter(p => p.layer === 0 && p.kind !== 'tool').map(p => p.id), portOf, warnings: (j.warnings || []).concat(loopWarn),
     arch: { auto: true, actor: '', cqrs: '', files: '', state: [], decisions, flows } };
 }
 let delPending = null;
@@ -1506,8 +1540,11 @@ function parseArch(text) {
   if (j && (j.layers || j.parts)) throw model();
   throw new Error('This is not an .er-arch.json file. Run node er-arch-extract.mjs in the repository and import the file it writes.');
 }
+function importKey(r) { return 'imp:' + r.name + '@' + (r.branch && r.branch !== 'HEAD' ? r.branch : String(r.commit).slice(0, 7)) + (typeof r.root === 'string' && /^[0-9a-f]{40,64}$/.test(r.root) ? '#' + r.root.slice(0, 12) : ''); }
+const SNAP_STORES = ['er-design:', 'er-bld:', 'er-chat:', 'er-tasks:'];
+function moveSnapStores(from, to) { try { for (const p of SNAP_STORES) { const v = localStorage.getItem(p + from); if (v != null && localStorage.getItem(p + to) == null) localStorage.setItem(p + to, v); localStorage.removeItem(p + from); } if (localStorage.getItem('er-map-snap') === from) localStorage.setItem('er-map-snap', to); } catch (_) {} }
 function useImport(text, remember) {
-  const j = parseArch(text), snap = importArch(j), key = 'imp:' + j.repo.name + '@' + (j.repo.branch && j.repo.branch !== 'HEAD' ? j.repo.branch : j.repo.commit.slice(0, 7));
+  const j = parseArch(text), snap = importArch(j), key = importKey(j.repo);
   snap.key = key; SNAPS[key] = snap; if (remember) IDB.put(key, text);
   importMsg = `Imported ${j.repo.name}: ${j.files.length} files, ${j.parts.length} parts, ${j.edges.length} dependencies.${snap.warnings.length ? ' ' + snap.warnings.join(' ') : ''}`;
   return key;
@@ -1577,7 +1614,7 @@ function buildRecs() {
     const before = recCounts(VW), lvName = nameOf(l) || 'the system';
     // introduce: structures the happy path can simulate
     for (const p of proposals()) {
-      if (p.nosim) { intro.push({ kind: 'introduce', sim: false, level: l, title: `${p.title}`, pattern: p.pattern, why: p.text, gain: 0, cost: 0, evidence: (PT.list.find(x => x.id.startsWith('hub')) || {}).ev || '' }); continue; }
+      if (p.nosim) { intro.push({ kind: 'introduce', sim: false, level: l, title: `${p.title}`, pattern: p.pattern, why: p.text, gain: 0, cost: 0, evidence: (PT.list.find(x => x.id === p.hub) || {}).ev || '' }); continue; }
       if (seen.has(p.sp.id)) continue; seen.add(p.sp.id);
       const d = previewSpec(p.sp), gain = before - (d.now[0] + d.now[1] + d.now[2]), moved = d.removed.reduce((s, i) => s + i.w, 0);
       const pat = PT.list.find(x => p.sp.type === 'port' ? x.id === 'bridge:' + p.sp.kd : p.sp.type === 'facade' ? x.id === 'door' : p.sp.type === 'shared' ? x.id.startsWith('tangle') : p.sp.type === 'viaPort' ? x.id === 'ports' : x.id === 'service');
@@ -1592,7 +1629,7 @@ function buildRecs() {
     const its = [...VW.items.values()].filter(i => i.w > 0);
     for (const k of VW.V.children) {
       if (!k.part || k.kind === 'external' || k.kind === 'tool' || k.layer === 0 || k.virtual || k.unit) continue; // a part that ships on its own is not folded into its caller
-      const callers = new Set(its.filter(i => i.to === k.id && !i.from.startsWith('g:')).map(i => i.from)), outside = its.some(i => i.to === k.id && i.from.startsWith('g:'));
+      const codeTo = i => i.leaves && i.leaves.length ? i.leaves.some(l => l.kind !== 'ipc') : true, callers = new Set(its.filter(i => i.to === k.id && !i.from.startsWith('g:') && codeTo(i)).map(i => i.from)), outside = its.some(i => i.to === k.id && (i.from.startsWith('g:') || !codeTo(i)));
       if (callers.size !== 1 || outside) continue;
       const host = byId[[...callers][0]]; if (!host || host.kind === 'external' || !host.loc || !k.loc) continue;
       if (k.loc > 2000 || k.loc > host.loc * 0.3) continue;
@@ -1627,8 +1664,11 @@ function buildRecs() {
     // A dead file sits beside live ones; a folder where nothing is used is more often loaded by a framework convention the
     // extractor does not know (routes, plugins, migrations, commands). Those files are listed apart, to check, not delete.
     const dirOfP = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '', liveDirs = new Set(Object.values(byId).filter(n => n.path && (S.reach.entries.has(n.id) || fin.get(n.id) || tin.get(n.id) || toolIn.get(n.id))).map(n => dirOfP(n.path)));
-    const unsure = unused.filter(n => !liveDirs.has(dirOfP(n.path))); unused = unused.filter(n => liveDirs.has(dirOfP(n.path)));
-    if (unsure.length) remove.unshift({ kind: 'remove', sim: false, files: unsure.map(row), title: `${unsure.length} file${unsure.length > 1 ? 's' : ''} in folders nothing imports`, pattern: 'Unreferenced folder', why: `Nothing imports ${unsure.length > 1 ? 'these files' : 'this file'} or anything else in ${unsure.length > 1 ? 'their folders' : 'its folder'}. A framework may load such a folder by where it sits (routes, plugins, migrations, commands) in a way the extractor does not know; if nothing does, the code is dead.`, how: 'Check how the folder is used. Delete it, or name it as an entry point (a knip entry, or architecture.json) so the map stops listing it.', gain: 0, cost: 0, value: 'check before deleting' });
+    const deadIn = new Map(); unused.forEach(n => deadIn.set(dirOfP(n.path), (deadIn.get(dirOfP(n.path)) || 0) + 1));
+    const CONV_DIR = /(^|\/)(routes|pages|plugins|migrations|commands|middleware|jobs|locales|seeds?)(\/|$)/i, CONV_FILE = /^(\+|_)|^(page|layout|route|loading|error|not-found|template|default|middleware|index|main)\./i;
+    const byConvention = n => !liveDirs.has(dirOfP(n.path)) || deadIn.get(dirOfP(n.path)) >= 2 || CONV_DIR.test(dirOfP(n.path)) || CONV_FILE.test(n.path.split('/').pop());
+    const unsure = unused.filter(byConvention); unused = unused.filter(n => !byConvention(n));
+    if (unsure.length) remove.unshift({ kind: 'remove', sim: false, files: unsure.map(row), title: `${unsure.length} file${unsure.length > 1 ? 's' : ''} nothing imports, that a framework may load`, pattern: 'Unreferenced folder', why: `Nothing imports ${unsure.length > 1 ? 'these files' : 'this file'}, but ${unsure.length > 1 ? 'they sit' : 'it sits'} where a framework may load code by its place or name: a folder nothing imports, a folder with several unimported files, or a conventional name. A framework may load such a folder by where it sits (routes, plugins, migrations, commands) in a way the extractor does not know; if nothing does, the code is dead.`, how: 'Check how the folder is used. Delete it, or name it as an entry point (a knip entry, or architecture.json) so the map stops listing it.', gain: 0, cost: 0, value: 'check before deleting' });
     if (unused.length) remove.unshift({ kind: 'remove', sim: false, files: unused.map(row), title: `Delete ${unused.length} file${unused.length > 1 ? 's' : ''} nothing uses`, pattern: 'Dead code', why: `The map counts functional code only; tests, stories, generated and tooling files are left out of sizes. `+`No file imports ${unused.length > 1 ? 'them' : 'it'}, ${unused.length > 1 ? 'they are' : 'it is'} not an entry point, and no test or story uses ${unused.length > 1 ? 'them' : 'it'} either.`, how: 'Delete them. Check the note on any file whose name still appears elsewhere: that is usually a comment or a similar name, sometimes a dynamic import.', gain: 0, cost: 0, value: `${fmt(lines(unused))} lines to delete` });
     if (testOnly.length) remove.splice(unused.length ? 1 : 0, 0, { kind: 'remove', sim: false, files: testOnly.map(row), title: `${testOnly.length} file${testOnly.length > 1 ? 's' : ''} only tests and stories keep alive`, pattern: 'Test-only code', why: `The map counts functional code only, so references from tests and stories do not count as use. `+`Production code never imports ${testOnly.length > 1 ? 'them' : 'it'}. Only tests or stories do, so the tests are checking code the product does not run.`, how: 'Delete each one with its tests, or move it into test support if it is a fixture.', gain: 0, cost: 0, value: `${fmt(lines(testOnly))} lines, plus their tests` });
     const orph = Object.values(byId).filter(n => n.path && S.reach.orphans.has(n.id));
@@ -1765,7 +1805,7 @@ document.addEventListener('click', ev => {
   if ((el = q('[data-cutquick]'))) { const t = VW.tangles[+el.dataset.cutquick]; t.back.filter(k => VW.items.get(k).w <= 2).forEach(key => S.applied.push({ level: state.path, type: 'cut', key, id: state.path + '|cut|' + key })); rebuildSim(); state.sel = null; render(); $('read').scrollTop = 0; return; }
   if ((el = q('[data-flowoff]'))) { state.flow = null; render(); return; }
   if ((el = q('[data-flow]'))) { state.flow = (ARCH[state.snap] || S.arch).flows[+el.dataset.flow]; state.mode = 'map'; state.path = ''; state.sel = null; state.ring = null; render(); return; }
-  if ((el = q('[data-archjump]'))) { const lvl = el.dataset.archjump, pid = el.dataset.pid; state.mode = 'map'; state.path = lvl; state.sel = null; state.flow = null; render(); const p = PT.list.find(x => x.id === pid || x.id.startsWith(pid + ':')); if (p) { state.sel = { type: 'set', pid: p.id, nodes: p.nodes, keys: p.keys }; renderChrome(); applyFocus(); } return; }
+  if ((el = q('[data-archjump]'))) { const lvl = byId[el.dataset.archjump] && byId[el.dataset.archjump].children ? el.dataset.archjump : '', pid = el.dataset.pid; state.mode = 'map'; state.path = lvl; state.sel = null; state.flow = null; render(); const p = PT.list.find(x => x.id === pid || x.id.startsWith(pid + ':')); if (p) { state.sel = { type: 'set', pid: p.id, nodes: p.nodes, keys: p.keys }; renderChrome(); applyFocus(); } return; }
   if ((el = q('[data-resetmoves]'))) { resetMoves(); return; }
   if ((el = q('[data-ring]'))) { state.ring = { i: +el.dataset.ring, path: state.path }; state.sel = null; render(); return; }
   if ((el = q('[data-ringoff]'))) { state.ring = null; render(); return; }
@@ -1812,7 +1852,7 @@ $('funcTgl').addEventListener('change', ev => { state.func = ev.target.checked; 
 $('prClear').addEventListener('click', () => { state.pr = null; state.sel = null; render(); });
 $('fullTgl').addEventListener('change', ev => { state.full = ev.target.checked; svg.classList.toggle('full', state.full); });
 document.addEventListener('keydown', ev => { if (ev.key !== 'Escape' || ev.target.tagName === 'SELECT') return; if (!$('impDlg').hidden) { closeImport(); return; } if (state.sel) { state.sel = null; renderChrome(); markSel(); applyFocus(); } else if (state.flow) { state.flow = null; render(); } else if (state.ring) { state.ring = null; render(); } else if (state.path !== '') zoomOutTo(parentOf(state.path)); });
-let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if (!busy && S) render(); }, 80); }).observe(stage);
+let rt, drawnAt = ''; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const at = stage.clientWidth + 'x' + stage.clientHeight; if (!busy && S && !$('main').hidden && at !== drawnAt) render(); }, 80); }).observe(stage);
 
 function loadSnap(k) {
   state.snap = k; S = SNAPS[k]; S.moves = S.moves || {}; if (!S.rawEdges) { S.rawEdges = S.edges.map(e => Object.assign({}, e)); S.applied = []; const keep = n => { if (n.children) { n.all = n.children.slice(); n.children.forEach(keep); } else n.locRaw = n.loc; }; keep(S.root); } applyFilter(); state.flow = null;
@@ -1826,9 +1866,13 @@ let start = 'main', want = null; try { want = localStorage.getItem('er-map-snap'
 if (!SNAPS[start]) start = Object.keys(SNAPS)[0];
 if (start) loadSnap(start); else renderNav();
 IDB.all().then(list => {
-  for (const [k, text] of list) { try { const key = useImport(text, false); if (k !== key) { IDB.put(key, text); IDB.del(k); } } catch (_) {} }
+  const one = ([k, text]) => { try { const key = useImport(text, false); if (k !== key) { IDB.put(key, text); IDB.del(k); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
+  const first = list.findIndex(([k]) => k === want), rest = list.slice(); if (first > 0) rest.unshift(rest.splice(first, 1)[0]);
+  if (rest.length && !(want && SNAPS[want])) one(rest.shift());
   importMsg = '';
   if (want && want !== state.snap && SNAPS[want]) loadSnap(want); else if (!S && Object.keys(SNAPS).length) loadSnap(Object.keys(SNAPS)[0]); else renderNav();
   if (!S) openImport();
+  const later = () => { if (!rest.length) { importMsg = ''; return; } one(rest.shift()); importMsg = ''; renderNav(); setTimeout(later, 0); };
+  setTimeout(later, 0);
 });
 </script>

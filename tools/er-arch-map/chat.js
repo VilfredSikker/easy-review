@@ -20,6 +20,7 @@ function tOverview() {
   return { repo: r.name || S.label, branch: r.branch, commit: (r.commit || S.ver || '').slice(0, 10), import: chImportId(), model: S.root && S.root.source ? S.root.source.kind : 'hand-built', layersAtRoot: layerList(root), outsideSystems: outs, functionalLinesOnly: state.func, levels, designedLevels: designed.map(l => chLevelName(l)), tasks: CHT.tasks.length, currentlyViewing: { tab: state.mode, view: state.view, level: state.path || '(root)' } };
 }
 function chImportId() { const r = S.repo || {}, x = S.extractor || {}; return { commit: (r.commit || '').slice(0, 10) || S.ver, uncommittedChanges: !!r.dirty, extractedAt: r.generatedAt || null, extractor: x.version ? x.version + (x.sha ? ' · ' + String(x.sha).slice(0, 10) : '') : 'unknown (older than version stamps)', note: r.dirty ? 'This import includes uncommitted local changes, so another import of the same commit can differ.' : undefined }; }
+const CH_CAP = { parts: 80, list: 40, loops: 10, sites: 12, files: 5 };
 function tLevel({ level }) {
   const l = chResolve(level, '') ?? (level === '' || level === '(root)' ? '' : null); const lv = l == null ? '' : byId[l] && byId[l].children ? l : parentOf(l);
   return chWithLevel(lv, () => {
@@ -28,22 +29,22 @@ function tLevel({ level }) {
     const df = bDiff(m);
     return {
       import: chImportId(), level: lv || '(root)', name: chLevelName(lv), layers: layerList(V), layerNote: V.source.kind !== 'declared' ? 'These layers are inferred from who uses whom, not declared. Treat "pointing up" here as an estimate and say so.' : undefined, projectRules: prjRules().map(r => `${r.fromName} → ${r.toName}${r.kind ? ' (' + r.kind + ')' : ''}: ${r.why}`),
-      parts: kids.map(c => ({ id: c.id, name: c.name, layer: (V.layers || [])[c.layer || 0], kind: c.kind === 'external' ? 'outside' : c.kind || 'part', lines: c.loc || 0, holds: (c.children || []).filter(k => !k.virtual).length, opens: !!(c.children && c.children.length) })),
+      moreParts: Math.max(0, kids.length - CH_CAP.parts), parts: kids.slice(0, CH_CAP.parts).map(c => ({ id: c.id, name: c.name, layer: (V.layers || [])[c.layer || 0], kind: c.kind === 'external' ? 'outside' : c.kind || 'part', lines: c.loc || 0, holds: (c.children || []).filter(k => !k.virtual).length, opens: !!(c.children && c.children.length) })),
       references: own.slice(0, 40).map(i => ({ from: i.from, to: i.to, count: i.w, kinds: Object.keys(i.kinds || {}).join(','), status: i.cat, why: i.cat === 'break' || i.cat === 'bend' ? (i.cls && (i.cls.reason || i.cls.short)) : undefined })),
       moreReferences: Math.max(0, own.length - 40),
-      exceptions: own.filter(i => i.cat === 'break' || i.cat === 'bend').map(i => `${i.from} → ${i.to} (${i.w}): ${i.cls && (i.cls.reason || i.cls.short)}`),
-      intentionalLoops: [...VW.items.values()].filter(i => i.w > 0 && i.cls && i.cls.unrecorded).map(i => ({ from: i.from, to: i.to, references: i.w, label: 'Intentional, not on record', why: i.cls.reason, files: evData(i).FF.map(([f, [n, ls]]) => `${f}:${[...new Set(ls)].sort((x, y) => x - y).join(',')} ×${n}`) })),
-      tangles: VW.tangles.map(t => ({ parts: t.nodes.length, backReferences: t.back.length, referencesInBackReferences: t.back.reduce((s, k) => s + ((VW.items.get(k) || {}).w || 0), 0), backReferenceChoiceIsGuess: V.source.kind !== 'declared', members: t.nodes.slice(0, 12).join(' ⇄ ') + (t.nodes.length > 12 ? ' …' : ''), backReferenceSites: loopSites(VW, t).map(s => ({ from: s.from, to: s.to, references: s.w, files: s.files.map(f => `${f[0]}:${f[1].join(',')} ×${f[2]}`) })) })),
+      moreExceptions: Math.max(0, own.filter(i => i.cat === 'break' || i.cat === 'bend').length - CH_CAP.list), exceptions: own.filter(i => i.cat === 'break' || i.cat === 'bend').slice(0, CH_CAP.list).map(i => `${i.from} → ${i.to} (${i.w}): ${i.cls && (i.cls.reason || i.cls.short)}`),
+      intentionalLoops: [...VW.items.values()].filter(i => i.w > 0 && i.cls && i.cls.unrecorded).slice(0, CH_CAP.loops).map(i => ({ from: i.from, to: i.to, references: i.w, label: 'Intentional, not on record', why: i.cls.reason, files: evData(i).FF.slice(0, CH_CAP.files).map(([f, [n, ls]]) => `${f}:${[...new Set(ls)].sort((x, y) => x - y).join(',')} ×${n}`) })),
+      moreTangles: Math.max(0, VW.tangles.length - CH_CAP.loops), tangles: VW.tangles.slice(0, CH_CAP.loops).map(t => ({ parts: t.nodes.length, backReferences: t.back.length, referencesInBackReferences: t.back.reduce((s, k) => s + ((VW.items.get(k) || {}).w || 0), 0), backReferenceChoiceIsGuess: V.source.kind !== 'declared', members: t.nodes.slice(0, 12).join(' ⇄ ') + (t.nodes.length > 12 ? ' …' : ''), backReferenceSites: loopSites(VW, t).slice(0, CH_CAP.sites).map(s => ({ from: s.from, to: s.to, references: s.w, files: s.files.slice(0, CH_CAP.files).map(f => `${f[0]}:${f[1].join(',')} ×${f[2]}`) })) })),
       layering: (() => { const own2 = [...VW.items.values()].filter(i => !i.boundary && i.w > 0), tot = own2.reduce((s, i) => s + i.w, 0) || 1, sh = f => Math.round(own2.filter(f).reduce((s, i) => s + i.w, 0) / tot * 100); return { references: tot, downPct: sh(i => i.cls.dir === 'down' || i.cls.dir === 'skip'), sidewaysPct: sh(i => i.cls.dir === 'side'), upPct: sh(i => i.cls.dir === 'up') }; })(),
-      drawing: (() => { try { const M = drModel(lv); return { arrowsDrawn: M.arrows.length, notDrawn: M.hidden }; } catch (_) { return null; } })(),
-      patternsFound: PT.list.map(p => ({ name: p.name, status: p.st, evidence: p.ev })),
-      fits, design: { changes: df.added.length + df.removed.length + df.moved.length + df.eAdded.length + df.eRemoved.length, placedPatterns: (m.inst || []).map(i => PL_BY[i.pat].name), staleFromEarlierImport: m.stale ? m.stale.n : 0, staleDetails: m.stale ? m.stale.what : [] },
+      drawing: (() => { const keep = DR.nodes; try { const M = drModel(lv); return { arrowsDrawn: M.arrows.length, notDrawn: M.hidden }; } catch (_) { return null; } finally { DR.nodes = keep; } })(),
+      patternsFound: PT.list.slice(0, CH_CAP.list).map(p => ({ name: p.name, status: p.st, evidence: p.ev })),
+      fits: fits.slice(0, CH_CAP.list), design: { changes: df.added.length + df.removed.length + df.moved.length + df.eAdded.length + df.eRemoved.length, placedPatterns: (m.inst || []).map(i => PL_BY[i.pat].name), staleFromEarlierImport: m.stale ? m.stale.n : 0, staleDetails: m.stale ? m.stale.what : [] },
     };
   });
 }
 function tEvidence({ from, to, level }) {
   const a = chResolve(from), b = chResolve(to); if (!a || !b) throw new Error('Unknown part: ' + (!a ? from : to));
-  const lv = level != null && byId[chResolve(level) || ''] ? chResolve(level) : lca(a, b);
+  const want = level == null ? null : level === '' || level === '(root)' ? '' : chResolve(level), fit = want != null && byId[want] && byId[want].children && isUnder(a, want) && isUnder(b, want) && childAt(a, want) !== childAt(b, want), lv = fit ? want : lca(a, b);
   return chWithLevel(lv, () => { const ca = childAt(a, lv), cb = childAt(b, lv), it = VW.items.get(ca + '>' + cb); if (!it) throw new Error(`No references from ${ca} to ${cb} at ${chLevelName(lv)}`);
     const d = evData(it); return { from: ca, to: cb, references: it.w, unit: state.func ? 'production references (tests and tooling left out)' : 'references, tests included', filesInAll: d.nFiles, status: it.cat, why: it.cls && (it.cls.reason || it.cls.short), files: d.FF.slice(0, 8).map(f => `${f[0]}:${f[1][1].join(',')} ×${f[1][0]}`), names: d.SS.slice(0, 10).map(s => s[0]), note: S.ev ? undefined : 'Site-level evidence is still loading or not available for this import.' }; });
 }
