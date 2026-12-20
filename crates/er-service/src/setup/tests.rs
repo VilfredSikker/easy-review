@@ -1,0 +1,473 @@
+use super::*;
+use er_agent::job::{JobKind, JobOutput};
+use er_agent::jobs::{JobId, JobResult, JobSubmission, JobTicket};
+use er_core::memory::{MemoryEntry, MemoryOrigin};
+use er_core::repo_profile::content_hash;
+use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
+use er_core::setup_digest::{setup_entry_id, SETUP_DIGEST_JSON_BEGIN, SETUP_DIGEST_JSON_END};
+use er_git::CliGit;
+use er_store::kinds::memory::load_memory;
+use std::collections::BTreeMap;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
+
+const OWNER: &str = "acme";
+const REPO: &str = "widgets";
+
+struct Agent {
+    digest: Mutex<serde_json::Value>,
+    importance: Mutex<Option<serde_json::Value>>,
+    kinds: Mutex<Vec<String>>,
+    staged: Mutex<BTreeMap<String, String>>,
+}
+
+impl Agent {
+    fn new(entries: serde_json::Value) -> Self {
+        Self {
+            digest: Mutex::new(entries),
+            importance: Mutex::new(Some(serde_json::json!({
+                "repo": REPO,
+                "default": "ai",
+                "rules": {"docs/**": {"tier": "low", "label": "Docs"}},
+                "report": "ranked",
+            }))),
+            kinds: Mutex::new(Vec::new()),
+            staged: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    fn reply(&self, spec: &er_agent::job::JobSpec) -> String {
+        let JobKind::Other(kind) = &spec.kind else {
+            panic!("setup submitted {:?}", spec.kind);
+        };
+        self.kinds.lock().unwrap().push(kind.clone());
+        if kind == prompts::SETUP_DIGEST_TASK_KIND {
+            for path in ["CLAUDE.md", "docs/adr/0001-why.md"] {
+                let text = std::fs::read_to_string(Path::new(&spec.work_dir).join(path))
+                    .unwrap_or_default();
+                self.staged.lock().unwrap().insert(path.to_string(), text);
+            }
+            let body = self.digest.lock().unwrap().clone();
+            return format!("{SETUP_DIGEST_JSON_BEGIN}\n{body}\n{SETUP_DIGEST_JSON_END}");
+        }
+        match self.importance.lock().unwrap().clone() {
+            Some(table) => format!("{IMPORTANCE_JSON_BEGIN}\n{table}\n{IMPORTANCE_JSON_END}"),
+            None => "I could not rank the tree.".to_string(),
+        }
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        self.kinds.lock().unwrap().clone()
+    }
+}
+
+impl JobSink for Agent {
+    fn submit(&self, job: JobSubmission) -> JobTicket {
+        let reply = self.reply(&job.spec);
+        let stdout = format!(
+            "{}\n",
+            serde_json::json!({"type": "result", "result": reply})
+        );
+        let text = er_agent::decode::decode_final_text(&stdout, job.spec.provider.protocol);
+        let (tx, rx) = std::sync::mpsc::channel::<JobResult>();
+        let _ = tx.send(Ok(JobOutput {
+            text,
+            stdout,
+            stderr: String::new(),
+            status: std::process::ExitStatus::from_raw(0),
+        }));
+        JobTicket::new(JobId::next(), rx)
+    }
+}
+
+fn entry(file: &str, key: &str, text: &str) -> serde_json::Value {
+    serde_json::json!({"file": file, "rule_key": key, "text": text})
+}
+
+fn two_rules(suffix: &str) -> serde_json::Value {
+    serde_json::json!({"entries": [
+        entry("CLAUDE.md", "no-comments", &format!("Flag new code comments{suffix}.")),
+        entry("docs/adr/0001-why.md", "why", &format!("Reasons go in ADRs{suffix}.")),
+        entry("README.md", "not-an-instruction-file", "Dropped."),
+    ]})
+}
+
+#[cfg(test)]
+fn git(root: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(root)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let full = root.join(path);
+    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+    std::fs::write(full, text).unwrap();
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    repo: PathBuf,
+    storage: PathBuf,
+    request: SetupRequest,
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join(REPO);
+    let storage = dir.path().join("storage");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    write(&repo, "Cargo.toml", "[package]\nname = \"widgets\"\n");
+    write(&repo, "CLAUDE.md", "committed rules");
+    write(&repo, "docs/adr/0001-why.md", "because");
+    write(&repo, "README.md", "readme");
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "base"]);
+    write(&repo, "CLAUDE.md", "an edit in the working tree");
+    let request = SetupRequest {
+        repo_root: repo.to_string_lossy().into_owned(),
+        default_branch: "main".into(),
+        owner: OWNER.into(),
+        repo: REPO.into(),
+        er_dir: storage.join("bucket").to_string_lossy().into_owned(),
+    };
+    Fixture {
+        _dir: dir,
+        repo,
+        storage,
+        request,
+    }
+}
+
+fn claude_config() -> ErConfig {
+    let mut config = ErConfig::default();
+    config.ai_hub.providers.clear();
+    config.agent.command = "claude".into();
+    config.agent.args = vec!["--print".into(), "{prompt}".into()];
+    config
+}
+
+fn setup(fixture: &Fixture, agent: &Agent) -> anyhow::Result<SetupOutcome> {
+    er_store::root::with_test_storage_root(&fixture.storage, || {
+        let git: Arc<dyn Git> = Arc::new(CliGit);
+        let github = er_github::ports::Ports::for_test().github;
+        let (log, _lines) = std::sync::mpsc::channel();
+        run_setup(&SetupRun {
+            request: &fixture.request,
+            git: &git,
+            github: &github,
+            store: &er_store::layout::store(),
+            config: &claude_config(),
+            selection: &AiSelection::default(),
+            sink: agent,
+            handle: AgentRunHandle::new(),
+            log: &log,
+        })
+    })
+}
+
+fn memory(fixture: &Fixture) -> Vec<MemoryEntry> {
+    let store = ArtifactStore::new(&fixture.storage);
+    load_memory(OWNER, REPO, &store)
+        .map(|memory| memory.entries)
+        .unwrap_or_default()
+}
+
+fn mtimes(root: &Path) -> BTreeMap<PathBuf, SystemTime> {
+    let mut out = BTreeMap::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+                out.insert(path, modified);
+            }
+        }
+    }
+    out
+}
+
+fn setup_entry<'a>(entries: &'a [MemoryEntry], key: &str) -> &'a MemoryEntry {
+    entries
+        .iter()
+        .find(|entry| matches!(&entry.origin, MemoryOrigin::Setup { rule_key, .. } if rule_key == key))
+        .unwrap_or_else(|| panic!("no setup entry {key} in {entries:#?}"))
+}
+
+#[test]
+fn setup_on_a_fresh_repo_writes_a_profile_risk_rules_and_seed_memory() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert_eq!(
+        outcome,
+        SetupOutcome::Written(SetupWrites {
+            entries: 2,
+            dropped: 1,
+            memory: true,
+            profile: true,
+        })
+    );
+    assert_eq!(
+        agent.kinds(),
+        [
+            prompts::SETUP_DIGEST_TASK_KIND,
+            prompts::IMPORTANCE_TASK_KIND
+        ]
+    );
+    assert_eq!(
+        agent.staged.lock().unwrap()["CLAUDE.md"],
+        "committed rules",
+        "the digest read the working tree, not the default branch"
+    );
+    let store = ArtifactStore::new(&fixture.storage);
+    let profile = load_repo_profile(OWNER, REPO, &store).expect("no profile was written");
+    let claude_hash = content_hash(b"committed rules");
+    assert!(profile
+        .instruction_files
+        .iter()
+        .any(|file| file.path == "CLAUDE.md" && file.hash == claude_hash));
+    let rules = er_store::kinds::risk_rules::load_risk_rules_artifact(REPO, &store)
+        .expect("no risk rules were written");
+    assert_eq!(rules.table.rules["docs/**"].tier, "low");
+    let entries = memory(&fixture);
+    assert_eq!(entries.len(), 2, "{entries:#?}");
+    let held = setup_entry(&entries, "no-comments");
+    assert_eq!(held.id, setup_entry_id("CLAUDE.md", "no-comments"));
+    assert_eq!(held.source, MemorySource::Setup);
+    assert!(held.enabled);
+    assert_eq!(
+        held.origin,
+        MemoryOrigin::Setup {
+            file: "CLAUDE.md".into(),
+            hash: claude_hash,
+            rule_key: "no-comments".into(),
+        }
+    );
+    let adr = setup_entry(&entries, "why");
+    assert!(
+        matches!(&adr.origin, MemoryOrigin::Setup { file, hash, .. } if file == "docs/adr/0001-why.md" && *hash == content_hash(b"because"))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_second_run_with_nothing_changed_writes_nothing() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let before = mtimes(&fixture.storage);
+    assert!(before.len() >= 3, "{before:#?}");
+    *agent.digest.lock().unwrap() = two_rules(" on a second read");
+    std::thread::sleep(Duration::from_millis(50));
+    write(
+        &fixture.repo,
+        "AGENTS.md",
+        "untracked, so not an instruction file yet",
+    );
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert_eq!(outcome, SetupOutcome::Unchanged);
+    assert_eq!(agent.kinds().len(), 2, "a second run spent agent jobs");
+    assert_eq!(mtimes(&fixture.storage), before);
+    Ok(())
+}
+
+#[test]
+fn user_edited_and_user_owned_entries_survive_a_rerun() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let user = MemoryEntry {
+        id: "user-1".into(),
+        text: "A person's own rule.".into(),
+        source: MemorySource::User,
+        origin: MemoryOrigin::User,
+        evidence: Vec::new(),
+        enabled: true,
+        created_at: "2026-12-01T00:00:00Z".into(),
+        updated_at: "2026-12-01T00:00:00Z".into(),
+        edited: false,
+        extra: serde_json::Map::new(),
+    };
+    update_memory(OWNER, REPO, &store, |entries| {
+        for entry in entries.iter_mut() {
+            if entry.id == setup_entry_id("CLAUDE.md", "no-comments") {
+                entry.text = "The person rewrote this rule.".into();
+                entry.edited = true;
+            } else {
+                entry.enabled = false;
+            }
+        }
+        entries.push(user.clone());
+    })?;
+    write(&fixture.repo, "CLAUDE.md", "changed rules");
+    write(&fixture.repo, "docs/adr/0001-why.md", "because, again");
+    git(&fixture.repo, &["commit", "-q", "-am", "rules"]);
+    *agent.digest.lock().unwrap() = two_rules(" as reread");
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert!(matches!(outcome, SetupOutcome::Written(_)), "{outcome:?}");
+    let entries = memory(&fixture);
+    assert_eq!(entries.len(), 3, "{entries:#?}");
+    let edited = setup_entry(&entries, "no-comments");
+    assert_eq!(edited.text, "The person rewrote this rule.");
+    assert!(
+        matches!(&edited.origin, MemoryOrigin::Setup { hash, .. } if *hash == content_hash(b"committed rules")),
+        "a re-run touched an edited entry"
+    );
+    let disabled = setup_entry(&entries, "why");
+    assert_eq!(disabled.text, "Reasons go in ADRs as reread.");
+    assert!(
+        !disabled.enabled,
+        "a re-run turned a disabled entry back on"
+    );
+    assert!(entries.contains(&user), "a re-run touched a user entry");
+    Ok(())
+}
+
+#[test]
+fn a_rule_the_new_digest_no_longer_gives_is_gone() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    write(&fixture.repo, "docs/adr/0001-why.md", "rewritten");
+    git(&fixture.repo, &["commit", "-q", "-am", "adr"]);
+    *agent.digest.lock().unwrap() = serde_json::json!({"entries": [
+        entry("CLAUDE.md", "no-comments", "Flag new code comments."),
+    ]});
+
+    setup(&fixture, &agent)?;
+
+    let entries = memory(&fixture);
+    assert_eq!(entries.len(), 1, "{entries:#?}");
+    assert_eq!(entries[0].id, setup_entry_id("CLAUDE.md", "no-comments"));
+    Ok(())
+}
+
+#[test]
+fn a_refused_digest_or_a_failed_importance_writes_nothing() -> anyhow::Result<()> {
+    for broken in ["digest", "importance"] {
+        let fixture = fixture();
+        let agent = Agent::new(two_rules(""));
+        if broken == "digest" {
+            *agent.digest.lock().unwrap() = serde_json::json!({"entries": [
+                entry("README.md", "not-an-instruction-file", "Dropped."),
+            ]});
+        } else {
+            *agent.importance.lock().unwrap() = None;
+        }
+
+        let error = setup(&fixture, &agent).unwrap_err();
+
+        assert!(
+            mtimes(&fixture.storage)
+                .keys()
+                .all(|path| !path.starts_with(fixture.storage.join("repos"))),
+            "a failed {broken} wrote repository data: {error:#}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_repo_with_no_instruction_files_runs_importance_alone() -> anyhow::Result<()> {
+    let fixture = fixture();
+    git(
+        &fixture.repo,
+        &["rm", "-q", "-f", "CLAUDE.md", "docs/adr/0001-why.md"],
+    );
+    git(&fixture.repo, &["commit", "-q", "-m", "none"]);
+    let agent = Agent::new(serde_json::json!({"entries": []}));
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert!(matches!(
+        outcome,
+        SetupOutcome::Written(SetupWrites { entries: 0, .. })
+    ));
+    assert_eq!(agent.kinds(), [prompts::IMPORTANCE_TASK_KIND]);
+    Ok(())
+}
+
+#[test]
+fn an_incomplete_request_is_refused_before_anything_runs() {
+    let host = TaskHost::default();
+    let config = Arc::new(claude_config());
+    let hooks = TaskHooks {
+        ports: er_github::ports::Ports::for_test(),
+        config: Arc::new(move || Arc::clone(&config)),
+        notify: Arc::new(|_, _| {}),
+        finished: Arc::new(|_| {}),
+    };
+    let mut request = fixture().request;
+    request.default_branch = " ".into();
+    assert!(start(&host, &hooks, request).is_err());
+    assert!(host.rows().is_empty());
+}
+
+#[test]
+fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let host = TaskHost::default();
+        let config = Arc::new(claude_config());
+        let (finished_tx, finished) = std::sync::mpsc::channel();
+        let finished_tx = Mutex::new(finished_tx);
+        let ports = er_github::ports::Ports {
+            git: Arc::new(CliGit),
+            ..er_github::ports::Ports::for_test()
+        };
+        let hooks = TaskHooks {
+            ports,
+            config: Arc::new(move || Arc::clone(&config)),
+            notify: Arc::new(|_, _| {}),
+            finished: Arc::new(move |task| {
+                let _ = finished_tx.lock().unwrap().send(task.row.clone());
+            }),
+        };
+        let agent = Arc::new(Agent::new(two_rules("")));
+
+        let id = start_with(&host, &hooks, fixture.request.clone(), agent.clone())
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+
+        let row = finished.recv_timeout(Duration::from_secs(20))?;
+        assert_eq!(row.id, id);
+        assert_eq!(row.kind, prompts::SETUP_TASK_KIND);
+        assert_eq!(row.status, "done", "{:?}", row.error);
+        assert!(committed_setup(&row));
+        assert_eq!(memory(&fixture).len(), 2);
+        assert!(host
+            .log(&id)
+            .iter()
+            .any(|line| line.text.contains("2 memory entries")));
+        Ok(())
+    })
+}

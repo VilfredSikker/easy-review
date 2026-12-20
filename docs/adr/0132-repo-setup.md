@@ -59,6 +59,39 @@ memory keep their mtimes. A changed instruction file changes the hash in its
 setup entries' origin; the id stays the hash of the source, the file and the
 rule key, so it is the same entry, not a second one.
 
+## How a run is ordered
+
+A run is one `setup` task on the task host (ADR 0074), held rather than queued:
+each of its two agent steps waits for an agent slot like any other review agent
+(ADR 0021), so a run never holds a slot while the host scans or writes. The
+default branch is resolved to one commit first, and the scan and the digest
+both read that commit, so a push between them cannot pair one file's hash with
+another version's text.
+
+The order is scan, digest, importance, memory, profile, and nothing is written
+before both agents have succeeded. A failed or refused step leaves the profile,
+the risk rules and the memory as they were. The profile is written last, so a
+stored profile means the run that wrote it finished. That is what makes "a run
+with nothing changed writes nothing" hold: when the scan equals the stored
+profile, the run stops there and starts no agent. Re-running the agents would
+not do, since an agent does not repeat its words, and every reworded entry
+would be a write.
+
+The digest agent works in a staging directory that holds the instruction files
+copied from that commit, never in the working tree, and its launch takes the
+same read-only checks as importance. Its reply is untrusted. The block is the
+last one in the reply, and a reply over 512 KiB is refused. An entry with a
+field other than `file`, `rule_key` and `text`, a file the profile does not
+list, a `rule_key` that is not lowercase kebab-case of at most 64 characters,
+or text with a control character is dropped on its own; whitespace in the text
+is collapsed before the 300-character check; a second entry with one
+`{file, rule_key}` is dropped; the 60-entry cap keeps the first. A reply whose
+every entry is dropped fails the run instead of clearing the setup entries,
+since that reads as an agent that misread the files, not as files with no rules.
+
+The code-graph index step planned for Epic C is left out: ADR 0133 measured
+the code index as a no-go for 1.0.0.
+
 ## The risk-rules key split
 
 Risk rules stay keyed by `er_git::slug::rules_key`, the bare repository name, at

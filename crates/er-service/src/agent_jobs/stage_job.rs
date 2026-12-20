@@ -178,7 +178,7 @@ impl StageJob {
             effort_override,
         );
         let read_only_label = read_only_run_label(kind, host_write_diagram.is_some());
-        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
+        if strictly_read_only(kind) {
             validate_importance_user_config(family, &config_args)?;
         } else if let Some(label) = read_only_label {
             if family == CliFamily::Claude {
@@ -223,7 +223,7 @@ impl StageJob {
         if readonly_run && family == CliFamily::Claude {
             inject_claude_read_only_ceiling(&mut config_args);
         }
-        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
+        if strictly_read_only(kind) {
             validate_importance_launch(
                 family,
                 &config_args,
@@ -273,10 +273,6 @@ impl StageJob {
         self.is_stream_json
     }
 
-    #[expect(
-        clippy::literal_string_with_formatting_args,
-        reason = "{prompt} is a template placeholder substituted via .replace()"
-    )]
     pub fn run(
         self,
         sink: &dyn JobSink,
@@ -284,6 +280,20 @@ impl StageJob {
         handle: Arc<AgentRunHandle>,
         progress: Option<SyncSender<JobProgress>>,
     ) -> Result<()> {
+        self.run_for_reply(sink, limits, handle, progress).map(drop)
+    }
+
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "{prompt} is a template placeholder substituted via .replace()"
+    )]
+    pub(crate) fn run_for_reply(
+        self,
+        sink: &dyn JobSink,
+        limits: JobLimits,
+        handle: Arc<AgentRunHandle>,
+        progress: Option<SyncSender<JobProgress>>,
+    ) -> Result<String> {
         let Self {
             kind,
             command_name,
@@ -539,7 +549,7 @@ impl StageJob {
             er_store::kinds::scoped_stamp::clear_full_run_artifacts(&store, &scope, &command_name)
                 .with_context(|| format!("{command_name} failed to clear its old artifacts"))?;
         }
-        Ok(())
+        Ok(output.text)
     }
 }
 
@@ -597,7 +607,12 @@ pub(crate) const WRITABLE_TOOLS: &[&str] = &[
 ];
 
 pub(crate) fn background_run_is_read_only(task_kind: &str, host_write_diagram: bool) -> bool {
-    host_write_diagram || task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND
+    host_write_diagram || strictly_read_only(task_kind)
+}
+
+fn strictly_read_only(task_kind: &str) -> bool {
+    task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND
+        || task_kind == er_agent::prompts::SETUP_DIGEST_TASK_KIND
 }
 
 pub(crate) fn read_only_run_label(
@@ -606,6 +621,8 @@ pub(crate) fn read_only_run_label(
 ) -> Option<&'static str> {
     if task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
         Some("Importance")
+    } else if task_kind == er_agent::prompts::SETUP_DIGEST_TASK_KIND {
+        Some("Setup digest")
     } else if host_write_diagram {
         Some("Diagram")
     } else {
