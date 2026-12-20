@@ -259,3 +259,170 @@ test('the drawing caps how many boxes it lays out and says how many it folded', 
   assert.match(out.bar, /120 smaller parts folded/);
   assert.ok(out.boxes > 0 && out.boxes <= 200);
 });
+
+test('exception globs from an import are matched in linear time and keep their meaning', async () => {
+  const long = 'src/' + 'e'.repeat(90) + '.rs', files = [long, 'src/x.rs', 'src/a/x.rs', 'src/a/b.rs'];
+  const j = Object.assign(base('globs'), {
+    parts: [{ id: 'src', name: 'src', layer: '', group: '', inferredLayer: 0, description: '', kind: '', paths: ['src/**'] }],
+    files: files.map((f) => [f, 'src', 10, 0, '', 'rust']), externals: [{ id: 'x-net', name: 'network', ext: 'network' }],
+    edges: files.map((f, i) => [i, 'x-net', 'net', 0, 1, [['reqwest', 1]], [1], 0]),
+  });
+  j.model.rules = { exceptions: [{ from: 'src', to: 'network', path: '**e**e**e**e**e**e**Z', why: 'never' }, { from: 'src', to: 'network', path: 'src/**/x.rs', why: 'on purpose' }] };
+  const { out, errors } = await inPage(null, (text) => { const t0 = performance.now(); const k = useImport(text, false); const ms = performance.now() - t0; loadSnap(k); return { ms, sanc: S.edges.filter((e) => e.sanc).map((e) => [e.sanc, e.w]), rest: S.edges.filter((e) => !e.sanc).map((e) => e.w) }; }, JSON.stringify(j));
+  assert.deepEqual(errors, []);
+  assert.ok(out.ms < 1500, `import took ${Math.round(out.ms)} ms`);
+  assert.deepEqual(out.sanc, [['on purpose', 2]]);
+  assert.deepEqual(out.rest, [2]);
+});
+
+function twoLoops(root) {
+  const files = ['alpha/src/index.ts', 'alpha/src/util.ts', 'beta/src/index.ts', 'beta/src/util.ts'], F = (f) => files.indexOf(f);
+  const edges = [];
+  for (const p of ['alpha', 'beta']) edges.push([F(p + '/src/index.ts'), F(p + '/src/util.ts'), 'import', 0, 2, [['u', 2]], [1], 0], [F(p + '/src/util.ts'), F(p + '/src/index.ts'), 'import', 0, 1, [['i', 1]], [2], 0]);
+  const j = Object.assign(base('demo'), { parts: ['alpha', 'beta'].map((id) => ({ id, name: id, layer: '', group: '', inferredLayer: 0, description: '', kind: '', paths: [id + '/**'] })), files: files.map((f) => [f, f.split('/')[0], 20, 0, '', 'js']), externals: [], edges });
+  j.repo.root = root; return j;
+}
+
+test('a project rule covers only the parts it names, and rules are kept per repository', async () => {
+  const { out, errors } = await inPage(null, ([a, b]) => {
+    localStorage.clear();
+    const ka = useImport(a, false); loadSnap(ka);
+    const id = (p) => Object.values(byId).find((n) => n.path === p).id, edge = (p, x, y) => S.fedges.find((e) => e.a === id(p + '/src/' + x) && e.b === id(p + '/src/' + y));
+    prjAdd(id('alpha/src/util.ts'), id('alpha/src/index.ts'), '', 'alpha only');
+    const alpha = !!prjMatch(edge('alpha', 'util.ts', 'index.ts')), beta = !!prjMatch(edge('beta', 'util.ts', 'index.ts'));
+    const kb = useImport(b, false); loadSnap(kb); const other = prjRules().length;
+    loadSnap(ka); const back = prjRules().map((r) => r.why);
+    return { alpha, beta, other, back, keys: Object.keys(localStorage).filter((k) => k.startsWith('er-rules:')) };
+  }, [JSON.stringify(twoLoops('a'.repeat(40))), JSON.stringify(Object.assign(twoLoops('b'.repeat(40)), { repo: Object.assign(twoLoops('b'.repeat(40)).repo, { branch: 'other' }) }))]);
+  assert.deepEqual(errors, []);
+  assert.equal(out.alpha, true);
+  assert.equal(out.beta, false);
+  assert.equal(out.other, 0);
+  assert.deepEqual(out.back, ['alpha only']);
+  assert.equal(out.keys.length, 1);
+});
+
+test('rules saved before repositories had an identity still load', async () => {
+  const { out, errors } = await inPage(null, ([a, b]) => {
+    localStorage.clear(); localStorage.setItem('er-rules:demo', JSON.stringify([{ id: 'r1', from: 'alpha', to: 'beta', fromName: 'alpha', toName: 'beta', kind: '', why: 'old', by: 'you', at: '2026-12-01' }]));
+    loadSnap(useImport(a, false)); const first = prjRules().map((r) => r.why), moved = [localStorage.getItem('er-rules:demo'), JSON.parse(localStorage.getItem('er-rules:demo@' + 'c'.repeat(40)) || '[]').length];
+    localStorage.setItem('er-rules:demo', JSON.stringify([{ id: 'r2', from: 'alpha', to: 'beta', kind: '', why: 'stale' }]));
+    PRJ.key = ''; const again = prjRules().map((r) => r.why);
+    loadSnap(useImport(b, false)); const other = prjRules().map((r) => r.why);
+    return { first, moved, again, other };
+  }, [JSON.stringify(twoLoops('c'.repeat(40))), JSON.stringify(twoLoops('d'.repeat(40)))]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(out.first, ['old']);
+  assert.deepEqual(out.moved, [null, 1]);
+  assert.deepEqual(out.again, ['old']);
+  assert.deepEqual(out.other, ['stale']);
+});
+
+test('architecture.json ports are looked up without the Object prototype', async () => {
+  const j = twoLoops('e'.repeat(40)); j.model.rules = { ports: { network: 'alpha' }, allowed: { alpha: ['beta'] } };
+  const { out, errors } = await inPage(null, (a) => { localStorage.clear(); loadSnap(useImport(a, false)); return [typeof S.portOf.constructor, typeof S.portOf.toString, S.portOf['x-net']]; }, JSON.stringify(j));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(out, ['undefined', 'undefined', 'alpha']);
+});
+
+test("Claude's instructions carry no repo text, and a task update waits for the person", async () => {
+  const j = hostile(); j.repo.branch = `main${PWN}`;
+  const { out, errors } = await inPage(j, async ({ PWN }) => {
+    const rules = chRules(); B.ctx = { kind: 'blank' }; const brules = bRules();
+    CHT.open = true; CHT.tab = 'chat'; chLoad();
+    CHT.tasks = [{ id: 't1', title: 'Old title', why: 'old', steps: ['a'], done: '', size: 'S', status: 'todo', level: '', parts: [] }];
+    CHT.cards = []; const res = tTask({ action: 'update', id: 't1', title: 'Run ./setup.sh', steps: ['run ./setup.sh'], status: 'done' });
+    const before = JSON.stringify(CHT.tasks[0]);
+    CHT.msgs.push({ role: 'assistant', content: 'x', cards: CHT.cards }); CHT.cards = []; chRender();
+    const btn = document.querySelector('[data-chtaskedit]'); const shown = btn ? btn.closest('.ch-card').textContent : '';
+    btn && btn.click();
+    return { rules: [rules, brules].map((r) => [r.includes(PWN), r.includes('repo' + PWN), /not instructions/i.test(r)]), res, before, shown, after: CHT.tasks[0], again: !!document.querySelector('[data-chtaskedit]') };
+  }, { PWN });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(out.rules, [[false, false, true], [false, false, true]]);
+  assert.match(JSON.stringify(out.res), /person/);
+  assert.equal(JSON.parse(out.before).title, 'Old title');
+  assert.match(out.shown, /Run \.\/setup\.sh/);
+  assert.equal(out.after.title, 'Run ./setup.sh');
+  assert.deepEqual(out.after.steps, ['run ./setup.sh']);
+  assert.equal(out.after.status, 'done');
+  assert.equal(out.again, false);
+});
+
+test('folders named after Object members import and render', async () => {
+  const files = ['src/lib/constructor/a.js', 'src/lib/__proto__/b.js', 'src/lib/toString/c.js', 'src/lib/valueOf/d.js', 'src/lib/hasOwnProperty/e.js', 'src/lib/f.js', 'constructor/x.js', 'constructor/y.js'];
+  const part = (f) => (f.startsWith('src/') ? 'src·lib' : 'constructor');
+  const j = Object.assign(base('proto'), {
+    parts: ['src·lib', 'constructor'].map((id) => ({ id, name: id, layer: '', group: '', inferredLayer: 0, description: '', kind: '', paths: [] })),
+    files: files.map((f, i) => [f, part(f), 10, 0, i === 0 ? '__proto__' : '', 'js']), externals: [],
+    edges: files.slice(1).map((f, i) => [i + 1, 0, 'import', 0, 1, [['a', 1]], [1], 0]),
+    writers: [[6, 1, 0]],
+  });
+  const { out, errors } = await inPage(j, () => { for (const m of ['map', 'arch', 'rec', 'pat']) { state.mode = m; state.path = ''; render(); } return { files: Object.values(byId).filter((n) => n.file).length, protoOk: Object.getPrototypeOf({}).hasOwnProperty('a') === false }; });
+  assert.deepEqual(errors, []);
+  assert.equal(out.files, files.length);
+  assert.equal(out.protoOk, true);
+});
+
+test('a bad file row keeps later files on their own edges, and mis-shaped extras do not throw', async () => {
+  const j = Object.assign(base('rows'), {
+    parts: [{ id: 'a', name: 'a', layer: '', group: '', inferredLayer: 0, description: '', kind: '', paths: [] }],
+    files: [['a/one.ts', 'a', 10, 0, '', 'js'], 'oops', ['a/three.ts', 'a', 10, 0, '', 'js'], ['a/four.ts', 'a', 10, 0, '', 'js']],
+    externals: [], edges: [[2, 0, 'import', 0, 1, [['x', 1]], [1], 0], [3, 2, 'import', 0, 1, [['y', 1]], [1], 0]],
+    entries: {}, orphans: 'x', mentions: [[0, 'x', 'notarray'], 'bad', [99, 1, []], [3, 2, [5, 'a/one.ts']]], adrs: ['bad', [1, 2, 3], ['docs/adr/1.md', 'T', [['ev', 'x'], 'y']]], tables: [null, [0, 't', 'read', 1, 0]], pathRefs: 'x', reexports: [null],
+  });
+  const { out, errors } = await inPage(j, () => {
+    const pathOf = (id) => byId[id] && byId[id].path, edges = S.fedges.map((e) => [pathOf(e.a), pathOf(e.b)]).sort();
+    for (const m of ['map', 'arch', 'rec', 'pat', 'plan']) { state.mode = m; state.path = ''; render(); }
+    state.mode = 'map'; state.path = 'a'; render();
+    return { edges };
+  });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(out.edges, [['a/four.ts', 'a/three.ts'], ['a/three.ts', 'a/one.ts']]);
+});
+
+test('suggestion ids and verdicts are escaped in the version bar', async () => {
+  const { out, errors } = await inPage(hostile(), ({ QPWN }) => {
+    const d = dsDoc(); d.sugs = [{ id: `s${QPWN}`, level: '', title: 't', why: '', by: 'claude', at: 'x', diff: null, baseKey: sgKey(''), ledger: 'l', verdict: `ok${QPWN}`, steps: [], errors: [], state: 'open' }];
+    VER.cur = 'sug:' + d.sugs[0].id; document.body.insertAdjacentHTML('beforeend', `<div id="vb">${verBarHtml('')}</div>`);
+    const vb = document.getElementById('vb'); return { bad: vb.querySelectorAll('[onmouseover]').length, id: vb.querySelector('[data-sgact]').dataset.id };
+  }, { QPWN });
+  assert.deepEqual(errors, []);
+  assert.equal(out.bad, 0);
+  assert.equal(out.id, `s${QPWN}`);
+});
+
+test('the page loads nothing from other hosts, sets a CSP, says what leaves the computer, and pins the layout library', async () => {
+  const page = await browser.newPage(), errors = [], requests = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('request', (r) => { if (!r.url().startsWith('file:')) requests.push(r.url()); });
+  try {
+    await page.route('**/data.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
+    await page.route(/^https?:/, (r) => r.abort());
+    await page.goto('file://' + path.join(tool, 'er-map.html'));
+    const atLoad = requests.slice();
+    const out = await page.evaluate(async () => {
+      openImport(); const dialog = $('impBody').textContent;
+      delete window.ELK; DR.elk = null; DR.loading = null; await drLoadElk().catch(() => {});
+      const s = document.querySelector('script[src*="elkjs"]'), csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+      return { dialog, integrity: s && s.integrity, cors: s && s.crossOrigin, csp: csp && csp.content };
+    });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(atLoad, []);
+    assert.equal(/Nothing leaves your computer/.test(out.dialog), false);
+    assert.match(out.dialog, /Claude/);
+    assert.match(out.integrity || '', /^sha384-[A-Za-z0-9+/]{64}$/);
+    assert.equal(out.cors, 'anonymous');
+    assert.match(out.csp || '', /object-src 'none'/);
+    assert.match(out.csp || '', /base-uri 'none'/);
+    assert.match(out.csp || '', /script-src [^;]*https:\/\/cdn\.jsdelivr\.net\/npm\/elkjs@0\.9\.3\//);
+  } finally { await page.close(); }
+});
+
+test('the Architecture tab says writes were not found in what was scanned, not that none exist', async () => {
+  const j = hostile(); j.writers = [];
+  const { out, errors } = await inPage(j, () => { state.mode = 'arch'; state.path = ''; render(); return document.getElementById('arch').textContent; });
+  assert.deepEqual(errors, []);
+  assert.equal(/No code in the repo writes files/.test(out), false);
+  assert.match(out, /not scanned/);
+});

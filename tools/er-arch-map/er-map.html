@@ -1,8 +1,6 @@
 <title>er Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/elkjs@0.9.3/; style-src 'self' 'unsafe-inline'; font-src 'self' data:">
 <style>
 /* Layout: er in Map mode. A reading column says what the level's pattern is; the stage draws it as strata of tiles sized by code mass.
    Healthy flow is a faint texture; only exceptions get ink. Tokens mirror er's graphite theme (desktop-ui/src/lib/themes.ts). */
@@ -415,13 +413,13 @@ svg.focus path.e.hl.pat:not(.break){stroke:var(--tx);opacity:.8;marker-end:none}
 /* ───────── model ───────── */
 if (typeof SNAPS === 'undefined') window.SNAPS = {}; // data.js (the built-in snapshots) is not committed; the page still opens for imports
 const $ = id => document.getElementById(id);
-let byId = {}, S, cache = new Map();
+let byId = Object.create(null), S, cache = new Map();
 const state = { snap: 'main', path: '', pr: null, sel: null, hover: null, full: false, show: 'problems', mode: 'map', flow: null, func: true, view: (() => { try { const v = localStorage.getItem('er-map-view'); return v === 'dgm' || v === 'drw' ? v : 'map'; } catch (_) { return 'map'; } })() };
 let WI = null, PROPS = [], BAD = new Set(), SIM = null;
 function simDiff(before, v) { const live = (m, k) => m.get(k) && m.get(k).w > 0, removed = [...before.values()].filter(i => i.w > 0 && !live(v.items, i.key)), added = [...v.items.values()].filter(i => i.w > 0 && !live(before, i.key)); return { removed, added, addedKeys: new Set(added.map(i => i.key)), parts: v.V.children.filter(c => c.virtual) }; }
 
 function index(snap) {
-  byId = {};
+  byId = Object.create(null);
   const sum = n => { if (n.children) { n.children.forEach(sum); n.loc = n.children.reduce((s, c) => s + (c.loc || 0), 0); } else if (n.locRaw != null) n.loc = Math.max(0, n.locRaw - (state.func ? (n.locNf || 0) : 0)); };
   const walk = n => { byId[n.id] = n; (n.children || []).forEach(walk); };
   sum(snap.root); walk(snap.root);
@@ -438,7 +436,16 @@ const isEx = c => c === 'break' || c === 'bend';
 // a count with its unit: with "functional lines only" on (the default) test and tooling references are left out, so say so
 const refWord = n => `${n.toLocaleString()} ${typeof state !== 'undefined' && state.func ? 'production ' : ''}reference${n === 1 ? '' : 's'}`;
 // a path glob (** any depth, * within one folder, ? one character) as a regex over repo-relative paths
-const globToRe = g => new RegExp('^' + g.split('**').map(p => p.split('*').map(q => q.split('?').map(s => s.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('[^/]')).join('[^/]*')).join('.*') + '$');
+const globToRe = g => {
+  g = String(g); if (g.length > 500) return { test: () => false };
+  const T = []; for (let i = 0; i < g.length; i++) { const c = g[i]; if (c === '*' && g[i + 1] === '*') { if (g[i + 2] === '/') { T.push(['skip'], ['any'], ['ch', '/']); i += 2; } else { T.push(['any']); i++; } } else if (c === '*') { if (!T.length || T[T.length - 1][0] !== 'star') T.push(['star']); } else if (c === '?') T.push(['one']); else T.push(['ch', c]); }
+  const m = T.length, close = S => { for (let k = 0; k < m; k++) { if (!S[k]) continue; const t = T[k][0]; if (t === 'star' || t === 'any') S[k + 1] = 1; else if (t === 'skip') { S[k + 1] = 1; S[k + 3] = 1; } } return S; };
+  return { test(p) { p = String(p); let S = new Uint8Array(m + 1); S[0] = 1; close(S);
+    for (let i = 0; i < p.length; i++) { const c = p[i], N = new Uint8Array(m + 1); let any = false;
+      for (let k = 0; k < m; k++) { if (!S[k]) continue; const [t, v] = T[k]; if (t === 'ch' ? c === v : t === 'one' ? c !== '/' : false) { N[k + 1] = 1; any = true; } else if (t === 'star' ? c !== '/' : t === 'any') { N[k] = 1; any = true; } }
+      if (!any) return false; S = close(N); }
+    return !!S[m]; } };
+};
 // where each layer name came from: 'declared' in architecture.json, 'inferred' from import direction, or 'map' for a row er Map adds itself (outside systems)
 const layerSrc = V => V.layerSrc || (V.layers || []).map(() => V.source && V.source.kind === 'declared' ? 'declared' : 'inferred');
 const layerCounts = V => layerSrc(V).reduce((o, s) => (o[s] = (o[s] || 0) + 1, o), { declared: 0, inferred: 0, map: 0 });
@@ -459,11 +466,10 @@ function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boole
 /* Project rules: decisions written down for one repository (any branch, any import), so the map treats a reference
    as allowed instead of broken. Stored in this browser; they can be copied into architecture.json as exceptions. */
 const PRJ = { key: '', list: [] };
-const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name : 'easy-review');
-function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { PRJ.list = JSON.parse(localStorage.getItem(k) || '[]'); } catch (_) { PRJ.list = []; } } return PRJ.list; }
+const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name + (typeof S.repo.root === 'string' && /^[0-9a-f]{40,64}$/.test(S.repo.root) ? '@' + S.repo.root : '') : 'easy-review');
+function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const list = JSON.parse(own ?? legacy ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
 function prjSave() { try { localStorage.setItem(prjKey(), JSON.stringify(PRJ.list)); } catch (_) {} cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } if (typeof LIB !== 'undefined') LIB.foundKey = ''; }
-const prjUnder = (id, ref, name) => isUnder(id, ref) || (!!name && segs(id).some((_, i, a) => (byId[a.slice(0, i + 1).join('/')] || {}).name === name));
-function prjMatch(ed) { for (const r of prjRules()) if (prjUnder(ed.a, r.from, r.fromName) && prjUnder(ed.b, r.to, r.toName) && (!r.kind || r.kind === ed.kind)) return r; return null; }
+function prjMatch(ed) { for (const r of prjRules()) if (isUnder(ed.a, r.from) && isUnder(ed.b, r.to) && (!r.kind || r.kind === ed.kind)) return r; return null; }
 function classify(anc, ca, cb, ed) {
   const A = byId[ca], B = byId[cb], Lv = byId[anc], la = A.layer, lb = B.layer, declared = Lv.source.kind === 'declared';
   const dir = lb > la ? (lb - la > 1 ? 'skip' : 'down') : lb === la ? 'side' : 'up';
@@ -1267,7 +1273,7 @@ function renderArch() {
     ${typeof prjSectionHtml === 'function' ? prjSectionHtml() : ''}
     <section><h2>Messages between processes</h2><p class="sub">Everything here runs on one machine, but each crossing below behaves like a network call: it can be slow, fail, or arrive out of order. "Shared library" is the code linked into each app; calls into it are ordinary function calls and are not listed.</p><div class="tblwrap"><table><thead><tr><th>From → to</th><th>How</th><th>Sites</th><th>Sent from</th><th>What that means</th></tr></thead><tbody>${CR.map(r => `<tr><td><b>${esc(pname(r.pa))}</b> → <b>${esc(pname(r.pb))}</b></td><td style="white-space:nowrap">${esc((KIND_NAT[r.kind] || [r.kind])[0])}</td><td class="num">${r.w.toLocaleString()}</td><td class="num" style="color:${r.src.size > 3 ? 'var(--bend)' : 'inherit'}">${r.src.size} part${r.src.size > 1 ? 's' : ''}</td><td>${esc((KIND_NAT[r.kind] || ['', ''])[1])}</td></tr>`).join('')}</tbody></table></div></section>
     <div class="two">
-      <section><h2>State and who writes it</h2><p class="sub">State with one writer is easy to reason about. State with many needs locks, merges or luck.</p><div class="tblwrap"><table><thead><tr><th>State</th><th>Shape</th><th>How it is kept</th></tr></thead><tbody>${A.state.map(s => `<tr><td><b>${esc(s[0])}</b></td><td><span class="stt s-${s[2]}">${esc(s[1])}</span></td><td>${esc(fill(s[3]))}</td></tr>`).join('')}${W && !W.length ? '<tr><td><b>Files on disk</b></td><td><span class="stt s-holds">No writers</span></td><td>No code in the repo writes files. State lives elsewhere: a database or a service, reached over the network.</td></tr>' : ''}${W && W.length ? `<tr><td><b>Files on disk</b></td><td><span class="stt s-${W[0][1] / wTot >= .8 ? 'holds' : 'against'}">${W[0][1] / wTot >= .8 ? 'Single writer' : 'Many writers'}</span></td><td>${W.length} parts have code that creates, writes, renames or removes files${state.func ? '' : ' (tests included)'}.<div class="wbar" style="margin-top:8px">${W.slice(0, 7).map(x => `<span class="mono" style="overflow-wrap:anywhere">${esc(fullName(x[0]))}</span><span class="br"><i style="width:${x[1] / W[0][1] * 100}%"></i></span><span class="n">${x[1]}</span>`).join('')}</div></td></tr>` : W ? '' : '<tr><td colspan="3" class="note">Counting write sites…</td></tr>'}</tbody></table></div></section>
+      <section><h2>State and who writes it</h2><p class="sub">State with one writer is easy to reason about. State with many needs locks, merges or luck.</p><div class="tblwrap"><table><thead><tr><th>State</th><th>Shape</th><th>How it is kept</th></tr></thead><tbody>${A.state.map(s => `<tr><td><b>${esc(s[0])}</b></td><td><span class="stt s-${s[2]}">${esc(s[1])}</span></td><td>${esc(fill(s[3]))}</td></tr>`).join('')}${W && !W.length ? '<tr><td><b>Files on disk</b></td><td><span class="stt s-holds">None found</span></td><td>No file writes were found in the scanned Rust, JavaScript, TypeScript, Python and Go code. Install and package scripts, shell scripts, other languages and any files the import warns about were not scanned.</td></tr>' : ''}${W && W.length ? `<tr><td><b>Files on disk</b></td><td><span class="stt s-${W[0][1] / wTot >= .8 ? 'holds' : 'against'}">${W[0][1] / wTot >= .8 ? 'Single writer' : 'Many writers'}</span></td><td>${W.length} parts have code that creates, writes, renames or removes files${state.func ? '' : ' (tests included)'}.<div class="wbar" style="margin-top:8px">${W.slice(0, 7).map(x => `<span class="mono" style="overflow-wrap:anywhere">${esc(fullName(x[0]))}</span><span class="br"><i style="width:${x[1] / W[0][1] * 100}%"></i></span><span class="n">${x[1]}</span>`).join('')}</div></td></tr>` : W ? '' : '<tr><td colspan="3" class="note">Counting write sites…</td></tr>'}</tbody></table></div></section>
       <section><h2>One-way and two-way doors</h2><p class="sub">A two-way door is a decision you can walk back through. A one-way door is one that many parts, or code outside the repo, now lean on.</p><div class="tblwrap"><table><thead><tr><th>Decision</th><th>Door</th><th>Why, from the code</th></tr></thead><tbody>${A.decisions.length ? '' : '<tr><td colspan="3" class="note">No decisions recorded. Add them under "decisions" in architecture.json, each with a ref, a title, a door ("one" or "two") and why.</td></tr>'}${A.decisions.map(d => `<tr><td><b>${esc(d[1])}</b><br><span class="note">${esc(d[0])}</span></td><td><span class="stt s-${d[2] === 'one' ? 'against' : 'holds'}">${d[2] === 'one' ? 'One-way' : 'Two-way'}</span></td><td>${esc(fill(d[3]))}</td></tr>`).join('')}</tbody></table></div><p class="note">Door types are a reading of each decision, written for this prototype. The table below is computed.</p>
       <div class="tblwrap"><table><thead><tr><th>Most expensive to change</th><th>Dependents</th><th>Reach</th></tr></thead><tbody>${oneWay.map(r => `<tr><td><button type="button" class="linkbtn mono" data-archjump="${esc(parentOf(r.id))}" data-pid="">${esc(fullName(r.id))}</button></td><td class="num">${r.n}</td><td>${r.procs > 1 ? `used from ${r.procs} processes` : 'one process'}${r.wire ? ', across a process or file boundary' : ''}</td></tr>`).join('')}</tbody></table></div></section>
     </div>
@@ -1368,11 +1374,17 @@ function layerKids(kids, id, byLca) {
 const EDGE_KINDS = new Set(['import', 'ipc', 'event', 'net', 'spawn', 'fs']);
 const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
 const arr = x => Array.isArray(x) ? x : [];
+const FILE_CATS = new Set(['test', 'generated', 'dev', 'tooling']);
 function cleanArch(j) {
-  const files = j.files.filter(Array.isArray).map(f => { const c = f.slice(); c[0] = String(f[0]); c[2] = num(f[2]); c[3] = num(f[3]); return c; }), at = i => Number.isInteger(i) && i >= 0 && i < files.length;
+  const files = j.files.map((f, i) => { if (!Array.isArray(f)) return [`(unreadable file row ${i})`, null, 0, 0, '', '']; const c = f.slice(); c[0] = String(f[0]); c[2] = num(f[2]); c[3] = num(f[3]); c[4] = FILE_CATS.has(f[4]) ? f[4] : ''; return c; }), at = i => Number.isInteger(i) && i >= 0 && i < files.length;
   const edges = j.edges.filter(e => Array.isArray(e) && at(e[0]) && (typeof e[1] === 'string' || at(e[1]))).map(e => { const c = e.slice(); c[2] = EDGE_KINDS.has(e[2]) ? e[2] : 'import'; c[3] = num(e[3]); c[4] = num(e[4]); c[5] = arr(e[5]).filter(Array.isArray).map(x => [String(x[0]), num(x[1])]); c[6] = arr(e[6]).map(num); return c; });
   const change = j.change && Array.isArray(j.change.files) ? Object.assign({}, j.change, { files: j.change.files.filter(Array.isArray).map(f => [Number.isInteger(f[0]) && at(f[0]) ? f[0] : -1, String(f[1]), String(f[2]), num(f[3]), num(f[4])]), deps: arr(j.change.deps).filter(d => Array.isArray(d) && at(d[0]) && (typeof d[1] === 'string' || at(d[1]))).map(d => [d[0], d[1], EDGE_KINDS.has(d[2]) ? d[2] : 'import', num(d[3]), num(d[4])]) }) : j.change;
-  return Object.assign({}, j, { files, edges, change, writers: arr(j.writers).filter(w => Array.isArray(w) && at(w[0])).map(w => [w[0], num(w[1]), num(w[2])]) });
+  return Object.assign({}, j, { files, edges, change, writers: arr(j.writers).filter(w => Array.isArray(w) && at(w[0])).map(w => [w[0], num(w[1]), num(w[2])]),
+    parts: j.parts.filter(p => p && typeof p === 'object'), externals: arr(j.externals).filter(x => x && typeof x === 'object' && typeof x.id === 'string').map(x => Object.assign({}, x, { name: String(x.name ?? x.id), ext: String(x.ext ?? '') })), warnings: arr(j.warnings).map(String),
+    entries: j.entries == null ? j.entries : arr(j.entries).filter(at), orphans: arr(j.orphans).filter(at),
+    mentions: arr(j.mentions).filter(x => Array.isArray(x) && at(x[0])).map(x => [x[0], num(x[1]), arr(x[2]).map(String)]),
+    adrs: arr(j.adrs).filter(Array.isArray).map(a => [String(a[0]), String(a[1] ?? ''), arr(a[2]).filter(Array.isArray).map(x => [String(x[0]), num(x[1])])]),
+    tables: arr(j.tables).filter(t => Array.isArray(t) && at(t[0])).map(t => [t[0], String(t[1]), String(t[2]), num(t[3]), num(t[4])]) });
 }
 function importArch(j0) {
   if (!j0 || j0.format !== 'er-arch/1' || !Array.isArray(j0.files) || !Array.isArray(j0.edges) || !Array.isArray(j0.parts)) throw new Error('This is not an er-arch.json file from er-arch-extract (format er-arch/1).');
@@ -1390,7 +1402,7 @@ function importArch(j0) {
     if (list.length === 1) { const f = files[list[0]]; Object.assign(node, { loc: f[2], locNf: f[3], path: f[0], lang: f[5], cat: f[4] || '' }); nodeOf[list[0]] = node.id; (g ? g.children : parts).push(node); continue; }
     const fun = list.filter(i => files[i][3] < files[i][2]), base = fun.length ? fun : list;
     let pre = files[base[0]][0].split('/').slice(0, -1); for (const i of base) { const s = files[i][0].split('/').slice(0, -1); let k = 0; while (k < pre.length && k < s.length && pre[k] === s[k]) k++; pre = pre.slice(0, k); }
-    const rootDir = { dirs: {}, files: [] }; const inPre = p => pre.every((s, k) => p[k] === s); for (const i of list) { const sp = files[i][0].split('/'), segs = inPre(sp) ? sp.slice(pre.length) : ['(other files)'].concat(sp.slice(pre.filter((s, k) => sp[k] === s).length)); let d = rootDir; for (const s of segs.slice(0, -1)) d = d.dirs[s] = d.dirs[s] || { dirs: {}, files: [] }; d.files.push([segs[segs.length - 1], i]); }
+    const rootDir = { dirs: Object.create(null), files: [] }; const inPre = p => pre.every((s, k) => p[k] === s); for (const i of list) { const sp = files[i][0].split('/'), segs = inPre(sp) ? sp.slice(pre.length) : ['(other files)'].concat(sp.slice(pre.filter((s, k) => sp[k] === s).length)); let d = rootDir; for (const s of segs.slice(0, -1)) d = d.dirs[s] = d.dirs[s] || { dirs: Object.create(null), files: [] }; d.files.push([segs[segs.length - 1], i]); }
     const mk = (d, id) => { const kids = []; for (const [nm, i] of d.files) { const nid = id + '/' + nm; nodeOf[i] = nid; kids.push({ id: nid, name: nm, loc: files[i][2], locNf: files[i][3], kind: 'file', file: true, path: files[i][0], lang: files[i][5], cat: files[i][4] || '' }); }
       for (const [nm, sub] of Object.entries(d.dirs)) { let label = nm, cur = sub; while (!cur.files.length && Object.keys(cur.dirs).length === 1) { const k = Object.keys(cur.dirs)[0]; label += '/' + k; cur = cur.dirs[k]; }
         if (cur.files.length === 1 && !Object.keys(cur.dirs).length) { const i = cur.files[0][1], nid = id + '/' + label.replace(/\//g, '·') + '·' + cur.files[0][0]; nodeOf[i] = nid; kids.push({ id: nid, name: label + '/' + cur.files[0][0], loc: files[i][2], locNf: files[i][3], kind: 'file', file: true, path: files[i][0], lang: files[i][5], cat: files[i][4] || '' }); }
@@ -1410,7 +1422,7 @@ function importArch(j0) {
   const byLca = edgesByLca(fedges);
   leafParts.forEach(p => { if (p.children) { p.layers = layerKids(p.children, p.id, byLca); p.source = { kind: 'inferred', text: 'Layers are computed from imports between these files: a file sits below everything that uses it.' }; p.ruleText = ['These are the folders and files of this part.', 'Layers here are computed: a file sits below everything that imports it.']; } });
   // part-level edges and evidence
-  const partOfFile = i => full.get(files[i][1]) || files[i][1], pe = new Map(), ev = {}, evx = {};
+  const partOfFile = i => full.get(files[i][1]) || files[i][1], pe = new Map(), ev = Object.create(null), evx = Object.create(null);
   // exceptions from architecture.json. One that names a path glob covers only references made from files it matches
   // "to" may name an outside system the way rules.ports does (disk, network, process:<name>, service:<name>)
   const excAll = (rules.exceptions || []).map(x => ({ from: fid(x.from), to: /^(network|disk|ipc|process:|service:)/.test(x.to || '') ? extId(x.to) : fid(x.to), kind: x.kind || null, why: x.why || 'Allowed in architecture.json.', path: x.path || null, re: x.path ? globToRe(x.path) : null }));
@@ -1424,13 +1436,13 @@ function importArch(j0) {
   const pack = o => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { n: x.n, fc: x.fm.size, s: [...x.sm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10), f: [...x.fm.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 8).map(([f, v]) => [f, v[0], v[1]]) }]));
   const exc = excAll;
   const edges = [...pe.values()].map(r => { if (r.sanc) return r; const x = exc.find(q => !q.re && isUnder(r.a, q.from) && isUnder(r.b, q.to) && (!q.kind || q.kind === r.kind)); if (x) x.used = true; return Object.assign({}, r, x ? { sanc: x.why } : {}); });
-  const writers = {}, writersX = {}; (j.writers || []).forEach(([i, f, t]) => { const p = partOfFile(i); if (f) writers[p] = (writers[p] || 0) + f; if (t) writersX[p] = (writersX[p] || 0) + t; });
+  const writers = Object.create(null), writersX = Object.create(null); (j.writers || []).forEach(([i, f, t]) => { const p = partOfFile(i); if (f) writers[p] = (writers[p] || 0) + f; if (t) writersX[p] = (writersX[p] || 0) + t; });
   const cats = { test: 0, generated: 0, dev: 0, tooling: 0 }; files.forEach(f => { if (f[4]) cats[f[4]] += f[2]; else if (f[3]) cats.test += f[3]; });
   // rules from architecture.json
-  const allowed = Object.fromEntries(Object.entries(rules.allowed || {}).map(([k, v]) => [fid(k), (v || []).map(fid)]));
+  const allowed = Object.assign(Object.create(null), Object.fromEntries(Object.entries(rules.allowed || {}).map(([k, v]) => [fid(k), (Array.isArray(v) ? v : []).map(fid)])));
   const allows = (a, b) => { const k = Object.keys(allowed).find(x => isUnder(a, x)); return !!k && allowed[k].some(x => isUnder(b, x)); };
   function extId(k) { return k === 'network' ? 'x-net' : k === 'disk' ? 'x-disk' : k === 'ipc' ? 'x-ipc' : k.startsWith('process:') ? 'x-proc-' + k.slice(8).replace(/[^\w.-]/g, '_') : k.startsWith('service:') ? 'x-svc-' + k.slice(8) : k; }
-  const portOf = Object.fromEntries(Object.entries(rules.ports || {}).map(([k, v]) => [extId(k), fid(v)]));
+  const portOf = Object.assign(Object.create(null), Object.fromEntries(Object.entries(rules.ports || {}).map(([k, v]) => [extId(k), fid(v)])));
   const indep = new Set((rules.independent || []).map(fid));
   const R = [A => A.kind === 'tool' ? { verdict: 'ok' } : null];
   if (Object.keys(portOf).length) R.push((A, B, la, lb, dir, ed) => B.kind === 'external' && portOf[B.id] && !isUnder(ed ? ed.a : A.id, portOf[B.id]) ? { verdict: 'bend', short: 'No port in between', reason: `Reaches ${B.name} without going through ${(byId[portOf[B.id]] || {}).name || portOf[B.id]}.`, rule: 'architecture.json · rules.ports' } : null);
@@ -1451,7 +1463,7 @@ function importArch(j0) {
   const nodeIdOf = i => nodeOf[i], reach = !j.entries ? null : { entries: new Set((j.entries || []).map(nodeIdOf).filter(Boolean)), orphans: new Set((j.orphans || []).map(nodeIdOf).filter(Boolean)), mentions: new Map((j.mentions || []).map(x => [nodeIdOf(x[0]), x]).filter(x => x[0])) };
   const prs = [];
   if (j.change && j.change.files && j.change.files.length) {
-    const C = j.change, touched = {}, addM = new Map(), remM = new Map();
+    const C = j.change, touched = Object.create(null), addM = new Map(), remM = new Map();
     for (const [i, p, st, a, d] of C.files) { const id = i >= 0 ? nodeOf[i] : null; if (id) touched[id] = [a, d]; }
     for (const [i, to, kind, nf, delta] of C.deps) { if (nf) continue; const a = partOfFile(i), b = typeof to === 'number' ? partOfFile(to) : to; if (!a || !b || a === b) continue; const M = delta > 0 ? addM : remM, k = a + '|' + b; M.set(k, (M.get(k) || 0) + Math.abs(delta)); }
     const asList = M => [...M.entries()].map(([k, w]) => { const [a, b] = k.split('|'); return [a, b, w]; });
@@ -1509,7 +1521,7 @@ function alertImport(e) { openImport(); $('impStatus').innerHTML = `<span style=
 function openImport() { $('impDlg').hidden = false; renderImport(); }
 function closeImport() { $('impDlg').hidden = true; }
 function renderImport() {
-  $('impBody').innerHTML = `<div class="stack"><div class="eyebrow">Import a project</div><h1 style="font-size:20px">Map any git repository</h1><p>A small script reads the repository on your machine and writes one JSON file. Nothing leaves your computer except the file you choose here, and it stays in this browser.</p></div>
+  $('impBody').innerHTML = `<div class="stack"><div class="eyebrow">Import a project</div><h1 style="font-size:20px">Map any git repository</h1><p>A small script reads the repository on your machine and writes one JSON file. The file you choose here stays in this browser. Two things do reach the network: the chat and the Diagram's Claude panel, when you use them, send part names, file paths, line numbers and the names the code uses to Claude; and the Drawing loads its layout library from cdn.jsdelivr.net.</p></div>
     <ol class="steps" style="gap:12px;font-size:13px">
       <li><i>1</i><span><b style="color:var(--tx)">Save the script</b> as <span class="mono">er-arch-extract.mjs</span>. It needs git and Node 18+ or Bun, and has no dependencies. A repository of about 1,400 files takes around a second.<br><button type="button" class="openbtn" data-copyscript style="margin-top:6px">Copy the script</button> <span class="note" data-copynote></span><textarea data-scriptbox hidden readonly style="width:100%;min-height:160px;margin-top:6px;background:var(--bg);color:var(--tx);border:1px solid var(--line2);border-radius:8px;padding:8px;font:11px/1.5 var(--mono)"></textarea></span></li>
       <li><i>2</i><span><b style="color:var(--tx)">Run it</b> against the repository:<pre class="mono" style="margin:6px 0 0;padding:8px 10px;background:var(--bg);border:1px solid var(--line2);border-radius:8px;overflow-x:auto;font-size:12px">node er-arch-extract.mjs path/to/your/repo

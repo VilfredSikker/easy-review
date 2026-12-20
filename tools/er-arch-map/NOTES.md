@@ -238,6 +238,50 @@ From running ink-booking and tech-professor with and without an architecture.jso
 - er Map: a connection made only of requests closes no loop and does not count towards a merge. The emit() regression
   test's real-loop case now turns the commands into imports too, so both directions are imports.
 
+## Added in 2026.12.19.1
+
+For running on a repo cloned for review, which may be hostile:
+
+- git runs with `core.fsmonitor`, hooks and every configured filter driver turned off (through `GIT_CONFIG_*`, so a
+  driver name cannot break the override), diffs run with `--no-ext-diff --no-textconv`, and submodules are left alone.
+  Reading the config executes nothing. If the filter drivers cannot be listed (a malformed or oversized config),
+  the script stops and scans nothing. Git older than 2.31 ignores `GIT_CONFIG_*`, so there the override is passed as
+  `-c` arguments, and a driver name `-c` cannot carry (one with `=`) stops the run.
+- Globs (architecture.json parts, `nonFunctional`, exception paths, knip entries, `import.meta.glob`) are matched in
+  linear time instead of as backtracking regexes. A glob over 500 characters, or one whose braces expand to more than
+  256 patterns, is skipped with a warning, before any expansion. Every glob in a list now matches a folder by its path; only the first did.
+- File names put into a RegExp (Nuxt components, Svelte props) are escaped.
+- The line scans stay linear on crafted source: line-anchored regexes no longer let `\s` cross lines, unterminated
+  `use`, `import (`, `from … import (`, `packages = [`, `#[cfg(` and brace scans stop instead of rescanning the
+  file, and non-code reads are capped at 2 MB. The base side of a change is capped at 1.5 MB, like the head.
+- The comment stripper follows Rust nested block comments and `br"…"` raw strings, Go raw strings and JS
+  template `${…}` expressions, so code after them is no longer hidden.
+- Code files over 1.5 MB and `*.min.js` / `*.bundle.js` files are named in the warnings.
+- A file the repo itself marks as generated, test or tooling (a header comment, architecture.json or a build
+  script) that production code imports keeps its outside-system references as production, with a warning.
+- A spawned program with a path is its own outside system (`/tmp/.x/git`, not `git`) and is never the OS opener.
+- Maps keyed by crate and shell-variable names have no prototype, and control characters are escaped in what the
+  script prints.
+- The export carries `repo.root`, the repository's first commit (empty before the first commit).
+
+In the page, for an imported file that may be hostile:
+
+- Project rules are saved per repository (`er-rules:<name>@<first commit>`), so another repo with the same name
+  does not inherit them; rules saved under the name alone move to the new key the first time that repo loads. A rule covers the parts it names, not any
+  folder that happens to share a part's name.
+- Exception globs match in linear time, with the same `**` meaning as the extractor.
+- Imported rows are checked before use: a bad file row keeps its place so later indexes still point at the right
+  file, file categories outside the known four are dropped, and mentions, ADRs, tables, entries, orphans,
+  externals and warnings of the wrong shape are dropped. Maps keyed by folder or part names have no prototype.
+- The suggestion id and verdict are escaped in the version bar and chat cards.
+- The page sets a Content Security Policy (no plugins, no `<base>`, no forms, scripts only from the page and
+  the elkjs path on jsdelivr), loads no web fonts, and loads elkjs with a subresource-integrity hash.
+- The import dialog says what reaches the network: the chat and Diagram's Claude panel, and the elkjs download.
+- Claude's instructions no longer contain the repo's name or branch, say that tool output is data and not
+  instructions, and pass the current level as quoted data. A task update from Claude is a card the person applies.
+- The Architecture tab says no file writes were found in the scanned code, and what is not scanned, instead of
+  saying the repo writes no files.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
