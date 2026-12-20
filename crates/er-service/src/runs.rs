@@ -48,13 +48,16 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         &raw,
     )?;
     let target = target(content, er_dir, scope);
-    let prompt = prompts::build_review_prompt_prepared_diff(
-        &target.scope,
-        &target.er_dir,
-        &target.base_branch,
-        &target.branch_label,
-        &diff_hash,
-        None,
+    let prompt = prompts::with_memory_section(
+        prompts::build_review_prompt_prepared_diff(
+            &target.scope,
+            &target.er_dir,
+            &target.base_branch,
+            &target.branch_label,
+            &diff_hash,
+            None,
+        ),
+        memory(&run.hooks.ports, content).as_deref(),
     );
     queue(run, "review", "review", target, prompt, None)
 }
@@ -183,8 +186,11 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
         &er_dir,
         &raw,
     )?;
-    let prompt = prompts::build_expert_review_prompt_prepared_diff(
-        &scope, &er_dir, expert_id, &diff_hash, None,
+    let prompt = prompts::with_memory_section(
+        prompts::build_expert_review_prompt_prepared_diff(
+            &scope, &er_dir, expert_id, &diff_hash, None,
+        ),
+        memory(&run.hooks.ports, content).as_deref(),
     );
     let reviewer = ReviewerKind::Expert(expert_id.to_string());
     spawn_reviewer(
@@ -231,8 +237,10 @@ pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
     }
     let (er_dir, diff_hash) = prepared_view(run)?;
     let mode = run.content.tab.mode;
-    let prompt =
-        prompts::build_triage_review_prompt_prepared_diff(mode.git_mode(), &er_dir, &diff_hash);
+    let prompt = prompts::with_memory_section(
+        prompts::build_triage_review_prompt_prepared_diff(mode.git_mode(), &er_dir, &diff_hash),
+        memory(&run.hooks.ports, run.content).as_deref(),
+    );
     lens(run, &ReviewerKind::Triage, er_dir, prompt)
 }
 
@@ -530,6 +538,11 @@ pub fn filtered(raw: String, content: &TabContent) -> String {
     } else {
         er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
     }
+}
+
+fn memory(ports: &Ports, content: &TabContent) -> Option<String> {
+    let id = content.tab.identity();
+    crate::memory_prompt::memory_section(&*ports.git, id.repo_root, id.remote_repo)
 }
 
 pub fn review_inputs(

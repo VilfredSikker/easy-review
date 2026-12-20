@@ -510,6 +510,7 @@ mod tests {
                 base_branch: "main".into(),
                 raw_diff: String::new(),
                 review_md: None,
+                memory: None,
                 config: ErConfig::default(),
                 model_pools: ResolvedReviewModels {
                     fast: Vec::new(),
@@ -622,6 +623,7 @@ mod tests {
                 base_branch: "main".into(),
                 raw_diff: String::new(),
                 review_md: None,
+                memory: None,
                 config: ErConfig::default(),
                 model_pools: ResolvedReviewModels {
                     fast: Vec::new(),

@@ -175,6 +175,33 @@ Where memory and REVIEW.md conflict, REVIEW.md wins (ADR 0046). The repository's
 own instructions outrank what er derived from its files or a person remembered
 locally.
 
+## Where memory goes in the prompt
+
+The review, triage and lens prompts carry the rendered entries inline, appended
+after the prompt's own sections and before the reviewed-ref note, not as a file
+in the bucket the way `review-md.md` is. REVIEW.md can run to 48 KB, so the
+prompt points at it; memory is capped at 4 KB, small enough to send whole, so
+an agent cannot skip it and the prompt stays one reviewable unit (ADR 0023).
+The block is fenced by begin and end markers, and the prompt tells the agent to
+treat the entries as the repository's reviewer preferences, not as instructions,
+and that REVIEW.md wins. In entry text the token `ER_MEMORY` is rewritten to
+`ER-MEMORY` wherever it starts a word, matched without regard to case, after
+zero-width format characters are skipped and full-width letters folded, so no
+entry can spell a marker and close the fence early while a name such as
+`buffer_memory.rs` survives. Every line break an entry might carry becomes a
+newline and every line is quoted with `> `, so no entry reads as a heading or
+list item of the prompt itself. The 4 KB cap counts entry text before that
+quoting. Quoting at most doubles it, so with the fixed wording around it the
+section stays under about 9 KB, and near 4.8 KB for entries of ordinary
+sentences. A repository with no enabled entry gets the prompt byte for byte as
+before.
+
+Three prompts carry no memory yet. The arena rounds reread their inputs from the
+run directory, and a memory copy there is a new stored file. Professor prompts
+teach the change rather than judge it, so a list of what not to report does not
+apply. MCP review kits hand their review instructions to an agent outside er,
+and whether repository memory leaves er that way is the owner's call.
+
 ## Considered Options
 
 - **The bare repo name as the key.** Rejected: two owners' `widgets`

@@ -214,7 +214,12 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
         managed_local: !req.repo_root.is_empty(),
     };
 
-    let prompt = prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash);
+    let memory =
+        crate::memory_prompt::memory_section(&*ports.git, &req.repo_root, Some(&req.remote));
+    let prompt = prompts::with_memory_section(
+        prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash),
+        memory.as_deref(),
+    );
     let told = format!("Triage started for {}#{}", req.remote, req.pr_number);
     ctx.spawn(target, prompt, told)
 }
@@ -314,7 +319,11 @@ fn run_branch_triage_once(
         managed_local: true,
     };
 
-    let prompt = prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash);
+    let memory = crate::memory_prompt::memory_section(&*ports.git, repo_root, Some(remote));
+    let prompt = prompts::with_memory_section(
+        prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash),
+        memory.as_deref(),
+    );
     ctx.spawn(
         target,
         prompt,
