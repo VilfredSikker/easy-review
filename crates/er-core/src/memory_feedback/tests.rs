@@ -432,3 +432,36 @@ fn ids_files_and_keys_are_capped() {
         assert_eq!(field.chars().count(), FEEDBACK_FIELD_MAX_CHARS);
     }
 }
+
+#[test]
+fn a_projected_key_lets_a_fixed_record_cover_a_patched_sibling() {
+    let patched = finding_key("src/ledger.rs", Some(20), None, "New title");
+    let row = |id: &str| {
+        (
+            "src/ledger.rs".to_string(),
+            finding(
+                id,
+                "Old title",
+                json!({"line_start": 10, "resolved": true,
+                       "resolved_at": "2026-12-08T00:00:00Z"}),
+            ),
+        )
+    };
+    let bucket = BucketSignals {
+        dispositions: Some(dispositions(json!([
+            {"key": patched, "finding_id": "f1", "file": "src/ledger.rs", "title": "New title",
+             "kind": "fixed", "recorded_at": "2026-12-08T00:00:00Z"},
+        ]))),
+        findings: vec![row("f1"), row("f1b")],
+        projected_keys: HashMap::from([
+            ("f1".to_string(), patched.clone()),
+            ("f1b".to_string(), patched.clone()),
+        ]),
+        ..BucketSignals::default()
+    };
+    let resolved = bucket_events(&pr(1), &bucket)
+        .into_iter()
+        .filter(|event| event.kind == FeedbackKind::Resolved)
+        .count();
+    assert_eq!(resolved, 1);
+}

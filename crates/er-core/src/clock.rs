@@ -45,6 +45,9 @@ pub fn parse_rfc3339_secs(value: &str) -> Option<i64> {
     }
     let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
     let (hour, minute, second) = (digits(11..13)?, digits(14..16)?, digits(17..19)?);
+    if day > days_in_month(year, month) {
+        return None;
+    }
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
@@ -86,6 +89,15 @@ pub fn parse_rfc3339_secs(value: &str) -> Option<i64> {
     };
     let days = days_from_civil(year, month, day);
     Some(days * 86_400 + hour * 3_600 + minute * 60 + second - offset)
+}
+
+const fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
@@ -142,6 +154,16 @@ mod tests {
             parse_rfc3339_secs("2026-11-30T19:00:00-05:00"),
             parse_rfc3339_secs("2026-12-01T00:00:00Z")
         );
+        assert!(parse_rfc3339_secs("2024-02-29T00:00:00Z").is_some());
+        assert!(parse_rfc3339_secs("2000-02-29T00:00:00Z").is_some());
+        for impossible in [
+            "2026-02-29T00:00:00Z",
+            "1900-02-29T00:00:00Z",
+            "2026-04-31T00:00:00Z",
+            "2026-02-30T00:00:00Z",
+        ] {
+            assert_eq!(parse_rfc3339_secs(impossible), None, "{impossible}");
+        }
         for bad in [
             "",
             "2026-12-01",

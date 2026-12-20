@@ -1,5 +1,5 @@
 use super::*;
-use er_core::identity::no_repeat_key;
+use er_core::identity::{finding_key, no_repeat_key};
 use er_core::memory_feedback::{FeedbackKind, FeedbackSubject};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -227,4 +227,52 @@ fn another_repos_buckets_and_a_missing_repo_yield_nothing() {
     assert!(collect_feedback(&store, "southwind", REPO).is_empty());
     let empty = tempfile::tempdir().unwrap();
     assert!(collect_feedback(&ArtifactStore::new(empty.path()), OWNER, REPO).is_empty());
+}
+
+#[test]
+fn a_shifted_validation_patch_on_a_graded_pair_counts_one_resolve() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    let scope = pr_scope(21);
+    let file = "src/ledger.rs";
+    let resolved_row = |id: &str| {
+        json!({"id": id, "severity": "medium", "title": "Old title", "line_start": 10,
+               "resolved": true, "resolved_at": "2026-12-08T00:00:00Z"})
+    };
+    put::<ErReview>(
+        &store,
+        &scope,
+        (),
+        json!({"version": 1, "diff_hash": "h1", "created_at": "2026-12-07T00:00:00Z",
+               "files": {file: {"risk": "medium",
+                                "findings": [resolved_row("f1"), resolved_row("f1b")]}}}),
+    );
+    put::<er_core::validation::ValidationReview>(
+        &store,
+        &scope,
+        (),
+        json!({"version": 1, "diff_hash": "h2", "review_created_at": "2026-12-07T00:00:00Z",
+        "outcomes": [{
+            "key": finding_key(file, Some(10), None, "Old title"),
+            "result": "shifted", "file": file,
+            "patch": {"title": "New title", "line_start": 20}
+        }]}),
+    );
+    put::<FindingDispositions>(
+        &store,
+        &scope,
+        (),
+        json!({"dispositions": [
+            {"key": finding_key(file, Some(20), None, "New title"), "finding_id": "f1",
+             "file": file, "title": "New title", "line_start": 20, "kind": "fixed",
+             "diff_hash": "h2", "recorded_at": "2026-12-08T00:00:00Z"}
+        ]}),
+    );
+    let events =
+        crate::root::with_test_storage_root(dir.path(), || collect_feedback(&store, OWNER, REPO));
+    let resolved = events
+        .iter()
+        .filter(|event| event.kind == FeedbackKind::Resolved)
+        .count();
+    assert_eq!(resolved, 1);
 }

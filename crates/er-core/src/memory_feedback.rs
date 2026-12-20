@@ -106,6 +106,7 @@ pub struct BucketSignals {
     pub accepted: Option<AcceptedFindings>,
     pub findings: Vec<(String, Finding)>,
     pub github_comments: Option<ErGithubComments>,
+    pub projected_keys: HashMap<String, String>,
 }
 
 #[derive(Default)]
@@ -138,7 +139,7 @@ pub fn bucket_events(scope: &FeedbackScope, bucket: &BucketSignals) -> Vec<Feedb
     let mut resolved_ids = HashSet::new();
     for (file, finding) in reviewed.chain(accepted) {
         if finding.resolved
-            && !fixed.covers(file, finding)
+            && !fixed.covers(file, finding, &bucket.projected_keys)
             && resolved_ids.insert(finding.id.as_str())
         {
             let mut event = finding_event(FeedbackKind::Resolved, scope, file, finding);
@@ -217,11 +218,15 @@ fn time_rank(at: &str) -> (u8, Option<i64>) {
 }
 
 impl FixedRecords<'_> {
-    fn covers(&self, file: &str, finding: &Finding) -> bool {
-        self.ids.contains(finding.id.as_str())
-            || self.keys.contains(
-                finding_key(file, finding.line_start, finding.hunk_index, &finding.title).as_str(),
-            )
+    fn covers(&self, file: &str, finding: &Finding, projected: &HashMap<String, String>) -> bool {
+        if self.ids.contains(finding.id.as_str()) {
+            return true;
+        }
+        let raw = finding_key(file, finding.line_start, finding.hunk_index, &finding.title);
+        self.keys.contains(raw.as_str())
+            || projected
+                .get(&finding.id)
+                .is_some_and(|key| self.keys.contains(key.as_str()))
     }
 }
 
