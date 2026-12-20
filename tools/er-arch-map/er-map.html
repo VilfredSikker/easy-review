@@ -468,7 +468,10 @@ function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boole
 const PRJ = { key: '', list: [] };
 const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name + (typeof S.repo.root === 'string' && /^[0-9a-f]{40,64}$/.test(S.repo.root) ? '@' + S.repo.root : '') : 'easy-review');
 function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const renamed = own == null && legacy == null ? prjRenamed(k) : null; const list = JSON.parse(own ?? legacy ?? renamed ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
-const IMP_NAMES = new Set();
+const IMP_NAMES = new Set(), IMP_KEYS = new Map();
+function impName(k) { const m = /^imp:([^@]*)@/.exec(k); if (!m) return null; try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; } }
+function impRemember(k, name) { if (typeof name !== 'string') return; IMP_KEYS.set(k, name); IMP_NAMES.add(name); }
+function impForget(k) { const n = IMP_KEYS.get(k); if (!IMP_KEYS.delete(k)) return; for (const v of IMP_KEYS.values()) if (v === n) return; IMP_NAMES.delete(n); }
 function prjRenamed(k) { const at = k.lastIndexOf('@'); if (at < 0 || !/^@[0-9a-f]{40,64}$/.test(k.slice(at))) return null; const tail = k.slice(at), found = [];
   for (let i = 0; i < localStorage.length; i++) { const o = localStorage.key(i); if (o && o !== k && o.startsWith('er-rules:') && o.endsWith(tail)) found.push(o); }
   if (found.length !== 1) return null; const o = found[0], name = o.slice('er-rules:'.length, o.length - tail.length);
@@ -1528,7 +1531,7 @@ function renderNav() {
 }
 function deleteImport(k) {
   const s = SNAPS[k]; if (!s || !s.imported) return;
-  delete SNAPS[k]; IDB.del(k); delPending = null;
+  delete SNAPS[k]; IDB.del(k); impForget(k); delPending = null;
   if (state.snap === k) loadSnap('main'); else renderNav();
 }
 function setNav(collapsed) { $('snav').classList.toggle('collapsed', collapsed); $('snCol').textContent = collapsed ? '⟩' : '⟨'; $('snCol').setAttribute('aria-label', collapsed ? 'Expand the repository list' : 'Collapse the repository list'); try { localStorage.setItem('er-map-nav', collapsed ? '1' : '0'); } catch (_) {} }
@@ -1545,12 +1548,12 @@ function parseArch(text) {
   if (j && (j.layers || j.parts)) throw model();
   throw new Error('This is not an .er-arch.json file. Run node er-arch-extract.mjs in the repository and import the file it writes.');
 }
-function importKey(r) { return 'imp:' + r.name + '@' + (r.branch && r.branch !== 'HEAD' ? r.branch : String(r.commit).slice(0, 7)) + (typeof r.root === 'string' && /^[0-9a-f]{40,64}$/.test(r.root) ? '#' + r.root.slice(0, 12) : ''); }
+function importKey(r) { return 'imp:' + encodeURIComponent(r.name) + '@' + (r.branch && r.branch !== 'HEAD' ? r.branch : String(r.commit).slice(0, 7)) + (typeof r.root === 'string' && /^[0-9a-f]{40,64}$/.test(r.root) ? '#' + r.root.slice(0, 12) : ''); }
 const SNAP_STORES = ['er-design:', 'er-bld:', 'er-chat:', 'er-tasks:'];
 function moveSnapStores(from, to) { try { for (const p of SNAP_STORES) { const v = localStorage.getItem(p + from); if (v == null) continue; const w = localStorage.getItem(p + to); if (w == null) localStorage.setItem(p + to, v); else if (w !== v) continue; localStorage.removeItem(p + from); } if (localStorage.getItem('er-map-snap') === from) localStorage.setItem('er-map-snap', to); } catch (_) {} }
 function useImport(text, remember) {
   const j = parseArch(text), snap = importArch(j), key = importKey(j.repo);
-  snap.key = key; SNAPS[key] = snap; if (remember) IDB.put(key, text);
+  snap.key = key; SNAPS[key] = snap; impRemember(key, j.repo.name); if (remember) IDB.put(key, text);
   importMsg = `Imported ${j.repo.name}: ${j.files.length} files, ${j.parts.length} parts, ${j.edges.length} dependencies.${snap.warnings.length ? ' ' + snap.warnings.join(' ') : ''}`;
   return key;
 }
@@ -1871,8 +1874,8 @@ let start = 'main', want = null; try { want = localStorage.getItem('er-map-snap'
 if (!SNAPS[start]) start = Object.keys(SNAPS)[0];
 if (start) loadSnap(start); else renderNav();
 IDB.all().then(list => {
-  list.forEach(([k]) => { const m = /^imp:(.*)@[^@]*$/.exec(k); if (m) IMP_NAMES.add(m[1]); });
-  const one = ([k, text]) => { try { const key = useImport(text, false); if (k !== key) { IDB.put(key, text).then(ok => { if (ok) IDB.del(k); }); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
+  list.forEach(([k]) => impRemember(k, impName(k)));
+  const one = ([k, text]) => { try { const key = useImport(text, false); if (k !== key) { impForget(k); IDB.put(key, text).then(ok => { if (ok) IDB.del(k); }); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
   const first = list.findIndex(([k]) => k === want), rest = list.slice(); if (first > 0) rest.unshift(rest.splice(first, 1)[0]);
   if (rest.length && !(want && SNAPS[want])) one(rest.shift());
   importMsg = '';

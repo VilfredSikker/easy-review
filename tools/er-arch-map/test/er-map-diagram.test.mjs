@@ -80,6 +80,16 @@ test('Claude\'s Diagram edits land on the level its turn started on', async () =
   assert.deepEqual(out, { root: 'from claude', g: null, here: 'g' });
 });
 
+test('a Claude turn that throws outside its request still releases the held design and clears busy', async () => {
+  const { out } = await inPage([grouped()], async () => {
+    window.claude = { use: async () => async () => ({ text: 'never' }) };
+    let during = null; window.bRules = () => { during = { busy: B.busy, held: DS_HELD.size }; throw new Error('boom'); };
+    state.view = 'dgm'; render(); let threw = false; try { await bAsk('note a'); } catch (_) { threw = true; }
+    return { threw, during, busy: B.busy, held: DS_HELD.size };
+  });
+  assert.deepEqual(out, { threw: true, during: { busy: true, held: 1 }, busy: false, held: 0 });
+});
+
 test('the facade fit leaves alone callers that reach only one of the parts behind it', async () => {
   const { out } = await inPage([two()], () => {
     window.fitPreview = () => ({ worse: 0, removed: 1 });
