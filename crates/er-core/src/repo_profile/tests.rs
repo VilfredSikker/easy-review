@@ -477,3 +477,10 @@ fn an_unclosed_apostrophe_before_triple_quotes_opens_nothing() {
         [("just test-one", "justfile")]
     );
 }
+
+#[test]
+fn an_escaped_triple_quote_does_not_close_a_multiline_string() {
+    let pyproject = "[project]\nx = \"\"\"\nsay \\\"\"\" hi\n[tool.poetry.dependencies]\ndjango='1'\n\"\"\"\ndependencies=['flask']\n";
+    let profile = profile_of(&[("pyproject.toml", pyproject)]);
+    assert_eq!(profile.frameworks, ["Flask"]);
+}

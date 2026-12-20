@@ -173,7 +173,9 @@ mod tests {
             read_repo_profile("acme", "widgets", &store).unwrap(),
             ProfileState::Absent
         );
-        write_raw(&store, &profile());
+        let mut mine = profile();
+        mine.repo = "acme/widgets".into();
+        write_raw(&store, &mine);
         assert!(matches!(
             read_repo_profile("acme", "widgets", &store).unwrap(),
             ProfileState::Found(_)

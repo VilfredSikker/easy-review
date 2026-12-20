@@ -81,7 +81,10 @@ pub fn repo_setup_staleness(
             anyhow::bail!("the stored repo profile cannot be read: {reason:?}")
         }
         ProfileState::ForeignRepo(held) => {
-            anyhow::bail!("the stored repo profile belongs to {held}")
+            if held.contains('/') {
+                anyhow::bail!("the stored repo profile belongs to {held}")
+            }
+            anyhow::bail!("the stored repo profile names no repository ({held:?})")
         }
     };
     let plan = list_plan(git, source)?;

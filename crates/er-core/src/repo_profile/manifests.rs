@@ -294,6 +294,20 @@ fn bracket_counts(line: &str) -> (usize, usize) {
     (opened, closed)
 }
 
+fn multiline_close(text: &str, delimiter: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (index, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && delimiter.starts_with('"') {
+            escaped = true;
+        } else if text.get(index..).is_some_and(|t| t.starts_with(delimiter)) {
+            return Some(index);
+        }
+    }
+    None
+}
+
 fn open_multiline_string(line: &str) -> Option<&'static str> {
     let mut rest = line;
     while let Some(index) = rest.find(['"', '\'', '#']) {
@@ -306,7 +320,7 @@ fn open_multiline_string(line: &str) -> Option<&'static str> {
             .find(|delimiter| tail.starts_with(delimiter));
         if let Some(delimiter) = triple {
             let body = tail.get(delimiter.len()..)?;
-            match body.find(delimiter) {
+            match multiline_close(body, delimiter) {
                 Some(close) => rest = body.get(close + delimiter.len()..)?,
                 None => return Some(delimiter),
             }
@@ -402,7 +416,7 @@ fn justfile_recipes(text: &str) -> Vec<String> {
     let mut private_next = false;
     for line in text.lines() {
         if let Some(delimiter) = open_string {
-            if let Some(close) = line.find(delimiter) {
+            if let Some(close) = multiline_close(line, delimiter) {
                 open_string = line
                     .get(close + delimiter.len()..)
                     .and_then(open_multiline_string);
@@ -502,7 +516,7 @@ fn python_names(text: &str) -> BTreeSet<String> {
     let mut open_string: Option<&str> = None;
     for line in text.lines().map(str::trim) {
         if let Some(delimiter) = open_string {
-            if let Some(close) = line.find(delimiter) {
+            if let Some(close) = multiline_close(line, delimiter) {
                 open_string = line
                     .get(close + delimiter.len()..)
                     .and_then(open_multiline_string);
