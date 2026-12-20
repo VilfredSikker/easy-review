@@ -37,6 +37,7 @@ pub struct DesktopState {
     pub auto_triage_in_flight: er_service::app_records::auto_triage::AutoTriageInFlight,
     /// Per-file "Mark lines" attribution, outside the snapshot on purpose.
     pub line_commits_cache: LineCommitsCache,
+    pub log_cache: er_service::LogCache,
     /// The desktop's writes to `session` and `panels`.
     pub session: SessionClock,
     /// How many times the live runs `jobs` lists have moved.

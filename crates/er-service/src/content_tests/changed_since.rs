@@ -147,3 +147,69 @@ fn a_thread_under_a_renamed_files_old_path_reads_the_new_path() -> anyhow::Resul
         Ok(())
     })
 }
+
+fn log_statuses(
+    handle: &WorkspaceHandle,
+    key: TabKey,
+) -> anyhow::Result<
+    Vec<(
+        String,
+        er_protocol::LogStatus,
+        Vec<er_protocol::LogEventKind>,
+    )>,
+> {
+    let content = content_of(&handle.view(), key)?;
+    let mut rows: Vec<_> = crate::log_resource(&content)
+        .entries
+        .into_iter()
+        .filter_map(|entry| match entry {
+            er_protocol::LogEntry::Item(item) => Some((
+                item.id,
+                item.status,
+                item.events.into_iter().map(|event| event.kind).collect(),
+            )),
+            er_protocol::LogEntry::Commit(_) => None,
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(rows)
+}
+
+#[test]
+fn the_log_marks_an_item_changed_since_or_detached_from_its_own_lines() -> anyhow::Result<()> {
+    use er_protocol::{LogEventKind, LogStatus};
+    with_root(|repo| {
+        let handle = actor_over(git(LATER));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        write_rows(
+            &bucket(&handle, key)?,
+            vec![
+                question("q-same", &["let x = 1;", "let y = 20;", "let z = 3;"]),
+                question("q-moved", &["let x = 1;", "let y = 2;", "let z = 3;"]),
+            ],
+            vec![json!({ "id": "c-gone", "file": "src/a.rs", "hunk_index": 0,
+                "line_start": 3, "line_content": "let y = 2;",
+                "line_text": ["let y = 2;"], "comment": "c",
+                "source": "local", "author": "You" })],
+        );
+        let before = crate::log_version(&*content_of(&handle.view(), key)?);
+
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        assert!(crate::log_version(&*content_of(&handle.view(), key)?) > before);
+        assert_eq!(
+            log_statuses(&handle, key)?,
+            [
+                ("c-gone".to_string(), LogStatus::Detached, Vec::new()),
+                (
+                    "q-moved".to_string(),
+                    LogStatus::ChangedSince,
+                    vec![LogEventKind::LinesChanged]
+                ),
+                ("q-same".to_string(), LogStatus::Open, Vec::new()),
+            ]
+        );
+        Ok(())
+    })
+}
