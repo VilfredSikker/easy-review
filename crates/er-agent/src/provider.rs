@@ -44,6 +44,13 @@ impl ProviderSpec {
 
     #[must_use]
     pub fn with_env(mut self, env: Vec<(String, String)>) -> Self {
+        debug_assert!(
+            !self.strip_github_token
+                || env
+                    .iter()
+                    .all(|(name, _)| !GITHUB_TOKEN_VARS.contains(&name.as_str())),
+            "a stripping spec drops a GitHub token set in its env; opt out first"
+        );
         self.env = env;
         self
     }

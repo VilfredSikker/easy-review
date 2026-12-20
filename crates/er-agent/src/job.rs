@@ -591,6 +591,31 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_inherited_github_token_reaches_only_an_opted_out_job() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let spec = prompt_spec(
+            "sh",
+            vec!["-c".into(), "printf '%s' \"${GH_TOKEN-unset}\"".into()],
+            dir.path(),
+        );
+        let mut kept = spec.clone();
+        kept.provider = kept.provider.inheriting_github_token();
+        let runner = JobRunner::new(1, 1);
+        let previous = std::env::var_os("GH_TOKEN");
+        std::env::set_var("GH_TOKEN", "inherited");
+        let hidden = runner.run(&spec).map(|output| output.text);
+        let visible = runner.run(&kept).map(|output| output.text);
+        match previous {
+            Some(value) => std::env::set_var("GH_TOKEN", value),
+            None => std::env::remove_var("GH_TOKEN"),
+        }
+        assert_eq!(hidden.expect("the stripped job runs"), "unset");
+        assert_eq!(visible.expect("the kept job runs"), "inherited");
+    }
+
     #[test]
     fn the_runner_waits_for_a_slot() {
         let _serial = agent_slots::test_serial();
