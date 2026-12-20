@@ -291,7 +291,8 @@ _Avoid_: pipeline, auto-review, full review
 The review flow run headlessly in CI on every push to a pull request, posting
 its Confirmed findings as comments that it edits rather than repeats on the
 next push. Its agents never hold the GitHub token; only `er` posts. See
-[`docs/adr/0134`](./docs/adr/0134-headless-pr-review.md).
+[`docs/adr/0134`](./docs/adr/0134-headless-pr-review.md) and
+[`docs/adr/0137`](./docs/adr/0137-agents-never-hold-a-github-token.md).
 _Avoid_: CI review, review action, auto-review
 
 **Workflow record**:
