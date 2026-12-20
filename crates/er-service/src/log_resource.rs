@@ -6,7 +6,10 @@ use er_core::attach::Placement;
 use er_core::comments::CommentRef;
 use er_core::dispositions::{DispositionKind, FindingDisposition};
 use er_core::file_rows::severity_str;
-use er_core::log::{code_at_the_time, in_time_order, status, Status, StatusFacts, StoredCode};
+use er_core::identity::finding_key;
+use er_core::log::{
+    code_at_the_time, in_time_order, instant, status, Status, StatusFacts, StoredCode,
+};
 use er_core::review::Finding;
 use er_protocol as wire;
 
@@ -29,7 +32,11 @@ pub struct LogCache {
 }
 
 impl LogCache {
-    pub fn log(&self, content: &TabContent) -> (u64, Arc<wire::Log>) {
+    pub fn log(
+        &self,
+        content: &TabContent,
+        listed: impl FnOnce() -> HashSet<TabKey>,
+    ) -> (u64, Arc<wire::Log>) {
         let version = log_version(content);
         let hit = self
             .held
@@ -42,18 +49,11 @@ impl LogCache {
             return (version, log);
         }
         let log = Arc::new(log_resource(content));
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(content.key, (version, Arc::clone(&log)));
+        let kept = listed();
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|key, _| kept.contains(key));
+        held.insert(content.key, (version, Arc::clone(&log)));
         (version, log)
-    }
-
-    pub fn forget_except(&self, kept: &HashSet<TabKey>) {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|key, _| kept.contains(key));
     }
 }
 
@@ -100,8 +100,17 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-fn display_author(raw: &str) -> String {
-    if raw.is_empty() { "You" } else { raw }.to_string()
+fn display_author(raw: &str, from_github: bool) -> String {
+    if raw.is_empty() && !from_github {
+        "You"
+    } else {
+        raw
+    }
+    .to_string()
+}
+
+fn comment_author(row: &er_core::annotations::GithubComment) -> String {
+    display_author(&row.author, row.source == "github")
 }
 
 fn wire_status(status: Status) -> wire::LogStatus {
@@ -135,9 +144,9 @@ fn event(kind: wire::LogEventKind, at: &str) -> wire::LogEvent {
     }
 }
 
-fn reply(id: &str, author: &str, at: &str, body: &str) -> wire::LogEvent {
+fn reply(id: &str, author: String, at: &str, body: &str) -> wire::LogEvent {
     wire::LogEvent {
-        author: display_author(author),
+        author,
         body_markdown: body.to_string(),
         id: Some(id.to_string()),
         ..event(wire::LogEventKind::Reply, at)
@@ -174,7 +183,7 @@ fn replies_by_root(ai: &AiState) -> HashMap<&str, Vec<wire::LogEvent>> {
         if let Some(root) = row.in_reply_to.as_deref() {
             replies.entry(root).or_default().push(reply(
                 &row.id,
-                &row.author,
+                display_author(&row.author, false),
                 &row.timestamp,
                 &row.text,
             ));
@@ -184,7 +193,7 @@ fn replies_by_root(ai: &AiState) -> HashMap<&str, Vec<wire::LogEvent>> {
         if let Some(root) = row.in_reply_to.as_deref() {
             replies.entry(root).or_default().push(reply(
                 &row.id,
-                &row.author,
+                comment_author(row),
                 &row.timestamp,
                 &row.comment,
             ));
@@ -196,7 +205,7 @@ fn replies_by_root(ai: &AiState) -> HashMap<&str, Vec<wire::LogEvent>> {
 struct ThreadRow<'a> {
     kind: wire::LogItemKind,
     side: &'a str,
-    author: &'a str,
+    author: String,
     at: &'a str,
     body: &'a str,
     resolved: bool,
@@ -213,7 +222,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
                 wire::LogItemKind::Note
             },
             side: &row.side,
-            author: &row.author,
+            author: display_author(&row.author, false),
             at: &row.timestamp,
             body: &row.text,
             resolved: row.resolved,
@@ -228,7 +237,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
         CommentRef::GithubComment(row) => ThreadRow {
             kind: wire::LogItemKind::Comment,
             side: &row.side,
-            author: &row.author,
+            author: comment_author(row),
             at: &row.timestamp,
             body: &row.comment,
             resolved: row.resolved,
@@ -270,7 +279,7 @@ fn thread_item(
         line: at.line_start.map(count),
         line_end: at.line_end.map(count),
         side: row.side.to_string(),
-        author: display_author(row.author),
+        author: row.author,
         at: row.at.to_string(),
         title: String::new(),
         body_markdown: row.body.to_string(),
@@ -298,22 +307,42 @@ fn finding_items(content: &TabContent) -> Vec<wire::LogItem> {
         .collect()
 }
 
-fn fixed_record<'a>(ai: &'a AiState, finding: &Finding) -> Option<&'a FindingDisposition> {
+fn identity(path: &str, finding: &Finding) -> String {
+    finding_key(path, finding.line_start, finding.hunk_index, &finding.title)
+}
+
+fn recorded(record: &FindingDisposition) -> (Option<i64>, &str) {
+    (instant(&record.recorded_at), &record.recorded_at)
+}
+
+fn fixed_record<'a>(
+    ai: &'a AiState,
+    path: &str,
+    finding: &Finding,
+) -> Option<&'a FindingDisposition> {
+    let key = identity(path, finding);
     ai.dispositions
         .iter()
         .flat_map(|held| &held.dispositions)
-        .filter(|record| record.kind == DispositionKind::Fixed && record.finding_id == finding.id)
-        .max_by(|a, b| a.recorded_at.cmp(&b.recorded_at))
+        .filter(|record| record.kind == DispositionKind::Fixed && record.key == key)
+        .max_by(|a, b| recorded(a).cmp(&recorded(b)))
 }
 
 fn finding_item(ai: &AiState, created_at: &str, path: &str, finding: &Finding) -> wire::LogItem {
     let mut events: Vec<wire::LogEvent> = finding
         .responses
         .iter()
-        .map(|response| reply(&response.id, "AI", &response.timestamp, &response.text))
+        .map(|response| {
+            reply(
+                &response.id,
+                "AI".to_string(),
+                &response.timestamp,
+                &response.text,
+            )
+        })
         .collect();
     if finding.resolved {
-        let fixed = fixed_record(ai, finding);
+        let fixed = fixed_record(ai, path, finding);
         let at = if finding.resolved_at.is_empty() {
             fixed.map_or("", |record| record.recorded_at.as_str())
         } else {
@@ -372,25 +401,19 @@ const fn disposition_name(kind: DispositionKind) -> &'static str {
 }
 
 fn dismissed_items(ai: &AiState) -> Vec<wire::LogItem> {
-    let present: HashSet<&str> = ai
+    let present: HashSet<String> = ai
         .review
         .iter()
-        .flat_map(|review| review.files.values())
-        .flat_map(|file| &file.findings)
-        .map(|finding| finding.id.as_str())
+        .flat_map(|review| &review.files)
+        .flat_map(|(path, file)| file.findings.iter().map(|finding| identity(path, finding)))
         .collect();
     let mut newest: HashMap<&str, &FindingDisposition> = HashMap::new();
     for record in ai.dispositions.iter().flat_map(|held| &held.dispositions) {
-        if record.kind.keeps_finding() || present.contains(record.finding_id.as_str()) {
+        if record.kind.keeps_finding() || present.contains(&record.key) {
             continue;
         }
-        let id = if record.finding_id.is_empty() {
-            record.key.as_str()
-        } else {
-            record.finding_id.as_str()
-        };
-        let slot = newest.entry(id).or_insert(record);
-        if record.recorded_at >= slot.recorded_at {
+        let slot = newest.entry(record.key.as_str()).or_insert(record);
+        if recorded(record) >= recorded(slot) {
             *slot = record;
         }
     }
@@ -398,18 +421,18 @@ fn dismissed_items(ai: &AiState) -> Vec<wire::LogItem> {
     records.sort_by(|a, b| a.0.cmp(b.0));
     records
         .into_iter()
-        .map(|(id, record)| dismissed_item(id, record))
+        .map(|(key, record)| dismissed_item(key, record))
         .collect()
 }
 
-fn dismissed_item(id: &str, record: &FindingDisposition) -> wire::LogItem {
+fn dismissed_item(key: &str, record: &FindingDisposition) -> wire::LogItem {
     let dismissal = wire::LogEvent {
         body_markdown: record.reason.clone().unwrap_or_default(),
         disposition: Some(disposition_name(record.kind).to_string()),
         ..event(wire::LogEventKind::Dismissed, &record.recorded_at)
     };
     wire::LogItem {
-        id: id.to_string(),
+        id: format!("dismissed:{key}"),
         kind: wire::LogItemKind::Finding,
         file: record.file.clone(),
         line: record.line_start.map(count),

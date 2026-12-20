@@ -12,16 +12,16 @@ pub fn log(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, Re
         desktop.service.request_load(entry.key, &entry.descriptor);
         return Ok((0, Resource::Log(Box::default())));
     };
-    let listed: HashSet<TabKey> = desktop
-        .service
-        .registry()
-        .tabs_view()
-        .tabs
-        .iter()
-        .map(|entry| entry.key)
-        .collect();
-    desktop.log_cache.forget_except(&listed);
-    let (version, log) = desktop.log_cache.log(&content);
+    let (version, log) = desktop.log_cache.log(&content, || {
+        desktop
+            .service
+            .registry()
+            .tabs_view()
+            .tabs
+            .iter()
+            .map(|entry| entry.key)
+            .collect::<HashSet<TabKey>>()
+    });
     Ok((version, Resource::Log(Box::new((*log).clone()))))
 }
 

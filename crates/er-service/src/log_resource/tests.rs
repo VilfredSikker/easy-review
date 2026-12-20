@@ -177,8 +177,13 @@ fn code_at_the_time_is_the_line_with_its_context_and_empty_when_none_was_saved()
     assert!(code("q-none").is_empty());
 }
 
+fn key(file: &str, line: Option<usize>, title: &str) -> String {
+    er_core::identity::finding_key(file, line, None, title)
+}
+
 #[test]
 fn a_fixed_finding_is_resolved_and_a_dismissed_one_stays_from_its_disposition() {
+    let gone = key("src/b.rs", Some(7), "Gone");
     let content = content_with(
         json!({
             "review": { "version": 1, "diff_hash": "h", "created_at": "2026-12-20T08:00:00Z",
@@ -190,12 +195,13 @@ fn a_fixed_finding_is_resolved_and_a_dismissed_one_stays_from_its_disposition() 
                       "resolved": true },
                 ] } } },
             "dispositions": { "dispositions": [
-                { "key": "k-fixed", "finding_id": "f-fixed", "file": "src/a.rs", "title": "Fixed",
-                  "kind": "fixed", "reason": "added the check", "recorded_at": "2026-12-20T09:00:00Z" },
-                { "key": "k-wrong", "finding_id": "f-gone", "file": "src/b.rs", "line_start": 7,
+                { "key": key("src/a.rs", None, "Fixed"), "finding_id": "f-other", "file": "src/a.rs",
+                  "title": "Fixed", "kind": "fixed", "reason": "added the check",
+                  "recorded_at": "2026-12-20T09:00:00Z" },
+                { "key": &gone, "finding_id": "f-gone", "file": "src/b.rs", "line_start": 7,
                   "title": "Gone", "severity": "low", "kind": "wrong", "reason": "not a bug",
-                  "recorded_at": "2026-12-20T07:00:00Z" },
-                { "key": "k-wrong", "finding_id": "f-gone", "file": "src/b.rs", "line_start": 7,
+                  "recorded_at": "2026-12-20T08:00:00+01:00" },
+                { "key": &gone, "finding_id": "f-gone-again", "file": "src/b.rs", "line_start": 7,
                   "title": "Gone", "severity": "low", "kind": "intentional",
                   "recorded_at": "2026-12-20T07:30:00Z" },
             ] },
@@ -203,17 +209,17 @@ fn a_fixed_finding_is_resolved_and_a_dismissed_one_stays_from_its_disposition() 
         Vec::new(),
     );
     let log = log_resource(&content);
+    let gone_id = format!("dismissed:{gone}");
     let mut statuses = rows(&log);
     statuses.sort_by(|a, b| a.0.cmp(&b.0));
-    assert_eq!(
-        statuses,
-        [
-            ("f-fixed".to_string(), Some(wire::LogStatus::Resolved)),
-            ("f-gone".to_string(), Some(wire::LogStatus::Dismissed)),
-            ("f-open".to_string(), Some(wire::LogStatus::Open)),
-        ]
-    );
-    assert_eq!(rows(&log)[0].0, "f-gone");
+    let mut expected = vec![
+        (gone_id.clone(), Some(wire::LogStatus::Dismissed)),
+        ("f-fixed".to_string(), Some(wire::LogStatus::Resolved)),
+        ("f-open".to_string(), Some(wire::LogStatus::Open)),
+    ];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(statuses, expected);
+    assert_eq!(rows(&log)[0].0, gone_id);
     let fixed = &item(&log, "f-fixed").events[0];
     assert_eq!(
         (
@@ -229,14 +235,79 @@ fn a_fixed_finding_is_resolved_and_a_dismissed_one_stays_from_its_disposition() 
             Some("fixed")
         )
     );
-    let gone = item(&log, "f-gone");
-    assert_eq!((gone.file.as_str(), gone.line), ("src/b.rs", Some(7)));
-    assert!(gone.code_at_the_time.is_empty());
-    assert_eq!(gone.events.len(), 1);
-    assert_eq!(gone.events[0].disposition.as_deref(), Some("intentional"));
+    let dismissed = item(&log, &gone_id);
+    assert_eq!(
+        (dismissed.file.as_str(), dismissed.line),
+        ("src/b.rs", Some(7))
+    );
+    assert!(dismissed.code_at_the_time.is_empty());
+    assert_eq!(dismissed.events.len(), 1);
+    assert_eq!(
+        dismissed.events[0].disposition.as_deref(),
+        Some("intentional")
+    );
     let open = item(&log, "f-open");
     assert_eq!(open.events[0].kind, wire::LogEventKind::Reply);
     assert_eq!(open.code_at_the_time.len(), 1);
+}
+
+#[test]
+fn a_dismissed_finding_whose_id_a_new_finding_reuses_keeps_its_own_row() {
+    let content = content_with(
+        json!({
+            "review": { "version": 1, "diff_hash": "h2", "created_at": "2026-12-20T10:00:00Z",
+                "files": { "src/a.rs": { "risk": "low", "findings": [
+                    { "id": "f-1", "severity": "high", "title": "A new bug", "confidence": "confirmed",
+                      "line_start": 9 },
+                ] } } },
+            "dispositions": { "dispositions": [
+                { "key": key("src/a.rs", Some(3), "An old bug"), "finding_id": "f-1",
+                  "file": "src/a.rs", "line_start": 3, "title": "An old bug", "kind": "wrong",
+                  "diff_hash": "h1", "recorded_at": "2026-12-20T09:00:00Z" },
+            ] },
+        }),
+        Vec::new(),
+    );
+    let log = log_resource(&content);
+    let found: Vec<_> = log
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            wire::LogEntry::Item(item) => Some((item.id.clone(), item.title.clone(), item.status)),
+            wire::LogEntry::Commit(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                format!("dismissed:{}", key("src/a.rs", Some(3), "An old bug")),
+                "An old bug".to_string(),
+                wire::LogStatus::Dismissed
+            ),
+            (
+                "f-1".to_string(),
+                "A new bug".to_string(),
+                wire::LogStatus::Open
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_empty_github_author_is_not_you() {
+    let content = content_with(
+        json!({ "comments": { "version": 1, "diff_hash": "", "comments": [
+            { "id": "c-gh", "timestamp": "", "file": "src/a.rs", "hunk_index": null,
+              "line_start": 3, "comment": "c", "source": "github", "author": "" },
+            { "id": "c-local", "timestamp": "", "file": "src/a.rs", "hunk_index": null,
+              "line_start": 3, "comment": "c", "source": "local", "author": "" },
+        ] } }),
+        Vec::new(),
+    );
+    let log = log_resource(&content);
+    assert_eq!(item(&log, "c-gh").author, "");
+    assert_eq!(item(&log, "c-local").author, "You");
 }
 
 #[test]
@@ -248,8 +319,8 @@ fn the_cache_answers_the_built_log_until_the_version_moves() {
         Vec::new(),
     );
     let cache = LogCache::default();
-    let (version, first) = cache.log(&content);
-    let (again, second) = cache.log(&content);
+    let (version, first) = cache.log(&content, Default::default);
+    let (again, second) = cache.log(&content, Default::default);
     assert_eq!((version, again), (log_version(&content), version));
     assert!(Arc::ptr_eq(&first, &second));
 
@@ -264,11 +335,15 @@ fn the_cache_answers_the_built_log_until_the_version_moves() {
         stamp: content.ai.stamp.clone(),
         extras: content.ai.extras.clone(),
     });
-    let (next, rebuilt) = cache.log(&moved);
+    let (next, rebuilt) = cache.log(&moved, || std::iter::once(moved.key).collect());
     assert!(next > version);
     assert!(rebuilt.entries.is_empty());
 
-    cache.forget_except(&std::collections::HashSet::new());
-    let (_, fresh) = cache.log(&moved);
+    let (_, kept) = cache.log(&moved, Default::default);
+    assert!(Arc::ptr_eq(&rebuilt, &kept));
+
+    let other = content_with(json!({}), Vec::new());
+    let _ = cache.log(&other, || std::iter::once(other.key).collect());
+    let (_, fresh) = cache.log(&moved, Default::default);
     assert!(!Arc::ptr_eq(&rebuilt, &fresh));
 }

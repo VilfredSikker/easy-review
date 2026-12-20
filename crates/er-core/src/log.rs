@@ -62,19 +62,22 @@ pub fn instant(at: &str) -> Option<i64> {
     let at = at.trim();
     let (date, time) = at.split_once(['T', 't', ' '])?;
     let mut date = date.split('-');
-    let year: i64 = date.next()?.parse().ok()?;
-    let month: i64 = date.next()?.parse().ok()?;
-    let day: i64 = date.next()?.parse().ok()?;
+    let year = number(date.next()?, 4)?;
+    let month = number(date.next()?, 2)?;
+    let day = number(date.next()?, 2)?;
     if date.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
     let zone_at = time.find(['Z', 'z', '+', '-']).unwrap_or(time.len());
     let (clock, zone) = time.split_at(zone_at);
-    let clock = clock.split('.').next()?;
+    let (clock, fraction) = clock.split_once('.').unwrap_or((clock, "0"));
+    if fraction.is_empty() || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let mut clock = clock.split(':');
-    let hour: i64 = clock.next()?.parse().ok()?;
-    let minute: i64 = clock.next()?.parse().ok()?;
-    let second: i64 = clock.next().map_or(Some(0), |s| s.parse().ok())?;
+    let hour = number(clock.next()?, 2)?;
+    let minute = number(clock.next()?, 2)?;
+    let second = clock.next().map_or(Some(0), |s| number(s, 2))?;
     if clock.next().is_some() || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
@@ -83,24 +86,32 @@ pub fn instant(at: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3_600 + minute * 60 + second - offset)
 }
 
+fn number(text: &str, width: usize) -> Option<i64> {
+    if text.len() != width || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
 fn zone_offset(zone: &str) -> Option<i64> {
     if zone.is_empty() || zone.eq_ignore_ascii_case("z") {
         return Some(0);
     }
-    let (sign, rest) = zone.split_at(1);
-    let sign = if sign == "-" { -1 } else { 1 };
-    let digits: Vec<i64> = rest
-        .chars()
-        .filter_map(|c| c.to_digit(10))
-        .map(i64::from)
-        .collect();
-    let [h1, h2, m1, m2] = digits[..] else {
-        return None;
+    let sign = match zone.as_bytes().first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
     };
-    if rest.len() > 5 {
+    let rest = zone.get(1..)?;
+    let (hours, minutes) = rest
+        .split_once(':')
+        .or_else(|| (rest.len() == 4 && rest.is_ascii()).then(|| rest.split_at(2)))?;
+    let hours = number(hours, 2)?;
+    let minutes = number(minutes, 2)?;
+    if hours > 23 || minutes > 59 {
         return None;
     }
-    Some(sign * ((h1 * 10 + h2) * 3_600 + (m1 * 10 + m2) * 60))
+    Some(sign * (hours * 3_600 + minutes * 60))
 }
 
 const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
@@ -137,6 +148,25 @@ mod tests {
         assert_eq!(instant("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(instant(""), None);
         assert_eq!(instant("yesterday"), None);
+        assert_eq!(
+            instant("2026-12-20T10:00:00+0100"),
+            instant("2026-12-20T09:00:00Z")
+        );
+        for hostile in [
+            "99999999999999999-01-01T00:00:00Z",
+            "-9999-01-01T00:00:00Z",
+            "2026-12-20T10:00:00.x1Z",
+            "2026-12-20T10:00:00.Z",
+            "2026-12-20T10:00:00+1:00",
+            "2026-12-20T10:00:00+01:0",
+            "2026-12-20T10:00:00+99:00",
+            "2026-12-20T10:00:00+01:00:00",
+            "2026-12-20T+1:00:00Z",
+            "2026-12-20T10:00:00Q",
+            "2026-12-20T10:00:00+aé1",
+        ] {
+            assert_eq!(instant(hostile), None, "{hostile}");
+        }
     }
 
     #[test]
