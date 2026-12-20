@@ -6,7 +6,7 @@ use crate::relocate::Side;
 use crate::review::{Confidence, FindingMark};
 use crate::review_flow::{plan_for_triage, FlowDepth};
 use crate::triage::TriageReview;
-use crate::workflow::{WorkflowKind, WorkflowOutcome, WorkflowRecord};
+use crate::workflow::{StageKind, StageStatus, WorkflowKind, WorkflowOutcome, WorkflowRecord};
 
 pub const DEFAULT_BOT_LOGIN: &str = "github-actions[bot]";
 
@@ -14,36 +14,98 @@ pub const EXIT_CLEAN: u8 = 0;
 pub const EXIT_IMPORTANT: u8 = 1;
 pub const EXIT_ERROR: u8 = 2;
 
-pub const CI_TOKEN_VARS: [&str; 4] = [
+pub const GITHUB_TOKEN_VARS: [&str; 6] = [
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
+    "ACTIONS_RUNTIME_TOKEN",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub const GITHUB_TOKEN_PREFIXES: [&str; 6] =
+    ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
+
+pub fn github_token_holders<'a>(env: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
+    let mut names: Vec<String> = env
+        .into_iter()
+        .filter(|(name, value)| {
+            let value = value.trim();
+            (GITHUB_TOKEN_VARS.contains(name) && !value.is_empty())
+                || GITHUB_TOKEN_PREFIXES
+                    .iter()
+                    .any(|prefix| value.starts_with(prefix))
+        })
+        .map(|(name, _)| name.to_string())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReviewOutcome {
+    pub recorded: bool,
     pub complete: bool,
     pub depth: Option<WorkflowKind>,
     pub capped_from_deep: bool,
+    pub skipped: bool,
+    pub failed_lenses: Vec<String>,
+}
+
+impl ReviewOutcome {
+    pub fn missing() -> Self {
+        Self::default()
+    }
 }
 
 pub fn review_outcome(record: &WorkflowRecord, triage: Option<&TriageReview>) -> ReviewOutcome {
-    let triage_depth = triage.and_then(plan_for_triage).map(|(depth, _)| depth);
+    let plan = triage.map(plan_for_triage);
+    let complete = record.outcome == Some(WorkflowOutcome::Complete);
     ReviewOutcome {
-        complete: record.outcome == Some(WorkflowOutcome::Complete),
+        recorded: true,
+        complete,
         depth: record.kind,
-        capped_from_deep: triage_depth == Some(FlowDepth::Deep)
+        capped_from_deep: matches!(&plan, Some(Some((FlowDepth::Deep, _))))
             && record.kind == Some(WorkflowKind::Standard),
+        skipped: complete && matches!(plan, Some(None)),
+        failed_lenses: record
+            .stages
+            .iter()
+            .filter(|stage| {
+                stage.stage == StageKind::Finding && stage.status == StageStatus::Failed
+            })
+            .map(|stage| {
+                stage
+                    .id
+                    .strip_prefix("finding:")
+                    .unwrap_or(&stage.id)
+                    .to_string()
+            })
+            .collect(),
     }
 }
 
 pub fn summary_notes(outcome: &ReviewOutcome) -> Vec<String> {
     let mut notes = Vec::new();
+    if !outcome.recorded {
+        notes.push(
+            "The review step recorded no review: it refused or failed before the review flow started.".to_string(),
+        );
+        return notes;
+    }
     if outcome.capped_from_deep {
         notes.push(
             "Triage asked for a Deep review; the PR bot ran Standard, since Deep needs a person to confirm its cost and accept its result.".to_string(),
         );
+    }
+    if outcome.skipped {
+        notes.push("Triage judged that this change needs no review, so no finder ran.".to_string());
+    }
+    for lens in &outcome.failed_lenses {
+        notes.push(format!(
+            "The {lens} finder failed, so its findings are missing from this review."
+        ));
     }
     if !outcome.complete {
         notes.push("The review did not finish, so its findings were not graded.".to_string());
@@ -113,11 +175,62 @@ pub fn exit_code(complete: bool, important: usize) -> u8 {
     }
 }
 
-pub fn has_credential_header(local_config: &str) -> bool {
-    local_config.lines().any(|line| {
-        let key = line.split_whitespace().next().unwrap_or_default();
-        let key = key.to_ascii_lowercase();
-        (key.starts_with("http.") && key.ends_with(".extraheader")) || key == "http.extraheader"
+pub fn stored_credentials(listing: &str, ci: bool) -> Vec<String> {
+    let parts: Vec<&str> = listing.split('\0').collect();
+    let mut found = Vec::new();
+    for pair in parts.chunks(2) {
+        let [scope, entry] = pair else {
+            continue;
+        };
+        let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+        let lower = key.to_ascii_lowercase();
+        let reason = if lower == "http.extraheader"
+            || (lower.starts_with("http.") && lower.ends_with(".extraheader"))
+        {
+            Some("an http extraheader")
+        } else if (lower.starts_with("remote.")
+            && (lower.ends_with(".url") || lower.ends_with(".pushurl"))
+            && url_has_credential(value))
+            || (lower.starts_with("url.") && (url_has_credential(key) || url_has_credential(value)))
+        {
+            Some("a URL with credentials")
+        } else if ci
+            && lower.starts_with("credential.")
+            && lower.ends_with("helper")
+            && !value.trim().is_empty()
+        {
+            Some("a credential helper")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            let shown = if lower.starts_with("url.") {
+                "url.<redacted>".to_string()
+            } else {
+                key.to_string()
+            };
+            let line = format!("{reason} ({scope} config {shown})");
+            if !found.contains(&line) {
+                found.push(line);
+            }
+        }
+    }
+    found
+}
+
+fn url_has_credential(text: &str) -> bool {
+    let parts: Vec<&str> = text.split("://").collect();
+    parts.windows(2).any(|pair| {
+        let scheme = pair[0]
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let authority = pair[1].split(['/', '?', '#']).next().unwrap_or_default();
+        let Some((userinfo, _)) = authority.rsplit_once('@') else {
+            return false;
+        };
+        !userinfo.is_empty() && (userinfo.contains(':') || scheme.starts_with("http"))
     })
 }
 
@@ -393,6 +506,39 @@ mod tests {
 
         let running = review_outcome(&record(WorkflowKind::Quick, None), None);
         assert!(!running.complete);
+
+        let missing = summary_notes(&ReviewOutcome::missing());
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].contains("recorded no review"), "{missing:?}");
+
+        let skip = triage(TriageVerdictPrimary::Skip);
+        let mut skipped = record(WorkflowKind::Quick, Some(WorkflowOutcome::Complete));
+        skipped.kind = None;
+        let skipped = review_outcome(&skipped, Some(&skip));
+        assert!(skipped.skipped);
+        assert!(summary_notes(&skipped)[0].contains("needs no review"));
+
+        let mut partial = record(WorkflowKind::Standard, Some(WorkflowOutcome::Complete));
+        partial.stages = ["general", "security"]
+            .iter()
+            .map(|lens| crate::workflow::StageRecord {
+                id: format!("finding:{lens}"),
+                stage: StageKind::Finding,
+                label: (*lens).into(),
+                status: if *lens == "security" {
+                    StageStatus::Failed
+                } else {
+                    StageStatus::Complete
+                },
+                output: String::new(),
+                diff_hash: "h".into(),
+            })
+            .collect();
+        let partial = review_outcome(&partial, Some(&expert));
+        assert_eq!(partial.failed_lenses, vec!["security".to_string()]);
+        assert!(summary_notes(&partial)
+            .iter()
+            .any(|note| note.contains("security finder failed")));
     }
 
     #[test]
@@ -403,19 +549,86 @@ mod tests {
         assert_eq!(exit_code(false, 3), EXIT_ERROR);
     }
 
+    fn listing(entries: &[(&str, &str)]) -> String {
+        entries
+            .iter()
+            .flat_map(|(scope, entry)| [*scope, "\0", *entry, "\0"])
+            .collect()
+    }
+
     #[test]
-    fn a_stored_credential_header_is_found_in_any_case() {
-        assert!(has_credential_header(
-            "http.https://github.com/.extraheader AUTHORIZATION: basic xxx\n"
-        ));
-        assert!(has_credential_header(
-            "HTTP.https://ghe.example/.ExtraHeader x\n"
-        ));
-        assert!(has_credential_header("http.extraheader x\n"));
-        assert!(!has_credential_header(
-            "core.bare false\nremote.origin.url x\n"
-        ));
-        assert!(!has_credential_header(""));
+    fn stored_credentials_are_found_in_every_scope_and_never_echoed() {
+        let found = stored_credentials(
+            &listing(&[
+                (
+                    "local",
+                    "http.https://github.com/.extraheader\nAUTHORIZATION: basic SECRET",
+                ),
+                ("worktree", "HTTP.ExtraHeader\nx"),
+                (
+                    "local",
+                    "remote.origin.url\nhttps://x-access-token:SECRET@github.com/o/r",
+                ),
+                (
+                    "command",
+                    "remote.up.pushurl\nhttps://SECRET@github.com/o/r",
+                ),
+                (
+                    "global",
+                    "url.https://u:SECRET@github.com/.insteadof\nhttps://github.com/",
+                ),
+                ("local", "remote.ssh.url\nssh://git@github.com/o/r"),
+                ("local", "remote.scp.url\ngit@github.com:o/r.git"),
+                ("local", "remote.plain.url\nhttps://github.com/o/r"),
+                ("global", "credential.helper\nstore"),
+                ("local", "core.bare\nfalse"),
+                ("local", "core.flag"),
+            ]),
+            false,
+        );
+        assert_eq!(found.len(), 5, "{found:?}");
+        assert!(
+            found.iter().all(|line| !line.contains("SECRET")),
+            "{found:?}"
+        );
+        assert!(found[0].contains("local config http.https://github.com/.extraheader"));
+        assert!(found[1].contains("worktree config"));
+        assert!(found[4].contains("url.<redacted>"));
+
+        let in_ci = stored_credentials(
+            &listing(&[
+                ("global", "credential.helper\nstore"),
+                (
+                    "local",
+                    "credential.https://github.com.helper\n!gh auth git-credential",
+                ),
+                ("local", "credential.helper\n"),
+            ]),
+            true,
+        );
+        assert_eq!(in_ci.len(), 2, "{in_ci:?}");
+        assert!(stored_credentials("", true).is_empty());
+    }
+
+    #[test]
+    fn github_tokens_are_found_by_name_and_by_prefix() {
+        let holders = github_token_holders([
+            ("GITHUB_TOKEN", "x"),
+            ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "y"),
+            ("INPUT_TOKEN", "ghs_abc"),
+            ("SOMETHING", " github_pat_abc"),
+            ("GH_TOKEN", ""),
+            ("HOME", "/root"),
+        ]);
+        assert_eq!(
+            holders,
+            vec![
+                "ACTIONS_ID_TOKEN_REQUEST_TOKEN".to_string(),
+                "GITHUB_TOKEN".to_string(),
+                "INPUT_TOKEN".to_string(),
+                "SOMETHING".to_string(),
+            ]
+        );
     }
 
     #[test]

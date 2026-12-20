@@ -54,7 +54,7 @@ fn review(args: &ReviewArgs) -> Result<u8> {
     if !args.post {
         start_review(&ports, args, &target)?;
     }
-    let stored = pr_bot::read_review(&target)?;
+    let stored = pr_bot::read_review(&target, args.post)?;
     let mut report = pr_bot::report(&target, &stored);
     if args.post {
         let bot_login = args
@@ -68,7 +68,7 @@ fn review(args: &ReviewArgs) -> Result<u8> {
             PostInputs {
                 complete: stored.outcome.complete,
                 findings: &stored.findings,
-                notes: pr_bot::summary_notes(&stored.outcome),
+                notes: stored.notes.clone(),
                 diff: &stored.diff,
                 bot_login: &bot_login,
             },
@@ -91,13 +91,13 @@ fn start_review(ports: &Ports, args: &ReviewArgs, target: &PrTarget) -> Result<(
             None => bail!("pass --base <ref> (the ref the pull request merges into)"),
         },
     };
-    let lookup = |name: &str| env(name);
-    pr_bot::refuse_token_in_ci(&lookup)?;
-    pr_bot::refuse_stored_credential(ports, &target.repo_root)?;
+    let vars = pr_bot::EnvVars::from_process();
+    pr_bot::refuse_token_in_ci(&vars)?;
+    pr_bot::refuse_stored_credential(ports, &target.repo_root, vars.on_actions())?;
     let (config, load_error) = er_service::config::load_global_config_checked();
     if let Some(error) = load_error {
         bail!("{}", error.banner());
     }
-    pr_bot::preflight_agents(&config, &lookup)?;
+    pr_bot::preflight_agents(&config, &vars)?;
     pr_bot::run_review(ports, &config, target, &base)
 }

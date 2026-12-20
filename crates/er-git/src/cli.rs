@@ -111,6 +111,7 @@ pub trait Git: Send + Sync {
     ) -> Result<String, GitError>;
     fn ls_remote(&self, root: &str, remote: &str, refname: &str) -> Result<String, GitError>;
     fn config_get_regexp(&self, root: &str, pattern: &str) -> Result<String, GitError>;
+    fn config_list_all(&self, root: &str) -> Result<String, GitError>;
     fn rev_list_count(&self, root: &str, range: &str) -> Result<String, GitError>;
     fn branch_merged(&self, root: &str, base: &str) -> Result<String, GitError>;
 }
@@ -354,6 +355,10 @@ impl Git for CliGit {
 
     fn config_get_regexp(&self, root: &str, pattern: &str) -> Result<String, GitError> {
         crate::status::git_config_get_regexp(root, pattern)
+    }
+
+    fn config_list_all(&self, root: &str) -> Result<String, GitError> {
+        crate::status::git_config_list_all(root, &[])
     }
 
     fn rev_list_count(&self, root: &str, range: &str) -> Result<String, GitError> {

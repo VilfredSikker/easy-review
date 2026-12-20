@@ -16,14 +16,7 @@ pub struct ProviderSpec {
     strip_github_token: bool,
 }
 
-pub const GITHUB_TOKEN_VARS: [&str; 6] = [
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-    "ACTIONS_RUNTIME_TOKEN",
-    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-];
+pub use er_core::pr_bot::GITHUB_TOKEN_VARS;
 
 impl ProviderSpec {
     pub fn new(

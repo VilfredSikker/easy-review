@@ -7,14 +7,13 @@ use anyhow::{anyhow, bail, Context, Result};
 use er_core::change_facts::OwnedRepoRules;
 use er_core::config::ErConfig;
 use er_core::pr_bot::{
-    confirmed_findings, has_credential_header, missing_provider_keys, review_outcome, PrBotReport,
-    ReviewOutcome, CI_TOKEN_VARS,
+    confirmed_findings, github_token_holders, missing_provider_keys, review_outcome,
+    stored_credentials, PrBotReport, ReviewOutcome,
 };
 use er_core::pr_bot_post::PrBotFindingInput;
 use er_core::review_flow::FlowState;
 use er_core::review_md::ReviewMdSource;
 use er_core::task_target::BackgroundTaskTarget;
-use er_git::GitError;
 use er_github::ports::Ports;
 
 use crate::actor::WorkspaceDeps;
@@ -30,8 +29,41 @@ pub use post::{post_findings, PostInputs};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_secs(1);
+const STUCK_AFTER_STANDARD: Duration = Duration::from_secs(60);
 
-pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+#[derive(Debug, Clone, Default)]
+pub struct EnvVars(Vec<(String, String)>);
+
+impl EnvVars {
+    pub fn new(vars: Vec<(String, String)>) -> Self {
+        Self(vars)
+    }
+
+    pub fn from_process() -> Self {
+        Self(
+            std::env::vars_os()
+                .map(|(name, value)| {
+                    (
+                        name.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+    }
+
+    pub fn on_actions(&self) -> bool {
+        self.get("GITHUB_ACTIONS") == Some("true")
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrTarget {
@@ -76,41 +108,42 @@ pub fn resolve_target(ports: &Ports, dir: &str, repo: Option<&str>, pr: u64) -> 
     })
 }
 
-pub fn refuse_stored_credential(ports: &Ports, repo_root: &str) -> Result<()> {
-    let config = match ports.git.config_get_regexp(repo_root, "extraheader") {
-        Ok(config) => config,
-        Err(GitError::Failed { stderr, .. }) if stderr.trim().is_empty() => String::new(),
-        Err(error) => bail!("cannot read this repository's git config: {error}"),
-    };
-    if has_credential_header(&config) {
-        bail!(
-            "this checkout stores a GitHub credential in .git/config (http.<url>.extraheader), \
-             where an agent could read it; check out with persist-credentials: false (ADR 0137)"
-        );
-    }
-    Ok(())
-}
-
-pub fn refuse_token_in_ci(env: Env<'_>) -> Result<()> {
-    if env("GITHUB_ACTIONS").as_deref() != Some("true") {
+pub fn refuse_stored_credential(ports: &Ports, repo_root: &str, on_actions: bool) -> Result<()> {
+    let listing = ports
+        .git
+        .config_list_all(repo_root)
+        .map_err(|error| anyhow!("cannot read this repository's git config: {error}"))?;
+    let found = stored_credentials(&listing, on_actions);
+    if found.is_empty() {
         return Ok(());
     }
-    let held: Vec<&str> = CI_TOKEN_VARS
-        .iter()
-        .copied()
-        .filter(|var| env(var).is_some_and(|value| !value.is_empty()))
-        .collect();
+    bail!(
+        "the git config this checkout reads stores a credential an agent could use: {}. \
+         Check out with persist-credentials: false and remove it before reviewing (ADR 0137)",
+        found.join("; ")
+    )
+}
+
+pub fn refuse_token_in_ci(env: &EnvVars) -> Result<()> {
+    if !env.on_actions() {
+        return Ok(());
+    }
+    let held = github_token_holders(
+        env.0
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+    );
     if held.is_empty() {
         return Ok(());
     }
     bail!(
-        "the review step holds a GitHub token ({}); give the token only to the step that runs \
+        "the review step holds a GitHub token in {}; give the token only to the job that runs \
          `er review --post`, which starts no agent (ADR 0137)",
         held.join(", ")
     )
 }
 
-pub fn preflight_agents(config: &ErConfig, env: Env<'_>) -> Result<()> {
+pub fn preflight_agents(config: &ErConfig, env: &EnvVars) -> Result<()> {
     let pools = er_agent::flow_providers::resolve_review_models(&config.ai_hub).map_err(|error| {
         anyhow!("no review agent is ready: {error:#}. Install an agent CLI and configure it in agents.toml")
     })?;
@@ -120,7 +153,7 @@ pub fn preflight_agents(config: &ErConfig, env: Env<'_>) -> Result<()> {
              and Standard models. Install one (for example `claude`) and configure it in agents.toml"
         );
     }
-    if env("GITHUB_ACTIONS").as_deref() != Some("true") {
+    if !env.on_actions() {
         return Ok(());
     }
     let providers: Vec<(String, String)> = pools
@@ -132,9 +165,7 @@ pub fn preflight_agents(config: &ErConfig, env: Env<'_>) -> Result<()> {
             Some((model.provider_id.clone(), provider.command.clone()))
         })
         .collect();
-    let missing = missing_provider_keys(&providers, |var| {
-        env(var).is_some_and(|value| !value.trim().is_empty())
-    });
+    let missing = missing_provider_keys(&providers, |var| env.get(var).is_some());
     if !missing.is_empty() {
         bail!(
             "no provider key is set for the review agents: {}. Pass the key to the review step as a secret",
@@ -171,16 +202,20 @@ pub fn run_review(ports: &Ports, config: &ErConfig, target: &PrTarget, base: &st
             COMMAND_TIMEOUT,
         )
         .map_err(|error| anyhow!("the review flow did not start: {error}"))?;
-    let mut capped = false;
+    let mut capped: Option<std::time::Instant> = None;
     loop {
         let view = handle.view();
         match flow_phase(&view, &er_dir) {
             Phase::Running => {}
-            Phase::AwaitingConfirmation if !capped => {
-                capped = true;
+            Phase::AwaitingConfirmation if capped.is_none() => {
+                capped = Some(std::time::Instant::now());
                 run_standard(&handle, context(), &er_dir)?;
             }
-            Phase::AwaitingConfirmation => {}
+            Phase::AwaitingConfirmation => {
+                if capped.is_some_and(|since| since.elapsed() > STUCK_AFTER_STANDARD) {
+                    bail!("the review flow still waits for a Deep confirmation after it was run as Standard; the review is incomplete");
+                }
+            }
             Phase::Over => return Ok(()),
             Phase::Missing => bail!("the review flow disappeared before it finished"),
         }
@@ -279,24 +314,34 @@ fn review_inputs(
 
 pub struct StoredReview {
     pub outcome: ReviewOutcome,
+    pub notes: Vec<String>,
     pub findings: Vec<PrBotFindingInput>,
     pub diff: String,
 }
 
-pub fn read_review(target: &PrTarget) -> Result<StoredReview> {
+pub fn read_review(target: &PrTarget, missing_is_incomplete: bool) -> Result<StoredReview> {
     let er_dir = target.bucket();
     let store = er_store::layout::store();
     let scope = er_store::Scope::dir(&er_dir)?;
     let record = er_store::kinds::workflow_record::load(&store, &scope)
-        .context("read the review's workflow record")?
-        .ok_or_else(|| {
-            anyhow!(
-                "no review of {}#{} is stored here; run `er review --pr {}` first, with the same ER_STORAGE_ROOT",
-                target.slug(),
-                target.pr,
-                target.pr
-            )
-        })?;
+        .context("read the review's workflow record")?;
+    let Some(record) = record else {
+        if missing_is_incomplete {
+            let outcome = ReviewOutcome::missing();
+            return Ok(StoredReview {
+                notes: summary_notes(&outcome),
+                outcome,
+                findings: Vec::new(),
+                diff: String::new(),
+            });
+        }
+        bail!(
+            "no review of {}#{} is stored here; run `er review --pr {}` first, with the same ER_STORAGE_ROOT",
+            target.slug(),
+            target.pr,
+            target.pr
+        );
+    };
     let triage = er_store::kinds::triage::load_triage_review(&er_dir);
     let outcome = review_outcome(&record, triage.as_ref());
     let findings = if outcome.complete {
@@ -307,6 +352,7 @@ pub fn read_review(target: &PrTarget) -> Result<StoredReview> {
     };
     let diff = er_store::kinds::prepared_inputs::read_diff_tmp(&er_dir).unwrap_or_default();
     Ok(StoredReview {
+        notes: summary_notes(&outcome),
         outcome,
         findings,
         diff,
