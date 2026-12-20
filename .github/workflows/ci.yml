@@ -35,6 +35,7 @@ jobs:
       mcp: ${{ github.event_name == 'push' || steps.filter.outputs.mcp == 'true' }}
       archmap: ${{ github.event_name == 'push' || steps.filter.outputs.archmap == 'true' }}
       browser: ${{ github.event_name == 'push' || steps.filter.outputs.browser == 'true' }}
+      prbot: ${{ github.event_name == 'push' || steps.filter.outputs.prbot == 'true' }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -73,6 +74,12 @@ jobs:
               - *ci
               - 'tools/er-arch-map/**'
               - 'scripts/er-map-tests.sh'
+            prbot:
+              - *ci
+              - 'action.yml'
+              - 'scripts/pr-bot/**'
+              - 'docs/examples/pr-bot.yml'
+              - 'docs/guide/pr-bot.html'
 
   test:
     name: Test
@@ -198,6 +205,16 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: ./scripts/er-map-tests.sh
+
+  pr-bot-action:
+    name: PR bot action
+    needs: changes
+    if: needs.changes.outputs.prbot == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck scripts/pr-bot/*.sh
+      - run: ./scripts/pr-bot/test.sh
 
   # Also the type check: the gate runs clippy with --workspace --all-targets,
   # which covers everything `cargo check --all-targets` did.

@@ -8,8 +8,8 @@ write` can post as the bot, approve, or push, so no agent may hold one.
 
 Built: the environment stripping, the checkout check, the author filter and
 mention neutralisation, and the split of `er review --pr` (review) from
-`er review --pr --post` (post, starting no agent). Not yet built: the workflow
-that runs the two as separate steps, which ER-142 adds.
+`er review --pr --post` (post, starting no agent), and the workflow that runs
+the two as separate jobs (`action.yml`, ER-142).
 
 ## Decisions
 
@@ -30,13 +30,17 @@ that runs the two as separate steps, which ER-142 adds.
   with `persist-credentials: false`, and `er review` refuses to start a
   headless review while such a header is set in the repository's local config. It refuses rather than deletes it,
   because `er` does not rewrite a repository's git config.
-- **Posting is a separate step from reviewing.** The review step has no
+- **Posting is a separate job from reviewing.** The review job has no
   GitHub token in its environment at all (on Actions `er review` refuses to
-  start when it finds one), and a later step, which starts no
-  agent, runs `er` with the token to post. Stripping a child's environment is
-  not enough when its parent holds the token: a process can read the starting
-  environment of another process of the same user, its parent included, from
-  `/proc/<pid>/environ`.
+  start when it finds one) and only `contents: read`, and a later job, which
+  starts no agent, runs `er` with the token to post. Stripping a child's
+  environment is not enough when its parent holds the token: a process can
+  read the starting environment of another process of the same user, its
+  parent included, from `/proc/<pid>/environ`. A later step of the same job is
+  not enough either: a process an agent leaves running outlives its step and
+  reads the post step's environment the same way, so the post runs on a fresh
+  machine. The post job takes the stored review as data (an artifact) and
+  installs `er` itself; it never runs a file the review job wrote.
 - **Only the bot's own comments count as existing.** A comment matches a
   finding only when its author is the bot's login and its last line is a
   well-formed marker. Anyone can write the marker: with the marker alone, the

@@ -73,6 +73,14 @@ cargo install --path crates/er-mcp
 Tool reference: [`crates/er-mcp/README.md`](crates/er-mcp/README.md).
 Skills installer: [`npm/skills`](npm/skills/) (`bunx @easy-review/skills`).
 
+## PR bot (GitHub Action)
+
+Runs the AI review flow on every push to a pull request and posts its Important, Confirmed findings as line comments
+and one summary, edited in place on the next push. The review job holds no GitHub token; a separate post job, which
+starts no agent, posts.
+
+Guide: [PR bot](https://vilfredsikker.github.io/easy-review/guide/pr-bot.html) — in-repo: [`docs/guide/pr-bot.html`](docs/guide/pr-bot.html), example workflow: [`docs/examples/pr-bot.yml`](docs/examples/pr-bot.yml).
+
 ## Herdr plugin
 
 [Herdr](https://herdr.dev) users can install the Easy Review plugin to open `er` in a workspace tab, auto-open review on new worktrees, and Ctrl-click GitHub PR links (`er --remote`). Listed on [herdr.dev/plugins](https://herdr.dev/plugins/).

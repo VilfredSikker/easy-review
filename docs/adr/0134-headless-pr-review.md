@@ -11,8 +11,8 @@ kept from the agents; this record covers what runs and what posts.
 
 Built: the Deep cap, the arbiter rule, the Confirmed and Important filter and
 the re-push listing, in `er review --pr` (ER-140b, ER-141b) over the pure
-posting plan in `crates/er-core/src/pr_bot_post.rs`. Not yet built: the
-workflow, which ER-142 adds.
+posting plan in `crates/er-core/src/pr_bot_post.rs`, and the workflow: the
+action in `action.yml` and the example in `docs/examples/pr-bot.yml` (ER-142).
 
 ## Decisions
 
@@ -27,8 +27,19 @@ workflow, which ER-142 adds.
   0003) points into the runner's temporary directory, so the job starts with
   no sidecars and leaves none behind. What a re-run needs is read back from
   the pull request, not from a cached bucket: a cache would carry one run's
-  output into the next, and a pull request from a fork could write into a
-  cache that a later run trusts.
+  output into the next, and a post step that found an earlier run's stored
+  review, after a review that failed before storing its own, would post that
+  review against the new commit.
+- **Memory is the one thing carried between runs.** The review job restores
+  the repository's `memory.json` (ADR 0131) from the Actions cache before the
+  review and saves it after; nothing else in the storage root is cached, and
+  no code index is (ADR 0133). The trust boundary is the cache's own scope:
+  Actions keeps a cache that a `pull_request` run saves to that pull request's
+  merge ref, so a run reads only memory saved by earlier runs of the same pull
+  request or by its base branch. A file a prompt-injected agent rewrote
+  therefore reaches only later reviews of the pull request whose author
+  injected it, who can inject each run directly anyway; fork pull requests get
+  no run at all.
 - **The agent CLI authenticates with an API key held as an Actions secret.**
   The provider's key (for example `ANTHROPIC_API_KEY`) is a repository or
   organisation secret, passed only to the review step's environment. The agent
@@ -68,7 +79,9 @@ workflow, which ER-142 adds.
 `er review --pr <n>` is the review step and `er review --pr <n> --post` is the
 post step; both print the result, as JSON with `--json`. The post step does not
 re-run the review: it reads the review the first step stored in the job's
-storage root, so both steps run with the same `ER_STORAGE_ROOT` and checkout.
+storage root, so both steps run with the same stored review and a checkout of
+the same commit. The workflow runs them as two jobs (ADR 0137) and hands the
+storage root's `repos/` from one to the other as an artifact.
 It reads no record of its own: the workflow record, triage and the graded
 findings are the sidecars the review already writes, so the PR bot adds no
 stored format.

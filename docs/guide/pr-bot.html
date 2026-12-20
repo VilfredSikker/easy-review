@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PR bot (GitHub Action) — easy-review docs</title>
+  <meta name="description" content="Run the er review flow on every push to a pull request with a GitHub Action, and get its Confirmed findings as line comments that are edited, not repeated, on the next push.">
+  <link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+  <main class="content">
+    <p class="eyebrow">Getting Started</p>
+    <h1>PR bot (GitHub Action)</h1>
+    <p class="lead">
+      The PR bot runs the <a href="ai-review.html">AI review flow</a> on every push to a pull request, in GitHub
+      Actions, with nobody at the keyboard. It posts each Important, Confirmed finding as a line comment and keeps one
+      summary comment. On the next push it edits those comments instead of adding new ones.
+    </p>
+
+    <h2>What it posts</h2>
+    <ul>
+      <li><strong>Line comments</strong> for Confirmed findings marked Important whose lines are in the diff, sent
+        together as one <code>COMMENT</code> review, so a push notifies once.</li>
+      <li><strong>One summary comment</strong>, edited in place. It lists Important findings outside the diff, counts
+        Nits and Pre-existing findings, lists findings the latest push no longer raises, and says when the review was
+        capped at Standard or did not finish.</li>
+      <li>Nothing else. Tentative, Informational and Dropped findings never post. If the review did not finish, only
+        the summary posts, and it says so.</li>
+    </ul>
+    <p>
+      Triage still picks the depth, but Deep is never run in CI: it needs a cost confirmation and an explicit
+      acceptance, and nobody is there to give either. When triage picks Deep, the bot runs Standard and the summary
+      says so. A finding's comment ends with a hidden marker; the next run matches the bot's own marked comments to
+      its findings, edits the ones that changed, and deletes a duplicate if two runs ever raced.
+    </p>
+
+    <h2>Set it up</h2>
+    <ol>
+      <li>Add your provider key as an Actions secret named <code>ANTHROPIC_API_KEY</code>
+        (<strong>Settings → Secrets and variables → Actions</strong>). Set a spend limit on that key at the provider:
+        <code>er</code> keeps no money budget of its own.</li>
+      <li>Copy <a href="https://github.com/VilfredSikker/easy-review/blob/main/docs/examples/pr-bot.yml" target="_blank" rel="noopener"><code>docs/examples/pr-bot.yml</code></a>
+        to <code>.github/workflows/pr-bot.yml</code> in your repository.</li>
+      <li>Replace both <code>&lt;commit-sha&gt;</code> with the full commit sha of the easy-review release you want.
+        Pin third-party actions to a full sha, never to a branch or a movable tag.</li>
+      <li>Open a pull request.</li>
+    </ol>
+    <pre><code>name: er PR bot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: er-pr-bot-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fork-notice:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "::notice::er does not review pull requests from forks; see the PR bot guide"
+
+  review:
+    if: &gt;-
+      github.event.pull_request.head.repo.full_name == github.repository
+      &amp;&amp; !github.event.pull_request.draft
+      &amp;&amp; github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: VilfredSikker/easy-review@&lt;commit-sha&gt;
+        with:
+          mode: review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  post:
+    needs: review
+    if: always() &amp;&amp; needs.review.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: VilfredSikker/easy-review@&lt;commit-sha&gt;
+        with:
+          mode: post</code></pre>
+
+    <h2>Why two jobs</h2>
+    <p>
+      The review job runs agents that read code and text the pull request's author wrote, so an agent can be talked
+      into doing things. It must never be able to reach a token that can write to GitHub. So:
+    </p>
+    <ul>
+      <li><strong>The review job holds no GitHub token.</strong> Its permissions are <code>contents: read</code> only,
+        the checkout does not store the token (<code>persist-credentials: false</code>), and its only secret is the
+        provider key. <code>er review</code> refuses to start on Actions if <code>GH_TOKEN</code> or
+        <code>GITHUB_TOKEN</code> is set, and refuses a checkout that stored a credential in
+        <code>.git/config</code>.</li>
+      <li><strong>The post job starts no agent.</strong> It gets the stored review as an artifact, checks out the same
+        commit, and runs <code>er review --pr N --post</code> with <code>pull-requests: write</code>.</li>
+      <li><strong>They are separate jobs, not two steps of one job.</strong> On GitHub-hosted runners each job gets a
+        fresh machine. In one job,
+        a process an agent left running in the review step would still be alive in the post step, and could read the
+        post step's token from <code>/proc</code>.</li>
+    </ul>
+    <p>
+      The post job runs with <code>if: always()</code>, so a review that failed, timed out or did not finish still
+      posts its summary, which says the review is incomplete and posts no line comment. When a newer push cancels a
+      run, that run's post job still posts its incomplete summary, and the newer run edits it.
+    </p>
+
+    <h2>Forks, <code>pull_request</code> and <code>pull_request_target</code></h2>
+    <p>
+      The workflow runs on <code>pull_request</code>. That event runs the workflow in the context of the pull
+      request: GitHub gives a run from a fork no secrets and a read-only token. Without the provider key there is
+      nothing to review with, so the example skips fork pull requests and leaves a notice instead.
+    </p>
+    <div class="callout warn">
+      <span class="ico">▲</span>
+      <div><p><strong>Do not switch to <code>pull_request_target</code>.</strong> It runs in the context of your base
+      branch, with your secrets and a token that can write, even for a pull request from a fork. The review has to
+      check out the fork's code to read it, and then untrusted code and agents prompted by it run next to your
+      secrets. Untrusted fork code must never run with secrets.</p></div>
+    </div>
+    <p>
+      The pull requests the bot does review come from branches in your own repository, so their authors already have
+      push access. Dependabot's pull requests get no Actions secrets either, so the example skips them; drafts are
+      skipped until they are marked ready.
+    </p>
+
+    <h2>What carries over between runs</h2>
+    <p>
+      Every job starts with an empty <code>er</code> storage root in the runner's temporary directory. A re-run
+      reads what it needs from the pull request's comments, not from a stored copy of the last run, so the last run's
+      findings can never be posted against a new commit.
+    </p>
+    <p>
+      The one thing kept is the repository's <strong>memory</strong>, restored from the Actions cache before the review
+      and saved after it (turn this off with <code>memory-cache: false</code>). GitHub keeps a cache a pull request run
+      saves to that pull request: other pull requests and your base branch never read it. No code index is built or
+      cached.
+    </p>
+
+    <h2>Inputs</h2>
+    <table>
+      <thead><tr><th>Input</th><th>Default</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>mode</code></td><td>required</td><td><code>review</code> in the review job, <code>post</code> in the post job</td></tr>
+        <tr><td><code>pr</code></td><td>the event's pull request</td><td>The pull request number</td></tr>
+        <tr><td><code>version</code></td><td>the release matching the action's ref</td><td>The <code>er</code> release to install: a tag such as <code>v1.0.0</code>, <code>latest</code>, or <code>source</code></td></tr>
+        <tr><td><code>base</code></td><td><code>origin/$GITHUB_BASE_REF</code></td><td>The ref the pull request merges into</td></tr>
+        <tr><td><code>storage-root</code></td><td><code>$RUNNER_TEMP/er-storage</code></td><td>The <code>er</code> storage root for this job</td></tr>
+        <tr><td><code>artifact-name</code></td><td><code>er-pr-bot-review</code></td><td>The artifact that carries the stored review to the post job</td></tr>
+        <tr><td><code>memory-cache</code></td><td><code>true</code></td><td>Restore and save the repository's memory (review job)</td></tr>
+        <tr><td><code>claude-code-version</code></td><td>a pinned version</td><td>The Claude Code CLI the review agents run; empty installs none</td></tr>
+        <tr><td><code>bot-login</code></td><td><code>github-actions[bot]</code></td><td>Whose comments count as the bot's own (post job)</td></tr>
+        <tr><td><code>github-token</code></td><td>the job's token</td><td>The token the post job posts with</td></tr>
+        <tr><td><code>fail-on-important</code></td><td><code>false</code></td><td>Fail the post job when the review has an Important Confirmed finding</td></tr>
+      </tbody>
+    </table>
+    <p>
+      Only comments by <code>bot-login</code> count as the bot's, so a comment someone else writes with the same
+      hidden marker is ignored. If you post with a GitHub App's token, set <code>bot-login</code> to the app's
+      <code>&lt;app-slug&gt;[bot]</code> login.
+    </p>
+
+    <h2>Installing <code>er</code></h2>
+    <p>
+      The action downloads <code>er</code> from the easy-review release for the runner's platform (Linux x64, macOS
+      arm64 or x64) and checks it against the release's <code>SHA256SUMS</code> before running it. By default it
+      takes the release whose version matches the action's own ref, so pinning the action pins the binary.
+      <code>version: source</code> builds <code>er</code> from the action's ref with cargo instead, which takes
+      minutes per job; use it only to try a commit that has no release yet.
+    </p>
+    <p>
+      <code>er</code> reads its <code>config.toml</code> and <code>agents.toml</code> from the storage root. To use a
+      different agent CLI, install it and write an <code>agents.toml</code> into the storage root in a step before
+      the action, and set <code>claude-code-version</code> to empty. The review refuses to start on Actions when
+      <code>claude</code>, <code>codex</code> or <code>gemini</code> is configured and none of its key variables is
+      set.
+    </p>
+
+    <h2>Exit codes</h2>
+    <table>
+      <thead><tr><th>Code</th><th>Meaning</th><th>The job</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>The review finished with no Important Confirmed finding</td><td>passes</td></tr>
+        <tr><td>1</td><td>The review has at least one Important Confirmed finding</td><td>passes, unless <code>fail-on-important: true</code> (post job)</td></tr>
+        <tr><td>2</td><td>An error, an incomplete review included</td><td>fails</td></tr>
+      </tbody>
+    </table>
+    <p>Both jobs write <code>er</code>'s report to the job summary.</p>
+
+    <h2>Cost</h2>
+    <p>
+      There is no Deep in CI. Each agent has a timeout (<code>ai_hub.agent_timeout_secs</code>), the agent slots cap
+      how many run at once, and the jobs have <code>timeout-minutes</code>. The concurrency group cancels a run when a
+      newer push arrives. A spend limit on the API key at the provider is the limit that holds even if
+      <code>er</code> is wrong.
+    </p>
+
+    <h2>Not covered</h2>
+    <ul>
+      <li>A hosted service: the bot runs only in your own Actions.</li>
+      <li>GitLab and Bitbucket: <code>er</code> works with GitHub only.</li>
+      <li>Running tests: the review agents read the code; they do not build or test it.</li>
+    </ul>
+
+    <h2>Troubleshooting</h2>
+    <ul>
+      <li><strong>“the review step holds a GitHub token”</strong> — <code>GH_TOKEN</code> or
+        <code>GITHUB_TOKEN</code> is set in the review job's environment. Remove it; only the post job gets a
+        token.</li>
+      <li><strong>“this checkout stores a GitHub credential in .git/config”</strong> — add
+        <code>persist-credentials: false</code> to the review job's checkout.</li>
+      <li><strong>“no provider key is set for the review agents”</strong> — the secret is missing or empty. Runs from
+        forks and from Dependabot get no secrets.</li>
+      <li><strong>“no review of … is stored here”</strong> — the review job stopped before it stored anything, so
+        the post job has nothing to post. The review job's log says why.</li>
+      <li><strong>“the checkout is at … but the pull request's head is …”</strong> — check out
+        <code>github.event.pull_request.head.sha</code>, not the default merge commit; line comments are anchored to
+        the reviewed commit.</li>
+      <li><strong>“this er has no `er review` command”</strong> — the release is older than the PR bot. Pick a newer
+        release, or <code>version: source</code>.</li>
+    </ul>
+  </main>
+  <script src="assets/docs.js"></script>
+</body>
+</html>
