@@ -2,7 +2,7 @@ use super::{
     append_file_scope_if_present, build_arena_round1_prompt_agent, build_arena_round2_prompt,
     build_arena_round3_prompt, build_expert_review_prompt_prepared_diff,
     build_review_prompt_prepared_diff, build_triage_review_prompt_prepared_diff,
-    with_reviewed_ref_note,
+    with_memory_section, with_reviewed_ref_note,
 };
 
 pub fn arena_propose_prompt(
@@ -47,10 +47,14 @@ pub fn review_flow_triage_prompt(
     scope: &str,
     er_dir: &str,
     diff_hash: &str,
+    memory: Option<&str>,
     reviewed_ref_note: Option<&str>,
 ) -> String {
     with_reviewed_ref_note(
-        build_triage_review_prompt_prepared_diff(scope, er_dir, diff_hash),
+        with_memory_section(
+            build_triage_review_prompt_prepared_diff(scope, er_dir, diff_hash),
+            memory,
+        ),
         reviewed_ref_note,
     )
 }
@@ -63,6 +67,7 @@ pub struct FinderPromptInputs<'a> {
     pub branch_ref: &'a str,
     pub diff_hash: &'a str,
     pub reviewed_ref_note: Option<&'a str>,
+    pub memory: Option<&'a str>,
     pub changes_only: Option<ChangesOnlyFinder<'a>>,
 }
 
@@ -111,7 +116,10 @@ pub fn review_flow_finder_prompt(inputs: &FinderPromptInputs<'_>) -> String {
         }
         None => prompt,
     };
-    with_reviewed_ref_note(prompt, inputs.reviewed_ref_note)
+    with_reviewed_ref_note(
+        with_memory_section(prompt, inputs.memory),
+        inputs.reviewed_ref_note,
+    )
 }
 
 fn prior_lines(rows: &[PriorFinding]) -> String {
@@ -169,7 +177,7 @@ mod tests {
     #[test]
     fn the_triage_prompt_is_the_prepared_diff_prompt_plus_the_note() {
         assert_eq!(
-            review_flow_triage_prompt("branch", "/er", HASH, NOTE),
+            review_flow_triage_prompt("branch", "/er", HASH, None, NOTE),
             with_reviewed_ref_note(
                 build_triage_review_prompt_prepared_diff("branch", "/er", HASH),
                 NOTE
@@ -187,6 +195,7 @@ mod tests {
             branch_ref: "feat",
             diff_hash: HASH,
             reviewed_ref_note: NOTE,
+            memory: None,
             changes_only: None,
         };
         assert_eq!(
@@ -240,6 +249,7 @@ mod tests {
             branch_ref: "feat",
             diff_hash: HASH,
             reviewed_ref_note: None,
+            memory: None,
             changes_only: Some(ChangesOnlyFinder {
                 overlay: "scoped/general.json",
                 prior: &prior,
@@ -248,5 +258,70 @@ mod tests {
         assert!(prompt.contains("/scoped/general.json` — the scoped overlay"));
         assert!(prompt.contains("review-files.txt"));
         assert!(prompt.ends_with(&changes_only_appendix(&prior)));
+    }
+
+    const MEMORY: Option<&str> = Some("### Repository memory\n- entries");
+
+    #[test]
+    fn no_memory_leaves_the_triage_and_finder_prompts_unchanged() {
+        assert_eq!(
+            review_flow_triage_prompt("branch", "/er", HASH, None, None),
+            build_triage_review_prompt_prepared_diff("branch", "/er", HASH)
+        );
+        for lens in ["general", "security"] {
+            let base = if lens == "general" {
+                build_review_prompt_prepared_diff("branch", "/er", "main", "feat", HASH, None)
+            } else {
+                build_expert_review_prompt_prepared_diff("branch", "/er", lens, HASH, None)
+            };
+            assert_eq!(
+                review_flow_finder_prompt(&FinderPromptInputs {
+                    lens,
+                    scope: "branch",
+                    er_dir: "/er",
+                    base_branch: "main",
+                    branch_ref: "feat",
+                    diff_hash: HASH,
+                    reviewed_ref_note: None,
+                    memory: None,
+                    changes_only: None,
+                }),
+                base
+            );
+        }
+    }
+
+    #[test]
+    fn memory_lands_before_the_reviewed_ref_note_in_triage_and_finder_prompts() {
+        assert_eq!(
+            review_flow_triage_prompt("branch", "/er", HASH, MEMORY, NOTE),
+            format!(
+                "{}\n\n{}\n\n{}",
+                build_triage_review_prompt_prepared_diff("branch", "/er", HASH),
+                MEMORY.unwrap_or_default(),
+                NOTE.unwrap_or_default()
+            )
+        );
+        let prior = prior();
+        let prompt = review_flow_finder_prompt(&FinderPromptInputs {
+            lens: "security",
+            scope: "branch",
+            er_dir: "/er",
+            base_branch: "main",
+            branch_ref: "feat",
+            diff_hash: HASH,
+            reviewed_ref_note: NOTE,
+            memory: MEMORY,
+            changes_only: Some(ChangesOnlyFinder {
+                overlay: "scoped/experts/security.json",
+                prior: &prior,
+            }),
+        });
+        assert!(prompt.ends_with(&format!(
+            "{}\n\n{}\n\n{}",
+            changes_only_appendix(&prior),
+            MEMORY.unwrap_or_default(),
+            NOTE.unwrap_or_default()
+        )));
     }
 }
