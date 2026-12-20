@@ -60,6 +60,7 @@ pub struct ReviewFlowContext {
     base_branch: String,
     raw_diff: String,
     review_md: Option<String>,
+    memory: Option<String>,
     config: ErConfig,
     model_pools: ResolvedReviewModels,
     assignments: Vec<FlowLensAssignment>,
@@ -179,6 +180,11 @@ impl ReviewFlows {
             &review_md_source,
             &raw_diff,
         );
+        let memory = crate::memory_prompt::memory_section(
+            &*host.ports().git,
+            &target.repo_root,
+            target.remote_repo.as_deref(),
+        );
         let diff_hash = match er_store::kinds::prepared_inputs::ensure_review_inputs(
             &target.er_dir,
             &raw_diff,
@@ -247,6 +253,7 @@ impl ReviewFlows {
                 base_branch,
                 raw_diff,
                 review_md: review_md.clone(),
+                memory: memory.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -326,6 +333,7 @@ impl ReviewFlows {
                 base_branch,
                 raw_diff,
                 review_md: review_md.clone(),
+                memory: memory.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -368,6 +376,7 @@ impl ReviewFlows {
             scope,
             &target.er_dir,
             &diff_hash,
+            memory.as_deref(),
             reviewed_ref_note.as_deref(),
         );
         let id = match host.enqueue_with_selection(
@@ -432,6 +441,7 @@ impl ReviewFlows {
                 base_branch,
                 raw_diff,
                 review_md: review_md.clone(),
+                memory: memory.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -971,6 +981,7 @@ impl ReviewFlows {
                     diff_hash: changes_only
                         .map_or(flow.diff_hash.as_str(), |run| run.inputs.diff_hash()),
                     reviewed_ref_note: context.reviewed_ref_note.as_deref(),
+                    memory: context.memory.as_deref(),
                     changes_only: overlay
                         .as_deref()
                         .zip(prior.as_ref())
@@ -1529,6 +1540,7 @@ mod tests {
             base_branch: "main".into(),
             raw_diff: String::new(),
             review_md: None,
+            memory: None,
             model_pools: resolve_review_models(&config.ai_hub).unwrap(),
             config,
             assignments: Vec::new(),

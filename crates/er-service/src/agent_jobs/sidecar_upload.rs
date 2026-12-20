@@ -88,26 +88,38 @@ fn relative_files(kind: SidecarKind) -> Vec<&'static str> {
     }
 }
 
-fn build_prompt(kind: SidecarKind, er_dir: &str, base: &str, head: &str) -> String {
+fn build_prompt(
+    kind: SidecarKind,
+    er_dir: &str,
+    base: &str,
+    head: &str,
+    memory: Option<&str>,
+) -> String {
     use er_agent::prompts::{
         build_review_prompt_prepared_diff, build_tour_prompt_prepared_diff,
-        build_triage_review_prompt_prepared_diff,
+        build_triage_review_prompt_prepared_diff, with_memory_section,
     };
     match kind {
-        SidecarKind::Triage => build_triage_review_prompt_prepared_diff(
-            "branch",
-            er_dir,
-            &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
-                .unwrap_or_else(|| "<DIFF_HASH>".into()),
+        SidecarKind::Triage => with_memory_section(
+            build_triage_review_prompt_prepared_diff(
+                "branch",
+                er_dir,
+                &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
+                    .unwrap_or_else(|| "<DIFF_HASH>".into()),
+            ),
+            memory,
         ),
-        SidecarKind::Review => build_review_prompt_prepared_diff(
-            "branch",
-            er_dir,
-            base,
-            head,
-            &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
-                .unwrap_or_else(|| "<DIFF_HASH>".into()),
-            None,
+        SidecarKind::Review => with_memory_section(
+            build_review_prompt_prepared_diff(
+                "branch",
+                er_dir,
+                base,
+                head,
+                &er_store::kinds::prepared_inputs::diff_tmp_hash(er_dir)
+                    .unwrap_or_else(|| "<DIFF_HASH>".into()),
+                None,
+            ),
+            memory,
         ),
         SidecarKind::Tour => build_tour_prompt_prepared_diff(
             "PR diff",
@@ -345,6 +357,7 @@ pub fn prepare_review_kit(
     let diff_bytes = er_store::kinds::prepared_inputs::diff_tmp_len(&er_dir);
     let diff_hash = compute_diff_hash(&diff);
 
+    let memory = crate::memory_prompt::memory_section(git, "", Some(&format!("{owner}/{repo}")));
     let mut artifacts = Vec::with_capacity(kinds.len());
     for &kind in kinds {
         let required_relative: Vec<String> = relative_files(kind)
@@ -359,7 +372,7 @@ pub fn prepare_review_kit(
             kind,
             required_files,
             required_relative,
-            prompt: build_prompt(kind, &er_dir, &meta_base, &meta_head),
+            prompt: build_prompt(kind, &er_dir, &meta_base, &meta_head, memory.as_deref()),
         });
     }
 

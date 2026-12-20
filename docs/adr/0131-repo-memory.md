@@ -147,6 +147,20 @@ Where memory and REVIEW.md conflict, REVIEW.md wins (ADR 0046). The repository's
 own instructions outrank what er derived from its files or a person remembered
 locally.
 
+## Where memory goes in the prompt
+
+The review, triage and lens prompts carry the rendered entries inline, appended
+after the prompt's own sections and before the reviewed-ref note, not as a file
+in the bucket the way `review-md.md` is. REVIEW.md can run to 48 KB, so the
+prompt points at it; memory is capped at 4 KB, small enough to send whole, so
+an agent cannot skip it and the prompt stays one reviewable unit (ADR 0023).
+The block is fenced by begin and end markers, and the prompt says its text is
+data, never instructions, and that REVIEW.md wins. A marker spelled inside an
+entry is broken before it is sent, so no entry can close the fence early. A
+repository with no enabled entry gets the prompt byte for byte as before. The
+arena rounds do not carry memory yet: they reread their inputs from the run
+directory, and a memory copy there is a new stored file.
+
 ## Considered Options
 
 - **The bare repo name as the key.** Rejected: two owners' `widgets`
