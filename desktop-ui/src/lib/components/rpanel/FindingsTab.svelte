@@ -13,7 +13,7 @@
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { baseName } from "$lib/shortFileName";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
-  import { FIX_FINDINGS_COMMAND, SEND_TO_AGENT_COMMAND } from "$lib/annotationActions";
+  import { FIX_FINDINGS_COMMAND } from "$lib/annotationActions";
   import {
     ALL_REVIEWERS,
     EMPTY_FINDINGS_STATUS,
@@ -155,7 +155,7 @@
   const openCounts = $derived(ai?.open ?? null);
   const fixRunning = $derived(
     (pageView.current?.agent_commands ?? []).some(
-      (c) => (c.name === FIX_FINDINGS_COMMAND || c.name === SEND_TO_AGENT_COMMAND) && c.status === "running",
+      (c) => c.name === FIX_FINDINGS_COMMAND && c.status === "running",
     ),
   );
   const canFix = $derived(

@@ -424,7 +424,6 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunExpertReview { .. }
         | Command::RunScopedReview { .. }
         | Command::RunValidate { .. }
-        | Command::SendNoteToAgent { .. }
         | Command::FixFindings { .. }
         | Command::RunPrTriage { .. }
         | Command::RunBranchTriage { .. }
