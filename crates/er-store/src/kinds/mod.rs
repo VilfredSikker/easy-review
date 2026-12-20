@@ -9,6 +9,7 @@ pub mod finding_cleanup;
 pub mod finding_responses;
 pub mod loader;
 pub mod memory;
+pub mod memory_feedback;
 pub mod panel_run;
 pub mod pr_open_cache;
 pub mod prepared_inputs;
