@@ -75,6 +75,21 @@ A run spends agent jobs and writes the repository's profile, risk rules and
 memory, so er only offers it: on first open, and as a suggestion when an
 instruction file has changed. Neither starts a run; a person starts it.
 
+## Consequences
+
+- **A huge repository fails the scan.** The tree listing at the default branch
+  is capped at 32 MiB. Above that the scan fails rather than writing a profile
+  that is missing files, because a later run would then drop the setup entries
+  of every file it could not see. An instruction file or manifest that is
+  listed but cannot be read fails the scan for the same reason. The other caps
+  (path depth, the skipped directories, at most 1000 instruction files and 200
+  manifests, 256 KB a file) cut the list on purpose, so they leave a file out
+  without failing; only an unexpected miss fails the scan.
+- **An instruction kind a newer build knows flaps between versions.** The scan
+  rebuilds the instruction-file list, so an older build drops a kind it does
+  not know and a newer build adds it back. Unknown fields on files both builds
+  find are kept.
+
 ## Considered Options
 
 - **Read the working tree.** Rejected: a change under review could edit the

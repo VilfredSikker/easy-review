@@ -48,6 +48,7 @@ pub mod projects_pins;
 pub mod promote;
 pub mod release_update;
 pub mod relocate;
+pub mod repo_profile;
 pub mod review;
 pub mod review_export;
 pub mod review_flow;
