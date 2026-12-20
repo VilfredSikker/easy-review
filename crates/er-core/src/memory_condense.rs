@@ -111,7 +111,17 @@ pub fn render_groups(groups: &[CondenseGroup]) -> String {
 }
 
 fn refused_char(c: char) -> bool {
-    c.is_control() || is_invisible_format(c)
+    c.is_control()
+        || is_invisible_format(c)
+        || matches!(
+            c,
+            '\u{FE00}'..='\u{FE0E}'
+                | '\u{E0100}'..='\u{E01EF}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{3164}'
+                | '\u{FFA0}'
+        )
 }
 
 fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<CondenseGroup> {

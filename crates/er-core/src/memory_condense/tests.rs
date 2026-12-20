@@ -260,6 +260,14 @@ fn format_separator_and_invisible_characters_are_refused() {
         '\u{E0000}',
         '\u{E0041}',
         '\u{E007F}',
+        '\u{FE00}',
+        '\u{FE0E}',
+        '\u{E0100}',
+        '\u{E01EF}',
+        '\u{115F}',
+        '\u{1160}',
+        '\u{3164}',
+        '\u{FFA0}',
     ] {
         let outcome = validate_proposals(
             vec![CondenseProposal {
@@ -274,7 +282,7 @@ fn format_separator_and_invisible_characters_are_refused() {
     let plain = validate_proposals(
         vec![CondenseProposal {
             repeat_key: "rk-overflow".into(),
-            text: "Ne signale pas le dépassement — c'est voulu.".into(),
+            text: "Ne signale pas le dépassement — c'est voulu \u{2705}\u{FE0F}.".into(),
         }],
         &groups,
         NOW,
