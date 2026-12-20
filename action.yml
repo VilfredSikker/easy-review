@@ -53,7 +53,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   fail-on-important:
-    description: Fail the post job when the review has an Important Confirmed finding.
+    description: Fail the post job when the review has an Important Confirmed finding. Agents can write the data this reads, so never use it as a merge gate.
     required: false
     default: "false"
 

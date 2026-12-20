@@ -45,6 +45,11 @@
         Pin third-party actions to a full sha, never to a branch or a movable tag.</li>
       <li>Open a pull request.</li>
     </ol>
+    <p>
+      Both jobs check out <code>github.event.pull_request.head.sha</code>. The default checkout on
+      <code>pull_request</code> is a merge commit that is not on the pull request, and line comments must be anchored
+      to the commit that was reviewed, so the post refuses any other <code>HEAD</code>.
+    </p>
     <pre><code>name: er PR bot
 
 on:
@@ -110,15 +115,18 @@ jobs:
     <ul>
       <li><strong>The review job holds no GitHub token.</strong> Its permissions are <code>contents: read</code> only,
         the checkout does not store the token (<code>persist-credentials: false</code>), and its only secret is the
-        provider key. <code>er review</code> refuses to start on Actions if <code>GH_TOKEN</code> or
-        <code>GITHUB_TOKEN</code> is set, and refuses a checkout that stored a credential in
+        provider key. Do not grant it <code>id-token: write</code> either. <code>er review</code> refuses to start
+        on Actions when its environment holds a GitHub token, and refuses a checkout that stored a credential in
         <code>.git/config</code>.</li>
       <li><strong>The post job starts no agent.</strong> It gets the stored review as an artifact, checks out the same
-        commit, and runs <code>er review --pr N --post</code> with <code>pull-requests: write</code>.</li>
+        commit, and runs <code>er review --pr N --post</code> with <code>pull-requests: write</code>. It treats the
+        artifact as untrusted data: it installs <code>er</code> itself, and nothing from the artifact is run.</li>
       <li><strong>They are separate jobs, not two steps of one job.</strong> On GitHub-hosted runners each job gets a
-        fresh machine. In one job,
-        a process an agent left running in the review step would still be alive in the post step, and could read the
-        post step's token from <code>/proc</code>.</li>
+        fresh machine. In one job, everything the review step's agents can do as the runner's user carries into the
+        post step: a process left running can read the post step's token from <code>/proc</code>, a line written to
+        <code>$GITHUB_ENV</code> or <code>$GITHUB_PATH</code> can put a library or a fake <code>git</code>,
+        <code>gh</code> or <code>er</code> into it, and an edit to <code>.git/config</code> can run a command the next
+        time <code>git</code> runs.</li>
     </ul>
     <p>
       The post job runs with <code>if: always()</code>, so a review that failed, timed out or did not finish still
@@ -207,6 +215,13 @@ jobs:
       </tbody>
     </table>
     <p>Both jobs write <code>er</code>'s report to the job summary.</p>
+    <div class="callout warn">
+      <span class="ico">▲</span>
+      <div><p><strong>Never use the exit code as a merge gate.</strong> It is computed from the stored review, which
+      the review job's agents could have rewritten after reading the pull request's text, so the pull request's
+      author can make it pass. Do not make either job a required check, and treat
+      <code>fail-on-important</code> as a signal for people, not a gate.</p></div>
+    </div>
 
     <h2>Cost</h2>
     <p>
