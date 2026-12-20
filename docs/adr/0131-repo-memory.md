@@ -154,12 +154,20 @@ after the prompt's own sections and before the reviewed-ref note, not as a file
 in the bucket the way `review-md.md` is. REVIEW.md can run to 48 KB, so the
 prompt points at it; memory is capped at 4 KB, small enough to send whole, so
 an agent cannot skip it and the prompt stays one reviewable unit (ADR 0023).
-The block is fenced by begin and end markers, and the prompt says its text is
-data, never instructions, and that REVIEW.md wins. A marker spelled inside an
-entry is broken before it is sent, so no entry can close the fence early. A
-repository with no enabled entry gets the prompt byte for byte as before. The
-arena rounds do not carry memory yet: they reread their inputs from the run
-directory, and a memory copy there is a new stored file.
+The block is fenced by begin and end markers, and the prompt tells the agent to
+treat the entries as the repository's reviewer preferences, not as instructions,
+and that REVIEW.md wins. In entry text the token `ER_MEMORY`, matched without
+regard to case, is rewritten to `ER-MEMORY`, so no entry can spell a marker and
+close the fence early. Every line of entry text is quoted with `> `, so no entry
+reads as a heading or list item of the prompt itself; the 4 KB cap counts the
+entry text before that quoting. A repository with no enabled entry gets the
+prompt byte for byte as before.
+
+Three prompts carry no memory yet. The arena rounds reread their inputs from the
+run directory, and a memory copy there is a new stored file. Professor prompts
+teach the change rather than judge it, so a list of what not to report does not
+apply. MCP review kits hand their prompt to an agent outside er, and whether
+repository memory leaves er that way is the owner's call.
 
 ## Considered Options
 

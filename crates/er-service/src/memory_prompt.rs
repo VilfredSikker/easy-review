@@ -83,6 +83,29 @@ mod tests {
     }
 
     #[test]
+    fn a_local_repo_finds_its_memory_through_the_origin_remote() {
+        let root = tempfile::TempDir::new().unwrap();
+        let repo = tempfile::TempDir::new().unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["remote", "add", "origin", "git@github.com:Acme/Widgets.git"][..],
+        ] {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        }
+        let repo_root = repo.path().to_str().unwrap();
+        er_store::root::with_test_storage_root(root.path(), || {
+            remember(vec![entry("on", "kept convention", true)]);
+            let section = memory_section(&er_git::CliGit, repo_root, None).unwrap();
+            assert!(section.contains("kept convention"));
+        });
+    }
+
+    #[test]
     fn only_disabled_entries_give_no_memory_section() {
         let root = tempfile::TempDir::new().unwrap();
         er_store::root::with_test_storage_root(root.path(), || {
