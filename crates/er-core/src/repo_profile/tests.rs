@@ -430,3 +430,33 @@ fn a_recipe_line_that_starts_with_define_is_not_a_define_block() {
         [("make test", "Makefile")]
     );
 }
+
+#[test]
+fn a_justfile_comment_with_triple_quotes_hides_nothing() {
+    let justfile = "# strings may use ''' quotes\ntest-one:\n    true\n";
+    let profile = profile_of(&[("justfile", justfile)]);
+    assert_eq!(
+        commands(&profile.test_commands),
+        [("just test-one", "justfile")]
+    );
+}
+
+#[test]
+fn a_triple_quote_inside_a_one_line_string_opens_nothing() {
+    let pyproject = "[project]\nx = \"'''\"\ndependencies = ['flask']\n";
+    let profile = profile_of(&[("pyproject.toml", pyproject)]);
+    assert_eq!(profile.frameworks, ["Flask"]);
+    let justfile = "x := \"'''\"\ntest-one:\n    true\n";
+    let profile = profile_of(&[("justfile", justfile)]);
+    assert_eq!(
+        commands(&profile.test_commands),
+        [("just test-one", "justfile")]
+    );
+}
+
+#[test]
+fn an_escaped_quote_does_not_end_a_toml_string() {
+    let pyproject = "[project]\nx = \"a \\\" ]\"\ndependencies = [\n  'flask',\n]\n";
+    let profile = profile_of(&[("pyproject.toml", pyproject)]);
+    assert_eq!(profile.frameworks, ["Flask"]);
+}

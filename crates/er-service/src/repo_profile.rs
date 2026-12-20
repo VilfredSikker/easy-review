@@ -1,10 +1,10 @@
 use er_core::repo_profile::{
-    assemble, content_hash, plan_scan, InstructionFile, RepoProfile, MAX_FILE_BYTES,
-    TREE_LISTING_MAX_BYTES,
+    assemble, content_hash, plan_scan, setup_staleness, InstructionFile, RepoProfile, ScanPlan,
+    SetupStaleness, MAX_FILE_BYTES, TREE_LISTING_MAX_BYTES,
 };
 use er_core::slug::repo_name;
 use er_git::Git;
-use er_store::kinds::repo_profile::store_repo_profile;
+use er_store::kinds::repo_profile::{load_repo_profile, store_repo_profile};
 use er_store::ArtifactStore;
 use std::collections::BTreeMap;
 
@@ -15,41 +15,68 @@ pub struct ProfileSource<'a> {
     pub repo: &'a str,
 }
 
-pub fn scan_repo_profile(git: &dyn Git, source: &ProfileSource<'_>) -> anyhow::Result<RepoProfile> {
+fn read_at(source: &ProfileSource<'_>, git: &dyn Git, path: &str) -> anyhow::Result<Vec<u8>> {
+    git.read_blob(
+        source.repo_root,
+        &format!("{}:{path}", source.rev),
+        usize::try_from(MAX_FILE_BYTES).unwrap_or(usize::MAX),
+    )
+    .map_err(|error| anyhow::anyhow!("{path} could not be read at {}: {error}", source.rev))
+}
+
+fn list_plan(git: &dyn Git, source: &ProfileSource<'_>) -> anyhow::Result<ScanPlan> {
     let files = git.regular_files_at(source.repo_root, source.rev, TREE_LISTING_MAX_BYTES)?;
-    let plan = plan_scan(files.iter().map(|file| (file.path.as_str(), file.size)));
-    let read = |path: &str| -> anyhow::Result<Vec<u8>> {
-        git.read_blob(
-            source.repo_root,
-            &format!("{}:{path}", source.rev),
-            usize::try_from(MAX_FILE_BYTES).unwrap_or(usize::MAX),
-        )
-        .map_err(|error| anyhow::anyhow!("{path} could not be read at {}: {error}", source.rev))
-    };
-    let mut texts = BTreeMap::new();
-    for (path, _) in &plan.manifests {
-        if let Ok(text) = String::from_utf8(read(path)?) {
-            texts.insert(path.clone(), text);
-        }
-    }
-    let instruction_files = plan
-        .instructions
+    Ok(plan_scan(
+        files.iter().map(|file| (file.path.as_str(), file.size)),
+    ))
+}
+
+fn hash_instruction_files(
+    git: &dyn Git,
+    source: &ProfileSource<'_>,
+    plan: &ScanPlan,
+) -> anyhow::Result<Vec<InstructionFile>> {
+    plan.instructions
         .iter()
         .map(|(path, kind)| {
             Ok(InstructionFile {
                 path: path.clone(),
                 kind: kind.clone(),
-                hash: content_hash(&read(path)?),
+                hash: content_hash(&read_at(source, git, path)?),
                 extra: serde_json::Map::new(),
             })
         })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .collect()
+}
+
+pub fn scan_repo_profile(git: &dyn Git, source: &ProfileSource<'_>) -> anyhow::Result<RepoProfile> {
+    let plan = list_plan(git, source)?;
+    let mut texts = BTreeMap::new();
+    for (path, _) in &plan.manifests {
+        if let Ok(text) = String::from_utf8(read_at(source, git, path)?) {
+            texts.insert(path.clone(), text);
+        }
+    }
+    let instruction_files = hash_instruction_files(git, source, &plan)?;
     Ok(assemble(
         repo_name(source.owner, source.repo),
         &plan,
         &texts,
         instruction_files,
     ))
+}
+
+pub fn repo_setup_staleness(
+    git: &dyn Git,
+    store: &ArtifactStore,
+    source: &ProfileSource<'_>,
+) -> anyhow::Result<SetupStaleness> {
+    let Some(stored) = load_repo_profile(source.owner, source.repo, store) else {
+        return Ok(SetupStaleness::NeverSetUp);
+    };
+    let plan = list_plan(git, source)?;
+    let current = hash_instruction_files(git, source, &plan)?;
+    Ok(setup_staleness(Some(&stored), &current))
 }
 
 pub fn scan_and_store_repo_profile(
@@ -212,6 +239,50 @@ mod tests {
             .find(|f| f.path == "CLAUDE.md")
             .unwrap();
         assert_eq!(claude.hash, content_hash(b"new rules"));
+    }
+
+    #[test]
+    fn setup_is_never_set_up_then_current_then_stale_as_instruction_files_move() {
+        let dir = fixture();
+        let root = dir.path();
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(store_dir.path());
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        assert_eq!(verdict, SetupStaleness::NeverSetUp);
+        scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap();
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        assert_eq!(verdict, SetupStaleness::Current);
+        write(root, "CLAUDE.md", "edited in the working tree only");
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        assert_eq!(verdict, SetupStaleness::Current);
+        git(root, &["commit", "-q", "-am", "rules"]);
+        write(root, "AGENTS.md", "new");
+        git(root, &["add", "AGENTS.md"]);
+        git(root, &["rm", "-q", "docs/adr/0001-why.md"]);
+        git(root, &["commit", "-q", "-m", "more"]);
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        let SetupStaleness::Stale(stale) = verdict else {
+            panic!("expected stale, got {verdict:?}");
+        };
+        assert_eq!(stale.added, ["AGENTS.md"]);
+        assert_eq!(stale.removed, ["docs/adr/0001-why.md"]);
+        assert_eq!(stale.changed, ["CLAUDE.md"]);
+        scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap();
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        assert_eq!(verdict, SetupStaleness::Current);
+    }
+
+    #[test]
+    fn a_manifest_change_does_not_make_setup_stale() {
+        let dir = fixture();
+        let root = dir.path();
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(store_dir.path());
+        scan_and_store_repo_profile(&CliGit, &store, &source(root)).unwrap();
+        write(root, "Cargo.toml", "[workspace]\n");
+        git(root, &["commit", "-q", "-am", "manifest"]);
+        let verdict = repo_setup_staleness(&CliGit, &store, &source(root)).unwrap();
+        assert_eq!(verdict, SetupStaleness::Current);
     }
 
     fn fake_tree(paths: &[&str]) -> er_git::FakeGit {

@@ -75,6 +75,11 @@ A run spends agent jobs and writes the repository's profile, risk rules and
 memory, so er only offers it: on first open, and as a suggestion when an
 instruction file has changed. Neither starts a run; a person starts it.
 
+A re-run is suggested when the instruction files at the default branch differ
+from the stored profile's by path or hash: a file added, removed or changed. A
+manifest change, a working-tree edit and a profile that was never stored do not
+suggest it; with no profile the offer is the first-open one.
+
 ## Consequences
 
 - **A huge repository fails the scan.** The tree listing at the default branch
