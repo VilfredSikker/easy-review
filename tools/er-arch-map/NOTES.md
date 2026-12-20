@@ -282,6 +282,55 @@ In the page, for an imported file that may be hostile:
 - The Architecture tab says no file writes were found in the scanned code, and what is not scanned, instead of
   saying the repo writes no files.
 
+## Added in 2026.12.20.1
+
+Resolution and classification:
+
+- A crate with both `lib.rs` and `main.rs` is imported through its library. `[lib] name` (a Tauri v2 `app_lib`) and a
+  dependency renamed with `package =` name the crate they stand for. `src/bin/<name>/main.rs` and the `path` of
+  `[lib]`, `[[bin]]`, `[[example]]`, `[[test]]` and `[[bench]]` targets are entry points, and a crate root declares its
+  modules from its own folder. A binary is a code generator only when a word of its name is one (`gen-schema`, not `agent`).
+- `dist`, `build`, `out`, `target` and `vendor` are skipped only directly under the repo root or a folder with a manifest,
+  and `env`/`venv` only when they hold `pyvenv.cfg`; `src/build/` is source. Committed dependency and cache folders
+  (`bower_components`, `third_party`, `.yarn`, `Pods`, `.tox`, `*.egg-info`, …) are skipped too.
+- A tsconfig with `baseUrl` and no `paths` resolves bare imports from `baseUrl`. Nuxt `~/` and `@/` resolve to the
+  source folder (`srcDir`, or `app/` in the Nuxt 4 layout), `~~/` and `@@/` to the project root, and `package.json`
+  `imports` resolve `#subpath` specifiers. Nuxt auto-imports find components under the source folder, `.client` and
+  `.server` ones included, in one pass per file.
+- Python import roots include the folder above each top-level package and any folder with `manage.py`,
+  `requirements*.txt` or `setup.cfg`, so a project in a subfolder resolves its absolute imports.
+- `tasks.py` is tooling only when it imports invoke (Celery's are production), `app.config.*` is runtime code, and
+  `got`/`ky` are network calls only under the name the file imports them as.
+- A route-convention name (`page`, `layout`, `route`, `loading`, `error`) makes an entry only as the whole file name.
+- Shell scripts resolve paths from the caller's folder (the repo root) first and their own folder second, or only
+  from their own folder when they `cd "$(dirname "$0")"`.
+- A malformed `architecture.json` names the entry it skipped instead of crashing; one that is not an object stops the run.
+  Declared parts expand braces and read `globs`, and `[` no longer counts as a glob when ranking specificity.
+  Inferred parts that would share an id (`src/files` and `src (files)`) get distinct ids.
+- A file's line count no longer counts the empty line after its final newline. A run on a subfolder maps the whole
+  repository. File names that are not valid UTF-8 are named in the warnings. A detached HEAD is named after the remote
+  branch at that commit, then the one it was checked out as, then the nearest that holds it.
+- `stripJsonc` drops trailing commas outside strings only.
+
+Change:
+
+- A renamed file's base side resolves from its old path. The base side runs the IPC and Nuxt auto-import passes as well as
+  the import scan, and events are paired across the whole base tree, so a new `invoke`, `listen` or auto-imported
+  component shows. A `--base` with no merge base with HEAD (a shallow clone) computes no change and says why, instead of
+  diffing against the base tip. The summary counts dependencies that are new or gone, not references that grew.
+- The default output file (`*.er-arch.json`, `*.architecture.draft.json`) does not make the next run dirty, and is not read as a mention.
+
+Performance, so large repos and large changes stay linear:
+
+- Base files are read with two `git cat-file --batch` calls instead of one `git show` per file, and a changed file's
+  head edges come from an index instead of a scan of every edge.
+- Inferred part assignment is memoised per layer, and a file's package comes from walking its folders.
+- tsconfig and nearest-folder lookups are cached per folder, and a bare import finds its workspace package by name.
+- Python module roots are found by walking each file's folders. The Python config scan runs only when the repo has
+  Python, and checks the size before reading.
+- Dotted file-name stems (`api.client`) are found by splitting each file once, as plain words already were.
+- A Svelte prop traced to `fetch()` looks only at the files that render that component.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from
