@@ -17,8 +17,9 @@ use er_git::Git;
 use er_github::GitHub;
 use er_protocol::{ErError, TaskJob};
 use er_store::kinds::memory::update_memory;
-use er_store::kinds::repo_profile::{load_repo_profile, store_repo_profile};
+use er_store::kinds::repo_profile::{read_repo_profile, store_repo_profile, ProfileState};
 use er_store::ArtifactStore;
+use er_store::Unreadable;
 
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
@@ -179,7 +180,7 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
         repo: &request.repo,
     };
     let profile = scan_repo_profile(&**run.git, &source)?;
-    if is_current(run.store, request, &profile) {
+    if is_current(run.store, request, &profile)? {
         return Ok(SetupOutcome::Unchanged);
     }
     stop_if_cancelled(run)?;
@@ -200,13 +201,26 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
     }))
 }
 
-fn is_current(store: &ArtifactStore, request: &SetupRequest, scanned: &RepoProfile) -> bool {
-    let Some(held) = load_repo_profile(&request.owner, &request.repo, store) else {
-        return false;
+fn is_current(
+    store: &ArtifactStore,
+    request: &SetupRequest,
+    scanned: &RepoProfile,
+) -> anyhow::Result<bool> {
+    let held = match read_repo_profile(&request.owner, &request.repo, store)? {
+        ProfileState::Found(held) => held,
+        ProfileState::Absent | ProfileState::Unreadable(Unreadable::Malformed(_)) => {
+            return Ok(false)
+        }
+        ProfileState::Unreadable(reason) => {
+            anyhow::bail!("setup: the stored repo profile cannot be read: {reason:?}")
+        }
+        ProfileState::ForeignRepo(other) => {
+            anyhow::bail!("setup: the stored repo profile belongs to {other:?}")
+        }
     };
     let mut scanned = scanned.clone();
     scanned.keep_unknown_from(&held);
-    scanned == held
+    Ok(scanned == held)
 }
 
 fn digest(run: &SetupRun<'_>, oid: &str, profile: &RepoProfile) -> anyhow::Result<SetupDigest> {

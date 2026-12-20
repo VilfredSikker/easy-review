@@ -7,6 +7,7 @@ use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::setup_digest::{setup_entry_id, SETUP_DIGEST_JSON_BEGIN, SETUP_DIGEST_JSON_END};
 use er_git::CliGit;
 use er_store::kinds::memory::load_memory;
+use er_store::kinds::repo_profile::load_repo_profile;
 use std::collections::BTreeMap;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -394,6 +395,29 @@ fn a_refused_digest_or_a_failed_importance_writes_nothing() -> anyhow::Result<()
             "a failed {broken} wrote repository data: {error:#}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_stored_profile_of_another_repo_fails_before_any_agent() -> anyhow::Result<()> {
+    let fixture = fixture();
+    setup(&fixture, &Agent::new(two_rules("")))?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let path = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("repo-profile.json"))
+        .expect("no profile was written");
+    let text = std::fs::read_to_string(&path)?.replace("acme/widgets", "other/widgets");
+    std::fs::write(&path, text)?;
+    assert!(load_repo_profile(OWNER, REPO, &store).is_none());
+    let agent = Agent::new(two_rules(" again"));
+
+    assert!(setup(&fixture, &agent).is_err());
+
+    assert!(
+        agent.kinds().is_empty(),
+        "a foreign profile still spent agents"
+    );
     Ok(())
 }
 

@@ -75,7 +75,9 @@ stored profile means the run that wrote it finished. That is what makes "a run
 with nothing changed writes nothing" hold: when the scan equals the stored
 profile, the run stops there and starts no agent. Re-running the agents would
 not do, since an agent does not repeat its words, and every reworded entry
-would be a write.
+would be a write. A stored profile that cannot be read or belongs to another
+repository fails the run at this check, before any agent, under the same rules
+as the re-run suggestion below; a malformed one reads as never set up.
 
 The digest agent works in a staging directory that holds the instruction files
 copied from that commit, never in the working tree, and its launch takes the
