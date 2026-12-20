@@ -311,6 +311,8 @@ Resolution and classification:
   repository. File names that are not valid UTF-8 are named in the warnings. A detached HEAD is named after the remote
   branch at that commit, then the one it was checked out as, then the nearest that holds it.
 - `stripJsonc` drops trailing commas outside strings only.
+- `architecture.json` keys named `__proto__` are skipped with a warning, exceptions keep `from`, `to`, `path`, `why`, `kind` and `reason`, flows keep `name`, `description` and string steps, and decisions keep objects with a `ref` or `title` whose `ref`, `title`, `door` and `why` are strings.
+- A changed file that cannot be read at the base (over 1.5 MB, or git failed) is named in a warning instead of dropping out silently; base blobs are read in batches of at most 256 MB.
 
 Change:
 

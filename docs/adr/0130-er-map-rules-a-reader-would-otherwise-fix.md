@@ -12,7 +12,7 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 - A crate a justfile or Makefile runs from a build, lint or quality step is tooling unless another crate depends on it at run time; with `--bin`, only that binary is.
 - Every edge from a categorised file counts as non-functional, so a wrong category on an importer makes everything it imports look test-only.
 - A file a `package.json` script names is an entry point, and tooling only when a runner word runs it from a build, generate or seed step; a file handed to a bundler or linter is product code.
-- `dist`, `build`, `out`, `target` and `vendor` are build output only directly under the repo root or a folder with a manifest, and `env`/`venv` only when they hold `pyvenv.cfg`. Deeper down the name is the code's own word (`src/build/`), so skipping it everywhere dropped real source.
+- `dist`, `build`, `out`, `target` and `vendor` are build output only directly under the repo root or a folder with a manifest, and `env`/`venv` only when they hold `pyvenv.cfg`. Deeper down the name is the code's own word (`src/build/`), so skipping it everywhere dropped real source. A manifest inside one of these folders does not make it a package root, so a root `build/` with its own `package.json` is still skipped: build tools write manifests into their output.
 - `tasks.py` is tooling only when it imports invoke: Celery names its production task modules `tasks.py`. `app.config.*` is runtime configuration (Nuxt, Angular), not a build config.
 - A shell script's relative paths resolve from the folder it is run from, taken as the repo root, and then from its own folder, because the caller is unknown; a script that `cd`s to its own folder uses only that.
 

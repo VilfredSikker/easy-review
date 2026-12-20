@@ -40,13 +40,17 @@ const catBlobs = (rev, paths) => {
   if (!ask.length) return out;
   const batch = (args, input, maxBuffer, encoding) => execFileSync('git', [...GIT.args, '-C', ROOT, 'cat-file', ...args], { input, encoding, env: GIT.env, maxBuffer, stdio: ['pipe', 'pipe', 'pipe'] });
   let info; try { info = batch(['--batch-check'], ask.map((k) => `${rev}:${paths[k]}\n`).join(''), 1 << 30, 'utf8').split('\n'); } catch { return out; }
-  const want = []; ask.forEach((k, n) => { const m = /^([0-9a-f]{40,64}) blob (\d+)$/.exec(info[n] || ''); if (m && +m[2] <= MAX_CODE) want.push([k, m[1]]); });
-  if (!want.length) return out;
-  let buf; try { buf = batch(['--batch'], want.map((w) => w[1] + '\n').join(''), want.length * (MAX_CODE + 100) + 4096); } catch { return out; }
-  let pos = 0;
-  for (const [k, sha] of want) { const nl = buf.indexOf(10, pos), m = nl < 0 ? null : /^(\S+) blob (\d+)$/.exec(buf.toString('latin1', pos, nl)); if (!m || m[1] !== sha) break; out[k] = buf.toString('utf8', nl + 1, nl + 1 + +m[2]); pos = nl + 2 + +m[2]; }
+  const want = []; ask.forEach((k, n) => { const m = /^([0-9a-f]{40,64}) blob (\d+)$/.exec(info[n] || ''); if (m && +m[2] <= MAX_CODE) want.push([k, m[1], +m[2]]); });
+  for (let a = 0; a < want.length;) {
+    let b = a, size = 0; while (b < want.length && (b === a || size + want[b][2] <= BLOB_CHUNK)) size += want[b++][2] + 100;
+    const part = want.slice(a, b); a = b;
+    let buf; try { buf = batch(['--batch'], part.map((w) => w[1] + '\n').join(''), size + 4096); } catch { continue; }
+    let pos = 0;
+    for (const [k, sha] of part) { const nl = buf.indexOf(10, pos), m = nl < 0 ? null : /^(\S+) blob (\d+)$/.exec(buf.toString('latin1', pos, nl)); if (!m || m[1] !== sha) break; out[k] = buf.toString('utf8', nl + 1, nl + 1 + +m[2]); pos = nl + 2 + +m[2]; }
+  }
   return out;
 };
+const BLOB_CHUNK = 256 * 1024 * 1024;
 const tryGit = (...a) => { try { return git(...a); } catch { return ''; } };
 
 let ROOT;
@@ -124,6 +128,7 @@ const MODEL = !RAW_MODEL ? null : (() => {
   const str = (x) => typeof x === 'string';
   const strs = (x, where) => { if (x == null) return []; if (str(x)) return [x]; if (!Array.isArray(x)) { bad(where, 'is not a list of strings'); return []; } return x.filter((v, k) => str(v) || (bad(`${where}[${k}]`, 'is not a string'), false)); };
   const list = (x, where) => { if (x == null) return []; if (Array.isArray(x)) return x; bad(where, 'is not a list'); return []; };
+  const own = (x, where) => Object.entries(x).filter(([k]) => k !== '__proto__' || (bad(`${where}["__proto__"]`, 'is a reserved key'), false));
   const named = (x, where) => { if (!isObj(x)) { bad(where, 'is not an object'); return null; } if (!(str(x.id) && x.id) && !(str(x.name) && x.name)) { bad(where, 'has no id or name'); return null; } return x; };
   for (const k of ['name', 'description']) if (str(m[k])) o[k] = m[k];
   if (m.layers != null) { if (Array.isArray(m.layers)) o.layers = strs(m.layers, 'layers'); else bad('layers', 'is not a list of strings'); }
@@ -134,16 +139,16 @@ const MODEL = !RAW_MODEL ? null : (() => {
     if (!isObj(m.rules)) bad('rules', 'is not an object');
     else {
       const r = m.rules, y = {};
-      if (r.allowed != null) { if (isObj(r.allowed)) { y.allowed = {}; for (const [k, v] of Object.entries(r.allowed)) y.allowed[k] = strs(v, `rules.allowed.${k}`); } else bad('rules.allowed', 'is not an object'); }
+      if (r.allowed != null) { if (isObj(r.allowed)) { y.allowed = {}; for (const [k, v] of own(r.allowed, 'rules.allowed')) y.allowed[k] = strs(v, `rules.allowed.${k}`); } else bad('rules.allowed', 'is not an object'); }
       if (r.independent != null) y.independent = strs(r.independent, 'rules.independent');
-      if (r.exceptions != null) y.exceptions = list(r.exceptions, 'rules.exceptions').map((x, k) => { if (!isObj(x)) { bad(`rules.exceptions[${k}]`, 'is not an object'); return null; } const e = Object.assign({}, x); for (const f of ['from', 'to', 'path', 'reason']) if (e[f] != null && !str(e[f])) { bad(`rules.exceptions[${k}].${f}`, 'is not a string'); delete e[f]; } return e; }).filter(Boolean);
-      if (r.ports != null) { if (isObj(r.ports)) { y.ports = {}; for (const [k, v] of Object.entries(r.ports)) if (str(v)) y.ports[k] = v; else bad(`rules.ports["${k}"]`, 'is not a string'); } else bad('rules.ports', 'is not an object'); }
-      for (const [k, v] of Object.entries(r)) if (!(k in y) && !['allowed', 'independent', 'exceptions', 'ports'].includes(k)) y[k] = v;
+      if (r.exceptions != null) y.exceptions = list(r.exceptions, 'rules.exceptions').map((x, k) => { if (!isObj(x)) { bad(`rules.exceptions[${k}]`, 'is not an object'); return null; } const e = {}; for (const f of ['from', 'to', 'path', 'why', 'kind', 'reason']) if (x[f] != null) { if (str(x[f])) e[f] = x[f]; else bad(`rules.exceptions[${k}].${f}`, 'is not a string'); } return e; }).filter(Boolean);
+      if (r.ports != null) { if (isObj(r.ports)) { y.ports = {}; for (const [k, v] of own(r.ports, 'rules.ports')) if (str(v)) y.ports[k] = v; else bad(`rules.ports["${k}"]`, 'is not a string'); } else bad('rules.ports', 'is not an object'); }
+      for (const [k, v] of own(r, 'rules')) if (!(k in y) && !['allowed', 'independent', 'exceptions', 'ports'].includes(k)) y[k] = v;
       o.rules = y;
     }
   }
-  if (m.flows != null) o.flows = list(m.flows, 'flows').map((fl, k) => { if (!isObj(fl)) { bad(`flows[${k}]`, 'is not an object'); return null; } if (!Array.isArray(fl.steps)) { bad(`flows[${k}].steps`, 'is not a list'); return null; } return Object.assign({}, fl, { steps: fl.steps.filter((st, n) => (Array.isArray(st) && st.length >= 2 && str(st[0]) && str(st[1])) || (bad(`flows[${k}].steps[${n}]`, 'is not a [from, to] pair'), false)) }); }).filter(Boolean);
-  if (m.decisions != null) o.decisions = list(m.decisions, 'decisions');
+  if (m.flows != null) o.flows = list(m.flows, 'flows').map((fl, k) => { if (!isObj(fl)) { bad(`flows[${k}]`, 'is not an object'); return null; } if (!Array.isArray(fl.steps)) { bad(`flows[${k}].steps`, 'is not a list'); return null; } const y = { steps: fl.steps.filter((st, n) => (Array.isArray(st) && st.length >= 2 && str(st[0]) && str(st[1])) || (bad(`flows[${k}].steps[${n}]`, 'is not a [from, to] pair'), false)).map((st) => st.slice(0, 4).map((v) => (str(v) ? v : ''))) }; for (const f of ['name', 'description']) if (str(fl[f])) y[f] = fl[f]; return y; }).filter(Boolean);
+  if (m.decisions != null) o.decisions = list(m.decisions, 'decisions').map((d, k) => { if (!isObj(d)) { bad(`decisions[${k}]`, 'is not an object'); return null; } const y = {}; for (const f of ['ref', 'title', 'door', 'why']) if (d[f] != null) { if (!str(d[f])) { bad(`decisions[${k}].${f}`, 'is not a string'); return null; } y[f] = d[f]; } if (!y.ref && !y.title) { bad(`decisions[${k}]`, 'has no ref or title'); return null; } return y; }).filter(Boolean);
   return o;
 })();
 
@@ -193,14 +198,14 @@ const RX = {
 const TOOL_DIRS = new Set(['scripts', 'tools', 'tooling', 'ci', 'docs']);
 const toolingDir = (rel) => { const s = rel.split('/'); for (let k = 0; k < s.length - 1; k++) { if (s[k] === 'src') return false; if (TOOL_DIRS.has(s[k])) return true; } return false; };
 const TEST_SUPPORT = /(^|\/|-)test-(data|helpers|utils)\.[\w.]+$|[-.]mocks\.[\w.]+$|(^|\/)mocks\.[\w.]+$|\.mock\.[\w.]+$|[-.](test-)?harness\.[\w.]+$|Test(Harness|Wrapper|Helpers?)?\.svelte$|TestHelpers?\.[\w.]+$|Story\.svelte$|[-.]fixture\.[\w.]+$|\.cases\.[\w.]+$|(^|\/)mock[-_][\w.-]+\.[\w.]+$|(^|\/)(__fixtures__|test-setup|mock-data)\//;
-const GEN_DIRS = [];
+const GEN_DIRS = [], ALL_DIRS = new Set(), ALL_FILES = new Set(all); for (const p of all) for (let k = p.indexOf('/'); k >= 0; k = p.indexOf('/', k + 1)) ALL_DIRS.add(p.slice(0, k + 1));
 const shCwds = (p, t) => { const m = /^[ \t]*cd[ \t]+["']?\$\([ \t]*dirname[ \t]+["']?(?:\$0|\$\{0\}|\$\{BASH_SOURCE(?:\[0\])?\}|\$BASH_SOURCE)["']?[ \t]*\)((?:\/\.\.)*)\/?["']?[ \t]*(?:[;&#]|$)/m.exec(t), own = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''; if (!m) return [...new Set(['', own])]; const d = path.posix.normalize(path.posix.join(own || '.', '.' + m[1])); return [d === '.' || d.startsWith('..') ? '' : d]; };
 for (const p of all.filter((x) => /\.sh$/.test(x) && !SKIP.test(x))) {
   const t = read(p);
   const vars = Object.create(null), cwds = shCwds(p, t);
   for (const m of t.matchAll(/^[ \t]*([A-Za-z_]\w*)=["']?([\w./-]+)["']?[ \t]*$/gm)) vars[m[1]] = m[2];
   const mk = [...t.matchAll(/mkdir\s+-p\s+["']?([\w./${}-]+)/g)].map((x) => x[1]).sort(), made = (a) => { let lo = 0, hi = mk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (mk[mid] < a) lo = mid + 1; else hi = mid; } return lo < mk.length && mk[lo].startsWith(a); };
-  for (const m of t.matchAll(/\brm\s+-r[f]?\s+["']?((?:\$\{?\w+\}?|[\w.-])[\w./${}-]*)["']?/g)) { const raw = /\$\{?(\w+)\}?/.test(m[1]) && m[1].match(/\$\{?(\w+)\}?/g).some((x) => !vars[x.replace(/[${}]/g, '')]) ? '' : m[1].replace(/\$\{?(\w+)\}?/g, (_, v) => vars[v]); if (raw && !raw.startsWith('/') && raw !== '.' && made(m[1])) { const hit = cwds.map((c) => path.posix.normalize(path.posix.join(c, raw)).replace(/\/$/, '') + '/').find((g) => all.some((x) => x.startsWith(g))); if (hit) GEN_DIRS.push(hit); } }
+  for (const m of t.matchAll(/\brm\s+-r[f]?\s+["']?((?:\$\{?\w+\}?|[\w.-])[\w./${}-]*)["']?/g)) { const raw = /\$\{?(\w+)\}?/.test(m[1]) && m[1].match(/\$\{?(\w+)\}?/g).some((x) => !vars[x.replace(/[${}]/g, '')]) ? '' : m[1].replace(/\$\{?(\w+)\}?/g, (_, v) => vars[v]); if (raw && !raw.startsWith('/') && raw !== '.' && made(m[1])) { const hit = cwds.map((c) => path.posix.normalize(path.posix.join(c, raw)).replace(/\/$/, '') + '/').find((g) => ALL_DIRS.has(g)); if (hit) GEN_DIRS.push(hit); } }
 }
 const category = (f) => {
   if (GEN_DIRS.some((g) => f.rel.startsWith(g))) { f.catBy = 'a build script'; return 'generated'; }
@@ -517,8 +522,8 @@ function expandUse(s) { s = s.replace(/\s+as\s+[A-Za-z_]\w*/g, '').replace(/\s+/
 const tsconfigs = all.filter((p) => !SKIP.test(p) && /(^|\/)(tsconfig|jsconfig)(\.[\w-]+)?\.json$/.test(p)).map((p) => { const j = readJson(path.join(ROOT, p)) || {}; const co = isObj(j.compilerOptions) ? j.compilerOptions : {}; const paths = isObj(co.paths) ? Object.fromEntries(Object.entries(co.paths).map(([k, v]) => [k, (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string')]).filter(([, v]) => v.length)) : {}; return { dir: dirOf(p), base: typeof co.baseUrl === 'string' ? co.baseUrl : '.', hasBase: typeof co.baseUrl === 'string', paths }; }).filter((t) => t.hasBase || Object.keys(t.paths).length);
 const tcMemo = new Map(), tcsFor = (rel) => { const d = dirOf(rel); let v = tcMemo.get(d); if (!v) { v = tsconfigs.filter((t) => t.dir === '' || d === t.dir || d.startsWith(t.dir + '/')).sort((a, b) => b.dir.length - a.dir.length); tcMemo.set(d, v); } return v; };
 const nuxtRoots = manifests.filter((m) => /package\.json$/.test(m)).map((m) => { const j = readJson(path.join(ROOT, m)) || {}; if (![j.dependencies, j.devDependencies, j.peerDependencies].some((x) => isObj(x) && Object.hasOwn(x, 'nuxt'))) return null; const dir = dirOf(m), pre = dir ? dir + '/' : '';
-  const cfg = all.find((p) => p.startsWith(pre) && /^nuxt\.config\.(ts|js|mjs|mts)$/.test(p.slice(pre.length))), set = cfg && /\bsrcDir\s*:\s*['"`]([^'"`\n]+)['"`]/.exec(read(cfg) || '');
-  const src = set ? path.posix.normalize(set[1]).replace(/^\.\/?|\/$/g, '') : all.some((p) => p.startsWith(pre + 'app/') && /^(app\.vue|pages\/|components\/|layouts\/|composables\/)/.test(p.slice(pre.length + 4))) ? 'app' : '';
+  const cfg = ['ts', 'js', 'mjs', 'mts'].map((e) => pre + 'nuxt.config.' + e).find((p) => ALL_FILES.has(p)), set = cfg && /\bsrcDir\s*:\s*['"`]([^'"`\n]+)['"`]/.exec(read(cfg) || '');
+  const src = set ? path.posix.normalize(set[1]).replace(/^\.\/?|\/$/g, '') : ALL_FILES.has(pre + 'app/app.vue') || ['pages/', 'components/', 'layouts/', 'composables/'].some((d) => ALL_DIRS.has(pre + 'app/' + d)) ? 'app' : '';
   return { dir, src: path.posix.join(dir, src).replace(/^\.$/, '') }; }).filter(Boolean);
 const pkgImports = manifests.filter((m) => /package\.json$/.test(m)).map((m) => { const j = readJson(path.join(ROOT, m)) || {}; return isObj(j.imports) ? { dir: dirOf(m), map: j.imports } : null; }).filter(Boolean);
 const nearOf = (list, rel, key) => list.filter((x) => x[key] === '' || rel.startsWith(x[key] + '/')).sort((a, b) => b[key].length - a[key].length)[0];
@@ -884,16 +889,17 @@ const CHANGE_COUNT = { added: new Set(), removed: new Set() };
       if (i != null) todo.push([i, st === 'A' ? null : from || p]);
     }
     const blobs = catBlobs(mb, todo.map((t) => t[1]));
-    const baseFile = new Map();
+    const baseFile = new Map(), unread = [];
     todo.forEach(([i, bp], k) => {
-      const text = bp == null ? '' : blobs[k]; if (text == null) return;
+      const text = bp == null ? '' : blobs[k]; if (text == null) { unread.push(bp); return; }
       const at = F[i].lang === 'rust' && bp != null ? rsPlace(bp) : null;
       const fb = Object.assign({}, F[i], { rel: bp || F[i].rel, text, lines: lineCount(text), modsAt: null, testAt: null }, F[i].lang === 'rust' ? { crate: at ? at.crate : undefined, mod: at ? at.mod : undefined, rootMod: at ? at.rootMod : undefined } : {});
       fb.code = codeOnly(text, fb.lang, fb.lang === 'rust' || fb.lang === 'python'); innerMods(fb); baseFile.set(i, fb);
     });
+    if (unread.length) warnings.push(`${unread.length} ${unread.length === 1 ? 'file' : 'files'} changed since the base could not be read at the base (over 1.5 MB, or git failed), so ${unread.length === 1 ? 'its' : 'their'} dependency changes are not reported: ${unread.slice(0, 5).join(', ')}${unread.length > 5 ? `, and ${unread.length - 5} more` : ''}.`);
     const keyOf = (e) => `${e.to}|${e.kind}|${e.nf}`, byFrom = new Map(); for (const e of E.values()) { if (!byFrom.has(e.i)) byFrom.set(e.i, []); byFrom.get(e.i).push(e); }
     const changed = new Set(todo.map((t) => t[0]));
-    CUR = new Map(); eventScan(F.map((f, i) => [baseFile.get(i) || f, i])); const baseEvents = CUR; CUR = null;
+    CUR = new Map(); eventScan(F.map((f, i) => [baseFile.get(i) || f, i])); const baseEvents = CUR; CUR = null; const baseFrom = new Map(); for (const e of baseEvents.values()) { if (!baseFrom.has(e.i)) baseFrom.set(e.i, []); baseFrom.get(e.i).push(e); }
     const rowOf = (i, a, b) => {
       const d = (a ? a.w : 0) - (b ? b.w : 0); if (!d) return;
       const e = a || b, sd = new Map(a ? a.s : []); if (b) for (const [s, c] of b.s) sd.set(s, (sd.get(s) || 0) - c);
@@ -910,7 +916,7 @@ const CHANGE_COUNT = { added: new Set(), removed: new Set() };
         try { scanFile(fb, i); ipcScan(fb, i); nuxtScan(fb, i); } finally { F[i] = keep; wrapCache.delete(i); }
         for (const e of CUR.values()) if (e.i === i) bas.set(keyOf(e), e); CUR = null;
       }
-      for (const e of baseEvents.values()) if (e.i === i) bas.set(keyOf(e), e);
+      for (const e of baseFrom.get(i) || []) bas.set(keyOf(e), e);
       if (!fb) continue;
       for (const k of new Set([...cur.keys(), ...bas.keys()])) rowOf(i, cur.get(k), bas.get(k));
     }
@@ -1078,7 +1084,7 @@ const mentions = [];
     const hay = all.filter((p) => !SKIP.test(p) && /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|py|go|html|json|toml|ya?ml|css)$/.test(p));
     const words = new Set(), dotted = [], where = new Map(), hit = (s, p) => { let z = where.get(s); if (!z) where.set(s, (z = new Set())); z.add(p); };
     for (const [, s] of stems) (/^[\w$-]+$/.test(s) ? words.add(s) : dotted.push(s));
-    const dotSet = new Set(dotted.filter((s) => /^[\w$.-]+$/.test(s))), dotK = Math.max(0, ...[...dotSet].map((s) => s.split('.').length));
+    const dotSet = new Set(dotted.filter((s) => /^[\w$.-]+$/.test(s) && s.split('.').length <= 6)), dotK = Math.max(0, ...[...dotSet].map((s) => s.split('.').length));
     const dottedRe = dotted.filter((s) => !dotSet.has(s)).map((s) => [s, new RegExp('(^|[^\\w$-])' + esc(s) + '([^\\w$-]|$)')]);
     for (const p of hay) {
       if (/(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|composer\.lock)$/.test(p)) continue;

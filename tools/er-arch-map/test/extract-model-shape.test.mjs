@@ -72,3 +72,21 @@ test('a folder named files and the loose files beside it get different inferred 
   const draft = JSON.parse(fs.readFileSync(path.join(r.outDir, 'out.architecture.draft.json'), 'utf8'));
   assert.equal(new Set(draft.parts.map((p) => p.id)).size, draft.parts.length);
 });
+
+test('a __proto__ key in architecture.json is skipped with a warning, not merged', () => {
+  const r = withModel('{"parts":[{"id":"app","paths":["src/**"]}],"rules":{"allowed":{"__proto__":["app"],"app":["app"]},"ports":{"__proto__":"app"},"exceptions":[{"__proto__":{"from":5}},{"from":"app","to":"app","why":"ok","kind":"x","__proto__":{"to":3}}]},"flows":[{"name":"f","__proto__":{"steps":5},"steps":[["app","app","does",7]]}]}', { 'src/a.ts': 'export const a = 1;\n' });
+  const j = r.extract();
+  assert.equal(partOf(j, 'src/a.ts'), 'app');
+  assert.deepEqual(Object.keys(j.model.rules.allowed), ['app']);
+  assert.deepEqual(j.model.rules.ports, {});
+  assert.deepEqual(j.model.rules.exceptions, [{}, { from: 'app', to: 'app', why: 'ok', kind: 'x' }]);
+  assert.deepEqual(j.model.flows, [{ name: 'f', steps: [['app', 'app', 'does', '']] }]);
+  assert.ok(j.warnings.some((w) => /__proto__/.test(w)), j.warnings.join('\n'));
+});
+
+test('decisions keep only objects with string fields', () => {
+  const r = withModel({ decisions: [null, 'x', { ref: 'ADR 1', title: 'One', door: 'one', why: 'because' }, { ref: 2, title: 'bad' }, { why: 'no name' }] }, { 'a.ts': 'export const a = 1;\n' });
+  const j = r.extract();
+  assert.deepEqual(j.model.decisions, [{ ref: 'ADR 1', title: 'One', door: 'one', why: 'because' }]);
+  assert.equal(j.warnings.filter((w) => /decisions\[/.test(w)).length, 4);
+});

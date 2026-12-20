@@ -108,3 +108,17 @@ test('a Rust file added since the base is reported with its dependencies', () =>
     assert.deepEqual(named(k.change.deps, k).filter((d) => d[0] === 'src/added.rs'), [['src/added.rs', 'src/util.rs', 'import', 1]]);
   } finally { a.cleanup(); }
 });
+
+test('a changed file too large to read at the base is named in a warning', () => {
+  const a = repo('er-arch-basechg-big-');
+  try {
+    a.put('src/util.ts', 'export const u = 1;\n');
+    a.put('src/huge.ts', "import { u } from './util';\n" + 'export const pad = 1;\n'.repeat(80000));
+    a.commit('base');
+    a.put('src/huge.ts', "import { u } from './util';\nexport const h = u;\n");
+    a.commit('head');
+    const k = a.extract('--base', 'HEAD~1');
+    assert.ok(k.warnings.some((w) => /could not be read at the base/.test(w) && /src\/huge\.ts/.test(w)), k.warnings.join('\n'));
+    assert.deepEqual(k.change.deps, []);
+  } finally { a.cleanup(); }
+});
