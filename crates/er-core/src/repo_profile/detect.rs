@@ -84,7 +84,10 @@ fn instruction_kind(path: &str, name: &str) -> Option<InstructionKind> {
 }
 
 fn is_adr_name(name: &str) -> bool {
-    name.ends_with(".md") && name != "README.md" && !name.to_lowercase().contains("template")
+    name.strip_suffix(".md").is_some_and(|stem| {
+        let stem = stem.to_lowercase();
+        stem != "readme" && stem != "template" && stem != "0000-template"
+    })
 }
 
 fn marker_language(name: &str) -> Option<&'static str> {

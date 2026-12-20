@@ -261,12 +261,26 @@ fn quoted_strings(line: &str) -> Vec<&str> {
     found
 }
 
-fn without_quoted(line: &str) -> String {
-    let mut out = line.to_string();
-    for quoted in quoted_strings(line) {
-        out = out.replacen(quoted, "", 1);
+fn bracket_counts(line: &str) -> (usize, usize) {
+    let mut quote: Option<char> = None;
+    let (mut opened, mut closed) = (0, 0);
+    for c in line.chars() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '[') => opened += 1,
+            (None, ']') => closed += 1,
+            _ => {}
+        }
     }
-    out
+    (opened, closed)
+}
+
+fn open_multiline_string(line: &str) -> Option<&'static str> {
+    ["'''", "\"\"\""]
+        .into_iter()
+        .find(|delimiter| line.matches(delimiter).count() % 2 == 1)
 }
 
 fn package_json(path: &str, text: &str, cx: &Context<'_>) -> Facts {
@@ -356,9 +370,7 @@ fn justfile_recipes(text: &str) -> Vec<String> {
             }
             continue;
         }
-        open_string = ["'''", "\"\"\""]
-            .into_iter()
-            .find(|delimiter| line.matches(delimiter).count() % 2 == 1);
+        open_string = open_multiline_string(line);
         if line.starts_with([' ', '\t']) || line.trim().is_empty() {
             continue;
         }
@@ -366,7 +378,12 @@ fn justfile_recipes(text: &str) -> Vec<String> {
             continue;
         }
         if line.starts_with('[') {
-            private_next |= line.contains("private");
+            private_next |= line
+                .trim()
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .split(',')
+                .any(|token| token.trim() == "private");
             continue;
         }
         let private = std::mem::take(&mut private_next);
@@ -402,7 +419,7 @@ fn make_targets(text: &str) -> Vec<String> {
             in_define = !trimmed.starts_with("endef");
             continue;
         }
-        if trimmed == "define" || trimmed.starts_with("define ") {
+        if !line.starts_with('\t') && (trimmed == "define" || trimmed.starts_with("define ")) {
             in_define = true;
             continue;
         }
@@ -443,7 +460,15 @@ fn python_names(text: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut section = String::new();
     let mut array_depth = 0usize;
+    let mut open_string: Option<&str> = None;
     for line in text.lines().map(str::trim) {
+        if let Some(delimiter) = open_string {
+            if line.contains(delimiter) {
+                open_string = None;
+            }
+            continue;
+        }
+        open_string = open_multiline_string(line);
         if line.starts_with('#') {
             continue;
         }
@@ -482,9 +507,7 @@ fn python_names(text: &str) -> BTreeSet<String> {
         for quoted in quoted_strings(value) {
             names.insert(leading_name(quoted));
         }
-        let bare = without_quoted(value);
-        let opened = bare.matches('[').count();
-        let closed = bare.matches(']').count();
+        let (opened, closed) = bracket_counts(value);
         array_depth = (array_depth + opened).saturating_sub(closed);
     }
     names.remove("");

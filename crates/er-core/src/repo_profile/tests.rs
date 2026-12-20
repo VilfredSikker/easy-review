@@ -382,7 +382,51 @@ fn the_adr_index_and_templates_are_not_adrs() {
     assert_eq!(classify("docs/adr/0000-template.md"), None);
     assert_eq!(classify("docs/adr/TEMPLATE.md"), None);
     assert_eq!(
+        classify("docs/adr/0042-template-engines.md"),
+        Some(ProfileFile::Instruction(InstructionKind::Adr))
+    );
+    assert_eq!(
         classify("docs/adr/0001-why.md"),
         Some(ProfileFile::Instruction(InstructionKind::Adr))
+    );
+}
+
+#[test]
+fn a_long_single_line_array_is_read_in_linear_time() {
+    let mut line = String::from("[project]\ndependencies = [");
+    while line.len() < 250_000 {
+        line.push_str("\"a\", ");
+    }
+    line.push_str("'flask']\n");
+    let started = std::time::Instant::now();
+    let profile = profile_of(&[("pyproject.toml", line.as_str())]);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert_eq!(profile.frameworks, ["Flask"]);
+}
+
+#[test]
+fn only_an_exact_private_attribute_hides_a_recipe() {
+    let justfile = "[doc('not private really')]\ntest-doc:\n    true\n[no-cd, private]\ntest-hidden:\n    true\n";
+    let profile = profile_of(&[("justfile", justfile)]);
+    assert_eq!(
+        commands(&profile.test_commands),
+        [("just test-doc", "justfile")]
+    );
+}
+
+#[test]
+fn pyproject_headers_inside_multiline_strings_are_ignored() {
+    let pyproject = "[project]\ndescription = \"\"\"\n[tool.poetry.dependencies]\ndjango = '5'\n\"\"\"\ndependencies = ['flask']\n";
+    let profile = profile_of(&[("pyproject.toml", pyproject)]);
+    assert_eq!(profile.frameworks, ["Flask"]);
+}
+
+#[test]
+fn a_recipe_line_that_starts_with_define_is_not_a_define_block() {
+    let makefile = "build:\n\tdefine x\ntest:\n\ttrue\n";
+    let profile = profile_of(&[("Makefile", makefile)]);
+    assert_eq!(
+        commands(&profile.test_commands),
+        [("make test", "Makefile")]
     );
 }
