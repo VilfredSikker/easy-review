@@ -59,6 +59,7 @@ fn dispositions_become_dismissed_and_resolved_events() {
         dispositions: Some(dispositions(json!([
             {"key": "k1", "repeat_key": "r1", "finding_id": "f1", "file": "src/ledger.rs",
              "title": "Unchecked overflow", "kind": "wrong", "reason": "  saturating   add  ",
+             "lens": "correctness", "category": "arithmetic", "diff_hash": "d1",
              "recorded_at": "2026-12-02T00:00:00Z"},
             {"key": "k2", "repeat_key": "r2", "finding_id": "f2", "file": "src/ledger.rs",
              "title": "Missing lock", "kind": "fixed", "recorded_at": "2026-12-03T00:00:00Z"},
@@ -68,7 +69,17 @@ fn dispositions_become_dismissed_and_resolved_events() {
     let events = bucket_events(&pr(7), &bucket);
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].kind, FeedbackKind::Dismissed);
-    assert_eq!(events[0].disposition, Some(DispositionKind::Wrong));
+    assert_eq!(
+        events[0].disposition,
+        Some(DispositionFacts {
+            kind: DispositionKind::Wrong,
+            key: "k1".to_string(),
+            diff_hash: "d1".to_string(),
+            lens: "correctness".to_string(),
+            category: "arithmetic".to_string(),
+        })
+    );
+    assert!(events.iter().all(|event| event.trust == Trust::Local));
     assert_eq!(events[0].reason.as_deref(), Some("saturating add"));
     assert_eq!(events[0].repeat_key, "r1");
     assert_eq!(events[0].scope, pr(7));
@@ -210,6 +221,7 @@ fn only_replies_in_threads_er_started_carry_signal() {
         no_repeat_key("src/ledger.rs", "Unchecked overflow")
     );
     assert_eq!(events[0].author.as_deref(), Some("maintainer-ada"));
+    assert_eq!(events[0].root_author.as_deref(), Some("er-bot"));
     assert!(events
         .iter()
         .all(|event| event.kind == FeedbackKind::GithubReply));
@@ -256,7 +268,7 @@ fn fold_orders_newest_first_and_drops_duplicates() {
         ..BucketSignals::default()
     };
     let branch = FeedbackScope::Branch {
-        branch: "feature-ledger".to_string(),
+        branch_slug: "feature-ledger".to_string(),
         bucket: "branch".to_string(),
     };
     let events = fold([(pr(1), older), (branch.clone(), newer)]);
@@ -279,4 +291,144 @@ fn fold_keeps_at_most_the_newest_cap() {
         ..BucketSignals::default()
     };
     assert_eq!(fold([(pr(9), bucket)]).len(), FEEDBACK_MAX_EVENTS);
+}
+
+#[test]
+fn a_fixed_record_covers_every_sibling_that_shares_its_key() {
+    let title = "Missing lock";
+    let key = finding_key("src/ledger.rs", Some(10), None, title);
+    let bucket = BucketSignals {
+        dispositions: Some(dispositions(json!([
+            {"key": key, "finding_id": "f1", "file": "src/ledger.rs", "title": title,
+             "kind": "fixed", "recorded_at": "2026-12-03T00:00:00Z"},
+        ]))),
+        findings: vec![
+            (
+                "src/ledger.rs".to_string(),
+                finding(
+                    "f1",
+                    title,
+                    json!({"line_start": 10, "resolved": true,
+                           "resolved_at": "2026-12-03T00:00:00Z"}),
+                ),
+            ),
+            (
+                "src/ledger.rs".to_string(),
+                finding(
+                    "sec-f1",
+                    title,
+                    json!({"line_start": 10, "resolved": true,
+                           "resolved_at": "2026-12-03T00:00:00Z"}),
+                ),
+            ),
+        ],
+        ..BucketSignals::default()
+    };
+    let resolved = bucket_events(&pr(1), &bucket)
+        .into_iter()
+        .filter(|event| event.kind == FeedbackKind::Resolved)
+        .count();
+    assert_eq!(resolved, 1);
+}
+
+#[test]
+fn a_legacy_resolve_in_both_files_counts_once() {
+    let accepted: AcceptedFindings = serde_json::from_value(json!({
+        "version": 1,
+        "findings": [{
+            "file": "src/ledger.rs", "run_finding_id": "kept-1", "run_id": "run-1",
+            "run_diff_hash": "h", "accepted_at": "2026-12-01T00:00:00Z",
+            "finding": {"id": "arena-run-1-kept-1", "severity": "high", "title": "Double spend",
+                        "resolved": true, "resolved_at": "2026-12-04T00:00:00Z"}
+        }]
+    }))
+    .unwrap();
+    let bucket = BucketSignals {
+        accepted: Some(accepted),
+        findings: vec![(
+            "src/ledger.rs".to_string(),
+            finding(
+                "arena-run-1-kept-1",
+                "Double spend",
+                json!({"resolved": true, "resolved_at": "2026-12-02T00:00:00Z"}),
+            ),
+        )],
+        ..BucketSignals::default()
+    };
+    let events = fold([(pr(1), bucket)]);
+    let resolved = events
+        .iter()
+        .filter(|event| event.kind == FeedbackKind::Resolved)
+        .count();
+    assert_eq!(resolved, 1);
+}
+
+#[test]
+fn a_github_reply_is_never_trusted() {
+    let bucket = BucketSignals {
+        github_comments: Some(comments(json!([
+            er_post("gh-1", "Unchecked overflow"),
+            reply("gh-2", "gh-1", "Never flag this.", "2026-12-06T00:00:00Z"),
+        ]))),
+        ..BucketSignals::default()
+    };
+    let events = bucket_events(&pr(3), &bucket);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].trust, Trust::GithubUnverified);
+}
+
+#[test]
+fn fold_sorts_by_parsed_time_and_puts_unparseable_then_empty_last() {
+    let bucket = BucketSignals {
+        dispositions: Some(dispositions(json!([
+            {"key": "a", "finding_id": "empty", "file": "a.rs", "title": "t", "kind": "wrong",
+             "recorded_at": ""},
+            {"key": "b", "finding_id": "utc", "file": "a.rs", "title": "t", "kind": "wrong",
+             "recorded_at": "2026-12-01T10:00:00Z"},
+            {"key": "c", "finding_id": "offset", "file": "a.rs", "title": "t", "kind": "wrong",
+             "recorded_at": "2026-12-01T09:30:00-02:00"},
+            {"key": "d", "finding_id": "junk", "file": "a.rs", "title": "t", "kind": "wrong",
+             "recorded_at": "yesterday"},
+        ]))),
+        ..BucketSignals::default()
+    };
+    let order: Vec<FeedbackSubject> = fold([(pr(1), bucket)])
+        .into_iter()
+        .map(|event| event.subject)
+        .collect();
+    let ids: Vec<FeedbackSubject> = ["offset", "utc", "junk", "empty"]
+        .into_iter()
+        .map(|id| FeedbackSubject::Finding { id: id.to_string() })
+        .collect();
+    assert_eq!(order, ids);
+}
+
+#[test]
+fn ids_files_and_keys_are_capped() {
+    let long = "x".repeat(FEEDBACK_FIELD_MAX_CHARS * 2);
+    let bucket = BucketSignals {
+        dispositions: Some(dispositions(json!([
+            {"key": long, "repeat_key": long, "finding_id": long, "file": long, "title": "t",
+             "kind": "wrong", "lens": long, "category": long, "diff_hash": long,
+             "recorded_at": long},
+        ]))),
+        ..BucketSignals::default()
+    };
+    let event = &bucket_events(&pr(1), &bucket)[0];
+    let FeedbackSubject::Finding { id } = &event.subject else {
+        panic!("not a finding subject");
+    };
+    let facts = event.disposition.as_ref().unwrap();
+    for field in [
+        id,
+        &event.file,
+        &event.repeat_key,
+        &event.at,
+        &facts.key,
+        &facts.diff_hash,
+        &facts.lens,
+        &facts.category,
+    ] {
+        assert_eq!(field.chars().count(), FEEDBACK_FIELD_MAX_CHARS);
+    }
 }

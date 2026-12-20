@@ -1,13 +1,16 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::accepted_findings::AcceptedFindings;
 use crate::annotations::{ErGithubComments, GithubComment};
-use crate::dispositions::{DispositionKind, FindingDispositions};
-use crate::identity::no_repeat_key;
+use crate::clock::parse_rfc3339_secs;
+use crate::dispositions::{DispositionKind, FindingDisposition, FindingDispositions};
+use crate::identity::{finding_key, no_repeat_key};
 use crate::pr_bot_post::parse_marker;
 use crate::review::Finding;
 
 pub const FEEDBACK_EXCERPT_MAX_CHARS: usize = 280;
+pub const FEEDBACK_FIELD_MAX_CHARS: usize = 512;
 pub const FEEDBACK_MAX_EVENTS: usize = 5000;
 const REPLY_CHAIN_MAX_DEPTH: usize = 32;
 
@@ -20,10 +23,17 @@ pub enum FeedbackKind {
     GithubReply,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    Local,
+    GithubUnverified,
+    GithubTrusted,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FeedbackScope {
     Pr { number: u64 },
-    Branch { branch: String, bucket: String },
+    Branch { branch_slug: String, bucket: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -41,17 +51,53 @@ pub enum FeedbackSubject {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DispositionFacts {
+    pub kind: DispositionKind,
+    pub key: String,
+    pub diff_hash: String,
+    pub lens: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedbackEvent {
     pub kind: FeedbackKind,
+    pub trust: Trust,
     pub scope: FeedbackScope,
     pub subject: FeedbackSubject,
     pub repeat_key: String,
     pub file: String,
     pub excerpt: String,
     pub reason: Option<String>,
-    pub disposition: Option<DispositionKind>,
+    pub disposition: Option<DispositionFacts>,
     pub author: Option<String>,
+    pub root_author: Option<String>,
     pub at: String,
+}
+
+impl FeedbackEvent {
+    fn local(
+        kind: FeedbackKind,
+        scope: &FeedbackScope,
+        subject: FeedbackSubject,
+        file: &str,
+        repeat_key: &str,
+    ) -> Self {
+        Self {
+            kind,
+            trust: Trust::Local,
+            scope: scope.clone(),
+            subject,
+            repeat_key: capped(repeat_key),
+            file: capped(file),
+            excerpt: String::new(),
+            reason: None,
+            disposition: None,
+            author: None,
+            root_author: None,
+            at: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -62,43 +108,42 @@ pub struct BucketSignals {
     pub github_comments: Option<ErGithubComments>,
 }
 
+#[derive(Default)]
+struct FixedRecords<'a> {
+    ids: BTreeSet<&'a str>,
+    keys: BTreeSet<&'a str>,
+}
+
 pub fn bucket_events(scope: &FeedbackScope, bucket: &BucketSignals) -> Vec<FeedbackEvent> {
     let mut events = Vec::new();
-    let fixed_ids = bucket
+    let fixed = bucket
         .dispositions
         .as_ref()
         .map(|held| disposition_events(scope, held, &mut events))
         .unwrap_or_default();
-    let accepted_findings: Vec<(&str, &Finding)> = bucket
+    let accepted_rows = bucket
         .accepted
         .iter()
-        .flat_map(|accepted| &accepted.findings)
-        .map(|row| (row.file.as_str(), &row.finding))
-        .collect();
-    if let Some(accepted) = &bucket.accepted {
-        for row in &accepted.findings {
-            events.push(finding_event(
-                FeedbackKind::Accepted,
-                scope,
-                &row.file,
-                &row.finding,
-                &row.accepted_at,
-            ));
-        }
+        .flat_map(|accepted| &accepted.findings);
+    for row in accepted_rows.clone() {
+        let mut event = finding_event(FeedbackKind::Accepted, scope, &row.file, &row.finding);
+        event.at = capped(&row.accepted_at);
+        events.push(event);
     }
     let reviewed = bucket
         .findings
         .iter()
         .map(|(file, finding)| (file.as_str(), finding));
-    for (file, finding) in reviewed.chain(accepted_findings) {
-        if finding.resolved && !fixed_ids.contains(finding.id.as_str()) {
-            events.push(finding_event(
-                FeedbackKind::Resolved,
-                scope,
-                file,
-                finding,
-                &finding.resolved_at,
-            ));
+    let accepted = accepted_rows.map(|row| (row.file.as_str(), &row.finding));
+    let mut resolved_ids = HashSet::new();
+    for (file, finding) in reviewed.chain(accepted) {
+        if finding.resolved
+            && !fixed.covers(file, finding)
+            && resolved_ids.insert(finding.id.as_str())
+        {
+            let mut event = finding_event(FeedbackKind::Resolved, scope, file, finding);
+            event.at = capped(&finding.resolved_at);
+            events.push(event);
         }
         response_events(scope, file, finding, &mut events);
     }
@@ -125,7 +170,7 @@ pub fn fold(
         })
         .collect();
     events.sort_by(|a, b| {
-        b.at.cmp(&a.at)
+        newest_first(&a.at, &b.at)
             .then_with(|| a.scope.cmp(&b.scope))
             .then_with(|| a.kind.cmp(&b.kind))
             .then_with(|| a.subject.cmp(&b.subject))
@@ -148,50 +193,93 @@ pub fn excerpt(text: &str) -> String {
     out.chars().take(FEEDBACK_EXCERPT_MAX_CHARS).collect()
 }
 
+fn capped(text: &str) -> String {
+    text.chars().take(FEEDBACK_FIELD_MAX_CHARS).collect()
+}
+
+fn newest_first(a: &str, b: &str) -> Ordering {
+    match (time_rank(a), time_rank(b)) {
+        ((2, _), (2, _)) => Ordering::Equal,
+        ((rank_a, Some(secs_a)), (rank_b, Some(secs_b))) if rank_a == rank_b => secs_b.cmp(&secs_a),
+        ((rank_a, _), (rank_b, _)) if rank_a == rank_b => b.cmp(a),
+        ((rank_a, _), (rank_b, _)) => rank_a.cmp(&rank_b),
+    }
+}
+
+fn time_rank(at: &str) -> (u8, Option<i64>) {
+    if at.trim().is_empty() {
+        return (2, None);
+    }
+    match parse_rfc3339_secs(at) {
+        Some(secs) => (0, Some(secs)),
+        None => (1, None),
+    }
+}
+
+impl FixedRecords<'_> {
+    fn covers(&self, file: &str, finding: &Finding) -> bool {
+        self.ids.contains(finding.id.as_str())
+            || self.keys.contains(
+                finding_key(file, finding.line_start, finding.hunk_index, &finding.title).as_str(),
+            )
+    }
+}
+
 fn disposition_events<'a>(
     scope: &FeedbackScope,
     held: &'a FindingDispositions,
     events: &mut Vec<FeedbackEvent>,
-) -> BTreeSet<&'a str> {
-    let mut fixed_ids = BTreeSet::new();
+) -> FixedRecords<'a> {
+    let mut fixed = FixedRecords::default();
     for record in &held.dispositions {
         let kind = if record.kind == DispositionKind::Fixed {
             if !record.finding_id.is_empty() {
-                fixed_ids.insert(record.finding_id.as_str());
+                fixed.ids.insert(record.finding_id.as_str());
+            }
+            if !record.key.is_empty() {
+                fixed.keys.insert(record.key.as_str());
             }
             FeedbackKind::Resolved
         } else {
             FeedbackKind::Dismissed
         };
-        let repeat_key = if record.repeat_key.is_empty() {
-            no_repeat_key(&record.file, &record.title)
-        } else {
-            record.repeat_key.clone()
-        };
-        events.push(FeedbackEvent {
-            kind,
-            scope: scope.clone(),
-            subject: FeedbackSubject::Finding {
-                id: if record.finding_id.is_empty() {
-                    record.key.clone()
-                } else {
-                    record.finding_id.clone()
-                },
-            },
-            repeat_key,
-            file: record.file.clone(),
-            excerpt: excerpt(&record.title),
-            reason: record
-                .reason
-                .as_deref()
-                .map(excerpt)
-                .filter(|reason| !reason.is_empty()),
-            disposition: Some(record.kind),
-            author: None,
-            at: record.recorded_at.clone(),
-        });
+        events.push(disposition_event(kind, scope, record));
     }
-    fixed_ids
+    fixed
+}
+
+fn disposition_event(
+    kind: FeedbackKind,
+    scope: &FeedbackScope,
+    record: &FindingDisposition,
+) -> FeedbackEvent {
+    let repeat_key = if record.repeat_key.is_empty() {
+        no_repeat_key(&record.file, &record.title)
+    } else {
+        record.repeat_key.clone()
+    };
+    let id = if record.finding_id.is_empty() {
+        &record.key
+    } else {
+        &record.finding_id
+    };
+    let subject = FeedbackSubject::Finding { id: capped(id) };
+    let mut event = FeedbackEvent::local(kind, scope, subject, &record.file, &repeat_key);
+    event.excerpt = excerpt(&record.title);
+    event.reason = record
+        .reason
+        .as_deref()
+        .map(excerpt)
+        .filter(|reason| !reason.is_empty());
+    event.disposition = Some(DispositionFacts {
+        kind: record.kind,
+        key: capped(&record.key),
+        diff_hash: capped(&record.diff_hash),
+        lens: capped(&record.lens),
+        category: capped(&record.category),
+    });
+    event.at = capped(&record.recorded_at);
+    event
 }
 
 fn finding_event(
@@ -199,22 +287,14 @@ fn finding_event(
     scope: &FeedbackScope,
     file: &str,
     finding: &Finding,
-    at: &str,
 ) -> FeedbackEvent {
-    FeedbackEvent {
-        kind,
-        scope: scope.clone(),
-        subject: FeedbackSubject::Finding {
-            id: finding.id.clone(),
-        },
-        repeat_key: no_repeat_key(file, &finding.title),
-        file: file.to_string(),
-        excerpt: excerpt(&finding.title),
-        reason: None,
-        disposition: None,
-        author: None,
-        at: at.to_string(),
-    }
+    let subject = FeedbackSubject::Finding {
+        id: capped(&finding.id),
+    };
+    let repeat_key = no_repeat_key(file, &finding.title);
+    let mut event = FeedbackEvent::local(kind, scope, subject, file, &repeat_key);
+    event.excerpt = excerpt(&finding.title);
+    event
 }
 
 fn response_events(
@@ -223,26 +303,26 @@ fn response_events(
     finding: &Finding,
     events: &mut Vec<FeedbackEvent>,
 ) {
+    let repeat_key = no_repeat_key(file, &finding.title);
     for response in &finding.responses {
         let text = excerpt(&response.text);
         if text.is_empty() {
             continue;
         }
-        events.push(FeedbackEvent {
-            kind: FeedbackKind::ValidationReply,
-            scope: scope.clone(),
-            subject: FeedbackSubject::Response {
-                finding_id: finding.id.clone(),
-                response_id: response.id.clone(),
-            },
-            repeat_key: no_repeat_key(file, &finding.title),
-            file: file.to_string(),
-            excerpt: text,
-            reason: None,
-            disposition: None,
-            author: None,
-            at: response.timestamp.clone(),
-        });
+        let subject = FeedbackSubject::Response {
+            finding_id: capped(&finding.id),
+            response_id: capped(&response.id),
+        };
+        let mut event = FeedbackEvent::local(
+            FeedbackKind::ValidationReply,
+            scope,
+            subject,
+            file,
+            &repeat_key,
+        );
+        event.excerpt = text;
+        event.at = capped(&response.timestamp);
+        events.push(event);
     }
 }
 
@@ -269,21 +349,27 @@ fn github_reply_events(
         if text.is_empty() {
             continue;
         }
-        events.push(FeedbackEvent {
-            kind: FeedbackKind::GithubReply,
-            scope: scope.clone(),
-            subject: FeedbackSubject::Comment {
-                id: reply.id.clone(),
-            },
-            repeat_key,
-            file: root.file.clone(),
-            excerpt: text,
-            reason: None,
-            disposition: None,
-            author: Some(reply.author.clone()).filter(|author| !author.is_empty()),
-            at: reply.timestamp.clone(),
-        });
+        let subject = FeedbackSubject::Comment {
+            id: capped(&reply.id),
+        };
+        let mut event = FeedbackEvent::local(
+            FeedbackKind::GithubReply,
+            scope,
+            subject,
+            &root.file,
+            &repeat_key,
+        );
+        event.trust = Trust::GithubUnverified;
+        event.excerpt = text;
+        event.author = named(&reply.author);
+        event.root_author = named(&root.author);
+        event.at = capped(&reply.timestamp);
+        events.push(event);
     }
+}
+
+fn named(author: &str) -> Option<String> {
+    (!author.is_empty()).then(|| capped(author))
 }
 
 fn thread_root<'a>(

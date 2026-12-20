@@ -32,7 +32,16 @@ fn repo_buckets(store: &ArtifactStore, slug: &Slug) -> Vec<(FeedbackScope, Scope
     let branches = store
         .branch_bucket_scopes(slug)
         .into_iter()
-        .map(|(branch, bucket, scope)| (FeedbackScope::Branch { branch, bucket }, scope));
+        .filter_map(|scope| match &scope {
+            Scope::Branch { branch, view, .. } => Some((
+                FeedbackScope::Branch {
+                    branch_slug: branch.as_str().to_string(),
+                    bucket: view.as_str().to_string(),
+                },
+                scope,
+            )),
+            _ => None,
+        });
     prs.chain(branches).collect()
 }
 

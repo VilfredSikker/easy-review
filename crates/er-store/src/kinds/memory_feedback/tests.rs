@@ -19,15 +19,12 @@ fn pr_scope(number: u64) -> Scope {
     }
 }
 
-fn branch_scope(store: &ArtifactStore, branch: &str, bucket: &str) -> Scope {
-    let dir = store
-        .scope_dir(&Scope::Repo { repo: slug() })
-        .join("branches")
-        .join(branch)
-        .join("view-buckets")
-        .join(bucket);
-    std::fs::create_dir_all(&dir).unwrap();
-    Scope::dir(dir).unwrap()
+fn branch_scope(branch: &str) -> Scope {
+    Scope::Branch {
+        repo: slug(),
+        branch: Slug::new(branch).unwrap(),
+        view: crate::BranchView::Branch,
+    }
 }
 
 fn put<T: Artifact>(store: &ArtifactStore, scope: &Scope, slot: T::Slot, value: serde_json::Value) {
@@ -95,7 +92,7 @@ fn seed_pr(store: &ArtifactStore, number: u64) {
 }
 
 fn seed_branch(store: &ArtifactStore) {
-    let scope = branch_scope(store, "feature-ledger", "branch");
+    let scope = branch_scope("feature-ledger");
     put::<ExpertReview>(
         store,
         &scope,
@@ -140,7 +137,7 @@ fn a_repos_buckets_become_feedback_events() {
         .collect();
     let pr = FeedbackScope::Pr { number: 12 };
     let branch = FeedbackScope::Branch {
-        branch: "feature-ledger".to_string(),
+        branch_slug: "feature-ledger".to_string(),
         bucket: "branch".to_string(),
     };
     assert_eq!(
@@ -211,6 +208,8 @@ fn corrupt_and_odd_entries_are_skipped_without_a_panic() {
     std::fs::create_dir_all(&branches).unwrap();
     std::fs::write(branches.join("not-a-dir"), b"").unwrap();
     std::fs::create_dir_all(branches.join("empty-branch")).unwrap();
+    std::fs::create_dir_all(branches.join("feature-ledger/view-buckets/not-a-view")).unwrap();
+    std::fs::write(branches.join("feature-ledger/view-buckets/staged"), b"").unwrap();
 
     let events = collect_feedback(&store, OWNER, REPO);
     assert_eq!(events.len(), 5);

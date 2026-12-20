@@ -322,14 +322,22 @@ impl ArtifactStore {
             .collect()
     }
 
-    pub fn branch_bucket_scopes(&self, repo: &Slug) -> Vec<(String, String, Scope)> {
+    pub fn branch_bucket_scopes(&self, repo: &Slug) -> Vec<Scope> {
         let branches = self.root.join("repos").join(repo.as_str()).join("branches");
         let mut out = Vec::new();
-        for (branch, branch_dir) in child_dir_names(&branches) {
-            for (bucket, bucket_dir) in child_dir_names(&branch_dir.join("view-buckets")) {
-                if let Ok(scope) = Scope::dir(&bucket_dir) {
-                    out.push((branch.clone(), bucket, scope));
-                }
+        for (name, branch_dir) in child_dir_names(&branches) {
+            let Ok(branch) = Slug::new(&name) else {
+                continue;
+            };
+            for (view, _) in child_dir_names(&branch_dir.join("view-buckets")) {
+                let Some(view) = crate::key::BranchView::parse(&view) else {
+                    continue;
+                };
+                out.push(Scope::Branch {
+                    repo: repo.clone(),
+                    branch: branch.clone(),
+                    view,
+                });
             }
         }
         out
