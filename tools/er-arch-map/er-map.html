@@ -468,7 +468,12 @@ function loopSites(vw, t) { return t.back.map(k => vw.items.get(k)).filter(Boole
 const PRJ = { key: '', list: [] };
 const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name + (typeof S.repo.root === 'string' && /^[0-9a-f]{40,64}$/.test(S.repo.root) ? '@' + S.repo.root : '') : 'easy-review');
 function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const renamed = own == null && legacy == null ? prjRenamed(k) : null; const list = JSON.parse(own ?? legacy ?? renamed ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
-function prjRenamed(k) { const at = k.lastIndexOf('@'); if (at < 0 || !/^@[0-9a-f]{40,64}$/.test(k.slice(at))) return null; const tail = k.slice(at); for (let i = 0; i < localStorage.length; i++) { const o = localStorage.key(i); if (o && o !== k && o.startsWith('er-rules:') && o.endsWith(tail)) { const v = localStorage.getItem(o); localStorage.setItem(k, v); localStorage.removeItem(o); return v; } } return null; }
+const IMP_NAMES = new Set();
+function prjRenamed(k) { const at = k.lastIndexOf('@'); if (at < 0 || !/^@[0-9a-f]{40,64}$/.test(k.slice(at))) return null; const tail = k.slice(at), found = [];
+  for (let i = 0; i < localStorage.length; i++) { const o = localStorage.key(i); if (o && o !== k && o.startsWith('er-rules:') && o.endsWith(tail)) found.push(o); }
+  if (found.length !== 1) return null; const o = found[0], name = o.slice('er-rules:'.length, o.length - tail.length);
+  if (IMP_NAMES.has(name) || Object.values(SNAPS).some(x => x && x.repo && x.repo.name === name)) return null;
+  const v = localStorage.getItem(o); localStorage.setItem(k, v); localStorage.removeItem(o); return v; }
 function prjSave() { try { localStorage.setItem(prjKey(), JSON.stringify(PRJ.list)); } catch (_) {} cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } if (typeof LIB !== 'undefined') LIB.foundKey = ''; }
 function prjMatch(ed) { for (const r of prjRules()) if (isUnder(ed.a, r.from) && isUnder(ed.b, r.to) && (!r.kind || r.kind === ed.kind)) return r; return null; }
 function classify(anc, ca, cb, ed) {
@@ -749,13 +754,13 @@ function prFacts(pr) {
   for (const [a, b] of pr.add) {
     const { l, it } = at(a, b); if (!it) continue;
     const nm = `<b class="mono">${esc(nameOf(it.from))} → ${esc(nameOf(it.to))}</b>`;
-    let kind, text;
+    let kind, text; const how = it.w > it.baseW ? 'grows' : it.w < it.baseW ? 'shrinks' : 'changes';
     if (isEx(it.cat)) {
       if (it.status === 'added') { kind = it.cls.loop ? 'newloop' : it.cat === 'break' ? 'newup' : 'newbend'; text = `New ${it.cls.loop ? 'back-reference' : it.cat === 'break' ? 'upward dependency' : 'rule bend'}: ${nm}. ${esc(it.cls.short)}.`; }
-      else if (it.loudW <= it.loudBase) { kind = 'ok'; text = `${nm} grows ${it.baseW} → ${it.w}; the new references are allowed by a recorded exception.`; }
+      else if (it.loudW <= it.loudBase) { kind = 'ok'; text = `${nm} ${how} ${it.baseW} → ${it.w}; the references it gains are allowed by a recorded exception.`; }
       else { kind = 'thicker'; text = `Leans harder on an existing exception: ${nm}, ${it.baseW} → ${it.w} references. ${esc(it.cls.short)}.`; }
     } else if (it.inTangle != null) { kind = 'tighter'; text = `Tightens a tangle: ${nm} joins parts that already loop.`; }
-    else { kind = 'ok'; text = it.status === 'added' ? `New dependency ${nm} follows the layers.` : `${nm} grows ${it.baseW} → ${it.w} and follows the layers.`; }
+    else { kind = 'ok'; text = it.status === 'added' ? `New dependency ${nm} follows the layers.` : `${nm} ${how} ${it.baseW} → ${it.w} and follows the layers.`; }
     out.push({ l, key: it.key, kind, text, bad: kind !== 'ok', color: kind === 'ok' ? 'follow' : it.cat === 'bend' ? 'bend' : 'break' });
   }
   for (const [a, b] of pr.remove) {
@@ -1528,7 +1533,7 @@ function deleteImport(k) {
 }
 function setNav(collapsed) { $('snav').classList.toggle('collapsed', collapsed); $('snCol').textContent = collapsed ? '⟩' : '⟨'; $('snCol').setAttribute('aria-label', collapsed ? 'Expand the repository list' : 'Collapse the repository list'); try { localStorage.setItem('er-map-nav', collapsed ? '1' : '0'); } catch (_) {} }
 const IDB = { open() { return new Promise((res, rej) => { try { const r = indexedDB.open('er-map', 1); r.onupgradeneeded = () => r.result.createObjectStore('imports'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }); },
-  async put(k, v) { try { const db = await IDB.open(); await new Promise((res, rej) => { const t = db.transaction('imports', 'readwrite'); t.objectStore('imports').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); } catch (_) {} },
+  async put(k, v) { try { const db = await IDB.open(); await new Promise((res, rej) => { const t = db.transaction('imports', 'readwrite'); t.objectStore('imports').put(v, k); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); }); return true; } catch (_) { return false; } },
   async all() { try { const db = await IDB.open(); return await new Promise((res) => { const st = db.transaction('imports').objectStore('imports'), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => res(ks.result.map((k, i) => [k, vs.result[i]])); vs.onerror = () => res([]); }); } catch (_) { return []; } },
   async del(k) { try { const db = await IDB.open(); db.transaction('imports', 'readwrite').objectStore('imports').delete(k); } catch (_) {} } };
 let importMsg = '';
@@ -1542,7 +1547,7 @@ function parseArch(text) {
 }
 function importKey(r) { return 'imp:' + r.name + '@' + (r.branch && r.branch !== 'HEAD' ? r.branch : String(r.commit).slice(0, 7)) + (typeof r.root === 'string' && /^[0-9a-f]{40,64}$/.test(r.root) ? '#' + r.root.slice(0, 12) : ''); }
 const SNAP_STORES = ['er-design:', 'er-bld:', 'er-chat:', 'er-tasks:'];
-function moveSnapStores(from, to) { try { for (const p of SNAP_STORES) { const v = localStorage.getItem(p + from); if (v != null && localStorage.getItem(p + to) == null) localStorage.setItem(p + to, v); localStorage.removeItem(p + from); } if (localStorage.getItem('er-map-snap') === from) localStorage.setItem('er-map-snap', to); } catch (_) {} }
+function moveSnapStores(from, to) { try { for (const p of SNAP_STORES) { const v = localStorage.getItem(p + from); if (v == null) continue; const w = localStorage.getItem(p + to); if (w == null) localStorage.setItem(p + to, v); else if (w !== v) continue; localStorage.removeItem(p + from); } if (localStorage.getItem('er-map-snap') === from) localStorage.setItem('er-map-snap', to); } catch (_) {} }
 function useImport(text, remember) {
   const j = parseArch(text), snap = importArch(j), key = importKey(j.repo);
   snap.key = key; SNAPS[key] = snap; if (remember) IDB.put(key, text);
@@ -1866,7 +1871,8 @@ let start = 'main', want = null; try { want = localStorage.getItem('er-map-snap'
 if (!SNAPS[start]) start = Object.keys(SNAPS)[0];
 if (start) loadSnap(start); else renderNav();
 IDB.all().then(list => {
-  const one = ([k, text]) => { try { const key = useImport(text, false); if (k !== key) { IDB.put(key, text); IDB.del(k); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
+  list.forEach(([k]) => { const m = /^imp:(.*)@[^@]*$/.exec(k); if (m) IMP_NAMES.add(m[1]); });
+  const one = ([k, text]) => { try { const key = useImport(text, false); if (k !== key) { IDB.put(key, text).then(ok => { if (ok) IDB.del(k); }); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
   const first = list.findIndex(([k]) => k === want), rest = list.slice(); if (first > 0) rest.unshift(rest.splice(first, 1)[0]);
   if (rest.length && !(want && SNAPS[want])) one(rest.shift());
   importMsg = '';

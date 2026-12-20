@@ -238,3 +238,50 @@ test('switching to the Drawing view lays it out once', async () => {
     assert.deepEqual(n, [1, 1]);
   } finally { await page.close(); }
 });
+
+async function reopened(seed, probe, { failPut = false } = {}) {
+  const page = await browser.newPage();
+  try {
+    await page.route('**/data.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
+    await page.route(/^https?:/, (r) => r.abort());
+    await page.goto('file://' + path.join(tool, 'er-map.html'));
+    await page.evaluate(async ([imports, ls]) => {
+      localStorage.clear();
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('er-map', 1); r.onupgradeneeded = () => r.result.createObjectStore('imports'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      await new Promise((res) => { const t = db.transaction('imports', 'readwrite'), st = t.objectStore('imports'); st.clear(); for (const [k, v] of imports) st.put(v, k); t.oncomplete = res; });
+      db.close(); for (const [k, v] of Object.entries(ls)) localStorage.setItem(k, v);
+    }, seed);
+    if (failPut) await page.addInitScript('IDBObjectStore.prototype.put = function () { throw new DOMException("full", "QuotaExceededError"); };');
+    await page.reload();
+    await page.waitForTimeout(500);
+    return await page.evaluate(probe);
+  } finally { await page.close(); }
+}
+const repoRule = (why) => JSON.stringify([{ id: 'r1', from: 'lo', to: 'hi', fromName: 'lo', toName: 'hi', kind: '', why, by: 'you', at: '2026-01-01' }]);
+const named = (name, root) => JSON.stringify(mk({ parts: [['lo', 1], ['hi', 0]], files: ['lo/a.ts', 'hi/a.ts'], edges: [['lo/a.ts', 'hi/a.ts', 'import', 1]], repo: { name, root } }));
+
+test('a second repo with the same root does not take the rules of one still remembered', async () => {
+  const root = 'd'.repeat(40);
+  const out = await reopened([[['imp:fix2@main', named('fix2', root)], ['imp:fix@main', named('fix', root)]], { 'er-map-snap': 'imp:fix2@main', ['er-rules:fix@' + root]: repoRule('fix rule') }],
+    () => { const k = state.snap, mine = prjRules().length; return { snap: k, mine, kept: Object.keys(localStorage).filter((x) => x.startsWith('er-rules:')).sort() }; });
+  assert.equal(out.mine, 0);
+  assert.deepEqual(out.kept, ['er-rules:fix@' + 'd'.repeat(40)]);
+});
+
+test('moving stores to a new import key keeps the old data when the new key already holds something else', async () => {
+  const { out } = await inMap(null, () => { localStorage.setItem('er-design:old', 'A'); localStorage.setItem('er-design:new', 'B'); localStorage.setItem('er-chat:old', 'C'); moveSnapStores('old', 'new'); return ['er-design:old', 'er-design:new', 'er-chat:old', 'er-chat:new'].map((k) => localStorage.getItem(k)); });
+  assert.deepEqual(out, ['A', 'B', null, 'C']);
+});
+
+test('a remembered import is not deleted when writing it under its new key fails', async () => {
+  const out = await reopened([[['imp:keep@main', named('keep', 'e'.repeat(40))]], { 'er-map-snap': 'imp:keep@main' }],
+    async () => { await new Promise((r) => setTimeout(r, 300)); const db = await new Promise((res) => { const r = indexedDB.open('er-map', 1); r.onsuccess = () => res(r.result); }); return await new Promise((res) => { const q = db.transaction('imports').objectStore('imports').getAllKeys(); q.onsuccess = () => res(q.result); }); }, { failPut: true });
+  assert.deepEqual(out, ['imp:keep@main']);
+});
+
+test('the change overlay says a reference shrinks when it loses references', async () => {
+  const j = mk({ parts: [['top', 'Top'], ['low', 'Bottom']], files: ['top/a.ts', 'top/b.ts', 'low/a.ts', 'low/b.ts'], edges: [['top/a.ts', 'low/a.ts', 'import', 6], ['top/b.ts', 'low/b.ts', 'import', 0]],
+    model: { source: 'declared', layers: ['Top', 'Bottom'] }, change: { base: 'main', files: [['top/a.ts'], ['top/b.ts']], deps: [['top/a.ts', 'low/a.ts', 'import', 1], ['top/b.ts', 'low/b.ts', 'import', -3]] } });
+  const { out } = await inMap(j, () => { state.pr = S.prs[0]; return prFacts(state.pr).list.map((f) => f.text.replace(/<[^>]+>/g, '')); });
+  assert.ok(out.some((t) => / shrinks 8 → 6 /.test(t)), out.join(' | '));
+});

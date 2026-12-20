@@ -133,3 +133,25 @@ test('the level tool caps what it returns on a level with many parts', async () 
   const { out } = await inPage([j], () => { const r = tLevel({ level: '' }); return { parts: r.parts.length, more: r.moreParts }; });
   assert.deepEqual(out, { parts: 80, more: 120 });
 });
+
+test('a Claude turn keeps its chat when the user switches imports twice while it runs', async () => {
+  const { out } = await inPage([two({ name: 'one' }), two({ name: 'two' }), two({ name: 'three' })], async (keys) => {
+    let open; const gate = new Promise((r) => { open = r; });
+    window.claude = { use: async () => async (input, opts) => { await gate; await opts.tools[0].execute({ ops: [{ op: 'set_note', id: 'p:a', text: 'from claude' }] }, { signal: opts.signal }); return { text: 'done' }; } };
+    state.view = 'dgm'; render(); const turn = bAsk('note a'); await new Promise((r) => setTimeout(r, 30));
+    loadSnap(keys[1]); render(); loadSnap(keys[2]); render(); open(); await turn; await new Promise((r) => setTimeout(r, 400));
+    const d = JSON.parse(localStorage.getItem('er-design:' + keys[0]) || 'null');
+    return { chat: d.chat.map((c) => c.role), note: d.levels[''].note['p:a'], others: keys.slice(1).map((k) => localStorage.getItem('er-design:' + k)) };
+  });
+  assert.deepEqual(out, { chat: ['user', 'assistant'], note: 'from claude', others: [null, null] });
+});
+
+test('Diagram fits are worked out again after a layer is renamed', async () => {
+  const { out } = await inPage([two()], () => { state.view = 'dgm'; render(); const f1 = bFits(B.m); B.m.layers[0].name = 'Renamed'; return bFits(B.m) !== f1; });
+  assert.equal(out, true);
+});
+
+test('Diagram fits are worked out once while the model stays the same', async () => {
+  const { out } = await inPage([two()], () => { state.view = 'dgm'; render(); return bFits(B.m) === bFits(B.m); });
+  assert.equal(out, true);
+});
