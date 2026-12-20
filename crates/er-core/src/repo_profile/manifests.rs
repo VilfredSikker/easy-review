@@ -242,17 +242,31 @@ fn package_rename(line: &str) -> Option<String> {
     None
 }
 
+fn string_end(after: &str, quote: char) -> Option<usize> {
+    let mut escaped = false;
+    for (index, c) in after.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quote == '"' {
+            escaped = true;
+        } else if c == quote {
+            return Some(index);
+        }
+    }
+    None
+}
+
 fn quoted_strings(line: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = line;
     while let Some(open) = rest.find(['"', '\'']) {
-        let Some(quote) = rest.get(open..=open) else {
+        let Some(quote) = rest.get(open..=open).and_then(|q| q.chars().next()) else {
             break;
         };
         let Some(after) = rest.get(open + 1..) else {
             break;
         };
-        let Some(close) = after.find(quote) else {
+        let Some(close) = string_end(after, quote) else {
             break;
         };
         found.extend(after.get(..close));
@@ -263,9 +277,12 @@ fn quoted_strings(line: &str) -> Vec<&str> {
 
 fn bracket_counts(line: &str) -> (usize, usize) {
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     let (mut opened, mut closed) = (0, 0);
     for c in line.chars() {
         match (quote, c) {
+            (Some(_), _) if escaped => escaped = false,
+            (Some('"'), '\\') => escaped = true,
             (Some(open), c) if c == open => quote = None,
             (Some(_), _) => {}
             (None, '"' | '\'') => quote = Some(c),
@@ -277,10 +294,44 @@ fn bracket_counts(line: &str) -> (usize, usize) {
     (opened, closed)
 }
 
+fn multiline_close(text: &str, delimiter: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (index, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && delimiter.starts_with('"') {
+            escaped = true;
+        } else if text.get(index..).is_some_and(|t| t.starts_with(delimiter)) {
+            return Some(index);
+        }
+    }
+    None
+}
+
 fn open_multiline_string(line: &str) -> Option<&'static str> {
-    ["'''", "\"\"\""]
-        .into_iter()
-        .find(|delimiter| line.matches(delimiter).count() % 2 == 1)
+    let mut rest = line;
+    while let Some(index) = rest.find(['"', '\'', '#']) {
+        let tail = rest.get(index..)?;
+        if tail.starts_with('#') {
+            return None;
+        }
+        let triple = ["'''", "\"\"\""]
+            .into_iter()
+            .find(|delimiter| tail.starts_with(delimiter));
+        if let Some(delimiter) = triple {
+            let body = tail.get(delimiter.len()..)?;
+            match multiline_close(body, delimiter) {
+                Some(close) => rest = body.get(close + delimiter.len()..)?,
+                None => return Some(delimiter),
+            }
+            continue;
+        }
+        let quote = tail.chars().next()?;
+        let body = tail.get(1..)?;
+        let close = string_end(body, quote)?;
+        rest = body.get(close + 1..)?;
+    }
+    None
 }
 
 fn package_json(path: &str, text: &str, cx: &Context<'_>) -> Facts {
@@ -365,16 +416,18 @@ fn justfile_recipes(text: &str) -> Vec<String> {
     let mut private_next = false;
     for line in text.lines() {
         if let Some(delimiter) = open_string {
-            if line.contains(delimiter) {
-                open_string = None;
+            if let Some(close) = multiline_close(line, delimiter) {
+                open_string = line
+                    .get(close + delimiter.len()..)
+                    .and_then(open_multiline_string);
             }
+            continue;
+        }
+        if line.trim_start().starts_with('#') {
             continue;
         }
         open_string = open_multiline_string(line);
         if line.starts_with([' ', '\t']) || line.trim().is_empty() {
-            continue;
-        }
-        if line.starts_with('#') {
             continue;
         }
         if line.starts_with('[') {
@@ -463,15 +516,17 @@ fn python_names(text: &str) -> BTreeSet<String> {
     let mut open_string: Option<&str> = None;
     for line in text.lines().map(str::trim) {
         if let Some(delimiter) = open_string {
-            if line.contains(delimiter) {
-                open_string = None;
+            if let Some(close) = multiline_close(line, delimiter) {
+                open_string = line
+                    .get(close + delimiter.len()..)
+                    .and_then(open_multiline_string);
             }
             continue;
         }
-        open_string = open_multiline_string(line);
         if line.starts_with('#') {
             continue;
         }
+        open_string = open_multiline_string(line);
         if array_depth == 0 && line.starts_with('[') {
             section = line
                 .trim_start_matches('[')
