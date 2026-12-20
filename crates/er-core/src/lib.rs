@@ -29,6 +29,7 @@ pub mod hash;
 pub mod identity;
 pub mod job_merge;
 pub mod memory;
+pub mod memory_condense;
 pub mod memory_feedback;
 pub mod model_discovery;
 pub mod navigation;

@@ -263,6 +263,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::RunReview { .. }
         | wire::Command::GenerateTour { .. }
         | wire::Command::RunImportanceAgent { .. }
+        | wire::Command::RunMemoryCondense { .. }
         | wire::Command::GenerateDiagram { .. }
         | wire::Command::RunExpertReview { .. }
         | wire::Command::RunScopedReview { .. }

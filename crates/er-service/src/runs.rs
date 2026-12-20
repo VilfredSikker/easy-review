@@ -126,6 +126,41 @@ pub fn importance(run: &RunTab<'_>) -> Result<(), ErError> {
     )
 }
 
+pub fn memory_condense(run: &RunTab<'_>) -> Result<(), ErError> {
+    let content = run.content;
+    let git = &*run.hooks.ports.git;
+    let Some((owner, repo)) = crate::agent_jobs::memory_condense::condense_repo(
+        git,
+        &content.tab.repo_root,
+        content.tab.remote_repo.as_deref(),
+    ) else {
+        return Err(refused(
+            "Memory is kept per GitHub repository, and this one has no GitHub remote",
+        ));
+    };
+    let store = er_store::layout::store();
+    let groups = crate::agent_jobs::memory_condense::condense_input(&store, &owner, &repo);
+    if groups.is_empty() {
+        return Err(refused(
+            "Nothing to learn yet: no finding was dismissed three times in the last 90 days",
+        ));
+    }
+    let prompt = er_agent::memory_condense_prompt::build_memory_condense_prompt(
+        &format!("{owner}/{repo}"),
+        &er_core::memory_condense::render_groups(&groups),
+    );
+    let er_dir = content.context.er_dir.clone();
+    let target = target(content, er_dir, "branch".to_string());
+    queue(
+        run,
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+        target,
+        prompt,
+        None,
+    )
+}
+
 pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErError> {
     if er_core::experts::expert_by_id(expert_id).is_none() {
         return Err(refused(format!("Unknown expert: {expert_id}")));

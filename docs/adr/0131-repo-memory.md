@@ -126,6 +126,34 @@ creates an entry.
 - **Upsert.** An entry with `edited` set is never touched, the rule never
   changes `enabled`, and unchanged content writes nothing.
 
+## The condense job
+
+A person can also ask an agent to word learned entries. The condense job runs
+**on demand only**, never after a review or a dismissal: it spends an agent slot
+(ADR 0021) and a model call, and the rule above already covers the automatic
+case.
+
+- **Input.** The host collects the repository's feedback events from its
+  buckets and keeps only the groups that pass the rule's trigger above, with
+  the same counting. Only events er recorded locally count; a GitHub reply never
+  enters the prompt, so outside text cannot reach it. At most 40 groups and
+  24 KiB of rendered data go in, each with its title, file, lens, category,
+  counts and up to three reasons of at most 80 characters.
+- **The agent.** It runs read-only under the importance job's launch policy
+  (ADR 0064) and prints one marked JSON block of `{repeat_key, text}`
+  proposals. It writes nothing; ADR 0022's parse-validate-write path does.
+- **Validation.** The host refuses the whole reply when it is over 64 KiB, has
+  no block, does not parse, carries a field it does not know, or has more than
+  10 proposals. It then drops any proposal whose `repeat_key` is not one of the
+  groups it sent, whose text is empty, over 300 characters or holds a control
+  character, or that repeats a key. It checks the groups again at commit, so a
+  proposal can only name a pattern the buckets still show.
+- **What it writes.** The entry the rule would write, with the agent's text in
+  place of the host template: source `learned`, the same id, origin and
+  evidence, written disabled. An entry that is enabled or has `edited` set is
+  never touched, so a person's decision is final and a rewording never takes
+  effect unreviewed. Unchanged content writes nothing.
+
 ## The prompt cap and order
 
 Only enabled entries are candidates. The render admits at most 40 entries and
@@ -152,9 +180,12 @@ locally.
 - **The bare repo name as the key.** Rejected: two owners' `widgets`
   repositories would share one file, and the evidence the condense rule reads
   sits under the storage-slug folder.
-- **An agent to condense the dismissals.** Rejected: it costs a model call and
-  adds judgment or text from outside the Dispositions where a deterministic host
-  rule is enough.
+- **An agent as the automatic condense writer.** Rejected: it costs a model
+  call on every dismissal and adds judgment or text from outside the
+  Dispositions where a deterministic host rule is enough. The condense job above
+  uses an agent only when a person asks, and only inside the rule's trigger.
+- **Running the condense job after each review.** Rejected: it would spend an
+  agent slot and a model call on every review for groups that rarely change.
 - **A lens-and-category trigger as well.** Rejected: a lens-wide rule from three
   dismissals is too broad for a rule with no judgment.
 - **Newest first across all sources.** Rejected: a freshly run setup digest of
