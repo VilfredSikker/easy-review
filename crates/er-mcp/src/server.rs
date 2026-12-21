@@ -2,12 +2,15 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use er_service::app_records::projects::{self as projects_owner, SavedPrEntry};
+use er_service::headless::agent_text;
 use er_service::headless::diagram_upload::{
     list_diagrams, prepare_diagram_kit, upload_diagram, DiagramUpload,
 };
+use er_service::headless::item_commit::{commit_on_branch, ItemBranch};
+use er_service::headless::open_items::open_items_in_dir;
 use er_service::headless::pr_review_feedback::{
     get_review_feedback_in_dir, reply_to_finding_in_dir, reply_to_note_in_dir,
-    reply_to_question_in_dir, resolve_note_in_dir, resolve_question_in_dir,
+    reply_to_question_in_dir, resolve_item_in_dir, ThreadKind,
 };
 use er_service::headless::review_queue::{
     filter_blocked, filter_by_status, filter_failing_ci, filter_review_debt, filter_stale,
@@ -196,6 +199,22 @@ pub struct PrFeedbackResolveArgs {
     pub r#type: String,
     /// Top-level thread id from `pr_feedback_get`, not a reply id.
     pub id: String,
+    #[schemars(
+        description = "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be a commit of the PR (bucket=pr) or reachable from the checked-out branch and not from its base (bucket=local); it is stored in full."
+    )]
+    #[serde(default)]
+    pub commit: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PrItemsGetArgs {
+    #[serde(flatten)]
+    pub target: PrRefFields,
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
+    #[serde(default)]
+    pub bucket: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1116,6 +1135,36 @@ impl ErMcp {
     }
 
     #[tool(
+        description = "List the open items on a branch: unresolved questions, notes and AI findings, oldest first, each with its code at the time, the commit it was written against, its replies, and whether it can be resolved over MCP (findings cannot). Reply with pr_feedback_reply; resolve with pr_feedback_resolve and the commit that settled it. Changed since is not computed here. bucket=local reads the current checked-out branch's local branch bucket."
+    )]
+    async fn pr_items_get(
+        &self,
+        Parameters(args): Parameters<PrItemsGetArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let bucket = feedback_bucket(args.bucket.as_deref())?;
+        let pr = resolve_feedback_target(&self.ports, &args.target, bucket)?;
+        let er_dir = pr.bucket_path.clone();
+        let branch_scope = if bucket == "local" {
+            pr.branch.clone()
+        } else {
+            None
+        };
+        let items = tokio::task::spawn_blocking(move || {
+            open_items_in_dir(&er_dir, branch_scope.as_deref())
+        })
+        .await
+        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        text_json(&json!({
+            "project": pr.project_name,
+            "repo": format!("{}/{}", pr.owner, pr.repo),
+            "number": pr.number,
+            "bucket": bucket,
+            "bucket_path": pr.bucket_path,
+            "items": items,
+        }))
+    }
+
+    #[tool(
         description = "Reply to a question, note, or AI finding on a PR. bucket=local replies in the current checked-out branch's local branch bucket."
     )]
     async fn pr_feedback_reply(
@@ -1127,10 +1176,13 @@ impl ErMcp {
         let er_dir = pr.bucket_path.clone();
         let text = args.text;
         let author = args.author;
+        let id = agent_text::item_id(&args.id)
+            .map_err(|e| tool_err(e.to_string()))?
+            .to_string();
 
         let reply = match args.r#type.to_ascii_lowercase().as_str() {
             "question" => {
-                let question_id = args.id.clone();
+                let question_id = id;
                 tokio::task::spawn_blocking(move || {
                     reply_to_question_in_dir(&er_dir, &question_id, &text, author.as_deref())
                 })
@@ -1139,7 +1191,7 @@ impl ErMcp {
                 .map_err(|e| tool_err(e.to_string()))?
             }
             "note" => {
-                let note_id = args.id.clone();
+                let note_id = id;
                 tokio::task::spawn_blocking(move || {
                     reply_to_note_in_dir(&er_dir, &note_id, &text, author.as_deref())
                 })
@@ -1148,7 +1200,7 @@ impl ErMcp {
                 .map_err(|e| tool_err(e.to_string()))?
             }
             "finding" => {
-                let finding_id = args.id.clone();
+                let finding_id = id;
                 tokio::task::spawn_blocking(move || {
                     reply_to_finding_in_dir(&er_dir, &finding_id, &text)
                 })
@@ -1174,7 +1226,7 @@ impl ErMcp {
     }
 
     #[tool(
-        description = "Resolve a question or note thread once it is answered or implemented. Marks it resolved (hidden from pr_feedback_get by default); nothing is deleted. Findings are not resolvable here. bucket=local resolves in the current checked-out branch's local branch bucket."
+        description = "Resolve a question or note thread once it is answered or implemented. Marks it resolved (hidden from pr_feedback_get and pr_items_get by default); nothing is deleted. Pass commit with the sha that settled it; the commit must be on the branch and is stored with the resolve. Findings are not resolvable here. bucket=local resolves in the current checked-out branch's local branch bucket."
     )]
     async fn pr_feedback_resolve(
         &self,
@@ -1183,13 +1235,9 @@ impl ErMcp {
         let bucket = feedback_bucket(args.bucket.as_deref())?;
         let pr = resolve_feedback_target(&self.ports, &args.target, bucket)?;
         let er_dir = pr.bucket_path.clone();
-        let id = args.id;
-
-        let resolved = match args.r#type.to_ascii_lowercase().as_str() {
-            "question" => {
-                tokio::task::spawn_blocking(move || resolve_question_in_dir(&er_dir, &id))
-            }
-            "note" => tokio::task::spawn_blocking(move || resolve_note_in_dir(&er_dir, &id)),
+        let kind = match args.r#type.to_ascii_lowercase().as_str() {
+            "question" => ThreadKind::Question,
+            "note" => ThreadKind::Note,
             "finding" => {
                 return Err(tool_err(
                     "findings cannot be resolved over MCP; reply with pr_feedback_reply and \
@@ -1201,7 +1249,34 @@ impl ErMcp {
                     "type must be question or note (got '{other}')"
                 )));
             }
-        }
+        };
+        let id = agent_text::item_id(&args.id)
+            .map_err(|e| tool_err(e.to_string()))?
+            .to_string();
+        let raw_commit = args
+            .commit
+            .map(|raw| raw.trim().to_string())
+            .filter(|raw| !raw.is_empty());
+        let ports = self.ports.clone();
+        let (owner, repo, number) = (pr.owner.clone(), pr.repo.clone(), pr.number);
+        let local = bucket == "local";
+        let resolved = tokio::task::spawn_blocking(move || {
+            let commit = raw_commit
+                .map(|raw| {
+                    let branch = if local {
+                        ItemBranch::CheckedOut
+                    } else {
+                        ItemBranch::Pr {
+                            owner: &owner,
+                            repo: &repo,
+                            number,
+                        }
+                    };
+                    commit_on_branch(&ports, branch, &raw)
+                })
+                .transpose()?;
+            resolve_item_in_dir(&er_dir, kind, &id, commit.as_ref())
+        })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))?
         .map_err(|e| tool_err(e.to_string()))?;
@@ -1429,7 +1504,9 @@ impl ServerHandler for ErMcp {
                  Query queues with prs_query. Review: pr_prepare → pr_upload. \
                  Guided tour: pr_guide (prepare → upload tour.json). \
                  Diagrams: pr_diagram (list | prepare → upload diagram JSON). \
-                 Feedback: pr_feedback_get / pr_feedback_reply / pr_feedback_resolve. Saved: pr_saved. \
+                 Feedback: pr_feedback_get / pr_feedback_reply / pr_feedback_resolve. \
+                 Handoff: pr_items_get lists a branch's open items; reply, then resolve with the commit that settled each. \
+                 Saved: pr_saved. \
                  Skills: er-review, er-guide, er-queue, er-low-hanging-fruit, er-get-feedback, er-respond, er-saved.",
             )
     }
@@ -1442,7 +1519,7 @@ impl ServerHandler for ErMcp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use er_service::test_support::{er_github, er_store};
+    use er_service::test_support::{er_core, er_github, er_store};
 
     #[test]
     fn advertises_mcp_2026_07_28() {
@@ -1488,6 +1565,7 @@ mod tests {
             "pr_feedback_get",
             "pr_feedback_reply",
             "pr_feedback_resolve",
+            "pr_items_get",
         ] {
             let tool = tools
                 .iter()
@@ -1552,6 +1630,84 @@ mod tests {
             github.calls(),
             [r#"pr_list_queue(owner="acme", repo="widgets", state="open", limit=100)"#]
         );
+    }
+
+    fn resolve_on_pr(
+        github: er_github::FakeGitHub,
+        args: serde_json::Value,
+        seed: impl FnOnce(&str),
+    ) -> Result<serde_json::Value, McpError> {
+        let server = ErMcp::with_ports(Ports::with_github(std::sync::Arc::new(github)));
+        let mut args = args;
+        args["ref"] = json!("https://github.com/acme/widgets/pull/1");
+        let args: PrFeedbackResolveArgs = serde_json::from_value(args).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(root.path(), || {
+            let pr = resolve_target(&server.ports, &args.target).unwrap();
+            std::fs::create_dir_all(&pr.bucket_path).unwrap();
+            seed(&pr.bucket_path);
+            let result = runtime.block_on(server.pr_feedback_resolve(Parameters(args)))?;
+            let reply = serde_json::to_value(&result).unwrap();
+            Ok(serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap())
+        })
+    }
+
+    fn pr_commit(hash: &str) -> er_core::commit::CommitInfo {
+        serde_json::from_value(json!({
+            "hash": hash, "short_hash": "", "subject": "", "author": "", "date": "",
+            "relative_date": "", "file_count": 0, "adds": 0, "dels": 0, "is_merge": false
+        }))
+        .unwrap()
+    }
+
+    fn seed_question(bucket: &str) {
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
+            std::path::Path::new(bucket),
+            json!({ "version": 1, "diff_hash": "", "questions": [{
+                "id": "q-1", "file": "src/a.rs", "hunk_index": 0, "line_start": 1, "text": "Why?"
+            }] }),
+        );
+    }
+
+    const FIX: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn a_resolve_whose_commit_is_not_on_the_branch_is_refused() {
+        let github = er_github::FakeGitHub::default().with_commits_remote(Ok(vec![pr_commit(FIX)]));
+        let error = resolve_on_pr(
+            github,
+            json!({ "type": "question", "id": "q-1", "commit": "fedcba9" }),
+            seed_question,
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("is not a commit of acme/widgets#1"),
+            "{error:?}"
+        );
+        let refused = resolve_on_pr(
+            er_github::FakeGitHub::default(),
+            json!({ "type": "question", "id": "q-1", "commit": "HEAD~1" }),
+            seed_question,
+        )
+        .unwrap_err();
+        assert!(refused.message.contains("hex digits"), "{refused:?}");
+    }
+
+    #[test]
+    fn a_finding_stays_unresolvable_with_a_commit() {
+        let error = resolve_on_pr(
+            er_github::FakeGitHub::default().with_commits_remote(Ok(vec![pr_commit(FIX)])),
+            json!({ "type": "finding", "id": "f-1", "commit": FIX }),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(error
+            .message
+            .contains("findings cannot be resolved over MCP"));
     }
 
     #[test]

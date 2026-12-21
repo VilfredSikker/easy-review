@@ -209,6 +209,7 @@ struct ThreadRow<'a> {
     at: &'a str,
     body: &'a str,
     resolved: bool,
+    resolved_at: &'a str,
     commit: Option<&'a String>,
     code: StoredCode<'a>,
 }
@@ -226,6 +227,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
             at: &row.timestamp,
             body: &row.text,
             resolved: row.resolved,
+            resolved_at: row.resolved_at.as_deref().unwrap_or_default(),
             commit: row.commit.as_ref(),
             code: StoredCode {
                 line_text: &row.line_text,
@@ -241,6 +243,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
             at: &row.timestamp,
             body: &row.comment,
             resolved: row.resolved,
+            resolved_at: "",
             commit: row.commit.as_ref(),
             code: StoredCode {
                 line_text: &row.line_text,
@@ -265,7 +268,7 @@ fn thread_item(
         events.push(event(wire::LogEventKind::LinesChanged, ""));
     }
     if row.resolved {
-        events.push(event(wire::LogEventKind::Resolved, ""));
+        events.push(event(wire::LogEventKind::Resolved, row.resolved_at));
     }
     let at = ai.comment_placed(root).unwrap_or(Placement {
         hunk_index: root.hunk_index(),

@@ -196,6 +196,8 @@ mod tests {
             line_text: Vec::new(),
             text: "Why this name?".into(),
             resolved: false,
+            resolved_at: None,
+            resolved_by_commit: None,
             stale: false,
             context_before: vec![],
             context_after: vec![],

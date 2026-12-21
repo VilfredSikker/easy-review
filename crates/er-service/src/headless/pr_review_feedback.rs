@@ -12,6 +12,9 @@ use er_store::kinds::annotation_store;
 use er_store::kinds::finding_responses::append_finding_response;
 use er_store::kinds::loader::load_ai_state;
 
+use super::agent_text;
+use super::item_commit::BranchCommit;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrFindingItem {
     pub id: String,
@@ -63,6 +66,8 @@ pub struct PrFeedbackResolve {
     pub kind: String,
     /// True when the thread was already resolved and nothing was written.
     pub already_resolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by_commit: Option<String>,
 }
 
 #[cfg(test)]
@@ -79,7 +84,7 @@ fn review_bucket_path(er_dir: &str) -> String {
     er_dir.to_string()
 }
 
-fn pr_diff_hash(er_dir: &str) -> String {
+pub(crate) fn pr_diff_hash(er_dir: &str) -> String {
     let diff_tmp = Path::new(er_dir).join("diff-tmp");
     if let Ok(content) = std::fs::read_to_string(&diff_tmp) {
         if !content.trim().is_empty() {
@@ -297,13 +302,11 @@ pub fn reply_to_question_in_dir(
     text: &str,
     author: Option<&str>,
 ) -> Result<PrFeedbackReply> {
-    if text.trim().is_empty() {
-        bail!("reply text must be non-empty");
-    }
+    let text = agent_text::reply_text(text)?;
+    let author = agent_text::author(author)?;
     let questions = load_questions(er_dir)?;
     let parent = validate_parent_thread(&questions.questions, question_id, "question")?;
-    let author = author.unwrap_or("agent");
-    let id = mcp_reply(er_dir, ThreadKind::Question, &parent.id, text, author)?;
+    let id = mcp_reply(er_dir, ThreadKind::Question, &parent.id, &text, &author)?;
     Ok(PrFeedbackReply {
         id,
         kind: "question".to_string(),
@@ -317,13 +320,11 @@ pub fn reply_to_note_in_dir(
     text: &str,
     author: Option<&str>,
 ) -> Result<PrFeedbackReply> {
-    if text.trim().is_empty() {
-        bail!("reply text must be non-empty");
-    }
+    let text = agent_text::reply_text(text)?;
+    let author = agent_text::author(author)?;
     let notes = load_notes(er_dir)?;
     let parent = validate_parent_thread(&notes.notes, note_id, "note")?;
-    let author = author.unwrap_or("agent");
-    let id = mcp_reply(er_dir, ThreadKind::Note, &parent.id, text, author)?;
+    let id = mcp_reply(er_dir, ThreadKind::Note, &parent.id, &text, &author)?;
     Ok(PrFeedbackReply {
         id,
         kind: "note".to_string(),
@@ -336,25 +337,13 @@ pub fn reply_to_finding_in_dir(
     finding_id: &str,
     text: &str,
 ) -> Result<PrFeedbackReply> {
-    if text.trim().is_empty() {
-        bail!("reply text must be non-empty");
-    }
-    let id = append_finding_response(er_dir, finding_id, text)?;
+    let text = agent_text::reply_text(text)?;
+    let id = append_finding_response(er_dir, finding_id, &text)?;
     Ok(PrFeedbackReply {
         id,
         kind: "finding".to_string(),
         parent_id: Some(finding_id.to_string()),
     })
-}
-
-/// Resolve a top-level question thread in a review bucket. Same write as the
-/// Resolve action in Desktop and the TUI: the root's `resolved` flag, nothing deleted.
-pub fn resolve_question_in_dir(er_dir: &str, question_id: &str) -> Result<PrFeedbackResolve> {
-    mcp_resolve(er_dir, ThreadKind::Question, question_id)
-}
-
-pub fn resolve_note_in_dir(er_dir: &str, note_id: &str) -> Result<PrFeedbackResolve> {
-    mcp_resolve(er_dir, ThreadKind::Note, note_id)
 }
 
 /// MCP's reply: copied from the parent row, no diff fetched.
@@ -380,9 +369,14 @@ fn mcp_reply(
 }
 
 /// MCP's resolve: roots only, and a missing thread is an error.
-fn mcp_resolve(er_dir: &str, kind: ThreadKind, id: &str) -> Result<PrFeedbackResolve> {
+pub fn resolve_item_in_dir(
+    er_dir: &str,
+    kind: ThreadKind,
+    id: &str,
+    commit: Option<&BranchCommit>,
+) -> Result<PrFeedbackResolve> {
     let label = kind.label();
-    match resolve_thread_row(er_dir, kind, id, true)? {
+    match resolve_thread_row(er_dir, kind, id, true, commit)? {
         ResolveOutcome::NotFound => bail!("{label} not found: {id}"),
         ResolveOutcome::Unreadable(message) => bail!(message),
         ResolveOutcome::Resolved {
@@ -391,6 +385,9 @@ fn mcp_resolve(er_dir: &str, kind: ThreadKind, id: &str) -> Result<PrFeedbackRes
             id: id.to_string(),
             kind: label.to_string(),
             already_resolved,
+            resolved_by_commit: commit
+                .filter(|_| !already_resolved)
+                .map(|commit| commit.sha().to_string()),
         }),
     }
 }
@@ -402,7 +399,7 @@ pub enum ThreadKind {
 }
 
 impl ThreadKind {
-    const fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Question => "question",
             Self::Note => "note",
@@ -502,6 +499,8 @@ fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<Priv
         line_text: Vec::new(),
         text: reply.text.to_string(),
         resolved: false,
+        resolved_at: None,
+        resolved_by_commit: None,
         stale: false,
         context_before: place.anchor.context_before.clone(),
         context_after: place.anchor.context_after.clone(),
@@ -593,11 +592,17 @@ pub enum ResolveOutcome {
     },
 }
 
+struct Resolution {
+    at: String,
+    commit: Option<String>,
+}
+
 fn mark_resolved(
     rows: &mut [PrivateAnnotation],
     kind: ThreadKind,
     id: &str,
     roots_only: bool,
+    resolution: &Resolution,
 ) -> Result<Option<bool>> {
     let Some(row) = rows.iter_mut().find(|row| row.id == id) else {
         return Ok(None);
@@ -609,7 +614,11 @@ fn mark_resolved(
         );
     }
     let already_resolved = row.resolved;
-    row.resolved = true;
+    if !already_resolved {
+        row.resolved = true;
+        row.resolved_at = Some(resolution.at.clone());
+        row.resolved_by_commit.clone_from(&resolution.commit);
+    }
     Ok(Some(already_resolved))
 }
 
@@ -620,7 +629,12 @@ pub(crate) fn resolve_thread_row(
     kind: ThreadKind,
     id: &str,
     roots_only: bool,
+    commit: Option<&BranchCommit>,
 ) -> Result<ResolveOutcome> {
+    let resolution = Resolution {
+        at: now_rfc3339(),
+        commit: commit.map(|commit| commit.sha().to_string()),
+    };
     let (store, scope) = store_for(er_dir)?;
     let unreadable = |path: std::path::PathBuf, reason: &dyn std::fmt::Debug| {
         format!("parse corrupt annotation at {}: {reason:?}", path.display())
@@ -636,7 +650,8 @@ pub(crate) fn resolve_thread_row(
                     return Ok(ResolveOutcome::Unreadable(unreadable(path, &reason)))
                 }
             };
-            let Some(already_resolved) = mark_resolved(&mut file.questions, kind, id, roots_only)?
+            let Some(already_resolved) =
+                mark_resolved(&mut file.questions, kind, id, roots_only, &resolution)?
             else {
                 return Ok(ResolveOutcome::NotFound);
             };
@@ -649,8 +664,14 @@ pub(crate) fn resolve_thread_row(
             let missing = format!("{} is missing or unreadable", path.display());
             let updated = annotation_store::update_questions(&store, &scope, move |current| {
                 let mut file = current.context(missing)?;
-                mark_resolved(&mut file.questions, kind, &id_owned, roots_only)?
-                    .with_context(|| format!("{} not found: {id_owned}", kind.label()))?;
+                mark_resolved(
+                    &mut file.questions,
+                    kind,
+                    &id_owned,
+                    roots_only,
+                    &resolution,
+                )?
+                .with_context(|| format!("{} not found: {id_owned}", kind.label()))?;
                 Ok::<_, anyhow::Error>(file)
             })
             .map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -668,7 +689,8 @@ pub(crate) fn resolve_thread_row(
                     return Ok(ResolveOutcome::Unreadable(unreadable(path, &reason)))
                 }
             };
-            let Some(already_resolved) = mark_resolved(&mut file.notes, kind, id, roots_only)?
+            let Some(already_resolved) =
+                mark_resolved(&mut file.notes, kind, id, roots_only, &resolution)?
             else {
                 return Ok(ResolveOutcome::NotFound);
             };
@@ -681,7 +703,7 @@ pub(crate) fn resolve_thread_row(
             let missing = format!("{} is missing or unreadable", path.display());
             let updated = annotation_store::update_notes(&store, &scope, move |current| {
                 let mut file = current.context(missing)?;
-                mark_resolved(&mut file.notes, kind, &id_owned, roots_only)?
+                mark_resolved(&mut file.notes, kind, &id_owned, roots_only, &resolution)?
                     .with_context(|| format!("{} not found: {id_owned}", kind.label()))?;
                 Ok::<_, anyhow::Error>(file)
             })
@@ -734,6 +756,8 @@ mod tests {
             line_text: Vec::new(),
             text: "Why?".into(),
             resolved: false,
+            resolved_at: None,
+            resolved_by_commit: None,
             stale: false,
             context_before: vec![],
             context_after: vec![],
@@ -766,11 +790,12 @@ mod tests {
             };
             write_sidecar(Path::new(&er_dir), &qs);
 
-            let refused = resolve_question_in_dir(&er_dir, "q-reply").unwrap_err();
+            let refused =
+                resolve_item_in_dir(&er_dir, ThreadKind::Question, "q-reply", None).unwrap_err();
             assert!(refused.to_string().contains("not a reply"), "{refused}");
             let ResolveOutcome::Resolved {
                 already_resolved, ..
-            } = resolve_thread_row(&er_dir, ThreadKind::Question, "q-reply", false).unwrap()
+            } = resolve_thread_row(&er_dir, ThreadKind::Question, "q-reply", false, None).unwrap()
             else {
                 panic!("the workspace resolve found no row");
             };
@@ -941,10 +966,10 @@ mod tests {
             };
             write_sidecar(Path::new(&er_dir), &notes);
 
-            let resolved = resolve_note_in_dir(&er_dir, "n-root").unwrap();
+            let resolved = resolve_item_in_dir(&er_dir, ThreadKind::Note, "n-root", None).unwrap();
             assert!(!resolved.already_resolved);
             assert!(
-                resolve_note_in_dir(&er_dir, "n-root")
+                resolve_item_in_dir(&er_dir, ThreadKind::Note, "n-root", None)
                     .unwrap()
                     .already_resolved
             );
@@ -980,7 +1005,7 @@ mod tests {
             };
             write_sidecar(Path::new(&er_dir), &qs);
 
-            resolve_question_in_dir(&er_dir, "q-root").unwrap();
+            resolve_item_in_dir(&er_dir, ThreadKind::Question, "q-root", None).unwrap();
             assert!(load_questions(&er_dir).unwrap().questions[0].resolved);
         });
     }
@@ -999,8 +1024,8 @@ mod tests {
             };
             write_sidecar(Path::new(&er_dir), &notes);
 
-            assert!(resolve_note_in_dir(&er_dir, "n-reply").is_err());
-            assert!(resolve_note_in_dir(&er_dir, "n-missing").is_err());
+            assert!(resolve_item_in_dir(&er_dir, ThreadKind::Note, "n-reply", None).is_err());
+            assert!(resolve_item_in_dir(&er_dir, ThreadKind::Note, "n-missing", None).is_err());
             assert!(load_notes(&er_dir)
                 .unwrap()
                 .notes

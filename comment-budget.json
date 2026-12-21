@@ -891,7 +891,7 @@
   },
   "crates/er-service/src/headless/pr_review_feedback.rs": {
     "comment": {
-      "count": 32
+      "count": 30
     }
   },
   "crates/er-service/src/headless/review_queue.rs": {

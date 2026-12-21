@@ -234,13 +234,21 @@
       "name": "pr_feedback_reply"
     },
     {
-      "description": "Resolve a question or note thread once it is answered or implemented. Marks it resolved (hidden from pr_feedback_get by default); nothing is deleted. Findings are not resolvable here. bucket=local resolves in the current checked-out branch's local branch bucket.",
+      "description": "Resolve a question or note thread once it is answered or implemented. Marks it resolved (hidden from pr_feedback_get and pr_items_get by default); nothing is deleted. Pass commit with the sha that settled it; the commit must be on the branch and is stored with the resolve. Findings are not resolvable here. bucket=local resolves in the current checked-out branch's local branch bucket.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "bucket": {
             "default": null,
             "description": "`pr` (default) or `local` for the current checked-out branch's branch bucket.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "default": null,
+            "description": "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be a commit of the PR (bucket=pr) or reachable from the checked-out branch and not from its base (bucket=local); it is stored in full.",
             "type": [
               "string",
               "null"
@@ -374,6 +382,62 @@
         "type": "object"
       },
       "name": "pr_guide"
+    },
+    {
+      "description": "List the open items on a branch: unresolved questions, notes and AI findings, oldest first, each with its code at the time, the commit it was written against, its replies, and whether it can be resolved over MCP (findings cannot). Reply with pr_feedback_reply; resolve with pr_feedback_resolve and the commit that settled it. Changed since is not computed here. bucket=local reads the current checked-out branch's local branch bucket.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "bucket": {
+            "default": null,
+            "description": "`pr` (default) or `local` for the current checked-out branch's branch bucket.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pr_url": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ref": {
+            "default": null,
+            "description": "Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "pr_items_get"
     },
     {
       "description": "Prepare a PR review kit (diff-tmp + diff_hash + artifact_specs). You review; then call pr_upload.",

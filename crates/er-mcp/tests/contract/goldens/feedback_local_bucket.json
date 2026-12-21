@@ -438,6 +438,7 @@
                   "old_line_start": null,
                   "relocated_at_hash": "",
                   "resolved": true,
+                  "resolved_at": "<clock>",
                   "side": "RIGHT",
                   "text": "Mirror this in release.yml",
                   "timestamp": "2026-01-01T00:00:00Z"
@@ -479,6 +480,7 @@
                   "old_line_start": null,
                   "relocated_at_hash": "",
                   "resolved": true,
+                  "resolved_at": "<clock>",
                   "side": "RIGHT",
                   "text": "Why staging?",
                   "timestamp": "2026-01-01T00:00:00Z"
