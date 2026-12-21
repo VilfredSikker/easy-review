@@ -250,7 +250,8 @@ pub(crate) fn start_with(
     let selection = crate::runs::selection(&config);
     let ports = hooks.ports.clone();
     let target = request.target();
-    tasks::hold_agent(host, hooks, target, prompts::SETUP_TASK_KIND, move |log| {
+    let (id_tx, id_rx) = std::sync::mpsc::channel::<String>();
+    let id = tasks::hold_agent(host, hooks, target, prompts::SETUP_TASK_KIND, move |log| {
         let handle = AgentRunHandle::new();
         let control = Arc::clone(&handle);
         let (done, result) = std::sync::mpsc::channel();
@@ -270,8 +271,10 @@ pub(crate) fn start_with(
                 });
                 if let Ok(outcome) = &outcome {
                     status(&log, outcome_line(outcome));
-                    let wrote = matches!(outcome, SetupOutcome::Written(_));
-                    lock_wrote().insert(request.er_dir.clone(), wrote);
+                    if let Ok(id) = id_rx.recv() {
+                        let wrote = matches!(outcome, SetupOutcome::Written(_));
+                        lock_wrote().insert(id, wrote);
+                    }
                 }
                 let _ = done.send(outcome.map(drop));
             })
@@ -281,13 +284,15 @@ pub(crate) fn start_with(
             result,
         })
     })
-    .map_err(refused)
+    .map_err(refused)?;
+    let _ = id_tx.send(id.clone());
+    Ok(id)
 }
 
 pub fn take_committed_setup(row: &TaskJob) -> bool {
     row.kind == prompts::SETUP_TASK_KIND
         && row.status == "done"
-        && lock_wrote().remove(&row.er_dir).unwrap_or(false)
+        && lock_wrote().remove(&row.id).unwrap_or(false)
 }
 
 fn lock_wrote() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
@@ -338,6 +343,22 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
         .filter(|file| scanned.instruction_texts.contains_key(&file.path))
         .cloned()
         .collect();
+    let left_out: Vec<&str> = profile
+        .instruction_files
+        .iter()
+        .filter(|file| !scanned.instruction_texts.contains_key(&file.path))
+        .map(|file| file.path.as_str())
+        .collect();
+    if !left_out.is_empty() {
+        status(
+            run.log,
+            format!(
+                "setup: {} instruction files are past the digest's size cap and not read: {}",
+                left_out.len(),
+                left_out.join(", ")
+            ),
+        );
+    }
     let staging = stage_instruction_files(&scanned.instruction_texts)?;
     let digest_job = match &staging {
         Some(staging) => {

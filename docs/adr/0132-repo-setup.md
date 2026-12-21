@@ -95,8 +95,10 @@ run, because the memory write would otherwise drop entries the run never saw.
 The digest agent works in a staging directory that holds the instruction files
 copied from that commit, never in the working tree, and its launch takes the
 same read-only checks as importance. It is given the bytes the scan read, up to
-2 MiB in all, in the scan's order; a file past that is not staged, and an entry
-naming it is dropped. Its reply is untrusted. The block is the last one in the
+2 MiB in all. The cap is filled greedily in the scan's order, not cut at a
+prefix: a file that does not fit is skipped and a smaller one after it can
+still be staged. A skipped file is named in the run's log, and an entry naming
+it is dropped. Its reply is untrusted. The block is the last one in the
 reply, and a reply over 512 KiB is refused. An entry is dropped on its own when
 it has a field other than `file`, `rule_key` and `text`, names a file the agent
 was not given, has a `rule_key` that is not lowercase kebab-case of at most 64

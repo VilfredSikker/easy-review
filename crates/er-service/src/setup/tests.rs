@@ -445,6 +445,50 @@ fn deleted_risk_rules_make_the_next_run_redo_setup() -> anyhow::Result<()> {
 }
 
 #[test]
+fn deleted_memory_makes_the_next_run_redo_setup() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let path = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("memory.json"))
+        .expect("no memory was written");
+    std::fs::remove_file(&path)?;
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert!(matches!(outcome, SetupOutcome::Written(_)), "{outcome:?}");
+    assert_eq!(agent.kinds().len(), 4);
+    assert_eq!(memory(&fixture).len(), 2);
+    Ok(())
+}
+
+#[test]
+fn memory_of_another_repo_fails_the_run_before_any_agent() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let path = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("memory.json"))
+        .expect("no memory was written");
+    let foreign = std::fs::read_to_string(&path)?.replace("acme/widgets", "other/widgets");
+    std::fs::write(&path, &foreign)?;
+    write(&fixture.repo, "CLAUDE.md", "changed rules");
+    git(&fixture.repo, &["commit", "-q", "-am", "rules"]);
+
+    assert!(setup(&fixture, &agent).is_err());
+
+    assert_eq!(
+        agent.kinds().len(),
+        2,
+        "a run over foreign memory spent agents"
+    );
+    assert_eq!(std::fs::read_to_string(&path)?, foreign);
+    Ok(())
+}
+
+#[test]
 fn unreadable_memory_fails_the_run_before_any_agent_and_is_kept() -> anyhow::Result<()> {
     let fixture = fixture();
     let agent = Agent::new(two_rules(""));
