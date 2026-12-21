@@ -14,11 +14,13 @@ use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::triage::CHANGE_FACTS_FILE;
 
 mod flows;
+mod setup;
 pub use flows::{
     arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, changes_only_appendix,
     review_flow_finder_prompt, review_flow_triage_prompt, ChangesOnlyFinder, ChangesOnlyPrior,
     FinderPromptInputs, PriorFinding,
 };
+pub use setup::{build_setup_digest_prompt, SETUP_DIGEST_TASK_KIND, SETUP_TASK_KIND};
 
 pub const PROFESSOR_SUMMARY_FOCUS: &str = "what this diff implements for a skilled developer: purpose, architecture, data flow, and 1–2 non-obvious mechanisms (teaching tone, not a bug list)";
 pub const TRIAGE_SKILL: &str = "er-triage";

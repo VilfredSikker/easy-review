@@ -4,6 +4,7 @@ use crate::blame::{BlameRequest, LineAttribution};
 use crate::cli::Git;
 use crate::error::GitError;
 use crate::status::{CommitInfo, Worktree};
+use crate::tree::TreeFile;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -48,6 +49,7 @@ struct FakeState {
     diff_raw_hook: Hook,
     paths_present_at: Option<Result<Vec<String>, GitError>>,
     blob_oids_at: Option<Result<HashMap<String, String>, GitError>>,
+    regular_files_at: Option<Result<Vec<TreeFile>, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
     merge_base: Option<Result<String, GitError>>,
@@ -292,6 +294,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_blob_oids_at(self, value: Result<HashMap<String, String>, GitError>) -> Self {
         self.lock().blob_oids_at = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_regular_files_at(self, value: Result<Vec<TreeFile>, GitError>) -> Self {
+        self.lock().regular_files_at = Some(value);
         self
     }
 
@@ -725,6 +733,20 @@ impl Git for FakeGit {
         .blob_oids_at
         .clone()
         .unwrap_or_else(|| Err(unscripted("blob_oids_at")))
+    }
+
+    fn regular_files_at(
+        &self,
+        root: &str,
+        rev: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<TreeFile>, GitError> {
+        self.record(format!(
+            "regular_files_at(root={root:?}, rev={rev:?}, max_bytes={max_bytes})"
+        ))
+        .regular_files_at
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("regular_files_at")))
     }
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {
