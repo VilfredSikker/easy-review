@@ -70,8 +70,11 @@ pub struct RiskRuleProposal {
 
 impl RiskRuleProposal {
     pub fn from_reply(reply: &str) -> Option<Self> {
-        let (_, rest) = reply.split_once(IMPORTANCE_JSON_BEGIN)?;
-        let (body, _) = rest.split_once(IMPORTANCE_JSON_END)?;
+        let body = crate::marked_block::last_marked_block(
+            reply,
+            IMPORTANCE_JSON_BEGIN,
+            IMPORTANCE_JSON_END,
+        )?;
         serde_json::from_str(body.trim()).ok()
     }
 

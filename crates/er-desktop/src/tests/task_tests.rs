@@ -415,6 +415,27 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
 }
 
 #[test]
+fn a_memory_condense_without_a_github_remote_is_refused_and_queues_nothing() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let tab = open(&state, dir.path(), "a");
+        let wire = er_service::wire_tab_key(tab.0);
+        let err = send(
+            &state,
+            "a condense",
+            Command::RunMemoryCondense { tab: wire },
+        )
+        .expect_err("a repo with no GitHub remote has no memory to condense");
+        assert_eq!(err.kind, er_protocol::ErErrorKind::Refused);
+        assert!(err.message.contains("no GitHub remote"), "{}", err.message);
+        assert!(tasks(&state)
+            .iter()
+            .all(|row| row.kind != "memory-condense"));
+        release(&state, &agent);
+    });
+}
+
+#[test]
 fn a_scoped_run_sends_one_notice() {
     with_storage(|dir| {
         let (state, agent) = tasking(dir, 50);
