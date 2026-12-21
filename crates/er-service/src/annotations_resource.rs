@@ -266,7 +266,7 @@ fn stale_reason(ai: &AiState, review_hash: &str) -> Option<String> {
 
 type Rows<'a> = Vec<(&'a str, &'a Finding)>;
 
-fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
+pub(crate) fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     let (mut active, mut resolved, mut dropped) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(review) = &ai.review {
         for (path, file) in &review.files {
