@@ -59,6 +59,7 @@ fn dismissing_a_finding_moves_the_log_to_a_dismissed_row() -> anyhow::Result<()>
             finding_id: "gone".to_string(),
             disposition: DispositionKind::Wrong,
             reason: Some("not a bug".to_string()),
+            remember: false,
         };
         handle.send_and_wait_with(dismiss, WAIT)?;
 

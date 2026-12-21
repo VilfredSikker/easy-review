@@ -4,9 +4,9 @@ use ts_rs::TS;
 use crate::{
     AnnotationScreenshot, Annotations, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns,
     AvailableBranches, AvailablePrs, Branches, DiffPaths, FileHunks, FilePreview, ImagePreview,
-    Inbox, Jobs, Log, Memory, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics, ReviewJson,
-    ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow, TabView,
-    TaskLog, UiAnnotations, Worktrees,
+    Inbox, Jobs, Log, Memory, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics,
+    ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow,
+    TabView, TaskLog, UiAnnotations, Worktrees,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
