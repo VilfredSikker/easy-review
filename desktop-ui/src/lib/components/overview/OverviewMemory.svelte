@@ -28,16 +28,24 @@
     return key === null ? undefined : resources.show(key);
   });
 
-  function send(edit: MemoryEdit) {
-    if (remote === null) return Promise.resolve();
-    return app.cmd("edit_memory", { remote, edit });
+  async function send(edit: MemoryEdit): Promise<boolean> {
+    if (remote === null) return false;
+    try {
+      await app.cmd("edit_memory", { remote, edit }, { throwOnError: true });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function add() {
     const text = adding.trim();
     if (text === "") return;
-    adding = "";
-    await send({ kind: "add", text });
+    if (await send({ kind: "add", text })) adding = "";
+  }
+
+  async function toggle(box: HTMLInputElement, id: string, enabled: boolean) {
+    if (!(await send({ kind: "set_enabled", id, enabled: !enabled }))) box.checked = enabled;
   }
 
   function startEditing(id: string, text: string) {
@@ -48,9 +56,8 @@
   async function save() {
     const id = editing;
     const text = draft.trim();
-    editing = null;
     if (id === null || text === "") return;
-    await send({ kind: "edit", id, text });
+    if ((await send({ kind: "edit", id, text })) && editing === id) editing = null;
   }
 </script>
 
@@ -78,7 +85,7 @@
                 type="checkbox"
                 checked={entry.enabled}
                 aria-label={entry.enabled ? "Turn this entry off" : "Turn this entry on"}
-                onchange={() => send({ kind: "set_enabled", id: entry.id, enabled: !entry.enabled })}
+                onchange={(e) => void toggle(e.currentTarget, entry.id, entry.enabled)}
                 class="mt-0.5"
               />
               <div class="min-w-0 flex-1">
@@ -108,7 +115,7 @@
               {#if editing !== entry.id}
                 <Button size="sm" variant="ghost" onclick={() => startEditing(entry.id, entry.text)}>Edit</Button>
               {/if}
-              <CardDeleteButton label="Delete entry" onDelete={() => send({ kind: "delete", id: entry.id })} />
+              <CardDeleteButton label="Delete entry" onDelete={() => void send({ kind: "delete", id: entry.id })} />
             </li>
           {:else}
             <li class="border-t border-hairline py-1.5 text-[12px] text-fg-3">Nothing remembered yet</li>
