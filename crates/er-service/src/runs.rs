@@ -4,8 +4,8 @@
 
 pub mod diagram;
 pub mod fix;
-pub mod note;
 pub mod scoped;
+pub mod tree;
 
 use er_agent::prompts;
 use er_core::experts::ReviewerKind;
@@ -48,13 +48,16 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         &raw,
     )?;
     let target = target(content, er_dir, scope);
-    let prompt = prompts::build_review_prompt_prepared_diff(
-        &target.scope,
-        &target.er_dir,
-        &target.base_branch,
-        &target.branch_label,
-        &diff_hash,
-        None,
+    let prompt = prompts::with_memory_section(
+        prompts::build_review_prompt_prepared_diff(
+            &target.scope,
+            &target.er_dir,
+            &target.base_branch,
+            &target.branch_label,
+            &diff_hash,
+            None,
+        ),
+        memory(&run.hooks.ports, content).as_deref(),
     );
     queue(run, "review", "review", target, prompt, None)
 }
@@ -126,6 +129,43 @@ pub fn importance(run: &RunTab<'_>) -> Result<(), ErError> {
     )
 }
 
+pub fn memory_condense(run: &RunTab<'_>) -> Result<(), ErError> {
+    let content = run.content;
+    let git = &*run.hooks.ports.git;
+    let Some((owner, repo)) = crate::agent_jobs::memory_condense::condense_repo(
+        git,
+        &content.tab.repo_root,
+        content.tab.remote_repo.as_deref(),
+    ) else {
+        return Err(refused(
+            "Memory is kept per GitHub repository, and this one has no GitHub remote",
+        ));
+    };
+    let store = er_store::layout::store();
+    let groups = crate::agent_jobs::memory_condense::condense_input(&store, &owner, &repo);
+    if groups.is_empty() {
+        return Err(refused(format!(
+            "Nothing to learn yet: no finding was dismissed {} times in the last {} days",
+            er_core::memory_condense::CONDENSE_MIN_DISMISSALS,
+            er_core::memory_condense::CONDENSE_WINDOW_DAYS,
+        )));
+    }
+    let prompt = er_agent::memory_condense_prompt::build_memory_condense_prompt(
+        &format!("{owner}/{repo}"),
+        &er_core::memory_condense::render_groups(&groups),
+    );
+    let er_dir = content.context.er_dir.clone();
+    let target = target(content, er_dir, "branch".to_string());
+    queue(
+        run,
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+        target,
+        prompt,
+        None,
+    )
+}
+
 pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErError> {
     if er_core::experts::expert_by_id(expert_id).is_none() {
         return Err(refused(format!("Unknown expert: {expert_id}")));
@@ -148,8 +188,11 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
         &er_dir,
         &raw,
     )?;
-    let prompt = prompts::build_expert_review_prompt_prepared_diff(
-        &scope, &er_dir, expert_id, &diff_hash, None,
+    let prompt = prompts::with_memory_section(
+        prompts::build_expert_review_prompt_prepared_diff(
+            &scope, &er_dir, expert_id, &diff_hash, None,
+        ),
+        memory(&run.hooks.ports, content).as_deref(),
     );
     let reviewer = ReviewerKind::Expert(expert_id.to_string());
     spawn_reviewer(
@@ -196,8 +239,10 @@ pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
     }
     let (er_dir, diff_hash) = prepared_view(run)?;
     let mode = run.content.tab.mode;
-    let prompt =
-        prompts::build_triage_review_prompt_prepared_diff(mode.git_mode(), &er_dir, &diff_hash);
+    let prompt = prompts::with_memory_section(
+        prompts::build_triage_review_prompt_prepared_diff(mode.git_mode(), &er_dir, &diff_hash),
+        memory(&run.hooks.ports, run.content).as_deref(),
+    );
     lens(run, &ReviewerKind::Triage, er_dir, prompt)
 }
 
@@ -495,6 +540,11 @@ pub fn filtered(raw: String, content: &TabContent) -> String {
     } else {
         er_core::diff::filter_raw_diff_exclude_globs(&raw, &ignore)
     }
+}
+
+fn memory(ports: &Ports, content: &TabContent) -> Option<String> {
+    let id = content.tab.identity();
+    crate::memory_prompt::memory_section(&*ports.git, id.repo_root, id.remote_repo)
 }
 
 pub fn review_inputs(

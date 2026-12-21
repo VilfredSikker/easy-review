@@ -287,6 +287,14 @@ and whose arbiter grades their findings. A run is bound to its starting diff
 hash. Deep requires cost confirmation and explicit result acceptance.
 _Avoid_: pipeline, auto-review, full review
 
+**PR bot**:
+The review flow run headlessly in CI on every push to a pull request, posting
+its Confirmed findings as comments that it edits rather than repeats on the
+next push. Its agents never hold the GitHub token; only `er` posts. See
+[`docs/adr/0134`](./docs/adr/0134-headless-pr-review.md) and
+[`docs/adr/0137`](./docs/adr/0137-agents-never-hold-a-github-token.md).
+_Avoid_: CI review, review action, auto-review
+
 **Workflow record**:
 The durable `workflow.json` for a review bucket: one stage per planned piece of
 work with its status, the artifact it wrote, and the diff generation it ran

@@ -322,6 +322,27 @@ impl ArtifactStore {
             .collect()
     }
 
+    pub fn branch_bucket_scopes(&self, repo: &Slug) -> Vec<Scope> {
+        let branches = self.root.join("repos").join(repo.as_str()).join("branches");
+        let mut out = Vec::new();
+        for (name, branch_dir) in child_dir_names(&branches) {
+            let Ok(branch) = Slug::new(&name) else {
+                continue;
+            };
+            for (view, _) in child_dir_names(&branch_dir.join("view-buckets")) {
+                let Some(view) = crate::key::BranchView::parse(&view) else {
+                    continue;
+                };
+                out.push(Scope::Branch {
+                    repo: repo.clone(),
+                    branch: branch.clone(),
+                    view,
+                });
+            }
+        }
+        out
+    }
+
     pub fn list<T: Artifact>(&self, scope: &Scope) -> Result<Vec<T::Slot>, StoreError> {
         let Some(single) = T::Slot::singleton() else {
             return self.list_slots::<T>(scope);
@@ -467,6 +488,19 @@ impl ArtifactStore {
             })),
         }
     }
+}
+
+fn child_dir_names(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| Some((entry.file_name().to_str()?.to_string(), entry.path())))
+        .collect();
+    out.sort();
+    out
 }
 
 #[cfg(test)]

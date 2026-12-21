@@ -235,15 +235,11 @@ fn apply_refuses_while_an_agent_holds_the_tree() -> anyhow::Result<()> {
         let at = loaded(repo, WORKING)?;
         let content = content_of(&at.handle.view(), at.key)?;
         let er_dir = content.context.er_dir.as_str();
-        for kind in [
-            crate::runs::note::SEND_NOTE_COMMAND,
-            crate::runs::fix::FIX_FINDINGS_COMMAND,
-        ] {
-            let rows = [running(kind, er_dir)];
-            let refused = apply_command(&content, &rows, "matches".into()).unwrap_err();
-            assert!(refused.contains("already"), "{kind}: {refused}");
-        }
-        let elsewhere = [running(crate::runs::note::SEND_NOTE_COMMAND, "/other")];
+        let kind = crate::runs::fix::FIX_FINDINGS_COMMAND;
+        let rows = [running(kind, er_dir)];
+        let refused = apply_command(&content, &rows, "matches".into()).unwrap_err();
+        assert!(refused.contains("already"), "{kind}: {refused}");
+        let elsewhere = [running(kind, "/other")];
         assert!(apply_command(&content, &elsewhere, "matches".into()).is_ok());
         assert_eq!(std::fs::read_to_string(&at.file)?, WORKING);
         Ok(())

@@ -10,7 +10,7 @@ use er_protocol::TaskJob;
 use crate::content::TabContent;
 use crate::handle::WorkspaceError;
 use crate::protocol::{Command, TabContext};
-use crate::runs::note::{checked_out, send_note_blocked, tree_busy};
+use crate::runs::tree::{checked_out, tree_busy, tree_edit_blocked};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixEdit {
@@ -134,7 +134,7 @@ pub fn apply_command(
     if !shows_the_working_tree(content) {
         return Err(NOT_THE_WORKING_TREE.to_string());
     }
-    send_note_blocked(
+    tree_edit_blocked(
         "Apply fix",
         content.context.is_remote,
         checked_out(content),

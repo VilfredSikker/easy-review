@@ -38,6 +38,9 @@ impl TabCommand {
 fn tab_command(run: &RunTab<'_>, command: TabCommand) -> Result<(), ErError> {
     let prompt = tab_command_prompt(run.content, command)?;
     let content = run.content;
+    if content.context.is_remote {
+        prepare_remote_diff(run)?;
+    }
     let target = target(
         content,
         content.context.er_dir.clone(),
@@ -46,22 +49,36 @@ fn tab_command(run: &RunTab<'_>, command: TabCommand) -> Result<(), ErError> {
     agent(run, target, command.name(), &prompt)
 }
 
+fn prepare_remote_diff(run: &RunTab<'_>) -> Result<(), ErError> {
+    let content = run.content;
+    let raw = crate::runs::review_raw(&run.hooks.ports, content, "branch")?;
+    if raw.trim().is_empty() {
+        return Err(refused("The PR diff is empty"));
+    }
+    er_store::kinds::prepared_inputs::ensure_diff_artifacts(&content.context.er_dir, &raw)
+        .map(drop)
+        .map_err(refused)
+}
+
 pub fn tab_command_prompt(content: &TabContent, command: TabCommand) -> Result<String, ErError> {
     let tab = &content.tab;
     let output_dir = &content.context.er_dir;
     if content.context.is_remote {
-        let (Some(slug), Some(pr_number)) = (&tab.remote_repo, tab.pr_number) else {
+        let (Some(slug), Some(_)) = (&tab.remote_repo, tab.pr_number) else {
             return Err(refused("Remote mode missing repo or PR number"));
         };
-        let Some((owner, repo)) = slug.split_once('/').filter(|(_, r)| !r.contains('/')) else {
+        if slug
+            .split_once('/')
+            .is_none_or(|(_, repo)| repo.contains('/'))
+        {
             return Err(refused(format!("Invalid remote repo slug: {slug}")));
-        };
+        }
         let remote = match command {
             TabCommand::Questions => prompts::build_questions_prompt_remote,
             TabCommand::Notes => prompts::build_notes_prompt_remote,
             TabCommand::Summary => prompts::build_summary_prompt_remote,
         };
-        return Ok(remote(owner, repo, pr_number, output_dir));
+        return Ok(remote(output_dir));
     }
     if !matches!(
         tab.mode,
