@@ -83,6 +83,7 @@ function thread(over: Partial<ThreadView>): ThreadView {
     stale: false,
     detached: false,
     unverified: false,
+    changed_since: false,
     resolved: false,
     root: { id: "r", author: "ann", kind: "human", timestamp: "", body_markdown: "hi" },
     replies: [],

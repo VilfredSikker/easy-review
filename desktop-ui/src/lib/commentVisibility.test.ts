@@ -27,6 +27,7 @@ function thread(
     stale: false,
     detached: false,
     unverified: false,
+    changed_since: false,
     resolved: false,
     root: {
       id: partial.id,

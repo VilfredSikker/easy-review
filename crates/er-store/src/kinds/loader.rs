@@ -189,12 +189,12 @@ pub fn load_ai_state_with_arbiter(
             .unwrap_or_default();
 
     let rounds = super::review_rounds::load_review_rounds(er_dir);
+    let dispositions =
+        crate::layout::read_found::<er_core::dispositions::FindingDispositions>(er_dir, ());
     let dismissed = rounds
         .as_ref()
-        .and_then(|_| {
-            crate::layout::read_found::<er_core::dispositions::FindingDispositions>(er_dir, ())
-        })
-        .map(|held| er_core::review_rounds::dismissals(&held))
+        .and(dispositions.as_ref())
+        .map(er_core::review_rounds::dismissals)
         .unwrap_or_default();
 
     let projection =
@@ -221,6 +221,7 @@ pub fn load_ai_state_with_arbiter(
     state.validation_effect = projection.validation_effect;
     state.repeat_effect = projection.repeat_effect;
     state.rounds = rounds;
+    state.dispositions = dispositions;
 
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
 
