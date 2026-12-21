@@ -385,10 +385,18 @@ impl StageJob {
         };
         let spec = JobSpec {
             kind: background_job_kind(&kind),
-            provider: ProviderSpec {
-                program: agent_cmd.clone(),
-                args: agent_args,
-                env: opencode_env
+            provider: ProviderSpec::new(
+                agent_cmd.clone(),
+                agent_args,
+                if is_stream_json {
+                    er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
+                } else {
+                    er_agent::agent_runtime::OutputProtocol::Plain
+                },
+                timeout,
+            )
+            .with_env(
+                opencode_env
                     .iter()
                     .cloned()
                     .chain(
@@ -397,14 +405,7 @@ impl StageJob {
                             .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                     )
                     .collect(),
-                protocol: if is_stream_json {
-                    er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
-                } else {
-                    er_agent::agent_runtime::OutputProtocol::Plain
-                },
-                timeout,
-                strip_github_token: false,
-            },
+            ),
             prompt,
             work_dir: work_dir.clone(),
             workload: er_agent::agent_slots::Workload::Background,
@@ -1155,6 +1156,7 @@ mod tests {
             assert_eq!(specs.len(), 1, "the job bypassed the sink");
             let spec = &specs[0];
             assert_eq!(spec.kind, er_agent::job::JobKind::Review);
+            assert!(spec.provider.strips_github_token());
             assert_eq!(spec.work_dir, target.repo_root);
             let staging = spec
                 .provider

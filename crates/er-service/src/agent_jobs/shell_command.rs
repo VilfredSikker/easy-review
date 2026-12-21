@@ -31,6 +31,16 @@ pub fn substitute(shell_cmd: &str, base: &str, branch: &str, repo: &str, er_dir:
         )
 }
 
+fn shell_provider(cmd: String, timeout: std::time::Duration) -> ProviderSpec {
+    ProviderSpec::new(
+        "sh",
+        vec!["-c".to_string(), cmd],
+        er_agent::agent_runtime::OutputProtocol::Plain,
+        timeout,
+    )
+    .inheriting_github_token()
+}
+
 pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPromptRun> {
     let ShellCommandRequest {
         name,
@@ -64,14 +74,7 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
         let result = (|| -> Result<()> {
             let spec = JobSpec {
                 kind: er_agent::job::JobKind::Shell(name_owned.to_string()),
-                provider: ProviderSpec {
-                    program: "sh".to_string(),
-                    args: vec!["-c".to_string(), cmd],
-                    env: Vec::new(),
-                    protocol: er_agent::agent_runtime::OutputProtocol::Plain,
-                    timeout: agent_timeout,
-                    strip_github_token: false,
-                },
+                provider: shell_provider(cmd, agent_timeout),
                 prompt: String::new(),
                 work_dir: repo_root,
                 workload: er_agent::agent_slots::Workload::Background,
@@ -126,4 +129,22 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
         run: run_for_caller,
         result: rx,
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_user_shell_command_keeps_the_github_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = shell_provider(
+            "printf '%s' \"${GH_TOKEN-unset}\"".into(),
+            std::time::Duration::from_secs(10),
+        )
+        .with_env(vec![("GH_TOKEN".into(), "gh-token".into())]);
+        assert!(!spec.strips_github_token());
+        let output = er_agent::provider::run(&spec, &dir.path().to_string_lossy()).unwrap();
+        assert_eq!(output.stdout, "gh-token");
+    }
 }
