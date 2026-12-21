@@ -515,6 +515,9 @@ pub enum Command {
     RunImportanceAgent {
         tab: TabKey,
     },
+    RunMemoryCondense {
+        tab: TabKey,
+    },
     GenerateDiagram {
         tab: TabKey,
         diagram_kind: String,

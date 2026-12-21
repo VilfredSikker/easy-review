@@ -178,8 +178,8 @@ impl StageJob {
             effort_override,
         );
         let read_only_label = read_only_run_label(kind, host_write_diagram.is_some());
-        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
-            validate_importance_user_config(family, &config_args)?;
+        if let Some(label) = strict_read_only_label(kind) {
+            validate_strict_read_only_user_config(label, family, &config_args)?;
         } else if let Some(label) = read_only_label {
             if family == CliFamily::Claude {
                 validate_claude_read_only_user_config(label, &config_args)?;
@@ -223,8 +223,9 @@ impl StageJob {
         if readonly_run && family == CliFamily::Claude {
             inject_claude_read_only_ceiling(&mut config_args);
         }
-        if kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
-            validate_importance_launch(
+        if let Some(label) = strict_read_only_label(kind) {
+            validate_strict_read_only_launch(
+                label,
                 family,
                 &config_args,
                 opencode_env.as_ref(),
@@ -487,6 +488,16 @@ impl StageJob {
                     format!("{command_name}: failed to commit the importance table")
                 })?;
         }
+        if kind == er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND {
+            super::memory_condense::commit_from_reply(
+                &output.text,
+                &*git,
+                &repo_root,
+                remote_repo.as_deref(),
+                &store,
+            )
+            .with_context(|| format!("{command_name}: failed to commit its memory proposals"))?;
+        }
         if let Some(hw) = &host_write_diagram {
             let diagram = super::diagrams::validated_diagram_from_stdout(
                 &output.stdout,
@@ -597,15 +608,23 @@ pub(crate) const WRITABLE_TOOLS: &[&str] = &[
 ];
 
 pub(crate) fn background_run_is_read_only(task_kind: &str, host_write_diagram: bool) -> bool {
-    host_write_diagram || task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND
+    host_write_diagram || strict_read_only_label(task_kind).is_some()
+}
+
+pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
+    match task_kind {
+        er_agent::prompts::IMPORTANCE_TASK_KIND => Some("Importance"),
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND => Some("Memory condense"),
+        _ => None,
+    }
 }
 
 pub(crate) fn read_only_run_label(
     task_kind: &str,
     host_write_diagram: bool,
 ) -> Option<&'static str> {
-    if task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
-        Some("Importance")
+    if let Some(label) = strict_read_only_label(task_kind) {
+        Some(label)
     } else if host_write_diagram {
         Some("Diagram")
     } else {
@@ -638,7 +657,8 @@ pub(crate) fn claude_allowed_tools(
     }
 }
 
-pub(crate) fn validate_importance_launch(
+pub(crate) fn validate_strict_read_only_launch(
+    label: &str,
     family: er_agent::argv::CliFamily,
     args: &[String],
     opencode_env: Option<&(String, String)>,
@@ -656,7 +676,7 @@ pub(crate) fn validate_importance_launch(
     };
     match family {
         CliFamily::Other => anyhow::bail!(
-            "Importance is unavailable for custom CLI families because their read-only policy is unknown"
+            "{label} is unavailable for custom CLI families because their read-only policy is unknown"
         ),
         CliFamily::Codex => {
             let sandbox: Vec<_> = args
@@ -678,7 +698,7 @@ pub(crate) fn validate_importance_launch(
                 || has("--add-dir")
             {
                 anyhow::bail!(
-                    "Importance requires one Codex --sandbox read-only option and no write grants or bypass flags"
+                    "{label} requires one Codex --sandbox read-only option and no write grants or bypass flags"
                 );
             }
             if args
@@ -687,7 +707,7 @@ pub(crate) fn validate_importance_launch(
                 .count()
                 != 1
             {
-                anyhow::bail!("Importance requires the engine's Codex --ignore-user-config option");
+                anyhow::bail!("{label} requires the engine's Codex --ignore-user-config option");
             }
             let codex_config: Vec<_> = args
                 .iter()
@@ -700,17 +720,17 @@ pub(crate) fn validate_importance_launch(
                         != Some(format!("model_reasoning_effort={level}").as_str())
                 {
                     anyhow::bail!(
-                        "Importance requires the engine's configured Codex effort override"
+                        "{label} requires the engine's configured Codex effort override"
                     );
                 }
             } else if !codex_config.is_empty() {
-                anyhow::bail!("Importance rejects Codex config overrides");
+                anyhow::bail!("{label} rejects Codex config overrides");
             }
             if has("--config")
                 || has_split("--add-dir")
                 || args.iter().any(|a| a.starts_with("--add-dir="))
             {
-                anyhow::bail!("Importance rejects Codex config overrides and --add-dir grants");
+                anyhow::bail!("{label} rejects Codex config overrides and --add-dir grants");
             }
         }
         CliFamily::Cursor => {
@@ -734,22 +754,22 @@ pub(crate) fn validate_importance_launch(
                 || has("--settings")
             {
                 anyhow::bail!(
-                    "Importance requires one Cursor --mode plan option and no force, yolo, or add-dir options"
+                    "{label} requires one Cursor --mode plan option and no force, yolo, or add-dir options"
                 );
             }
         }
-        CliFamily::Claude => validate_claude_read_only_launch("Importance", args)?,
+        CliFamily::Claude => validate_claude_read_only_launch(label, args)?,
         CliFamily::OpenCode => {
             if has("--permission") || has("--config") || has("-c") || has("--agent") {
-                anyhow::bail!("Importance rejects OpenCode permission/config overrides");
+                anyhow::bail!("{label} rejects OpenCode permission/config overrides");
             }
             let Some((key, value)) = opencode_env else {
                 anyhow::bail!(
-                    "Importance requires the engine-generated OpenCode read-only permission"
+                    "{label} requires the engine-generated OpenCode read-only permission"
                 );
             };
             let parsed: serde_json::Value = serde_json::from_str(value)
-                .context("Importance received an invalid OpenCode permission policy")?;
+                .with_context(|| format!("{label} received an invalid OpenCode permission policy"))?;
             if key != "OPENCODE_PERMISSION"
                 || parsed.get("edit").and_then(serde_json::Value::as_str) != Some("deny")
                 || parsed
@@ -758,7 +778,7 @@ pub(crate) fn validate_importance_launch(
                     != Some("deny")
             {
                 anyhow::bail!(
-                    "Importance requires the engine-generated OpenCode read-only permission"
+                    "{label} requires the engine-generated OpenCode read-only permission"
                 );
             }
         }
@@ -766,7 +786,8 @@ pub(crate) fn validate_importance_launch(
     Ok(())
 }
 
-pub(crate) fn validate_importance_user_config(
+pub(crate) fn validate_strict_read_only_user_config(
+    label: &str,
     family: er_agent::argv::CliFamily,
     args: &[String],
 ) -> Result<()> {
@@ -777,7 +798,7 @@ pub(crate) fn validate_importance_user_config(
     };
     match family {
         CliFamily::Other => anyhow::bail!(
-            "Importance is unavailable for custom CLI families because their read-only policy is unknown"
+            "{label} is unavailable for custom CLI families because their read-only policy is unknown"
         ),
         CliFamily::Codex
             if args
@@ -785,7 +806,7 @@ pub(crate) fn validate_importance_user_config(
                 .any(|arg| arg.starts_with("-c") || arg.starts_with("-s"))
                 || has("--config") =>
         {
-            anyhow::bail!("Importance rejects configured Codex -c/-s and config overrides");
+            anyhow::bail!("{label} rejects configured Codex -c/-s and config overrides");
         }
         CliFamily::Codex => {
             let sandboxes: Vec<_> = args
@@ -800,7 +821,7 @@ pub(crate) fn validate_importance_user_config(
                 })
                 .collect();
             if sandboxes.len() > 1 || sandboxes.iter().any(|value| *value != "read-only") {
-                anyhow::bail!("Importance rejects writable or duplicate Codex sandbox options");
+                anyhow::bail!("{label} rejects writable or duplicate Codex sandbox options");
             }
         }
         CliFamily::Cursor
@@ -808,15 +829,15 @@ pub(crate) fn validate_importance_user_config(
                 .iter()
                 .any(|flag| has(flag)) =>
         {
-            anyhow::bail!("Importance rejects Cursor write and config overrides");
+            anyhow::bail!("{label} rejects Cursor write and config overrides");
         }
-        CliFamily::Claude => validate_claude_read_only_user_config("Importance", args)?,
+        CliFamily::Claude => validate_claude_read_only_user_config(label, args)?,
         CliFamily::OpenCode
             if ["--permission", "--config", "-c", "--agent"]
                 .iter()
                 .any(|flag| has(flag)) =>
         {
-            anyhow::bail!("Importance rejects OpenCode permission/config overrides");
+            anyhow::bail!("{label} rejects OpenCode permission/config overrides");
         }
         _ => {}
     }
@@ -1307,17 +1328,30 @@ mod tests {
                 .map(|arg| (*arg).to_string())
                 .collect::<Vec<_>>()
         };
-        validate_importance_launch(family, &owned(valid_launch), opencode_env.as_ref(), None)
-            .expect("the engine's own launch must pass");
+        validate_strict_read_only_launch(
+            "Importance",
+            family,
+            &owned(valid_launch),
+            opencode_env.as_ref(),
+            None,
+        )
+        .expect("the engine's own launch must pass");
         for flags in overrides {
             assert!(
-                validate_importance_user_config(family, &owned(flags)).is_err(),
+                validate_strict_read_only_user_config("Importance", family, &owned(flags)).is_err(),
                 "{family:?} config accepted {flags:?}"
             );
             let mut launch = owned(valid_launch);
             launch.extend(owned(flags));
             assert!(
-                validate_importance_launch(family, &launch, opencode_env.as_ref(), None).is_err(),
+                validate_strict_read_only_launch(
+                    "Importance",
+                    family,
+                    &launch,
+                    opencode_env.as_ref(),
+                    None
+                )
+                .is_err(),
                 "{family:?} launch accepted {flags:?}"
             );
         }
@@ -1414,6 +1448,11 @@ mod tests {
                 Some("Importance"),
             ),
             ("diagram:flow", true, Some("Diagram")),
+            (
+                er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+                false,
+                Some("Memory condense"),
+            ),
             ("review", false, None),
             ("expert:security", false, None),
         ] {
@@ -1424,6 +1463,24 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn memory_condense_takes_the_strict_read_only_policy() {
+        let label =
+            strict_read_only_label(er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND)
+                .unwrap();
+        let refused =
+            validate_strict_read_only_launch(label, CliFamily::Other, &[], None, None).unwrap_err();
+        assert!(
+            refused.to_string().starts_with("Memory condense "),
+            "{refused}"
+        );
+        let writable = strings(&["--sandbox", "workspace-write", "--ignore-user-config"]);
+        assert!(
+            validate_strict_read_only_launch(label, CliFamily::Codex, &writable, None, None)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1515,9 +1572,14 @@ mod tests {
                 .expect_err(&format!("{args:?} was accepted"));
             assert!(err.to_string().starts_with("Diagram "), "{err}");
         }
-        let importance =
-            validate_importance_launch(CliFamily::Claude, &strings(&rejected[4]), None, None)
-                .expect_err("Importance accepted a permission override");
+        let importance = validate_strict_read_only_launch(
+            "Importance",
+            CliFamily::Claude,
+            &strings(&rejected[4]),
+            None,
+            None,
+        )
+        .expect_err("Importance accepted a permission override");
         assert_eq!(
             importance.to_string(),
             "Importance rejects Claude permission and tool-list overrides"
@@ -1564,7 +1626,8 @@ mod tests {
                 &["--config", "sandbox_mode=danger-full-access"],
             ],
         );
-        assert!(validate_importance_launch(
+        assert!(validate_strict_read_only_launch(
+            "Importance",
             CliFamily::Codex,
             &["--sandbox", "read-only", "--ignore-user-config", "--yolo"].map(String::from),
             None,
@@ -1607,8 +1670,13 @@ mod tests {
 
     #[test]
     fn importance_refuses_a_custom_cli_family_whose_policy_is_unknown() {
-        assert!(validate_importance_user_config(CliFamily::Other, &[]).is_err());
-        assert!(validate_importance_launch(CliFamily::Other, &[], None, None).is_err());
+        assert!(
+            validate_strict_read_only_user_config("Importance", CliFamily::Other, &[]).is_err()
+        );
+        assert!(
+            validate_strict_read_only_launch("Importance", CliFamily::Other, &[], None, None)
+                .is_err()
+        );
     }
 
     #[test]

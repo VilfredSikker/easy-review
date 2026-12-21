@@ -229,24 +229,39 @@ fn another_repos_buckets_and_a_missing_repo_yield_nothing() {
     assert!(collect_feedback(&ArtifactStore::new(empty.path()), OWNER, REPO).is_empty());
 }
 
-#[test]
-fn a_shifted_validation_patch_on_a_graded_pair_counts_one_resolve() {
+const SHIFTED_FILE: &str = "src/ledger.rs";
+
+fn shifted_row(id: &str) -> serde_json::Value {
+    json!({"id": id, "severity": "medium", "title": "Old title", "line_start": 10,
+           "resolved": true, "resolved_at": "2026-12-08T00:00:00Z"})
+}
+
+fn resolved_after_shift(
+    general: &[&str],
+    security: &[&str],
+    fixed_id: &str,
+) -> Vec<FeedbackSubject> {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
     let scope = pr_scope(21);
-    let file = "src/ledger.rs";
-    let resolved_row = |id: &str| {
-        json!({"id": id, "severity": "medium", "title": "Old title", "line_start": 10,
-               "resolved": true, "resolved_at": "2026-12-08T00:00:00Z"})
-    };
+    let file = SHIFTED_FILE;
+    let rows = |ids: &[&str]| ids.iter().map(|id| shifted_row(id)).collect::<Vec<_>>();
     put::<ErReview>(
         &store,
         &scope,
         (),
         json!({"version": 1, "diff_hash": "h1", "created_at": "2026-12-07T00:00:00Z",
-               "files": {file: {"risk": "medium",
-                                "findings": [resolved_row("f1"), resolved_row("f1b")]}}}),
+               "files": {file: {"risk": "medium", "findings": rows(general)}}}),
     );
+    if !security.is_empty() {
+        put::<ExpertReview>(
+            &store,
+            &scope,
+            crate::ExpertId::new("security").unwrap(),
+            json!({"version": 1, "expert_id": "security", "diff_hash": "h1",
+                   "files": {file: {"findings": rows(security)}}}),
+        );
+    }
     put::<er_core::validation::ValidationReview>(
         &store,
         &scope,
@@ -263,16 +278,60 @@ fn a_shifted_validation_patch_on_a_graded_pair_counts_one_resolve() {
         &scope,
         (),
         json!({"dispositions": [
-            {"key": finding_key(file, Some(20), None, "New title"), "finding_id": "f1",
+            {"key": finding_key(file, Some(20), None, "New title"), "finding_id": fixed_id,
              "file": file, "title": "New title", "line_start": 20, "kind": "fixed",
              "diff_hash": "h2", "recorded_at": "2026-12-08T00:00:00Z"}
         ]}),
     );
-    let events =
-        crate::root::with_test_storage_root(dir.path(), || collect_feedback(&store, OWNER, REPO));
-    let resolved = events
-        .iter()
+    collect_feedback(&store, OWNER, REPO)
+        .into_iter()
         .filter(|event| event.kind == FeedbackKind::Resolved)
-        .count();
-    assert_eq!(resolved, 1);
+        .map(|event| event.subject)
+        .collect()
+}
+
+fn finding_subject(id: &str) -> FeedbackSubject {
+    FeedbackSubject::Finding { id: id.to_string() }
+}
+
+#[test]
+fn a_shifted_validation_patch_on_a_graded_pair_counts_one_resolve() {
+    assert_eq!(
+        resolved_after_shift(&["f1", "f1b"], &[], "f1"),
+        vec![finding_subject("f1")]
+    );
+}
+
+#[test]
+fn an_unprefixed_expert_pair_is_matched_under_its_prefixed_id() {
+    assert_eq!(
+        resolved_after_shift(&[], &["1", "2"], "sec-1"),
+        vec![finding_subject("sec-1")]
+    );
+}
+
+#[test]
+fn a_general_and_an_expert_row_in_one_graded_group_count_one_resolve() {
+    assert_eq!(
+        resolved_after_shift(&["f1"], &["1"], "f1"),
+        vec![finding_subject("f1")]
+    );
+}
+
+#[test]
+fn a_resolved_expert_row_is_reported_under_its_prefixed_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    put::<ExpertReview>(
+        &store,
+        &pr_scope(22),
+        crate::ExpertId::new("security").unwrap(),
+        json!({"version": 1, "expert_id": "security", "diff_hash": "h1",
+               "files": {SHIFTED_FILE: {"findings": [shifted_row("7")]}}}),
+    );
+    let subjects: Vec<FeedbackSubject> = collect_feedback(&store, OWNER, REPO)
+        .into_iter()
+        .map(|event| event.subject)
+        .collect();
+    assert_eq!(subjects, vec![finding_subject("sec-7")]);
 }
