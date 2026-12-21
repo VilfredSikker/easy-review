@@ -4,6 +4,7 @@ use crate::blame::{BlameRequest, LineAttribution};
 use crate::cli::Git;
 use crate::error::GitError;
 use crate::status::{CommitInfo, Worktree};
+use crate::tree::TreeFile;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -48,6 +49,7 @@ struct FakeState {
     diff_raw_hook: Hook,
     paths_present_at: Option<Result<Vec<String>, GitError>>,
     blob_oids_at: Option<Result<HashMap<String, String>, GitError>>,
+    regular_files_at: Option<Result<Vec<TreeFile>, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
     merge_base: Option<Result<String, GitError>>,
@@ -63,6 +65,7 @@ struct FakeState {
     for_each_ref: Option<Result<String, GitError>>,
     ls_remote: Option<Result<String, GitError>>,
     config_get_regexp: Option<Result<String, GitError>>,
+    config_list_all: Option<Result<String, GitError>>,
     rev_list_count: Option<Result<String, GitError>>,
     branch_merged: Option<Result<String, GitError>>,
 }
@@ -295,6 +298,12 @@ impl FakeGit {
     }
 
     #[must_use]
+    pub fn with_regular_files_at(self, value: Result<Vec<TreeFile>, GitError>) -> Self {
+        self.lock().regular_files_at = Some(value);
+        self
+    }
+
+    #[must_use]
     pub fn with_paths_present_at(self, value: Result<Vec<String>, GitError>) -> Self {
         self.lock().paths_present_at = Some(value);
         self
@@ -387,6 +396,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_config_get_regexp(self, value: Result<String, GitError>) -> Self {
         self.lock().config_get_regexp = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_config_list_all(self, value: Result<String, GitError>) -> Self {
+        self.lock().config_list_all = Some(value);
         self
     }
 
@@ -720,6 +735,20 @@ impl Git for FakeGit {
         .unwrap_or_else(|| Err(unscripted("blob_oids_at")))
     }
 
+    fn regular_files_at(
+        &self,
+        root: &str,
+        rev: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<TreeFile>, GitError> {
+        self.record(format!(
+            "regular_files_at(root={root:?}, rev={rev:?}, max_bytes={max_bytes})"
+        ))
+        .regular_files_at
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("regular_files_at")))
+    }
+
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {
         self.record(format!(
             "gitignored_paths(repo_root={repo_root:?}, paths={paths:?})"
@@ -836,6 +865,13 @@ impl Git for FakeGit {
         .ls_remote
         .clone()
         .unwrap_or_else(|| Err(unscripted("ls_remote")))
+    }
+
+    fn config_list_all(&self, root: &str) -> Result<String, GitError> {
+        self.record(format!("config_list_all(root={root:?})"))
+            .config_list_all
+            .clone()
+            .unwrap_or_else(|| Err(unscripted("config_list_all")))
     }
 
     fn config_get_regexp(&self, root: &str, pattern: &str) -> Result<String, GitError> {

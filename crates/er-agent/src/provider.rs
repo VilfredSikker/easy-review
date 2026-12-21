@@ -13,7 +13,50 @@ pub struct ProviderSpec {
     pub env: Vec<(String, String)>,
     pub protocol: OutputProtocol,
     pub timeout: Duration,
-    pub strip_github_token: bool,
+    strip_github_token: bool,
+}
+
+pub use er_core::pr_bot::GITHUB_TOKEN_VARS;
+
+impl ProviderSpec {
+    pub fn new(
+        program: impl Into<String>,
+        args: Vec<String>,
+        protocol: OutputProtocol,
+        timeout: Duration,
+    ) -> Self {
+        Self {
+            program: program.into(),
+            args,
+            env: Vec::new(),
+            protocol,
+            timeout,
+            strip_github_token: true,
+        }
+    }
+
+    #[must_use]
+    pub fn with_env(mut self, env: Vec<(String, String)>) -> Self {
+        debug_assert!(
+            !self.strip_github_token
+                || env
+                    .iter()
+                    .all(|(name, _)| !GITHUB_TOKEN_VARS.contains(&name.as_str())),
+            "a stripping spec drops a GitHub token set in its env; opt out first"
+        );
+        self.env = env;
+        self
+    }
+
+    #[must_use]
+    pub fn inheriting_github_token(mut self) -> Self {
+        self.strip_github_token = false;
+        self
+    }
+
+    pub const fn strips_github_token(&self) -> bool {
+        self.strip_github_token
+    }
 }
 
 #[derive(Debug)]
@@ -64,14 +107,7 @@ pub fn spawn_with(
         cmd.env(key, value);
     }
     if spec.strip_github_token {
-        for name in [
-            "GH_TOKEN",
-            "GITHUB_TOKEN",
-            "GH_ENTERPRISE_TOKEN",
-            "GITHUB_ENTERPRISE_TOKEN",
-            "ACTIONS_RUNTIME_TOKEN",
-            "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-        ] {
+        for name in GITHUB_TOKEN_VARS {
             cmd.env_remove(name);
         }
     }

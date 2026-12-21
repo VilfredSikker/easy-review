@@ -1,6 +1,7 @@
 use crate::blame::{BlameRequest, LineAttribution};
 use crate::error::GitError;
 use crate::status::{CommitInfo, Worktree};
+use crate::tree::TreeFile;
 use std::collections::{HashMap, HashSet};
 
 pub trait Git: Send + Sync {
@@ -86,6 +87,12 @@ pub trait Git: Send + Sync {
         rev: &str,
         paths: &[String],
     ) -> Result<HashMap<String, String>, GitError>;
+    fn regular_files_at(
+        &self,
+        root: &str,
+        rev: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<TreeFile>, GitError>;
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String>;
 
@@ -111,6 +118,7 @@ pub trait Git: Send + Sync {
     ) -> Result<String, GitError>;
     fn ls_remote(&self, root: &str, remote: &str, refname: &str) -> Result<String, GitError>;
     fn config_get_regexp(&self, root: &str, pattern: &str) -> Result<String, GitError>;
+    fn config_list_all(&self, root: &str) -> Result<String, GitError>;
     fn rev_list_count(&self, root: &str, range: &str) -> Result<String, GitError>;
     fn branch_merged(&self, root: &str, base: &str) -> Result<String, GitError>;
 }
@@ -290,6 +298,15 @@ impl Git for CliGit {
         crate::status::git_blob_oids_at(root, rev, paths)
     }
 
+    fn regular_files_at(
+        &self,
+        root: &str,
+        rev: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<TreeFile>, GitError> {
+        crate::tree::git_regular_files_at(root, rev, max_bytes)
+    }
+
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {
         crate::status::gitignored_paths(repo_root, paths)
     }
@@ -354,6 +371,10 @@ impl Git for CliGit {
 
     fn config_get_regexp(&self, root: &str, pattern: &str) -> Result<String, GitError> {
         crate::status::git_config_get_regexp(root, pattern)
+    }
+
+    fn config_list_all(&self, root: &str) -> Result<String, GitError> {
+        crate::status::git_config_list_all(root, &[])
     }
 
     fn rev_list_count(&self, root: &str, range: &str) -> Result<String, GitError> {
