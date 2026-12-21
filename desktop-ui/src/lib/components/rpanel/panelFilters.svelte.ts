@@ -1,4 +1,4 @@
-import { COMMENTS_KIND_KEY, loadKindFilter, type KindFilter } from "./commentsPanel";
+import { COMMENTS_KIND_KEY, loadKindFilter, type KindFilter, type StatusFilter } from "./commentsPanel";
 import type { SeverityFilter } from "./findingsPanel";
 
 function initialKind(): KindFilter {
@@ -17,6 +17,11 @@ function initialKind(): KindFilter {
 class RightPanelFilters {
   severity = $state<SeverityFilter>("all");
   kind = $state<KindFilter>(initialKind());
+  status = $state<StatusFilter>("all");
+
+  setStatus(status: StatusFilter) {
+    this.status = status;
+  }
 
   setKind(kind: KindFilter) {
     this.kind = kind;

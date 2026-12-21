@@ -1,5 +1,7 @@
 import type { ThreadView } from "$lib/pageTypes";
+import type { LogStatus } from "$lib/types";
 import { visibleCommentThreads, type CommentVisibility } from "$lib/commentVisibility";
+import { STATUS_LABEL } from "$lib/logView";
 
 /**
  * What the Comments tab lists: GitHub comments under the diff's own hide
@@ -62,6 +64,40 @@ export function commentRows(
         a.file.localeCompare(b.file) ||
         a.line - b.line,
     );
+}
+
+export type ThreadStatus = Extract<LogStatus, "open" | "changed_since" | "resolved">;
+export type StatusFilter = "all" | ThreadStatus;
+
+export function threadStatus(thread: Pick<ThreadView, "resolved" | "changed_since">): ThreadStatus {
+  if (thread.resolved) return "resolved";
+  return thread.changed_since ? "changed_since" : "open";
+}
+
+export const STATUS_FILTERS: readonly { id: StatusFilter; label: string }[] = [
+  { id: "all", label: "Any" },
+  { id: "open", label: STATUS_LABEL.open },
+  { id: "changed_since", label: STATUS_LABEL.changed_since },
+  { id: "resolved", label: STATUS_LABEL.resolved },
+];
+
+export type StatusCounts = Record<StatusFilter, number>;
+
+export function statusCounts(threads: readonly Pick<ThreadView, "resolved" | "changed_since">[]): StatusCounts {
+  const counts: StatusCounts = { all: threads.length, open: 0, changed_since: 0, resolved: 0 };
+  for (const t of threads) counts[threadStatus(t)]++;
+  return counts;
+}
+
+export function byStatus<T extends Pick<ThreadView, "resolved" | "changed_since">>(
+  threads: readonly T[],
+  status: StatusFilter,
+): T[] {
+  return status === "all" ? [...threads] : threads.filter((t) => threadStatus(t) === status);
+}
+
+export function byKind<T extends Pick<ThreadView, "kind">>(threads: readonly T[], kind: KindFilter): T[] {
+  return kind === "all" ? [...threads] : threads.filter((t) => t.kind === kind);
 }
 
 export function lineRange(line: number, lineEnd?: number | null): string {
