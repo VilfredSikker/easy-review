@@ -163,6 +163,21 @@
   {
     "arguments": {
       "bucket": "local",
+      "commit": "780268419c54b846d14c089669f1ff7b7b6949a8",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "780268419c54b846d14c089669f1ff7b7b6949a8 is already on origin/main, so it is not a commit of VilfredSikker/easy-review#575"
+      }
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
       "commit": "12f1882e15",
       "id": "n-seed",
       "type": "note"
@@ -181,6 +196,37 @@
               "id": "n-seed",
               "kind": "note",
               "resolved_by_commit": "12f1882e15f1e774de62b74c9662686e366dddf7"
+            }
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "12f1882e15f1e774de62b74c9662686e366dddf7",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review",
+            "resolved": {
+              "already_resolved": true,
+              "id": "n-seed",
+              "kind": "note",
+              "note": "the note was already resolved, so commit 12f1882e15f1e774de62b74c9662686e366dddf7 was not recorded"
             }
           },
           "type": "text"

@@ -4,7 +4,7 @@ use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::headless::item_commit::{commit_on_branch, BranchCommit, ItemBranch};
+use crate::headless::item_commit::{commit_on_branch, BranchCommit, ItemBranch, PrRef};
 use crate::headless::pr_review_feedback::{reply_to_note_in_dir, resolve_item_in_dir, ThreadKind};
 
 fn pr_commit(sha: &str) -> BranchCommit {
@@ -16,11 +16,11 @@ fn pr_commit(sha: &str) -> BranchCommit {
     let ports = er_github::ports::Ports::with_github(std::sync::Arc::new(
         er_github::FakeGitHub::default().with_commits_remote(Ok(vec![listed])),
     ));
-    let pr = ItemBranch::Pr {
+    let pr = ItemBranch::Pr(PrRef {
         owner: "acme",
         repo: "widgets",
         number: 7,
-    };
+    });
     commit_on_branch(&ports, pr, sha).unwrap()
 }
 
@@ -159,6 +159,10 @@ fn a_resolve_by_commit_closes_the_item_and_stores_when_and_which_commit() {
         let again = resolve_item_in_dir(bucket, ThreadKind::Note, "n-open", Some(&commit)).unwrap();
         assert!(again.already_resolved);
         assert_eq!(again.resolved_by_commit, None);
+        assert!(again
+            .note
+            .as_deref()
+            .is_some_and(|note| note.contains("was not recorded")));
     });
 }
 

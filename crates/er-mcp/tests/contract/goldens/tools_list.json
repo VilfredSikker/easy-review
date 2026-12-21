@@ -248,7 +248,7 @@
           },
           "commit": {
             "default": null,
-            "description": "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be a commit of the PR (bucket=pr) or reachable from the checked-out branch and not from its base (bucket=local); it is stored in full.",
+            "description": "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be one of the PR's commits; on bucket=local a commit not pushed yet also counts when it is reachable from the checked-out HEAD and not from origin/<the PR's base branch>. Anything else, or a base that cannot be read, refuses the resolve. It is stored in full.",
             "type": [
               "string",
               "null"

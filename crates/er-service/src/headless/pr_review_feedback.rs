@@ -68,6 +68,8 @@ pub struct PrFeedbackResolve {
     pub already_resolved: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_by_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[cfg(test)]
@@ -388,6 +390,12 @@ pub fn resolve_item_in_dir(
             resolved_by_commit: commit
                 .filter(|_| !already_resolved)
                 .map(|commit| commit.sha().to_string()),
+            note: commit.filter(|_| already_resolved).map(|commit| {
+                format!(
+                    "the {label} was already resolved, so commit {} was not recorded",
+                    commit.sha()
+                )
+            }),
         }),
     }
 }

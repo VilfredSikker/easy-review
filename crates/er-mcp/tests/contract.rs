@@ -471,6 +471,8 @@ fn item_handoff_local(s: &mut Scenario) {
         ],
     );
     pinned_git(&work, &["commit", "-q", "--allow-empty", "-m", "head"]);
+    let on_base = pinned_git(&work, &["rev-parse", "HEAD"]);
+    pinned_git(&work, &["update-ref", "refs/remotes/origin/main", &on_base]);
     let listed = s.call("pr_items_get", json!({ "bucket": "local" }));
     seed_feedback(Path::new(
         listed["bucket_path"].as_str().expect("bucket_path"),
@@ -491,7 +493,13 @@ fn item_handoff_local(s: &mut Scenario) {
     );
     let id = made["reply"]["id"].as_str().expect("reply id").to_string();
     s.generated(&id, &clock_digits_masked(&id));
-    for commit in ["0000000", "HEAD", fix.get(..10).expect("short sha")] {
+    for commit in [
+        "0000000",
+        "HEAD",
+        on_base.as_str(),
+        fix.get(..10).expect("short sha"),
+        fix.as_str(),
+    ] {
         s.call(
             "pr_feedback_resolve",
             local(json!({ "type": "note", "id": "n-seed", "commit": commit })),

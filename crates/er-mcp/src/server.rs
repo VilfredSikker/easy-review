@@ -6,7 +6,7 @@ use er_service::headless::agent_text;
 use er_service::headless::diagram_upload::{
     list_diagrams, prepare_diagram_kit, upload_diagram, DiagramUpload,
 };
-use er_service::headless::item_commit::{commit_on_branch, ItemBranch};
+use er_service::headless::item_commit::{commit_on_branch, ItemBranch, PrRef};
 use er_service::headless::open_items::open_items_in_dir;
 use er_service::headless::pr_review_feedback::{
     get_review_feedback_in_dir, reply_to_finding_in_dir, reply_to_note_in_dir,
@@ -200,7 +200,7 @@ pub struct PrFeedbackResolveArgs {
     /// Top-level thread id from `pr_feedback_get`, not a reply id.
     pub id: String,
     #[schemars(
-        description = "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be a commit of the PR (bucket=pr) or reachable from the checked-out branch and not from its base (bucket=local); it is stored in full."
+        description = "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be one of the PR's commits; on bucket=local a commit not pushed yet also counts when it is reachable from the checked-out HEAD and not from origin/<the PR's base branch>. Anything else, or a base that cannot be read, refuses the resolve. It is stored in full."
     )]
     #[serde(default)]
     pub commit: Option<String>,
@@ -1263,14 +1263,15 @@ impl ErMcp {
         let resolved = tokio::task::spawn_blocking(move || {
             let commit = raw_commit
                 .map(|raw| {
+                    let pr = PrRef {
+                        owner: &owner,
+                        repo: &repo,
+                        number,
+                    };
                     let branch = if local {
-                        ItemBranch::CheckedOut
+                        ItemBranch::CheckedOut(pr)
                     } else {
-                        ItemBranch::Pr {
-                            owner: &owner,
-                            repo: &repo,
-                            number,
-                        }
+                        ItemBranch::Pr(pr)
                     };
                     commit_on_branch(&ports, branch, &raw)
                 })
@@ -1650,10 +1651,28 @@ mod tests {
             let pr = resolve_target(&server.ports, &args.target).unwrap();
             std::fs::create_dir_all(&pr.bucket_path).unwrap();
             seed(&pr.bucket_path);
-            let result = runtime.block_on(server.pr_feedback_resolve(Parameters(args)))?;
-            let reply = serde_json::to_value(&result).unwrap();
+            let questions = questions_file(&pr.bucket_path);
+            let before = std::fs::read(&questions).ok();
+            let result = runtime.block_on(server.pr_feedback_resolve(Parameters(args)));
+            if result.is_err() {
+                assert_eq!(
+                    std::fs::read(&questions).ok(),
+                    before,
+                    "a refused resolve changed the questions sidecar"
+                );
+            }
+            let reply = serde_json::to_value(&result?).unwrap();
             Ok(serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap())
         })
+    }
+
+    fn questions_file(bucket: &str) -> std::path::PathBuf {
+        let store = er_store::layout::store();
+        let scope = er_store::Scope::dir(bucket).unwrap();
+        er_store::kinds::annotation_store::path_of::<er_core::annotations::ErQuestions>(
+            &store, &scope,
+        )
+        .unwrap()
     }
 
     fn pr_commit(hash: &str) -> er_core::commit::CommitInfo {
@@ -1676,7 +1695,7 @@ mod tests {
     const FIX: &str = "0123456789abcdef0123456789abcdef01234567";
 
     #[test]
-    fn a_resolve_whose_commit_is_not_on_the_branch_is_refused() {
+    fn a_refused_commit_leaves_the_sidecar_byte_for_byte() {
         let github = er_github::FakeGitHub::default().with_commits_remote(Ok(vec![pr_commit(FIX)]));
         let error = resolve_on_pr(
             github,
