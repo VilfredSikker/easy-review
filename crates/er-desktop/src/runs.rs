@@ -34,6 +34,13 @@ pub fn importance(
     on(desktop, wire, er_service::runs::importance)
 }
 
+pub fn memory_condense(
+    desktop: &DesktopState,
+    wire: Option<er_protocol::TabKey>,
+) -> Result<(), ErError> {
+    on(desktop, wire, er_service::runs::memory_condense)
+}
+
 /// Generates one diagram; the host writes the agent's JSON into the
 /// bucket's `diagrams/`.
 pub fn diagram(
