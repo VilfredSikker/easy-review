@@ -80,7 +80,7 @@ pub fn cancel_running(desktop: &DesktopState, id: &str) -> Result<(), ErError> {
     Ok(())
 }
 
-/// A committed importance run reloads the repo's rules; a queued task is
+/// A committed importance or setup run reloads the repo's rules; a queued task is
 /// filed in the inbox.
 fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
     let row = task.row;
@@ -91,6 +91,8 @@ fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
             "Risk rules committed — see the task log for its report".to_string(),
             true,
         );
+    } else if er_service::setup::committed_setup(row) {
+        reload_risk_rules(desktop, task.target);
     }
     if !task.agent {
         let config = crate::arena_service::config(desktop);

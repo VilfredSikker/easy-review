@@ -39,6 +39,7 @@ pub fn kind_label(kind: &str) -> String {
     match kind {
         "" | "review" | "general" => "Review".to_string(),
         "tour" => "Guide".to_string(),
+        "setup" => "Setup".to_string(),
         other if other.starts_with("diagram:") => {
             let sub = other.trim_start_matches("diagram:");
             format!("Diagram ({})", crate::diagram::diagram_kind_label(sub))

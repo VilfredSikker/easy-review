@@ -622,6 +622,25 @@ impl GitHub for CliGitHub {
         CliGitHub::issue_comments(self, owner, repo, pr, repo_root)
     }
 
+    fn update_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+        body: &str,
+    ) -> Result<(), GhError> {
+        CliGitHub::update_issue_comment(self, owner, repo, comment_id, body)
+    }
+
+    fn delete_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+    ) -> Result<(), GhError> {
+        CliGitHub::delete_issue_comment(self, owner, repo, comment_id)
+    }
+
     fn viewer_login(&self, repo_root: Option<&str>) -> Result<String, GhError> {
         CliGitHub::viewer_login(self, repo_root)
     }

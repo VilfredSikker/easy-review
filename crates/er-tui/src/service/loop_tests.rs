@@ -333,6 +333,7 @@ impl Git for GatedGit {
         read_local_blob(root: &str, spec: &str, max_bytes: usize) -> Result<Vec<u8>, GitError>;
         paths_present_at(root: &str, rev: &str, paths: &[String]) -> Result<Vec<String>, GitError>;
         blob_oids_at(root: &str, rev: &str, paths: &[String]) -> Result<std::collections::HashMap<String, String>, GitError>;
+        regular_files_at(root: &str, rev: &str, max_bytes: usize) -> Result<Vec<er_git::TreeFile>, GitError>;
         blame_range(request: &BlameRequest<'_>) -> Result<LineAttribution, GitError>;
         merge_base(repo_root: &str, a: &str, b: &str) -> Result<String, GitError>;
         rev_parse_commit(repo_root: &str, rev: &str) -> Result<String, GitError>;
@@ -347,6 +348,7 @@ impl Git for GatedGit {
         for_each_ref(root: &str, format: &str, sort: Option<&str>, pattern: &str) -> Result<String, GitError>;
         ls_remote(root: &str, remote: &str, refname: &str) -> Result<String, GitError>;
         config_get_regexp(root: &str, pattern: &str) -> Result<String, GitError>;
+        config_list_all(root: &str) -> Result<String, GitError>;
         rev_list_count(root: &str, range: &str) -> Result<String, GitError>;
         branch_merged(root: &str, base: &str) -> Result<String, GitError>;
     }

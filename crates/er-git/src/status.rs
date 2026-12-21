@@ -1474,6 +1474,20 @@ pub(crate) fn git_config_get_regexp(root: &str, pattern: &str) -> Result<String,
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+pub(crate) fn git_config_list_all(root: &str, env: &[(&str, &str)]) -> Result<String, GitError> {
+    let output = Command::new("git")
+        .args(["config", "--list", "--show-scope", "--includes", "-z"])
+        .envs(env.iter().copied())
+        .current_dir(root)
+        .output()
+        .map_err(|e| spawn_error("git config --list failed", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(failed("git config --list failed", &stderr));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
 pub(crate) fn git_rev_list_count(root: &str, range: &str) -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-list", "--count", range])
@@ -2225,5 +2239,104 @@ mod tests {
             ignored.contains("café.txt"),
             "non-ASCII path must round-trip verbatim under -z; got {ignored:?}"
         );
+    }
+
+    fn run_git(root: &std::path::Path, args: &[&str]) {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("git");
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    }
+
+    fn entries(listing: &str) -> Vec<(String, String)> {
+        let parts: Vec<&str> = listing.split('\0').collect();
+        parts
+            .chunks(2)
+            .filter(|pair| pair.len() == 2)
+            .map(|pair| (pair[0].to_string(), pair[1].to_string()))
+            .collect()
+    }
+
+    fn isolated() -> [(&'static str, &'static str); 2] {
+        [
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+        ]
+    }
+
+    #[test]
+    fn config_listing_follows_include_if_with_its_scope() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("mkdir");
+        run_git(&repo, &["init", "-q"]);
+        let included = dir.path().join("credentials.cfg");
+        std::fs::write(
+            &included,
+            "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic x\n",
+        )
+        .expect("write");
+        let gitdir = format!("includeIf.gitdir:{}/.git.path", repo.display());
+        run_git(
+            &repo,
+            &["config", &gitdir, included.to_str().expect("utf8")],
+        );
+
+        let listing = git_config_list_all(repo.to_str().expect("utf8"), &isolated()).expect("list");
+        assert!(
+            entries(&listing)
+                .iter()
+                .any(|(scope, entry)| scope == "local"
+                    && entry.starts_with("http.https://github.com/.extraheader\n")),
+            "{listing:?}"
+        );
+    }
+
+    #[test]
+    fn config_listing_reads_worktree_and_environment_config() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path();
+        run_git(repo, &["init", "-q"]);
+        run_git(repo, &["config", "extensions.worktreeConfig", "true"]);
+        run_git(
+            repo,
+            &[
+                "config",
+                "--worktree",
+                "http.extraheader",
+                "AUTHORIZATION: x",
+            ],
+        );
+        let mut env = isolated().to_vec();
+        env.extend([
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "credential.helper"),
+            ("GIT_CONFIG_VALUE_0", "store"),
+        ]);
+
+        let listing = git_config_list_all(repo.to_str().expect("utf8"), &env).expect("list");
+        let entries = entries(&listing);
+        assert!(
+            entries.iter().any(
+                |(scope, entry)| scope == "worktree" && entry.starts_with("http.extraheader\n")
+            ),
+            "{listing:?}"
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|(scope, entry)| scope == "command" && entry == "credential.helper\nstore"),
+            "{listing:?}"
+        );
+    }
+
+    #[test]
+    fn config_listing_fails_outside_a_readable_config() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        run_git(dir.path(), &["init", "-q"]);
+        std::fs::write(dir.path().join(".git/config"), "[broken").expect("write");
+        assert!(git_config_list_all(dir.path().to_str().expect("utf8"), &isolated()).is_err());
     }
 }

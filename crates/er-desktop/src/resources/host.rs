@@ -88,6 +88,7 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         ResourceKey::DiffPaths { tab } => super::preview::diff_paths(desktop, *tab)?,
         ResourceKey::Annotations { tab } => super::annotations::annotations(desktop, *tab)?,
         ResourceKey::UiAnnotations { tab } => super::annotations::ui_annotations(desktop, *tab)?,
+        ResourceKey::Log { tab } => super::log::log(desktop, *tab)?,
         ResourceKey::Jobs => super::jobs::jobs(desktop),
         ResourceKey::TaskLog { id } => (
             0,
@@ -176,6 +177,10 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         ResourceKey::UiAnnotations { tab } => {
             let entry = super::diff::listed(desktop, *tab)?;
             super::annotations::ui_annotations_version(desktop, entry.key, &entry.descriptor)
+        }
+        ResourceKey::Log { tab } => {
+            let entry = super::diff::listed(desktop, *tab)?;
+            super::log::log_version(desktop, entry.key, &entry.descriptor)
         }
         ResourceKey::Jobs => super::jobs::version(desktop),
         ResourceKey::Reviewed { tab } => {
@@ -637,6 +642,7 @@ pub enum Watched {
     /// and mode.
     Annotations(TabKey),
     UiAnnotations(TabKey),
+    Log(TabKey),
     Jobs,
     /// A listed tab's `reviewed(tab)`: its marks, the file list they are
     /// counted over and the view, or its load failure.
@@ -663,6 +669,9 @@ impl Watched {
                 tab: er_service::wire_tab_key(*key),
             }),
             Self::UiAnnotations(key) => Some(ResourceKey::UiAnnotations {
+                tab: er_service::wire_tab_key(*key),
+            }),
+            Self::Log(key) => Some(ResourceKey::Log {
                 tab: er_service::wire_tab_key(*key),
             }),
             Self::Jobs => Some(ResourceKey::Jobs),
@@ -741,6 +750,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
                 Some([
                     (Watched::UiAnnotations(entry.key), version),
                     (Watched::Annotations(entry.key), annotations),
+                    (Watched::Log(entry.key), er_service::log_version(&content)),
                 ])
             })
             .flatten(),
