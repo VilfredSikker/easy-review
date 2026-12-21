@@ -15,6 +15,7 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::RunReview { tab, scope } => crate::runs::review(desktop, Some(tab), scope),
         Command::GenerateTour { tab } => crate::runs::tour(desktop, Some(tab)),
         Command::RunImportanceAgent { tab } => crate::runs::importance(desktop, Some(tab)),
+        Command::RunMemoryCondense { tab } => crate::runs::memory_condense(desktop, Some(tab)),
         Command::GenerateDiagram {
             tab,
             diagram_kind,
