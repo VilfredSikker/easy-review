@@ -401,11 +401,11 @@ const fn disposition_name(kind: DispositionKind) -> &'static str {
 }
 
 fn dismissed_items(ai: &AiState) -> Vec<wire::LogItem> {
-    let present: HashSet<String> = ai
-        .review
-        .iter()
-        .flat_map(|review| &review.files)
-        .flat_map(|(path, file)| file.findings.iter().map(|finding| identity(path, finding)))
+    let (active, resolved, _) = crate::annotations_resource::projected_findings(ai);
+    let present: HashSet<String> = active
+        .into_iter()
+        .chain(resolved)
+        .map(|(path, finding)| identity(path, finding))
         .collect();
     let mut newest: HashMap<&str, &FindingDisposition> = HashMap::new();
     for record in ai.dispositions.iter().flat_map(|held| &held.dispositions) {

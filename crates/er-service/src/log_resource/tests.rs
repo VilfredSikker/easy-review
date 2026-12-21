@@ -295,6 +295,32 @@ fn a_dismissed_finding_whose_id_a_new_finding_reuses_keeps_its_own_row() {
 }
 
 #[test]
+fn a_dismissed_claim_raised_again_and_dropped_keeps_one_dismissed_row() {
+    let stored = key("src/a.rs", Some(3), "Same claim");
+    let content = content_with(
+        json!({
+            "review": { "version": 1, "diff_hash": "h2", "created_at": "2026-12-20T10:00:00Z",
+                "files": { "src/a.rs": { "risk": "low", "findings": [
+                    { "id": "f-again", "severity": "high", "title": "Same claim",
+                      "confidence": "dropped", "line_start": 3 },
+                ] } } },
+            "dispositions": { "dispositions": [
+                { "key": &stored, "finding_id": "f-1", "file": "src/a.rs", "line_start": 3,
+                  "title": "Same claim", "kind": "wrong", "recorded_at": "2026-12-20T09:00:00Z" },
+            ] },
+        }),
+        Vec::new(),
+    );
+    assert_eq!(
+        rows(&log_resource(&content)),
+        [(
+            format!("dismissed:{stored}"),
+            Some(wire::LogStatus::Dismissed)
+        )]
+    );
+}
+
+#[test]
 fn an_empty_github_author_is_not_you() {
     let content = content_with(
         json!({ "comments": { "version": 1, "diff_hash": "", "comments": [
