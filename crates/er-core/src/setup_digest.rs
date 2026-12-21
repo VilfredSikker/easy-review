@@ -8,6 +8,44 @@ pub const MAX_SETUP_ENTRIES: usize = 60;
 pub const MAX_SETUP_TEXT_CHARS: usize = 300;
 pub const MAX_RULE_KEY_CHARS: usize = 64;
 pub const MAX_DIGEST_REPLY_BYTES: usize = 512 * 1024;
+pub const MAX_DIGEST_INPUT_BYTES: usize = 2 * 1024 * 1024;
+
+const HIDDEN: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x115F, 0x1160),
+    (0x180E, 0x180E),
+    (0x200B, 0x200F),
+    (0x2028, 0x202E),
+    (0x2060, 0x2064),
+    (0x2066, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0E),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE007F),
+    (0xE0100, 0xE01EF),
+];
+
+fn hidden(c: char) -> bool {
+    let code = u32::from(c);
+    c.is_control()
+        || HIDDEN
+            .iter()
+            .any(|&(low, high)| (low..=high).contains(&code))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupDigest {
@@ -102,11 +140,14 @@ fn accepted(raw: &serde_json::Value, files: &[InstructionFile], now: &str) -> Op
     if !valid_rule_key(rule_key) {
         return None;
     }
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty()
-        || text.chars().count() > MAX_SETUP_TEXT_CHARS
-        || text.chars().any(char::is_control)
+    if text
+        .chars()
+        .any(|c| hidden(c) && !matches!(c, '\t' | '\n' | '\r'))
     {
+        return None;
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() || text.chars().count() > MAX_SETUP_TEXT_CHARS {
         return None;
     }
     Some(MemoryEntry {
@@ -206,6 +247,7 @@ mod tests {
                 entry("CLAUDE.md", "long", &long),
                 entry("CLAUDE.md", "at-cap", &at_cap),
                 entry("CLAUDE.md", "bell", "ring\u{7}"),
+                entry("CLAUDE.md", "bidi", "admin\u{202e}txt"),
                 entry("CLAUDE.md", "kept", "A second text for one key."),
                 {"file": "CLAUDE.md", "rule_key": "extra", "text": "x", "enabled": false},
                 {"file": "CLAUDE.md", "rule_key": 3, "text": "x"},
@@ -225,7 +267,67 @@ mod tests {
             .collect();
         assert_eq!(keys, ["kept", "at-cap"]);
         assert_eq!(digest.entries[0].text, "A rule.");
-        assert_eq!((digest.offered, digest.dropped), (15, 13));
+        assert_eq!((digest.offered, digest.dropped), (16, 14));
+    }
+
+    #[test]
+    fn text_with_an_invisible_or_bidi_character_is_dropped() {
+        let hidden = [
+            '\u{ad}',
+            '\u{34f}',
+            '\u{600}',
+            '\u{61c}',
+            '\u{6dd}',
+            '\u{70f}',
+            '\u{890}',
+            '\u{8e2}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{180e}',
+            '\u{200b}',
+            '\u{200f}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{2066}',
+            '\u{206f}',
+            '\u{3164}',
+            '\u{fe00}',
+            '\u{fe0e}',
+            '\u{feff}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{fffb}',
+            '\u{110bd}',
+            '\u{110cd}',
+            '\u{13430}',
+            '\u{1343f}',
+            '\u{1bca0}',
+            '\u{1d173}',
+            '\u{1d17a}',
+            '\u{e0000}',
+            '\u{e007f}',
+            '\u{e0100}',
+            '\u{e01ef}',
+        ];
+        let mut offered = vec![entry(
+            "CLAUDE.md",
+            "kept",
+            "A rule with a visible \u{fe0f} emoji.",
+        )];
+        offered.extend(
+            hidden
+                .iter()
+                .enumerate()
+                .map(|(n, c)| entry("CLAUDE.md", &format!("hidden-{n}"), &format!("A{c}rule."))),
+        );
+        let digest =
+            parse_setup_digest(&reply(&json!({ "entries": offered })), &files(), NOW).unwrap();
+        assert_eq!(digest.entries.len(), 1, "{:#?}", digest.entries);
+        assert_eq!(digest.dropped, hidden.len());
     }
 
     #[test]

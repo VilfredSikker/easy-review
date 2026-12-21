@@ -66,30 +66,47 @@ each of its two agent steps waits for an agent slot like any other review agent
 (ADR 0021), so a run never holds a slot while the host scans or writes. The
 default branch is resolved to one commit first, and the scan and the digest
 both read that commit, so a push between them cannot pair one file's hash with
-another version's text.
+another version's text. Importance is the existing job and reads the working
+tree, as it does when run on its own; only the instruction files, which a
+branch under review could edit (ADR 0046), are read at the default branch.
 
-The order is scan, digest, importance, memory, profile, and nothing is written
-before both agents have succeeded. A failed or refused step leaves the profile,
-the risk rules and the memory as they were. The profile is written last, so a
-stored profile means the run that wrote it finished. That is what makes "a run
-with nothing changed writes nothing" hold: when the scan equals the stored
-profile, the run stops there and starts no agent. Re-running the agents would
-not do, since an agent does not repeat its words, and every reworded entry
-would be a write. A stored profile that cannot be read or belongs to another
-repository fails the run at this check, before any agent, under the same rules
-as the re-run suggestion below; a malformed one reads as never set up.
+The order is scan, digest, importance, memory, profile. Every check that can
+refuse a run comes before the first agent: the stored profile and memory are
+read, and both jobs' launches are prepared and checked, before either starts.
+The digest writes nothing. The importance step commits the risk rules itself
+when it succeeds, as it does on its own; the memory and the profile are written
+after it. So a refused digest or a failed importance leaves all three as they
+were, and a write that fails after importance leaves new risk rules beside the
+old memory and profile, which the next run repairs. The profile is written
+last, so a stored profile means the run that wrote it finished.
+
+That is what makes "a run with nothing changed writes nothing" hold: when the
+scan equals the stored profile and the memory and the risk rules are both on
+disk, the run stops there and starts no agent. Re-running the agents would not
+do, since an agent does not repeat its words, and every reworded entry would be
+a write. A missing risk-rules or memory file means a run is due, so deleting
+either brings it back. A stored profile that cannot be read or belongs to
+another repository fails the run at this check, under the same rules as the
+re-run suggestion below; a malformed one reads as never set up, since the run
+overwrites it. Memory is stricter: a memory file that cannot be read for any
+reason, malformed included, or that belongs to another repository fails the
+run, because the memory write would otherwise drop entries the run never saw.
 
 The digest agent works in a staging directory that holds the instruction files
 copied from that commit, never in the working tree, and its launch takes the
-same read-only checks as importance. Its reply is untrusted. The block is the
-last one in the reply, and a reply over 512 KiB is refused. An entry with a
-field other than `file`, `rule_key` and `text`, a file the profile does not
-list, a `rule_key` that is not lowercase kebab-case of at most 64 characters,
-or text with a control character is dropped on its own; whitespace in the text
-is collapsed before the 300-character check; a second entry with one
-`{file, rule_key}` is dropped; the 60-entry cap keeps the first. A reply whose
-every entry is dropped fails the run instead of clearing the setup entries,
-since that reads as an agent that misread the files, not as files with no rules.
+same read-only checks as importance. It is given the bytes the scan read, up to
+2 MiB in all, in the scan's order; a file past that is not staged, and an entry
+naming it is dropped. Its reply is untrusted. The block is the last one in the
+reply, and a reply over 512 KiB is refused. An entry is dropped on its own when
+it has a field other than `file`, `rule_key` and `text`, names a file the agent
+was not given, has a `rule_key` that is not lowercase kebab-case of at most 64
+characters, or has text with a control, invisible, bidi or other format
+character; whitespace in the text is collapsed before the 300-character check;
+a second entry with one `{file, rule_key}` is dropped; the 60-entry cap keeps
+the first. A reply whose every entry is dropped fails the run instead of
+clearing the setup entries, since that reads as an agent that misread the
+files, not as files with no rules. A run that ends with nothing changed does
+not reload the risk rules or refresh the open tabs.
 
 The code-graph index step planned for Epic C is left out: ADR 0133 measured
 the code index as a no-go for 1.0.0.

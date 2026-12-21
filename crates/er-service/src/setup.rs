@@ -1,5 +1,6 @@
+use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::Context;
 use er_agent::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
@@ -9,22 +10,24 @@ use er_agent::jobs::{JobLimits, JobSink, LocalJobSink};
 use er_agent::prompts;
 use er_core::config::{AiSelection, ErConfig};
 use er_core::memory::{replace_source, MemorySource};
-use er_core::repo_profile::{RepoProfile, MAX_FILE_BYTES};
-use er_core::setup_digest::{parse_setup_digest, SetupDigest};
+use er_core::repo_profile::{InstructionFile, RepoProfile};
+use er_core::setup_digest::{parse_setup_digest, SetupDigest, MAX_DIGEST_INPUT_BYTES};
 use er_core::slug::repo_name;
 use er_core::task_target::BackgroundTaskTarget;
 use er_git::Git;
 use er_github::ports::Ports;
 use er_github::GitHub;
 use er_protocol::{ErError, TaskJob};
-use er_store::kinds::memory::update_memory;
+use er_store::kinds::memory::{memory_present, update_memory};
 use er_store::kinds::repo_profile::{read_repo_profile, store_repo_profile, ProfileState};
+use er_store::kinds::risk_rules::load_risk_rules_artifact;
 use er_store::ArtifactStore;
 use er_store::Unreadable;
 
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::agent_jobs::job_staging::JobStaging;
 use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
-use crate::repo_profile::{scan_repo_profile, ProfileSource};
+use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
 use crate::tasks::{self, refused, TaskHooks, TaskHost};
 
 const PROGRESS_CAPACITY: usize = 256;
@@ -258,6 +261,8 @@ pub(crate) fn start_with(
                 });
                 if let Ok(outcome) = &outcome {
                     status(&log, outcome_line(outcome));
+                    let wrote = matches!(outcome, SetupOutcome::Written(_));
+                    lock_wrote().insert(request.er_dir.clone(), wrote);
                 }
                 let _ = done.send(outcome.map(drop));
             })
@@ -270,8 +275,18 @@ pub(crate) fn start_with(
     .map_err(refused)
 }
 
-pub fn committed_setup(row: &TaskJob) -> bool {
-    row.kind == prompts::SETUP_TASK_KIND && row.status == "done"
+pub fn take_committed_setup(row: &TaskJob) -> bool {
+    row.kind == prompts::SETUP_TASK_KIND
+        && row.status == "done"
+        && lock_wrote().remove(&row.er_dir).unwrap_or(false)
+}
+
+fn lock_wrote() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
+    static WROTE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    WROTE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
@@ -302,15 +317,46 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
         owner: &request.owner,
         repo: &request.repo,
     };
-    let profile = scan_repo_profile(&**run.git, &source)?;
-    if is_current(run.store, request, &profile)? {
+    let scanned = scan_repo_with_texts(&**run.git, &source, MAX_DIGEST_INPUT_BYTES)?;
+    let profile = scanned.profile;
+    let rules_key = er_git::slug::rules_key(&**run.git, &request.repo_root, None);
+    if is_current(run.store, request, &profile, &rules_key)? {
         return Ok(SetupOutcome::Unchanged);
     }
+    let sent: Vec<InstructionFile> = profile
+        .instruction_files
+        .iter()
+        .filter(|file| scanned.instruction_texts.contains_key(&file.path))
+        .cloned()
+        .collect();
+    let staging = stage_instruction_files(&scanned.instruction_texts)?;
+    let digest_job = match &staging {
+        Some(staging) => {
+            let paths: Vec<String> = sent.iter().map(|file| file.path.clone()).collect();
+            let prompt = prompts::build_setup_digest_prompt(&request.name(), &paths);
+            Some(prepare(
+                run,
+                prompts::SETUP_DIGEST_TASK_KIND,
+                prompt,
+                Some(staging.path()),
+            )?)
+        }
+        None => None,
+    };
+    let importance_prompt = prompts::build_importance_prompt(&rules_key, &request.repo_root);
+    let importance_job = prepare(run, prompts::IMPORTANCE_TASK_KIND, importance_prompt, None)?;
     stop_if_cancelled(run)?;
-    let digest = digest(run, &oid, &profile)?;
+    let digest = match digest_job {
+        Some(job) => digest(run, job, &sent)?,
+        None => SetupDigest {
+            entries: Vec::new(),
+            offered: 0,
+            dropped: 0,
+        },
+    };
+    drop(staging);
     stop_if_cancelled(run)?;
-    importance(run)?;
-    stop_if_cancelled(run)?;
+    execute(run, prompts::IMPORTANCE_TASK_KIND, importance_job)?;
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
     let memory = update_memory(&request.owner, &request.repo, run.store, |held| {
         replace_source(held, &MemorySource::Setup, digest.entries);
@@ -328,12 +374,11 @@ fn is_current(
     store: &ArtifactStore,
     request: &SetupRequest,
     scanned: &RepoProfile,
+    rules_key: &str,
 ) -> anyhow::Result<bool> {
     let held = match read_repo_profile(&request.owner, &request.repo, store)? {
-        ProfileState::Found(held) => held,
-        ProfileState::Absent | ProfileState::Unreadable(Unreadable::Malformed(_)) => {
-            return Ok(false)
-        }
+        ProfileState::Found(held) => Some(held),
+        ProfileState::Absent | ProfileState::Unreadable(Unreadable::Malformed(_)) => None,
         ProfileState::Unreadable(reason) => {
             anyhow::bail!("setup: the stored repo profile cannot be read: {reason:?}")
         }
@@ -341,42 +386,40 @@ fn is_current(
             anyhow::bail!("setup: the stored repo profile belongs to {other:?}")
         }
     };
+    let memory = memory_present(&request.owner, &request.repo, store)
+        .context("setup: refusing to run over memory it cannot read")?;
+    let Some(held) = held else {
+        return Ok(false);
+    };
+    let rules = load_risk_rules_artifact(rules_key, store).is_some();
     let mut scanned = scanned.clone();
     scanned.keep_unknown_from(&held);
-    Ok(scanned == held)
+    Ok(memory && rules && scanned == held)
 }
 
-fn digest(run: &SetupRun<'_>, oid: &str, profile: &RepoProfile) -> anyhow::Result<SetupDigest> {
-    let files = &profile.instruction_files;
-    if files.is_empty() {
-        return Ok(SetupDigest {
-            entries: Vec::new(),
-            offered: 0,
-            dropped: 0,
-        });
+fn stage_instruction_files(
+    texts: &BTreeMap<String, Vec<u8>>,
+) -> anyhow::Result<Option<JobStaging>> {
+    if texts.is_empty() {
+        return Ok(None);
     }
     let staging = crate::agent_jobs::job_staging::create()
         .context("setup: failed to create the digest's working directory")?;
-    let max = usize::try_from(MAX_FILE_BYTES).unwrap_or(usize::MAX);
-    for file in files {
-        let bytes = run
-            .git
-            .read_blob(&run.request.repo_root, &format!("{oid}:{}", file.path), max)
-            .map_err(|error| anyhow::anyhow!("setup: {} could not be read: {error}", file.path))?;
+    for (path, bytes) in texts {
         staging
-            .stage_file(&file.path, &bytes)
-            .with_context(|| format!("setup: failed to stage {}", file.path))?;
+            .stage_file(path, bytes)
+            .with_context(|| format!("setup: failed to stage {path}"))?;
     }
-    let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-    let prompt = prompts::build_setup_digest_prompt(&run.request.name(), &paths);
-    let reply = stage(
-        run,
-        prompts::SETUP_DIGEST_TASK_KIND,
-        prompt,
-        Some(staging.path()),
-    )?;
-    drop(staging);
-    let digest = parse_setup_digest(&reply, files, &er_core::clock::now_rfc3339())
+    Ok(Some(staging))
+}
+
+fn digest(
+    run: &SetupRun<'_>,
+    job: StageJob,
+    sent: &[InstructionFile],
+) -> anyhow::Result<SetupDigest> {
+    let reply = execute(run, prompts::SETUP_DIGEST_TASK_KIND, job)?;
+    let digest = parse_setup_digest(&reply, sent, &er_core::clock::now_rfc3339())
         .context("setup: the digest agent's reply was refused")?;
     status(
         run.log,
@@ -389,21 +432,14 @@ fn digest(run: &SetupRun<'_>, oid: &str, profile: &RepoProfile) -> anyhow::Resul
     Ok(digest)
 }
 
-fn importance(run: &SetupRun<'_>) -> anyhow::Result<()> {
-    let repo_root = &run.request.repo_root;
-    let rules_key = er_git::slug::rules_key(&**run.git, repo_root, None);
-    let prompt = prompts::build_importance_prompt(&rules_key, repo_root);
-    stage(run, prompts::IMPORTANCE_TASK_KIND, prompt, None).map(drop)
-}
-
-fn stage(
+fn prepare(
     run: &SetupRun<'_>,
     kind: &str,
     prompt: String,
     execution_root: Option<String>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<StageJob> {
     let target = run.request.target();
-    let job = StageJob::prepare(
+    StageJob::prepare(
         StageJobRequest {
             kind,
             command_name: kind,
@@ -420,7 +456,10 @@ fn stage(
         },
         run.git,
         run.github,
-    )?;
+    )
+}
+
+fn execute(run: &SetupRun<'_>, kind: &str, job: StageJob) -> anyhow::Result<String> {
     let limits = JobLimits {
         slot_cap: run.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: run.config.ai_hub.effective_max_concurrent_agents(),
