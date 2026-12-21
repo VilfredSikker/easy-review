@@ -1317,6 +1317,77 @@ mod tests {
         });
     }
 
+    fn memory_condense_job(
+        tmp: &std::path::Path,
+        stdout: String,
+        ports: &er_github::ports::Ports,
+    ) -> Result<()> {
+        let (_bucket, mut target) = bucket(tmp);
+        target.remote_repo = Some("northwind/ledger".into());
+        let config = claude_config();
+        let job = StageJob::prepare(
+            StageJobRequest {
+                kind: er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+                command_name: "memory-condense",
+                target: &target,
+                execution_root: None,
+                prompt: "condense".into(),
+                prepared_diff: false,
+                host_write_diagram: None,
+                scoped_stamp: None,
+                scoped_inputs: None,
+                staging: None,
+                config: &config,
+                selection: &AiSelection::default(),
+            },
+            &ports.git,
+            &ports.github,
+        )?;
+        let sink = RecordingSink {
+            specs: Mutex::new(Vec::new()),
+            outputs: Vec::new(),
+            stdout,
+        };
+        job.run(&sink, limits(), AgentRunHandle::new(), None)
+    }
+
+    fn stream_result(text: &str) -> String {
+        format!(
+            "{}\n{}\n",
+            serde_json::json!({"type": "system", "subtype": "init"}),
+            serde_json::json!({"type": "result", "result": text}),
+        )
+    }
+
+    #[test]
+    fn a_memory_condense_reply_lands_a_disabled_entry_and_one_without_a_block_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ports = er_github::ports::Ports::for_test();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let store = er_store::layout::store();
+            crate::agent_jobs::memory_condense::tests::seed_prs(&store, &[3, 5, 8]);
+            let failed = memory_condense_job(tmp.path(), stream_result("no block here"), &ports);
+            let message = format!("{:#}", failed.unwrap_err());
+            assert!(message.contains("memory proposal block"), "{message}");
+            assert!(er_store::kinds::memory::load_memory("northwind", "ledger", &store).is_none());
+
+            let reply = format!(
+                "{}\n{}\n{}",
+                er_core::memory_condense::MEMORY_CONDENSE_JSON_BEGIN,
+                serde_json::json!({"proposals": [
+                    {"repeat_key": "rk-overflow", "text": "Ledger sums are bounded."}
+                ]}),
+                er_core::memory_condense::MEMORY_CONDENSE_JSON_END,
+            );
+            memory_condense_job(tmp.path(), stream_result(&reply), &ports).unwrap();
+            let memory = er_store::kinds::memory::load_memory("northwind", "ledger", &store)
+                .expect("the condense job committed no memory");
+            assert_eq!(memory.entries.len(), 1);
+            assert_eq!(memory.entries[0].text, "Ledger sums are bounded.");
+            assert!(!memory.entries[0].enabled);
+        });
+    }
+
     fn assert_importance_refuses(
         family: CliFamily,
         valid_launch: &[&str],
