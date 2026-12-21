@@ -70,6 +70,7 @@ mod run_worker;
 pub mod runs;
 mod settings;
 mod settings_wire;
+pub mod setup;
 mod sidecar_reload;
 pub mod store_registry;
 mod tab_ai;
