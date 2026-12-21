@@ -1065,6 +1065,14 @@ impl Shell {
                         page.load(memory);
                     }
                 }
+                Err(error) if after == After::Memory => {
+                    let page = self.view.memory.as_mut().filter(|page| page.key == key);
+                    if page.is_some_and(MemoryPage::refused) {
+                        self.view.overlay = None;
+                        self.view.input_mode = Mode::MemoryText;
+                    }
+                    self.failure(Side::Reply, error.to_string());
+                }
                 Ok(_) if after == After::Remembered => {
                     self.notify("Finding dismissed, and memory keeps why".into());
                 }

@@ -1,4 +1,3 @@
-use er_core::dispositions::FindingDisposition;
 use er_core::memory::{self, MemoryEntry, MemorySource};
 use er_core::memory_edits::{self, EditRefused};
 use er_git::Git;
@@ -110,38 +109,74 @@ pub(crate) fn dismiss(
     reason: Option<&str>,
     remember: bool,
 ) -> Result<(), WorkspaceError> {
-    let remote = if remember {
-        if disposition.keeps_finding() || reason.is_none_or(|why| why.trim().is_empty()) {
-            return Err(WorkspaceError::Failed(
-                "Remembering a dismissal needs the reason it was dismissed".into(),
-            ));
-        }
-        Some(tab_remote(git, context).ok_or_else(no_repo)?)
-    } else {
-        None
+    if !remember {
+        return crate::finding_writes::dismiss_finding_recorded(
+            context,
+            finding_id,
+            disposition,
+            reason,
+        )
+        .map(drop);
+    }
+    let reason = reason.filter(|why| !memory_edits::visible_text(why).trim().is_empty());
+    let (Some(reason), false) = (reason, disposition.keeps_finding()) else {
+        return Err(WorkspaceError::Failed(
+            "Remembering a dismissal needs the reason it was dismissed".into(),
+        ));
     };
-    let record =
-        crate::finding_writes::dismiss_finding_recorded(context, finding_id, disposition, reason)?;
-    let Some(remote) = remote else {
-        return Ok(());
-    };
-    let not_written = |why: String| {
-        WorkspaceError::Failed(format!(
-            "The finding was dismissed, but memory was not written: {why}"
-        ))
-    };
-    let record = record.ok_or_else(|| not_written("er kept no record of the answer".into()))?;
-    remember_dismissal(&remote, &record, context.pr_number).map_err(not_written)
+    let remote = tab_remote(git, context).ok_or_else(no_repo)?;
+    let (owner, repo) = owner_repo(&remote).map_err(WorkspaceError::Failed)?;
+    if !crate::finding_writes::locates(context, finding_id) {
+        return Err(WorkspaceError::Failed(
+            "er holds no record of this finding, so it cannot remember it; nothing was dismissed"
+                .into(),
+        ));
+    }
+    let mut dismissed = None;
+    let written = update_memory(&owner, &repo, &store(), |entries| {
+        dismissed = Some(remembered(
+            context,
+            finding_id,
+            disposition,
+            reason,
+            entries,
+        ));
+    });
+    match (dismissed, written) {
+        (Some(Err(error)), _) => Err(error),
+        (None, Err(error)) => Err(WorkspaceError::Failed(format!(
+            "Memory could not be read, so nothing was dismissed: {error:#}"
+        ))),
+        (Some(Ok(())), Err(error)) => Err(not_written(format!("{error:#}"))),
+        (_, Ok(_)) => Ok(()),
+    }
 }
 
-fn remember_dismissal(
-    remote: &str,
-    record: &FindingDisposition,
-    pr: Option<u64>,
-) -> Result<(), String> {
-    changed(remote, |entries| {
-        memory_edits::remember_dismissal(entries, record, pr).map(drop)
-    })
+fn not_written(why: String) -> WorkspaceError {
+    WorkspaceError::Failed(format!(
+        "The finding was dismissed, but memory was not written: {why}"
+    ))
+}
+
+fn remembered(
+    context: &TabContext,
+    finding_id: &str,
+    disposition: er_core::dispositions::DispositionKind,
+    reason: &str,
+    entries: &mut Vec<MemoryEntry>,
+) -> Result<(), WorkspaceError> {
+    let record = crate::finding_writes::dismiss_finding_recorded(
+        context,
+        finding_id,
+        disposition,
+        Some(reason),
+    )?
+    .ok_or_else(|| not_written("er kept no record of the answer".into()))?;
+    let mut next = entries.clone();
+    memory_edits::remember_dismissal(&mut next, &record, context.pr_number)
+        .map_err(|error| not_written(error.to_string()))?;
+    *entries = next;
+    Ok(())
 }
 
 pub(crate) fn dismiss_for_tab(

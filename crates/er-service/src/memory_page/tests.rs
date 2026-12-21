@@ -1,5 +1,5 @@
 use super::*;
-use er_core::dispositions::DispositionKind;
+use er_core::dispositions::{DispositionKind, FindingDisposition};
 
 fn context(bucket: &std::path::Path) -> TabContext {
     TabContext {
@@ -187,5 +187,82 @@ fn a_tab_with_no_repository_cannot_remember() {
         );
         assert!(refused.is_err());
         assert!(dispositions(ctx).is_empty());
+    });
+}
+
+fn files_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_under(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn still_holds_the_finding(ctx: &TabContext) -> bool {
+    files_under(std::path::Path::new(&ctx.er_dir))
+        .iter()
+        .any(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains("\"f-1\"")))
+}
+
+#[test]
+fn a_memory_file_that_cannot_be_written_refuses_before_the_dismissal() {
+    in_storage(|ctx| {
+        seed_finding(ctx);
+        edit_memory("acme/widgets", add("Prefer early returns")).unwrap();
+        let root = er_store::root::storage_root();
+        let file = files_under(&root)
+            .into_iter()
+            .find(|path| {
+                std::fs::read_to_string(path)
+                    .is_ok_and(|text| text.contains("Prefer early returns"))
+            })
+            .unwrap();
+        let foreign = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("\"acme/widgets\"", "\"other/widgets\"");
+        std::fs::write(&file, foreign).unwrap();
+        let refused = dismiss(
+            &er_git::CliGit,
+            ctx,
+            "f-1",
+            DispositionKind::Wrong,
+            Some("why"),
+            true,
+        )
+        .unwrap_err();
+        assert!(
+            refused.to_string().contains("nothing was dismissed"),
+            "{refused}"
+        );
+        assert!(dispositions(ctx).is_empty());
+        assert!(still_holds_the_finding(ctx));
+    });
+}
+
+#[test]
+fn a_finding_er_cannot_locate_is_refused_before_the_dismissal() {
+    in_storage(|ctx| {
+        seed_finding(ctx);
+        let refused = dismiss(
+            &er_git::CliGit,
+            ctx,
+            "f-unknown",
+            DispositionKind::Wrong,
+            Some("why"),
+            true,
+        )
+        .unwrap_err();
+        assert!(
+            refused.to_string().contains("nothing was dismissed"),
+            "{refused}"
+        );
+        assert!(dispositions(ctx).is_empty());
+        assert!(still_holds_the_finding(ctx));
+        assert!(memory_resource("acme/widgets").entries.is_empty());
     });
 }
