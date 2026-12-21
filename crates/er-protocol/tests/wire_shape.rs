@@ -663,3 +663,50 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
         r#"{"kind":"analytics","reviews_by_flow":[{"depth":"standard","kind":"changes_only","reviews":2}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
     )
 }
+
+#[test]
+fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::Result<()> {
+    assert_wire(
+        &ResourceKey::RepoSetup { root: "/r".into() },
+        r#"{"kind":"repo_setup","root":"/r"}"#,
+    )?;
+    for (command, kind) in [
+        (
+            Command::CheckRepoSetup { root: "/r".into() },
+            "check_repo_setup",
+        ),
+        (
+            Command::StartRepoSetup { root: "/r".into() },
+            "start_repo_setup",
+        ),
+        (
+            Command::DismissRepoSetup { root: "/r".into() },
+            "dismiss_repo_setup",
+        ),
+        (
+            Command::AcceptRepoSetup { root: "/r".into() },
+            "accept_repo_setup",
+        ),
+    ] {
+        assert_wire(&command, &format!(r#"{{"kind":"{kind}","root":"/r"}}"#))?;
+    }
+    let setup = er_protocol::RepoSetup {
+        root: "/r".into(),
+        status: er_protocol::RepoSetupStatus::NeverSetUp,
+        offer: true,
+        plan: Some(er_protocol::RepoSetupPlan {
+            repo: "acme/er".into(),
+            default_branch: "main".into(),
+            commit: "0123456789ab".into(),
+            agent_calls: 2,
+            instruction_files: vec!["CLAUDE.md".into()],
+            ..er_protocol::RepoSetupPlan::default()
+        }),
+        ..er_protocol::RepoSetup::default()
+    };
+    assert_wire(
+        &Resource::RepoSetup(Box::new(setup)),
+        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null}"#,
+    )?;
+    Ok(())
+}

@@ -38,6 +38,7 @@ use crate::handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
 use crate::protocol::{Command, Event, Reply};
 use crate::run_worker::{self, FlowInputs, FlowRequest, RunReceiver, RunRequest, Worker};
 use crate::settings::{spawn_settings, SettingsHandle};
+use crate::setup::offer::RepoSetups;
 use crate::tasks::{TaskHooks, TaskHost};
 use crate::workspace::WorkspaceView;
 
@@ -51,6 +52,7 @@ pub struct ServiceHost {
     settings_path: PathBuf,
     events: Option<Sender<Event>>,
     tasks: TaskHost,
+    setups: RepoSetups,
     worker: OnceLock<Worker>,
     /// The sender the task host's and the records owner's events go to, read
     /// at each send, so a host whose tasks started before `with_events` still
@@ -99,6 +101,15 @@ impl ServiceHost {
             send(&events, Event::TasksChanged { revision });
             true
         });
+        let events = Arc::clone(&task_events);
+        let setups = RepoSetups::new(deps.ports().clone(), move |revision| {
+            send(&events, Event::SetupChanged { revision });
+        });
+        let (watching, rows) = (setups.clone(), tasks.clone());
+        tasks.watch(move |_| {
+            watching.tasks_moved(&rows.rows());
+            true
+        });
         Self {
             deps: deps
                 .with_app_registry(Arc::clone(&registry))
@@ -109,6 +120,7 @@ impl ServiceHost {
             settings_path,
             events: None,
             tasks,
+            setups,
             worker: OnceLock::new(),
             hook_events: task_events,
             load_requests: Mutex::default(),
@@ -285,6 +297,14 @@ impl ServiceHost {
 
     pub fn tasks(&self) -> &TaskHost {
         &self.tasks
+    }
+
+    pub fn repo_setups(&self) -> &RepoSetups {
+        &self.setups
+    }
+
+    pub fn start_repo_setup(&self, root: &str) -> Result<String, er_protocol::ErError> {
+        self.setups.start(root, &self.tasks, &self.task_hooks())
     }
 
     /// What a task on this host reads and tells: the settings view's config,
@@ -511,6 +531,31 @@ mod tests {
             Reply::Tabs(view) => view.active.ok_or_else(|| anyhow::anyhow!("no active tab")),
             other => anyhow::bail!("a new tab answered {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_repo_setup_check_is_told_on_the_events_and_a_start_it_refuses_queues_nothing(
+    ) -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let host = host(dir.path()).with_events(tx);
+            let root = dir.path().join("nowhere").to_string_lossy().into_owned();
+
+            host.repo_setups().check(&root);
+
+            loop {
+                if let Event::SetupChanged { .. } = rx.recv_timeout(WAIT)? {
+                    let status = host.repo_setups().view(&root).status;
+                    if status == er_protocol::RepoSetupStatus::Unavailable {
+                        break;
+                    }
+                }
+            }
+            assert!(host.start_repo_setup(&root).is_err());
+            assert!(host.tasks().rows().is_empty());
+            Ok(())
+        })
     }
 
     #[test]

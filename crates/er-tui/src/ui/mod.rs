@@ -4,6 +4,7 @@ pub mod highlight;
 mod overlay;
 pub mod panel;
 mod settings;
+mod setup;
 mod status_bar;
 mod styles;
 mod syntax;
@@ -104,6 +105,26 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
             }
         }
     }
+}
+
+#[cfg(test)]
+pub fn setup_lines(
+    setup: &er_protocol::RepoSetup,
+    pane: crate::screen::view::SetupPane,
+    progress: &[String],
+) -> String {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40))
+        .unwrap_or_else(|e| panic!("{e}"));
+    terminal
+        .draw(|f| setup::render(f, f.area(), setup, pane, progress, 0))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let buffer = terminal.backend().buffer();
+    buffer
+        .content
+        .chunks(usize::from(buffer.area.width))
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]

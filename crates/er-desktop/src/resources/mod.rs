@@ -30,6 +30,7 @@ pub mod reviewed;
 pub mod runs;
 pub mod send;
 pub mod session;
+pub mod setup;
 pub(crate) mod tab_open;
 pub mod tabs;
 pub mod tick;

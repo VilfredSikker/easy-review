@@ -954,4 +954,7 @@ pub enum Event {
         message: String,
         long: bool,
     },
+    SetupChanged {
+        revision: u64,
+    },
 }

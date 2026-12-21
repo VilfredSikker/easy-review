@@ -76,6 +76,7 @@ pub enum Overlay {
     Directory(super::open::Directory),
     FlowProgress(Box<Progress>),
     FlowResults(Box<Results>),
+    Setup(Box<super::repo_setup::SetupPanel>),
     FilterHistory {
         history: Vec<String>,
         selected: usize,
@@ -106,6 +107,7 @@ impl Overlay {
             | Self::Directory(_)
             | Self::FlowProgress(_)
             | Self::FlowResults(_)
+            | Self::Setup(_)
             | Self::FilterHistory { .. } => {}
         }
     }
@@ -165,6 +167,12 @@ impl Overlay {
                 selected: results.selected,
                 selected_ids: &results.selected_ids,
                 detail_scroll: results.detail_scroll,
+            },
+            Self::Setup(ref panel) => OverlayData::RepoSetup {
+                setup: &panel.setup,
+                pane: panel.pane(),
+                progress: &panel.progress,
+                scroll: panel.scroll,
             },
             Self::Copy(ref hub) => OverlayData::ModalHub {
                 kind: HubKind::Copy,

@@ -1,0 +1,80 @@
+import { describe, expect, it } from "bun:test";
+import { resourceClient, type Invoke } from "$lib/protocol/client";
+import type { Command } from "$lib/protocol/generated/Command";
+import type { TabSummary } from "$lib/pageTypes";
+import { setup } from "$lib/repoSetupFixture";
+import { ResourceStore } from "./resourceStore";
+import { RepoSetupAdapter } from "./repoSetupAdapter";
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+function adapter(fail: string | null = null) {
+  const sent: Command[] = [];
+  const reported: string[] = [];
+  let version = 1;
+  const run: Invoke = async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {
+    if (command === "er_send") {
+      const wire = args.command as Command;
+      sent.push(wire);
+      if (fail && wire.kind === fail) throw Object.assign(new Error("still checking"), { kind: "refused" });
+      version += 1;
+      const root = (wire as { root: string }).root;
+      return { changed: [{ key: { kind: "repo_setup", root }, version }], created: null } as T;
+    }
+    const keys = args.keys as { kind: string; root: string }[];
+    return keys.map((key) => ({ key, version, value: { kind: "repo_setup", ...setup({ root: key.root }) } })) as T;
+  };
+  const store = new ResourceStore(resourceClient(run, async () => () => {}), 60_000);
+  let active: Pick<TabSummary, "repo_root"> | null = { repo_root: "/a" };
+  const setups = new RepoSetupAdapter({ store, activeTab: () => active, report: (m) => reported.push(m) });
+  const activate = (root: string | null) => {
+    active = root === null ? null : { repo_root: root };
+    setups.follow();
+  };
+  return { activate, reported, sent, setups };
+}
+
+describe("RepoSetupAdapter", () => {
+  it("checks a repo once when it is first opened and shows its setup", async () => {
+    const { activate, sent, setups } = adapter();
+    activate("/a");
+    await settle();
+    activate("/b");
+    activate("/a");
+    await settle();
+    expect(sent).toEqual([
+      { kind: "check_repo_setup", root: "/a" },
+      { kind: "check_repo_setup", root: "/b" },
+    ]);
+    expect(setups.setup?.root).toBe("/a");
+    expect(setups.setup?.offer).toBe(true);
+  });
+
+  it("starts, dismisses and accepts only through service commands on the active root", async () => {
+    const { activate, sent, setups } = adapter();
+    activate("/a");
+    await settle();
+    expect(await setups.start()).toBe(true);
+    expect(await setups.dismiss()).toBe(true);
+    expect(await setups.accept()).toBe(true);
+    expect(sent.slice(1)).toEqual([
+      { kind: "start_repo_setup", root: "/a" },
+      { kind: "dismiss_repo_setup", root: "/a" },
+      { kind: "accept_repo_setup", root: "/a" },
+    ]);
+  });
+
+  it("sends nothing with no repo open and reports a refused start", async () => {
+    const empty = adapter();
+    empty.activate(null);
+    expect(await empty.setups.start()).toBe(false);
+    expect(empty.sent).toEqual([]);
+    expect(empty.setups.setup).toBeNull();
+
+    const refused = adapter("start_repo_setup");
+    refused.activate("/a");
+    await settle();
+    expect(await refused.setups.start()).toBe(false);
+    expect(refused.reported).toEqual(["Repo setup: still checking"]);
+  });
+});

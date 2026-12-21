@@ -61,6 +61,12 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
                 *selected,
             );
         }
+        OverlayData::RepoSetup {
+            setup,
+            pane,
+            progress,
+            scroll,
+        } => super::setup::render(f, area, setup, *pane, progress, *scroll),
         OverlayData::ReviewFlowProgress {
             er_dir,
             flow,

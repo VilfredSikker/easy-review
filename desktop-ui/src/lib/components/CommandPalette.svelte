@@ -25,6 +25,8 @@
   import { RUN_FLASH_MS, fileDir, groupByMenu, isRowKey, isSingleKey, paletteFooterContext, paletteGlyph, palettePlaceholder } from "$lib/commandPaletteView";
   import { resolveContextTitle } from "$lib/contextIdentity";
   import { baseName } from "$lib/shortFileName";
+  import { setupRowDescription } from "$lib/repoSetup";
+  import { openRepoSetup, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
 
   let query = $state("");
   let selectedIdx = $state(0);
@@ -203,6 +205,14 @@
         group: "AI" as const,
         kbd: "m",
         run: () => { void openProviderPicker(); },
+      },
+      {
+        id: "ai-repo-setup",
+        label: "Repo setup",
+        description: setupRowDescription(repoSetupResource.setup),
+        group: "AI" as const,
+        kbd: "u",
+        run: () => { dismissLocal(openRepoSetup); },
       },
     ];
     return buildReviewFlowItems(items, reviewScope, snapshot);

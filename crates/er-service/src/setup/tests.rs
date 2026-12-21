@@ -15,10 +15,10 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-const OWNER: &str = "acme";
-const REPO: &str = "widgets";
+pub(super) const OWNER: &str = "acme";
+pub(super) const REPO: &str = "widgets";
 
-struct Agent {
+pub(super) struct Agent {
     digest: Mutex<serde_json::Value>,
     importance: Mutex<Option<serde_json::Value>>,
     kinds: Mutex<Vec<String>>,
@@ -26,7 +26,7 @@ struct Agent {
 }
 
 impl Agent {
-    fn new(entries: serde_json::Value) -> Self {
+    pub(super) fn new(entries: serde_json::Value) -> Self {
         Self {
             digest: Mutex::new(entries),
             importance: Mutex::new(Some(serde_json::json!({
@@ -60,7 +60,7 @@ impl Agent {
         }
     }
 
-    fn kinds(&self) -> Vec<String> {
+    pub(super) fn kinds(&self) -> Vec<String> {
         self.kinds.lock().unwrap().clone()
     }
 }
@@ -88,7 +88,7 @@ fn entry(file: &str, key: &str, text: &str) -> serde_json::Value {
     serde_json::json!({"file": file, "rule_key": key, "text": text})
 }
 
-fn two_rules(suffix: &str) -> serde_json::Value {
+pub(super) fn two_rules(suffix: &str) -> serde_json::Value {
     serde_json::json!({"entries": [
         entry("CLAUDE.md", "no-comments", &format!("Flag new code comments{suffix}.")),
         entry("docs/adr/0001-why.md", "why", &format!("Reasons go in ADRs{suffix}.")),
@@ -97,7 +97,7 @@ fn two_rules(suffix: &str) -> serde_json::Value {
 }
 
 #[cfg(test)]
-fn git(root: &Path, args: &[&str]) {
+pub(super) fn git(root: &Path, args: &[&str]) {
     let out = Command::new("git")
         .args(["-c", "commit.gpgsign=false"])
         .args(args)
@@ -115,20 +115,20 @@ fn git(root: &Path, args: &[&str]) {
     );
 }
 
-fn write(root: &Path, path: &str, text: &str) {
+pub(super) fn write(root: &Path, path: &str, text: &str) {
     let full = root.join(path);
     std::fs::create_dir_all(full.parent().unwrap()).unwrap();
     std::fs::write(full, text).unwrap();
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     _dir: tempfile::TempDir,
-    repo: PathBuf,
-    storage: PathBuf,
-    request: SetupRequest,
+    pub(super) repo: PathBuf,
+    pub(super) storage: PathBuf,
+    pub(super) request: SetupRequest,
 }
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join(REPO);
     let storage = dir.path().join("storage");
@@ -156,7 +156,7 @@ fn fixture() -> Fixture {
     }
 }
 
-fn claude_config() -> ErConfig {
+pub(super) fn claude_config() -> ErConfig {
     let mut config = ErConfig::default();
     config.ai_hub.providers.clear();
     config.agent.command = "claude".into();
@@ -187,7 +187,7 @@ fn setup_with(fixture: &Fixture, agent: &Agent, config: &ErConfig) -> anyhow::Re
     })
 }
 
-fn memory(fixture: &Fixture) -> Vec<MemoryEntry> {
+pub(super) fn memory(fixture: &Fixture) -> Vec<MemoryEntry> {
     let store = ArtifactStore::new(&fixture.storage);
     load_memory(OWNER, REPO, &store)
         .map(|memory| memory.entries)
@@ -606,7 +606,7 @@ fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
     })
 }
 
-fn ports() -> Ports {
+pub(super) fn ports() -> Ports {
     Ports {
         git: Arc::new(CliGit),
         github: Arc::new(

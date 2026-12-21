@@ -23,13 +23,13 @@
 |                               ││  Confidence gate  [T]  Cycle which grades show: all,│
 |                               ││  Show arbiter's drops  List the findings the arbiter│
 |                               ││  Propose risk rules  Agent reads the repo and writes│
+|                               ││  Repo setup  cannot tell which GitHub repository thi│
 |                               ││  Cleanup questions & notes  [z]  no questions or not│
 |                               ││  Cleanup reviews  [Z]  no review data to clean up   │
 |                               │└─────────────────────────────────────────────────────┘
-|                               │  26   26 │ let line_25 = 25;
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 55a0d728d66951e5
+|styles 33fe197e2e8e26cf
 @@@ 02 frame triage running < 01
 03| ~ src/f000.rs          +2 -2  ││▶ Review  Triage is running · open task progress     │
 04|                               ││  Cancel review  Stop the running review             │
@@ -53,11 +53,10 @@
 22|                               ││  Confidence gate  [T]  Cycle which grades show: all,│
 23|                               ││  Show arbiter's drops  List the findings the arbiter│
 24|                               ││  Propose risk rules  Agent reads the repo and writes│
-25|                               ││  Cleanup questions & notes  [z]  no questions or not│
-26|                               ││  Cleanup reviews  [Z]  no review data to clean up   │
-27|                               │└─────────────────────────────────────────────────────┘
-30|styles 71c4ae98155e15a2
-@@@ 03 frame awaiting Deep < 02
+25|                               ││  Repo setup  cannot tell which GitHub repository thi│
+26|                               ││  Cleanup questions & notes  [z]  no questions or not│
+30|styles 5b89329f4fce035c
+@@@ 03 frame awaiting Deep < 01
 03| ~ src/f000.rs          +2 -2  ││▶ Review  Estimated $1.14 · about 1 min · Enter confi│
 04|                               ││  Cancel Deep review  Decline the pending Deep review│
 05|                               ││  Review task progress  Inspect the captured plan, mo│
@@ -81,12 +80,12 @@
 23|                               ││  Confidence gate  [T]  Cycle which grades show: all,│
 24|                               ││  Show arbiter's drops  List the findings the arbiter│
 25|                               ││  Propose risk rules  Agent reads the repo and writes│
-26|                               ││  Cleanup questions & notes  [z]  no questions or not│
-30|styles e038a140b96c224d
+26|                               ││  Repo setup  cannot tell which GitHub repository thi│
+30|styles 4b1faece75adab65
 @@@ 04 frame done with findings < 02
 03| ~ src/f000.rs          +2 -2  ││▶ Review  2 findings waiting to accept · open results│
 04|                               ││  Review task progress  Inspect the captured plan, mo│
-30|styles 8a75d98af057f5d9
+30|styles a6535e5b0cfeada9
 @@@ 05 frame results < 01
 01|  1  BRANC┌ REVIEW RESULTS · ##################### · 1 of 2 · Space select · a accept · PgUp/PgDn detail · Es┐ reviewed
 02| FILES (1)│┌Findings 1–2────────────────────────────────────────────────────────────────────────────────────┐│nk 1/2

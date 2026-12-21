@@ -1,0 +1,50 @@
+use er_protocol::{Ack, Command, Resource, ResourceChanged, ResourceKey, ResourceVersion};
+
+use super::send::Routed;
+use crate::state::DesktopState;
+
+pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
+    let setups = desktop.service.repo_setups();
+    let (root, ran) = match command {
+        Command::CheckRepoSetup { root } => {
+            setups.check(&root);
+            (root, Ok(false))
+        }
+        Command::StartRepoSetup { root } => {
+            let hooks = crate::task_hooks::hooks(desktop);
+            let ran = setups.start(&root, desktop.service.tasks(), &hooks);
+            (root, ran.map(|_| true))
+        }
+        Command::DismissRepoSetup { root } => {
+            setups.dismiss(&root);
+            (root, Ok(false))
+        }
+        Command::AcceptRepoSetup { root } => {
+            setups.accept(&root);
+            (root, Ok(false))
+        }
+        other => return Routed::Other(other),
+    };
+    Routed::Applied(ran.map(|started| {
+        let mut changed = vec![ResourceChanged {
+            key: ResourceKey::RepoSetup { root },
+            version: ResourceVersion(setups.revision()),
+        }];
+        if started {
+            changed.push(ResourceChanged {
+                key: ResourceKey::Jobs,
+                version: ResourceVersion(super::jobs::version(desktop)),
+            });
+        }
+        Ack {
+            changed,
+            created: None,
+        }
+    }))
+}
+
+pub fn repo_setup(desktop: &DesktopState, root: &str) -> (u64, Resource) {
+    let setups = desktop.service.repo_setups();
+    let version = setups.revision();
+    (version, Resource::RepoSetup(Box::new(setups.view(root))))
+}

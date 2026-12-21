@@ -26,6 +26,16 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
             ReviewFlowResultsKeyAction::Close => O::Close,
             ReviewFlowResultsKeyAction::Ignore => return TuiAction::Noop,
         },
+        OverlayData::RepoSetup { .. } => match key.code {
+            KeyCode::Char('j') | KeyCode::Down => O::Next,
+            KeyCode::Char('k') | KeyCode::Up => O::Prev,
+            KeyCode::PageDown => O::ScrollDetail(8),
+            KeyCode::PageUp => O::ScrollDetail(-8),
+            KeyCode::Enter => O::SelectRow,
+            KeyCode::Char('r') => O::SecondaryRow,
+            KeyCode::Esc | KeyCode::Char('q') => O::Close,
+            _ => return TuiAction::Noop,
+        },
         OverlayData::ExportPicker { .. } => match key.code {
             KeyCode::Char('j') | KeyCode::Down => O::Next,
             KeyCode::Char('k') | KeyCode::Up => O::Prev,

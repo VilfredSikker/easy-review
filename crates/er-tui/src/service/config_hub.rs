@@ -29,6 +29,7 @@ pub enum Step {
     Copy(super::copy::Pick),
     Run(super::ai_runs::Start),
     Flow(super::flows::Act),
+    Setup,
 }
 
 pub struct ConfigHub {

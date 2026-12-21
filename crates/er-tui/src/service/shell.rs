@@ -49,6 +49,7 @@ use super::open;
 use super::open_hub::{OpenHub, OpenStep};
 use super::open_pr::{self, Opened};
 use super::pr_probe::Probe;
+use super::repo_setup;
 use super::review_hub::{self, ReviewHub};
 use super::reviewed::ReviewedCache;
 use super::settings::{SettingsBridge, Side, Then};
@@ -172,6 +173,7 @@ pub struct Shell {
     flow_replies: Vec<(flows::Ask, ReplyReceiver)>,
     flow_reads: Vec<Receiver<Result<ReviewFlowResults, WorkspaceError>>>,
     reconciled: HashSet<String>,
+    setup_asked: HashSet<String>,
     pub should_quit: bool,
     #[cfg(test)]
     pub refuse_reloads: Option<String>,
@@ -183,6 +185,7 @@ pub struct Shell {
     pub runs_started: usize,
     #[cfg(test)]
     pub auto_context: Option<usize>,
+    pub offers_setup: bool,
 }
 
 impl Shell {
@@ -248,6 +251,7 @@ impl Shell {
             flow_replies: Vec::new(),
             flow_reads: Vec::new(),
             reconciled: HashSet::new(),
+            setup_asked: HashSet::new(),
             should_quit: false,
             #[cfg(test)]
             refuse_reloads: None,
@@ -259,6 +263,7 @@ impl Shell {
             runs_started: 0,
             #[cfg(test)]
             auto_context: None,
+            offers_setup: true,
         };
         if !start.notices.is_empty() {
             let notice = start.notices.join("; ");
@@ -541,6 +546,7 @@ impl Shell {
         flows::reconcile(&self.host, &mut self.reconciled);
         self.refresh_progress();
         self.sync_tasks();
+        self.sync_setup();
         self.sync_watch(now);
         self.sync_probe();
         self.sync_watched(now);
@@ -743,6 +749,26 @@ impl Shell {
             state.panel == Some(er_service::front_end::ai::PanelContent::AgentLog)
         });
         if shows_log && agent_log::any_running(self.host.tasks(), &content.context.er_dir) {
+            self.redraw = true;
+        }
+    }
+
+    fn sync_setup(&mut self) {
+        if let Some(Overlay::Setup(panel)) = self.view.overlay.as_mut() {
+            self.redraw |= repo_setup::refresh(&self.host, panel);
+            return;
+        }
+        let Some((_, _, Some(content))) = self.active() else {
+            return;
+        };
+        let root = &content.tab.repo_root;
+        self.host.repo_setups().check(root);
+        if !self.offers_setup || self.view.overlay.is_some() || self.view.input_mode != Mode::Normal
+        {
+            return;
+        }
+        if let Some(panel) = repo_setup::offered(&self.host, root, &mut self.setup_asked) {
+            self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
             self.redraw = true;
         }
     }
@@ -1499,7 +1525,11 @@ impl Shell {
                     .as_ref()
                     .and_then(|view| view.review_flow(&content.context.er_dir));
                 let flow = flows::FlowFacts::of(content, live);
-                let facts = ai_picker::HubFacts::of(&content.ai.state, has_diff, flow);
+                let root = &content.tab.repo_root;
+                self.host.repo_setups().check(root);
+                let setup = Some(self.host.repo_setups().view(root));
+                let facts =
+                    ai_picker::HubFacts::of(&content.ai.state, has_diff, flow).with_setup(setup);
                 return self.run_step(ai_picker::open_ai_hub(&view, &label, facts));
             }
             A::OpenVerifyHub => {
@@ -2730,6 +2760,15 @@ impl Shell {
                 let then = flows::results_key(results, action);
                 return self.flow_then(key, then);
             }
+            Some(Overlay::Setup(panel)) => {
+                let step = repo_setup::key(panel, action);
+                match repo_setup::act(&self.host, panel, step) {
+                    repo_setup::Done::Stay => {}
+                    repo_setup::Done::Close => self.view.overlay = None,
+                    repo_setup::Done::Refused(message) => self.refuse(message),
+                }
+                return;
+            }
             // `execute` routes each of these to its own handler.
             Some(
                 Overlay::GitHub(_)
@@ -2747,6 +2786,11 @@ impl Shell {
         if let Step::Flow(act) = step {
             self.view.overlay = None;
             return self.flow_act(key, act);
+        }
+        if let Step::Setup = step {
+            let panel = repo_setup::open(&self.host, &content.tab.repo_root);
+            self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
+            return;
         }
         if let Step::Layer(row) = step {
             self.view.overlay = None;
@@ -2802,6 +2846,7 @@ impl Shell {
             | Step::Clear(_)
             | Step::Copy(_)
             | Step::Run(_)
+            | Step::Setup
             | Step::Flow(_) => (true, None),
             Step::Send(command) => (false, Some((command, Then::Nothing))),
             Step::Leave(command) => (true, Some((command, Then::Nothing))),

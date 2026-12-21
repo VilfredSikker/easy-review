@@ -30,6 +30,8 @@ use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
 use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
 use crate::tasks::{self, refused, TaskHooks, TaskHost};
 
+pub mod offer;
+
 const PROGRESS_CAPACITY: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

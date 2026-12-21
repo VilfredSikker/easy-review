@@ -436,6 +436,46 @@ fn a_memory_condense_without_a_github_remote_is_refused_and_queues_nothing() {
 }
 
 #[test]
+fn repo_setup_is_checked_read_and_refused_through_the_wire_without_a_github_repo() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let root = dir.path().join("a").to_string_lossy().into_owned();
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let key = ResourceKey::RepoSetup { root: root.clone() };
+
+        let ack = send(
+            &state,
+            "a setup check",
+            Command::CheckRepoSetup { root: root.clone() },
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(ack.changed.iter().any(|changed| changed.key == key));
+        assert!(crate::resources::watched(&state)
+            .contains_key(&crate::resources::Watched::RepoSetup(root.clone())));
+        wait_until("the check to settle", || {
+            matches!(
+                crate::resources::fetch(&state, key.clone()).map(|held| held.value),
+                Ok(Resource::RepoSetup(setup)) if setup.status == er_protocol::RepoSetupStatus::Unavailable
+            )
+        });
+        let held = crate::resources::fetch(&state, key.clone()).unwrap_or_else(|e| panic!("{e:?}"));
+        let version =
+            crate::resources::version(&state, key.clone()).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(held.version, version);
+        let Resource::RepoSetup(setup) = held.value else {
+            panic!("{:?}", held.value);
+        };
+        assert!(!setup.offer);
+
+        let err = send(&state, "a setup start", Command::StartRepoSetup { root })
+            .expect_err("a repo setup needs a GitHub repository");
+        assert_eq!(err.kind, er_protocol::ErErrorKind::Refused);
+        assert!(tasks(&state).iter().all(|row| row.kind != "setup"));
+        release(&state, &agent);
+    });
+}
+
+#[test]
 fn a_scoped_run_sends_one_notice() {
     with_storage(|dir| {
         let (state, agent) = tasking(dir, 50);
