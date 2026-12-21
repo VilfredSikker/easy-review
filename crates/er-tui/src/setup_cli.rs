@@ -48,8 +48,8 @@ pub fn run(args: &SetupArgs) -> u8 {
             err: &mut std::io::stderr(),
         },
         || {
-            setup::run_headless(&ports, &plan.request, &|line| {
-                eprintln!("{line}");
+            setup::run_headless(&ports, &plan, &|line| {
+                let _ = writeln!(std::io::stderr(), "{line}");
             })
         },
     )
@@ -68,6 +68,10 @@ pub fn execute(
         err,
     } = io;
     let _ = out.write_all(describe(plan).as_bytes());
+    if plan.unchanged {
+        let _ = writeln!(out, "{}", report(&SetupOutcome::Unchanged));
+        return EXIT_OK;
+    }
     if !args.yes {
         if !tty {
             let _ = writeln!(
@@ -76,11 +80,11 @@ pub fn execute(
             );
             return EXIT_NOT_RUN;
         }
-        let _ = write!(out, "Run setup? [y/N] ");
-        let _ = out.flush();
+        let _ = write!(err, "Run setup? [y/N] ");
+        let _ = err.flush();
         let mut answer = String::new();
         if input.read_line(&mut answer).is_err() || !confirmed(&answer) {
-            let _ = writeln!(out, "Cancelled; nothing was run.");
+            let _ = writeln!(err, "Cancelled; nothing was run.");
             return EXIT_NOT_RUN;
         }
     }
@@ -108,13 +112,19 @@ fn describe(plan: &SetupPlan) -> String {
         request.owner, request.repo, request.default_branch
     );
     if plan.instruction_files.is_empty() {
-        text.push_str("Instruction files: none found at the default branch.\n");
+        text.push_str("No instruction files are read.\n");
     } else {
         text.push_str(&format!(
             "Reads {} instruction file(s) at the default branch, not the working tree:\n",
             plan.instruction_files.len()
         ));
         for path in &plan.instruction_files {
+            text.push_str(&format!("  {path}\n"));
+        }
+    }
+    if !plan.left_out.is_empty() {
+        text.push_str("Left out, over the size cap for the digest:\n");
+        for path in &plan.left_out {
             text.push_str(&format!("  {path}\n"));
         }
     }

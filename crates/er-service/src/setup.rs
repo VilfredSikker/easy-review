@@ -60,6 +60,7 @@ pub struct SetupPlan {
     pub request: SetupRequest,
     pub commit: String,
     pub instruction_files: Vec<String>,
+    pub left_out: Vec<String>,
     pub unchanged: bool,
 }
 
@@ -133,10 +134,7 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
         .github
         .get_repo_info(&*ports.git, &repo_root)
         .map_err(|error| anyhow::anyhow!("cannot tell which GitHub repository this is: {error}"))?;
-    let default_branch = ports
-        .git
-        .detect_base_branch(&repo_root)
-        .map_err(|error| anyhow::anyhow!("cannot tell the default branch: {error}"))?;
+    let default_branch = default_branch(&*ports.git, &repo_root)?;
     let er_dir =
         crate::tab_identity::local_branch_bucket_dir(&*ports.git, &repo_root, &default_branch)
             .to_string_lossy()
@@ -174,36 +172,70 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
         &scanned.profile,
         &rules_key,
     )?;
-    let instruction_files = scanned
+    let (sent, left_out): (Vec<_>, Vec<_>) = scanned
         .profile
         .instruction_files
         .iter()
-        .filter(|file| scanned.instruction_texts.contains_key(&file.path))
         .map(|file| file.path.clone())
-        .collect();
+        .partition(|path| scanned.instruction_texts.contains_key(path));
     Ok(SetupPlan {
         request,
         commit,
-        instruction_files,
+        instruction_files: sent,
+        left_out,
         unchanged,
     })
 }
 
+fn default_branch(git: &dyn Git, repo_root: &str) -> anyhow::Result<String> {
+    let symref = git
+        .for_each_ref(
+            repo_root,
+            "%(symref:short)",
+            None,
+            "refs/remotes/origin/HEAD",
+        )
+        .unwrap_or_default();
+    if let Some(name) = symref
+        .trim()
+        .strip_prefix("origin/")
+        .filter(|n| !n.is_empty())
+    {
+        let local = git.show_ref_verify(repo_root, &format!("refs/heads/{name}"));
+        return Ok(if local.unwrap_or(false) {
+            name.to_string()
+        } else {
+            format!("origin/{name}")
+        });
+    }
+    for name in ["main", "master"] {
+        if git
+            .show_ref_verify(repo_root, &format!("refs/heads/{name}"))
+            .unwrap_or(false)
+        {
+            return Ok(name.to_string());
+        }
+    }
+    anyhow::bail!(
+        "cannot tell the default branch: origin/HEAD is not set and there is no local main or master (try `git remote set-head origin --auto`)"
+    )
+}
+
 pub fn run_headless(
     ports: &Ports,
-    request: &SetupRequest,
+    plan: &SetupPlan,
     progress: &(dyn Fn(&str) + Sync),
 ) -> anyhow::Result<SetupOutcome> {
     let (config, load_error) = crate::config::load_global_config_checked();
     if let Some(error) = load_error {
         anyhow::bail!("{}", error.banner());
     }
-    run_headless_with(ports, request, &config, &LocalJobSink, progress)
+    run_headless_with(ports, plan, &config, &LocalJobSink, progress)
 }
 
 pub(crate) fn run_headless_with(
     ports: &Ports,
-    request: &SetupRequest,
+    plan: &SetupPlan,
     config: &ErConfig,
     sink: &dyn JobSink,
     progress: &(dyn Fn(&str) + Sync),
@@ -219,17 +251,20 @@ pub(crate) fn run_headless_with(
                 }
             }
         });
-        let outcome = run_setup(&SetupRun {
-            request,
-            git: &ports.git,
-            github: &ports.github,
-            store: &store,
-            config,
-            selection: &selection,
-            sink,
-            handle: AgentRunHandle::new(),
-            log: &log,
-        });
+        let outcome = run_setup_at(
+            &SetupRun {
+                request: &plan.request,
+                git: &ports.git,
+                github: &ports.github,
+                store: &store,
+                config,
+                selection: &selection,
+                sink,
+                handle: AgentRunHandle::new(),
+                log: &log,
+            },
+            &plan.commit,
+        );
         drop(log);
         outcome
     })
@@ -317,17 +352,25 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
                 request.default_branch
             )
         })?;
+    run_setup_at(run, &oid)
+}
+
+pub(crate) fn run_setup_at(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
+    let request = run.request;
+    request
+        .check()
+        .map_err(|error| anyhow::anyhow!(error.message))?;
     status(
         run.log,
         format!(
             "setup: reading {} at {}",
             request.default_branch,
-            short(&oid)
+            short(oid)
         ),
     );
     let source = ProfileSource {
         repo_root: &request.repo_root,
-        rev: &oid,
+        rev: oid,
         owner: &request.owner,
         repo: &request.repo,
     };
@@ -517,7 +560,7 @@ fn stop_if_cancelled(run: &SetupRun<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn outcome_line(outcome: &SetupOutcome) -> String {
+fn outcome_line(outcome: &SetupOutcome) -> String {
     match outcome {
         SetupOutcome::Unchanged => {
             "setup: nothing changed since the last setup, so nothing was written".to_string()

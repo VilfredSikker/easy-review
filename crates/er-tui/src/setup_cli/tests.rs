@@ -23,6 +23,7 @@ fn plan(unchanged: bool) -> SetupPlan {
             er_dir: "/bucket".into(),
         },
         commit: "0123456789abcdef".into(),
+        left_out: Vec::new(),
         instruction_files: vec!["CLAUDE.md".into(), "docs/adr/0001-why.md".into()],
         unchanged,
     }
@@ -105,7 +106,8 @@ fn yes_runs_without_asking_and_without_a_terminal() {
 #[test]
 fn a_terminal_asks_and_runs_on_yes() {
     let ran = drive(false, true, "y\n", &plan(false), Ok(written()));
-    assert!(ran.out.contains("[y/N]"));
+    assert!(ran.err.contains("[y/N]"));
+    assert!(!ran.out.contains("[y/N]"));
     assert!(ran.started);
     assert_eq!(ran.code, EXIT_OK);
 }
@@ -120,9 +122,10 @@ fn a_terminal_that_declines_runs_nothing() {
 }
 
 #[test]
-fn unchanged_says_nothing_was_written_and_succeeds() {
-    let ran = drive(true, false, "", &plan(true), Ok(SetupOutcome::Unchanged));
+fn unchanged_says_nothing_was_written_asks_nothing_and_runs_no_agent() {
+    let ran = drive(false, false, "", &plan(true), Ok(SetupOutcome::Unchanged));
     assert_eq!(ran.code, EXIT_OK);
+    assert!(!ran.started);
     assert!(ran.out.contains("no agent runs"), "{}", ran.out);
     assert!(
         ran.out
@@ -130,6 +133,16 @@ fn unchanged_says_nothing_was_written_and_succeeds() {
         "{}",
         ran.out
     );
+}
+
+#[test]
+fn files_over_the_cap_are_named_instead_of_reported_as_none() {
+    let mut plan = plan(false);
+    plan.instruction_files.clear();
+    plan.left_out = vec!["docs/adr/0009-huge.md".into()];
+    let ran = drive(true, false, "", &plan, Ok(written()));
+    assert!(ran.out.contains("docs/adr/0009-huge.md"), "{}", ran.out);
+    assert!(!ran.out.contains("none found"), "{}", ran.out);
 }
 
 #[test]

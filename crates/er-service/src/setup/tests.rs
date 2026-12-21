@@ -618,13 +618,10 @@ fn ports() -> Ports {
 fn headless(fixture: &Fixture, agent: &Agent) -> anyhow::Result<(SetupOutcome, Vec<String>)> {
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let lines = Mutex::new(Vec::new());
-        let outcome = run_headless_with(
-            &ports(),
-            &fixture.request,
-            &claude_config(),
-            agent,
-            &|line| lines.lock().unwrap().push(line.to_string()),
-        )?;
+        let plan = plan(&ports(), fixture.repo.to_str().unwrap())?;
+        let outcome = run_headless_with(&ports(), &plan, &claude_config(), agent, &|line| {
+            lines.lock().unwrap().push(line.to_string());
+        })?;
         Ok((outcome, lines.into_inner().unwrap()))
     })
 }
@@ -675,5 +672,93 @@ fn a_headless_run_writes_then_a_second_is_unchanged_and_writes_nothing() -> anyh
     assert_eq!(second, SetupOutcome::Unchanged);
     assert_eq!(agent.kinds().len(), 2, "an unchanged run started an agent");
     assert_eq!(mtimes(&fixture.storage), before);
+    Ok(())
+}
+
+fn resolved(fixture: &Fixture) -> anyhow::Result<String> {
+    default_branch(&CliGit, fixture.repo.to_str().unwrap())
+}
+
+#[test]
+fn a_stacked_branch_resolves_to_main_not_its_upstream() -> anyhow::Result<()> {
+    let fixture = fixture();
+    git(
+        &fixture.repo,
+        &["update-ref", "refs/remotes/origin/feature-x", "HEAD"],
+    );
+    git(&fixture.repo, &["checkout", "-q", "-b", "fix"]);
+    git(&fixture.repo, &["config", "branch.fix.remote", "origin"]);
+    git(
+        &fixture.repo,
+        &["config", "branch.fix.merge", "refs/heads/feature-x"],
+    );
+
+    assert_eq!(resolved(&fixture)?, "main");
+    Ok(())
+}
+
+#[test]
+fn main_checked_out_with_a_local_develop_resolves_to_main() -> anyhow::Result<()> {
+    let fixture = fixture();
+    git(&fixture.repo, &["branch", "develop"]);
+
+    assert_eq!(resolved(&fixture)?, "main");
+    Ok(())
+}
+
+#[test]
+fn origin_head_names_the_default_branch() -> anyhow::Result<()> {
+    let fixture = fixture();
+    git(
+        &fixture.repo,
+        &["update-ref", "refs/remotes/origin/trunk", "HEAD"],
+    );
+    git(
+        &fixture.repo,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/trunk",
+        ],
+    );
+    assert_eq!(resolved(&fixture)?, "origin/trunk");
+
+    git(&fixture.repo, &["branch", "trunk"]);
+    assert_eq!(resolved(&fixture)?, "trunk");
+    Ok(())
+}
+
+#[test]
+fn master_is_the_last_resort_and_nothing_to_go_on_is_an_error() -> anyhow::Result<()> {
+    let fixture = fixture();
+    git(&fixture.repo, &["branch", "-m", "main", "master"]);
+    assert_eq!(resolved(&fixture)?, "master");
+
+    git(&fixture.repo, &["branch", "-m", "master", "other"]);
+    assert!(resolved(&fixture).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    let planned = er_store::root::with_test_storage_root(&fixture.storage, || {
+        plan(&ports(), fixture.repo.to_str().unwrap())
+    })?;
+    write(&fixture.repo, "AGENTS.md", "added after the plan");
+    git(&fixture.repo, &["add", "-A"]);
+    git(&fixture.repo, &["commit", "-q", "-m", "moved"]);
+
+    er_store::root::with_test_storage_root(&fixture.storage, || {
+        run_headless_with(&ports(), &planned, &claude_config(), &agent, &|_| {})
+    })?;
+
+    let store = ArtifactStore::new(&fixture.storage);
+    let profile = load_repo_profile(OWNER, REPO, &store).unwrap();
+    assert!(!profile
+        .instruction_files
+        .iter()
+        .any(|file| file.path == "AGENTS.md"));
     Ok(())
 }
