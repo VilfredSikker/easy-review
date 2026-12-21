@@ -193,6 +193,15 @@ fn run(
             ActorMsg::Worktree(step) => {
                 crate::worktree::step(&deps, &mut state, &tx, *step, &subscribers, &view);
             }
+            ActorMsg::Notice(message) => {
+                broadcast(
+                    &subscribers,
+                    Event::TaskNotice {
+                        message,
+                        long: false,
+                    },
+                );
+            }
             ActorMsg::FlowsChanged(update) => {
                 apply_flows(&mut state, &jobs, update, &subscribers, &view);
             }
@@ -783,14 +792,22 @@ fn handle_command(
             finding_id,
             disposition,
             reason,
-        } => spawn_ai_write(deps, state, tx, reply, context, move |context| {
-            crate::finding_writes::dismiss_finding(
-                context,
-                &finding_id,
-                disposition,
-                reason.as_deref(),
-            )
-        }),
+        } => {
+            let learn =
+                crate::memory_rule::learns_from(disposition).then(|| (deps.clone(), tx.clone()));
+            spawn_ai_write(deps, state, tx, reply, context, move |context| {
+                crate::finding_writes::dismiss_finding(
+                    context,
+                    &finding_id,
+                    disposition,
+                    reason.as_deref(),
+                )?;
+                if let Some((deps, tx)) = learn {
+                    crate::memory_rule::after_dismissal(&deps, context, tx);
+                }
+                Ok(())
+            });
+        }
         Command::ApplyFindingFix {
             context,
             finding_id,

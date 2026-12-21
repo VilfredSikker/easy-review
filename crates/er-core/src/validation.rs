@@ -89,6 +89,19 @@ where
         .collect())
 }
 
+pub fn adopt_validation_hash(
+    review: &mut ErReview,
+    validation: &ValidationReview,
+    current_diff_hash: &str,
+) {
+    if validation.diff_hash == current_diff_hash
+        && validation.review_created_at == review.created_at
+        && review.diff_hash != current_diff_hash
+    {
+        review.diff_hash = current_diff_hash.to_string();
+    }
+}
+
 pub fn apply_validation(review: &mut ErReview, validation: &ValidationReview) -> ValidationEffect {
     let mut effect = ValidationEffect::default();
     if validation.review_created_at != review.created_at || validation.diff_hash != review.diff_hash
