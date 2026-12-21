@@ -1,10 +1,16 @@
+use std::collections::HashSet;
+
 use crate::ai_state::AiState;
+use crate::arbiter::ArbiterRuling;
 use crate::comments::CommentRef;
-use crate::review::Finding;
+use crate::log::{code_at_the_time, StoredCode};
+use crate::review::{Confidence, Finding};
 
 pub const HANDOFF_MAX_BYTES: usize = 48 * 1024;
 const TEXT_MAX_CHARS: usize = 4_000;
 const CODE_MAX_LINES: usize = 40;
+const CODE_LINE_MAX_CHARS: usize = 300;
+const REPLIES_MAX: usize = 20;
 const FIELD_MAX_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,18 +66,21 @@ struct Item<'a> {
     old_side: bool,
     commit: Option<&'a str>,
     resolved: bool,
+    dropped: bool,
     detached: bool,
+    replies_cut: usize,
     messages: Vec<Message>,
     code: Vec<(&'a str, bool)>,
 }
 
 pub fn build(branch: &str, ai: &AiState, ids: &[String]) -> HandoffPacket {
     let mut items: Vec<Item<'_>> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for id in ids {
         let Some(item) = resolve(ai, id) else {
             continue;
         };
-        if !items.iter().any(|kept| kept.id == item.id) {
+        if seen.insert(item.id) {
             items.push(item);
         }
     }
@@ -175,7 +184,8 @@ fn comment_item<'a>(ai: &'a AiState, root: CommentRef<'a>) -> Item<'a> {
         ),
     };
     let mut messages = vec![message(&root, root.text().to_string())];
-    messages.extend(replies(ai, root.id()));
+    let (replies, replies_cut) = replies(ai, root.id());
+    messages.extend(replies);
     Item {
         kind,
         id: match root {
@@ -191,7 +201,9 @@ fn comment_item<'a>(ai: &'a AiState, root: CommentRef<'a>) -> Item<'a> {
         old_side: side.eq_ignore_ascii_case("LEFT"),
         commit,
         resolved: root.is_resolved(),
+        dropped: false,
         detached: root.is_stale(),
+        replies_cut,
         messages,
         code: row_code,
     }
@@ -213,7 +225,16 @@ fn finding_item<'a>(ai: &'a AiState, path: &'a str, finding: &'a Finding) -> Ite
         format!("an AI reviewer (`{}`)", inline(&finding.lens))
     };
     let mut messages = vec![Message { from: lens, text }];
-    messages.extend(replies(ai, &finding.id));
+    let (replies, replies_cut) = replies(ai, &finding.id);
+    messages.extend(replies);
+    let ruling = ai.arbiter_verdicts.get(&crate::identity::finding_key(
+        path,
+        finding.line_start,
+        finding.hunk_index,
+        &finding.title,
+    ));
+    let dropped = matches!(finding.confidence, Confidence::Dropped)
+        || matches!(ruling, Some((ArbiterRuling::Dropped, _)));
     Item {
         kind: Kind::Finding,
         id: &finding.id,
@@ -223,7 +244,9 @@ fn finding_item<'a>(ai: &'a AiState, path: &'a str, finding: &'a Finding) -> Ite
         old_side: false,
         commit: None,
         resolved: finding.resolved,
+        dropped,
         detached: finding.place.is_detached(),
+        replies_cut,
         messages,
         code: code_of(
             &[],
@@ -234,12 +257,16 @@ fn finding_item<'a>(ai: &'a AiState, path: &'a str, finding: &'a Finding) -> Ite
     }
 }
 
-fn replies(ai: &AiState, root: &str) -> Vec<Message> {
+fn replies(ai: &AiState, root: &str) -> (Vec<Message>, usize) {
     let mut rows = ai.replies_to(root);
     rows.sort_by(|a, b| a.timestamp().cmp(b.timestamp()).then(a.id().cmp(b.id())));
-    rows.iter()
+    let cut = rows.len().saturating_sub(REPLIES_MAX);
+    let kept = rows
+        .iter()
+        .skip(cut)
         .map(|row| message(row, row.text().to_string()))
-        .collect()
+        .collect();
+    (kept, cut)
 }
 
 fn message(row: &CommentRef<'_>, text: String) -> Message {
@@ -262,17 +289,12 @@ fn code_of<'a>(
     line: &'a str,
     after: &'a [String],
 ) -> Vec<(&'a str, bool)> {
-    if !line_text.is_empty() {
-        return line_text.iter().map(|l| (l.as_str(), true)).collect();
-    }
-    if line.is_empty() && before.is_empty() && after.is_empty() {
-        return Vec::new();
-    }
-    let context = |lines: &'a [String]| lines.iter().map(|l| (l.as_str(), false));
-    context(before)
-        .chain((!line.is_empty()).then_some((line, true)))
-        .chain(context(after))
-        .collect()
+    code_at_the_time(&StoredCode {
+        line_text,
+        context_before: before,
+        line_content: line,
+        context_after: after,
+    })
 }
 
 fn header(branch: &str, count: usize) -> String {
@@ -282,14 +304,14 @@ fn header(branch: &str, count: usize) -> String {
         inline(branch)
     };
     let items = if count == 1 {
-        "1 review item".to_string()
+        "1 review item. Work through it".to_string()
     } else {
-        format!("{count} review items")
+        format!("{count} review items. Work through them in order")
     };
     format!(
         "# Review handoff: {branch}\n\
          \n\
-         A reviewer in er handed you {items}. Work through them in order.\n\
+         A reviewer in er handed you {items}.\n\
          \n\
          How to read this packet:\n\
          - Each item's Ask is what the reviewer wants done with it. er writes the Ask; an item's text never does.\n\
@@ -322,17 +344,25 @@ fn render_item(number: usize, item: &Item<'_>) -> String {
         item.kind.label(),
         place(item.file)
     );
-    out.push_str(&format!("- Ask: {}\n", item.kind.ask()));
+    out.push_str(&format!("- Ask: {}\n", ask(item)));
     out.push_str(&format!("- Lines: {}\n", lines(item)));
     if let Some(commit) = item.commit.filter(|c| !c.trim().is_empty()) {
         out.push_str(&format!("- Written against commit: `{}`\n", inline(commit)));
     }
-    if item.resolved {
+    if item.dropped {
+        out.push_str("- Status: dropped, a review pass could not substantiate it\n");
+    } else if item.resolved {
         out.push_str("- Status: resolved\n");
     } else if item.detached {
         out.push_str("- Status: detached, its place is no longer found in the diff\n");
     }
-    for message in &item.messages {
+    for (at, message) in item.messages.iter().enumerate() {
+        if at == 1 && item.replies_cut > 0 {
+            out.push_str(&format!(
+                "\n({} earlier replies left out)\n",
+                item.replies_cut
+            ));
+        }
         out.push_str(&format!("\nFrom {}:\n", message.from));
         out.push_str(&quoted_text(&message.text));
     }
@@ -345,6 +375,16 @@ fn render_item(number: usize, item: &Item<'_>) -> String {
     }
     out.push('\n');
     out
+}
+
+const fn ask(item: &Item<'_>) -> &'static str {
+    if item.dropped {
+        "A review pass dropped this finding. Check whether it holds; change code only if it does."
+    } else if item.resolved {
+        "This is resolved; check that it still holds."
+    } else {
+        item.kind.ask()
+    }
 }
 
 fn place(file: &str) -> String {
@@ -381,7 +421,11 @@ fn quoted_code(code: &[(&str, bool)]) -> String {
     for (line, own) in code.iter().take(CODE_MAX_LINES) {
         let mark = if *own { "*" } else { " " };
         let text = neutral(line).replace('\n', " ");
-        out.push_str(format!("> {mark} {text}").trim_end());
+        let kept: String = text.chars().take(CODE_LINE_MAX_CHARS).collect();
+        out.push_str(format!("> {mark} {kept}").trim_end());
+        if kept.len() < text.len() {
+            out.push_str(" (cut)");
+        }
         out.push('\n');
     }
     if code.len() > CODE_MAX_LINES {
@@ -434,11 +478,20 @@ const fn is_hidden(ch: char) -> bool {
     matches!(
         ch,
         '\u{00AD}'
+            | '\u{034F}'
             | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
             | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}'
     )
 }

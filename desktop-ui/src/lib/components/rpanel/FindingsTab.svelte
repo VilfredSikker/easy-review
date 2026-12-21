@@ -473,7 +473,7 @@
     actions={[
       { glyph: "✓", label: "Validate findings", title: validateHint, disabled: !canValidate, run: validate },
       { glyph: "⚒", label: "Fix open findings", title: fixHint, disabled: !canFix, run: fixFindings },
-      { glyph: "⧉", label: "Copy open findings as prompt", title: "Copy the open findings this filter shows as one task for an agent", disabled: promptIds.length === 0, run: () => void copyAsPrompt(promptIds) },
+      { glyph: "⇢", label: "Copy open findings as prompt", title: "Copy the open findings this filter shows as one task for an agent", disabled: promptIds.length === 0, run: () => void copyAsPrompt(promptIds) },
       { glyph: "⧉", label: "Copy findings JSON", title: "Copy the projected findings for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
       { glyph: "▢", label: "Reveal review files", title: "Open the review files folder", run: () => void revealErFolder().catch(() => {}) },
       { glyph: "×", label: "Clear review", title: "Delete this view's review: its findings and summary", run: () => void clearReview() },
