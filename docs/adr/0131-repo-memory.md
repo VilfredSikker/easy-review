@@ -103,7 +103,7 @@ of its own.
 A learned entry comes from a deterministic host rule, with no agent job and no
 model call. The service runs it after a dismissal of kind `wrong` or
 `does_not_matter` is written, off the key path, and publishes one Notice when it
-creates an entry.
+creates an entry, or when the run fails, so a refused memory file is not silent.
 
 - **Trigger.** Three or more Disposition records of kind `wrong` or
   `does_not_matter` that share one non-empty `repeat_key`, with `recorded_at`
@@ -124,7 +124,11 @@ creates an entry.
   non-empty ones, newest first, at most three, each cut to 80 characters; with
   no reasons the second sentence is left out.
 - **Upsert.** An entry with `edited` set is never touched, the rule never
-  changes `enabled`, and unchanged content writes nothing.
+  changes `enabled`, and unchanged content writes nothing. An enabled entry a
+  person has not edited still takes the template when its evidence moves: the
+  text is the host's, so it needs no second review. The rule counts the records
+  inside the memory write, under its lock, so two dismissals close together
+  cannot write an older count over a newer one.
 
 ## The condense job
 
@@ -132,10 +136,11 @@ A person can also ask an agent to word learned entries. The condense job runs
 **on demand only**, never after a review or a dismissal: it spends an agent slot
 (ADR 0021) and a model call, and the automatic case belongs to the rule above.
 
-*2026-12-20:* The rule above is not built yet. When it is, it and the condense
-job write the same learned id for a `repeat_key`, so which wording wins, the
-rule's template or the agent's text, is an open choice pending the owner. Until
-then only the condense job writes learned ids.
+*2026-12-21:* The owner decided that the rule is primary and the job only
+rewords the entries the rule writes. The two share one learned id for a
+`repeat_key`, and on that id the rule's template wins: an agent's wording stands
+until the rule's own content for the key (its origin or evidence) changes, and
+then the rule writes its template again.
 
 - **Input.** The host collects the repository's feedback events from its
   buckets and keeps only the groups that pass the rule's trigger above, with
@@ -167,12 +172,11 @@ then only the condense job writes learned ids.
   and paragraph separators U+2028 and U+2029, U+034F, and the tags
   U+E0000–E007F. It checks the groups again at commit, so a proposal can only
   name a pattern the buckets still show.
-- **What it writes.** The entry the rule would write, with the agent's text in
-  place of the host template: source `learned`, the same id, origin and
-  evidence (the 20 newest counted records), written disabled. An entry that is
-  enabled or has `edited` set is never touched, so a person's decision is final
-  and a rewording never takes effect unreviewed. Unchanged content writes
-  nothing.
+- **What it writes.** At commit the host runs the rule first, so each group's
+  entry exists, and then puts the agent's text on that entry and changes
+  nothing else: `enabled` stays as it is. An entry that is enabled or has
+  `edited` set is never touched, so a person's decision is final and a
+  rewording never takes effect unreviewed. Unchanged content writes nothing.
 
 ## The prompt cap and order
 
@@ -231,10 +235,11 @@ and whether repository memory leaves er that way is the owner's call.
   adds judgment or text from outside the Dispositions where a deterministic host
   rule is enough.
 
-  *2026-12-20:* ER-123 narrows this to an on-demand job that writes its
-  proposals disabled, pending the owner's confirmation. The job still brings
-  agent text into memory; keeping every proposal disabled until a person
-  enables it is the mitigation.
+  *2026-12-21:* The owner kept the deterministic rule as the writer of learned
+  entries and allowed an on-demand job that only rewords the entries the rule
+  wrote, with the rule's template winning on a shared id. The job still brings
+  agent text into memory; that text never creates an entry, and a rewording
+  lands only on an entry that is still disabled.
 - **Running the condense job after each review.** Rejected: it would spend an
   agent slot and a model call on every review for groups that rarely change.
 - **A lens-and-category trigger as well.** Rejected: a lens-wide rule from three

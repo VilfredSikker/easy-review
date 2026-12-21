@@ -23,6 +23,7 @@ mod finding_fix;
 mod fix_anchors;
 mod gaps;
 mod hunks;
+mod memory_rule;
 mod parse_under_switch;
 mod reattach;
 mod recent_prs;

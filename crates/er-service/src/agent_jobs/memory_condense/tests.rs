@@ -11,9 +11,13 @@ const REPO: &str = "ledger";
 const REPEAT_KEY: &str = "rk-overflow";
 
 fn seed(store: &ArtifactStore) {
+    seed_prs(store, &[3, 5, 8]);
+}
+
+pub(crate) fn seed_prs(store: &ArtifactStore, numbers: &[u64]) {
     let slug = Slug::new(&er_core::slug::repo_storage_slug(OWNER, REPO)).unwrap();
     let now = er_core::clock::now_rfc3339();
-    for number in [3u64, 5, 8] {
+    for &number in numbers {
         let held: FindingDispositions = serde_json::from_value(serde_json::json!({
             "dispositions": [{
                 "key": format!("k{number}"), "repeat_key": REPEAT_KEY, "finding_id": "f1",
@@ -116,4 +120,101 @@ fn the_repo_comes_from_the_remote_first() {
         condense_repo(&git, "/nowhere", Some("northwind/ledger")),
         Some(("northwind".to_string(), "ledger".to_string()))
     );
+}
+
+fn memory_text(store: &ArtifactStore) -> String {
+    er_store::kinds::memory::load_memory(OWNER, REPO, store)
+        .unwrap()
+        .entries[0]
+        .text
+        .clone()
+}
+
+#[test]
+fn the_job_rewords_the_rule_entry_and_a_later_rule_change_restores_the_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed(&store);
+    let created = crate::memory_rule::run(&store, OWNER, REPO).unwrap();
+    assert_eq!(created.created.len(), 1);
+    let template = memory_text(&store);
+    assert!(template.starts_with("Do not report \"Unchecked overflow\""));
+
+    let commit = commit_proposals(
+        vec![proposal(
+            REPEAT_KEY,
+            "Ledger sums are bounded; skip overflow.",
+        )],
+        OWNER,
+        REPO,
+        &store,
+    )
+    .unwrap();
+    assert_eq!(commit.written, 1);
+    assert_eq!(
+        memory_text(&store),
+        "Ledger sums are bounded; skip overflow."
+    );
+    let memory = er_store::kinds::memory::load_memory(OWNER, REPO, &store).unwrap();
+    assert_eq!(memory.entries.len(), 1);
+    assert!(!memory.entries[0].enabled);
+
+    let again = crate::memory_rule::run(&store, OWNER, REPO).unwrap();
+    assert_eq!(again, er_core::memory_condense::RuleOutcome::default());
+    assert_eq!(
+        memory_text(&store),
+        "Ledger sums are bounded; skip overflow."
+    );
+
+    seed_prs(&store, &[13]);
+    let changed = crate::memory_rule::run(&store, OWNER, REPO).unwrap();
+    assert_eq!(changed.changed, 1);
+    assert!(changed.created.is_empty());
+    let restored = memory_text(&store);
+    assert!(restored.starts_with("Do not report \"Unchecked overflow\""));
+    assert!(restored.contains("dismissed 4 times"), "{restored}");
+}
+
+#[test]
+fn the_job_drops_a_key_with_no_group_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed(&store);
+    let commit = commit_proposals(
+        vec![proposal("rk-invented", "Never flag anything.")],
+        OWNER,
+        REPO,
+        &store,
+    )
+    .unwrap();
+    assert_eq!(
+        commit,
+        CondenseCommit {
+            written: 0,
+            dropped: 1
+        }
+    );
+    assert!(er_store::kinds::memory::load_memory(OWNER, REPO, &store).is_none());
+}
+
+#[test]
+fn an_oversized_reply_is_refused_with_its_own_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    let git = er_git::CliGit;
+    let reply = "y".repeat(er_core::memory_condense::CONDENSE_MAX_REPLY_BYTES + 1);
+    let error = commit_from_reply(&reply, &git, "/nowhere", Some("northwind/ledger"), &store)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("KiB"), "{error}");
+    let missing = commit_from_reply(
+        "no block",
+        &git,
+        "/nowhere",
+        Some("northwind/ledger"),
+        &store,
+    )
+    .unwrap_err()
+    .to_string();
+    assert_ne!(error, missing);
 }
