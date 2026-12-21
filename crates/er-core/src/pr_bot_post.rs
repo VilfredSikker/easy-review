@@ -801,6 +801,33 @@ mod tests {
     }
 
     #[test]
+    fn an_entity_without_a_semicolon_before_an_at_does_not_shield_a_mention() {
+        for entity in ["&#32", "&#x20", "&nbsp", "&amp"] {
+            let prose = format!("{entity}@octocat");
+            let html = format!("<div>\n{entity}@octocat\n</div>");
+            let code = format!("`{entity}@octocat`");
+            for raw in [prose, html, code] {
+                let out = neutralize_mentions(&raw);
+                assert!(
+                    out.contains(&format!("{entity}@\u{200D}octocat")),
+                    "{raw}: {out:?}"
+                );
+                assert_eq!(neutralize_mentions(&out), out, "{raw}");
+            }
+        }
+        assert_eq!(
+            neutralize_mentions(
+                "<div>\n&#32@octocat &#x20@octocat &nbsp@octocat &amp@octocat\n</div>"
+            ),
+            "<div>\n&#32@\u{200D}octocat &#x20@\u{200D}octocat &nbsp@\u{200D}octocat \
+             &amp@\u{200D}octocat\n</div>"
+        );
+        for kept in ["foo@bar", "a1@b", "`foo@bar`", "`a1@b`"] {
+            assert_eq!(neutralize_mentions(kept), kept, "{kept}");
+        }
+    }
+
+    #[test]
     fn code_keeps_its_at_signs_and_still_breaks_a_mention() {
         for kept in [
             "run `\"$@\"` then",

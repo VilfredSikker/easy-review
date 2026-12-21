@@ -68,8 +68,12 @@ workflow (`action.yml`, ER-142).
   every `@` not preceded by a letter or digit, so an entity after it
   (`@&#111;ctocat`) cannot rebuild a mention. Code spans and fenced code
   keep their text, since `"$@"` and `@{u}` must survive; there an `@` or
-  entity form gets the joiner only when a letter, digit or `&` follows, so a
-  block GitHub does not read as code still pings no one. The marker is
+  entity form gets the joiner only when it does not follow a letter or digit
+  and a letter, digit or `&` follows, so a block GitHub does not read as code
+  still pings no one. On both paths a letter or digit that ends an entity
+  reference written without its `;` (`&nbsp@`, `&#32@`) does not count,
+  since GitHub's HTML parser still decodes it, and not into a letter or
+  digit. The marker is
   written by `er` after the agent's text and only the last line is read as
   a marker, so a marker inside a finding's body is never taken for one.
 

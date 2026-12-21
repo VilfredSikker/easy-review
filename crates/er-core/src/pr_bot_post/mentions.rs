@@ -98,7 +98,6 @@ fn inline_segments<'a>(line: &'a str, out: &mut Vec<(bool, &'a str)>) {
 
 fn neutralize_code(code: &str) -> String {
     let mut out = String::with_capacity(code.len());
-    let mut previous: Option<char> = None;
     let mut at = 0;
     while let Some(current) = code.get(at..).and_then(|rest| rest.chars().next()) {
         let rest = code.get(at..).unwrap_or_default();
@@ -111,17 +110,14 @@ fn neutralize_code(code: &str) -> String {
         };
         if let Some(len) = token {
             let after = rest.get(len..).and_then(|tail| tail.chars().next());
+            let exempt = follows_word(&out);
             out.push_str(rest.get(..len).unwrap_or_default());
-            if !previous.is_some_and(|c| c.is_ascii_alphanumeric())
-                && after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '&')
-            {
+            if !exempt && after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '&') {
                 out.push(ZERO_WIDTH_JOINER);
             }
-            previous = Some('@');
             at += len;
         } else {
             out.push(current);
-            previous = Some(current);
             at += current.len_utf8();
         }
     }
@@ -188,17 +184,18 @@ fn decode_at_entities(text: &str) -> String {
 fn neutralize_prose(text: &str) -> String {
     let text = decode_at_entities(text);
     let mut out = String::with_capacity(text.len());
-    let mut previous: Option<char> = None;
     let mut chars = text.chars().peekable();
     while let Some(current) = chars.next() {
+        let exempt = current == '@' && follows_word(&out);
         out.push(current);
-        if current == '@'
-            && !previous.is_some_and(|c| c.is_ascii_alphanumeric())
-            && chars.peek() != Some(&ZERO_WIDTH_JOINER)
-        {
+        if current == '@' && !exempt && chars.peek() != Some(&ZERO_WIDTH_JOINER) {
             out.push(ZERO_WIDTH_JOINER);
         }
-        previous = Some(current);
     }
     out
+}
+
+fn follows_word(before: &str) -> bool {
+    let start = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric());
+    start.len() < before.len() && !start.trim_end_matches('#').ends_with('&')
 }
