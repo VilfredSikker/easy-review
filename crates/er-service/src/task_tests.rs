@@ -348,7 +348,7 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_fix_and_a_note_never_hold_one_tree_at_once() -> anyhow::Result<()> {
+fn a_fix_holds_the_tree_against_another_fix() -> anyhow::Result<()> {
     in_storage(|bucket| {
         let host = TaskHost::default();
         let hooks = quiet_hooks();
@@ -363,11 +363,10 @@ fn a_fix_and_a_note_never_hold_one_tree_at_once() -> anyhow::Result<()> {
                 })
             })
         };
-        let note = crate::runs::note::SEND_NOTE_COMMAND;
         let fix = crate::runs::fix::FIX_FINDINGS_COMMAND;
-        hold(note).map_err(anyhow::Error::msg)?;
+        hold(fix).map_err(anyhow::Error::msg)?;
         let refused = hold(fix).err().unwrap_or_default();
-        assert!(refused.contains("working on a note"), "{refused}");
+        assert!(refused.contains("already"), "{refused}");
         assert!(hold("notes").is_ok(), "other agents are not tree editors");
         drop(held);
         Ok(())

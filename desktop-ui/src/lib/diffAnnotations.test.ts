@@ -49,6 +49,7 @@ function mkThread(opts: Partial<ThreadView> & Pick<ThreadView, "id" | "file" | "
     stale: false,
     detached: false,
     unverified: false,
+    changed_since: false,
     resolved: false,
     root: { id: opts.id + ":root", author: "me", kind: "you", timestamp: "", body_markdown: "" },
     replies: [],

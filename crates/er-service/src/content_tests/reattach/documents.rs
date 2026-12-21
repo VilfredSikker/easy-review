@@ -5,6 +5,8 @@ use er_core::preview_key::{file_preview_key, file_text_key};
 
 use super::*;
 
+mod changed_since;
+
 const DOC: &str = "docs/a.md";
 
 const DOC_DIFF: &str = "\
