@@ -12,11 +12,13 @@ pub mod preview_stamps;
 pub mod slug;
 mod snapshot;
 mod status;
+mod tree;
 
 pub use cli::{CliGit, Git};
 pub use diff::{expand_compacted_file, refetch_file_with_context};
 pub use error::GitError;
 pub use fake::FakeGit;
+pub use tree::TreeFile;
 
 pub use er_core::diff::DEFAULT_CONTEXT_LINES;
 

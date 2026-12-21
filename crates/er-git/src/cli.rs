@@ -1,6 +1,7 @@
 use crate::blame::{BlameRequest, LineAttribution};
 use crate::error::GitError;
 use crate::status::{CommitInfo, Worktree};
+use crate::tree::TreeFile;
 use std::collections::{HashMap, HashSet};
 
 pub trait Git: Send + Sync {
@@ -86,6 +87,12 @@ pub trait Git: Send + Sync {
         rev: &str,
         paths: &[String],
     ) -> Result<HashMap<String, String>, GitError>;
+    fn regular_files_at(
+        &self,
+        root: &str,
+        rev: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<TreeFile>, GitError>;
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String>;
 
@@ -288,6 +295,15 @@ impl Git for CliGit {
         paths: &[String],
     ) -> Result<HashMap<String, String>, GitError> {
         crate::status::git_blob_oids_at(root, rev, paths)
+    }
+
+    fn regular_files_at(
+        &self,
+        root: &str,
+        rev: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<TreeFile>, GitError> {
+        crate::tree::git_regular_files_at(root, rev, max_bytes)
     }
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {
