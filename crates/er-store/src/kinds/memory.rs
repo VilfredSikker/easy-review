@@ -28,6 +28,23 @@ pub fn load_memory(owner: &str, repo: &str, store: &ArtifactStore) -> Option<Mem
     }
 }
 
+pub fn memory_present(owner: &str, repo: &str, store: &ArtifactStore) -> anyhow::Result<bool> {
+    let key = memory_key(owner, repo)?;
+    match store.read(&key)? {
+        Loaded::Absent => Ok(false),
+        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => Ok(true),
+        Loaded::Found(stored) => anyhow::bail!(
+            "memory file for {} holds repo {}",
+            repo_name(owner, repo),
+            stored.value.repo
+        ),
+        Loaded::Unreadable(reason) => anyhow::bail!(
+            "memory file for {} cannot be read ({reason:?})",
+            repo_name(owner, repo)
+        ),
+    }
+}
+
 pub fn update_memory(
     owner: &str,
     repo: &str,
@@ -45,7 +62,13 @@ pub fn update_memory(
             );
         }
         Loaded::Found(stored) => stored.value.entries,
-        _ => Vec::new(),
+        Loaded::Unreadable(reason) => {
+            anyhow::bail!(
+                "memory file for {} cannot be read ({reason:?}); refusing to overwrite it",
+                repo_name(owner, repo)
+            );
+        }
+        Loaded::Absent => Vec::new(),
     };
     change(&mut entries);
     let artifact = MemoryArtifact {
@@ -131,6 +154,22 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn an_update_refuses_a_file_it_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        assert!(!memory_present("acme", "widgets", &store).unwrap());
+        let path = store.path(&memory_key("acme", "widgets").unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{ not json").unwrap();
+        let result = update_memory("acme", "widgets", &store, |entries| {
+            entries.push(entry("b", "mine"));
+        });
+        assert!(result.is_err());
+        assert!(memory_present("acme", "widgets", &store).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{ not json");
     }
 
     #[test]
