@@ -619,8 +619,16 @@ pub fn reviewed_ref_section(head_ref: &str, pr_number: Option<u64>) -> String {
 }
 
 pub fn with_reviewed_ref_note(prompt: String, note: Option<&str>) -> String {
-    match note {
-        Some(note) => format!("{prompt}\n\n{note}"),
+    append_section(prompt, note)
+}
+
+pub fn with_memory_section(prompt: String, memory: Option<&str>) -> String {
+    append_section(prompt, memory)
+}
+
+fn append_section(prompt: String, section: Option<&str>) -> String {
+    match section {
+        Some(section) => format!("{prompt}\n\n{section}"),
         None => prompt,
     }
 }

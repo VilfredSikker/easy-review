@@ -420,6 +420,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunReview { .. }
         | Command::GenerateTour { .. }
         | Command::RunImportanceAgent { .. }
+        | Command::RunMemoryCondense { .. }
         | Command::GenerateDiagram { .. }
         | Command::RunExpertReview { .. }
         | Command::RunScopedReview { .. }
