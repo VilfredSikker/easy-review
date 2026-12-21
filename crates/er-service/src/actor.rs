@@ -809,8 +809,7 @@ fn handle_command(
         Command::EditMemory { context, edit } => {
             let deps = deps.clone();
             spawn_effect(tx, reply, move || {
-                crate::memory_page::edit_for_tab(deps.ports(), &context, edit)
-                    .map(Reply::Memory)
+                crate::memory_page::edit_for_tab(deps.ports(), &context, edit).map(Reply::Memory)
             });
         }
         Command::ApplyFindingFix {

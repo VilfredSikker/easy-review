@@ -560,7 +560,10 @@ fn remembered(store: &er_store::ArtifactStore) -> Vec<(String, bool)> {
 fn answered(remote: bool, answer: &[KeyCode]) -> (Answered, Vec<(String, bool)>) {
     let repo = fixture(1);
     if remote {
-        git(repo.path(), &["remote", "add", "origin", "git@github.com:acme/widgets.git"]);
+        git(
+            repo.path(),
+            &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+        );
     }
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
@@ -1378,7 +1381,10 @@ fn memory_rows(shell: &Shell) -> Vec<String> {
 #[test]
 fn the_memory_page_adds_toggles_and_deletes_an_entry() {
     let repo = fixture(1);
-    git(repo.path(), &["remote", "add", "origin", "git@github.com:acme/widgets.git"]);
+    git(
+        repo.path(),
+        &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+    );
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let store = er_store::ArtifactStore::new(er_store::root::storage_root());

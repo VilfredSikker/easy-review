@@ -163,7 +163,8 @@ pub(crate) fn dismiss_for_tab(
 }
 
 pub(crate) fn read_for_tab(ports: &Ports, context: &TabContext) -> wire::Memory {
-    tab_remote(&*ports.git, context).map_or_else(wire::Memory::default, |remote| memory_resource(&remote))
+    tab_remote(&*ports.git, context)
+        .map_or_else(wire::Memory::default, |remote| memory_resource(&remote))
 }
 
 pub(crate) fn edit_for_tab(
