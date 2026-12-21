@@ -315,13 +315,28 @@ fn a_review_step_in_actions_refuses_a_github_token() {
     assert!(error.to_string().contains("GITHUB_TOKEN"), "{error}");
     let error = refuse_token_in_ci(&vars(&[
         ("GITHUB_ACTIONS", "true"),
-        ("INPUT_SECRET", "ghs_SECRETVALUE"),
+        ("INPUT_SECRET", "ghs_SECRETVALUE0123456789"),
     ]))
     .unwrap_err();
     assert!(error.to_string().contains("INPUT_SECRET"), "{error}");
     assert!(!error.to_string().contains("SECRETVALUE"), "{error}");
     refuse_token_in_ci(&vars(&[("GITHUB_ACTIONS", "true")])).unwrap();
     refuse_token_in_ci(&vars(&[("GH_TOKEN", "t")])).unwrap();
+}
+
+#[test]
+fn any_ci_counts_as_strict_and_refuses_an_askpass_program() {
+    assert!(vars(&[("CI", "true")]).in_ci());
+    assert!(vars(&[("CI", "1")]).in_ci());
+    assert!(vars(&[("GITHUB_ACTIONS", "TRUE")]).in_ci());
+    assert!(!vars(&[("CI", "false")]).in_ci());
+    let error = refuse_token_in_ci(&vars(&[("CI", "true"), ("GITHUB_TOKEN", "t")])).unwrap_err();
+    assert!(error.to_string().contains("GITHUB_TOKEN"), "{error}");
+    let error =
+        refuse_token_in_ci(&vars(&[("CI", "true"), ("GIT_ASKPASS", "/usr/bin/ask")])).unwrap_err();
+    assert!(error.to_string().contains("GIT_ASKPASS"), "{error}");
+    assert!(!error.to_string().contains("/usr/bin/ask"), "{error}");
+    refuse_token_in_ci(&vars(&[("GIT_ASKPASS", "/usr/bin/ask")])).unwrap();
 }
 
 #[test]

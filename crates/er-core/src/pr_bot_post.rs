@@ -193,7 +193,7 @@ pub fn neutralize_mentions(text: &str) -> String {
         out.push(current);
         if current == '@'
             && !previous.is_some_and(|c| c.is_ascii_alphanumeric())
-            && chars.peek().is_some_and(char::is_ascii_alphanumeric)
+            && chars.peek() != Some(&ZERO_WIDTH_JOINER)
         {
             out.push(ZERO_WIDTH_JOINER);
         }
@@ -783,7 +783,7 @@ mod tests {
         assert!(created.contains("Ping @\u{200D}octocat"), "{created}");
         assert!(created.contains("cc @\u{200D}org/team"), "{created}");
         assert!(created.contains("a@b.com"), "{created}");
-        assert!(created.contains("@ alone"), "{created}");
+        assert!(created.contains("@\u{200D} alone"), "{created}");
         assert!(
             !plan.summary_body.contains("@diff"),
             "{}",
@@ -883,10 +883,18 @@ mod tests {
             "&commat;octocat",
             "&COMMAT;octocat",
             "&#64octocat",
+            "@&#111;ctocat",
+            "&#64;&#111;ctocat",
         ] {
             let out = neutralize_mentions(raw);
-            assert_eq!(out, "@\u{200D}octocat", "{raw}");
+            assert!(out.starts_with("@\u{200D}"), "{raw}: {out}");
+            assert_eq!(neutralize_mentions(&out), out, "{raw}");
         }
+        assert_eq!(neutralize_mentions("&#x40;octocat"), "@\u{200D}octocat");
+        assert_eq!(
+            neutralize_mentions("&#64;&#111;ctocat"),
+            "@\u{200D}&#111;ctocat"
+        );
         assert_eq!(
             neutralize_mentions("&amp; &#65; &#x41;"),
             "&amp; &#65; &#x41;"

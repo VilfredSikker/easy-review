@@ -202,7 +202,7 @@ jobs:
       The action downloads <code>er</code> from the easy-review release for the runner's platform (Linux x64, macOS
       arm64 or x64) and checks it against the release's <code>SHA256SUMS</code> before running it. By default it
       takes the release whose version is in the <code>Cargo.toml</code> at the action's ref. That is the release the
-      commit was built on, not that commit's own code: a commit between two releases installs the earlier release.
+      commit was built on, not that commit's own code: a commit between two releases installs the release named in its <code>Cargo.toml</code>.
       <code>version: source</code> builds <code>er</code> from the action's ref with cargo instead, which takes
       minutes per job; use it only to try a commit that has no release yet.
     </p>
