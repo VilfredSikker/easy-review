@@ -98,6 +98,18 @@ are enabled when written. A person rejecting a learned entry disables it and
 marks it `edited`, so the rule does not bring it back; rejecting needs no field
 of its own.
 
+*2026-12-21:* The owner allowed er-mcp to read memory and to let an agent
+propose entries. `memory_get` hands every stored entry to the agent, as stored,
+with its text marked as untrusted data rather than instructions; the prompts'
+fence does not travel with it, so the marking is the defence. `memory_add` writes each
+proposal as a user entry with a fresh id and `enabled` false, the one exception
+to user entries being enabled when written: the text is an agent's, so it waits
+for a person's toggle like a learned entry. The model has no separate pending
+state, and none was added, so a proposal reads as a user entry a person turned
+off. The tool never enables, edits or deletes an entry, refuses an exact
+duplicate of held text, and refuses a memory file it cannot read instead of
+starting from an empty list.
+
 ## The condense rule
 
 A learned entry comes from a deterministic host rule, with no agent job and no

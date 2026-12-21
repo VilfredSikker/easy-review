@@ -3,6 +3,7 @@ use anyhow::{bail, Result};
 pub const MAX_REPLY_CHARS: usize = 16_000;
 pub const MAX_AUTHOR_CHARS: usize = 64;
 pub const MAX_ID_CHARS: usize = 128;
+pub const MAX_MEMORY_CHARS: usize = 300;
 const SHOWN_CHARS: usize = 40;
 
 pub fn reply_text(text: &str) -> Result<String> {
@@ -30,6 +31,21 @@ pub fn author(raw: Option<&str>) -> Result<String> {
         bail!("author is {chars} characters; the limit is {MAX_AUTHOR_CHARS}");
     }
     Ok(name)
+}
+
+pub fn memory_text(raw: &str) -> Result<String> {
+    let text = cleaned(raw)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if text.is_empty() {
+        bail!("memory entry text must be non-empty");
+    }
+    let chars = text.chars().count();
+    if chars > MAX_MEMORY_CHARS {
+        bail!("memory entry text is {chars} characters; the limit is {MAX_MEMORY_CHARS}");
+    }
+    Ok(text)
 }
 
 pub fn item_id(raw: &str) -> Result<&str> {
@@ -159,6 +175,18 @@ mod tests {
             reply_text("one\u{2028}two\u{2029}three").unwrap(),
             "one\ntwo\nthree"
         );
+    }
+
+    #[test]
+    fn a_memory_text_is_one_bounded_line_of_visible_text() {
+        assert_eq!(
+            memory_text(" Prefer\u{202E} `Result`\r\nover\u{1b} panics.\u{E0041} ").unwrap(),
+            "Prefer `Result` over panics."
+        );
+        assert!(memory_text("\u{200B}\u{7} \n").is_err());
+        assert!(memory_text(&"a".repeat(MAX_MEMORY_CHARS)).is_ok());
+        let error = memory_text(&"a".repeat(MAX_MEMORY_CHARS + 1)).unwrap_err();
+        assert!(error.to_string().contains("limit"));
     }
 
     #[test]

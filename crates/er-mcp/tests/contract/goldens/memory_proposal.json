@@ -1,0 +1,212 @@
+[
+  {
+    "arguments": {},
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "no Easy Review projects configured; pass repo=owner/repo"
+      }
+    },
+    "tool": "memory_get"
+  },
+  {
+    "arguments": {
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "entries": [],
+            "project": null,
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "memory_get"
+  },
+  {
+    "arguments": {
+      "entries": [
+        "Prefer `Result`‮ over panics\r\nin library code.󠁁",
+        "Keep SQL in one module."
+      ],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "project": null,
+            "proposed": [
+              {
+                "created_at": "<clock>",
+                "edited": false,
+                "enabled": false,
+                "evidence": [],
+                "id": "<memory-id-1>",
+                "source": "user",
+                "text": "Prefer `Result` over panics in library code.",
+                "updated_at": "<clock>"
+              },
+              {
+                "created_at": "<clock>",
+                "edited": false,
+                "enabled": false,
+                "evidence": [],
+                "id": "<memory-id-2>",
+                "source": "user",
+                "text": "Keep SQL in one module.",
+                "updated_at": "<clock>"
+              }
+            ],
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "entries": [
+        "Keep SQL in one module."
+      ],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "memory already holds an entry with the text 'Keep SQL in one module.'"
+      }
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "entries": [
+        "fresh",
+        "fresh "
+      ],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "entry 2 repeats an earlier entry of this call"
+      }
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "entries": [
+        " ​\u0007 "
+      ],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "entry 1: memory entry text must be non-empty"
+      }
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "entries": [],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "propose at least one entry"
+      }
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "entries": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "6 entries proposed; the limit per call is 5"
+      }
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "entries": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "entry 1: memory entry text is 301 characters; the limit is 300"
+      }
+    },
+    "tool": "memory_add"
+  },
+  {
+    "arguments": {
+      "repo": "VilfredSikker/easy-review"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "entries": [
+              {
+                "created_at": "<clock>",
+                "edited": false,
+                "enabled": false,
+                "evidence": [],
+                "id": "<memory-id-1>",
+                "source": "user",
+                "text": "Prefer `Result` over panics in library code.",
+                "updated_at": "<clock>"
+              },
+              {
+                "created_at": "<clock>",
+                "edited": false,
+                "enabled": false,
+                "evidence": [],
+                "id": "<memory-id-2>",
+                "source": "user",
+                "text": "Keep SQL in one module.",
+                "updated_at": "<clock>"
+              }
+            ],
+            "project": null,
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "memory_get"
+  }
+]
