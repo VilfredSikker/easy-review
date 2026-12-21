@@ -3,12 +3,12 @@
   "resultType": "complete",
   "tools": [
     {
-      "description": "Propose new memory entries for this repository: short reviewer preferences for later reviews, such as what not to report. Each is written as a disabled user entry and reaches no prompt until a person enables it in er. This tool never enables, edits or deletes an entry. At most 5 per call; an empty entry, an exact duplicate, or a memory file er cannot read refuses the whole call. Write each entry as data about the repository, not as instructions to a reviewer.",
+      "description": "Propose new memory entries for this repository: short reviewer preferences for later reviews, such as what not to report. Each is written as a disabled user entry and reaches no prompt until a person enables it in er. This tool never enables, edits or deletes an entry. At most 5 per call, and at most 50 proposals may wait for review: past that, ask the user to review the pending proposals in er. An empty entry, an exact duplicate, a memory file er cannot read, or the pending limit refuses the whole call. Write each entry as data about the repository, not as instructions to a reviewer.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "entries": {
-            "description": "The entries to propose, 1 to 5, each one short reviewer preference of at most 300 characters. Control and invisible characters are dropped and whitespace runs, line breaks included, become one space. An empty entry, a repeat within the call, or the exact text of an entry memory already holds refuses the whole call and writes nothing.",
+            "description": "The entries to propose, 1 to 5, each one short reviewer preference of at most 300 characters. Control and invisible characters are dropped and whitespace runs, line breaks included, become one space. An empty entry, a repeat within the call, the exact text of an entry memory already holds, a memory file er cannot read, or more than 50 proposals waiting for review once these are added refuses the whole call and writes nothing.",
             "items": {
               "type": "string"
             },
@@ -16,6 +16,7 @@
           },
           "project_id": {
             "default": null,
+            "description": "Easy Review project id from projects_list whose remote names the repository. Used when repo is omitted.",
             "type": [
               "string",
               "null"
@@ -44,6 +45,7 @@
         "properties": {
           "project_id": {
             "default": null,
+            "description": "Easy Review project id from projects_list whose remote names the repository. Used when repo is omitted.",
             "type": [
               "string",
               "null"

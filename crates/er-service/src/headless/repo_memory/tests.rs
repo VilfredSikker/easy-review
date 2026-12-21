@@ -39,7 +39,7 @@ fn learned(id: &str, text: &str) -> MemoryEntry {
 
 fn seed_held() {
     update_memory(OWNER, REPO, &er_store::layout::store(), |entries| {
-        entries.push(learned("held-1", "Do not report \"Leak\" in src/a.rs."));
+        entries.push(learned("held-1", " Do not report  \"Leak\"\nin src/a.rs. "));
     })
     .unwrap();
 }
@@ -50,14 +50,18 @@ fn texts(raw: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_repo_with_no_memory_reads_as_no_entries() {
-    with_store(|| assert!(memory_entries(&managed_store(), OWNER, REPO).is_empty()));
+    with_store(|| {
+        assert!(memory_entries(&managed_store(), OWNER, REPO)
+            .unwrap()
+            .is_empty());
+    });
 }
 
 #[test]
 fn a_proposal_is_a_disabled_user_entry_and_leaves_held_entries_alone() {
     with_store(|| {
         seed_held();
-        let held = memory_entries(&managed_store(), OWNER, REPO);
+        let held = memory_entries(&managed_store(), OWNER, REPO).unwrap();
         let proposed = propose_memory_entries(
             &managed_store(),
             OWNER,
@@ -78,7 +82,7 @@ fn a_proposal_is_a_disabled_user_entry_and_leaves_held_entries_alone() {
             assert_eq!(entry.origin, MemoryOrigin::User);
             assert!(entry.evidence.is_empty());
         }
-        let now = memory_entries(&managed_store(), OWNER, REPO);
+        let now = memory_entries(&managed_store(), OWNER, REPO).unwrap();
         assert_eq!(now.len(), 3);
         assert_eq!(now[0], held[0]);
         assert_eq!(&now[1..], proposed.as_slice());
@@ -123,6 +127,8 @@ fn a_proposal_refuses_a_file_it_cannot_read_or_that_holds_another_repo() {
         let error =
             propose_memory_entries(&managed_store(), OWNER, REPO, &texts(&["rule"])).unwrap_err();
         assert!(error.to_string().contains("cannot be read"), "{error:#}");
+        let error = memory_entries(&managed_store(), OWNER, REPO).unwrap_err();
+        assert!(error.to_string().contains("cannot be read"), "{error:#}");
         assert_eq!(std::fs::read(&path).unwrap(), b"{ not json");
 
         std::fs::remove_file(&path).unwrap();
@@ -136,6 +142,8 @@ fn a_proposal_refuses_a_file_it_cannot_read_or_that_holds_another_repo() {
             propose_memory_entries(&managed_store(), OWNER, REPO, &texts(&["rule"])).unwrap_err();
         assert!(error.to_string().contains("refusing"), "{error:#}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
+        let error = memory_entries(&managed_store(), OWNER, REPO).unwrap_err();
+        assert!(error.to_string().contains("other/widgets"), "{error:#}");
     });
 }
 
@@ -144,5 +152,45 @@ fn a_refused_proposal_on_a_repo_with_no_memory_writes_no_file() {
     with_store(|| {
         assert!(propose_memory_entries(&managed_store(), OWNER, REPO, &texts(&[""])).is_err());
         assert!(!memory_file().exists());
+    });
+}
+
+fn user(id: &str, enabled: bool, edited: bool) -> MemoryEntry {
+    MemoryEntry {
+        source: MemorySource::User,
+        origin: MemoryOrigin::User,
+        enabled,
+        edited,
+        ..learned(id, id)
+    }
+}
+
+#[test]
+fn proposals_stop_at_the_pending_limit_and_a_refusal_writes_nothing() {
+    with_store(|| {
+        update_memory(OWNER, REPO, &er_store::layout::store(), |entries| {
+            for n in 0..MAX_PENDING_PROPOSALS - 2 {
+                entries.push(user(&format!("pending-{n}"), false, false));
+            }
+            entries.push(user("rejected", false, true));
+            entries.push(user("adopted", true, false));
+            entries.push(MemoryEntry {
+                enabled: false,
+                ..learned("learned-off", "a learned rule")
+            });
+        })
+        .unwrap();
+        propose_memory_entries(&managed_store(), OWNER, REPO, &texts(&["one", "two"])).unwrap();
+        let path = memory_file();
+        let before = std::fs::read(&path).unwrap();
+        let error =
+            propose_memory_entries(&managed_store(), OWNER, REPO, &texts(&["three"])).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("ask the user to review the pending proposals"),
+            "{error:#}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     });
 }
