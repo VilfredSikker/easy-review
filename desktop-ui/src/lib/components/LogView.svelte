@@ -17,6 +17,7 @@
     itemHeadline,
     itemLocation,
     logItems,
+    logKeyAction,
     logStatusCounts,
     selectedItem,
     shortSha,
@@ -66,14 +67,16 @@
 
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
-      if (app.mainView !== "log" || commandPalette.open || arena.overlayOpen) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("[data-modal]")) return;
-      const target = e.target as HTMLElement;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable) return;
-      if (e.key === "Escape") app.setMainView("diff");
-      else if (e.key === "j" || e.key === "ArrowDown") step(1);
-      else if (e.key === "k" || e.key === "ArrowUp") step(-1);
-      else return;
+      const blocked =
+        app.mainView !== "log" ||
+        commandPalette.open ||
+        arena.overlayOpen ||
+        app.showEmptyState ||
+        document.querySelector("[data-modal]") !== null;
+      const action = logKeyAction(e, e.target as HTMLElement | null, blocked);
+      if (action === null) return;
+      if (action === "back") app.setMainView("diff");
+      else step(action === "next" ? 1 : -1);
       e.preventDefault();
     }
     window.addEventListener("keydown", onKeydown);
@@ -89,7 +92,7 @@
   <header class="h-10 shrink-0 px-3 border-b border-hairline bg-ink-870 flex items-center gap-2 text-[12.5px]">
     <button type="button" class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-fg" onclick={() => app.setMainView("diff")}>‹ Back</button>
     <h2 class="m-0 text-[13px] font-semibold text-fg">Log</h2>
-    <span class="text-fg-3 truncate" aria-live="polite">{items.length} items{summary ? ` · ${summary}` : ""}</span>
+    <span class="text-fg-3 truncate">{items.length} items{summary ? ` · ${summary}` : ""}</span>
     <span class="flex-1"></span>
     <span class="mono text-[11px] text-muted">j/k to move</span>
   </header>
@@ -108,7 +111,7 @@
             onclick={() => choose(entry.id)}
             class="w-full grid gap-[2px] px-3 py-[5px] text-left
               {on ? 'bg-row-select shadow-[inset_2px_0_0_var(--color-row-select-edge)]' : 'hover:bg-hover'}
-              {isClosed(entry.status) ? 'opacity-50' : ''}"
+              "
           >
             <span class="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-3">
               <span class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded shrink-0 {KIND_TEXT[entry.kind]}">{ITEM_KIND_LABEL[entry.kind]}</span>
@@ -121,7 +124,7 @@
                 {#if entry.at}<span title={entry.at}>{timeAgo(entry.at)}</span>{/if}
               </span>
             </span>
-            <span class="text-[12.5px] leading-snug text-fg truncate {entry.status === 'resolved' ? 'line-through' : ''}">
+            <span class="text-[12.5px] leading-snug truncate {isClosed(entry.status) ? 'text-fg-3' : 'text-fg'} {entry.status === 'resolved' ? 'line-through' : ''}">
               <b class="font-semibold">{entry.author}</b> {itemHeadline(entry)}
             </span>
           </button>
@@ -142,7 +145,7 @@
 
     <div class="min-h-0 overflow-y-auto px-4 py-3" aria-label="Selected item">
       {#if selected}
-        <div class="grid gap-2.5 max-w-[60rem] {isClosed(selected.status) ? 'opacity-70' : ''}">
+        <div class="grid gap-2.5 max-w-[60rem]">
           <div class="flex items-center gap-1.5 min-w-0 text-[11.5px] text-fg-3">
             <span class="text-[10.5px] font-semibold px-1.5 leading-[17px] rounded shrink-0 {KIND_TEXT[selected.kind]}">{ITEM_KIND_LABEL[selected.kind]}</span>
             {@render statusChip(selected.status)}
@@ -153,7 +156,7 @@
             <span class="ml-auto shrink-0">{selected.author}{#if selected.at} · <span title={selected.at}>{timeAgo(selected.at)}</span>{/if}</span>
           </div>
           {#if selected.title}
-            <h3 class="m-0 text-[13.5px] font-semibold text-fg">{selected.title}</h3>
+            <h3 class="m-0 text-[13.5px] font-semibold {isClosed(selected.status) ? 'text-fg-3' : 'text-fg'}">{selected.title}</h3>
           {/if}
           {#if selected.body_markdown}
             <MarkdownText text={selected.body_markdown} className="text-[12.5px] text-fg-2" />

@@ -21,6 +21,12 @@ describe("CommentsTab status filter", () => {
     expect(src).toContain("commentRows(shown, rightPanelFilters.kind, fileOrder)");
   });
 
+  it("copies the list on screen through the tested options", () => {
+    expect(src).toContain("quickCopyOpts(rightPanelFilters.kind, rightPanelFilters.status, rows)");
+    expect(src).toContain('{#if rightPanelFilters.kind === "all" && rightPanelFilters.status === "all"}');
+    expect(src).toContain("{STATUS_EMPTY[rightPanelFilters.status]}");
+  });
+
   it("marks a row whose own lines changed since", () => {
     expect(src).toContain('{:else if threadStatus(thread) === "changed_since"}');
   });

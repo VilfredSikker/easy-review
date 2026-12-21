@@ -6,7 +6,6 @@
   import { navigateToThread } from "$lib/dom";
   import { baseName } from "$lib/shortFileName";
   import { copyReviewExport } from "$lib/stores/quickExport";
-  import type { ExportOpts } from "$lib/exportOptions";
   import UiAnnotationsCard from "$lib/components/UiAnnotationsCard.svelte";
   import { clip } from "./findingsPanel";
   import {
@@ -18,8 +17,10 @@
     kindCounts,
     lineRange,
     MAY_HAVE_MOVED,
+    quickCopyOpts,
     panelThreads,
     replyTally,
+    STATUS_EMPTY,
     STATUS_FILTERS,
     statusCounts,
     threadAudience,
@@ -28,7 +29,6 @@
     type ThreadKind,
   } from "./commentsPanel";
   import { rightPanelFilters } from "./panelFilters.svelte";
-  import { STATUS_LABEL } from "$lib/logView";
   import { commentsAuthorFilter } from "./commentsAuthorFilter.svelte";
   import { threadsByAuthor } from "./commentsAuthor";
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
@@ -85,21 +85,10 @@
     }
   }
 
-  // Quick copy follows the kind filter, so what lands on the clipboard is the
-  // list on screen. Annotations ride along only under All, where they show.
+  // Quick copy follows both filters, so what lands on the clipboard is the list
+  // on screen: a status names the listed threads by id; annotations only under All.
   function quickCopy() {
-    const kind = rightPanelFilters.kind;
-    const status = rightPanelFilters.status;
-    const opts: ExportOpts = {
-      includeComments: kind === "all" || kind === "comment",
-      includeQuestions: kind === "all" || kind === "question",
-      includeNotes: kind === "all" || kind === "note",
-      includeFindings: false,
-      includeAnnotations: kind === "all",
-      includeChecklist: false,
-      onlyUnresolved: status === "open" || status === "changed_since",
-    };
-    void copyReviewExport(opts);
+    void copyReviewExport(quickCopyOpts(rightPanelFilters.kind, rightPanelFilters.status, rows));
   }
 </script>
 
@@ -186,7 +175,7 @@
     {#if rightPanelFilters.status === "all"}
       <p class="px-1 py-3 text-[12px] text-fg-3">Nothing here yet. Click a line number in the diff to add one.</p>
     {:else}
-      <p class="px-1 py-3 text-[12px] text-fg-3">Nothing {STATUS_LABEL[rightPanelFilters.status]}.</p>
+      <p class="px-1 py-3 text-[12px] text-fg-3">{STATUS_EMPTY[rightPanelFilters.status]}</p>
     {/if}
   {/each}
 </div>
@@ -200,6 +189,6 @@
   ]}
 />
 
-{#if rightPanelFilters.kind === "all"}
+{#if rightPanelFilters.kind === "all" && rightPanelFilters.status === "all"}
   <UiAnnotationsCard />
 {/if}

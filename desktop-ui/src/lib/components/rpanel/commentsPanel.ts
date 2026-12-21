@@ -2,6 +2,7 @@ import type { ThreadView } from "$lib/pageTypes";
 import type { LogStatus } from "$lib/types";
 import { visibleCommentThreads, type CommentVisibility } from "$lib/commentVisibility";
 import { STATUS_LABEL } from "$lib/logView";
+import type { ExportOpts } from "$lib/exportOptions";
 
 /**
  * What the Comments tab lists: GitHub comments under the diff's own hide
@@ -81,6 +82,12 @@ export const STATUS_FILTERS: readonly { id: StatusFilter; label: string }[] = [
   { id: "resolved", label: STATUS_LABEL.resolved },
 ];
 
+export const STATUS_EMPTY: Record<ThreadStatus, string> = {
+  open: "No open threads.",
+  changed_since: "No thread has changed since it was written.",
+  resolved: "No resolved threads.",
+};
+
 export type StatusCounts = Record<StatusFilter, number>;
 
 export function statusCounts(threads: readonly Pick<ThreadView, "resolved" | "changed_since">[]): StatusCounts {
@@ -98,6 +105,30 @@ export function byStatus<T extends Pick<ThreadView, "resolved" | "changed_since"
 
 export function byKind<T extends Pick<ThreadView, "kind">>(threads: readonly T[], kind: KindFilter): T[] {
   return kind === "all" ? [...threads] : threads.filter((t) => t.kind === kind);
+}
+
+export function quickCopyOpts(
+  kind: KindFilter,
+  status: StatusFilter,
+  rows: readonly Pick<ThreadView, "id" | "kind">[],
+): ExportOpts {
+  const opts: ExportOpts = {
+    includeComments: kind === "all" || kind === "comment",
+    includeQuestions: kind === "all" || kind === "question",
+    includeNotes: kind === "all" || kind === "note",
+    includeFindings: false,
+    includeAnnotations: kind === "all" && status === "all",
+    includeChecklist: false,
+    onlyUnresolved: false,
+  };
+  if (status === "all") return opts;
+  const ids = (k: ThreadKind) => rows.filter((t) => t.kind === k).map((t) => t.id);
+  return {
+    ...opts,
+    includeCommentIds: ids("comment"),
+    includeQuestionIds: ids("question"),
+    includeNoteIds: ids("note"),
+  };
 }
 
 export function lineRange(line: number, lineEnd?: number | null): string {

@@ -25,7 +25,9 @@ import {
   lineRange,
   loadKindFilter,
   panelThreads,
+  quickCopyOpts,
   replyTally,
+  STATUS_EMPTY,
   statusCounts,
   STATUS_FILTERS,
   threadAudience,
@@ -360,6 +362,32 @@ describe("comments panel status filter", () => {
   it("crosses with the kind filter so each chip counts the list the other leaves", () => {
     expect(statusCounts(byKind(threads, "comment"))).toEqual({ all: 2, open: 0, changed_since: 1, resolved: 1 });
     expect(kindCounts(byStatus(threads, "resolved"))).toEqual({ all: 2, comment: 1, question: 1, note: 0 });
+  });
+
+  it("copies the whole kind, annotations under All, while no status is picked", () => {
+    const opts = quickCopyOpts("all", "all", threads);
+    expect(opts).toMatchObject({ includeComments: true, includeQuestions: true, includeNotes: true, includeAnnotations: true });
+    expect(opts.onlyUnresolved).toBe(false);
+    expect(opts.includeCommentIds).toBeUndefined();
+    expect(quickCopyOpts("note", "all", threads)).toMatchObject({ includeComments: false, includeNotes: true, includeAnnotations: false });
+  });
+
+  it("copies exactly the threads a status leaves on screen, by id", () => {
+    const open = quickCopyOpts("all", "open", byStatus(threads, "open"));
+    expect(open).toMatchObject({ includeCommentIds: [], includeQuestionIds: [], includeNoteIds: ["open"], includeAnnotations: false });
+    const moved = quickCopyOpts("all", "changed_since", byStatus(threads, "changed_since"));
+    expect(moved).toMatchObject({ includeCommentIds: ["moved"], includeQuestionIds: [], includeNoteIds: [] });
+    const closed = quickCopyOpts("comment", "resolved", byKind(byStatus(threads, "resolved"), "comment"));
+    expect(closed).toMatchObject({ includeComments: true, includeQuestions: false, includeCommentIds: ["closed"] });
+    expect(closed.onlyUnresolved).toBe(false);
+  });
+
+  it("says plainly when a status leaves nothing", () => {
+    expect(STATUS_EMPTY).toEqual({
+      open: "No open threads.",
+      changed_since: "No thread has changed since it was written.",
+      resolved: "No resolved threads.",
+    });
   });
 });
 

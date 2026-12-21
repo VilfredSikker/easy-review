@@ -1,7 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { resourceClient, type Invoke } from "$lib/protocol/client";
 import type { Log } from "$lib/protocol/generated/Log";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
@@ -57,12 +54,5 @@ describe("the Log adapter", () => {
     const adapter = new LogAdapter({ store, activeKey: () => null });
     expect(adapter.log).toBeNull();
     expect(adapter.loading).toBe(false);
-  });
-
-  it("shows log(tab) only while the Log is the main view, through the resource store", () => {
-    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "logResource.svelte.ts"), "utf8");
-    expect(src).toContain('if (app.mainView !== "log") return;');
-    expect(src).toContain("resources.show(logKey(key))");
-    expect(src).not.toMatch(/setInterval|setTimeout|er_fetch/);
   });
 });

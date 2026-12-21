@@ -24,9 +24,17 @@ describe("LogView", () => {
     expect(src).toContain("entry.short_sha");
   });
 
-  it("keeps closed items in the list, dimmed", () => {
-    expect(src).toContain("{isClosed(entry.status) ? 'opacity-50' : ''}");
+  it("keeps closed items in the list, dimmed with a muted token", () => {
+    expect(src).toContain("{isClosed(entry.status) ? 'text-fg-3' : 'text-fg'}");
+    expect(src).not.toContain("opacity-");
     expect(src).not.toMatch(/entries\.filter|items\.filter/);
+  });
+
+  it("leaves keys to the overlays, the empty state and the global handler", () => {
+    expect(src).toContain("app.showEmptyState ||");
+    expect(src).toContain("commandPalette.open ||");
+    expect(src).toContain("arena.overlayOpen ||");
+    expect(src).toContain("logKeyAction(e, e.target as HTMLElement | null, blocked)");
   });
 
   it("shows the selected item's code at the time and its events since", () => {

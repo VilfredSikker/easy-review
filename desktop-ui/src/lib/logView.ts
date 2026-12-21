@@ -96,3 +96,18 @@ export function eventLabel(event: Pick<LogEvent, "kind" | "author" | "dispositio
 export function shortSha(sha: string | null): string {
   return sha ? sha.slice(0, 7) : "";
 }
+
+export type LogKeyAction = "back" | "next" | "prev";
+
+export type LogKeyEvent = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "defaultPrevented">;
+
+export type LogKeyTarget = { tagName: string; isContentEditable: boolean } | null;
+
+export function logKeyAction(e: LogKeyEvent, target: LogKeyTarget, blocked: boolean): LogKeyAction | null {
+  if (blocked || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return null;
+  if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return null;
+  if (e.key === "Escape") return "back";
+  if (e.key === "j" || e.key === "ArrowDown") return "next";
+  if (e.key === "k" || e.key === "ArrowUp") return "prev";
+  return null;
+}

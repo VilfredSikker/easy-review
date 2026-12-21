@@ -7,6 +7,7 @@ import {
   itemHeadline,
   itemLocation,
   logItems,
+  logKeyAction,
   logStatusCounts,
   selectedItem,
   shortSha,
@@ -102,5 +103,41 @@ describe("the Log view", () => {
     expect(eventLabel({ ...base, kind: "dismissed", author: "", disposition: "does_not_matter" })).toBe(
       "dismissed · does not matter",
     );
+  });
+});
+
+describe("the Log's keys", () => {
+  const key = (k: string, over: Partial<KeyboardEvent> = {}) => ({
+    key: k,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    ...over,
+  });
+  const body = { tagName: "BODY", isContentEditable: false };
+
+  it("moves with j/k and the arrows, and leaves with Esc", () => {
+    expect(logKeyAction(key("j"), body, false)).toBe("next");
+    expect(logKeyAction(key("ArrowDown"), body, false)).toBe("next");
+    expect(logKeyAction(key("k"), body, false)).toBe("prev");
+    expect(logKeyAction(key("ArrowUp"), body, false)).toBe("prev");
+    expect(logKeyAction(key("Escape"), body, false)).toBe("back");
+    expect(logKeyAction(key("x"), body, false)).toBeNull();
+  });
+
+  it("does not leave on an Esc the global handler already used", () => {
+    expect(logKeyAction(key("Escape", { defaultPrevented: true }), body, false)).toBeNull();
+    expect(logKeyAction(key("j", { defaultPrevented: true }), body, false)).toBeNull();
+  });
+
+  it("does nothing while blocked, with a modifier, or in a field", () => {
+    expect(logKeyAction(key("j"), body, true)).toBeNull();
+    expect(logKeyAction(key("Escape"), body, true)).toBeNull();
+    expect(logKeyAction(key("j", { metaKey: true }), body, false)).toBeNull();
+    expect(logKeyAction(key("j", { ctrlKey: true }), body, false)).toBeNull();
+    expect(logKeyAction(key("j"), { tagName: "INPUT", isContentEditable: false }, false)).toBeNull();
+    expect(logKeyAction(key("j"), { tagName: "DIV", isContentEditable: true }, false)).toBeNull();
+    expect(logKeyAction(key("j"), null, false)).toBe("next");
   });
 });
