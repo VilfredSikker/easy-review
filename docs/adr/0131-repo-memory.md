@@ -103,7 +103,7 @@ of its own.
 A learned entry comes from a deterministic host rule, with no agent job and no
 model call. The service runs it after a dismissal of kind `wrong` or
 `does_not_matter` is written, off the key path, and publishes one Notice when it
-creates an entry.
+creates an entry, or when the run fails, so a refused memory file is not silent.
 
 - **Trigger.** Three or more Disposition records of kind `wrong` or
   `does_not_matter` that share one non-empty `repeat_key`, with `recorded_at`
@@ -124,7 +124,11 @@ creates an entry.
   non-empty ones, newest first, at most three, each cut to 80 characters; with
   no reasons the second sentence is left out.
 - **Upsert.** An entry with `edited` set is never touched, the rule never
-  changes `enabled`, and unchanged content writes nothing.
+  changes `enabled`, and unchanged content writes nothing. An enabled entry a
+  person has not edited still takes the template when its evidence moves: the
+  text is the host's, so it needs no second review. The rule counts the records
+  inside the memory write, under its lock, so two dismissals close together
+  cannot write an older count over a newer one.
 
 ## The condense job
 

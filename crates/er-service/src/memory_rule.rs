@@ -21,13 +21,13 @@ pub(crate) fn learns_from(kind: DispositionKind) -> bool {
 }
 
 pub(crate) fn run(store: &ArtifactStore, owner: &str, repo: &str) -> anyhow::Result<RuleOutcome> {
-    let groups = rule_input(&collect_feedback(store, owner, repo));
-    if groups.is_empty() {
+    if rule_input(&collect_feedback(store, owner, repo)).is_empty() {
         return Ok(RuleOutcome::default());
     }
     let now = er_core::clock::now_rfc3339();
     let mut outcome = RuleOutcome::default();
     update_memory(owner, repo, store, |entries| {
+        let groups = rule_input(&collect_feedback(store, owner, repo));
         outcome = apply_rule(entries, &groups, &now);
     })?;
     Ok(outcome)
