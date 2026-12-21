@@ -941,6 +941,7 @@ fn main() {
             er_desktop::direct::export::export_review,
             er_desktop::direct::export::export_review_to_file,
             er_desktop::direct::export::export_to_agent,
+            er_desktop::direct::export::handoff_packet,
             er_desktop::direct::terminal::terminal_spawn,
             er_desktop::direct::terminal::terminal_write,
             er_desktop::direct::terminal::terminal_resize,

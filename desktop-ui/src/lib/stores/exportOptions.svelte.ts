@@ -15,6 +15,7 @@ import {
   exportTabKey,
   markdownLineCount,
   parseExportPrefs,
+  pickedItemIds,
   type ExportCategory,
   type ExportOpts,
   type ExportPrefs,
@@ -50,6 +51,7 @@ class ExportOptionsStore {
   readonly items = $derived(collectExportItems(pageView.current?.ai));
   readonly excluded = $derived(this.excludedByTab[exportTabKey(pageView.current)] ?? NO_EXCLUSIONS);
   readonly current: ExportOpts = $derived(buildExportOpts(this.prefs, this.items, this.excluded));
+  readonly pickedIds: string[] = $derived(pickedItemIds(this.prefs, this.items, this.excluded));
   // The last markdown rendered for these options on this tab. The count is
   // read from it because the snapshot does not list every exported item.
   private rendered = $state<{ key: string; body: string } | null>(null);
