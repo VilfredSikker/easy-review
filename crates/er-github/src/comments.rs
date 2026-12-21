@@ -243,6 +243,32 @@ impl CliGitHub {
         Ok(resp.into_created())
     }
 
+    pub(crate) fn update_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+        body: &str,
+    ) -> Result<(), GhError> {
+        let path = format!("repos/{owner}/{repo}/issues/comments/{comment_id}");
+        let body = format!("body={body}");
+        self.run_gh_args(&["api", "-X", "PATCH", &path, "-f", &body], None)
+            .map(|_| ())
+    }
+
+    pub(crate) fn delete_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+    ) -> Result<(), GhError> {
+        let path = format!("repos/{owner}/{repo}/issues/comments/{comment_id}");
+        match self.run_gh_args(&["api", "-X", "DELETE", &path], None) {
+            Ok(_) | Err(GhError::NotFound { .. }) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(crate) fn issue_comments(
         &self,
         owner: &str,
