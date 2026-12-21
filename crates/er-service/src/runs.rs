@@ -4,8 +4,8 @@
 
 pub mod diagram;
 pub mod fix;
-pub mod note;
 pub mod scoped;
+pub mod tree;
 
 use er_agent::prompts;
 use er_core::experts::ReviewerKind;

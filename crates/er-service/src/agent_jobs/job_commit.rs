@@ -28,7 +28,6 @@ pub fn tab_job_contract(command_name: &str) -> Result<ArtifactContract> {
         "questions" => ArtifactContract::Questions,
         "notes" => ArtifactContract::Notes,
         "validate-comments" => ArtifactContract::ValidateComments,
-        "send-to-agent" => ArtifactContract::None,
         "fix-findings" => ArtifactContract::None,
         other if other.starts_with("trim-") => ArtifactContract::None,
         other => match other.strip_prefix("expert-") {

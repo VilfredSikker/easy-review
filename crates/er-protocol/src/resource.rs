@@ -4,7 +4,7 @@ use ts_rs::TS;
 use crate::{
     AnnotationScreenshot, Annotations, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns,
     AvailableBranches, AvailablePrs, Branches, DiffPaths, FileHunks, FilePreview, ImagePreview,
-    Inbox, Jobs, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics, ReviewJson,
+    Inbox, Jobs, Log, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics, ReviewJson,
     ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow, TabView,
     TaskLog, UiAnnotations, Worktrees,
 };
@@ -77,6 +77,9 @@ pub enum ResourceKey {
     UiAnnotations {
         tab: TabKey,
     },
+    Log {
+        tab: TabKey,
+    },
     Jobs,
     TaskLog {
         id: String,
@@ -147,6 +150,7 @@ pub enum Resource {
     DiffPaths(DiffPaths),
     Annotations(Box<Annotations>),
     UiAnnotations(UiAnnotations),
+    Log(Box<Log>),
     Jobs(Jobs),
     TaskLog(TaskLog),
     ReviewJson(ReviewJson),

@@ -52,7 +52,7 @@ notices, the inbox and the risk-rules reload after an importance run.
   its hooks, and reads the pending replies for `jobs`.
 - The diagram, the scoped review and a note sent to the agent are planned
   in er-service too (`crates/er-service/src/runs/diagram.rs`,
-  `crates/er-service/src/runs/scoped.rs`, `crates/er-service/src/runs/note.rs`).
+  `crates/er-service/src/runs/scoped.rs`; the note run was removed by ADR 0135).
   This supersedes the Decision's line that kept these three runs in
   er-desktop. The desktop checks the request, looks up the tab and hands its
   content over; it prepares no diff and writes no bucket file to start one.

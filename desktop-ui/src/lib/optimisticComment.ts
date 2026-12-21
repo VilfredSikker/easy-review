@@ -132,6 +132,7 @@ export function buildOptimisticThreadForKind(
     stale: false,
     detached: false,
     unverified: false,
+    changed_since: false,
     resolved: false,
     root: {
       id,

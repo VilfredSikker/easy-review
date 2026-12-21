@@ -18,6 +18,7 @@ use crate::workspace::{WorkspaceState, WorkspaceView};
 use crate::{spawn, WorkspaceHandle};
 
 mod branch_pr;
+mod changed_since;
 mod context;
 mod finding_fix;
 mod fix_anchors;

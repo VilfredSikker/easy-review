@@ -149,6 +149,7 @@ pub struct AiState {
     pub validation_effect: crate::validation::ValidationEffect,
     pub repeat_effect: crate::review_rounds::RepeatEffect,
     pub rounds: Option<crate::review_rounds::ReviewRounds>,
+    pub dispositions: Option<crate::dispositions::FindingDispositions>,
     comment_index: OnceLock<CommentIndexData>,
 }
 
@@ -177,6 +178,7 @@ impl Default for AiState {
             validation_effect: crate::validation::ValidationEffect::default(),
             repeat_effect: crate::review_rounds::RepeatEffect::default(),
             rounds: None,
+            dispositions: None,
             comment_index: OnceLock::new(),
         }
     }
@@ -207,6 +209,7 @@ impl Clone for AiState {
             validation_effect: self.validation_effect,
             repeat_effect: self.repeat_effect,
             rounds: self.rounds.clone(),
+            dispositions: self.dispositions.clone(),
             comment_index: OnceLock::new(),
         }
     }
