@@ -539,10 +539,6 @@ pub enum Command {
         tab: TabKey,
         scope: String,
     },
-    SendNoteToAgent {
-        tab: TabKey,
-        note_id: String,
-    },
     FixFindings {
         tab: TabKey,
         finding_ids: Option<Vec<String>>,

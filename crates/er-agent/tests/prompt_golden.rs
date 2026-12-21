@@ -121,6 +121,18 @@ fn cases() -> Vec<(&'static str, String)> {
             p::CARD_AI_READ_BUDGET_LINE.to_string(),
         ),
         ("IMPORTANCE_TASK_KIND", p::IMPORTANCE_TASK_KIND.to_string()),
+        ("SETUP_TASK_KIND", p::SETUP_TASK_KIND.to_string()),
+        (
+            "SETUP_DIGEST_TASK_KIND",
+            p::SETUP_DIGEST_TASK_KIND.to_string(),
+        ),
+        (
+            "build_setup_digest_prompt",
+            p::build_setup_digest_prompt(
+                "acme/widgets",
+                &["CLAUDE.md".to_string(), "docs/adr/0001-it's.md".to_string()],
+            ),
+        ),
         (
             "sanitize_for_shell",
             p::sanitize_for_shell("it's a $dir/x y"),

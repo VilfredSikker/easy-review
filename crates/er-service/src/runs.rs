@@ -4,8 +4,8 @@
 
 pub mod diagram;
 pub mod fix;
-pub mod note;
 pub mod scoped;
+pub mod tree;
 
 use er_agent::prompts;
 use er_core::experts::ReviewerKind;
@@ -144,9 +144,11 @@ pub fn memory_condense(run: &RunTab<'_>) -> Result<(), ErError> {
     let store = er_store::layout::store();
     let groups = crate::agent_jobs::memory_condense::condense_input(&store, &owner, &repo);
     if groups.is_empty() {
-        return Err(refused(
-            "Nothing to learn yet: no finding was dismissed three times in the last 90 days",
-        ));
+        return Err(refused(format!(
+            "Nothing to learn yet: no finding was dismissed {} times in the last {} days",
+            er_core::memory_condense::CONDENSE_MIN_DISMISSALS,
+            er_core::memory_condense::CONDENSE_WINDOW_DAYS,
+        )));
     }
     let prompt = er_agent::memory_condense_prompt::build_memory_condense_prompt(
         &format!("{owner}/{repo}"),

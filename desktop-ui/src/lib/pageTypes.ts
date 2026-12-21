@@ -61,6 +61,7 @@ export interface ThreadView {
   stale: boolean;
   detached: boolean;
   unverified: boolean;
+  changed_since: boolean;
   resolved: boolean;
   root: ThreadMessage;
   replies: ThreadMessage[];

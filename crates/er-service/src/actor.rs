@@ -193,6 +193,15 @@ fn run(
             ActorMsg::Worktree(step) => {
                 crate::worktree::step(&deps, &mut state, &tx, *step, &subscribers, &view);
             }
+            ActorMsg::Notice(message) => {
+                broadcast(
+                    &subscribers,
+                    Event::TaskNotice {
+                        message,
+                        long: false,
+                    },
+                );
+            }
             ActorMsg::FlowsChanged(update) => {
                 apply_flows(&mut state, &jobs, update, &subscribers, &view);
             }
@@ -786,6 +795,8 @@ fn handle_command(
             remember,
         } => {
             let deps_off = deps.clone();
+            let learn =
+                crate::memory_rule::learns_from(disposition).then(|| (deps.clone(), tx.clone()));
             spawn_ai_write(deps, state, tx, reply, context, move |context| {
                 crate::memory_page::dismiss_for_tab(
                     deps_off.ports(),
@@ -794,7 +805,11 @@ fn handle_command(
                     disposition,
                     reason.as_deref(),
                     remember,
-                )
+                )?;
+                if let Some((deps, tx)) = learn {
+                    crate::memory_rule::after_dismissal(&deps, context, tx);
+                }
+                Ok(())
             });
         }
         Command::ReadMemory { context } => {

@@ -11,6 +11,7 @@ mod error;
 mod hunks;
 mod jobs;
 mod memory;
+mod log;
 mod notice;
 mod pr;
 mod preview;
@@ -58,6 +59,9 @@ pub use error::{ErError, ErErrorKind};
 pub use hunks::{FileHunks, Hunk, HunkLine};
 pub use jobs::{AiReplyJob, Jobs, ReviewFlowJob, TaskJob, TaskLog, TaskLogLine};
 pub use memory::{Memory, MemoryEdit, MemoryRow, MemorySource};
+pub use log::{
+    CodeLine, Log, LogCommit, LogEntry, LogEvent, LogEventKind, LogItem, LogItemKind, LogStatus,
+};
 pub use notice::{Notice, NoticeLevel};
 pub use pr::{
     CheckRun, FailedCheck, GithubStatus, MergeMethod, PendingReview, PendingReviewComment,

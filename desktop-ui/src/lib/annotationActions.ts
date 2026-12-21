@@ -1,7 +1,7 @@
 import type { ThreadMessage, ThreadView } from "./pageTypes";
 
 /** Buttons shown on the card itself; everything else lives in the overflow menu. */
-export type PrimaryAction = "askAi" | "elaborate" | "reply" | "sendToAgent" | "resolve" | "promote" | "delete";
+export type PrimaryAction = "askAi" | "elaborate" | "reply" | "resolve" | "promote" | "delete";
 export type OverflowAction = "copy" | "promoteNote" | "resolve" | "edit" | "validate" | "delete";
 
 export interface OverflowItem {
@@ -77,9 +77,7 @@ function primaryActions(t: ThreadActionInput): PrimaryAction[] {
   if (t.kind === "comment") return ["reply", "resolve"];
   // Promote-to-comment needs a diff line for GitHub to accept (ADR 0041).
   const promote: PrimaryAction[] = t.promoted || t.documentAnchored ? [] : ["promote"];
-  // A note is an instruction for a coding agent, so it can be handed to one.
-  const agent: PrimaryAction[] = t.kind === "note" ? ["sendToAgent"] : [];
-  return ["askAi", "elaborate", "reply", ...agent, ...promote, "delete"];
+  return ["askAi", "elaborate", "reply", ...promote, "delete"];
 }
 
 function overflowActions(t: ThreadActionInput): OverflowAction[] {
@@ -94,40 +92,7 @@ function overflowActions(t: ThreadActionInput): OverflowAction[] {
   return overflow;
 }
 
-/** Tracked agent-command name the backend runs Send to agent under. */
-export const SEND_TO_AGENT_COMMAND = "send-to-agent";
-
 export const FIX_FINDINGS_COMMAND = "fix-findings";
-
-export interface AgentButton {
-  label: string;
-  title: string;
-  disabled: boolean;
-}
-
-/**
- * Send to agent edits the working tree, so on a remote PR tab, which has none
- * and must not get one (ADR 0020), the button stays visible but disabled with
- * the reason. The backend runs one at a time per tab, so it also waits while
- * one runs.
- */
-export function sendToAgentButton(o: { remotePr: boolean; running: boolean }): AgentButton {
-  if (o.remotePr) {
-    return {
-      label: "Send to agent",
-      title: "Off on a remote PR tab: the agent edits a working tree. Check the PR out locally to use it.",
-      disabled: true,
-    };
-  }
-  if (o.running) {
-    return { label: "Agent working…", title: "An agent is already editing this tab's working tree", disabled: true };
-  }
-  return {
-    label: "Send to agent",
-    title: "Hand this note to your agent CLI to carry out in the working tree (takes an agent slot)",
-    disabled: false,
-  };
-}
 
 /**
  * Elaborate rewrites the card so it stands on its own; it does not answer. The
