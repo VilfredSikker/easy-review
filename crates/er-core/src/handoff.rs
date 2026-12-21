@@ -66,6 +66,7 @@ struct Item<'a> {
     old_side: bool,
     commit: Option<&'a str>,
     resolved: bool,
+    merged: bool,
     dropped: bool,
     detached: bool,
     replies_cut: usize,
@@ -201,6 +202,7 @@ fn comment_item<'a>(ai: &'a AiState, root: CommentRef<'a>) -> Item<'a> {
         old_side: side.eq_ignore_ascii_case("LEFT"),
         commit,
         resolved: root.is_resolved(),
+        merged: false,
         dropped: false,
         detached: root.is_stale(),
         replies_cut,
@@ -233,8 +235,10 @@ fn finding_item<'a>(ai: &'a AiState, path: &'a str, finding: &'a Finding) -> Ite
         finding.hunk_index,
         &finding.title,
     ));
-    let dropped = matches!(finding.confidence, Confidence::Dropped)
-        || matches!(ruling, Some((ArbiterRuling::Dropped, _)));
+    let merged = matches!(ruling, Some((ArbiterRuling::Merged, _)));
+    let dropped = !merged
+        && matches!(finding.confidence, Confidence::Dropped)
+        && !crate::file_rows::finding_is_escalated(ai, path, finding);
     Item {
         kind: Kind::Finding,
         id: &finding.id,
@@ -244,6 +248,7 @@ fn finding_item<'a>(ai: &'a AiState, path: &'a str, finding: &'a Finding) -> Ite
         old_side: false,
         commit: None,
         resolved: finding.resolved,
+        merged,
         dropped,
         detached: finding.place.is_detached(),
         replies_cut,
@@ -349,7 +354,9 @@ fn render_item(number: usize, item: &Item<'_>) -> String {
     if let Some(commit) = item.commit.filter(|c| !c.trim().is_empty()) {
         out.push_str(&format!("- Written against commit: `{}`\n", inline(commit)));
     }
-    if item.dropped {
+    if item.merged {
+        out.push_str("- Status: merged into another finding\n");
+    } else if item.dropped {
         out.push_str("- Status: dropped, a review pass could not substantiate it\n");
     } else if item.resolved {
         out.push_str("- Status: resolved\n");
@@ -358,10 +365,12 @@ fn render_item(number: usize, item: &Item<'_>) -> String {
     }
     for (at, message) in item.messages.iter().enumerate() {
         if at == 1 && item.replies_cut > 0 {
-            out.push_str(&format!(
-                "\n({} earlier replies left out)\n",
-                item.replies_cut
-            ));
+            let replies = if item.replies_cut == 1 {
+                "1 earlier reply".to_string()
+            } else {
+                format!("{} earlier replies", item.replies_cut)
+            };
+            out.push_str(&format!("\n({replies} left out)\n"));
         }
         out.push_str(&format!("\nFrom {}:\n", message.from));
         out.push_str(&quoted_text(&message.text));
@@ -378,7 +387,9 @@ fn render_item(number: usize, item: &Item<'_>) -> String {
 }
 
 const fn ask(item: &Item<'_>) -> &'static str {
-    if item.dropped {
+    if item.merged {
+        "This finding was merged into another one. Check whether it adds anything; change code only if it does."
+    } else if item.dropped {
         "A review pass dropped this finding. Check whether it holds; change code only if it does."
     } else if item.resolved {
         "This is resolved; check that it still holds."

@@ -1,4 +1,5 @@
 use er_core::ai_state::AiState;
+use er_core::arbiter::ArbiterRuling;
 use er_core::handoff::{build, HANDOFF_MAX_BYTES};
 use serde_json::json;
 
@@ -333,6 +334,45 @@ fn closed_items_and_long_threads_are_marked_and_cut() {
         .text
         .contains("- Ask: A review pass dropped this finding."));
     assert!(!dropped.text.contains("Fix this finding"));
+}
+
+fn with_ruling(ruling: ArbiterRuling) -> AiState {
+    let mut ai = tab();
+    if let Some(review) = ai.review.as_mut() {
+        for file in review.files.values_mut() {
+            for finding in &mut file.findings {
+                finding.confidence = er_core::review::Confidence::Dropped;
+            }
+        }
+    }
+    let key =
+        er_core::identity::finding_key("src/lib.rs", Some(7), Some(0), "Path is joined unchecked");
+    ai.arbiter_verdicts.insert(key, (ruling, String::new()));
+    ai
+}
+
+#[test]
+fn an_escalated_finding_is_open_even_when_its_confidence_is_dropped() {
+    let packet = build("b", &with_ruling(ArbiterRuling::Escalated), &ids(&["f-1"]));
+    assert!(
+        packet.text.contains("- Ask: Fix this finding"),
+        "{}",
+        packet.text
+    );
+    assert!(!packet.text.contains("- Status:"), "{}", packet.text);
+}
+
+#[test]
+fn a_merged_finding_says_it_was_merged() {
+    let packet = build("b", &with_ruling(ArbiterRuling::Merged), &ids(&["f-1"]));
+    assert!(
+        packet
+            .text
+            .contains("- Status: merged into another finding\n"),
+        "{}",
+        packet.text
+    );
+    assert!(!packet.text.contains("Fix this finding"));
 }
 
 #[test]
