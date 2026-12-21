@@ -244,7 +244,11 @@ fn shown_key(key: &str) -> String {
     if rest == name {
         return key.to_string();
     }
-    if section.eq_ignore_ascii_case("url") || rest.contains('@') || holds_github_token(rest) {
+    if section.eq_ignore_ascii_case("url")
+        || rest.contains('@')
+        || rest.contains("://")
+        || holds_github_token(rest)
+    {
         format!("{section}.<redacted>.{name}")
     } else {
         key.to_string()
@@ -260,6 +264,7 @@ fn url_has_credential(text: &str) -> bool {
             .next()
             .unwrap_or_default();
         let authority = pair[1]
+            .trim_start_matches('/')
             .split(|c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace())
             .next()
             .unwrap_or_default();
@@ -641,14 +646,12 @@ mod tests {
             found.iter().all(|line| !line.contains("SECRET")),
             "{found:?}"
         );
-        assert!(found[0].contains("local config http.https://github.com/.extraheader"));
+        assert!(found[0].contains("local config http.<redacted>.extraheader"));
         assert!(found[1].contains("worktree config"));
         assert!(found[4].contains("url.<redacted>"));
         assert!(found[5].contains("system config url.<redacted>"));
         assert!(found[6].contains("local config url.<redacted>"));
-        assert!(
-            found[7].contains("a GitHub token (local config http.https://github.com/.proxyauth)")
-        );
+        assert!(found[7].contains("a GitHub token (local config http.<redacted>.proxyauth)"));
 
         let in_ci = stored_credentials(
             &listing(&[
@@ -708,6 +711,44 @@ mod tests {
         );
         assert!(found[2].contains("local config lfs.url"), "{found:?}");
         assert!(found[5].contains("http.<redacted>.sslverify"), "{found:?}");
+    }
+
+    #[test]
+    fn a_triple_slash_url_does_not_hide_its_userinfo() {
+        let found = stored_credentials(
+            &listing(&[
+                ("local", "remote.origin.url\nhttps:///SECRET@github.com/o/r"),
+                ("local", "remote.up.url\nHTTPS:////u:SECRET@github.com/o/r"),
+                (
+                    "global",
+                    "url.https:///SECRET@github.com/.insteadOf\nhttps://github.com/",
+                ),
+                ("local", "remote.plain.url\nhttps:///github.com/o/r"),
+            ]),
+            false,
+        );
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(
+            found.iter().all(|line| !line.contains("SECRET")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_subsection_holding_a_url_is_redacted() {
+        let found = stored_credentials(
+            &listing(&[(
+                "local",
+                "http.https://github.com/?token=SECRET.extraheader\nx",
+            )]),
+            false,
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(!found[0].contains("SECRET"), "{found:?}");
+        assert!(
+            found[0].contains("http.<redacted>.extraheader"),
+            "{found:?}"
+        );
     }
 
     #[test]

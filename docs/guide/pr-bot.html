@@ -116,8 +116,9 @@ jobs:
       <li><strong>The review job holds no GitHub token.</strong> Its permissions are <code>contents: read</code> only,
         the checkout does not store the token (<code>persist-credentials: false</code>), and its only secret is the
         provider key. Do not grant it <code>id-token: write</code> either. <code>er review</code> refuses to start
-        on Actions when its environment holds a GitHub token, and refuses a checkout that stored a credential in
-        <code>.git/config</code>.</li>
+        in CI (<code>CI</code> or <code>GITHUB_ACTIONS</code> set to <code>true</code> or <code>1</code>) when its
+        environment holds a GitHub token or sets <code>GIT_ASKPASS</code> or <code>SSH_ASKPASS</code>, and refuses
+        a checkout whose git config stores a credential.</li>
       <li><strong>The post job starts no agent.</strong> It gets the stored review as an artifact, checks out the same
         commit, and runs <code>er review --pr N --post</code> with <code>pull-requests: write</code>. It treats the
         artifact as untrusted data: it installs <code>er</code> itself, and nothing from the artifact is run.</li>
@@ -202,14 +203,18 @@ jobs:
       The action downloads <code>er</code> from the easy-review release for the runner's platform (Linux x64, macOS
       arm64 or x64) and checks it against the release's <code>SHA256SUMS</code> before running it. By default it
       takes the release whose version is in the <code>Cargo.toml</code> at the action's ref. That is the release the
-      commit was built on, not that commit's own code: a commit between two releases installs the release named in its <code>Cargo.toml</code>.
-      <code>version: source</code> builds <code>er</code> from the action's ref with cargo instead, which takes
+      commit was built on, not that commit's own code: a commit between two releases installs the release named
+      in its <code>Cargo.toml</code>. <code>version: source</code> builds <code>er</code> from the action's ref with cargo instead, which takes
       minutes per job; use it only to try a commit that has no release yet.
+    </p>
+    <p>
+      Run the review job on a Linux runner. The macOS and Windows hosted runners set a system credential helper,
+      and the review refuses a runner whose git config holds one.
     </p>
     <p>
       <code>er</code> reads its <code>config.toml</code> and <code>agents.toml</code> from the storage root. To use a
       different agent CLI, install it and write an <code>agents.toml</code> into the storage root in a step before
-      the action, and set <code>claude-code-version</code> to empty. The review refuses to start on Actions when
+      the action, and set <code>claude-code-version</code> to empty. The review refuses to start in CI when
       <code>claude</code>, <code>codex</code> or <code>gemini</code> is configured and none of its key variables is
       set.
     </p>
@@ -250,13 +255,16 @@ jobs:
     <h2>Troubleshooting</h2>
     <ul>
       <li><strong>“the review step holds a GitHub token in …”</strong> — the named variable is a GitHub token
-        variable, or its value starts with a GitHub token prefix (<code>ghp_</code>, <code>ghs_</code>,
-        <code>github_pat_</code> and the rest), or it is the OIDC request token that <code>id-token: write</code> adds.
-        Remove it from the review job; only the post job gets a token.</li>
+        variable, or its value holds a word of 20 or more characters that starts with a GitHub token prefix
+        (<code>ghp_</code>, <code>ghs_</code>, <code>github_pat_</code> and the rest), or it is the OIDC request token
+        that <code>id-token: write</code> adds. Remove it from the review job; only the post job gets a token.</li>
+      <li><strong>“the review step sets GIT_ASKPASS …”</strong> (or <code>SSH_ASKPASS</code>) — git would run that
+        program to fetch a credential, and an agent could too. Unset it for the review job.</li>
       <li><strong>“the git config this checkout reads stores a credential an agent could use: …”</strong> — the
         message names the config key, never its value. Add <code>persist-credentials: false</code> to the review job's
-        checkout, and remove any credential helper, extraheader or URL with credentials from the runner's git
-        config.</li>
+        checkout, and remove any credential helper, <code>core.askPass</code>, <code>http</code> cookie file,
+        extraheader or URL with credentials from the runner's git config. On a macOS or Windows hosted runner, the
+        named key is the system credential helper: run the review job on Linux.</li>
       <li><strong>“no provider key is set for the review agents”</strong> — the secret is missing or empty. Runs from
         forks and from Dependabot get no secrets.</li>
       <li><strong>The summary says “The review step recorded no review”</strong> — the review job refused or failed

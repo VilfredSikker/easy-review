@@ -5,6 +5,10 @@ use crate::identity::no_repeat_key;
 use crate::relocate::Side;
 use crate::review::FindingMark;
 
+mod mentions;
+
+pub use mentions::neutralize_mentions;
+
 pub const SUMMARY_MARKER: &str = "<!-- er-summary:v1 -->";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,8 +116,6 @@ pub struct SummaryPlan {
     pub duplicates: Vec<u64>,
 }
 
-const ZERO_WIDTH_JOINER: char = '\u{200D}';
-
 const MAX_BODY_CHARS: usize = 32_000;
 
 const TRUNCATED: &str = "\n\n_(truncated: longer than a GitHub comment allows)_";
@@ -125,81 +127,6 @@ fn fit(text: String) -> String {
     let mut cut: String = text.chars().take(MAX_BODY_CHARS).collect();
     cut.push_str(TRUNCATED);
     cut
-}
-
-fn at_entity_len(tail: &str) -> Option<usize> {
-    let bytes = tail.as_bytes();
-    if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"&commat;") {
-        return Some(8);
-    }
-    if bytes.get(1) != Some(&b'#') {
-        return None;
-    }
-    let hex = matches!(bytes.get(2), Some(b'x' | b'X'));
-    let start = if hex { 3 } else { 2 };
-    let digits = bytes[start..]
-        .iter()
-        .take_while(|byte| {
-            if hex {
-                byte.is_ascii_hexdigit()
-            } else {
-                byte.is_ascii_digit()
-            }
-        })
-        .count();
-    if digits == 0 {
-        return None;
-    }
-    let number = std::str::from_utf8(&bytes[start..start + digits]).ok()?;
-    let wanted = if hex { "40" } else { "64" };
-    if number.trim_start_matches('0') != wanted {
-        return None;
-    }
-    let end = start + digits;
-    Some(if bytes.get(end) == Some(&b';') {
-        end + 1
-    } else {
-        end
-    })
-}
-
-fn decode_at_entities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once('&') {
-        out.push_str(before);
-        let tail = rest.get(before.len()..).unwrap_or_default();
-        match at_entity_len(tail).and_then(|len| tail.get(len..)) {
-            Some(next) => {
-                out.push('@');
-                rest = next;
-            }
-            None => {
-                out.push('&');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-pub fn neutralize_mentions(text: &str) -> String {
-    let text = decode_at_entities(text);
-    let mut out = String::with_capacity(text.len());
-    let mut previous: Option<char> = None;
-    let mut chars = text.chars().peekable();
-    while let Some(current) = chars.next() {
-        out.push(current);
-        if current == '@'
-            && !previous.is_some_and(|c| c.is_ascii_alphanumeric())
-            && chars.peek() != Some(&ZERO_WIDTH_JOINER)
-        {
-            out.push(ZERO_WIDTH_JOINER);
-        }
-        previous = Some(current);
-    }
-    out
 }
 
 fn last_line(body: &str) -> Option<&str> {
@@ -871,6 +798,34 @@ mod tests {
         assert!(body.contains("The arbiter did not finish."), "{body}");
         assert!(is_summary(&body));
         assert_eq!(parse_marker(&body), None);
+    }
+
+    #[test]
+    fn code_keeps_its_at_signs_and_still_breaks_a_mention() {
+        for kept in [
+            "run `\"$@\"` then",
+            "`git log @{u}..`",
+            "``a ` @{u} ``",
+            "`&#64;`",
+            "```sh\nexec \"$@\" @{u}\n```\nafter",
+            "~~~\n&#64; @ foo@bar\n~~~",
+        ] {
+            assert_eq!(neutralize_mentions(kept), kept, "{kept}");
+        }
+        for (raw, broken) in [
+            ("`@octocat`", "`@\u{200D}octocat`"),
+            ("`&#64;octocat`", "`&#64;\u{200D}octocat`"),
+            ("`@&#111;ctocat`", "`@\u{200D}&#111;ctocat`"),
+            ("```\n@octocat\n```", "```\n@\u{200D}octocat\n```"),
+            ("`unclosed @{u}", "`unclosed @\u{200D}{u}"),
+            ("``` `x`\n@{u}", "``` `x`\n@\u{200D}{u}"),
+            ("    ```\n@{u}", "    ```\n@\u{200D}{u}"),
+            ("```\n@{u}\n```\n@{u}", "```\n@{u}\n```\n@\u{200D}{u}"),
+        ] {
+            let out = neutralize_mentions(raw);
+            assert_eq!(out, broken, "{raw}");
+            assert_eq!(neutralize_mentions(&out), out, "{raw}");
+        }
     }
 
     #[test]

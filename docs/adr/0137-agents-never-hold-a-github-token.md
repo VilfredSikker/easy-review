@@ -32,16 +32,17 @@ workflow (`action.yml`, ER-142).
   start while any config git reads for the checkout (every scope, includes,
   worktree config and `GIT_CONFIG_*` from the environment) holds an
   extraheader, a URL with credentials in any key or value, or a GitHub
-  token. In CI (`GITHUB_ACTIONS` or `CI` set to true) it also refuses a
-  credential helper, `core.askPass` and an `http` cookie file. It refuses
-  rather than deletes, because `er` does not rewrite git config, and its
-  message names the key, with any subsection holding a URL redacted, never
-  the value.
+  token. In CI (`GITHUB_ACTIONS` or `CI` set to `true`, in any case, or
+  `1`) it also refuses a credential helper, `core.askPass` and an `http`
+  cookie file. It refuses rather than deletes, because `er` does not rewrite
+  git config, and its message names the key, with any subsection holding a
+  URL redacted, never the value.
 - **The review job holds no token.** In CI `er review` refuses to start when
   a token variable from the list above, `GIT_ASKPASS` or `SSH_ASKPASS` is
-  set, or when any variable's value holds a word starting with a GitHub
-  token prefix (`ghp_`, `ghs_`, `github_pat_` and the rest), which catches a
-  token under another name. The message names the variable, never the value.
+  set, or when any variable's value holds a word of 20 or more characters
+  starting with a GitHub token prefix (`ghp_`, `ghs_`, `github_pat_` and the
+  rest), which catches a token under another name. The message names the
+  variable, never the value.
 - **Posting runs in a separate job, on a fresh runner.** Separate steps of one
   job are not separate enough. An agent runs as the job's user, so it can
   leave a process behind that reads the post step's environment from
@@ -65,9 +66,12 @@ workflow (`action.yml`, ER-142).
   turns the HTML entity forms of `@` (`&#64;`, `&#x40;`, `&commat;`, in any
   case and with leading zeros) into `@`, then puts a zero-width joiner after
   every `@` not preceded by a letter or digit, so an entity after it
-  (`@&#111;ctocat`) cannot rebuild a mention. The marker is written by `er`
-  after the agent's text and only the last line is read as a marker, so a
-  marker inside a finding's body is never taken for one.
+  (`@&#111;ctocat`) cannot rebuild a mention. Code spans and fenced code
+  keep their text, since `"$@"` and `@{u}` must survive; there an `@` or
+  entity form gets the joiner only when a letter, digit or `&` follows, so a
+  block GitHub does not read as code still pings no one. The marker is
+  written by `er` after the agent's text and only the last line is read as
+  a marker, so a marker inside a finding's body is never taken for one.
 
 ## Consequences
 
