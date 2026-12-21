@@ -379,9 +379,15 @@ fn build_summary(
         lines.push(String::new());
         lines.push("### Findings outside the diff".to_string());
         for finding in off_diff {
+            let file: String = finding
+                .file
+                .chars()
+                .map(|c| if c == '`' || c.is_control() { '\'' } else { c })
+                .collect();
+            let file = neutralize_mentions(&file);
             let location = match finding.line_start {
-                Some(line) => format!("{}:{line}", finding.file),
-                None => finding.file.clone(),
+                Some(line) => format!("{file}:{line}"),
+                None => file,
             };
             lines.push(format!(
                 "- **{}** `{location}`: {}",
@@ -609,6 +615,11 @@ mod tests {
                 findings: vec![finding("src/a.rs", 7, Side::Old, "Wrong side", "desc")],
                 summary_contains: vec!["1 important", "Findings outside the diff", "Wrong side"],
                 ..case("off-diff on the old side")
+            },
+            Case {
+                findings: vec![finding("x` @org/team `y", 99, Side::New, "Path", "desc")],
+                summary_contains: vec!["`x' @\u{200D}org/team 'y:99`"],
+                ..case("off-diff path cannot leave its code span")
             },
             Case {
                 findings: vec![finding("src/a.rs", 7, Side::New, "Title", "desc")],

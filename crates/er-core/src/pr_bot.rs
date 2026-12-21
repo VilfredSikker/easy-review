@@ -191,9 +191,12 @@ pub fn stored_credentials(listing: &str, ci: bool) -> Vec<String> {
         } else if (lower.starts_with("remote.")
             && (lower.ends_with(".url") || lower.ends_with(".pushurl"))
             && url_has_credential(value))
-            || (lower.starts_with("url.") && (url_has_credential(key) || url_has_credential(value)))
+            || (lower.starts_with("url.")
+                && (url_has_credential(url_section_target(key)) || url_has_credential(value)))
         {
             Some("a URL with credentials")
+        } else if holds_github_token(key) || holds_github_token(value) {
+            Some("a GitHub token")
         } else if ci
             && lower.starts_with("credential.")
             && lower.ends_with("helper")
@@ -204,7 +207,7 @@ pub fn stored_credentials(listing: &str, ci: bool) -> Vec<String> {
             None
         };
         if let Some(reason) = reason {
-            let shown = if lower.starts_with("url.") {
+            let shown = if lower.starts_with("url.") || holds_github_token(key) {
                 "url.<redacted>".to_string()
             } else {
                 key.to_string()
@@ -216,6 +219,21 @@ pub fn stored_credentials(listing: &str, ci: bool) -> Vec<String> {
         }
     }
     found
+}
+
+fn url_section_target(key: &str) -> &str {
+    let inner = key.get(4..).unwrap_or_default();
+    inner.rsplit_once('.').map_or(inner, |(target, _)| target)
+}
+
+fn holds_github_token(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .any(|word| {
+            word.len() >= 20
+                && GITHUB_TOKEN_PREFIXES
+                    .iter()
+                    .any(|prefix| word.starts_with(prefix))
+        })
 }
 
 fn url_has_credential(text: &str) -> bool {
@@ -577,6 +595,19 @@ mod tests {
                     "global",
                     "url.https://u:SECRET@github.com/.insteadof\nhttps://github.com/",
                 ),
+                (
+                    "system",
+                    "url.https://ghs_SECRET@github.com/.insteadof\nhttps://github.com/",
+                ),
+                (
+                    "local",
+                    "url.https://github.com/.insteadOf\nhttps://ghs_SECRET@github.com/",
+                ),
+                (
+                    "local",
+                    "http.https://github.com/.proxyauth\nghp_SECRETSECRETSECRETSECRET",
+                ),
+                ("local", "core.hookspath\n/tmp/ghs_hooks"),
                 ("local", "remote.ssh.url\nssh://git@github.com/o/r"),
                 ("local", "remote.scp.url\ngit@github.com:o/r.git"),
                 ("local", "remote.plain.url\nhttps://github.com/o/r"),
@@ -586,7 +617,7 @@ mod tests {
             ]),
             false,
         );
-        assert_eq!(found.len(), 5, "{found:?}");
+        assert_eq!(found.len(), 8, "{found:?}");
         assert!(
             found.iter().all(|line| !line.contains("SECRET")),
             "{found:?}"
@@ -594,6 +625,11 @@ mod tests {
         assert!(found[0].contains("local config http.https://github.com/.extraheader"));
         assert!(found[1].contains("worktree config"));
         assert!(found[4].contains("url.<redacted>"));
+        assert!(found[5].contains("system config url.<redacted>"));
+        assert!(found[6].contains("local config url.<redacted>"));
+        assert!(
+            found[7].contains("a GitHub token (local config http.https://github.com/.proxyauth)")
+        );
 
         let in_ci = stored_credentials(
             &listing(&[
