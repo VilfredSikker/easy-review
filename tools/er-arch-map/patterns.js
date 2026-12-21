@@ -51,9 +51,16 @@ function plLegend(dg) {
   return `<div class="pd-lg">${nk.has('n') ? '<span><i class="pd-sw n"></i>what the pattern adds</span>' : ''}${nk.has('o') ? '<span><i class="pd-sw o"></i>outside system</span>' : ''}${nk.has('s') ? '<span><i class="pd-sw s"></i>store</span>' : ''}${nk.has('q') ? '<span><i class="pd-sw q"></i>channel / queue</span>' : ''}${kinds.map(k => `<span><i class="pd-ln" style="border-top-color:${PD_EDGE[k][0]};border-top-style:${PD_EDGE[k][1] ? 'dashed' : 'solid'}"></i>${PD_EDGE[k][2]}</span>`).join('')}</div>`;
 }
 
+function plCredits(lid, p, v) {
+  const base = p.id.split(':')[0], own = (v.V.children || []).filter(k => k.kind !== 'external' && !k.virtual).length;
+  if (lid === 'composition-root') return base === 'hub' && p.name === 'Composition root';
+  if (lid === 'ports-adapters') return base === 'ports';
+  if (lid === 'big-ball-of-mud') return base === 'tangle' && (p.nodes || []).length >= 4 && (p.nodes || []).length * 2 >= own;
+  return true;
+}
 function plFound() {
-  const key = state.snap + '|' + state.func;
-  if (LIB.foundKey === key && LIB.found) return LIB.found;
+  const key = simKey() + '|' + state.func + '|' + !!S.ev;
+  if (LIB.foundKey === key && LIB.foundS === S && LIB.found) return LIB.found;
   const out = {}, save = [VW, PT, state.path];
   try {
     for (const l of sysLevels()) {
@@ -61,14 +68,14 @@ function plFound() {
       for (const p of list) {
         const base = p.id.split(':')[0];
         for (const lid of (PL_DET[base] || [])) {
-          if (lid === 'big-ball-of-mud' && base === 'tangle' && (p.nodes || []).length < 4) continue;
+          if (!plCredits(lid, p, v)) continue;
           (out[lid] = out[lid] || []).push({ level: l, pid: p.id, st: p.st, name: p.name, ev: p.ev });
         }
       }
     }
   } catch (e) { console.warn('pattern scan', e); }
   [VW, PT, state.path] = save;
-  LIB.found = out; LIB.foundKey = key; return out;
+  LIB.found = out; LIB.foundKey = key; LIB.foundS = S; return out;
 }
 const PL_STL = { holds: 'Holds', partly: 'Partly', against: 'Against the grain', neutral: 'Present' };
 
