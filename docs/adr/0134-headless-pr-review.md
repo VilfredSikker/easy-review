@@ -11,8 +11,8 @@ kept from the agents; this record covers what runs and what posts.
 
 Built: the Deep cap, the arbiter rule, the Confirmed and Important filter and
 the re-push listing, in `er review --pr` (ER-140b, ER-141b) over the pure
-posting plan in `crates/er-core/src/pr_bot_post.rs`. Not yet built: the
-workflow, which ER-142 adds.
+posting plan in `crates/er-core/src/pr_bot_post.rs`, and the workflow: the
+action in `action.yml` and the example in `docs/examples/pr-bot.yml` (ER-142).
 
 ## Decisions
 
@@ -27,8 +27,19 @@ workflow, which ER-142 adds.
   0003) points into the runner's temporary directory, so the job starts with
   no sidecars and leaves none behind. What a re-run needs is read back from
   the pull request, not from a cached bucket: a cache would carry one run's
-  output into the next, and a pull request from a fork could write into a
-  cache that a later run trusts.
+  output into the next, and a post that found an earlier run's stored review,
+  after a review that failed before storing its own, would post that review
+  against the new commit.
+- **Memory is the one thing carried between runs.** The review job restores
+  the repository's `memory.json` (ADR 0131) from the Actions cache before the
+  review and saves it after; nothing else in the storage root is cached, and
+  no code index is (ADR 0133). The trust boundary is the cache's own scope:
+  Actions keeps a cache that a `pull_request` run saves to that pull request's
+  merge ref, so a run reads only memory saved by earlier runs of the same pull
+  request or by its base branch. A file a prompt-injected agent rewrote
+  therefore reaches only later reviews of the pull request whose author
+  injected it, who can inject each run directly anyway; fork pull requests get
+  no run at all.
 - **The agent CLI authenticates with an API key held as an Actions secret.**
   The provider's key (for example `ANTHROPIC_API_KEY`) is a repository or
   organisation secret, passed only to the review step's environment. The agent
@@ -78,7 +89,9 @@ read hostile text, so the post job treats it as untrusted data: it parses it
 and runs nothing from it, no hook, path or config. The checkout it runs `git`
 in is its own.
 
-The CLI is built; ER-142 builds the two-job workflow.
+The CLI and the two-job workflow are built. The artifact holds only the
+storage root's `repos/`, so no `config.toml` or `agents.toml` crosses from the
+review job to the post job.
 
 - **Exit codes.** 0 when the review finished with no Important Confirmed
   finding, 1 when it has one, 2 on any error, an incomplete review included.

@@ -8,8 +8,8 @@ write` can post as the bot, approve, or push, so no agent may hold one.
 
 Built: the environment stripping, the credential and token checks, the author
 filter, mention neutralisation, and the split of `er review --pr` (review)
-from `er review --pr --post` (post, starting no agent). Not yet built: the
-two-job workflow, which ER-142 adds.
+from `er review --pr --post` (post, starting no agent), and the two-job
+workflow (`action.yml`, ER-142).
 
 ## Decisions
 
@@ -48,7 +48,8 @@ two-job workflow, which ER-142 adds.
   `core.hooksPath` in the checkout for the post step's `git` to run. A second
   job starts from a clean runner, checks out the head sha afresh, and takes
   only the review's storage as an artifact, which `--post` reads as data and
-  never executes.
+  never executes. It installs `er` itself rather than taking a binary from
+  the review job, and nothing that job wrote is cached for it to restore.
 - **Only the bot's own comments count as existing.** A comment matches a
   finding only when its author is the bot's login and its last line is a
   well-formed marker. Anyone can write the marker: with the marker alone, the
