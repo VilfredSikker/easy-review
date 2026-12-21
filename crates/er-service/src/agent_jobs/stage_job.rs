@@ -178,9 +178,8 @@ impl StageJob {
             effort_override,
         );
         let read_only_label = read_only_run_label(kind, host_write_diagram.is_some());
-        if strictly_read_only(kind) {
-            let label = read_only_label.unwrap_or("Importance");
-            validate_importance_user_config(label, family, &config_args)?;
+        if let Some(label) = strict_read_only_label(kind) {
+            validate_strict_read_only_user_config(label, family, &config_args)?;
         } else if let Some(label) = read_only_label {
             if family == CliFamily::Claude {
                 validate_claude_read_only_user_config(label, &config_args)?;
@@ -224,9 +223,9 @@ impl StageJob {
         if readonly_run && family == CliFamily::Claude {
             inject_claude_read_only_ceiling(&mut config_args);
         }
-        if strictly_read_only(kind) {
-            validate_importance_launch(
-                read_only_label.unwrap_or("Importance"),
+        if let Some(label) = strict_read_only_label(kind) {
+            validate_strict_read_only_launch(
+                label,
                 family,
                 &config_args,
                 opencode_env.as_ref(),
@@ -387,10 +386,18 @@ impl StageJob {
         };
         let spec = JobSpec {
             kind: background_job_kind(&kind),
-            provider: ProviderSpec {
-                program: agent_cmd.clone(),
-                args: agent_args,
-                env: opencode_env
+            provider: ProviderSpec::new(
+                agent_cmd.clone(),
+                agent_args,
+                if is_stream_json {
+                    er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
+                } else {
+                    er_agent::agent_runtime::OutputProtocol::Plain
+                },
+                timeout,
+            )
+            .with_env(
+                opencode_env
                     .iter()
                     .cloned()
                     .chain(
@@ -399,14 +406,7 @@ impl StageJob {
                             .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                     )
                     .collect(),
-                protocol: if is_stream_json {
-                    er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
-                } else {
-                    er_agent::agent_runtime::OutputProtocol::Plain
-                },
-                timeout,
-                strip_github_token: false,
-            },
+            ),
             prompt,
             work_dir: work_dir.clone(),
             workload: er_agent::agent_slots::Workload::Background,
@@ -498,6 +498,16 @@ impl StageJob {
                 .with_context(|| {
                     format!("{command_name}: failed to commit the importance table")
                 })?;
+        }
+        if kind == er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND {
+            super::memory_condense::commit_from_reply(
+                &output.text,
+                &*git,
+                &repo_root,
+                remote_repo.as_deref(),
+                &store,
+            )
+            .with_context(|| format!("{command_name}: failed to commit its memory proposals"))?;
         }
         if let Some(hw) = &host_write_diagram {
             let diagram = super::diagrams::validated_diagram_from_stdout(
@@ -609,22 +619,24 @@ pub(crate) const WRITABLE_TOOLS: &[&str] = &[
 ];
 
 pub(crate) fn background_run_is_read_only(task_kind: &str, host_write_diagram: bool) -> bool {
-    host_write_diagram || strictly_read_only(task_kind)
+    host_write_diagram || strict_read_only_label(task_kind).is_some()
 }
 
-fn strictly_read_only(task_kind: &str) -> bool {
-    task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND
-        || task_kind == er_agent::prompts::SETUP_DIGEST_TASK_KIND
+pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
+    match task_kind {
+        er_agent::prompts::IMPORTANCE_TASK_KIND => Some("Importance"),
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND => Some("Memory condense"),
+        er_agent::prompts::SETUP_DIGEST_TASK_KIND => Some("Setup digest"),
+        _ => None,
+    }
 }
 
 pub(crate) fn read_only_run_label(
     task_kind: &str,
     host_write_diagram: bool,
 ) -> Option<&'static str> {
-    if task_kind == er_agent::prompts::IMPORTANCE_TASK_KIND {
-        Some("Importance")
-    } else if task_kind == er_agent::prompts::SETUP_DIGEST_TASK_KIND {
-        Some("Setup digest")
+    if let Some(label) = strict_read_only_label(task_kind) {
+        Some(label)
     } else if host_write_diagram {
         Some("Diagram")
     } else {
@@ -657,7 +669,7 @@ pub(crate) fn claude_allowed_tools(
     }
 }
 
-pub(crate) fn validate_importance_launch(
+pub(crate) fn validate_strict_read_only_launch(
     label: &str,
     family: er_agent::argv::CliFamily,
     args: &[String],
@@ -786,7 +798,7 @@ pub(crate) fn validate_importance_launch(
     Ok(())
 }
 
-pub(crate) fn validate_importance_user_config(
+pub(crate) fn validate_strict_read_only_user_config(
     label: &str,
     family: er_agent::argv::CliFamily,
     args: &[String],
@@ -1159,6 +1171,7 @@ mod tests {
             assert_eq!(specs.len(), 1, "the job bypassed the sink");
             let spec = &specs[0];
             assert_eq!(spec.kind, er_agent::job::JobKind::Review);
+            assert!(spec.provider.strips_github_token());
             assert_eq!(spec.work_dir, target.repo_root);
             let staging = spec
                 .provider
@@ -1317,6 +1330,77 @@ mod tests {
         });
     }
 
+    fn memory_condense_job(
+        tmp: &std::path::Path,
+        stdout: String,
+        ports: &er_github::ports::Ports,
+    ) -> Result<()> {
+        let (_bucket, mut target) = bucket(tmp);
+        target.remote_repo = Some("northwind/ledger".into());
+        let config = claude_config();
+        let job = StageJob::prepare(
+            StageJobRequest {
+                kind: er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+                command_name: "memory-condense",
+                target: &target,
+                execution_root: None,
+                prompt: "condense".into(),
+                prepared_diff: false,
+                host_write_diagram: None,
+                scoped_stamp: None,
+                scoped_inputs: None,
+                staging: None,
+                config: &config,
+                selection: &AiSelection::default(),
+            },
+            &ports.git,
+            &ports.github,
+        )?;
+        let sink = RecordingSink {
+            specs: Mutex::new(Vec::new()),
+            outputs: Vec::new(),
+            stdout,
+        };
+        job.run(&sink, limits(), AgentRunHandle::new(), None)
+    }
+
+    fn stream_result(text: &str) -> String {
+        format!(
+            "{}\n{}\n",
+            serde_json::json!({"type": "system", "subtype": "init"}),
+            serde_json::json!({"type": "result", "result": text}),
+        )
+    }
+
+    #[test]
+    fn a_memory_condense_reply_lands_a_disabled_entry_and_one_without_a_block_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ports = er_github::ports::Ports::for_test();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let store = er_store::layout::store();
+            crate::agent_jobs::memory_condense::tests::seed_prs(&store, &[3, 5, 8]);
+            let failed = memory_condense_job(tmp.path(), stream_result("no block here"), &ports);
+            let message = format!("{:#}", failed.unwrap_err());
+            assert!(message.contains("memory proposal block"), "{message}");
+            assert!(er_store::kinds::memory::load_memory("northwind", "ledger", &store).is_none());
+
+            let reply = format!(
+                "{}\n{}\n{}",
+                er_core::memory_condense::MEMORY_CONDENSE_JSON_BEGIN,
+                serde_json::json!({"proposals": [
+                    {"repeat_key": "rk-overflow", "text": "Ledger sums are bounded."}
+                ]}),
+                er_core::memory_condense::MEMORY_CONDENSE_JSON_END,
+            );
+            memory_condense_job(tmp.path(), stream_result(&reply), &ports).unwrap();
+            let memory = er_store::kinds::memory::load_memory("northwind", "ledger", &store)
+                .expect("the condense job committed no memory");
+            assert_eq!(memory.entries.len(), 1);
+            assert_eq!(memory.entries[0].text, "Ledger sums are bounded.");
+            assert!(!memory.entries[0].enabled);
+        });
+    }
+
     fn assert_importance_refuses(
         family: CliFamily,
         valid_launch: &[&str],
@@ -1328,7 +1412,7 @@ mod tests {
                 .map(|arg| (*arg).to_string())
                 .collect::<Vec<_>>()
         };
-        validate_importance_launch(
+        validate_strict_read_only_launch(
             "Importance",
             family,
             &owned(valid_launch),
@@ -1338,13 +1422,13 @@ mod tests {
         .expect("the engine's own launch must pass");
         for flags in overrides {
             assert!(
-                validate_importance_user_config("Importance", family, &owned(flags)).is_err(),
+                validate_strict_read_only_user_config("Importance", family, &owned(flags)).is_err(),
                 "{family:?} config accepted {flags:?}"
             );
             let mut launch = owned(valid_launch);
             launch.extend(owned(flags));
             assert!(
-                validate_importance_launch(
+                validate_strict_read_only_launch(
                     "Importance",
                     family,
                     &launch,
@@ -1448,6 +1532,11 @@ mod tests {
                 Some("Importance"),
             ),
             ("diagram:flow", true, Some("Diagram")),
+            (
+                er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+                false,
+                Some("Memory condense"),
+            ),
             ("review", false, None),
             ("expert:security", false, None),
         ] {
@@ -1458,6 +1547,24 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn memory_condense_takes_the_strict_read_only_policy() {
+        let label =
+            strict_read_only_label(er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND)
+                .unwrap();
+        let refused =
+            validate_strict_read_only_launch(label, CliFamily::Other, &[], None, None).unwrap_err();
+        assert!(
+            refused.to_string().starts_with("Memory condense "),
+            "{refused}"
+        );
+        let writable = strings(&["--sandbox", "workspace-write", "--ignore-user-config"]);
+        assert!(
+            validate_strict_read_only_launch(label, CliFamily::Codex, &writable, None, None)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1549,7 +1656,7 @@ mod tests {
                 .expect_err(&format!("{args:?} was accepted"));
             assert!(err.to_string().starts_with("Diagram "), "{err}");
         }
-        let importance = validate_importance_launch(
+        let importance = validate_strict_read_only_launch(
             "Importance",
             CliFamily::Claude,
             &strings(&rejected[4]),
@@ -1603,7 +1710,7 @@ mod tests {
                 &["--config", "sandbox_mode=danger-full-access"],
             ],
         );
-        assert!(validate_importance_launch(
+        assert!(validate_strict_read_only_launch(
             "Importance",
             CliFamily::Codex,
             &["--sandbox", "read-only", "--ignore-user-config", "--yolo"].map(String::from),
@@ -1647,9 +1754,12 @@ mod tests {
 
     #[test]
     fn importance_refuses_a_custom_cli_family_whose_policy_is_unknown() {
-        assert!(validate_importance_user_config("Importance", CliFamily::Other, &[]).is_err());
         assert!(
-            validate_importance_launch("Importance", CliFamily::Other, &[], None, None).is_err()
+            validate_strict_read_only_user_config("Importance", CliFamily::Other, &[]).is_err()
+        );
+        assert!(
+            validate_strict_read_only_launch("Importance", CliFamily::Other, &[], None, None)
+                .is_err()
         );
     }
 

@@ -20,7 +20,17 @@ function prjSectionHtml() {
   return `<section><h2>Project rules</h2><p class="sub">Decisions written down for ${esc(S.repo ? S.repo.name : S.label)}. References they cover show as allowed, with the reason, instead of broken. Write one from any flagged reference on the Map. They live in this browser; copy them into architecture.json to share them.</p>
     ${rs.length ? `<div class="tblwrap"><table><thead><tr><th>Allows</th><th>Why</th><th>Written</th><th></th></tr></thead><tbody>${rs.map(r => `<tr><td class="mono" style="white-space:nowrap">${esc(r.fromName)} → ${esc(r.toName)}${r.kind ? ` <span class="note">(${esc(r.kind)})</span>` : ''}</td><td>${esc(r.why)}</td><td class="num">${esc(r.at)}${r.by === 'claude' ? ' · Claude' : ''}</td><td><button type="button" class="linkbtn" data-prjdel="${esc(r.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div><div class="row"><button type="button" class="openbtn" data-prjcopy>Copy as architecture.json exceptions</button><span class="note" id="prjCopied"></span></div>` : '<p class="note">No project rules yet.</p>'}</section>`;
 }
-function prjJson() { return JSON.stringify({ rules: { exceptions: prjRules().map(r => Object.assign({ from: r.fromName, to: r.toName }, r.kind ? { kind: r.kind } : {}, { why: r.why })) } }, null, 2); }
+function prjModelId(id) {
+  const ext = { 'x-net': 'network', 'x-disk': 'disk', 'x-ipc': 'ipc' }; if (ext[id]) return { id: ext[id] };
+  if (/^x-proc-/.test(id)) return { id: 'process:' + id.slice(7) }; if (/^x-svc-/.test(id)) return { id: 'service:' + id.slice(6) };
+  for (let x = id; x; x = parentOf(x)) { const n = byId[x]; if (!n || !(n.part || n.kind === 'group')) continue; if (x === id) return { id: segs(x).pop() };
+    const paths = []; const walk = c => { if (c.path) paths.push(c.path); (c.children || []).forEach(walk); }; walk(byId[id] || {});
+    if (!paths.length) return { id: segs(x).pop() }; let pre = paths[0].split('/'); if (paths.length === 1) return { id: segs(x).pop(), path: paths[0] };
+    for (const p of paths) { const q = p.split('/'); let k = 0; while (k < pre.length && k < q.length - 1 && pre[k] === q[k]) k++; pre = pre.slice(0, k); }
+    return { id: segs(x).pop(), path: pre.length ? pre.join('/') + '/**' : null }; }
+  return { id: segs(id).pop() || id };
+}
+function prjJson() { return JSON.stringify({ rules: { exceptions: prjRules().map(r => { const f = prjModelId(r.from), t = prjModelId(r.to); return Object.assign({ from: f.id, to: t.id }, r.kind ? { kind: r.kind } : {}, f.path ? { path: f.path } : {}, { why: r.why }); }) } }, null, 2); }
 function prjRerender() { cache = new Map(); if (S) { S.recCache = null; S.planCache = null; S.preCache = null; } render(); }
 document.addEventListener('click', ev => {
   if (typeof state === 'undefined') return; const q = s => ev.target.closest && ev.target.closest(s); let el;

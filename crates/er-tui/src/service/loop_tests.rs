@@ -348,6 +348,7 @@ impl Git for GatedGit {
         for_each_ref(root: &str, format: &str, sort: Option<&str>, pattern: &str) -> Result<String, GitError>;
         ls_remote(root: &str, remote: &str, refname: &str) -> Result<String, GitError>;
         config_get_regexp(root: &str, pattern: &str) -> Result<String, GitError>;
+        config_list_all(root: &str) -> Result<String, GitError>;
         rev_list_count(root: &str, range: &str) -> Result<String, GitError>;
         branch_merged(root: &str, base: &str) -> Result<String, GitError>;
     }

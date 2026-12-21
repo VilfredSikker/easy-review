@@ -59,6 +59,8 @@ struct FakeState {
     post_reply: Option<Result<CreatedComment, GhError>>,
     post_general: Option<Result<CreatedComment, GhError>>,
     issue_comments: Option<Result<Vec<IssueComment>, GhError>>,
+    update_issue_comment: Option<Result<(), GhError>>,
+    delete_issue_comment: Option<Result<(), GhError>>,
     viewer_login: Option<Result<String, GhError>>,
     push_comment: Option<Result<u64, GhError>>,
     push_comment_remote: Option<Result<u64, GhError>>,
@@ -360,6 +362,18 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_issue_comments(self, value: Result<Vec<IssueComment>, GhError>) -> Self {
         self.lock().issue_comments = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_update_issue_comment(self, value: Result<(), GhError>) -> Self {
+        self.lock().update_issue_comment = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_delete_issue_comment(self, value: Result<(), GhError>) -> Self {
+        self.lock().delete_issue_comment = Some(value);
         self
     }
 
@@ -1110,6 +1124,35 @@ impl GitHub for FakeGitHub {
         .issue_comments
         .clone()
         .unwrap_or_else(|| Err(unscripted("issue_comments")))
+    }
+
+    fn update_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+        body: &str,
+    ) -> Result<(), GhError> {
+        self.record(format!(
+            "update_issue_comment(owner={owner:?}, repo={repo:?}, comment_id={comment_id:?}, body={body:?})"
+        ))
+        .update_issue_comment
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("update_issue_comment")))
+    }
+
+    fn delete_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+    ) -> Result<(), GhError> {
+        self.record(format!(
+            "delete_issue_comment(owner={owner:?}, repo={repo:?}, comment_id={comment_id:?})"
+        ))
+        .delete_issue_comment
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("delete_issue_comment")))
     }
 
     fn viewer_login(&self, repo_root: Option<&str>) -> Result<String, GhError> {

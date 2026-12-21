@@ -1,12 +1,11 @@
 //! The run commands: review lenses, the tour, a diagram, the importance
-//! ranking, scoped reviews, validation and a note sent to the agent. Each
+//! ranking, scoped reviews, validation and the findings fix. Each
 //! names a tab, or takes the registry's active one, and hands that tab's
 //! published content to er-service, which plans every run onto the task host
 //! (ADR 0074).
 
 use er_protocol::ErError;
 use er_service::runs::diagram::DiagramAsk;
-use er_service::runs::note::NoteAsk;
 use er_service::runs::scoped::ScopedAsk;
 use er_service::runs::RunTab;
 
@@ -33,6 +32,13 @@ pub fn importance(
     wire: Option<er_protocol::TabKey>,
 ) -> Result<(), ErError> {
     on(desktop, wire, er_service::runs::importance)
+}
+
+pub fn memory_condense(
+    desktop: &DesktopState,
+    wire: Option<er_protocol::TabKey>,
+) -> Result<(), ErError> {
+    on(desktop, wire, er_service::runs::memory_condense)
 }
 
 /// Generates one diagram; the host writes the agent's JSON into the
@@ -85,19 +91,6 @@ pub fn validate(
     scope: String,
 ) -> Result<(), ErError> {
     on(desktop, wire, |run| er_service::runs::validate(run, &scope))
-}
-
-/// Hands note `note_id` and its replies to the agent to carry out in the
-/// tab's working tree (ADR 0031), the note read from the tab's AI section.
-pub fn send_note(
-    desktop: &DesktopState,
-    wire: Option<er_protocol::TabKey>,
-    note_id: String,
-) -> Result<(), ErError> {
-    let ask = NoteAsk::new(note_id)?;
-    on(desktop, wire, |run| {
-        er_service::runs::note::send_note(run, ask)
-    })
 }
 
 pub fn fix_findings(

@@ -238,6 +238,101 @@ From running ink-booking and tech-professor with and without an architecture.jso
 - er Map: a connection made only of requests closes no loop and does not count towards a merge. The emit() regression
   test's real-loop case now turns the commands into imports too, so both directions are imports.
 
+## Added in 2026.12.19.1
+
+For running on a repo cloned for review, which may be hostile:
+
+- git runs with `core.fsmonitor`, hooks and every configured filter driver turned off (through `GIT_CONFIG_*`, so a
+  driver name cannot break the override), diffs run with `--no-ext-diff --no-textconv`, and submodules are left alone.
+  Reading the config executes nothing. If the filter drivers cannot be listed (a malformed or oversized config),
+  the script stops and scans nothing. Git older than 2.31 ignores `GIT_CONFIG_*`, so there the override is passed as
+  `-c` arguments, and a driver name `-c` cannot carry (one with `=`) stops the run.
+- Globs (architecture.json parts, `nonFunctional`, exception paths, knip entries, `import.meta.glob`) are matched in
+  linear time instead of as backtracking regexes. A glob over 500 characters, or one whose braces expand to more than
+  256 patterns, is skipped with a warning, before any expansion. Every glob in a list now matches a folder by its path; only the first did.
+- File names put into a RegExp (Nuxt components, Svelte props) are escaped.
+- The line scans stay linear on crafted source: line-anchored regexes no longer let `\s` cross lines, unterminated
+  `use`, `import (`, `from … import (`, `packages = [`, `#[cfg(` and brace scans stop instead of rescanning the
+  file, and non-code reads are capped at 2 MB. The base side of a change is capped at 1.5 MB, like the head.
+- The comment stripper follows Rust nested block comments and `br"…"` raw strings, Go raw strings and JS
+  template `${…}` expressions, so code after them is no longer hidden.
+- Code files over 1.5 MB and `*.min.js` / `*.bundle.js` files are named in the warnings.
+- A file the repo itself marks as generated, test or tooling (a header comment, architecture.json or a build
+  script) that production code imports keeps its outside-system references as production, with a warning.
+- A spawned program with a path is its own outside system (`/tmp/.x/git`, not `git`) and is never the OS opener.
+- Maps keyed by crate and shell-variable names have no prototype, and control characters are escaped in what the
+  script prints.
+- The export carries `repo.root`, the repository's first commit (empty before the first commit).
+
+In the page, for an imported file that may be hostile:
+
+- Project rules are saved per repository (`er-rules:<name>@<first commit>`), so another repo with the same name
+  does not inherit them; rules saved under the name alone move to the new key the first time that repo loads. A rule covers the parts it names, not any
+  folder that happens to share a part's name.
+- Exception globs match in linear time, with the same `**` meaning as the extractor.
+- Imported rows are checked before use: a bad file row keeps its place so later indexes still point at the right
+  file, file categories outside the known four are dropped, and mentions, ADRs, tables, entries, orphans,
+  externals and warnings of the wrong shape are dropped. Maps keyed by folder or part names have no prototype.
+- The suggestion id and verdict are escaped in the version bar and chat cards.
+- The page sets a Content Security Policy (no plugins, no `<base>`, no forms, scripts only from the page and
+  the elkjs path on jsdelivr), loads no web fonts, and loads elkjs with a subresource-integrity hash.
+- The import dialog says what reaches the network: the chat and Diagram's Claude panel, and the elkjs download.
+- Claude's instructions no longer contain the repo's name or branch, say that tool output is data and not
+  instructions, and pass the current level as quoted data. A task update from Claude is a card the person applies.
+- The Architecture tab says no file writes were found in the scanned code, and what is not scanned, instead of
+  saying the repo writes no files.
+
+## Added in 2026.12.20.1
+
+Resolution and classification:
+
+- A crate with both `lib.rs` and `main.rs` is imported through its library. `[lib] name` (a Tauri v2 `app_lib`) and a
+  dependency renamed with `package =` name the crate they stand for. `src/bin/<name>/main.rs` and the `path` of
+  `[lib]`, `[[bin]]`, `[[example]]`, `[[test]]` and `[[bench]]` targets are entry points, and a crate root declares its
+  modules from its own folder. A binary is a code generator only when a word of its name is one (`gen-schema`, not `agent`).
+- `dist`, `build`, `out`, `target` and `vendor` are skipped only directly under the repo root or a folder with a manifest,
+  and `env`/`venv` only when they hold `pyvenv.cfg`; `src/build/` is source. Committed dependency and cache folders
+  (`bower_components`, `third_party`, `.yarn`, `Pods`, `.tox`, `*.egg-info`, …) are skipped too.
+- A tsconfig with `baseUrl` and no `paths` resolves bare imports from `baseUrl`. Nuxt `~/` and `@/` resolve to the
+  source folder (`srcDir`, or `app/` in the Nuxt 4 layout), `~~/` and `@@/` to the project root, and `package.json`
+  `imports` resolve `#subpath` specifiers. Nuxt auto-imports find components under the source folder, `.client` and
+  `.server` ones included, in one pass per file.
+- Python import roots include the folder above each top-level package and any folder with `manage.py`,
+  `requirements*.txt` or `setup.cfg`, so a project in a subfolder resolves its absolute imports.
+- `tasks.py` is tooling only when it imports invoke (Celery's are production), `app.config.*` is runtime code, and
+  `got`/`ky` are network calls only under the name the file imports them as.
+- A route-convention name (`page`, `layout`, `route`, `loading`, `error`) makes an entry only as the whole file name.
+- Shell scripts resolve paths from the caller's folder (the repo root) first and their own folder second, or only
+  from their own folder when they `cd "$(dirname "$0")"`.
+- A malformed `architecture.json` names the entry it skipped instead of crashing; one that is not an object stops the run.
+  Declared parts expand braces and read `globs`, and `[` no longer counts as a glob when ranking specificity.
+  Inferred parts that would share an id (`src/files` and `src (files)`) get distinct ids.
+- A file's line count no longer counts the empty line after its final newline. A run on a subfolder maps the whole
+  repository. File names that are not valid UTF-8 are named in the warnings. A detached HEAD is named after the remote
+  branch at that commit, then the one it was checked out as, then the nearest that holds it.
+- `stripJsonc` drops trailing commas outside strings only.
+- `architecture.json` keys named `__proto__` are skipped with a warning, exceptions keep `from`, `to`, `path`, `why`, `kind` and `reason`, flows keep `name`, `description` and string steps, and decisions keep objects with a `ref` or `title` whose `ref`, `title`, `door` and `why` are strings.
+- A changed file that cannot be read at the base (over 1.5 MB, or git failed) is named in a warning instead of dropping out silently; base blobs are read in batches of at most 256 MB.
+
+Change:
+
+- A renamed file's base side resolves from its old path. The base side runs the IPC and Nuxt auto-import passes as well as
+  the import scan, and events are paired across the whole base tree, so a new `invoke`, `listen` or auto-imported
+  component shows. A `--base` with no merge base with HEAD (a shallow clone) computes no change and says why, instead of
+  diffing against the base tip. The summary counts dependencies that are new or gone, not references that grew.
+- The default output file (`*.er-arch.json`, `*.architecture.draft.json`) does not make the next run dirty, and is not read as a mention.
+
+Performance, so large repos and large changes stay linear:
+
+- Base files are read with two `git cat-file --batch` calls instead of one `git show` per file, and a changed file's
+  head edges come from an index instead of a scan of every edge.
+- Inferred part assignment is memoised per layer, and a file's package comes from walking its folders.
+- tsconfig and nearest-folder lookups are cached per folder, and a bare import finds its workspace package by name.
+- Python module roots are found by walking each file's folders. The Python config scan runs only when the repo has
+  Python, and checks the size before reading.
+- Dotted file-name stems (`api.client`) are found by splitting each file once, as plain words already were.
+- A Svelte prop traced to `fetch()` looks only at the files that render that component.
+
 ## Checking er Map
 
 Tests: `node --test 'tools/er-arch-map/test/*.test.mjs'`. They drive the page in headless Chrome with Playwright from

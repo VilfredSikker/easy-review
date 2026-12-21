@@ -293,7 +293,7 @@ pub const fn normalize_line_end(
     }
 }
 
-fn side_range_text(
+pub(crate) fn side_range_text(
     hunk: &DiffHunk,
     line: usize,
     line_end: Option<usize>,

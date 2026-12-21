@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use er_core::review::{Finding, RiskLevel};
 use er_protocol::ErError;
 
-use super::note::{checked_out, send_note_blocked, tree_busy};
+use super::tree::{checked_out, tree_busy, tree_edit_blocked};
 use super::{agent, target, RunTab};
 use crate::tasks::refused;
 
@@ -14,7 +14,7 @@ pub const FIX_CAP: usize = 20;
 pub fn fix_findings(run: &RunTab<'_>, finding_ids: Option<&[String]>) -> Result<(), ErError> {
     let content = run.content;
     let resolved = &content.tab;
-    send_note_blocked(
+    tree_edit_blocked(
         "Fix open findings",
         content.context.is_remote,
         checked_out(content),
@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn fix_refuses_remote_and_unchecked_out() {
         let blocked = |remote, checked_out| {
-            send_note_blocked("Fix open findings", remote, checked_out, "/repo")
+            tree_edit_blocked("Fix open findings", remote, checked_out, "/repo")
         };
         assert_eq!(blocked(false, Some("/repo")), Ok(()));
         let remote = blocked(true, Some("/repo")).unwrap_err();
@@ -237,11 +237,9 @@ mod tests {
             started_at_ms: 0,
             finished_at_ms: None,
         };
-        let note = super::super::note::SEND_NOTE_COMMAND;
-        assert!(tree_busy(&[row(note, "/b", "running")], "/b").is_some_and(|m| m.contains("note")));
         assert!(tree_busy(&[row(FIX_FINDINGS_COMMAND, "/b", "running")], "/b").is_some());
-        assert!(tree_busy(&[row(note, "/b", "done")], "/b").is_none());
-        assert!(tree_busy(&[row(note, "/other", "running")], "/b").is_none());
+        assert!(tree_busy(&[row(FIX_FINDINGS_COMMAND, "/b", "done")], "/b").is_none());
+        assert!(tree_busy(&[row(FIX_FINDINGS_COMMAND, "/other", "running")], "/b").is_none());
         assert!(tree_busy(&[row("review", "/b", "running")], "/b").is_none());
     }
 
@@ -322,10 +320,6 @@ mod tests {
         assert_eq!(
             crate::tasks::completed(FIX_FINDINGS_COMMAND, "feat/x"),
             "fix-findings completed (feat/x): run Validate to close what it fixed"
-        );
-        assert_eq!(
-            crate::tasks::completed("send-to-agent", "feat/x"),
-            "send-to-agent completed (feat/x)"
         );
     }
 

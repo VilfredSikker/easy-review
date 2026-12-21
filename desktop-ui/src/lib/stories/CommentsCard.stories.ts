@@ -41,6 +41,7 @@ export const GithubOnlyOutdated: Story = {
           stale: true,
           detached: true,
           unverified: false,
+          changed_since: false,
           resolved: false,
           root: {
             id: "gh-thread-1",
