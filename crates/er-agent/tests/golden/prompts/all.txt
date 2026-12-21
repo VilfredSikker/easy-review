@@ -2737,7 +2737,7 @@ You are a code review triage agent for scope `branch`. Scan broadly and write ro
 ### Scope
 - Investigate only within the repository checkout you were started in and the artifacts in the output directory. Do **not** run filesystem-wide searches (`find /`, scanning unrelated project directories) and do **not** `git clone` this or any other repository to a new location.
 - If you were given a prepared PR diff and this working tree does not contain the PR's commits, fetch the ref once — `git fetch origin pull/<N>/head:refs/er/pr-<N>` — then read with `git show refs/er/pr-<N>:<path>` and `git grep <pattern> refs/er/pr-<N>`. **Never** `git checkout` / `git switch`: the user is working in this tree.
-- If you are not inside a repository checkout at all, the prepared diff plus `gh` (`gh pr view`, `gh api repos/<owner>/<repo>/contents/<path>?ref=<sha>`) is your only evidence. Do not go looking for a copy of the repo on disk — grade the finding by the rubric, and give a `verification_plan` if it lands at `tentative`.
+- If you are not inside a repository checkout at all, the prepared diff is your only evidence. Do not go looking for a copy of the repo on disk — grade the finding by the rubric, and give a `verification_plan` if it lands at `tentative`.
 
 ### Repository review rules
 - If `review-md.md` exists in the output directory, read it before reviewing. It holds this repository's `REVIEW.md` files as of the base branch, collected by er.
@@ -2885,7 +2885,7 @@ You are a code reviewer. Perform a thorough review of the prepared diff and writ
 ### Scope
 - Investigate only within the repository checkout you were started in and the artifacts in the output directory. Do **not** run filesystem-wide searches (`find /`, scanning unrelated project directories) and do **not** `git clone` this or any other repository to a new location.
 - If you were given a prepared PR diff and this working tree does not contain the PR's commits, fetch the ref once — `git fetch origin pull/<N>/head:refs/er/pr-<N>` — then read with `git show refs/er/pr-<N>:<path>` and `git grep <pattern> refs/er/pr-<N>`. **Never** `git checkout` / `git switch`: the user is working in this tree.
-- If you are not inside a repository checkout at all, the prepared diff plus `gh` (`gh pr view`, `gh api repos/<owner>/<repo>/contents/<path>?ref=<sha>`) is your only evidence. Do not go looking for a copy of the repo on disk — grade the finding by the rubric, and give a `verification_plan` if it lands at `tentative`.
+- If you are not inside a repository checkout at all, the prepared diff is your only evidence. Do not go looking for a copy of the repo on disk — grade the finding by the rubric, and give a `verification_plan` if it lands at `tentative`.
 
 ### Repository review rules
 - If `review-md.md` exists in the output directory, read it before reviewing. It holds this repository's `REVIEW.md` files as of the base branch, collected by er.
