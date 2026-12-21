@@ -268,6 +268,15 @@ pub trait GitHub: Send + Sync {
         pr: u64,
         repo_root: Option<&str>,
     ) -> Result<Vec<IssueComment>, GhError>;
+    fn update_issue_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        comment_id: u64,
+        body: &str,
+    ) -> Result<(), GhError>;
+    fn delete_issue_comment(&self, owner: &str, repo: &str, comment_id: u64)
+        -> Result<(), GhError>;
     fn viewer_login(&self, repo_root: Option<&str>) -> Result<String, GhError>;
     fn push_comment(
         &self,

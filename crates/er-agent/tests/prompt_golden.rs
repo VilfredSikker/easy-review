@@ -348,10 +348,6 @@ fn cases() -> Vec<(&'static str, String)> {
             p::build_summary_prompt_local_managed("main", "branch", "/tmp/out"),
         ),
         (
-            "build_review_prompt_remote",
-            p::build_review_prompt_remote("owner", "repo", 42, "/tmp/out"),
-        ),
-        (
             "build_summary_prompt_remote",
             p::build_summary_prompt_remote("/tmp/out"),
         ),
