@@ -14,6 +14,8 @@ use er_service::front_end::preview_key::{file_preview_key, preview_context_key};
 use er_service::front_end::TabKey;
 use er_service::{AnnotationKind, AnnotationTarget, Reply, ReviewArtifact, TabContent};
 
+use er_service::app_records::SidebarOwner as _;
+
 use super::content_routes;
 use super::send::Routed;
 use crate::state::DesktopState;
@@ -244,9 +246,43 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
                     finding_id,
                     disposition: disposition_kind(disposition),
                     reason,
+                    remember: false,
                 }
             })),
         ),
+        Command::DismissFindingAndRemember {
+            tab,
+            view,
+            finding_id,
+            disposition,
+            reason,
+        } => {
+            let before = desktop.app_owner.versions();
+            let build = move |content: &TabContent| {
+                Ok(er_service::Command::DismissFinding {
+                    context: content.context.clone(),
+                    finding_id,
+                    disposition: disposition_kind(disposition),
+                    reason: Some(reason),
+                    remember: true,
+                })
+            };
+            let written = write(desktop, tab, Some(&view), build).map(|(mut ack, _)| {
+                desktop.app_owner.publish();
+                let after = desktop.app_owner.versions();
+                ack.changed.extend(
+                    after
+                        .into_iter()
+                        .filter(|entry| !before.contains(entry))
+                        .map(|(key, version)| ResourceChanged {
+                            key,
+                            version: ResourceVersion(version),
+                        }),
+                );
+                ack
+            });
+            return Routed::Applied(written);
+        }
         Command::ApplyFindingFix {
             tab,
             view,

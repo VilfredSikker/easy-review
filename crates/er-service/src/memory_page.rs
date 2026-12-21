@@ -1,0 +1,184 @@
+use er_core::dispositions::FindingDisposition;
+use er_core::memory::{self, MemoryEntry, MemorySource};
+use er_core::memory_edits::{self, EditRefused};
+use er_git::Git;
+use er_github::ports::Ports;
+use er_protocol as wire;
+use er_store::kinds::memory::{load_memory, update_memory};
+use er_store::ArtifactStore;
+
+use crate::handle::WorkspaceError;
+use crate::protocol::TabContext;
+
+fn store() -> ArtifactStore {
+    ArtifactStore::new(er_store::root::storage_root())
+}
+
+pub fn tab_remote(git: &dyn Git, context: &TabContext) -> Option<String> {
+    let (owner, repo) =
+        crate::memory_prompt::owner_repo(git, &context.repo_root, context.remote_repo.as_deref())?;
+    Some(format!("{owner}/{repo}"))
+}
+
+fn owner_repo(remote: &str) -> Result<(String, String), String> {
+    er_github::RepoSlug::parse(remote.trim())
+        .map(|slug| (slug.owner, slug.repo))
+        .ok_or_else(|| format!("Memory needs a GitHub repository, not {remote:?}"))
+}
+
+pub fn memory_resource(remote: &str) -> wire::Memory {
+    let Ok((owner, repo)) = owner_repo(remote) else {
+        return wire::Memory::default();
+    };
+    let entries = load_memory(&owner, &repo, &store())
+        .map(|memory| memory.entries)
+        .unwrap_or_default();
+    wire_memory(er_core::slug::repo_name(&owner, &repo), &entries)
+}
+
+fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
+    let sent = memory::sent_entry_ids(entries);
+    let not_sent = memory::enabled_entries(entries).omitted;
+    let mut rows: Vec<wire::MemoryRow> = entries
+        .iter()
+        .map(|entry| wire::MemoryRow {
+            id: entry.id.clone(),
+            text: entry.text.clone(),
+            source: match entry.source {
+                MemorySource::Setup => wire::MemorySource::Setup,
+                MemorySource::Learned => wire::MemorySource::Learned,
+                MemorySource::User => wire::MemorySource::User,
+                MemorySource::Unknown(_) => wire::MemorySource::Other,
+            },
+            enabled: entry.enabled,
+            edited: entry.edited,
+            sent: sent.contains(&entry.id.as_str()),
+            updated_at: entry.updated_at.clone(),
+            evidence: u64::try_from(entry.evidence.len()).unwrap_or(u64::MAX),
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        b.updated_at
+            .cmp(&a.updated_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    wire::Memory {
+        repo,
+        entries: rows,
+        not_sent: u64::try_from(not_sent).unwrap_or(u64::MAX),
+    }
+}
+
+fn core_edit(edit: wire::MemoryEdit) -> memory_edits::MemoryEdit {
+    match edit {
+        wire::MemoryEdit::Add { text } => memory_edits::MemoryEdit::Add { text },
+        wire::MemoryEdit::Edit { id, text } => memory_edits::MemoryEdit::Edit { id, text },
+        wire::MemoryEdit::SetEnabled { id, enabled } => {
+            memory_edits::MemoryEdit::SetEnabled { id, enabled }
+        }
+        wire::MemoryEdit::Delete { id } => memory_edits::MemoryEdit::Delete { id },
+    }
+}
+
+fn changed(
+    remote: &str,
+    change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), EditRefused>,
+) -> Result<(), String> {
+    let (owner, repo) = owner_repo(remote)?;
+    let mut refused = None;
+    update_memory(&owner, &repo, &store(), |entries| {
+        let mut next = entries.clone();
+        match change(&mut next) {
+            Ok(()) => *entries = next,
+            Err(error) => refused = Some(error),
+        }
+    })
+    .map_err(|error| format!("Failed to write memory: {error:#}"))?;
+    refused.map_or(Ok(()), |error| Err(error.to_string()))
+}
+
+pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<(), String> {
+    let edit = core_edit(edit);
+    changed(remote, |entries| memory_edits::apply(entries, edit))
+}
+
+pub(crate) fn dismiss(
+    git: &dyn Git,
+    context: &TabContext,
+    finding_id: &str,
+    disposition: er_core::dispositions::DispositionKind,
+    reason: Option<&str>,
+    remember: bool,
+) -> Result<(), WorkspaceError> {
+    let remote = if remember {
+        if disposition.keeps_finding() || reason.is_none_or(|why| why.trim().is_empty()) {
+            return Err(WorkspaceError::Failed(
+                "Remembering a dismissal needs the reason it was dismissed".into(),
+            ));
+        }
+        Some(tab_remote(git, context).ok_or_else(no_repo)?)
+    } else {
+        None
+    };
+    let record =
+        crate::finding_writes::dismiss_finding_recorded(context, finding_id, disposition, reason)?;
+    let Some(remote) = remote else {
+        return Ok(());
+    };
+    let not_written = |why: String| {
+        WorkspaceError::Failed(format!(
+            "The finding was dismissed, but memory was not written: {why}"
+        ))
+    };
+    let record = record.ok_or_else(|| not_written("er kept no record of the answer".into()))?;
+    remember_dismissal(&remote, &record, context.pr_number).map_err(not_written)
+}
+
+fn remember_dismissal(
+    remote: &str,
+    record: &FindingDisposition,
+    pr: Option<u64>,
+) -> Result<(), String> {
+    changed(remote, |entries| {
+        memory_edits::remember_dismissal(entries, record, pr).map(drop)
+    })
+}
+
+pub(crate) fn dismiss_for_tab(
+    ports: &Ports,
+    context: &TabContext,
+    finding_id: &str,
+    disposition: er_core::dispositions::DispositionKind,
+    reason: Option<&str>,
+    remember: bool,
+) -> Result<(), WorkspaceError> {
+    dismiss(
+        &*ports.git,
+        context,
+        finding_id,
+        disposition,
+        reason,
+        remember,
+    )
+}
+
+pub(crate) fn read_for_tab(ports: &Ports, context: &TabContext) -> wire::Memory {
+    tab_remote(&*ports.git, context).map_or_else(wire::Memory::default, |remote| memory_resource(&remote))
+}
+
+pub(crate) fn edit_for_tab(
+    ports: &Ports,
+    context: &TabContext,
+    edit: wire::MemoryEdit,
+) -> Result<wire::Memory, WorkspaceError> {
+    let remote = tab_remote(&*ports.git, context).ok_or_else(no_repo)?;
+    edit_memory(&remote, edit).map_err(WorkspaceError::Failed)?;
+    Ok(memory_resource(&remote))
+}
+
+pub(crate) fn no_repo() -> WorkspaceError {
+    WorkspaceError::Failed("This tab has no GitHub repository to remember for".into())
+}
+
+#[cfg(test)]
+mod tests;

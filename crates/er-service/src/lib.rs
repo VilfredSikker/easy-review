@@ -52,6 +52,7 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+pub mod memory_page;
 mod memory_prompt;
 mod model_discovery;
 mod os_launch;

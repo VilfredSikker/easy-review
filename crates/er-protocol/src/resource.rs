@@ -4,7 +4,7 @@ use ts_rs::TS;
 use crate::{
     AnnotationScreenshot, Annotations, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns,
     AvailableBranches, AvailablePrs, Branches, DiffPaths, FileHunks, FilePreview, ImagePreview,
-    Inbox, Jobs, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics, ReviewJson,
+    Inbox, Jobs, Memory, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics, ReviewJson,
     ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow, TabView,
     TaskLog, UiAnnotations, Worktrees,
 };
@@ -121,6 +121,9 @@ pub enum ResourceKey {
     Analytics {
         remote: String,
     },
+    Memory {
+        remote: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -160,6 +163,7 @@ pub enum Resource {
     PendingReview(Box<PendingReview>),
     ReviewFlowRun(ArenaRun),
     Analytics(RepoAnalytics),
+    Memory(Memory),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

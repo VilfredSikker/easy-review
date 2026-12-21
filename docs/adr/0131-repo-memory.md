@@ -174,6 +174,38 @@ teach the change rather than judge it, so a list of what not to report does not
 apply. MCP review kits hand their review instructions to an agent outside er,
 and whether repository memory leaves er that way is the owner's call.
 
+## The Memory page and remembering a dismissal
+
+Only a person's own commands change memory: the Memory page in the TUI and the
+desktop, and "dismiss and remember why" on a finding. Both are service
+commands, so neither front end writes the file, and er-mcp and the browser
+frame carry no memory write.
+
+- **Remembering a dismissal is one command.** It answers the finding through
+  the same dismissal that records the Disposition, then writes a user entry
+  from that record, so the record and the entry carry one `repeat_key` and one
+  `recorded_at`. It needs a typed reason and an answer that removes the
+  finding; a dismissal that cannot be remembered is refused before anything is
+  written, so it never half-lands. The entry is written enabled, because user
+  entries are, and the person typed the reason. Its text is
+  `Do not report "<title>" in <file>: dismissed as <answer>. Reason given:
+  <reason>`, so the entry still reads on its own in a prompt where the finding
+  is not.
+- **An edit makes the entry the person's.** Editing any entry's text sets
+  `edited`, so a later remembered dismissal of the same finding or a setup
+  re-run never overwrites what the person wrote. Disabling a learned entry also
+  sets it, which is the rejection the trust rule describes; disabling a setup
+  entry does not, so a re-run can still refresh its text.
+- **An entry longer than the prompt cap is refused.** An entry is never cut in
+  the prompt, so one over 4,096 bytes could never be sent.
+- **The page shows what the prompt leaves out.** Each row says whether the
+  prompt order admits it, and the page counts the enabled entries over the cap,
+  from the same admission the prompt uses.
+- **The desktop reads memory per repository.** The sidebar's owner publishes
+  `memory(remote)` like `analytics(remote)`: built on first read, rebuilt on
+  each publish, stamped only when it changed. A write from the TUI or the
+  condense rule reaches the page at the next publish.
+
 ## Considered Options
 
 - **The bare repo name as the key.** Rejected: two owners' `widgets`

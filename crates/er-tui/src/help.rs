@@ -1,4 +1,4 @@
-pub const ROWS: [(&str, &str, bool); 63] = [
+pub const ROWS: [(&str, &str, bool); 64] = [
     ("── Navigation ──", "", true),
     ("j / k", "Previous / next file", false),
     ("n / N", "Next / previous hunk", false),
@@ -59,6 +59,7 @@ pub const ROWS: [(&str, &str, bool); 63] = [
     ("g", "Git operations hub", false),
     ("a", "AI tools hub", false),
     ("v", "Verify hub", false),
+    ("M", "Memory: what reviews remember for this repo", false),
     (",", "Settings", false),
     ("── Staged Mode ──", "", true),
     ("c", "Commit", false),
