@@ -19,13 +19,20 @@ describe("DispositionMenu", () => {
     expect(src).toContain('placeholder="Why? (optional)"');
   });
 
+  it("offers to remember why once a reason is typed", () => {
+    expect(src).toContain('<input type="checkbox" bind:checked={remember} disabled={reason.trim() === ""} />');
+    expect(src).toContain("onanswer(disposition, given, kept);");
+  });
+
   it("offers Fixed only while the finding is open", () => {
     expect(src).toContain('disabled={choice.kind === "fixed" && resolved}');
   });
 
   it("is the finding card's one dismiss, sent with the answer", () => {
     expect(finding).toContain("<DispositionMenu resolved={finding.resolved} onanswer={dismiss} />");
-    expect(finding).toContain('app.cmd("dismiss_finding", dismissArgs(finding.id, disposition, reason))');
+    expect(finding).toContain(
+      "app.cmd(dismissCommand(disposition, reason, remember), dismissArgs(finding.id, disposition, reason))",
+    );
     expect(finding).not.toContain(">Dismiss finding</button>");
   });
 });

@@ -7,7 +7,7 @@
   interface Props {
     resolved: boolean;
     label?: string;
-    onanswer: (disposition: Disposition, reason: string) => void;
+    onanswer: (disposition: Disposition, reason: string, remember: boolean) => void;
   }
 
   const { resolved, label, onanswer }: Props = $props();
@@ -15,6 +15,7 @@
   let open = $state(false);
   let pos = $state({ top: 0, left: 0 });
   let reason = $state("");
+  let remember = $state(false);
 
   function toggle(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -25,12 +26,14 @@
   function close() {
     open = false;
     reason = "";
+    remember = false;
   }
 
   function answer(disposition: Disposition) {
     const given = reason;
+    const kept = remember;
     close();
-    onanswer(disposition, given);
+    onanswer(disposition, given, kept);
   }
 </script>
 
@@ -56,6 +59,13 @@
       aria-label="Reason (optional)"
       class="mx-3 my-1.5 w-[calc(100%-1.5rem)] bg-transparent border-b border-hairline text-[12px] text-fg-2 outline-none placeholder:text-muted"
     />
+    <label
+      class="mx-3 mb-1 flex items-center gap-1.5 text-[11.5px] {reason.trim() === '' ? 'text-muted' : 'text-fg-3'}"
+      title="Keep the reason in this repository's memory, so later reviews stop raising it"
+    >
+      <input type="checkbox" bind:checked={remember} disabled={reason.trim() === ""} />
+      Remember why for this repository
+    </label>
     {#each DISPOSITION_CHOICES as choice (choice.kind)}
       <button
         type="button"

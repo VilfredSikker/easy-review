@@ -2,7 +2,7 @@
   import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { baseName } from "$lib/shortFileName";
-  import { dismissArgs } from "$lib/dispositions";
+  import { dismissArgs, dismissCommand } from "$lib/dispositions";
   import type { Disposition } from "$lib/protocol/generated/Disposition";
   import DispositionMenu from "$lib/components/DispositionMenu.svelte";
   import { clip } from "./findingsPanel";
@@ -55,8 +55,8 @@
     void app.cmd(action.command, action.args);
   }
 
-  function dismiss(id: string, disposition: Disposition, reason: string) {
-    void app.cmd("dismiss_finding", dismissArgs(id, disposition, reason));
+  function dismiss(id: string, disposition: Disposition, reason: string, remember: boolean) {
+    void app.cmd(dismissCommand(disposition, reason, remember), dismissArgs(id, disposition, reason));
   }
 </script>
 
@@ -78,7 +78,7 @@
               <DispositionMenu
                 resolved={false}
                 label={actionLabel(row, "Dismiss")}
-                onanswer={(disposition, reason) => dismiss(row.id, disposition, reason)}
+                onanswer={(disposition, reason, remember) => dismiss(row.id, disposition, reason, remember)}
               />
             {:else if action.id === "delete"}
               <button
