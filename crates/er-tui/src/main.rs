@@ -7,6 +7,7 @@ mod os_launch;
 mod release_install;
 mod screen;
 mod service;
+mod setup_cli;
 mod ui;
 mod update;
 
@@ -69,6 +70,11 @@ enum Commands {
     },
     /// Download and install the latest release in place of this binary
     Update,
+    #[command(
+        about = "Read this repository's instruction files into its profile, risk rules and memory",
+        after_help = setup_cli::EXIT_HELP
+    )]
+    Setup(setup_cli::SetupArgs),
 }
 
 /// Restore the terminal before the default panic handler runs, so a panic
@@ -177,6 +183,9 @@ fn main() -> Result<()> {
             remove_desktop_app: !keep_apps,
         };
         return run_uninstall(yes, dry_run, opts);
+    }
+    if let Some(Commands::Setup(args)) = &cli.command {
+        std::process::exit(i32::from(setup_cli::run(args)));
     }
     if matches!(cli.command, Some(Commands::Update)) {
         return update::run();

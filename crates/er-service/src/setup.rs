@@ -14,6 +14,7 @@ use er_core::setup_digest::{parse_setup_digest, SetupDigest};
 use er_core::slug::repo_name;
 use er_core::task_target::BackgroundTaskTarget;
 use er_git::Git;
+use er_github::ports::Ports;
 use er_github::GitHub;
 use er_protocol::{ErError, TaskJob};
 use er_store::kinds::memory::update_memory;
@@ -49,6 +50,26 @@ pub struct SetupWrites {
     pub dropped: usize,
     pub memory: bool,
     pub profile: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupPlan {
+    pub request: SetupRequest,
+    pub commit: String,
+    pub instruction_files: Vec<String>,
+    pub unchanged: bool,
+}
+
+impl SetupPlan {
+    pub fn agent_calls(&self) -> usize {
+        if self.unchanged {
+            0
+        } else if self.instruction_files.is_empty() {
+            1
+        } else {
+            2
+        }
+    }
 }
 
 pub struct SetupRun<'a> {
@@ -98,6 +119,108 @@ impl SetupRequest {
             managed_local: true,
         }
     }
+}
+
+pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
+    let repo_root = ports
+        .git
+        .repo_root_in(dir)
+        .map_err(|error| anyhow::anyhow!("{dir} is not a git repository: {error}"))?;
+    let (owner, repo) = ports
+        .github
+        .get_repo_info(&*ports.git, &repo_root)
+        .map_err(|error| anyhow::anyhow!("cannot tell which GitHub repository this is: {error}"))?;
+    let default_branch = ports
+        .git
+        .detect_base_branch(&repo_root)
+        .map_err(|error| anyhow::anyhow!("cannot tell the default branch: {error}"))?;
+    let er_dir =
+        crate::tab_identity::local_branch_bucket_dir(&*ports.git, &repo_root, &default_branch)
+            .to_string_lossy()
+            .into_owned();
+    let request = SetupRequest {
+        repo_root,
+        default_branch,
+        owner,
+        repo,
+        er_dir,
+    };
+    request
+        .check()
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+    let commit = ports
+        .git
+        .rev_parse_commit(&request.repo_root, &request.default_branch)
+        .map_err(|error| {
+            anyhow::anyhow!("{} does not name a commit: {error}", request.default_branch)
+        })?;
+    let profile = scan_repo_profile(
+        &*ports.git,
+        &ProfileSource {
+            repo_root: &request.repo_root,
+            rev: &commit,
+            owner: &request.owner,
+            repo: &request.repo,
+        },
+    )?;
+    let unchanged = is_current(&er_store::layout::store(), &request, &profile)?;
+    let instruction_files = profile
+        .instruction_files
+        .iter()
+        .map(|file| file.path.clone())
+        .collect();
+    Ok(SetupPlan {
+        request,
+        commit,
+        instruction_files,
+        unchanged,
+    })
+}
+
+pub fn run_headless(
+    ports: &Ports,
+    request: &SetupRequest,
+    progress: &(dyn Fn(&str) + Sync),
+) -> anyhow::Result<SetupOutcome> {
+    let (config, load_error) = crate::config::load_global_config_checked();
+    if let Some(error) = load_error {
+        anyhow::bail!("{}", error.banner());
+    }
+    run_headless_with(ports, request, &config, &LocalJobSink, progress)
+}
+
+pub(crate) fn run_headless_with(
+    ports: &Ports,
+    request: &SetupRequest,
+    config: &ErConfig,
+    sink: &dyn JobSink,
+    progress: &(dyn Fn(&str) + Sync),
+) -> anyhow::Result<SetupOutcome> {
+    let selection = crate::runs::selection(config);
+    let store = er_store::layout::store();
+    std::thread::scope(|scope| {
+        let (log, lines) = std::sync::mpsc::channel::<AgentLogEntry>();
+        scope.spawn(move || {
+            for line in lines {
+                if matches!(line.source, AgentLogSource::Status) {
+                    progress(&line.text);
+                }
+            }
+        });
+        let outcome = run_setup(&SetupRun {
+            request,
+            git: &ports.git,
+            github: &ports.github,
+            store: &store,
+            config,
+            selection: &selection,
+            sink,
+            handle: AgentRunHandle::new(),
+            log: &log,
+        });
+        drop(log);
+        outcome
+    })
 }
 
 pub fn start(host: &TaskHost, hooks: &TaskHooks, request: SetupRequest) -> Result<String, ErError> {
@@ -325,7 +448,7 @@ fn stop_if_cancelled(run: &SetupRun<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn outcome_line(outcome: &SetupOutcome) -> String {
+pub fn outcome_line(outcome: &SetupOutcome) -> String {
     match outcome {
         SetupOutcome::Unchanged => {
             "setup: nothing changed since the last setup, so nothing was written".to_string()

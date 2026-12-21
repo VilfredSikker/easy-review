@@ -495,3 +495,75 @@ fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
         Ok(())
     })
 }
+
+fn ports() -> Ports {
+    Ports {
+        git: Arc::new(CliGit),
+        github: Arc::new(
+            er_github::FakeGitHub::default().with_get_repo_info(Ok((OWNER.into(), REPO.into()))),
+        ),
+    }
+}
+
+fn headless(fixture: &Fixture, agent: &Agent) -> anyhow::Result<(SetupOutcome, Vec<String>)> {
+    er_store::root::with_test_storage_root(&fixture.storage, || {
+        let lines = Mutex::new(Vec::new());
+        let outcome = run_headless_with(
+            &ports(),
+            &fixture.request,
+            &claude_config(),
+            agent,
+            &|line| lines.lock().unwrap().push(line.to_string()),
+        )?;
+        Ok((outcome, lines.into_inner().unwrap()))
+    })
+}
+
+#[test]
+fn the_plan_names_the_repo_the_commit_and_the_instruction_files_and_starts_no_agent(
+) -> anyhow::Result<()> {
+    let fixture = fixture();
+    let plan = er_store::root::with_test_storage_root(&fixture.storage, || {
+        plan(&ports(), fixture.repo.to_str().unwrap())
+    })?;
+
+    assert_eq!(plan.request.owner, OWNER);
+    assert_eq!(plan.request.repo, REPO);
+    assert_eq!(plan.request.default_branch, "main");
+    assert_eq!(plan.request.repo_root, fixture.request.repo_root);
+    assert_eq!(plan.commit.len(), 40);
+    assert_eq!(
+        plan.instruction_files,
+        ["CLAUDE.md", "docs/adr/0001-why.md"]
+    );
+    assert!(!plan.unchanged);
+    assert_eq!(plan.agent_calls(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_headless_run_writes_then_a_second_is_unchanged_and_writes_nothing() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+
+    let (first, lines) = headless(&fixture, &agent)?;
+    assert!(matches!(first, SetupOutcome::Written(_)), "{first:?}");
+    assert!(
+        lines.iter().any(|line| line.contains("reading main")),
+        "{lines:?}"
+    );
+    assert_eq!(agent.kinds().len(), 2);
+
+    let plan = er_store::root::with_test_storage_root(&fixture.storage, || {
+        plan(&ports(), fixture.repo.to_str().unwrap())
+    })?;
+    assert!(plan.unchanged);
+    assert_eq!(plan.agent_calls(), 0);
+
+    let before = mtimes(&fixture.storage);
+    let (second, _) = headless(&fixture, &agent)?;
+    assert_eq!(second, SetupOutcome::Unchanged);
+    assert_eq!(agent.kinds().len(), 2, "an unchanged run started an agent");
+    assert_eq!(mtimes(&fixture.storage), before);
+    Ok(())
+}
