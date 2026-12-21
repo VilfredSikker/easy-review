@@ -44,12 +44,13 @@ const log: Log = {
           { text: "}", own: false },
         ],
         events: [
-          { kind: "reply", at: hour(8), author: "AI", body_markdown: "Fixed by taking the max of the three.", id: "r1", disposition: null },
-          { kind: "resolved", at: hour(7), author: "", body_markdown: "", id: null, disposition: "fixed" },
+          { kind: "reply", at: hour(8), author: "AI", body_markdown: "Fixed by taking the max of the three.", id: "r1", disposition: null, commit: null },
+          { kind: "resolved", at: hour(7), author: "", body_markdown: "", id: null, disposition: "fixed", commit: null },
+          { kind: "linked_commit", at: hour(7), author: "", body_markdown: "", id: null, disposition: null, commit: "9f1c2ab7e0d4" },
         ],
       }),
     },
-    { entry: "commit", sha: "9f1c2ab7e0d4", short_sha: "9f1c2ab", subject: "Move the Log version with the diff and PR", author: "dev", at: hour(7) },
+    { entry: "commit", sha: "9f1c2ab7e0d4", short_sha: "9f1c2ab", subject: "Move the Log version with the diff and PR", author: "dev", at: hour(7), items: ["f1"] },
     {
       entry: "item",
       ...item({
@@ -63,7 +64,7 @@ const log: Log = {
           { text: "fn dismissed_item(key: &str, record: &FindingDisposition) -> wire::LogItem {", own: true },
           { text: "    let dismissal = wire::LogEvent {", own: true },
         ],
-        events: [{ kind: "lines_changed", at: "", author: "", body_markdown: "", id: null, disposition: null }],
+        events: [{ kind: "lines_changed", at: "", author: "", body_markdown: "", id: null, disposition: null, commit: null }],
       }),
     },
     {
@@ -77,7 +78,7 @@ const log: Log = {
         severity: "low",
         status: "dismissed",
         commit: null,
-        events: [{ kind: "dismissed", at: hour(2), author: "", body_markdown: "Tabs are few.", id: null, disposition: "does_not_matter" }],
+        events: [{ kind: "dismissed", at: hour(2), author: "", body_markdown: "Tabs are few.", id: null, disposition: "does_not_matter", commit: null }],
       }),
     },
     {

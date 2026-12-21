@@ -65,6 +65,7 @@ fn logged(hash: &str) -> er_git::CommitInfo {
         dels: 1,
         is_merge: false,
         diffstat_known: true,
+        er_items: Vec::new(),
     }
 }
 

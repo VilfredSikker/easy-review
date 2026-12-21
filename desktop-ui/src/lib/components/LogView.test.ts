@@ -24,6 +24,12 @@ describe("LogView", () => {
     expect(src).toContain("entry.short_sha");
   });
 
+  it("shows each linked commit on its item and each commit's linked items in the list", () => {
+    expect(src).toContain('event.kind === "linked_commit" && commitSubject(log, event.commit)');
+    expect(src).toContain("{linkedItemsLabel(entry.items)}");
+    expect(src).toContain("onclick={() => choose(entry.items[0])}");
+  });
+
   it("keeps closed items in the list, dimmed with a muted token", () => {
     expect(src).toContain("{isClosed(entry.status) ? 'text-fg-3' : 'text-fg'}");
     expect(src).not.toContain("opacity-");

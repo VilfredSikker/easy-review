@@ -76,6 +76,7 @@ mod tests {
             dels: 3,
             is_merge: false,
             diffstat_known: true,
+            er_items: Vec::new(),
         }
     }
 

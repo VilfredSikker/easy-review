@@ -9,7 +9,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 const KEY = 5;
 
 const LOG: Log = {
-  entries: [{ entry: "commit", sha: "abc", short_sha: "abc", subject: "s", author: "a", at: "" }],
+  entries: [{ entry: "commit", sha: "abc", short_sha: "abc", subject: "s", author: "a", at: "", items: [] }],
 };
 
 function backend(version: number, log: Log) {

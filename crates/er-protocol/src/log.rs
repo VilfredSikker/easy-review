@@ -67,6 +67,7 @@ pub struct LogEvent {
     pub body_markdown: String,
     pub id: Option<String>,
     pub disposition: Option<String>,
+    pub commit: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -76,6 +77,7 @@ pub enum LogEventKind {
     LinesChanged,
     Resolved,
     Dismissed,
+    LinkedCommit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -85,4 +87,5 @@ pub struct LogCommit {
     pub subject: String,
     pub author: String,
     pub at: String,
+    pub items: Vec<String>,
 }

@@ -98,6 +98,7 @@ fn commit(hash: &str) -> er_git::CommitInfo {
         dels: 0,
         is_merge: false,
         diffstat_known: false,
+        er_items: Vec::new(),
     }
 }
 
