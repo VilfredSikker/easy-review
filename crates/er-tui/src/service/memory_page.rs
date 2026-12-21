@@ -20,6 +20,7 @@ pub struct MemoryPage {
     pub selected: usize,
     pub draft: String,
     drafting: Option<Draft>,
+    sending: Option<Draft>,
     pub deleting: Option<String>,
 }
 
@@ -80,6 +81,7 @@ impl MemoryPage {
             selected: 0,
             draft: String::new(),
             drafting: None,
+            sending: None,
             deleting: None,
         };
         page.build();
@@ -87,6 +89,9 @@ impl MemoryPage {
     }
 
     pub fn load(&mut self, memory: Memory) {
+        if self.sending.take().is_some() {
+            self.draft.clear();
+        }
         self.memory = Some(memory);
         self.build();
     }
@@ -211,9 +216,13 @@ impl MemoryPage {
                 return Some(PageStep::Stay);
             }
             Edit::Submit => {
-                let text = std::mem::take(&mut self.draft);
-                return Some(match self.drafting.take() {
-                    Some(_) if text.trim().is_empty() => PageStep::Stay,
+                let text = self.draft.clone();
+                let drafting = self.drafting.take();
+                if text.trim().is_empty() {
+                    return Some(PageStep::Stay);
+                }
+                self.sending.clone_from(&drafting);
+                return Some(match drafting {
                     Some(Draft::Add) => PageStep::Send(MemoryEdit::Add { text }),
                     Some(Draft::Rewrite(id)) => PageStep::Send(MemoryEdit::Edit { id, text }),
                     None => PageStep::Stay,
@@ -221,6 +230,11 @@ impl MemoryPage {
             }
         }
         None
+    }
+
+    pub fn refused(&mut self) -> bool {
+        self.drafting = self.sending.take();
+        self.drafting.is_some()
     }
 
     pub fn delete(&mut self) -> Option<MemoryEdit> {

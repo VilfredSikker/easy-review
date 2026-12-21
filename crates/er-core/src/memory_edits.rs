@@ -1,8 +1,8 @@
 use crate::clock::now_rfc3339;
 use crate::dispositions::{DispositionKind, FindingDisposition};
 use crate::memory::{
-    entry_id, fresh_user_entry_id, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource,
-    MEMORY_PROMPT_MAX_BYTES,
+    entry_id, fresh_user_entry_id, is_invisible_format, upsert, MemoryEntry, MemoryEvidence,
+    MemoryOrigin, MemorySource, MEMORY_PROMPT_MAX_BYTES,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,21 @@ impl std::fmt::Display for EditRefused {
 
 impl std::error::Error for EditRefused {}
 
+pub fn visible_text(text: &str) -> String {
+    text.chars()
+        .filter(|ch| !is_invisible_format(*ch))
+        .map(|ch| {
+            if ch.is_control() && ch != '\n' {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
 pub fn entry_text(text: &str) -> Result<String, EditRefused> {
+    let text = visible_text(text);
     let text = text.trim();
     if text.is_empty() {
         return Err(EditRefused::EmptyText);
@@ -114,8 +128,10 @@ pub fn remembered_text(record: &FindingDisposition, reason: &str) -> String {
         }
     };
     let text = format!(
-        "Do not report \"{}\" in {}: {answer}. Reason given: {reason}",
-        record.title, record.file
+        "Do not report \"{}\" in {}: {answer}. Reason given: {}",
+        visible_text(&record.title).trim(),
+        visible_text(&record.file).trim(),
+        visible_text(reason).trim()
     );
     cut_to_bytes(&text, MEMORY_PROMPT_MAX_BYTES)
 }
@@ -138,8 +154,8 @@ pub fn remember_dismissal(
     let reason = record
         .reason
         .as_deref()
-        .map(str::trim)
-        .filter(|reason| !reason.is_empty())
+        .map(visible_text)
+        .filter(|reason| !reason.trim().is_empty())
         .ok_or(EditRefused::EmptyText)?;
     let id = if record.repeat_key.is_empty() {
         fresh_user_entry_id()
@@ -152,8 +168,17 @@ pub fn remember_dismissal(
         kind: record.kind,
         recorded_at: record.recorded_at.clone(),
     }];
-    let entry = user_entry(id, remembered_text(record, reason), evidence);
-    Ok(upsert(entries, entry))
+    let entry = user_entry(id.clone(), remembered_text(record, &reason), evidence);
+    let mut changed = upsert(entries, entry);
+    if let Some(held) = entries
+        .iter_mut()
+        .find(|held| held.id == id && !held.enabled)
+    {
+        held.enabled = true;
+        held.updated_at = now_rfc3339();
+        changed = true;
+    }
+    Ok(changed)
 }
 
 #[cfg(test)]

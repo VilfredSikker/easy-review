@@ -121,6 +121,18 @@ fn cases() -> Vec<(&'static str, String)> {
             p::CARD_AI_READ_BUDGET_LINE.to_string(),
         ),
         ("IMPORTANCE_TASK_KIND", p::IMPORTANCE_TASK_KIND.to_string()),
+        ("SETUP_TASK_KIND", p::SETUP_TASK_KIND.to_string()),
+        (
+            "SETUP_DIGEST_TASK_KIND",
+            p::SETUP_DIGEST_TASK_KIND.to_string(),
+        ),
+        (
+            "build_setup_digest_prompt",
+            p::build_setup_digest_prompt(
+                "acme/widgets",
+                &["CLAUDE.md".to_string(), "docs/adr/0001-it's.md".to_string()],
+            ),
+        ),
         (
             "sanitize_for_shell",
             p::sanitize_for_shell("it's a $dir/x y"),
@@ -350,16 +362,12 @@ fn cases() -> Vec<(&'static str, String)> {
             p::build_summary_prompt_local_managed("main", "branch", "/tmp/out"),
         ),
         (
-            "build_review_prompt_remote",
-            p::build_review_prompt_remote("owner", "repo", 42, "/tmp/out"),
-        ),
-        (
             "build_summary_prompt_remote",
-            p::build_summary_prompt_remote("owner", "repo", 42, "/tmp/out"),
+            p::build_summary_prompt_remote("/tmp/out"),
         ),
         (
             "build_questions_prompt_remote",
-            p::build_questions_prompt_remote("owner", "repo", 42, "/tmp/out"),
+            p::build_questions_prompt_remote("/tmp/out"),
         ),
         (
             "build_notes_prompt_local_managed",
@@ -367,7 +375,7 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_notes_prompt_remote",
-            p::build_notes_prompt_remote("owner", "repo", 42, "/tmp/out"),
+            p::build_notes_prompt_remote("/tmp/out"),
         ),
         (
             "build_arena_round1_prompt",

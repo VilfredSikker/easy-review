@@ -4,8 +4,8 @@
 
 pub mod diagram;
 pub mod fix;
-pub mod note;
 pub mod scoped;
+pub mod tree;
 
 use er_agent::prompts;
 use er_core::experts::ReviewerKind;
@@ -123,6 +123,43 @@ pub fn importance(run: &RunTab<'_>) -> Result<(), ErError> {
         run,
         prompts::IMPORTANCE_TASK_KIND,
         "importance",
+        target,
+        prompt,
+        None,
+    )
+}
+
+pub fn memory_condense(run: &RunTab<'_>) -> Result<(), ErError> {
+    let content = run.content;
+    let git = &*run.hooks.ports.git;
+    let Some((owner, repo)) = crate::agent_jobs::memory_condense::condense_repo(
+        git,
+        &content.tab.repo_root,
+        content.tab.remote_repo.as_deref(),
+    ) else {
+        return Err(refused(
+            "Memory is kept per GitHub repository, and this one has no GitHub remote",
+        ));
+    };
+    let store = er_store::layout::store();
+    let groups = crate::agent_jobs::memory_condense::condense_input(&store, &owner, &repo);
+    if groups.is_empty() {
+        return Err(refused(format!(
+            "Nothing to learn yet: no finding was dismissed {} times in the last {} days",
+            er_core::memory_condense::CONDENSE_MIN_DISMISSALS,
+            er_core::memory_condense::CONDENSE_WINDOW_DAYS,
+        )));
+    }
+    let prompt = er_agent::memory_condense_prompt::build_memory_condense_prompt(
+        &format!("{owner}/{repo}"),
+        &er_core::memory_condense::render_groups(&groups),
+    );
+    let er_dir = content.context.er_dir.clone();
+    let target = target(content, er_dir, "branch".to_string());
+    queue(
+        run,
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
+        er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
         target,
         prompt,
         None,

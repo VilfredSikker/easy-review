@@ -14,11 +14,13 @@ use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::triage::CHANGE_FACTS_FILE;
 
 mod flows;
+mod setup;
 pub use flows::{
     arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, changes_only_appendix,
     review_flow_finder_prompt, review_flow_triage_prompt, ChangesOnlyFinder, ChangesOnlyPrior,
     FinderPromptInputs, PriorFinding,
 };
+pub use setup::{build_setup_digest_prompt, SETUP_DIGEST_TASK_KIND, SETUP_TASK_KIND};
 
 pub const PROFESSOR_SUMMARY_FOCUS: &str = "what this diff implements for a skilled developer: purpose, architecture, data flow, and 1–2 non-obvious mechanisms (teaching tone, not a bug list)";
 pub const TRIAGE_SKILL: &str = "er-triage";
@@ -224,7 +226,7 @@ fn review_rules_preamble_with_hash(
 ### Scope
 - Investigate only within the repository checkout you were started in and the artifacts in the output directory. Do **not** run filesystem-wide searches (`find /`, scanning unrelated project directories) and do **not** `git clone` this or any other repository to a new location.
 - If you were given a prepared PR diff and this working tree does not contain the PR's commits, fetch the ref once — `git fetch origin pull/<N>/head:refs/er/pr-<N>` — then read with `git show refs/er/pr-<N>:<path>` and `git grep <pattern> refs/er/pr-<N>`. **Never** `git checkout` / `git switch`: the user is working in this tree.
-- If you are not inside a repository checkout at all, the prepared diff plus `gh` (`gh pr view`, `gh api repos/<owner>/<repo>/contents/<path>?ref=<sha>`) is your only evidence. Do not go looking for a copy of the repo on disk — grade the finding by the rubric, and give a `verification_plan` if it lands at `tentative`.
+- If you are not inside a repository checkout at all, the prepared diff is your only evidence. Do not go looking for a copy of the repo on disk — grade the finding by the rubric, and give a `verification_plan` if it lands at `tentative`.
 
 {review_md}
 
@@ -1614,44 +1616,7 @@ pub fn build_summary_prompt_local_managed(
     )
 }
 
-pub fn build_review_prompt_remote(
-    owner: &str,
-    repo: &str,
-    pr_number: u64,
-    output_dir: &str,
-) -> String {
-    let safe_owner = sanitize_for_shell(owner);
-    let safe_repo = sanitize_for_shell(repo);
-    let safe_output_dir = sanitize_for_shell(output_dir);
-    let capture = format!(
-        "mkdir -p {safe_output_dir} && gh pr diff {pr_number} --repo {safe_owner}/{safe_repo} > {safe_output_dir}/diff-tmp && (sha256sum {safe_output_dir}/diff-tmp 2>/dev/null || shasum -a 256 {safe_output_dir}/diff-tmp)"
-    );
-    let preamble = review_rules_preamble(output_dir, false, FindingCaps::general(), Some(&capture));
-    let outputs = general_review_outputs_section(output_dir, "branch", "", "", None);
-    format!(
-        r#"You are a code reviewer. Perform a thorough review of the GitHub PR diff and write results to `{safe_output_dir}/`.
-
-Note: `gh pr diff` returns less context than local `git diff`, so verification matters more — do it from the checkout you were started in (fetch the PR ref, see Scope) or via `gh`, never by searching the filesystem for a local copy. When you cannot verify, mark the finding `tentative`.
-
-{preamble}
-
-{analyze}
-
-{outputs}
-
-Ensure `{safe_output_dir}/` exists before writing: `mkdir -p {safe_output_dir}`"#,
-        analyze = general_review_instructions_read_analyze(),
-    )
-}
-
-pub fn build_summary_prompt_remote(
-    owner: &str,
-    repo: &str,
-    pr_number: u64,
-    output_dir: &str,
-) -> String {
-    let safe_owner = sanitize_for_shell(owner);
-    let safe_repo = sanitize_for_shell(repo);
+pub fn build_summary_prompt_remote(output_dir: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
 
     format!(
@@ -1659,10 +1624,8 @@ pub fn build_summary_prompt_remote(
 
 ## Instructions
 
-1. Ensure the output dir exists: `mkdir -p {safe_output_dir}`
-2. Run: `gh pr diff {pr_number} --repo {safe_owner}/{safe_repo} > {safe_output_dir}/diff-tmp`
-3. Read `{safe_output_dir}/diff-tmp`
-4. Write `{safe_output_dir}/summary.md` as 3-5 short markdown paragraphs covering:
+1. Read `{safe_output_dir}/diff-tmp` — the PR diff, already prepared. Do not fetch it again.
+2. Write `{safe_output_dir}/summary.md` as 3-5 short markdown paragraphs covering:
    - what changed
    - the most important files or subsystems touched
    - the main implementation risks or review hotspots
@@ -1675,19 +1638,8 @@ pub fn build_summary_prompt_remote(
     )
 }
 
-pub fn build_questions_prompt_remote(
-    owner: &str,
-    repo: &str,
-    pr_number: u64,
-    output_dir: &str,
-) -> String {
-    let safe_owner = sanitize_for_shell(owner);
-    let safe_repo = sanitize_for_shell(repo);
+pub fn build_questions_prompt_remote(output_dir: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
-    let annotate = annotate_diff_command(
-        &format!("{output_dir}/diff-tmp"),
-        &format!("{output_dir}/diff-annotated"),
-    );
     format!(
         r#"You are answering code review questions. Read the questions file and the PR diff, then provide answers.
 
@@ -1695,10 +1647,8 @@ pub fn build_questions_prompt_remote(
 
 1. Read `{safe_output_dir}/questions.json`
    - If it doesn't exist or has no unresolved questions: print "No questions to answer" and stop.
-2. Run: `gh pr diff {pr_number} --repo {safe_owner}/{safe_repo} > {safe_output_dir}/diff-tmp`
-3. Annotate with file line numbers: `{annotate}`
-4. Read `{safe_output_dir}/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
-5. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
+2. Read `{safe_output_dir}/diff-annotated` — the PR diff, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
+3. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
    a. Locate the relevant code in the diff (using `file`, `hunk_index`, `line_start`)
    b. Write a thoughtful answer as a NEW entry appended to the `questions` array:
       ```json
@@ -1716,8 +1666,8 @@ pub fn build_questions_prompt_remote(
       }}
       ```
    c. Set the original question's `resolved` field to `true`
-6. Write the updated `{safe_output_dir}/questions.json`
-7. Back up: `cp {safe_output_dir}/questions.json {safe_output_dir}/questions.prev.json`
+4. Write the updated `{safe_output_dir}/questions.json`
+5. Back up: `cp {safe_output_dir}/questions.json {safe_output_dir}/questions.prev.json`
 
 ## Answer Quality
 
@@ -1794,19 +1744,8 @@ Target: complete in under 90 seconds. Read the diff once, address all notes in-c
     )
 }
 
-pub fn build_notes_prompt_remote(
-    owner: &str,
-    repo: &str,
-    pr_number: u64,
-    output_dir: &str,
-) -> String {
-    let safe_owner = sanitize_for_shell(owner);
-    let safe_repo = sanitize_for_shell(repo);
+pub fn build_notes_prompt_remote(output_dir: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
-    let annotate = annotate_diff_command(
-        &format!("{output_dir}/diff-tmp"),
-        &format!("{output_dir}/diff-annotated"),
-    );
     format!(
         r#"You are addressing code review notes. Read the notes file and PR diff, implement each unresolved note in the codebase, then update notes.json.
 
@@ -1814,10 +1753,8 @@ pub fn build_notes_prompt_remote(
 
 1. Read `{safe_output_dir}/notes.json`
    - If it doesn't exist or has no unresolved top-level notes: print "No notes to address" and stop.
-2. Run: `gh pr diff {pr_number} --repo {safe_owner}/{safe_repo} > {safe_output_dir}/diff-tmp`
-3. Annotate with file line numbers: `{annotate}`
-4. Read `{safe_output_dir}/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
-5. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
+2. Read `{safe_output_dir}/diff-annotated` — the PR diff, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
+3. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
    a. Treat `text` as an instruction to implement in the repo (not just a comment to answer)
    b. Locate the relevant code using `file`, `hunk_index`, `line_start`, and the annotated diff
    c. Make the requested code changes in the working tree
@@ -1837,8 +1774,8 @@ pub fn build_notes_prompt_remote(
       }}
       ```
    e. Set the original note's `resolved` field to `true`
-6. Write the updated `{safe_output_dir}/notes.json`
-7. Back up: `cp {safe_output_dir}/notes.json {safe_output_dir}/notes.prev.json`
+4. Write the updated `{safe_output_dir}/notes.json`
+5. Back up: `cp {safe_output_dir}/notes.json {safe_output_dir}/notes.prev.json`
 
 ## Quality
 
@@ -2161,25 +2098,15 @@ mod tests {
     }
 
     #[test]
-    fn remote_review_prompt_uses_gh_pr_diff() {
-        let prompt = build_review_prompt_remote("owner", "repo", 42, "/tmp/er-cache");
-        assert!(prompt.contains("gh pr diff 42"));
-        assert!(prompt.contains("'owner'/'repo'"));
-        assert!(prompt.contains("'/tmp/er-cache'"));
-    }
-
-    #[test]
-    fn remote_review_prompt_sanitizes_owner_repo() {
-        let prompt = build_review_prompt_remote("own'er", "re;po", 1, "/tmp/out");
-        assert!(prompt.contains("'own'\\''er'"));
-        assert!(prompt.contains("'re;po'"));
-    }
-
-    #[test]
-    fn remote_questions_prompt_uses_gh_pr_diff() {
-        let prompt = build_questions_prompt_remote("owner", "repo", 10, "/tmp/cache");
-        assert!(prompt.contains("gh pr diff 10"));
-        assert!(prompt.contains("'owner'/'repo'"));
+    fn remote_tab_command_prompts_read_the_prepared_diff_without_gh() {
+        for prompt in [
+            build_questions_prompt_remote("/tmp/cache"),
+            build_notes_prompt_remote("/tmp/cache"),
+            build_summary_prompt_remote("/tmp/cache"),
+        ] {
+            assert!(!prompt.contains("gh "), "{prompt}");
+            assert!(prompt.contains("'/tmp/cache'/diff-"), "{prompt}");
+        }
     }
 
     #[test]
@@ -2213,17 +2140,9 @@ mod tests {
     }
 
     #[test]
-    fn remote_review_prompt_includes_annotation_step() {
-        let prompt = build_review_prompt_remote("owner", "repo", 42, "/tmp/cache");
-        assert!(prompt.contains("'/tmp/cache/diff-tmp'"));
-        assert!(prompt.contains("'/tmp/cache/diff-annotated'"));
-        assert!(prompt.contains("[h<hunk> L<file_line>]"));
-    }
-
-    #[test]
     fn remote_questions_prompt_includes_annotation_step() {
-        let prompt = build_questions_prompt_remote("owner", "repo", 10, "/tmp/cache");
-        assert!(prompt.contains("'/tmp/cache/diff-annotated'"));
+        let prompt = build_questions_prompt_remote("/tmp/cache");
+        assert!(prompt.contains("'/tmp/cache'/diff-annotated"));
     }
 
     #[test]
@@ -2240,9 +2159,8 @@ mod tests {
     }
 
     #[test]
-    fn remote_notes_prompt_uses_gh_pr_diff() {
-        let prompt = build_notes_prompt_remote("owner", "repo", 10, "/tmp/cache");
-        assert!(prompt.contains("gh pr diff 10"));
+    fn remote_notes_prompt_names_the_notes_file() {
+        let prompt = build_notes_prompt_remote("/tmp/cache");
         assert!(prompt.contains("notes.json"));
     }
 
@@ -2290,14 +2208,6 @@ mod tests {
         assert!(prompt.contains("confirmed"));
         assert!(prompt.contains("informational"));
         assert!(prompt.contains("tentative"));
-    }
-
-    #[test]
-    fn remote_review_prompt_includes_confidence_and_evidence() {
-        let prompt = build_review_prompt_remote("owner", "repo", 42, "/tmp/cache");
-        assert!(prompt.contains("\"confidence\""));
-        assert!(prompt.contains("\"evidence\""));
-        assert!(prompt.contains("\"verification_plan\""));
     }
 
     #[test]
@@ -2554,7 +2464,7 @@ mod tests {
         let digest = format!("{:x}", Sha256::digest(preamble.as_bytes()));
         assert_eq!(
             digest,
-            "f63f98cdbcea9200cee7f611f8d9288a595e71de25f7055d571235a3d476f1a4"
+            "abf65a6a42e880489faf17ab1e3e3cdaa6a1c176ecb2c76624ddc62297a02427"
         );
     }
 
@@ -2726,20 +2636,11 @@ mod tests {
         let local = build_review_prompt_local_managed("main", "branch", "/tmp/er-test");
         let prepared =
             build_review_prompt_prepared_diff("branch", "/tmp/out", "main", "feat/x", HASH, None);
-        let remote = build_review_prompt_remote("owner", "repo", 42, "/tmp/cache");
         let expert =
             build_expert_review_prompt_prepared_diff("branch", "/tmp/out", "security", HASH, None);
-        for prompt in [&local, &prepared, &remote, &expert] {
+        for prompt in [&local, &prepared, &expert] {
             assert!(prompt.contains("### Scope"), "missing Scope: {prompt}");
         }
-    }
-
-    #[test]
-    fn remote_prompt_points_verification_at_checkout_not_filesystem() {
-        let prompt = build_review_prompt_remote("owner", "repo", 42, "/tmp/cache");
-        assert!(!prompt.contains("agentic verification matters more"));
-        assert!(prompt.contains("never by searching the filesystem for a local copy"));
-        assert!(prompt.contains("mark the finding `tentative`"));
     }
 
     #[test]
@@ -3184,12 +3085,6 @@ mod tests {
             captured.contains("up to 20 lines of context around each change"),
             "{captured}"
         );
-        let remote = build_review_prompt_remote("owner", "repo", 42, "/o");
-        assert!(
-            remote.contains("up to 3 lines of context around each change"),
-            "{remote}"
-        );
-        assert!(!remote.contains("20 lines of context"), "{remote}");
     }
 
     #[test]

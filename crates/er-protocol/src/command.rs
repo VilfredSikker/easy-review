@@ -515,6 +515,9 @@ pub enum Command {
     RunImportanceAgent {
         tab: TabKey,
     },
+    RunMemoryCondense {
+        tab: TabKey,
+    },
     GenerateDiagram {
         tab: TabKey,
         diagram_kind: String,
@@ -535,10 +538,6 @@ pub enum Command {
     RunValidate {
         tab: TabKey,
         scope: String,
-    },
-    SendNoteToAgent {
-        tab: TabKey,
-        note_id: String,
     },
     FixFindings {
         tab: TabKey,

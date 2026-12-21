@@ -9,18 +9,17 @@ pub fn run_models_command(cmd: &[String]) -> Result<String> {
     if cmd.is_empty() || cmd[0].trim().is_empty() {
         bail!("models_command is empty");
     }
-    let spec = ProviderSpec {
-        program: cmd[0].clone(),
-        args: cmd[1..].to_vec(),
-        env: vec![
-            ("GH_PROMPT_DISABLED".into(), "1".into()),
-            ("GH_NO_UPDATE_NOTIFIER".into(), "1".into()),
-            ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ],
-        protocol: OutputProtocol::Plain,
-        timeout: COMMAND_TIMEOUT,
-        strip_github_token: false,
-    };
+    let spec = ProviderSpec::new(
+        cmd[0].clone(),
+        cmd[1..].to_vec(),
+        OutputProtocol::Plain,
+        COMMAND_TIMEOUT,
+    )
+    .with_env(vec![
+        ("GH_PROMPT_DISABLED".into(), "1".into()),
+        ("GH_NO_UPDATE_NOTIFIER".into(), "1".into()),
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+    ]);
     let work_dir = std::env::current_dir().context("resolve the working directory")?;
     let output =
         provider::run(&spec, &work_dir.to_string_lossy()).map_err(|error| match error {

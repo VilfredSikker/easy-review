@@ -371,7 +371,7 @@
   },
   "crates/er-desktop/src/runs.rs": {
     "comment": {
-      "count": 19
+      "count": 17
     }
   },
   "crates/er-desktop/src/service.rs": {
@@ -1004,11 +1004,6 @@
       "count": 5
     }
   },
-  "crates/er-service/src/runs/note.rs": {
-    "comment": {
-      "count": 19
-    }
-  },
   "crates/er-service/src/runs/scoped.rs": {
     "comment": {
       "count": 13
@@ -1591,7 +1586,7 @@
   },
   "desktop-ui/src/lib/annotationActions.ts": {
     "comment": {
-      "count": 25
+      "count": 17
     }
   },
   "desktop-ui/src/lib/annotationCounts.ts": {

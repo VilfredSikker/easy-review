@@ -2,7 +2,6 @@
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import type { ThreadMessage, ThreadView } from "$lib/pageTypes";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
@@ -12,8 +11,6 @@
   import { copyToClipboard } from "$lib/clipboard";
   import AnnotationOverflowMenu from "$lib/components/AnnotationOverflowMenu.svelte";
   import {
-    FIX_FINDINGS_COMMAND,
-    SEND_TO_AGENT_COMMAND,
     askAiTitle,
     authorLabel,
     elaborateTitle,
@@ -21,7 +18,6 @@
     lineRangeLabel,
     messageDeleteCommand,
     threadDeleteCommand,
-    sendToAgentButton,
     threadActions,
     type OverflowItem,
   } from "$lib/annotationActions";
@@ -206,20 +202,6 @@
   // prompt. Typed context goes through the reply box's Ask AI instead.
   async function askAi() {
     await app.cmd("ask_ai", { threadId: thread.id, prompt: "" });
-  }
-
-  const agentButton = $derived(
-    sendToAgentButton({
-      remotePr: tabsResource.activeTab?.kind === "remote_pr",
-      running: (pageView.current?.agent_commands ?? []).some(
-        (c) => (c.name === SEND_TO_AGENT_COMMAND || c.name === FIX_FINDINGS_COMMAND) && c.status === "running",
-      ),
-    }),
-  );
-
-  async function sendToAgent() {
-    if (agentButton.disabled) return;
-    await app.cmd("send_note_to_agent", { noteId: thread.id });
   }
 
   async function validateWithAi() {
@@ -430,14 +412,6 @@
         {#if !draft.showReply}
           <button type="button" onclick={openReply} class="px-[7px] py-0.5 rounded-[5px] text-fg-2 hover:bg-hover hover:text-fg">Reply</button>
         {/if}
-      {:else if action === "sendToAgent"}
-        <button
-          type="button"
-          onclick={() => void sendToAgent()}
-          disabled={agentButton.disabled}
-          title={agentButton.title}
-          class="px-[7px] py-0.5 rounded-[5px] text-fg-2 hover:bg-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-2"
-        >{agentButton.label}</button>
       {:else if action === "resolve"}
         <button type="button" onclick={resolveThread} class="px-[7px] py-0.5 rounded-[5px] text-fg-2 hover:bg-hover hover:text-fg">Resolve</button>
       {:else if action === "promote"}

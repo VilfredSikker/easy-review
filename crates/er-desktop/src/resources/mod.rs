@@ -19,6 +19,7 @@ pub mod github_writes;
 mod host;
 pub mod hunks;
 pub mod jobs;
+pub mod log;
 pub mod notice;
 pub mod pending_reviews;
 pub mod pr;

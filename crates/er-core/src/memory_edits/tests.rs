@@ -198,3 +198,49 @@ fn sent_entry_ids_follow_the_prompt_order_and_skip_disabled_entries() {
     ];
     assert_eq!(sent_entry_ids(&entries), vec!["u", "s"]);
 }
+
+#[test]
+fn remembering_a_finding_the_person_turned_off_turns_it_back_on() {
+    let mut entries = Vec::new();
+    let first = record(DispositionKind::Wrong, Some("first"));
+    remember_dismissal(&mut entries, &first, None).unwrap();
+    entries[0].enabled = false;
+    entries[0].edited = true;
+    assert!(remember_dismissal(&mut entries, &first, None).unwrap());
+    assert!(entries[0].enabled);
+    assert!(entries[0].text.ends_with("Reason given: first"));
+}
+
+#[test]
+fn invisible_and_control_characters_never_reach_an_entry() {
+    let mut entries = Vec::new();
+    apply(
+        &mut entries,
+        MemoryEdit::Add {
+            text: "keep\u{202E}\u{200B} this\u{7}\tline\nnext\u{2066}".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(entries[0].text, "keep this  line\nnext");
+    assert_eq!(
+        entry_text("\u{200B}\u{202E}\u{1}"),
+        Err(EditRefused::EmptyText)
+    );
+    let mut record = record(DispositionKind::Intentional, Some("on\u{202E} purpose\r"));
+    record.title = "Over\u{2067}flow\u{0}".into();
+    let text = remembered_text(&record, record.reason.as_deref().unwrap_or_default());
+    assert_eq!(
+        text,
+        "Do not report \"Overflow\" in src/ledger.rs: dismissed as intentional. Reason given: on purpose"
+    );
+}
+
+#[test]
+fn a_reason_of_only_invisible_characters_is_not_remembered() {
+    let mut entries = Vec::new();
+    let record = record(DispositionKind::Wrong, Some("\u{200B}\u{202E}"));
+    assert_eq!(
+        remember_dismissal(&mut entries, &record, None),
+        Err(EditRefused::EmptyText)
+    );
+}

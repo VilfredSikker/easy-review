@@ -20,6 +20,10 @@ struct Located {
     group: Vec<String>,
 }
 
+pub(crate) fn locates(ctx: &TabContext, finding_id: &str) -> bool {
+    locate(ctx, finding_id).is_some()
+}
+
 fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
     let state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     let review = state.review?;

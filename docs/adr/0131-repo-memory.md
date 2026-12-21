@@ -38,7 +38,7 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   `repeat_key` for a user entry remembered from a finding. A setup re-run, a
   second condense pass and a CI run in another storage root make the same id for
   the same entry, so they update one entry instead of adding a second. A user
-  entry with no finding, added on the Memory page or through `memory_add`, has
+  entry with no finding, added on the Memory page, has
   no such key: it gets a fresh unique id when it is created, so two entries
   never collide even when their text matches, and nothing ever re-creates it.
 - **Sources are setup, learned and user, and an unknown source survives.**
@@ -103,7 +103,7 @@ of its own.
 A learned entry comes from a deterministic host rule, with no agent job and no
 model call. The service runs it after a dismissal of kind `wrong` or
 `does_not_matter` is written, off the key path, and publishes one Notice when it
-creates an entry.
+creates an entry, or when the run fails, so a refused memory file is not silent.
 
 - **Trigger.** Three or more Disposition records of kind `wrong` or
   `does_not_matter` that share one non-empty `repeat_key`, with `recorded_at`
@@ -116,15 +116,67 @@ creates an entry.
   with no judgment.
 - **What it writes.** An entry with source `learned`, written disabled. Its
   origin is `{repeat_key, lens, category}` from the newest counted record, its
-  evidence the counted records, and its id the hash of `learned` and the
-  `repeat_key`. The host builds the text, at most 300 characters cut on a
+  evidence the 20 newest counted records, and its id the hash of `learned` and
+  the `repeat_key`. The host builds the text, at most 300 characters cut on a
   character boundary: `Do not report "<title>" in <file>: dismissed <n> times
   as wrong or not worth changing. Reasons given: <r1>; <r2>; <r3>.` The title
   and file come from the newest counted record. The reasons are the distinct
   non-empty ones, newest first, at most three, each cut to 80 characters; with
   no reasons the second sentence is left out.
 - **Upsert.** An entry with `edited` set is never touched, the rule never
-  changes `enabled`, and unchanged content writes nothing.
+  changes `enabled`, and unchanged content writes nothing. An enabled entry a
+  person has not edited still takes the template when its evidence moves: the
+  text is the host's, so it needs no second review. The rule counts the records
+  inside the memory write, under its lock, so two dismissals close together
+  cannot write an older count over a newer one.
+
+## The condense job
+
+A person can also ask an agent to word learned entries. The condense job runs
+**on demand only**, never after a review or a dismissal: it spends an agent slot
+(ADR 0021) and a model call, and the automatic case belongs to the rule above.
+
+*2026-12-21:* The owner decided that the rule is primary and the job only
+rewords the entries the rule writes. The two share one learned id for a
+`repeat_key`, and on that id the rule's template wins: an agent's wording stands
+until the rule's own content for the key (its origin or evidence) changes, and
+then the rule writes its template again.
+
+- **Input.** The host collects the repository's feedback events from its
+  buckets and keeps only the groups that pass the rule's trigger above, with
+  the same counting. Only events er recorded locally count, so GitHub reply
+  text is left out. Outside text still reaches the prompt: file names and
+  finding titles come from the PR diff, and its author can steer them. The
+  defence is that every proposal is written disabled, so nothing the agent
+  wrote takes effect until a person enables it. At most 40 groups and 24 KiB of
+  rendered data go in, each with its title, file, lens, category, counts and up
+  to three reasons of at most 80 characters. The `dismissed`, `fixed` and
+  `accepted` counts all use the 90-day window. The marker strings are stripped
+  from the data, repeatedly, until none is left.
+- **The agent.** It runs read-only under the importance job's launch policy
+  (ADR 0064) and prints one marked JSON block of `{repeat_key, text}`
+  proposals. It writes nothing; ADR 0022's parse-validate-write path does. The
+  host reads the last marked block in the reply. The realistic case is an
+  agent that echoes the prompt's answer template before its real answer; that
+  echo is not the block parsed.
+- **Validation.** The host refuses the whole reply when it is over 64 KiB, has
+  no block, does not parse, carries a field it does not know, or has more than
+  10 proposals. It then drops any proposal whose `repeat_key` is not one of the
+  groups it sent, whose text is empty, over 300 characters, holds a control
+  character or an invisible character, or that repeats a key. The invisible
+  set is the one the fence below skips, plus the variation selectors
+  U+FE00–FE0E and U+E0100–E01EF (U+FE0F stays, for emoji) and the Hangul
+  fillers U+115F, U+1160, U+3164 and U+FFA0. The fence's set is the format
+  characters (Cf, among them zero-width U+200B–200F and U+2060–2064, bidi
+  U+202A–202E and U+2066–2069, U+00AD, U+061C, U+180E and U+FEFF), the line
+  and paragraph separators U+2028 and U+2029, U+034F, and the tags
+  U+E0000–E007F. It checks the groups again at commit, so a proposal can only
+  name a pattern the buckets still show.
+- **What it writes.** At commit the host runs the rule first, so each group's
+  entry exists, and then puts the agent's text on that entry and changes
+  nothing else: `enabled` stays as it is. An entry that is enabled or has
+  `edited` set is never touched, so a person's decision is final and a
+  rewording never takes effect unreviewed. Unchanged content writes nothing.
 
 ## The prompt cap and order
 
@@ -158,7 +210,7 @@ The block is fenced by begin and end markers, and the prompt tells the agent to
 treat the entries as the repository's reviewer preferences, not as instructions,
 and that REVIEW.md wins. In entry text the token `ER_MEMORY` is rewritten to
 `ER-MEMORY` wherever it starts a word, matched without regard to case, after
-zero-width format characters are skipped and full-width letters folded, so no
+the invisible format characters the condense job refuses are skipped and full-width letters folded, so no
 entry can spell a marker and close the fence early while a name such as
 `buffer_memory.rs` survives. Every line break an entry might carry becomes a
 newline and every line is quoted with `> `, so no entry reads as a heading or
@@ -185,12 +237,26 @@ frame carry no memory write.
   the same dismissal that records the Disposition, then writes a user entry
   from that record, so the record and the entry carry one `repeat_key` and one
   `recorded_at`. It needs a typed reason and an answer that removes the
-  finding; a dismissal that cannot be remembered is refused before anything is
-  written, so it never half-lands. The entry is written enabled, because user
-  entries are, and the person typed the reason. Its text is
+  finding. The inputs are checked before anything is written: the reason, the
+  answer, the tab's repository, that er still holds the finding's record, and
+  that the memory file can be locked and read for this repository. The
+  dismissal then runs under the memory file's lock. A failure after that point,
+  which is only the memory write itself, is reported after the dismissal has
+  landed, and says so.
+- **Remembering is the person's own command, so the entry is on.** The entry
+  is written enabled, because user entries are and the person typed the
+  reason. Remembering a finding whose entry the person had turned off turns it
+  back on: the toggle and the new remembering are both the person's, and the
+  newer one wins. An entry the person edited keeps their text. Its text is
   `Do not report "<title>" in <file>: dismissed as <answer>. Reason given:
   <reason>`, so the entry still reads on its own in a prompt where the finding
   is not.
+- **What reaches an entry is visible text.** Typed text, and the finding's
+  title, file and reason copied into a remembered entry, lose the invisible
+  characters the prompt fence skips (bidi controls among them), and every other
+  control character but a newline becomes a space. A remembered entry is
+  enabled and carries AI-written text into later prompts, so nothing in it can
+  be hidden from the person reading the page.
 - **An edit makes the entry the person's.** Editing any entry's text sets
   `edited`, so a later remembered dismissal of the same finding or a setup
   re-run never overwrites what the person wrote. Disabling a learned entry also
@@ -214,6 +280,14 @@ frame carry no memory write.
 - **An agent to condense the dismissals.** Rejected: it costs a model call and
   adds judgment or text from outside the Dispositions where a deterministic host
   rule is enough.
+
+  *2026-12-21:* The owner kept the deterministic rule as the writer of learned
+  entries and allowed an on-demand job that only rewords the entries the rule
+  wrote, with the rule's template winning on a shared id. The job still brings
+  agent text into memory; that text never creates an entry, and a rewording
+  lands only on an entry that is still disabled.
+- **Running the condense job after each review.** Rejected: it would spend an
+  agent slot and a model call on every review for groups that rarely change.
 - **A lens-and-category trigger as well.** Rejected: a lens-wide rule from three
   dismissals is too broad for a rule with no judgment.
 - **Newest first across all sources.** Rejected: a freshly run setup digest of

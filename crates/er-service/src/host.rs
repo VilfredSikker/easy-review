@@ -288,8 +288,8 @@ impl ServiceHost {
     }
 
     /// What a task on this host reads and tells: the settings view's config,
-    /// and `TaskNotice` events for its messages. A committed importance run
-    /// reloads its repo's risk rules and refreshes the loaded tabs on it.
+    /// and `TaskNotice` events for its messages. A committed importance or setup
+    /// run reloads its repo's risk rules and refreshes the loaded tabs on it.
     pub fn task_hooks(&self) -> TaskHooks {
         let settings = self.settings();
         let events = Arc::clone(&self.hook_events);
@@ -303,7 +303,8 @@ impl ServiceHost {
             config: Arc::new(move || Arc::clone(&settings.view().config)),
             notify,
             finished: Arc::new(move |task| {
-                if !crate::tasks::committed_importance(task.row) {
+                let importance = crate::tasks::committed_importance(task.row);
+                if !importance && !crate::setup::committed_setup(task.row) {
                     return;
                 }
                 let handle = |entry: &crate::TabEntry| {
@@ -328,6 +329,7 @@ impl ServiceHost {
                     },
                 );
                 let message = match reloaded {
+                    Ok(()) if !importance => return,
                     Ok(()) => "Risk rules committed — see the task log for its report".into(),
                     Err(error) => format!("Risk rules committed, but not reloaded: {error}"),
                 };

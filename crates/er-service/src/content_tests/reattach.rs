@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use super::*;
 
+mod dismissed;
 mod documents;
 mod validation;
 

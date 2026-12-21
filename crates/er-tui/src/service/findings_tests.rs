@@ -1447,3 +1447,46 @@ fn the_memory_page_adds_toggles_and_deletes_an_entry() {
         assert!(shell.view().memory.is_none());
     });
 }
+
+#[test]
+fn a_refused_memory_entry_keeps_the_typed_text_to_fix() {
+    let repo = fixture(1);
+    git(
+        repo.path(),
+        &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+    );
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        shell.handle_key(key(KeyCode::Char('M')));
+        settle_replies(&mut shell);
+
+        shell.handle_key(key(KeyCode::Char('a')));
+        shell.handle_key(key(KeyCode::Char('\u{200B}')));
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+
+        assert!(remembered(&store).is_empty());
+        assert_eq!(shell.view().input_mode, Mode::MemoryText);
+        let page = shell.view().memory.as_ref();
+        assert_eq!(page.map(|page| page.draft.as_str()), Some("\u{200B}"));
+
+        shell.handle_key(key(KeyCode::Backspace));
+        for code in typed("Prefer early returns") {
+            shell.handle_key(key(code));
+        }
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(
+            remembered(&store),
+            [("Prefer early returns".to_string(), true)]
+        );
+        assert_eq!(shell.view().input_mode, Mode::Normal);
+        assert_eq!(
+            shell.view().memory.as_ref().map(|page| page.draft.as_str()),
+            Some("")
+        );
+    });
+}

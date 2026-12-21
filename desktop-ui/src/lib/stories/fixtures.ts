@@ -47,6 +47,7 @@ export const commentThread: ThreadView = {
   stale: false,
   detached: false,
   unverified: false,
+  changed_since: false,
   resolved: false,
   root: {
     id: "thread-comment-1",
@@ -85,6 +86,7 @@ export const questionThread: ThreadView = {
   stale: false,
   detached: false,
   unverified: false,
+  changed_since: false,
   resolved: false,
   root: {
     id: "thread-question-1",
