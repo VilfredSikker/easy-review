@@ -17,6 +17,7 @@ pub mod professor;
 pub mod projects_pins;
 pub mod promotions;
 pub mod release_update;
+pub mod repo_profile;
 pub mod review;
 pub mod review_cleanup;
 pub mod review_rounds;
@@ -57,6 +58,7 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::accepted_findings::AcceptedFindings>()?;
     registry.register::<er_core::config::RiskRulesArtifact>()?;
     registry.register::<er_core::memory::MemoryArtifact>()?;
+    registry.register::<er_core::repo_profile::RepoProfile>()?;
     registry.register_text("summary", "summary.md")?;
     Ok(())
 }
@@ -171,6 +173,11 @@ mod tests {
             er_core::memory::MemoryArtifact,
             (),
             serde_json::json!({"repo": "acme/widgets", "entries": []})
+        );
+        check!(
+            er_core::repo_profile::RepoProfile,
+            (),
+            serde_json::json!({"repo": "acme/widgets"})
         );
     }
 

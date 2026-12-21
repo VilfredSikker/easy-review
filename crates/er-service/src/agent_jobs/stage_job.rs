@@ -274,10 +274,6 @@ impl StageJob {
         self.is_stream_json
     }
 
-    #[expect(
-        clippy::literal_string_with_formatting_args,
-        reason = "{prompt} is a template placeholder substituted via .replace()"
-    )]
     pub fn run(
         self,
         sink: &dyn JobSink,
@@ -285,6 +281,20 @@ impl StageJob {
         handle: Arc<AgentRunHandle>,
         progress: Option<SyncSender<JobProgress>>,
     ) -> Result<()> {
+        self.run_for_reply(sink, limits, handle, progress).map(drop)
+    }
+
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "{prompt} is a template placeholder substituted via .replace()"
+    )]
+    pub(crate) fn run_for_reply(
+        self,
+        sink: &dyn JobSink,
+        limits: JobLimits,
+        handle: Arc<AgentRunHandle>,
+        progress: Option<SyncSender<JobProgress>>,
+    ) -> Result<String> {
         let Self {
             kind,
             command_name,
@@ -550,7 +560,7 @@ impl StageJob {
             er_store::kinds::scoped_stamp::clear_full_run_artifacts(&store, &scope, &command_name)
                 .with_context(|| format!("{command_name} failed to clear its old artifacts"))?;
         }
-        Ok(())
+        Ok(output.text)
     }
 }
 
@@ -615,6 +625,7 @@ pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
     match task_kind {
         er_agent::prompts::IMPORTANCE_TASK_KIND => Some("Importance"),
         er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND => Some("Memory condense"),
+        er_agent::prompts::SETUP_DIGEST_TASK_KIND => Some("Setup digest"),
         _ => None,
     }
 }
