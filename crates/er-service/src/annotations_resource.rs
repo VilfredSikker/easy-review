@@ -136,7 +136,7 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
         comments: count(comments.map_or(0, <[_]>::len)),
         questions: count(ai.questions.as_ref().map_or(0, |q| q.questions.len())),
         notes: count(ai.notes.as_ref().map_or(0, |n| n.notes.len())),
-        threads: threads(ai),
+        threads: threads(content),
         findings,
         arbiter_dropped: count(ai.arbiter_effect.dropped),
         arbiter_merged: count(ai.arbiter_effect.merged),
@@ -266,7 +266,7 @@ fn stale_reason(ai: &AiState, review_hash: &str) -> Option<String> {
 
 type Rows<'a> = Vec<(&'a str, &'a Finding)>;
 
-fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
+pub(crate) fn projected_findings(ai: &AiState) -> (Rows<'_>, Rows<'_>, Rows<'_>) {
     let (mut active, mut resolved, mut dropped) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(review) = &ai.review {
         for (path, file) in &review.files {
@@ -430,7 +430,8 @@ fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
 }
 
 /// The root threads: open questions, open notes, then every comment, in file order, replies oldest first.
-fn threads(ai: &AiState) -> Vec<wire::Thread> {
+fn threads(content: &TabContent) -> Vec<wire::Thread> {
+    let ai = &content.ai.state;
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
     let notes = ai.notes.iter().flat_map(|n| &n.notes);
     let open =
@@ -445,10 +446,14 @@ fn threads(ai: &AiState) -> Vec<wire::Thread> {
         .flat_map(|gc| &gc.comments)
         .filter(|c| c.in_reply_to.is_none())
         .map(CommentRef::GithubComment);
-    private.chain(comments).map(|c| thread(ai, &c)).collect()
+    private
+        .chain(comments)
+        .map(|c| thread(content, &c))
+        .collect()
 }
 
-fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
+fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
+    let ai = &content.ai.state;
     let (kind, row) = match c {
         CommentRef::Question(q) => ("question", Root::private(q)),
         CommentRef::Note(n) => ("note", Root::private(n)),
@@ -487,6 +492,7 @@ fn thread(ai: &AiState, c: &CommentRef<'_>) -> wire::Thread {
         stale: place.is_detached(),
         detached: place.is_detached(),
         unverified: place == Place::Unverified,
+        changed_since: crate::changed_since::comment_changed_since(content, c),
         resolved: row.resolved,
         root: wire::ThreadMessage {
             id: row.id.to_string(),

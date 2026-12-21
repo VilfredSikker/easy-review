@@ -41,6 +41,7 @@ export type { CategoryDismissals } from "./protocol/generated/CategoryDismissals
 export type { CheckRun } from "./protocol/generated/CheckRun";
 export type { Checklist } from "./protocol/generated/Checklist";
 export type { ChecklistItem } from "./protocol/generated/ChecklistItem";
+export type { CodeLine } from "./protocol/generated/CodeLine";
 export type { Command } from "./protocol/generated/Command";
 export type { CommitRow } from "./protocol/generated/CommitRow";
 export type { ConfigFieldValue } from "./protocol/generated/ConfigFieldValue";
@@ -82,6 +83,14 @@ export type { LegacyComposerSubmitPayload } from "./protocol/generated/LegacyCom
 export type { LineCommits } from "./protocol/generated/LineCommits";
 export type { LineTarget } from "./protocol/generated/LineTarget";
 export type { LocationPayload } from "./protocol/generated/LocationPayload";
+export type { Log } from "./protocol/generated/Log";
+export type { LogCommit } from "./protocol/generated/LogCommit";
+export type { LogEntry } from "./protocol/generated/LogEntry";
+export type { LogEvent } from "./protocol/generated/LogEvent";
+export type { LogEventKind } from "./protocol/generated/LogEventKind";
+export type { LogItem } from "./protocol/generated/LogItem";
+export type { LogItemKind } from "./protocol/generated/LogItemKind";
+export type { LogStatus } from "./protocol/generated/LogStatus";
 export type { MatchedRiskRule } from "./protocol/generated/MatchedRiskRule";
 export type { MergeMethod } from "./protocol/generated/MergeMethod";
 export type { ModelUpsert } from "./protocol/generated/ModelUpsert";
