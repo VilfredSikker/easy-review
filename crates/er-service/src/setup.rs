@@ -157,7 +157,7 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
         .map_err(|error| {
             anyhow::anyhow!("{} does not name a commit: {error}", request.default_branch)
         })?;
-    let profile = scan_repo_profile(
+    let scanned = scan_repo_with_texts(
         &*ports.git,
         &ProfileSource {
             repo_root: &request.repo_root,
@@ -165,11 +165,20 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
             owner: &request.owner,
             repo: &request.repo,
         },
+        MAX_DIGEST_INPUT_BYTES,
     )?;
-    let unchanged = is_current(&er_store::layout::store(), &request, &profile)?;
-    let instruction_files = profile
+    let rules_key = er_git::slug::rules_key(&*ports.git, &request.repo_root, None);
+    let unchanged = is_current(
+        &er_store::layout::store(),
+        &request,
+        &scanned.profile,
+        &rules_key,
+    )?;
+    let instruction_files = scanned
+        .profile
         .instruction_files
         .iter()
+        .filter(|file| scanned.instruction_texts.contains_key(&file.path))
         .map(|file| file.path.clone())
         .collect();
     Ok(SetupPlan {
