@@ -56,6 +56,14 @@ fn the_keyed_direct_commands_answer() {
             rendered.starts_with(&format!("# Review export — {branch}")),
             "{rendered}"
         );
+
+        let packet = on_a_thread(state, "handoff_packet", move |state| {
+            export::packet_of_tab(state, wire, &["no-such-item".to_string()])
+        });
+        assert_eq!(
+            packet.map(|p| (p.text, p.included, p.left_out)),
+            Ok((String::new(), 0, 0))
+        );
     });
 }
 

@@ -373,3 +373,35 @@ fn the_cache_answers_the_built_log_until_the_version_moves() {
     let (_, fresh) = cache.log(&moved, Default::default);
     assert!(!Arc::ptr_eq(&rebuilt, &fresh));
 }
+
+#[test]
+fn a_resolve_with_a_time_is_placed_at_it_among_the_replies() {
+    let mut root = question("q-1", "2026-12-20T09:00:00Z", true);
+    root["resolved_at"] = json!("2026-12-20T10:00:00Z");
+    root["resolved_by_commit"] = json!("0123456789abcdef0123456789abcdef01234567");
+    let mut reply = question("q-r1", "2026-12-20T11:00:00Z", false);
+    reply["in_reply_to"] = json!("q-1");
+    let content = content_with(
+        json!({ "questions": { "version": 1, "diff_hash": "", "questions": [root, reply] } }),
+        Vec::new(),
+    );
+    let log = log_resource(&content);
+    let events: Vec<_> = item(&log, "q-1")
+        .events
+        .iter()
+        .map(|event| (event.kind, event.at.clone()))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (
+                wire::LogEventKind::Resolved,
+                "2026-12-20T10:00:00Z".to_string()
+            ),
+            (
+                wire::LogEventKind::Reply,
+                "2026-12-20T11:00:00Z".to_string()
+            ),
+        ]
+    );
+}

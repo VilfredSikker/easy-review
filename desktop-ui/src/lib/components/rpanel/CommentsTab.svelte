@@ -6,20 +6,26 @@
   import { navigateToThread } from "$lib/dom";
   import { baseName } from "$lib/shortFileName";
   import { copyReviewExport } from "$lib/stores/quickExport";
-  import type { ExportOpts } from "$lib/exportOptions";
   import UiAnnotationsCard from "$lib/components/UiAnnotationsCard.svelte";
   import { clip } from "./findingsPanel";
   import {
+    byKind,
+    byStatus,
     commentRows,
     KIND_FILTERS,
     KIND_LABEL,
     kindCounts,
     lineRange,
     MAY_HAVE_MOVED,
+    quickCopyOpts,
     panelThreads,
     replyTally,
+    STATUS_EMPTY,
+    STATUS_FILTERS,
+    statusCounts,
     threadAudience,
     threadExcerpt,
+    threadStatus,
     type ThreadKind,
   } from "./commentsPanel";
   import { rightPanelFilters } from "./panelFilters.svelte";
@@ -63,8 +69,10 @@
       : commentThreadsFromDiff(ai?.threads, files).filter((t) => !t.detached).length -
         threads.filter((t) => t.kind === "comment").length,
   );
-  const counts = $derived(kindCounts(threads));
-  const rows = $derived(commentRows(threads, rightPanelFilters.kind, fileOrder));
+  const shown = $derived(byStatus(threads, rightPanelFilters.status));
+  const counts = $derived(kindCounts(shown));
+  const statuses = $derived(statusCounts(byKind(threads, rightPanelFilters.kind)));
+  const rows = $derived(commentRows(shown, rightPanelFilters.kind, fileOrder));
 
   let manualPulling = $state(false);
   const freshness = $derived(manualPulling ? "pulling…" : "synced");
@@ -77,20 +85,10 @@
     }
   }
 
-  // Quick copy follows the kind filter, so what lands on the clipboard is the
-  // list on screen. Annotations ride along only under All, where they show.
+  // Quick copy follows both filters, so what lands on the clipboard is the list
+  // on screen: a status names the listed threads by id; annotations only under All.
   function quickCopy() {
-    const kind = rightPanelFilters.kind;
-    const opts: ExportOpts = {
-      includeComments: kind === "all" || kind === "comment",
-      includeQuestions: kind === "all" || kind === "question",
-      includeNotes: kind === "all" || kind === "note",
-      includeFindings: false,
-      includeAnnotations: kind === "all",
-      includeChecklist: false,
-      onlyUnresolved: false,
-    };
-    void copyReviewExport(opts);
+    void copyReviewExport(quickCopyOpts(rightPanelFilters.kind, rightPanelFilters.status, rows));
   }
 </script>
 
@@ -111,6 +109,17 @@
       class="px-[7px] py-px rounded-[5px] mono text-[11px]
         {on ? 'bg-hover text-fg ring-1 ring-inset ring-border' : 'text-fg-2 hover:text-fg'}"
     >{filter.label} {counts[filter.id]}</button>
+  {/each}
+  <span class="w-px h-3 mx-0.5 bg-hairline" aria-hidden="true"></span>
+  {#each STATUS_FILTERS as filter (filter.id)}
+    {@const on = rightPanelFilters.status === filter.id}
+    <button
+      type="button"
+      aria-pressed={on}
+      onclick={() => rightPanelFilters.setStatus(filter.id)}
+      class="px-[7px] py-px rounded-[5px] mono text-[11px]
+        {on ? 'bg-hover text-fg ring-1 ring-inset ring-border' : 'text-fg-2 hover:text-fg'}"
+    >{filter.label} {statuses[filter.id]}</button>
   {/each}
 </div>
 
@@ -148,6 +157,8 @@
         <span class="mono truncate" title={thread.file}>{clip(baseName(thread.file), 20)}:{lineRange(thread.line, thread.line_end)}</span>
         {#if thread.unverified}
           <span class="shrink-0 px-1 rounded border border-hairline">{MAY_HAVE_MOVED}</span>
+        {:else if threadStatus(thread) === "changed_since"}
+          <span class="shrink-0 px-1 rounded border border-emphasis/40 text-emphasis">changed since</span>
         {/if}
         <span class="ml-auto shrink-0">{threadAudience(thread.kind)}</span>
       </span>
@@ -161,7 +172,11 @@
       {/if}
     </button>
   {:else}
-    <p class="px-1 py-3 text-[12px] text-fg-3">Nothing here yet. Click a line number in the diff to add one.</p>
+    {#if rightPanelFilters.status === "all"}
+      <p class="px-1 py-3 text-[12px] text-fg-3">Nothing here yet. Click a line number in the diff to add one.</p>
+    {:else}
+      <p class="px-1 py-3 text-[12px] text-fg-3">{STATUS_EMPTY[rightPanelFilters.status]}</p>
+    {/if}
   {/each}
 </div>
 
@@ -170,9 +185,10 @@
     { glyph: "↻", label: "Pull GitHub comments", disabled: manualPulling, run: () => void pull() },
     { glyph: "⧉", label: "Quick copy export", title: "Copy this list as markdown, ready to paste into a coding agent", run: quickCopy },
     { glyph: "↗", label: "Open export…", run: () => app.setMainView("export-review") },
+    { glyph: "≡", label: "Open the Log", run: () => app.setMainView("log") },
   ]}
 />
 
-{#if rightPanelFilters.kind === "all"}
+{#if rightPanelFilters.kind === "all" && rightPanelFilters.status === "all"}
   <UiAnnotationsCard />
 {/if}

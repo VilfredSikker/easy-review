@@ -14,6 +14,8 @@
   import { mergeFindingReplies, type MergedReply } from "$lib/findingReplies";
   import { contributingProviderSummary } from "$lib/aiReviewAgents";
   import { FIX_APPLIED_NOTICE, fixLines, sentPromoteBody } from "$lib/findingFix";
+  import { COPY_AS_PROMPT, COPY_AS_PROMPT_TITLE } from "$lib/handoff";
+  import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
 
   interface Props {
     finding: FlatFinding;
@@ -314,6 +316,12 @@
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
       Validate with AI
     </button>
+    <button
+      type="button"
+      onclick={() => void copyAsPrompt([finding.id])}
+      title={COPY_AS_PROMPT_TITLE}
+      class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-fg-1"
+    >{COPY_AS_PROMPT}</button>
     <button
       type="button"
       onclick={toggleResolved}

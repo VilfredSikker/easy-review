@@ -27,6 +27,7 @@ describe("the keyed direct commands", () => {
     await commands.exportReview({});
     await commands.exportReviewToFile({ includeChecklist: true });
     await commands.exportToAgent();
+    await commands.handoffPacket(["n-1", "f-2"]);
     expect(calls).toEqual([
       ["open_source", { tab: 7, path: "a.rs", line: 3 }],
       ["open_in_vscode", { tab: 7, path: null, line: null }],
@@ -35,6 +36,7 @@ describe("the keyed direct commands", () => {
       ["export_review", { tab: 7, opts: {} }],
       ["export_review_to_file", { tab: 7, opts: { includeChecklist: true }, path: "" }],
       ["export_to_agent", { tab: 7 }],
+      ["handoff_packet", { tab: 7, ids: ["n-1", "f-2"] }],
     ]);
   });
 

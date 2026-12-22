@@ -4,4 +4,5 @@ export type MainViewMode =
   | "inbox"
   | "agent-output"
   | "export-review"
+  | "log"
   | "settings";

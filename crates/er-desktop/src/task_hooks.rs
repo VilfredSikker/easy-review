@@ -91,7 +91,7 @@ fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
             "Risk rules committed — see the task log for its report".to_string(),
             true,
         );
-    } else if er_service::setup::committed_setup(row) {
+    } else if er_service::setup::take_committed_setup(row) {
         reload_risk_rules(desktop, task.target);
     }
     if !task.agent {

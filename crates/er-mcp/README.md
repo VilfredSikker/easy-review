@@ -3,7 +3,7 @@
 Stdio [Model Context Protocol](https://modelcontextprotocol.io) server (MCP **2026-07-28**).
 Thin REST API over er-service's `headless` functions — use **skills** for workflows.
 
-## MCP tools (13)
+## MCP tools (14)
 
 | Tool | Purpose |
 |------|---------|
@@ -18,7 +18,8 @@ Thin REST API over er-service's `headless` functions — use **skills** for work
 | `pr_summarize` | Read triage/review/tour summary from managed storage |
 | `pr_feedback_get` | Questions, notes, AI findings |
 | `pr_feedback_reply` | Reply (`type`: question \| note \| finding) |
-| `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note) |
+| `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note), optionally with the `commit` that settled it |
+| `pr_items_get` | A branch's open items, each with its code at the time and replies |
 | `pr_saved` | Pin / unpin / list saved PRs and artifacts |
 
 ## Stability policy
@@ -55,6 +56,22 @@ Call `pr_resolve` first when ambiguous.
 Feedback tools accept `bucket: "local"` to use the current checked-out
 branch's local branch bucket. Omit the PR target fields in that mode. The
 default `bucket: "pr"` reads the shared PR bucket.
+
+## Handoff: an agent works the open items
+
+An agent pulls the items left on its branch rather than being sent them:
+
+```text
+pr_items_get        → { "bucket": "local" }
+# …fix an item and commit…
+pr_feedback_reply   → { "bucket": "local", "type": "note", "id": "n-…", "text": "Fixed in 1a2b3c4." }
+pr_feedback_resolve → { "bucket": "local", "type": "note", "id": "n-…", "commit": "1a2b3c4" }
+```
+
+The items are er's own: questions, notes and AI findings, not GitHub comments.
+A finding can be replied to but not resolved over MCP; the reviewer settles it.
+`pr_items_get` does not compute changed since, which needs the tab's diff; the
+Log shows it. Why the commit is checked the way it is: ADR 0139.
 
 ## Skills (workflows)
 

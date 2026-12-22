@@ -81,6 +81,8 @@ mod tests {
             line_text: Vec::new(),
             text: text.into(),
             resolved,
+            resolved_at: None,
+            resolved_by_commit: None,
             stale: false,
             context_before: Vec::new(),
             context_after: Vec::new(),

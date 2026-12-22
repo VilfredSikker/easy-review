@@ -4,7 +4,7 @@ use er_core::repo_profile::{
 };
 use er_core::slug::repo_name;
 use er_git::Git;
-use er_store::kinds::repo_profile::{read_repo_profile, store_repo_profile, ProfileState};
+use er_store::kinds::repo_profile::{read_repo_profile, ProfileState};
 use er_store::{ArtifactStore, Unreadable};
 use std::collections::BTreeMap;
 
@@ -35,21 +35,50 @@ fn hash_instruction_files(
     git: &dyn Git,
     source: &ProfileSource<'_>,
     plan: &ScanPlan,
-) -> anyhow::Result<Vec<InstructionFile>> {
-    plan.instructions
+    budget: usize,
+) -> anyhow::Result<HashedFiles> {
+    let mut kept = BTreeMap::new();
+    let mut room = budget;
+    let files = plan
+        .instructions
         .iter()
         .map(|(path, kind)| {
+            let bytes = read_at(source, git, path)?;
+            let hash = content_hash(&bytes);
+            if bytes.len() <= room {
+                room -= bytes.len();
+                kept.insert(path.clone(), bytes);
+            }
             Ok(InstructionFile {
                 path: path.clone(),
                 kind: kind.clone(),
-                hash: content_hash(&read_at(source, git, path)?),
+                hash,
                 extra: serde_json::Map::new(),
             })
         })
-        .collect()
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(HashedFiles { files, kept })
+}
+
+struct HashedFiles {
+    files: Vec<InstructionFile>,
+    kept: BTreeMap<String, Vec<u8>>,
+}
+
+pub struct ScannedRepo {
+    pub profile: RepoProfile,
+    pub instruction_texts: BTreeMap<String, Vec<u8>>,
 }
 
 pub fn scan_repo_profile(git: &dyn Git, source: &ProfileSource<'_>) -> anyhow::Result<RepoProfile> {
+    Ok(scan_repo_with_texts(git, source, 0)?.profile)
+}
+
+pub fn scan_repo_with_texts(
+    git: &dyn Git,
+    source: &ProfileSource<'_>,
+    text_budget: usize,
+) -> anyhow::Result<ScannedRepo> {
     let plan = list_plan(git, source)?;
     let mut texts = BTreeMap::new();
     for (path, _) in &plan.manifests {
@@ -57,13 +86,17 @@ pub fn scan_repo_profile(git: &dyn Git, source: &ProfileSource<'_>) -> anyhow::R
             texts.insert(path.clone(), text);
         }
     }
-    let instruction_files = hash_instruction_files(git, source, &plan)?;
-    Ok(assemble(
-        repo_name(source.owner, source.repo),
-        &plan,
-        &texts,
-        instruction_files,
-    ))
+    let hashed = hash_instruction_files(git, source, &plan, text_budget)?;
+    let (instruction_files, instruction_texts) = (hashed.files, hashed.kept);
+    Ok(ScannedRepo {
+        profile: assemble(
+            repo_name(source.owner, source.repo),
+            &plan,
+            &texts,
+            instruction_files,
+        ),
+        instruction_texts,
+    })
 }
 
 pub fn repo_setup_staleness(
@@ -88,17 +121,18 @@ pub fn repo_setup_staleness(
         }
     };
     let plan = list_plan(git, source)?;
-    let current = hash_instruction_files(git, source, &plan)?;
+    let current = hash_instruction_files(git, source, &plan, 0)?.files;
     Ok(setup_staleness(Some(&stored), &current))
 }
 
+#[cfg(test)]
 pub fn scan_and_store_repo_profile(
     git: &dyn Git,
     store: &ArtifactStore,
     source: &ProfileSource<'_>,
 ) -> anyhow::Result<bool> {
     let profile = scan_repo_profile(git, source)?;
-    store_repo_profile(source.owner, source.repo, store, profile)
+    er_store::kinds::repo_profile::store_repo_profile(source.owner, source.repo, store, profile)
 }
 
 #[cfg(test)]

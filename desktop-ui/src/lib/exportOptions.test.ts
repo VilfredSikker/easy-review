@@ -8,6 +8,7 @@ import {
   highlightMarkdown,
   itemLocation,
   parseExportPrefs,
+  pickedItemIds,
   previewSize,
   visibleItems,
   type ExportPrefs,
@@ -113,6 +114,23 @@ describe("buildExportOpts", () => {
     const opts = buildExportOpts(p, items, new Set());
     expect(opts.includeChecklist).toBe(false);
     expect(opts.includeNotes).toBe(false);
+  });
+});
+
+describe("pickedItemIds", () => {
+  const items = collectExportItems(ai());
+
+  it("is every item the page shows as picked: categories on, exclusions and Only unresolved applied", () => {
+    const all = pickedItemIds(prefs(), items, new Set());
+    expect(all).toContain("f2");
+    const p = prefs();
+    p.include.notes = false;
+    p.onlyUnresolved = true;
+    const picked = pickedItemIds(p, items, new Set(["q1"]));
+    expect(picked).not.toContain("q1");
+    expect(picked).not.toContain("n1");
+    expect(picked).not.toContain("f2");
+    expect(picked).toContain("f1");
   });
 });
 

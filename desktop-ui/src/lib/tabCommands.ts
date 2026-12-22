@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ExportOptions } from "$lib/protocol/generated/ExportOptions";
+import type { HandoffPacket } from "$lib/protocol/generated/HandoffPacket";
 import type { LineCommits } from "$lib/protocol/generated/LineCommits";
 import type { OpenSource } from "$lib/protocol/generated/OpenSource";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -57,4 +58,8 @@ export function exportReviewToFile(opts: ExportOptions, path = ""): Promise<stri
 /** Writes the export, every option at its default, to the tab's `export.md`; answers the path. */
 export function exportToAgent(): Promise<string> {
   return invoke<string>("export_to_agent", shown());
+}
+
+export function handoffPacket(ids: string[]): Promise<HandoffPacket> {
+  return invoke<HandoffPacket>("handoff_packet", { ...shown(), ids });
 }

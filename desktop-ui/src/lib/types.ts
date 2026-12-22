@@ -70,6 +70,7 @@ export type { FindingMark } from "./protocol/generated/FindingMark";
 export type { FindingResponse } from "./protocol/generated/FindingResponse";
 export type { FlowReviewCount } from "./protocol/generated/FlowReviewCount";
 export type { GithubStatus } from "./protocol/generated/GithubStatus";
+export type { HandoffPacket } from "./protocol/generated/HandoffPacket";
 export type { HelloPayload } from "./protocol/generated/HelloPayload";
 export type { HoverPayload } from "./protocol/generated/HoverPayload";
 export type { Hunk } from "./protocol/generated/Hunk";
