@@ -541,7 +541,7 @@ fn outside_hunk_line_found_in_file_text_is_outside_hunks() {
     let facts = FileFacts {
         review_stale: true,
         current_hashes: None,
-        texts: HashMap::from([(PATH.to_string(), file_text(29))]),
+        texts: HashMap::from([(PATH.to_string(), file_text(29).into())]),
         ..FileFacts::default()
     };
     assert_eq!(
@@ -637,7 +637,7 @@ fn outside_hunk_comment_keeps_its_stored_anchor() {
     let stored = q.clone();
     let mut state = with_rows(vec![q], Vec::new(), Vec::new());
     let facts = FileFacts {
-        texts: HashMap::from([(PATH.to_string(), file_text(29))]),
+        texts: HashMap::from([(PATH.to_string(), file_text(29).into())]),
         ..FileFacts::default()
     };
     let plan = plan_anchor_updates(&state, &after, false, &facts, "new");
@@ -699,7 +699,7 @@ fn comment_plan_never_yields_a_fourth_anchor_status() {
     ];
     let state = with_rows(questions.clone(), questions, comments);
     let facts = FileFacts {
-        texts: HashMap::from([(PATH.to_string(), file_text(29))]),
+        texts: HashMap::from([(PATH.to_string(), file_text(29).into())]),
         ..FileFacts::default()
     };
     let plan = plan_anchor_updates(&state, &after, false, &facts, "new");
@@ -823,7 +823,7 @@ fn document_note(id: &str) -> PrivateAnnotation {
 
 fn readme_facts(text: String) -> FileFacts {
     FileFacts {
-        texts: HashMap::from([("README.md".to_string(), text)]),
+        texts: HashMap::from([("README.md".to_string(), text.into())]),
         ..FileFacts::default()
     }
 }

@@ -261,7 +261,8 @@ frame carry no memory write.
   is written enabled, because user entries are and the person typed the
   reason. Remembering a finding whose entry the person had turned off turns it
   back on: the toggle and the new remembering are both the person's, and the
-  newer one wins. An entry the person edited keeps their text. Its text is
+  newer one wins. An entry the person edited keeps their text, and turning one
+  off marks it edited, so it comes back with its old reason. Its text is
   `Do not report "<title>" in <file>: dismissed as <answer>. Reason given:
   <reason>`, so the entry still reads on its own in a prompt where the finding
   is not.

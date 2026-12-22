@@ -746,6 +746,7 @@ mod tests {
                 usd: 0.0,
             },
             accepted_finding_ids: vec![],
+            unsaved_verdicts: None,
         }
     }
 

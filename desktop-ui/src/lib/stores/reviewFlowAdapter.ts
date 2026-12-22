@@ -30,6 +30,8 @@ function action(command: string, args: Args): ReviewFlowAction | null {
       return { kind: "cancel" };
     case "run_standard_review_flow":
       return { kind: "run_standard" };
+    case "save_flow_verdicts":
+      return { kind: "save_verdicts", runId: String(args.runId ?? "") };
     case "flow_accept_findings":
       return {
         kind: "accept_findings",

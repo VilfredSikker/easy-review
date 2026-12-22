@@ -6,6 +6,7 @@
   import { arena } from "$lib/stores/arena.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
+  import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Pill from "$lib/components/ui/Pill.svelte";
   import Disclosure from "$lib/components/ui/Disclosure.svelte";
@@ -147,6 +148,13 @@
       {#if reviewFlow}
         <div class="mb-3">
           <ReviewFlowProgress flow={reviewFlow} />
+          {#if reviewFlow.verdicts_save_error && reviewFlow.arena_run_id && pageView.current}
+            <VerdictSaveRetry
+              error={reviewFlow.verdicts_save_error}
+              erDir={pageView.current.review_bucket_er_dir}
+              runId={reviewFlow.arena_run_id}
+            />
+          {/if}
         </div>
       {/if}
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">

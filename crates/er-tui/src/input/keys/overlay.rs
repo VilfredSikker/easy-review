@@ -14,6 +14,7 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
             KeyCode::PageDown => O::ScrollDetail(8),
             KeyCode::PageUp => O::ScrollDetail(-8),
             KeyCode::Char('r') => O::RerunReviewFlow,
+            KeyCode::Char('s') => O::SaveVerdicts,
             KeyCode::Esc | KeyCode::Char('q') => O::Close,
             _ => return TuiAction::Noop,
         },

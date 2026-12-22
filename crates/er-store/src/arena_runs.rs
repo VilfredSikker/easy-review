@@ -255,6 +255,7 @@ mod tests {
             },
             reviewers: vec![],
             accepted_finding_ids: vec![],
+            unsaved_verdicts: None,
             findings: vec![ArenaFinding {
                 id: "deadbeef".into(),
                 file: "src/a.rs".into(),

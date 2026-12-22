@@ -118,8 +118,11 @@ the code index as a no-go for 1.0.0.
 The `er setup` command (ER-132) calls the setup run directly, with no task
 host, row or held slot. Its steps still wait for an agent slot (ADR 0021), but
 the cap is per process, so a command and a running `er` do not share it. The
-default branch is `origin/HEAD`, else local `main`, then `master`; never the
-diff base, which follows an upstream. The command reads the commit
+default branch is the one `origin/HEAD` names, else local `main`, then `master`;
+never the diff base, which follows an upstream. A local branch of that name is
+preferred over `origin/<name>`, so setup reads what the person has, unpulled or
+not. It exits 2 when it failed, the code `er review` uses for an error, and 1
+when it was not run. The command reads the commit
 it showed the person, so a push after the prompt changes nothing. Two runs on
 one repository are last-writer-wins: each store write holds its lock scope, so
 neither corrupts the other's artifact.

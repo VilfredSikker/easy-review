@@ -28,13 +28,19 @@ pub fn load_memory(owner: &str, repo: &str, store: &ArtifactStore) -> Option<Mem
     }
 }
 
-pub fn memory_present(owner: &str, repo: &str, store: &ArtifactStore) -> anyhow::Result<bool> {
+pub fn read_memory(
+    owner: &str,
+    repo: &str,
+    store: &ArtifactStore,
+) -> anyhow::Result<Option<MemoryArtifact>> {
     let key = memory_key(owner, repo)?;
     match store.read(&key)? {
-        Loaded::Absent => Ok(false),
-        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => Ok(true),
+        Loaded::Absent => Ok(None),
+        Loaded::Found(stored) if repo_matches(owner, repo, &stored.value.repo) => {
+            Ok(Some(stored.value))
+        }
         Loaded::Found(stored) => anyhow::bail!(
-            "memory file for {} holds repo {}",
+            "memory file for {} holds repo {}; refusing to read it",
             repo_name(owner, repo),
             stored.value.repo
         ),
@@ -43,6 +49,10 @@ pub fn memory_present(owner: &str, repo: &str, store: &ArtifactStore) -> anyhow:
             repo_name(owner, repo)
         ),
     }
+}
+
+pub fn memory_present(owner: &str, repo: &str, store: &ArtifactStore) -> anyhow::Result<bool> {
+    Ok(read_memory(owner, repo, store)?.is_some())
 }
 
 pub fn update_memory(

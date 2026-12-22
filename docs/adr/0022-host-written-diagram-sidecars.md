@@ -61,4 +61,6 @@ the read tools the diagram agent gets.
 - **A new provider family does not inherit this.** `apply_readonly_spawn` names
   Claude, Codex, Cursor and OpenCode explicitly and leaves anything else alone,
   because its command-line contract is not known here. A family added to the
-  catalog needs its own read-only enforcement before a diagram run is safe on it.
+  catalog needs its own read-only enforcement before a diagram run is safe on it. Until
+  then a diagram run on a custom family is refused before it spawns, as an
+  Importance run is.

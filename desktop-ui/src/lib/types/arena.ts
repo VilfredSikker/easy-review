@@ -151,6 +151,7 @@ export interface ArenaRun {
   findings: ArenaFinding[];
   cost_estimate: CostEstimate;
   accepted_finding_ids?: string[];
+  unsaved_verdicts?: { error: string };
 }
 
 export interface ArenaRunSummary {

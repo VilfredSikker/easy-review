@@ -52,18 +52,11 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-fn snake_case<T: serde::Serialize>(value: T) -> String {
-    serde_json::to_value(value)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 fn round_line(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire::ReviewRoundLine> {
     rounds.last_round().map(|round| wire::ReviewRoundLine {
         n: u64::from(round.n),
-        kind: snake_case(round.kind),
-        depth: snake_case(round.depth),
+        kind: crate::analytics_resource::round_kind(round.kind),
+        depth: crate::analytics_resource::review_depth(round.depth),
         passed: round.passed,
         blocking_open: u64::from(round.blocking_open),
         not_posted: u64::from(round.not_posted),

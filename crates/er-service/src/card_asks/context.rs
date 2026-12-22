@@ -30,6 +30,7 @@ pub struct AskTab<'a> {
 pub enum AskRev {
     PrHead { synced_only: bool },
     Branch(String),
+    Commit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +48,7 @@ impl AskHead {
                     synced_only: *synced_only,
                 },
                 AskRev::Branch(name) => HeadKind::Branch(Some(name)),
+                AskRev::Commit => HeadKind::Commit,
             },
             oid: self.oid.as_deref(),
             on_disk: self.on_disk,
@@ -146,14 +148,17 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
         repo_root: &tab.repo_root,
         base_branch: &tab.base_branch,
         current_branch: checked_out_view.map_or(tab.current_branch.as_str(), |(branch, _)| branch),
-        head: reviewed_head(
-            &*ports.git,
-            tab,
-            content.pr.head_oid.as_deref(),
-            content.diff.meta.preview_head_oid.as_deref(),
-            &work_dir,
-        )
-        .map(|head| head.confirmed_by_diff(&*ports.git, &tab.repo_root, raw_diff.as_deref())),
+        head: selected_commit(&*ports.git, content, &work_dir)
+            .or_else(|| {
+                reviewed_head(
+                    &*ports.git,
+                    tab,
+                    content.pr.head_oid.as_deref(),
+                    content.diff.meta.preview_head_oid.as_deref(),
+                    &work_dir,
+                )
+            })
+            .map(|head| head.confirmed_by_diff(&*ports.git, &tab.repo_root, raw_diff.as_deref())),
         pr_number: tab.pr_number,
         work_dir,
         shown_root,
@@ -165,6 +170,43 @@ pub fn content_ask_tab<'a>(ports: &Ports, content: &'a TabContent) -> AskTab<'a>
             .collect(),
         raw_diff,
         ai: &content.ai.state,
+    }
+}
+
+fn selected_commit(git: &dyn Git, content: &TabContent, work_dir: &str) -> Option<AskHead> {
+    let tab = &content.tab;
+    if tab.mode != DiffMode::History {
+        return None;
+    }
+    let sha = content.history.as_deref()?.selected.as_deref()?;
+    let sha = Some(sha).filter(|sha| is_commit_oid(sha))?;
+    let on_disk = if tab.identity().is_remote() {
+        HeadOnDisk::NoRepository
+    } else {
+        let commit = git
+            .rev_parse_verify(&tab.repo_root, &format!("{sha}^{{commit}}"))
+            .ok()
+            .flatten();
+        head_on_disk(git, commit.as_deref(), work_dir)
+    };
+    Some(AskHead {
+        rev: AskRev::Commit,
+        oid: Some(sha.to_string()),
+        on_disk,
+    })
+}
+
+fn head_on_disk(git: &dyn Git, commit: Option<&str>, work_dir: &str) -> HeadOnDisk {
+    match commit {
+        None => HeadOnDisk::Missing,
+        Some(commit) => {
+            let head = git.rev_parse_verify(work_dir, "HEAD").ok().flatten();
+            if head.as_deref() == Some(commit) {
+                HeadOnDisk::CheckedOut
+            } else {
+                HeadOnDisk::InRepository
+            }
+        }
     }
 }
 
@@ -217,17 +259,7 @@ pub fn reviewed_head(
             .and_then(commit_of);
         (AskRev::Branch(name.to_string()), commit.clone(), commit)
     };
-    let on_disk = match commit {
-        None => HeadOnDisk::Missing,
-        Some(commit) => {
-            let head = git.rev_parse_verify(work_dir, "HEAD").ok().flatten();
-            if head.as_deref() == Some(commit.as_str()) {
-                HeadOnDisk::CheckedOut
-            } else {
-                HeadOnDisk::InRepository
-            }
-        }
-    };
+    let on_disk = head_on_disk(git, commit.as_deref(), work_dir);
     Some(AskHead { rev, oid, on_disk })
 }
 

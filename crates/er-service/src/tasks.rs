@@ -423,10 +423,11 @@ fn hold(
             target.display_label()
         ));
     }
+    let checkout = crate::runs::tree::checkout_key(&target.repo_root);
     let editing = tasks.iter().any(|task| {
-        task.target.er_dir == target.er_dir
-            && task.run.is_some()
+        task.run.is_some()
             && conflicts.contains(&task.row.kind.as_str())
+            && crate::runs::tree::checkout_key(&task.target.repo_root) == checkout
     });
     if editing {
         return Err(crate::runs::tree::tree_busy_message());

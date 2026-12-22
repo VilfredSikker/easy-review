@@ -278,6 +278,25 @@ test('a remembered import on a branch with @ in its name still guards its rules'
   assert.deepEqual(out.kept, ['er-rules:fix@' + 'd'.repeat(40)]);
 });
 
+test('an old import key whose name holds @ or a valid %XX still guards its rules before it loads', async () => {
+  const root = 'd'.repeat(40);
+  for (const name of ['a@b', 'a%20b']) {
+    const out = await reopened([[['imp:fix2@main', named('fix2', root)], [`imp:${name}@main`, named(name, root)]], { 'er-map-snap': 'imp:fix2@main', ['er-rules:' + name + '@' + root]: repoRule('their rule') }],
+      () => ({ mine: prjRules().length, kept: Object.keys(localStorage).filter((x) => x.startsWith('er-rules:')).sort() }));
+    assert.equal(out.mine, 0, name);
+    assert.deepEqual(out.kept, ['er-rules:' + name + '@' + root]);
+  }
+});
+
+test('an old import does not overwrite the one already stored under its new key', async () => {
+  const root = 'e'.repeat(40), next = 'imp:two@main#' + root.slice(0, 12);
+  const kept = branched('two', 'main', root), old = JSON.stringify({ ...JSON.parse(kept), files: [...JSON.parse(kept).files] });
+  const out = await reopened([[[next, kept], ['imp:two@main', old + ' ']], { 'er-map-snap': 'imp:two@main' }],
+    async () => { await new Promise((r) => setTimeout(r, 300)); const db = await new Promise((res) => { const r = indexedDB.open('er-map', 1); r.onsuccess = () => res(r.result); }); return await new Promise((res) => { const st = db.transaction('imports').objectStore('imports'), ks = st.getAllKeys(), vs = st.getAll(); vs.onsuccess = () => res({ snap: state.snap, sizes: Object.fromEntries(ks.result.map((k, i) => [k, vs.result[i].length])) }); }); });
+  assert.equal(out.snap, next);
+  assert.deepEqual(out.sizes, { [next]: kept.length, 'imp:two@main': kept.length + 1 });
+});
+
 test('an import key reads back the repo name when the name or the branch holds @', async () => {
   const { out } = await inMap(null, () => [['@scope/app', 'feat@x'], ['a@b', 'main'], ['plain', 'rel@1@2']].map(([name, branch]) => impName(importKey({ name, branch, root: 'c'.repeat(40) }))));
   assert.deepEqual(out, ['@scope/app', 'a@b', 'plain']);

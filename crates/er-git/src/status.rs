@@ -686,6 +686,19 @@ pub(crate) fn git_log_head(repo_root: &str, limit: usize) -> Result<Vec<CommitIn
 
 const LOG_FORMAT: &str = "--format=%H\x1e%h\x1e%s\x1e%an\x1e%aI\x1e%ar\x1e%P\x1e%(trailers:key=Er-Item,valueonly,unfold,separator=%x1f)";
 
+const LOG_FIELDS: usize = {
+    let bytes = LOG_FORMAT.as_bytes();
+    let (mut at, mut fields) = (0, 1);
+    while at < bytes.len() {
+        if bytes[at] == b'\x1e' {
+            fields += 1;
+        }
+        at += 1;
+    }
+    fields
+};
+const _: () = assert!(LOG_FIELDS == 8, "parse_git_log reads eight fields");
+
 fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
     let mut commits = Vec::new();
     let mut lines = output.lines().peekable();
@@ -696,7 +709,7 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
         }
 
         let parts: Vec<&str> = line.split('\x1e').collect();
-        if parts.len() < 7 {
+        if parts.len() < LOG_FIELDS - 1 {
             continue;
         }
 
@@ -709,7 +722,7 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
         let parents = parts[6];
         let is_merge = parents.split_whitespace().count() > 1;
         let er_items = match parts.as_slice() {
-            [.., field] if parts.len() == 8 => er_core::commit::er_items_from_field(field),
+            [.., field] if parts.len() == LOG_FIELDS => er_core::commit::er_items_from_field(field),
             _ => Vec::new(),
         };
 
@@ -1046,12 +1059,12 @@ pub fn replace_worktree_lines(repo_root: &str, rel_path: &str, edit: &LineEdit<'
         .ok_or_else(|| anyhow::anyhow!("The code at line {line_start} changed; run Validate"))?;
     let (tmp, handle) = create_sibling(&file)?;
     let written = write_durably(handle, &meta.permissions(), rewritten.as_bytes())
-        .and_then(|()| std::fs::rename(&tmp, &file))
-        .and_then(|()| sync_dir(&parent));
+        .and_then(|()| std::fs::rename(&tmp, &file));
     if let Err(error) = written {
         let _ = std::fs::remove_file(&tmp);
         return Err(error.into());
     }
+    let _ = sync_dir(&parent);
     Ok(())
 }
 

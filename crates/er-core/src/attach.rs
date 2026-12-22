@@ -1,5 +1,6 @@
 use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::ai_state::AiState;
 use crate::annotations::{GithubComment, PrivateAnnotation};
@@ -110,7 +111,7 @@ pub enum DiffLookup<'a> {
 pub struct FileFacts {
     pub review_stale: bool,
     pub current_hashes: Option<HashMap<String, String>>,
-    pub texts: HashMap<String, String>,
+    pub texts: HashMap<String, Arc<str>>,
     pub blob_ids: HashMap<String, String>,
     pub text_ids: HashMap<String, String>,
 }

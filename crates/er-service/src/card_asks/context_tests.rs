@@ -78,9 +78,9 @@ fn ports(raw: &str) -> Ports {
             .with_commit_shortstats(HashMap::new())
             .with_diff_raw(Ok(raw.to_string()))
             .with_diff_against_branch(Ok(raw.to_string()))
-            .with_log_range(Ok(vec![logged("c2"), logged("c1")]))
+            .with_log_range(Ok(vec![logged("c2c2"), logged("c1c1")]))
             .with_diff_commit(Ok(COMMIT.to_string()))
-            .with_unpushed_shas(["c2".to_string()].into_iter().collect())
+            .with_unpushed_shas(["c2c2".to_string()].into_iter().collect())
             .with_rev_parse_verify(Ok(Some("b".repeat(40))))
             .with_blob_oid(Ok("b".repeat(40)))
             .with_is_merge_in_progress(false),
@@ -186,10 +186,9 @@ fn shown(tab: &AskTab<'_>) -> (String, String, String, String, Option<String>) {
 }
 
 /// On a plain local tab in History, with the newest commit shown, the ask
-/// reads no raw diff: the fetch refuses History. The content holds the
-/// commit's diff, which a step with no guard would answer.
+/// reads that commit's diff and says which commit it is.
 #[test]
-fn a_history_ask_reads_no_raw_diff() {
+fn a_history_ask_reads_the_selected_commits_diff() {
     with_storage(|dir| {
         let ports = ports(HEAD);
         let repo = repo(dir);
@@ -200,15 +199,29 @@ fn a_history_ask_reads_no_raw_diff() {
             "the content shows no commit"
         );
 
-        let on = shown(&content_ask_tab(&ports, &content));
+        let tab = content_ask_tab(&ports, &content);
+        let selected = content
+            .history
+            .as_ref()
+            .and_then(|history| history.selected.clone());
+        assert!(selected.is_some(), "no commit is selected");
+        let head = tab.head.clone().unwrap_or_else(|| panic!("no head"));
+        assert_eq!(head.rev, AskRev::Commit);
+        assert_eq!(head.oid, selected);
+        let on = shown(&tab);
         assert_eq!(on.0, repo);
-        assert_eq!(on.4, None);
+        assert_eq!(on.4.as_deref(), Some(content.diff.meta.raw.as_str()));
+        let prompt = AskContext::new(tab, "tracked.rs".into(), 0, None).system_prompt();
+        assert!(
+            prompt.contains("checked out at the selected commit"),
+            "{prompt}"
+        );
     });
 }
 
 /// A branch view whose branch is checked out nowhere matches the review rule
-/// in every view, so in History only the view skip keeps the ask off the
-/// content's diff, the commit's; the fetch refuses History.
+/// in every view, so in History the ask reads the commit's diff the content
+/// holds, never the branch's.
 #[test]
 fn a_history_ask_on_an_unchecked_out_branch_reads_no_diff() {
     with_storage(|dir| {
@@ -227,7 +240,10 @@ fn a_history_ask_on_an_unchecked_out_branch_reads_no_diff() {
             "the content shows no commit"
         );
 
-        assert_eq!(crate::ask_raw_diff(&ports, &content), None);
+        assert_eq!(
+            crate::ask_raw_diff(&ports, &content),
+            Some(content.diff.meta.raw.clone())
+        );
     });
 }
 

@@ -286,6 +286,8 @@ fn config_toml_string_over(config: &ErConfig, on_disk: Option<toml::Table>) -> R
         table.remove("agent");
         table.remove("ai_hub");
         if let Some(mut on_disk) = on_disk {
+            on_disk.remove("agent");
+            on_disk.remove("ai_hub");
             for (name, raw) in [
                 (
                     "people_needed",
@@ -304,9 +306,63 @@ fn config_toml_string_over(config: &ErConfig, on_disk: Option<toml::Table>) -> R
                     table.insert(name.to_string(), raw);
                 }
             }
+            keep_unknown_keys(table, &on_disk);
         }
     }
     Ok(toml::to_string_pretty(&value)?)
+}
+
+// ADR 0005
+fn keep_unknown_keys(saved: &mut toml::Table, on_disk: &toml::Table) {
+    let (Some(meaning), Some(known)) = (as_loaded(saved), as_loaded(on_disk)) else {
+        return;
+    };
+    let mut unknown = Vec::new();
+    collect_unknown(on_disk, &known, &mut Vec::new(), &mut unknown);
+    for (path, raw) in unknown {
+        let mut kept = saved.clone();
+        if insert_missing(&mut kept, &path, raw) && as_loaded(&kept).as_ref() == Some(&meaning) {
+            *saved = kept;
+        }
+    }
+}
+
+fn as_loaded(table: &toml::Table) -> Option<toml::Table> {
+    let config: ErConfig = table.clone().try_into().ok()?;
+    toml::Table::try_from(config).ok()
+}
+
+fn collect_unknown(
+    on_disk: &toml::Table,
+    known: &toml::Table,
+    path: &mut Vec<String>,
+    unknown: &mut Vec<(Vec<String>, toml::Value)>,
+) {
+    for (key, raw) in on_disk {
+        path.push(key.clone());
+        match (raw, known.get(key)) {
+            (toml::Value::Table(raw), Some(toml::Value::Table(known))) => {
+                collect_unknown(raw, known, path, unknown);
+            }
+            (_, Some(_)) => {}
+            (_, None) => unknown.push((path.clone(), raw.clone())),
+        }
+        path.pop();
+    }
+}
+
+fn insert_missing(table: &mut toml::Table, path: &[String], raw: toml::Value) -> bool {
+    match path {
+        [key] if !table.contains_key(key) => {
+            table.insert(key.clone(), raw);
+            true
+        }
+        [section, rest @ ..] if !rest.is_empty() => table
+            .get_mut(section)
+            .and_then(toml::Value::as_table_mut)
+            .is_some_and(|inner| insert_missing(inner, rest, raw)),
+        _ => false,
+    }
 }
 
 fn unchanged_section<T>(current: &T, on_disk: &mut toml::Table, key: &str) -> Option<toml::Value>

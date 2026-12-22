@@ -114,18 +114,18 @@ fn anchor_of(content: &crate::TabContent, id: &str) -> Option<FixAnchor> {
     Some(findings.iter().find(|finding| finding.id == id)?.fix_anchor)
 }
 
-fn running(kind: &str, er_dir: &str) -> TaskJob {
+fn running(kind: &str, repo_root: &str) -> TaskJob {
     TaskJob {
         id: format!("{kind}-1"),
         kind: kind.into(),
         label: String::new(),
         target_label: String::new(),
         scope: String::new(),
-        repo_root: "/repo".into(),
+        repo_root: repo_root.into(),
         branch_label: String::new(),
         pr_number: None,
         remote_repo: None,
-        er_dir: er_dir.into(),
+        er_dir: "/another-view".into(),
         status: "running".into(),
         error: None,
         started_at_ms: 0,
@@ -234,9 +234,9 @@ fn apply_refuses_while_an_agent_holds_the_tree() -> anyhow::Result<()> {
     with_root(|repo| {
         let at = loaded(repo, WORKING)?;
         let content = content_of(&at.handle.view(), at.key)?;
-        let er_dir = content.context.er_dir.as_str();
+        let repo_root = content.context.repo_root.as_str();
         let kind = crate::runs::fix::FIX_FINDINGS_COMMAND;
-        let rows = [running(kind, er_dir)];
+        let rows = [running(kind, repo_root)];
         let refused = apply_command(&content, &rows, "matches".into()).unwrap_err();
         assert!(refused.contains("already"), "{kind}: {refused}");
         let elsewhere = [running(kind, "/other")];
@@ -402,10 +402,10 @@ fn apply_rechecks_the_live_tasks_under_its_lock() -> anyhow::Result<()> {
         let content = content_of(&at.handle.view(), at.key)?;
         let (ctx, edit) =
             edit_of(apply_command(&content, &[], "matches".into()).map_err(anyhow::Error::msg)?)?;
-        let er_dir = ctx.er_dir.clone();
+        let alias = format!("{}/.", ctx.repo_root);
 
         let refused = crate::finding_fix::apply(&ctx, "matches", &edit, || {
-            vec![running(crate::runs::fix::FIX_FINDINGS_COMMAND, &er_dir)]
+            vec![running(crate::runs::fix::FIX_FINDINGS_COMMAND, &alias)]
         })
         .unwrap_err()
         .to_string();

@@ -388,6 +388,7 @@ export interface ReviewFlowRecord {
   successful_finder_providers: string[];
   successful_arbiter_provider: string | null;
   providers_used: string[];
+  verdicts_save_error?: string | null;
   arena_run_id: string | null;
   estimated_cost: number | null;
   estimated_latency_seconds: number | null;

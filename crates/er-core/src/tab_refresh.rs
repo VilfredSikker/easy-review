@@ -56,8 +56,18 @@ pub fn reattach<F: Borrow<DiffFile>>(
     facts: &FileFacts,
     how: Reattach<'_>,
 ) -> AnchorPlan {
+    let plan = plan_anchor_updates(state, files, how.lazy, facts, how.current_hash);
+    reattach_planned(state, files, facts, how, plan)
+}
+
+pub fn reattach_planned<F: Borrow<DiffFile>>(
+    state: &mut AiState,
+    files: &[F],
+    facts: &FileFacts,
+    how: Reattach<'_>,
+    mut plan: AnchorPlan,
+) -> AnchorPlan {
     state.renamed_from = renamed_from(files);
-    let mut plan = plan_anchor_updates(state, files, how.lazy, facts, how.current_hash);
     keep_unowned(&mut plan, state, how.owns_private, how.owns_comments);
     apply_anchor_plan(state, &plan);
     if let Some(review) = state.review.as_mut() {

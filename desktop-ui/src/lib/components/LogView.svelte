@@ -57,6 +57,9 @@
   };
   const SEV_TEXT: Record<string, string> = { high: "text-risk-high", med: "text-risk-med", low: "text-risk-low" };
 
+  const LINKED_ITEMS_SHOWN = 3;
+  let expandedCommit = $state<string | null>(null);
+
   function choose(id: string) {
     chosen = id;
     document.getElementById(`log-item-${id}`)?.scrollIntoView({ block: "nearest" });
@@ -131,11 +134,12 @@
             </span>
           </button>
         {:else}
+          {@const shown = expandedCommit === entry.sha ? entry.items : entry.items.slice(0, LINKED_ITEMS_SHOWN)}
           <div class="flex items-center gap-1.5 min-w-0 px-3 py-[3px] text-[11px] text-muted" data-commit={entry.sha}>
             <span class="w-1.5 h-1.5 rounded-full shrink-0 bg-ink-300"></span>
             <span class="mono shrink-0 text-fg-3">{entry.short_sha}</span>
             <span class="truncate text-fg-3" title={entry.subject}>{entry.subject}</span>
-            {#each entry.items as id (id)}
+            {#each shown as id (id)}
               <button
                 type="button"
                 class="shrink-0 px-1 rounded {selected?.id === id ? 'bg-row-select text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg'}"
@@ -145,6 +149,14 @@
                 onclick={() => choose(id)}
               >{linkedItemLabel(items, id)}</button>
             {/each}
+            {#if shown.length < entry.items.length}
+              <button
+                type="button"
+                class="shrink-0 px-1 rounded text-fg-2 hover:bg-hover hover:text-fg"
+                aria-label="Show {entry.items.length - shown.length} more linked items"
+                onclick={() => (expandedCommit = entry.sha)}
+              >+{entry.items.length - shown.length}</button>
+            {/if}
             <span class="ml-auto shrink-0">{entry.author}{#if entry.at} · <span title={entry.at}>{timeAgo(entry.at)}</span>{/if}</span>
           </div>
         {/if}
