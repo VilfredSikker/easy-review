@@ -448,6 +448,10 @@ impl Finding {
         })
     }
 
+    pub fn current_hunk(&self) -> Option<usize> {
+        self.placed().map_or(self.hunk_index, |at| at.hunk_index)
+    }
+
     // ADR 0142
     pub fn current_lines(&self) -> (Option<usize>, Option<usize>) {
         if let Some(placed) = self.placed().filter(|_| self.place != Place::Original) {

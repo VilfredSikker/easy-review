@@ -66,8 +66,9 @@ pub fn project_visible_findings<'a>(
         .collect()
 }
 
-fn visible_representative_key(finding: &Finding) -> (u8, &str, &str) {
+fn visible_representative_key(finding: &Finding) -> (bool, u8, &str, &str) {
     (
+        !finding.is_active(),
         u8::from(finding.lens != GENERAL_LENS),
         finding.lens.as_str(),
         finding.id.as_str(),

@@ -528,8 +528,8 @@ pub fn lookup_finding_fields(
             if f.id == finding_id {
                 return Ok((
                     path.clone(),
-                    f.hunk_index.unwrap_or(0),
-                    f.line_start,
+                    f.current_hunk().unwrap_or(0),
+                    f.current_lines().0,
                     f.title.clone(),
                     f.description.clone(),
                 ));

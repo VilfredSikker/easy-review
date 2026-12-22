@@ -566,6 +566,64 @@ fn validate_checks_accepted_findings_when_nothing_else_is_there() -> anyhow::Res
 }
 
 #[test]
+fn an_accepted_check_leaves_the_review_alone() -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, content) = loaded(&host, repo)?;
+        let workspace = content.context.workspace_key();
+        let validate = || {
+            let hooks = host.task_hooks();
+            let content = host
+                .content(&workspace, key)
+                .ok_or_else(|| anyhow::anyhow!("no content"))?;
+            let run = crate::runs::RunTab {
+                host: host.tasks(),
+                hooks: &hooks,
+                content: &content,
+            };
+            crate::runs::validate_accepted(&run, "current")
+                .map_err(|error| anyhow::anyhow!(error.message))
+        };
+        let refused = validate().unwrap_err().to_string();
+        assert!(refused.contains("Nothing to validate"), "{refused}");
+
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
+        >(
+            std::path::Path::new(&content.context.er_dir),
+            serde_json::json!({"version": 1, "findings": [{
+                "file": "src/a.rs", "run_finding_id": "f1", "run_id": "r",
+                "run_diff_hash": "an earlier head", "accepted_at": "t0",
+                "finding": {"id": "arena-r-f1", "severity": "high", "title": "deep",
+                    "line_start": 2, "line_content": "a-new"}
+            }]}),
+        );
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            std::path::Path::new(&content.context.er_dir),
+            serde_json::json!({"version": 1, "diff_hash": "h", "created_at": "t0", "files": {}}),
+        );
+        host.post(&workspace, Command::ReloadSidecars { key })
+            .recv_timeout(WAIT)??;
+        let planned = validate();
+        let kinds: Vec<String> = host
+            .tasks()
+            .rows()
+            .into_iter()
+            .map(|row| row.kind)
+            .collect();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        planned?;
+        assert_eq!(kinds, ["validate-accepted"]);
+        Ok(())
+    })
+}
+
+#[test]
 fn a_staged_or_unstaged_tab_refuses_a_review_of_another_diff() -> anyhow::Result<()> {
     for mode in [DiffMode::Staged, DiffMode::Unstaged] {
         with_repo(|dir, repo| {

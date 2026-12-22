@@ -240,12 +240,13 @@ fn finding_item<'a>(ai: &'a AiState, path: &'a str, finding: &'a Finding) -> Ite
     let dropped = !merged
         && matches!(finding.confidence, Confidence::Dropped)
         && !crate::file_rows::finding_is_escalated(ai, path, finding);
+    let (line_start, line_end) = finding.current_lines();
     Item {
         kind: Kind::Finding,
         id: &finding.id,
         file: path,
-        line_start: finding.line_start,
-        line_end: finding.line_end,
+        line_start,
+        line_end,
         old_side: false,
         commit: None,
         resolved: finding.resolved,

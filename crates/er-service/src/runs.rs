@@ -285,6 +285,14 @@ fn lens(
 /// Through the agent launcher, as the tab commands run. The comments
 /// are the tab's own: its actor relocated them at its last load.
 pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
+    validate_inputs(run, scope, false)
+}
+
+pub fn validate_accepted(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
+    validate_inputs(run, scope, true)
+}
+
+fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result<(), ErError> {
     let content = run.content;
     let scope = review_scope(content, scope)?;
     if content.context.is_remote {
@@ -294,11 +302,15 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     }
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    let has_review = er_store::kinds::review::review_file_exists(&er_dir);
-    let comment_count = github_comment_count(
-        content.ai.state.github_comments.as_ref(),
-        &content.context.comments_dir,
-    );
+    let has_review = !accepted_only && er_store::kinds::review::review_file_exists(&er_dir);
+    let comment_count = if accepted_only {
+        0
+    } else {
+        github_comment_count(
+            content.ai.state.github_comments.as_ref(),
+            &content.context.comments_dir,
+        )
+    };
     let to_check = er_core::accepted_validation::rows_to_check(&content.ai.state);
     if !has_review && comment_count == 0 && to_check.is_empty() {
         return Err(refused(

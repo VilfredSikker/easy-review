@@ -123,6 +123,11 @@ describe("TasksAdapter", () => {
     expect(runCommand("refresh_diff", {}, TAB)).toBeNull();
   });
 
+  it("asks for only the accepted findings when the page says so", () => {
+    expect(runCommand("run_ai_validate", { scope: "branch", acceptedOnly: true }, TAB)).toMatchObject({ acceptedOnly: true });
+    expect(runCommand("run_ai_validate", { scope: "branch" }, TAB)).toMatchObject({ acceptedOnly: false });
+  });
+
   it("sends a sidebar triage through er_send with no tab", async () => {
     const { tasks, sent } = adapter();
     await tasks.route("run_pr_triage", { projectId: "p", prNumber: 7 });

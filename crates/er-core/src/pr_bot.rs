@@ -137,10 +137,11 @@ pub fn confirmed_findings(ai: &AiState) -> Vec<PrBotFindingInput> {
     .into_iter()
     .filter(|(_, finding)| finding.confidence == Confidence::Confirmed && !finding.resolved)
     .filter_map(|(path, finding)| {
+        let (line_start, line_end) = finding.current_lines();
         Some(PrBotFindingInput {
             file: path.to_string(),
-            line_start: finding.line_start,
-            line_end: finding.line_end,
+            line_start,
+            line_end,
             side: Side::New,
             title: finding.title.clone(),
             body: finding.description.clone(),
@@ -464,6 +465,18 @@ mod tests {
         let mut state = AiState::default();
         state.review = Some(review);
         state
+    }
+
+    #[test]
+    fn a_moved_finding_is_posted_at_its_checked_line() {
+        let mut moved = finding("Moved", RiskLevel::High, Confidence::Confirmed);
+        moved.line_start = Some(40);
+        moved.checked_line = Some(crate::review::CheckedLine {
+            line: 80,
+            exact: true,
+        });
+        let rows = confirmed_findings(&state(vec![moved]));
+        assert_eq!(rows[0].line_start, Some(80));
     }
 
     #[test]

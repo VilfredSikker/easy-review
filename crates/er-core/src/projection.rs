@@ -155,10 +155,11 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
     }
 
     if let Some(general) = review.as_mut() {
-        keep_resolved_rows_dropped(
+        keep_checked_confidence(
             general,
             accepted_rows,
             accepted_outcomes,
+            arbiter.map_or("", |arbiter| arbiter.created_at.as_str()),
             &mut arbiter_verdicts,
         );
     }
@@ -191,21 +192,32 @@ fn review_shell(diff_hash: &str, created_at: &str) -> ErReview {
 }
 
 // ADR 0142
-fn keep_resolved_rows_dropped(
+fn keep_checked_confidence(
     review: &mut ErReview,
     accepted: &[AcceptedFinding],
     outcomes: &[AcceptedOutcome],
+    ruled_at: &str,
     arbiter_verdicts: &mut HashMap<String, (ArbiterRuling, String)>,
 ) {
-    let dropped: HashSet<&str> = accepted
+    let checked: HashMap<&str, Confidence> = accepted
         .iter()
-        .filter(|row| outcome_for(outcomes, row).is_some_and(AcceptedOutcome::drops))
-        .map(|row| row.finding.id.as_str())
+        .filter_map(|row| {
+            let outcome = outcome_for(outcomes, row)?;
+            let confidence = if outcome.drops() {
+                Confidence::Dropped
+            } else {
+                outcome
+                    .patch
+                    .confidence
+                    .filter(|_| outcome.checked_at.as_str() > ruled_at)?
+            };
+            Some((row.finding.id.as_str(), confidence))
+        })
         .collect();
     for (path, file) in &mut review.files {
         for finding in &mut file.findings {
-            if dropped.contains(finding.id.as_str()) {
-                finding.confidence = Confidence::Dropped;
+            if let Some(confidence) = checked.get(finding.id.as_str()) {
+                finding.confidence = *confidence;
                 arbiter_verdicts.remove(&finding_key(
                     path,
                     finding.line_start,

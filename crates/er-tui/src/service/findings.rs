@@ -105,7 +105,7 @@ fn place(state: &mut TabViewState, ai: &AiState, file: Option<&DiffFile>) {
         });
     let hunk = file.and_then(|file| file.hunks.get(state.current_hunk));
     if let (Some(finding), Some(hunk)) = (finding, hunk) {
-        match finding.line_start {
+        match finding.current_lines().0 {
             Some(start) => {
                 if let Some(at) = hunk.lines.iter().position(|l| l.new_num == Some(start)) {
                     state.current_line = Some(at);
@@ -637,8 +637,8 @@ pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     let draft = &mut state.draft;
     draft.textarea = TextArea::default();
     draft.file.clone_from(path);
-    draft.hunk = finding.hunk_index.unwrap_or(0);
-    draft.line = finding.line_start;
+    draft.hunk = finding.current_hunk().unwrap_or(0);
+    draft.line = finding.current_lines().0;
     draft.reply_to = None;
     draft.finding_ref = Some(id);
     draft.kind = er_service::front_end::ai::CommentType::GitHubComment;

@@ -342,3 +342,63 @@ fn a_checked_row_is_read_at_its_new_line_with_no_diff_at_hand() {
     assert_eq!(row.current_lines(), (Some(2), Some(4)));
     assert_eq!(row.line_start, Some(40));
 }
+
+fn graded(checked_at: &str, second: Option<&str>) -> crate::projection::FindingsProjection {
+    let mut held = accepted(&["f1"]);
+    held.extend(second.map(|id| {
+        let mut row = held.findings[0].clone();
+        row.finding.id = id.to_string();
+        row.run_finding_id = id.to_string();
+        row
+    }));
+    let result = if second.is_some() {
+        "resolved"
+    } else {
+        "persists"
+    };
+    let checked = json!([{"id": "f1", "accepted_at": "t0", "result": result,
+        "patch": {"confidence": "informational"}}]);
+    let (stored, _) = merge_draft(Vec::new(), draft(checked), &held, DIFF, checked_at);
+    let key = crate::identity::finding_key("src/a.rs", Some(40), None, "Claim f1");
+    let arbiter = serde_json::from_value(json!({
+        "version": 1, "diff_hash": "now", "created_at": "t3",
+        "verdicts": [{"id": key, "verdict": "kept", "confidence": "confirmed"}]
+    }))
+    .unwrap();
+    build_findings_projection(ProjectionInputs {
+        general: None,
+        accepted: &held.findings,
+        accepted_outcomes: &stored.outcomes,
+        experts: &[],
+        professor: None,
+        arbiter: Some(&arbiter),
+        validation: None,
+        rounds: None,
+        dismissed: &[],
+        current_diff_hash: "now",
+    })
+}
+
+#[test]
+fn the_newer_of_a_check_and_a_ruling_sets_the_confidence() {
+    for (checked_at, expected) in [
+        ("t4", Confidence::Informational),
+        ("t2", Confidence::Confirmed),
+    ] {
+        let review = graded(checked_at, None).review.unwrap();
+        assert_eq!(review.files["src/a.rs"].findings[0].confidence, expected);
+    }
+}
+
+#[test]
+fn a_resolved_row_does_not_hide_the_same_claim_raised_again() {
+    let projection = graded("t4", Some("raised-again"));
+    let review = projection.review.unwrap();
+    let rows = review.files["src/a.rs"]
+        .findings
+        .iter()
+        .map(|finding| ("src/a.rs", finding));
+    let shown = crate::ai_state::project_visible_findings(rows, &projection.arbiter_graded_keys);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].1.id, "raised-again");
+}

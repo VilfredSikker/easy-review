@@ -158,7 +158,7 @@
 
   function checkAccepted() {
     if (acceptedToValidate === 0 || !reviewScope) return;
-    void app.cmd("run_ai_validate", { scope: reviewScope });
+    void app.cmd("run_ai_validate", { scope: reviewScope, acceptedOnly: true });
     app.showToast("info", `Checking ${acceptedToValidate} accepted finding(s) against the current diff`);
   }
 
