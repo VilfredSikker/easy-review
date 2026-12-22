@@ -1,4 +1,5 @@
 import type { FlowAcceptanceOrigin } from "$lib/arenaFlowAcceptance";
+import { asErError } from "$lib/protocol/client";
 import type { PageView } from "$lib/pageTypes";
 import type { ArenaRunView } from "$lib/types/arena";
 
@@ -34,7 +35,7 @@ export async function openArenaHistory(
   }
   const earlier = { erDir: bucketErDir, runId };
   const owned = await readers.loadFlow(earlier).catch((error: unknown) => {
-    if (snapshot.run.status !== "complete" || REFUSED.test(String(error))) return null;
+    if (snapshot.run.status !== "complete" || REFUSED.test(asErError(error).message)) return null;
     throw error;
   });
   if (owned?.run.id !== runId) return { snapshot, flowOrigin: null };

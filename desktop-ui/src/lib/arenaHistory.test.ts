@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { captureHistoryFlowOrigin, openArenaHistory } from "./arenaHistory";
 import { arenaAcceptanceRoute } from "./arenaFlowAcceptance";
+import type { ErError } from "./protocol/generated/ErError";
 import type { ReviewFlowRecord } from "./pageTypes";
 import type { ArenaRunView } from "./types/arena";
 
@@ -8,6 +9,12 @@ function snapshot(kind: "models" | "review_flow" | "seeded"): ArenaRunView {
   return {
     run: { id: "deep-a", status: "complete", config: { run_kind: kind }, reviewers: [{}, {}] },
   } as ArenaRunView;
+}
+
+function rejectedWith(kind: ErError["kind"], message: string): Promise<never> {
+  const rejected = Promise.withResolvers<never>();
+  rejected.reject({ kind, message } satisfies ErError);
+  return rejected.promise;
 }
 
 function capturedFlow(depth: ReviewFlowRecord["depth"]) {
@@ -66,7 +73,7 @@ describe("opening Arena history", () => {
   it("keeps a former Deep run read only when its view is unknown", async () => {
     const readers = {
       loadArena: async () => snapshot("review_flow"),
-      loadFlow: async () => { throw new Error("Unknown or stale review-flow run"); },
+      loadFlow: () => rejectedWith("refused", "Unknown or stale review-flow run"),
     };
     for (const bucket of ["/a/branch", null]) {
       const opened = await openArenaHistory("deep-a", null, bucket, readers);
@@ -79,9 +86,9 @@ describe("opening Arena history", () => {
   it("does not call a Deep run unknown after a passing failure", async () => {
     const opened = openArenaHistory("deep-a", null, "/a/branch", {
       loadArena: async () => snapshot("review_flow"),
-      loadFlow: async () => { throw new Error("timed out"); },
+      loadFlow: () => rejectedWith("internal", "timed out"),
     });
-    await expect(opened).rejects.toThrow("timed out");
+    await expect(opened).rejects.toEqual({ kind: "internal", message: "timed out" });
   });
 
   it("keeps manual history on the manual acceptance command", async () => {

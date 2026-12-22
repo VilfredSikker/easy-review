@@ -9,6 +9,7 @@ import {
 } from "$lib/arena/runKind";
 import { performUnlessSeeded } from "$lib/arena/runAction";
 import type { ArenaStartConfig } from "$lib/arena/types";
+import { asErError } from "$lib/protocol/client";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
@@ -603,7 +604,7 @@ class ArenaStore {
       }
     } catch (e) {
       arenaError("store: openOverlay failed", e);
-      app.showToast("error", String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -690,7 +691,7 @@ class ArenaStore {
       this.openArenaOverlayForRun(runId, snap, { erDir, runId });
     } catch (e) {
       arenaError("store: openFlowOverlay failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
