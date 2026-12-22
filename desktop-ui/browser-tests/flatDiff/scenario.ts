@@ -14,6 +14,7 @@ export interface Scenario {
 
 export interface Harness {
   requests: string[][];
+  requestTasks: number[];
   hold(): void;
   release(): void;
   activate(tab: number): Promise<void>;

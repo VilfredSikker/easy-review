@@ -176,11 +176,6 @@ const STATUS_WORDS: [RegExp, DeployStatus][] = [
   [/\b(ready|deployed|ready!|succeeded)\b|✅/i, "ready"],
 ];
 
-/** The status a bot reports next to a preview: its table row first, then the comment's headline. */
-export function deployStatus(line: string, comment: string): DeployStatus | null {
-  return lineStatus(line) ?? commentStatus(comment);
-}
-
 function lastStatus(): (text: string) => DeployStatus | null {
   let last: { text: string; status: DeployStatus | null } | null = null;
   return (text) => {
@@ -191,6 +186,11 @@ function lastStatus(): (text: string) => DeployStatus | null {
 
 const lineStatus = lastStatus();
 const commentStatus = lastStatus();
+
+/** The status a bot reports next to a preview: its table row first, then the comment's headline. */
+export function deployStatus(line: string, comment: string): DeployStatus | null {
+  return lineStatus(line) ?? commentStatus(comment);
+}
 
 const STATUS_CHIP: Record<DeployStatus, string> = {
   ready: "Ready",

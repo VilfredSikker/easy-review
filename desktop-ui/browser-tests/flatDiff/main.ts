@@ -12,6 +12,9 @@ let active = 1;
 let runStatus: "queued" | "complete" = "queued";
 let accepted = 0;
 const requests: string[][] = [];
+const requestTasks: number[] = [];
+let task = 0;
+setInterval(() => (task += 1), 0);
 let gate: { opened: Promise<void>; open: () => void } | null = null;
 
 function tabs() {
@@ -69,6 +72,7 @@ async function fetchKeys(keys: ResourceKey[]) {
   const hashes = keys.flatMap((key) => (key.kind === "hunks" ? [key.hash] : []));
   if (hashes.length > 0) {
     requests.push(hashes);
+    requestTasks.push(task);
     await gate?.opened;
     const refused = hashes.find((hash) => scenario.refused?.includes(hash));
     if (refused) throw Object.assign(new Error(`refused ${refused}`), { kind: "internal" });
@@ -118,6 +122,7 @@ function push(kind: string, key: ResourceKey) {
 
 const harness: Harness = {
   requests,
+  requestTasks,
   accepted: () => accepted,
   hold() {
     let open = () => {};
