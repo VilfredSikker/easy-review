@@ -1,4 +1,5 @@
 import type { HunkHighlight } from "./highlightCache";
+import { isLongLine } from "./lineWrap";
 import type { FileView, Line, SpanView } from "./pageTypes";
 
 interface LineRef {
@@ -24,12 +25,13 @@ export function buildHighlightSides(file: FileView): {
       const line = hunk.lines[lineIdx];
       if (line.kind === "fold") continue;
       const ref = { hunkIdx, lineIdx };
+      const text = isLongLine(line.text) ? "" : line.text;
       if (line.kind !== "del") {
-        newSide.texts.push(line.text);
+        newSide.texts.push(text);
         newSide.refs.push(ref);
       }
       if (line.kind !== "add") {
-        oldSide.texts.push(line.text);
+        oldSide.texts.push(text);
         oldSide.refs.push(ref);
       }
     }

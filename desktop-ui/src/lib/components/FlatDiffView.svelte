@@ -41,6 +41,7 @@
   import DiffSearchBar from "./DiffSearchBar.svelte";
   import { collectDiffUsageSources } from "$lib/diffUsageSources";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
+  import { keptStop, rowShift, SearchLoads, searchNote } from "$lib/searchLoads";
   import {
     buildRulerMarks,
     collectMatches,
@@ -65,7 +66,7 @@
   import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
   import { bindDragEnd } from "$lib/dragEnd";
   import { profileStart } from "$lib/perf/span";
-  import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, wrapColsForWidth } from "$lib/lineWrap";
+  import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, drawnText, wrapColsForWidth } from "$lib/lineWrap";
   import {
     scheduleAfterPaint,
     shouldCommitWrapColsImmediately,
@@ -896,22 +897,21 @@
   });
 
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- in-flight request bookkeeping that is non-reactive on purpose; making it reactive would bring back the effect loops it exists to prevent
-  const _requestingFiles = new Set<number>();
+  const _requestingFiles = new Set<string>();
   /** Max distinct lazy files fetched per round-trip (bounds how long the backend
    *  holds the app mutex for one call). */
   const REQUEST_FILE_BATCH = 12;
 
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
-    const fresh = sourceIndices.filter((i) => !_requestingFiles.has(i));
+    const fresh = (pageView.current?.files ?? []).filter(
+      (f) => sourceIndices.includes(f.source_index) && !_requestingFiles.has(f.cache_key),
+    );
     if (fresh.length === 0) return;
-    for (const i of fresh) _requestingFiles.add(i);
+    for (const f of fresh) _requestingFiles.add(f.cache_key);
     try {
-      // A file's hunks are fetched by the hash its row names.
-      if (await loadHashedHunks((pageView.current?.files ?? []).filter((f) => fresh.includes(f.source_index)))) {
-        scheduleHighlightDrain();
-      }
+      if (await loadHashedHunks(fresh)) scheduleHighlightDrain();
     } finally {
-      for (const i of fresh) _requestingFiles.delete(i);
+      for (const f of fresh) _requestingFiles.delete(f.cache_key);
     }
   }
 
@@ -938,7 +938,7 @@
       const row = rows[i];
       if (row.type !== "lazy-stub") continue;
       if (
-        _requestingFiles.has(row.sourceIndex) ||
+        _requestingFiles.has(fileByPath.get(row.filePath)?.cache_key ?? "") ||
         _deadStubs.has(`${row.sourceIndex}:${row.filePath ?? ""}`) ||
         seen.has(row.sourceIndex)
       ) {
@@ -1446,7 +1446,7 @@
    *  Resolved over the full-diff sources so context works for usages in
    *  collapsed files too. */
   function contextForUsage(u: UsageLine, contextLines?: number): UsageContextLine[] {
-    return usageContext(usageSourcesAll, u, contextLines);
+    return usageContext(usageSourcesAll, u, contextLines).map((line) => ({ ...line, text: drawnText(line.text) }));
   }
 
   function previewForMarkRow(
@@ -1539,12 +1539,58 @@
     await jumpToUsage(rowIdx);
   }
 
-  // Preview does not use hunks, but diff-text search still needs them.
+  const searchLoads = new SearchLoads(REQUEST_FILE_BATCH);
+  let searchLoading = $state(false);
+  const searchingDiff = $derived(
+    refHighlight.identifier !== null && (refHighlight.searchOpen || refHighlight.popoverOpen),
+  );
+  const searchStatus = $derived(searchingDiff ? searchNote(searchLoading, files) : null);
+
   $effect(() => {
-    if (!refHighlight.searchOpen) return;
-    const indices = files.filter((f) => f.is_lazy_stub && previewPaths.has(f.path)).map((f) => f.source_index);
-    if (indices.length) untrack(() => { void requestLazyFiles(indices); });
+    if (!searchingDiff) {
+      searchLoads.reset();
+      return;
+    }
+    if (searchLoading) return;
+    const batch = searchLoads.next(snapshotKey, files, untrack(() => visibleFilePath));
+    if (batch.length > 0) untrack(() => void loadForSearch(batch));
   });
+
+  async function loadForSearch(batch: FileView[]): Promise<void> {
+    searchLoading = true;
+    try {
+      await requestLazyFiles(batch.map((f) => f.source_index));
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    } finally {
+      searchLoading = false;
+    }
+  }
+
+  let _laidOut: { key: string; model: typeof crossFileModel; geometry: EffectiveGeometry } | null = null;
+  $effect(() => {
+    const before = _laidOut;
+    const now = { key: snapshotKey, model: crossFileModel, geometry: effectiveGeometry };
+    _laidOut = now;
+    if (!searchingDiff || !before || before.key !== now.key || before.model === now.model) return;
+    untrack(() => holdTopRow(before, now));
+  });
+
+  function holdTopRow(before: NonNullable<typeof _laidOut>, now: NonNullable<typeof _laidOut>): void {
+    if (!scrollEl) return;
+    const laid = ({ model, geometry }: typeof before) => ({
+      rows: model.rows,
+      fileStartRow: model.fileStartRow,
+      offsets: geometry.cumulativeOffsets,
+    });
+    const topRow = rowIndexAtOffset(before.geometry, rowOffsetForScroll(scrollEl.scrollTop));
+    const shift = rowShift(laid(before), laid(now), topRow);
+    if (shift === 0) return;
+    const top = Math.max(0, scrollEl.scrollTop + shift);
+    scrollEl.scrollTop = top;
+    scrollTopLivePx = top;
+    scrollTopPx = top;
+    diffScroll.setScrollTop(snapshotKey, top);
+  }
 
   // Flat list of match row indices, one entry per range (a line with three
   // matches contributes three stops). Only materialized while the bar is open.
@@ -1578,6 +1624,15 @@
     refHighlight.searchActiveIdx = next;
     void jumpToUsageLine(matches[next]);
   }
+
+  let _searchStops: UsageLine[] = [];
+  $effect(() => {
+    const stops = searchMatches;
+    untrack(() => {
+      refHighlight.searchActiveIdx = keptStop(_searchStops, stops, refHighlight.searchActiveIdx);
+    });
+    _searchStops = stops;
+  });
 
   $effect(() => {
     const len = searchMatches.length;
@@ -2321,6 +2376,7 @@
     <DiffSearchBar
       total={searchResult.total}
       capped={searchResult.capped}
+      status={searchStatus}
       activeIdx={refHighlight.searchActiveIdx}
       onNavigate={navigateSearch}
     />
@@ -2338,6 +2394,7 @@
     <ReferenceUsagesPopover
       identifier={refHighlight.identifier}
       usages={usageLinesAll}
+      status={searchStatus}
       anchor={refHighlight.popoverAnchor}
       onJump={jumpToUsageLine}
       getContext={(u) => contextForUsage(u, POPOVER_CONTEXT_LINES)}

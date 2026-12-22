@@ -1,5 +1,5 @@
 import { computeUnifiedPairs, splitRowsFor, unifiedPairsFor, type UnifiedPair } from "$lib/hunkPairing";
-import { lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
+import { drawnText, isLongLine, lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
 import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadView } from "$lib/pageTypes";
 import { imagePreviewKey, isImagePreview } from "$lib/imagePreview";
 import type { PillarHeaderSpec } from "$lib/tourModel";
@@ -476,7 +476,7 @@ function computeMaxCols(file: FileView): MaxLineCols {
 
 function contentRowHeight(text: string, wrapCols: number | null): number {
   if (wrapCols === null) return LINE_HEIGHT;
-  return wrappedLineCount(text, wrapCols) * LINE_HEIGHT;
+  return (wrappedLineCount(drawnText(text), wrapCols) + (isLongLine(text) ? 1 : 0)) * LINE_HEIGHT;
 }
 
 /** Fingerprint of inline threads + findings that belong to one file.
@@ -566,6 +566,7 @@ interface HunkBuild {
   /** Shared across the file's hunks so a thread renders once per file. */
   placedThreadIds: Set<string>;
   renderedLineNums: Set<number>;
+  newNums: ReadonlySet<number | null>;
   q: HunkQuery;
 }
 
@@ -633,14 +634,13 @@ function pushUnifiedLine(b: HunkBuild, line: Line, lineIdx: number): void {
   const ln = lineNumOf(line);
   if (ln === null) return;
 
-  const hunkLines = b.q.hunkLines;
-  const skipDel = line.kind === "del" && hunkLines.some((l) => l.new_num === ln);
+  const skipDel = line.kind === "del" && b.newNums.has(ln);
   for (const f of findingsForLine(b.q, ln, skipDel)) {
     pushFindingRow(b, f, "inline-finding", "if");
   }
   const threads = threadsForDiffLine(b.q, line).filter((t) => {
     if (threadReviewSide(t) === "old") return true;
-    return !(line.kind === "del" && hunkLines.some((l) => l.new_num === t.line));
+    return !(line.kind === "del" && b.newNums.has(t.line));
   });
   pushThreadRows(b, threads, "inline-thread", "it");
 }
@@ -851,6 +851,7 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
         wrapCols,
         placedThreadIds,
         renderedLineNums: new Set<number>(),
+        newNums: new Set(hunk.lines.map((l) => l.new_num)),
         q: {
           idx: annotationIndex,
           filePath: file.path,

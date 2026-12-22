@@ -121,3 +121,103 @@ describe("renderInline bare URLs", () => {
     );
   });
 });
+
+function elapsed(run: () => unknown): number {
+  const start = performance.now();
+  run();
+  return performance.now() - start;
+}
+
+function elements(html: string): { tag: string; attributes: Record<string, string> }[] {
+  const found: { tag: string; attributes: Record<string, string> }[] = [];
+  new HTMLRewriter()
+    .on("*", {
+      element(el) {
+        found.push({ tag: el.tagName, attributes: Object.fromEntries(el.attributes) });
+      },
+    })
+    .transform(html);
+  return found;
+}
+
+describe("renderInline on hostile text", () => {
+  const n = 60_000;
+  const inline: [string, string][] = [
+    ["closing parens after a URL", "https://x" + ")".repeat(n)],
+    ["semicolons after a URL", "https://x" + ";".repeat(n)],
+    ["punctuation inside a URL", "https://x" + ".".repeat(n) + "x"],
+    ["open brackets", "[".repeat(n)],
+    ["unfinished links", "[a](http://x".repeat(n / 12)],
+    ["asterisks", "**a".repeat(n / 3)],
+  ];
+  for (const [name, text] of inline) {
+    it("stays fast on many " + name, () => {
+      expect(elapsed(() => renderInline(text))).toBeLessThan(200);
+    });
+  }
+
+  it("keeps every trailing paren outside the link", () => {
+    expect(renderInline("https://x.y/a_(b))).")).toBe(
+      '<a href="https://x.y/a_(b)" rel="noreferrer">https://x.y/a_(b)</a>)).',
+    );
+  });
+
+  it("gives a link no attribute but href and rel", () => {
+    const evil = "https://y/style=position:fixed;inset:0;z-index:99999;opacity:0;color:red";
+    for (const text of [
+      "[t](http://x/;" + evil + ")",
+      "[t](http://x/(" + evil + ")",
+      "[t](http://x/*a;" + evil + "*)",
+      "[t](http://x/**;" + evil + "**)",
+      "[t](http://x/`;" + evil + "`)",
+      "[see ;" + evil + "](http://x/)",
+      "<0> <1> [t](http://x/;" + evil + ")",
+    ]) {
+      const drawn = elements(renderInline(text));
+      expect(drawn.filter((el) => el.tag === "a").length).toBeGreaterThan(0);
+      for (const { tag, attributes } of drawn) {
+        expect(Object.keys(attributes)).toEqual(tag === "a" ? ["href", "rel"] : []);
+      }
+    }
+  });
+
+  it("links the whole target of a markdown link", () => {
+    expect(renderInline("[t](http://x/;https://y/*a*)")).toBe(
+      '<a href="http://x/;https://y/*a*" rel="noreferrer">t</a>',
+    );
+  });
+
+  it("still formats a link label and text around a link", () => {
+    expect(renderInline("**see [the *new* `x`](https://e.com)**")).toBe(
+      '<strong>see <a href="https://e.com" rel="noreferrer">the <em>new</em> <code>x</code></a></strong>',
+    );
+  });
+});
+
+describe("parseMarkdown on hostile text", () => {
+  it("does not expand a wide header over many short rows into cells", () => {
+    const text = ["a|".repeat(8_000), "-|".repeat(8_000), "|\n".repeat(16_000)].join("\n");
+    const cells = parseMarkdown(text).reduce(
+      (total, node) => total + (node.t === "table" ? node.header.length * (node.rows.length + 1) : 0),
+      0,
+    );
+    expect(cells).toBeLessThanOrEqual(20_000);
+  });
+
+  it("limits the cells of many tables together", () => {
+    const table = ["a|".repeat(140), "-|".repeat(140), "|\n".repeat(139)].join("\n") + "\n";
+    const nodes = parseMarkdown(table.repeat(70));
+    const cells = nodes.reduce(
+      (total, node) => total + (node.t === "table" ? node.header.length * (node.rows.length + 1) : 0),
+      0,
+    );
+    expect(cells).toBeGreaterThan(0);
+    expect(cells).toBeLessThanOrEqual(20_000);
+  });
+
+  it("stays fast on a heading and a list item of spaces before a line separator", () => {
+    const text = " ".repeat(60_000) + "a" + String.fromCharCode(0x2028) + "b";
+    expect(elapsed(() => parseMarkdown("# " + text))).toBeLessThan(200);
+    expect(elapsed(() => parseMarkdown("- " + text))).toBeLessThan(200);
+  });
+});

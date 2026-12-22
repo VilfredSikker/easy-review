@@ -1631,3 +1631,31 @@ describe("pillar-header rows", () => {
     expect(estimatePillarHeaderHeight("x".repeat(400))).toBeGreaterThan(estimatePillarHeaderHeight("short"));
   });
 });
+
+describe("getFileBlock — one large deletion", () => {
+  it("does not rescan the hunk for every deleted line", () => {
+    const count = 3_000;
+    let reads = 0;
+    const lines = Array.from({ length: count }, (_, i) =>
+      Object.defineProperty(line({ kind: "del", old_num: i + 1, text: "gone" }), "new_num", {
+        enumerable: true,
+        get: () => {
+          reads += 1;
+          return null;
+        },
+      }),
+    );
+    const f = file({ path: "large-deletion.lock", hunks: [hunk({ lines })] });
+    const block = getFileBlock(mkInputs(f, [f], emptyAi()));
+    expect(block.rows.length).toBe(count + 2);
+    expect(reads).toBeLessThan(count * 20);
+  });
+});
+
+describe("getFileBlock — a very long line", () => {
+  it("estimates the height of the drawn prefix, not the whole line", () => {
+    const f = file({ path: "dist/app.js", hunks: [hunk({ lines: [line({ kind: "add", new_num: 1, text: "x".repeat(300_000) })] })] });
+    const block = getFileBlock({ ...mkInputs(f, [f], emptyAi()), wrapCols: 100 });
+    expect(block.rows[2].height).toBeLessThan(60 * LINE_HEIGHT);
+  });
+});

@@ -18,6 +18,8 @@ import { refreshOverlayIfCurrent } from "$lib/arenaOverlayRefresh";
 import { importableFindings, runDigest } from "$lib/arena/arenaView";
 import { diffNav } from "$lib/stores/diffNav.svelte";
 import { arenaAdapter } from "$lib/stores/arenaResource.svelte";
+import { tabsResource } from "$lib/stores/tabsResource.svelte";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { reviewFlowAdapter } from "$lib/stores/reviewFlowResource.svelte";
 import type {
   ArenaProgressState,
@@ -82,6 +84,7 @@ class ArenaStore {
   importExcluded = $state<Record<string, string[]>>({});
   digests = $state<Record<string, ArenaRunDigest>>({});
   private overlaySeq = 0;
+  private readonly runTabs = new Map<string, TabKey | null>();
   loading = $state(false);
   runStartedAt = $state<number | null>(null);
 
@@ -164,6 +167,7 @@ class ArenaStore {
     this.loading = true;
     this.lastConfig = config;
     this.liveRunStates = {};
+    const tab = tabsResource.activeKey;
     try {
       const groups = config.agent_groups;
       if (config.mode === "agents" && groups?.length) {
@@ -203,6 +207,7 @@ class ArenaStore {
         this.liveRuns = [{ runId, title: config.title }];
         this.liveRunId = runId;
       }
+      for (const { runId } of this.liveRuns) this.runTabs.set(runId, tab);
       this.runStartedAt = Date.now();
       this.launcherOpen = false;
       this.runningOpen = true;
@@ -303,7 +308,7 @@ class ArenaStore {
         return;
       }
       const n = result.value;
-      aiReviewFilter.filter = label;
+      if (this.belongsToActiveTab(runId)) aiReviewFilter.filter = label;
       if (n > 0) {
         app.showToast(
           "success",
@@ -317,6 +322,12 @@ class ArenaStore {
       arenaError("store: importSingleReviewToTab failed", e);
       app.showToast("error", e instanceof Error ? e.message : String(e));
     }
+  }
+
+  private belongsToActiveTab(runId: string): boolean {
+    const tab = this.runTabs.get(runId);
+    if (tab === undefined) return this.summaries.some((s) => s.id === runId);
+    return tab === tabsResource.activeKey;
   }
 
   private snapshotForRun(runId: string): ArenaRunView | null {
@@ -579,6 +590,7 @@ class ArenaStore {
     const id = runId ?? this.branchSummaries[0]?.id;
     if (!id) return;
     const seq = ++this.overlaySeq;
+    const tab = tabsResource.activeKey;
     const currentFlow = captureHistoryFlowOrigin(pageView.current);
     if (!this.overlayOpen) {
       this.flowAcceptanceOrigin = null;
@@ -598,6 +610,7 @@ class ArenaStore {
         this.openArenaOverlayForRun(id, snap, opened.flowOrigin);
       } else {
         this.overlayOpen = false;
+        this.runTabs.set(id, tab);
         await this.importSingleReviewToTab(id, snap);
       }
     } catch (e) {

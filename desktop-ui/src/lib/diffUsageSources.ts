@@ -2,8 +2,13 @@ import type { CrossFileModel } from "./diffRenderModel";
 import type { UsageSource } from "./referenceUsages";
 import type { FileView, Line } from "./pageTypes";
 
-function sourceKey(path: string, hunkIdx: number, line: Line): string {
-  return JSON.stringify([path, hunkIdx, line.kind, line.old_num, line.new_num]);
+function sourceKey(hunkIdx: number, line: Line): string {
+  return `${hunkIdx}|${line.kind}|${line.old_num}|${line.new_num}`;
+}
+
+interface RowsOfFile {
+  byLine: number[][];
+  byKey: Map<string, number>;
 }
 
 /** Syntax highlighting can replace line objects while split rows retain their source anchors. */
@@ -11,28 +16,29 @@ export function collectDiffUsageSources(
   files: FileView[],
   model: Pick<CrossFileModel, "rows" | "splitRowsByFile">,
 ): UsageSource[] {
-  const lineToRow = new Map<string, number>();
-  const byPath = new Map(files.map((f) => [f.path, f]));
+  const rowsByPath = new Map<string, RowsOfFile>(files.map((f) => [f.path, { byLine: [], byKey: new Map() }]));
   for (let i = 0; i < model.rows.length; i++) {
     const row = model.rows[i];
     if (row.type === "content-unified") {
-      const line = byPath.get(row.filePath)?.hunks[row.hunkIdx]?.lines[row.lineIdx];
-      if (line) lineToRow.set(sourceKey(row.filePath, row.hunkIdx, line), i);
+      const byLine = rowsByPath.get(row.filePath)?.byLine;
+      if (byLine) (byLine[row.hunkIdx] ??= [])[row.lineIdx] = i;
     } else if (row.type === "content-split") {
+      const byKey = rowsByPath.get(row.filePath)?.byKey;
       const split = model.splitRowsByFile.get(row.filePath)?.[row.hunkIdx]?.[row.splitRowIdx];
-      if (split?.left) lineToRow.set(sourceKey(row.filePath, row.hunkIdx, split.left), i);
-      if (split?.right) lineToRow.set(sourceKey(row.filePath, row.hunkIdx, split.right), i);
+      if (split?.left) byKey?.set(sourceKey(row.hunkIdx, split.left), i);
+      if (split?.right) byKey?.set(sourceKey(row.hunkIdx, split.right), i);
     }
   }
 
   const sources: UsageSource[] = [];
   for (const file of files) {
+    const rows = rowsByPath.get(file.path);
     for (let h = 0; h < file.hunks.length; h++) {
       for (let l = 0; l < file.hunks[h].lines.length; l++) {
         const line = file.hunks[h].lines[l];
         if (line.kind === "fold") continue;
         sources.push({
-          rowIdx: lineToRow.get(sourceKey(file.path, h, line)) ?? -1,
+          rowIdx: rows?.byLine[h]?.[l] ?? (rows?.byKey.size ? rows.byKey.get(sourceKey(h, line)) : undefined) ?? -1,
           filePath: file.path,
           lineNum: line.new_num ?? line.old_num,
           text: line.text,
