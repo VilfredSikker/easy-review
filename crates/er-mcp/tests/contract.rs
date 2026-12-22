@@ -437,6 +437,90 @@ fn feedback_local_bucket(s: &mut Scenario) {
     feedback_steps(s, &json!({ "bucket": "local" }));
 }
 
+fn pinned_git(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=contract",
+            "-c",
+            "user.email=contract@example.invalid",
+        ])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", SEEDED_AT)
+        .env("GIT_COMMITTER_DATE", SEEDED_AT)
+        .output()
+        .expect("run git");
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn item_handoff_local(s: &mut Scenario) {
+    let work = s.root().join("work");
+    pinned_git(&work, &["init", "-q", "-b", "ci/staging-prs"]);
+    pinned_git(
+        &work,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/VilfredSikker/easy-review.git",
+        ],
+    );
+    pinned_git(&work, &["commit", "-q", "--allow-empty", "-m", "head"]);
+    let on_base = pinned_git(&work, &["rev-parse", "HEAD"]);
+    pinned_git(&work, &["update-ref", "refs/remotes/origin/main", &on_base]);
+    let listed = s.call("pr_items_get", json!({ "bucket": "local" }));
+    seed_feedback(Path::new(
+        listed["bucket_path"].as_str().expect("bucket_path"),
+    ));
+    pinned_git(&work, &["commit", "-q", "--allow-empty", "-m", "fix"]);
+    let fix = pinned_git(&work, &["rev-parse", "HEAD"]);
+    let local = |extra: Value| {
+        let mut args = json!({ "bucket": "local" });
+        args.as_object_mut()
+            .expect("args object")
+            .extend(extra.as_object().expect("extra object").clone());
+        args
+    };
+    s.call("pr_items_get", local(json!({})));
+    let made = s.call(
+        "pr_feedback_reply",
+        local(json!({ "type": "note", "id": "n-seed", "text": "Fixed.\u{1b}[0m", "author": "agent\nbot" })),
+    );
+    let id = made["reply"]["id"].as_str().expect("reply id").to_string();
+    s.generated(&id, &clock_digits_masked(&id));
+    for commit in [
+        "0000000",
+        "HEAD",
+        on_base.as_str(),
+        fix.get(..10).expect("short sha"),
+        fix.as_str(),
+    ] {
+        s.call(
+            "pr_feedback_resolve",
+            local(json!({ "type": "note", "id": "n-seed", "commit": commit })),
+        );
+    }
+    s.call(
+        "pr_feedback_resolve",
+        local(json!({ "type": "finding", "id": "f-seed", "commit": fix })),
+    );
+    s.call("pr_items_get", local(json!({})));
+    s.call(
+        "pr_feedback_get",
+        local(json!({ "include_resolved": true })),
+    );
+}
+
+#[test]
+fn local_item_handoff_matches_its_golden() {
+    assert_golden("item_handoff_local", &run_twice(item_handoff_local));
+}
+
 #[test]
 fn review_flow_matches_its_golden() {
     assert_golden("review_flow", &run_twice(review_flow));

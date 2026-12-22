@@ -54,6 +54,10 @@ pub struct PrivateAnnotation {
     pub text: String,
     #[serde(default)]
     pub resolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by_commit: Option<String>,
     /// Runtime-only staleness flag (not persisted)
     #[serde(skip)]
     pub stale: bool,

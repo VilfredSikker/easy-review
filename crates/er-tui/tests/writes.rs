@@ -89,7 +89,7 @@ const GITHUB: [&str; 20] = [
 
 /// The writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
-const WRITERS: [&str; 112] = [
+const WRITERS: [&str; 111] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -130,8 +130,7 @@ const WRITERS: [&str; 112] = [
     "reply_to_pr_note",
     "reply_to_finding_in_dir",
     "reply_to_pr_finding",
-    "resolve_question_in_dir",
-    "resolve_note_in_dir",
+    "resolve_item_in_dir",
     "remove_finding_from_sidecars",
     "set_finding_resolved",
     "delete_threads_linked_to_finding",
