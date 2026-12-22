@@ -66,3 +66,15 @@ fn a_question_moves_the_log_the_relay_watches() {
         assert_eq!(items, [("q-log-1", LogStatus::Open)]);
     });
 }
+
+#[test]
+fn a_loaded_tab_with_nothing_in_it_reads_its_log_at_version_one_or_more() {
+    with_tab(|state, (key, _)| {
+        let (version, log) = log(state, key);
+        assert!(log.entries.is_empty(), "{log:?}");
+        assert!(
+            version >= 1,
+            "a loaded tab's log(tab) read version {version}"
+        );
+    });
+}
