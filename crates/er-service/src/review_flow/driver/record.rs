@@ -1,7 +1,9 @@
 use super::ReviewFlows;
 use er_core::review_flow::{FlowDepth, ReviewFlow};
+use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::{
     ResumePlan, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome, WorkflowRecord,
+    WorkflowRunTarget,
 };
 use er_store::kinds::workflow_record;
 use er_store::Scope;
@@ -41,7 +43,24 @@ impl ReviewFlows {
             tasks,
             arena_run_id,
         );
-        workflow_record::save(&store, &scope, &record)
+        workflow_record::replace(&store, &scope, record)
+    }
+
+    pub(super) fn store_run_target(target: &BackgroundTaskTarget, run_id: &str) {
+        let stored = Scope::dir(&target.er_dir)
+            .map_err(anyhow::Error::from)
+            .and_then(|scope| {
+                workflow_record::remember_run_target(
+                    &er_store::layout::store(),
+                    &scope,
+                    WorkflowRunTarget::of(run_id, target),
+                )
+            });
+        match stored {
+            Ok(true) => {}
+            Ok(false) => log::warn!("review flow: no workflow record to keep run {run_id}'s view"),
+            Err(error) => log::warn!("review flow: could not keep run {run_id}'s view: {error:#}"),
+        }
     }
 
     pub(super) fn sync_workflow_record(er_dir: &str, flow: &ReviewFlow) {

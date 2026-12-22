@@ -649,6 +649,7 @@ pub(super) fn interrupted_record(bucket: &str, finder: StageStatus, verifier: St
             stage("finding:general", StageKind::Finding, finder),
             stage("verifying:arbiter", StageKind::Verifying, verifier),
         ],
+        run_targets: Vec::new(),
     };
     let scope = er_store::Scope::dir(bucket).unwrap();
     workflow_record::save(&er_store::layout::store(), &scope, &record).unwrap();

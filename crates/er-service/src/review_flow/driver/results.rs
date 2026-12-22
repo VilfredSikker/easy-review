@@ -153,6 +153,46 @@ pub struct ReviewFlowResultFinding {
     pub selectable: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlowAcceptance {
+    pub accepted: usize,
+    pub earlier_head: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EarlierDeepRun {
+    pub er_dir: String,
+    pub run_id: String,
+    pub created_at: String,
+    pub awaiting_accept: usize,
+}
+
+// ADR 0141
+pub fn earlier_deep_runs(er_dir: &str) -> Vec<EarlierDeepRun> {
+    er_store::kinds::workflow_record::run_targets(er_dir)
+        .iter()
+        .filter_map(|held| {
+            let run = load_run(&ArenaPaths::for_run(Path::new(er_dir), &held.run_id)).ok()?;
+            validate_flow_result_run(&run, &held.run_id).ok()?;
+            let awaiting_accept = acceptable(&run).count();
+            (awaiting_accept > 0).then(|| EarlierDeepRun {
+                er_dir: er_dir.to_owned(),
+                run_id: held.run_id.clone(),
+                created_at: run.created_at,
+                awaiting_accept,
+            })
+        })
+        .collect()
+}
+
+fn acceptable(run: &ArenaRun) -> impl Iterator<Item = &er_core::arena::model::ArenaFinding> {
+    run.findings.iter().filter(|finding| {
+        matches!(finding.verdict, Verdict::Kept | Verdict::Escalated)
+            && finding.accepted_at.is_none()
+            && !run.accepted_finding_ids.contains(&finding.id)
+    })
+}
+
 impl ReviewFlows {
     pub fn review_flow_results(&self, er_dir: &str, run_id: &str) -> Result<ReviewFlowResults> {
         flow_run_results(
@@ -169,12 +209,11 @@ impl ReviewFlows {
         er_dir: &str,
         run_id: &str,
         finding_ids: Vec<String>,
-    ) -> Result<usize> {
+    ) -> Result<FlowAcceptance> {
         if finding_ids.is_empty() {
             bail!("Select at least one finding to accept");
         }
-        let target =
-            require_run_target(self.review_flow_run_target(er_dir, run_id), er_dir)?.clone();
+        let target = run_target(self.review_flow_run_target(er_dir, run_id), er_dir, run_id)?;
         with_bucket_lease(host, er_dir, |host| {
             self.accept_flow_findings_with_lease(host, er_dir, run_id, &target, finding_ids)
         })
@@ -213,32 +252,21 @@ impl ReviewFlows {
         run_id: &str,
         target: &BackgroundTaskTarget,
         finding_ids: Vec<String>,
-    ) -> Result<usize> {
-        validate_current_flow_identity(self.flows.get(er_dir), run_id)?;
-
+    ) -> Result<FlowAcceptance> {
         let current_diff = host.current_review_diff(target)?;
-        if current_diff.trim().is_empty()
-            || er_core::hash::compute_diff_hash(&current_diff)
-                != load_run(&ArenaPaths::for_run(Path::new(er_dir), run_id))?.diff_hash
-        {
-            bail!("The diff changed since this Review; start a new Review before accepting");
+        if current_diff.trim().is_empty() {
+            bail!("Nothing is left in this view's diff to accept into");
         }
 
         let paths = ArenaPaths::for_run(Path::new(er_dir), run_id);
         let mut run = load_run(&paths)?;
         validate_flow_result_run(&run, run_id)?;
-        validate_run_target(&run, target, &self.flows[er_dir].diff_hash)?;
+        validate_run_target(&run, target, self.flows.get(er_dir))?;
+        let earlier_head = er_core::hash::compute_diff_hash(&current_diff) != run.diff_hash;
         if run.status != RunStatus::Complete {
             bail!("Only completed review-flow results can be accepted");
         }
-        let eligible: std::collections::HashSet<&str> = run
-            .findings
-            .iter()
-            .filter(|finding| {
-                matches!(finding.verdict, Verdict::Kept | Verdict::Escalated)
-                    && finding.accepted_at.is_none()
-                    && !run.accepted_finding_ids.contains(&finding.id)
-            })
+        let eligible: std::collections::HashSet<&str> = acceptable(&run)
             .map(|finding| finding.id.as_str())
             .collect();
         let mut unique = std::collections::HashSet::new();
@@ -300,27 +328,25 @@ impl ReviewFlows {
             };
         }
 
-        if let Some(flow) = self.flows.get_mut(er_dir) {
+        if let Some(flow) = self
+            .flows
+            .get_mut(er_dir)
+            .filter(|flow| flow.arena_run_id.as_deref() == Some(run_id))
+        {
             if let FlowState::Done {
                 awaiting_accept, ..
             } = &mut flow.state
             {
-                let remaining = run
-                    .findings
-                    .iter()
-                    .filter(|finding| {
-                        matches!(finding.verdict, Verdict::Kept | Verdict::Escalated)
-                            && finding.accepted_at.is_none()
-                            && !run.accepted_finding_ids.contains(&finding.id)
-                    })
-                    .count();
-                *awaiting_accept = remaining;
+                *awaiting_accept = acceptable(&run).count();
             }
         }
         Self::rerecord_review_round(er_dir, &run.diff_hash);
         self.bump_review_flow_revision();
         host.notify(&format!("Accepted {} finding(s) into Review", rows.len()));
-        Ok(rows.len())
+        Ok(FlowAcceptance {
+            accepted: rows.len(),
+            earlier_head,
+        })
     }
 }
 
@@ -348,11 +374,10 @@ pub fn flow_run_results(
     er_dir: &str,
     run_id: &str,
 ) -> Result<ReviewFlowResults> {
-    let target = require_run_target(target, er_dir)?;
-    let flow = validate_current_flow_identity(flow, run_id)?;
+    let target = run_target(target, er_dir, run_id)?;
     let run = load_run(&ArenaPaths::for_run(Path::new(er_dir), run_id))?;
     validate_flow_result_run(&run, run_id)?;
-    validate_run_target(&run, target, &flow.diff_hash)?;
+    validate_run_target(&run, &target, flow)?;
 
     let findings = run
         .findings
@@ -382,32 +407,32 @@ pub fn flow_run_results(
         .collect();
 
     Ok(ReviewFlowResults {
-        er_dir: target.er_dir.clone(),
+        er_dir: target.er_dir,
         run_id: run.id,
         diff_hash: run.diff_hash,
         findings,
     })
 }
 
-fn require_run_target<'a>(
-    target: Option<&'a BackgroundTaskTarget>,
+// ADR 0141
+pub fn run_target(
+    published: Option<&BackgroundTaskTarget>,
     er_dir: &str,
-) -> Result<&'a BackgroundTaskTarget> {
-    let target = target.context("Unknown or stale review-flow run")?;
+    run_id: &str,
+) -> Result<BackgroundTaskTarget> {
+    let target = published
+        .cloned()
+        .or_else(|| {
+            er_store::kinds::workflow_record::run_targets(er_dir)
+                .iter()
+                .find(|held| held.run_id == run_id)
+                .map(|held| held.target_in(er_dir))
+        })
+        .context("Unknown or stale review-flow run")?;
     if target.er_dir != er_dir {
         bail!("Review-flow run bucket does not match");
     }
     Ok(target)
-}
-
-fn validate_current_flow_identity<'a>(
-    flow: Option<&'a ReviewFlow>,
-    run_id: &str,
-) -> Result<&'a ReviewFlow> {
-    match flow {
-        Some(flow) if flow.arena_run_id.as_deref() == Some(run_id) => Ok(flow),
-        _ => bail!("This review-flow result no longer matches the current flow"),
-    }
 }
 
 fn validate_flow_result_run(run: &ArenaRun, run_id: &str) -> Result<()> {
@@ -426,9 +451,10 @@ fn validate_flow_result_run(run: &ArenaRun, run_id: &str) -> Result<()> {
 fn validate_run_target(
     run: &ArenaRun,
     target: &BackgroundTaskTarget,
-    flow_diff_hash: &str,
+    flow: Option<&ReviewFlow>,
 ) -> Result<()> {
-    if run.diff_hash != flow_diff_hash
+    let flow = flow.filter(|flow| flow.arena_run_id.as_deref() == Some(run.id.as_str()));
+    if flow.is_some_and(|flow| run.diff_hash != flow.diff_hash)
         || run.scope != arena_scope(&target.scope)?
         || run.branch_ref != target.branch_label
         || run.base_branch != target.base_branch

@@ -150,6 +150,7 @@ pub struct AiState {
     pub repeat_effect: crate::review_rounds::RepeatEffect,
     pub rounds: Option<crate::review_rounds::ReviewRounds>,
     pub dispositions: Option<crate::dispositions::FindingDispositions>,
+    pub accepted_ids: HashMap<String, String>,
     comment_index: OnceLock<CommentIndexData>,
 }
 
@@ -179,6 +180,7 @@ impl Default for AiState {
             repeat_effect: crate::review_rounds::RepeatEffect::default(),
             rounds: None,
             dispositions: None,
+            accepted_ids: HashMap::new(),
             comment_index: OnceLock::new(),
         }
     }
@@ -210,6 +212,7 @@ impl Clone for AiState {
             repeat_effect: self.repeat_effect,
             rounds: self.rounds.clone(),
             dispositions: self.dispositions.clone(),
+            accepted_ids: self.accepted_ids.clone(),
             comment_index: OnceLock::new(),
         }
     }

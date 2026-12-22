@@ -1,11 +1,12 @@
 //! ADR 0058
 
 use super::accepted_findings::AcceptedFinding;
+use super::accepted_validation::{outcome_for, AcceptedOutcome};
 use super::arbiter::{merge_arbiter_into_review, ArbiterEffect, ArbiterReview, ArbiterRuling};
 use super::experts::{backfill_finding_lenses, expert_by_id, expert_hash_accepted, ExpertReview};
 use super::identity::finding_key;
 use super::professor::{merge_professor_into_review, ProfessorReview};
-use super::review::{ErFileReview, ErReview, RiskLevel};
+use super::review::{Confidence, ErFileReview, ErReview, RiskLevel};
 use super::review_rounds::{apply_no_repeat, Dismissal, RepeatEffect, ReviewRounds};
 use super::validation::{apply_validation, ValidationEffect, ValidationReview};
 use std::collections::{HashMap, HashSet};
@@ -13,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 pub struct ProjectionInputs<'a> {
     pub general: Option<ErReview>,
     pub accepted: &'a [AcceptedFinding],
+    pub accepted_outcomes: &'a [AcceptedOutcome],
     pub experts: &'a [ExpertReview],
     pub professor: Option<&'a ProfessorReview>,
     pub arbiter: Option<&'a ArbiterReview>,
@@ -36,6 +38,7 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
     let ProjectionInputs {
         general,
         accepted: accepted_rows,
+        accepted_outcomes,
         experts,
         professor,
         arbiter,
@@ -55,10 +58,15 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
     }
 
     if let Some(general) = review.as_mut() {
-        append_accepted_findings(general, accepted_rows);
+        append_accepted_findings(general, accepted_rows, accepted_outcomes, current_diff_hash);
     } else if let Some(first) = accepted_rows.first() {
         let mut shell = review_shell(current_diff_hash, &first.accepted_at);
-        append_accepted_findings(&mut shell, accepted_rows);
+        append_accepted_findings(
+            &mut shell,
+            accepted_rows,
+            accepted_outcomes,
+            current_diff_hash,
+        );
         if !shell.files.is_empty() {
             review = Some(shell);
         }
@@ -146,6 +154,10 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
         }
     }
 
+    if let Some(general) = review.as_mut() {
+        keep_resolved_rows_dropped(general, accepted_rows, accepted_outcomes);
+    }
+
     let mut repeat_effect = RepeatEffect::default();
     if let (Some(general), Some(rounds)) = (review.as_mut(), rounds) {
         repeat_effect = apply_no_repeat(general, rounds, dismissed);
@@ -173,9 +185,41 @@ fn review_shell(diff_hash: &str, created_at: &str) -> ErReview {
     }
 }
 
-fn append_accepted_findings(review: &mut ErReview, accepted: &[AcceptedFinding]) {
+// ADR 0142
+fn keep_resolved_rows_dropped(
+    review: &mut ErReview,
+    accepted: &[AcceptedFinding],
+    outcomes: &[AcceptedOutcome],
+) {
+    let dropped: HashSet<&str> = accepted
+        .iter()
+        .filter(|row| outcome_for(outcomes, row).is_some_and(AcceptedOutcome::drops))
+        .map(|row| row.finding.id.as_str())
+        .collect();
+    for file in review.files.values_mut() {
+        for finding in &mut file.findings {
+            if dropped.contains(finding.id.as_str()) {
+                finding.confidence = Confidence::Dropped;
+            }
+        }
+    }
+}
+
+// ADR 0142
+fn append_accepted_findings(
+    review: &mut ErReview,
+    accepted: &[AcceptedFinding],
+    outcomes: &[AcceptedOutcome],
+    current_diff_hash: &str,
+) {
     for row in accepted {
         let mut finding = row.finding.clone();
+        let outcome = outcome_for(outcomes, row);
+        if let Some(outcome) = outcome {
+            outcome.apply(&mut finding);
+        }
+        let checked_at = outcome.map_or(row.run_diff_hash.as_str(), |outcome| &outcome.diff_hash);
+        finding.earlier_review = checked_at != current_diff_hash;
         finding.providers.clear();
         let entry = review
             .files
@@ -313,6 +357,7 @@ mod tests {
         let projection = build_findings_projection(ProjectionInputs {
             general: Some(review),
             accepted: std::slice::from_ref(&accepted),
+            accepted_outcomes: &[],
             experts: &[],
             professor: None,
             arbiter: None,
@@ -331,6 +376,7 @@ mod tests {
         let projection = build_findings_projection(ProjectionInputs {
             general: Some(review),
             accepted: &[],
+            accepted_outcomes: &[],
             experts,
             professor: None,
             arbiter: None,
@@ -562,6 +608,7 @@ mod tests {
         build_findings_projection(ProjectionInputs {
             general: Some(review),
             accepted: &[],
+            accepted_outcomes: &[],
             experts: &[],
             professor: None,
             arbiter: Some(arbiter),
@@ -610,6 +657,7 @@ mod tests {
         let projection = build_findings_projection(ProjectionInputs {
             general: Some(review),
             accepted: &[],
+            accepted_outcomes: &[],
             experts: &[],
             professor: None,
             arbiter: Some(&arbiter),
@@ -756,6 +804,7 @@ mod tests {
         build_findings_projection(ProjectionInputs {
             general,
             accepted: &[],
+            accepted_outcomes: &[],
             experts,
             professor,
             arbiter: None,

@@ -1,0 +1,301 @@
+//! ADR 0142
+
+use std::collections::HashMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::accepted_findings::{AcceptedFinding, AcceptedFindings};
+use crate::ai_state::AiState;
+use crate::artifact::Artifact;
+use crate::attach::{DetachReason, Place};
+use crate::diff::parse::parse_diff;
+use crate::finding_context::{anchor_at, AnchorText};
+use crate::review::{Confidence, EvidenceItem, Finding};
+use crate::validation::ValidationResult;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct AcceptedPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<Confidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Vec<EvidenceItem>>,
+}
+
+impl AcceptedPatch {
+    fn over(self, earlier: &Self) -> Self {
+        Self {
+            description: self.description.or_else(|| earlier.description.clone()),
+            suggestion: self.suggestion.or_else(|| earlier.suggestion.clone()),
+            confidence: self.confidence.or(earlier.confidence),
+            evidence: self.evidence.or_else(|| earlier.evidence.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AcceptedOutcome {
+    #[schemars(description = "The accepted row's finding id.")]
+    pub id: String,
+    #[schemars(
+        description = "The acceptance this outcome is for; a row accepted again starts without one."
+    )]
+    pub accepted_at: String,
+    pub file: String,
+    #[schemars(description = "The diff the row was checked against.")]
+    pub diff_hash: String,
+    #[serde(default)]
+    pub checked_at: String,
+    pub result: ValidationResult,
+    #[serde(default)]
+    pub patch: AcceptedPatch,
+    #[schemars(description = "The code the row is about now, stamped by the host.")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<AnchorText>,
+}
+
+impl AcceptedOutcome {
+    fn is_for(&self, row: &AcceptedFinding) -> bool {
+        self.id == row.finding.id && self.accepted_at == row.accepted_at
+    }
+
+    pub fn drops(&self) -> bool {
+        self.result == ValidationResult::Resolved
+            || self.patch.confidence == Some(Confidence::Dropped)
+    }
+
+    pub fn apply(&self, finding: &mut Finding) {
+        if self.drops() {
+            finding.confidence = Confidence::Dropped;
+        } else if let Some(confidence) = self.patch.confidence {
+            finding.confidence = confidence;
+        }
+        if self.result == ValidationResult::Resolved {
+            return;
+        }
+        if let Some(description) = &self.patch.description {
+            finding.description.clone_from(description);
+        }
+        if let Some(suggestion) = &self.patch.suggestion {
+            finding.suggestion.clone_from(suggestion);
+        }
+        if let Some(evidence) = &self.patch.evidence {
+            finding.evidence.clone_from(evidence);
+        }
+        if let Some(anchor) = &self.anchor {
+            finding.line_content.clone_from(&anchor.line_content);
+            finding.context_before.clone_from(&anchor.context_before);
+            finding.context_after.clone_from(&anchor.context_after);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[schemars(
+    description = "What re-checking the accepted findings found. Only er writes it; the accepted rows stay as accepted."
+)]
+pub struct AcceptedValidation {
+    pub version: u32,
+    #[serde(default)]
+    pub outcomes: Vec<AcceptedOutcome>,
+}
+
+impl Artifact for AcceptedValidation {
+    const KIND: &'static str = "accepted-validation";
+    const VERSION: u32 = 1;
+    const FILE: &'static str = "accepted-validation.json";
+    type Slot = ();
+}
+
+pub fn outcome_for<'a>(
+    outcomes: &'a [AcceptedOutcome],
+    row: &AcceptedFinding,
+) -> Option<&'a AcceptedOutcome> {
+    outcomes.iter().find(|outcome| outcome.is_for(row))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AcceptedValidationDraft {
+    pub version: u32,
+    #[serde(default)]
+    pub diff_hash: String,
+    pub outcomes: Vec<DraftOutcome>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DraftOutcome {
+    pub id: String,
+    pub accepted_at: String,
+    pub result: ValidationResult,
+    #[serde(default)]
+    pub line_start: Option<usize>,
+    #[serde(default)]
+    pub patch: AcceptedPatch,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RecheckTally {
+    pub resolved: usize,
+    pub persists: usize,
+    pub reanchored: usize,
+    pub unplaced: usize,
+}
+
+impl RecheckTally {
+    pub fn line(self) -> String {
+        let mut line = format!(
+            "Accepted findings re-checked: {} resolved, {} still apply, {} re-anchored",
+            self.resolved, self.persists, self.reanchored
+        );
+        if self.unplaced > 0 {
+            line.push_str(&format!(
+                ", {} not placed (the named line is not in the diff)",
+                self.unplaced
+            ));
+        }
+        line.push('.');
+        line
+    }
+}
+
+pub fn merge_draft(
+    held: Vec<AcceptedOutcome>,
+    draft: AcceptedValidationDraft,
+    accepted: &AcceptedFindings,
+    raw_diff: &str,
+    now: &str,
+) -> (AcceptedValidation, RecheckTally) {
+    let files = parse_diff(raw_diff);
+    let mut tally = RecheckTally::default();
+    let mut outcomes: Vec<AcceptedOutcome> = held
+        .into_iter()
+        .filter(|outcome| accepted.findings.iter().any(|row| outcome.is_for(row)))
+        .collect();
+    for checked in draft.outcomes {
+        let Some(row) = accepted
+            .findings
+            .iter()
+            .find(|row| checked.id == row.finding.id && checked.accepted_at == row.accepted_at)
+        else {
+            continue;
+        };
+        let earlier = outcomes.iter().find(|outcome| outcome.is_for(row));
+        let anchor = match checked.result {
+            ValidationResult::Resolved => {
+                tally.resolved += 1;
+                None
+            }
+            ValidationResult::Persists => {
+                tally.persists += 1;
+                earlier.and_then(|outcome| outcome.anchor.clone())
+            }
+            ValidationResult::Shifted => {
+                let stamped = checked.line_start.and_then(|line| {
+                    let path = crate::attach::placed_path(&files, &row.file)?;
+                    let file = files.iter().find(|file| file.path == path)?;
+                    anchor_at(file, line)
+                });
+                if stamped.is_none() {
+                    tally.unplaced += 1;
+                    continue;
+                }
+                tally.reanchored += 1;
+                stamped
+            }
+        };
+        let patch = match earlier {
+            Some(earlier) => checked.patch.over(&earlier.patch),
+            None => checked.patch,
+        };
+        let outcome = AcceptedOutcome {
+            id: checked.id,
+            accepted_at: checked.accepted_at,
+            file: row.file.clone(),
+            diff_hash: draft.diff_hash.clone(),
+            checked_at: now.to_string(),
+            result: checked.result,
+            patch,
+            anchor,
+        };
+        match outcomes.iter_mut().find(|held| held.is_for(row)) {
+            Some(held) => *held = outcome,
+            None => outcomes.push(outcome),
+        }
+    }
+    let merged = AcceptedValidation {
+        version: AcceptedValidation::VERSION,
+        outcomes,
+    };
+    (merged, tally)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowToCheck {
+    pub id: String,
+    pub accepted_at: String,
+    pub file: String,
+    pub line: Option<usize>,
+    pub title: String,
+    pub place: String,
+}
+
+fn place_label(finding: &Finding) -> String {
+    match finding.place {
+        Place::Original => "in place".to_string(),
+        Place::Moved { line_start, .. } => format!("moved to line {line_start}"),
+        Place::OutsideHunks { line_start } => format!("line {line_start}, outside the diff"),
+        Place::Unverified => "unverified".to_string(),
+        Place::Detached { reason } => match reason {
+            DetachReason::FileLeftDiff => "lost: the file left the diff".to_string(),
+            DetachReason::LineGone => "lost: the line is gone".to_string(),
+            DetachReason::Ambiguous { near: Some(near) } => {
+                format!("lost: the line repeats, one copy near {near}")
+            }
+            DetachReason::Ambiguous { near: None } => "lost: the line repeats".to_string(),
+            DetachReason::HunkGone => "lost: the hunk is gone".to_string(),
+        },
+    }
+}
+
+fn needs_check(finding: &Finding) -> bool {
+    finding.is_active()
+        && !finding.resolved
+        && (finding.earlier_review
+            || finding.place == Place::Unverified
+            || finding.place.is_detached())
+}
+
+pub fn accepted_ids(rows: &[AcceptedFinding]) -> HashMap<String, String> {
+    rows.iter()
+        .map(|row| (row.finding.id.clone(), row.accepted_at.clone()))
+        .collect()
+}
+
+pub fn rows_to_check(ai: &AiState) -> Vec<RowToCheck> {
+    let mut rows: Vec<RowToCheck> = ai
+        .review
+        .iter()
+        .flat_map(|review| &review.files)
+        .flat_map(|(path, file)| file.findings.iter().map(move |finding| (path, finding)))
+        .filter(|(_, finding)| needs_check(finding))
+        .filter_map(|(path, finding)| {
+            Some(RowToCheck {
+                id: finding.id.clone(),
+                accepted_at: ai.accepted_ids.get(&finding.id)?.clone(),
+                file: path.clone(),
+                line: finding.line_start,
+                title: finding.title.clone(),
+                place: place_label(finding),
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| (&a.file, a.line, &a.id).cmp(&(&b.file, b.line, &b.id)));
+    rows
+}
+
+#[cfg(test)]
+mod tests;

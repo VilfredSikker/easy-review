@@ -2,7 +2,9 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::review_flow::arena::{load_run, save_run, ArenaPaths};
-use crate::review_flow::driver::{filtered_review_diff, ReviewFlowHost, ReviewFlowResults};
+use crate::review_flow::driver::{
+    filtered_review_diff, FlowAcceptance, ReviewFlowHost, ReviewFlowResults,
+};
 use er_core::arena::model::{ArenaRun, ArenaRunKind, RunStatus};
 use er_core::config::ErConfig;
 use er_core::review_flow::{FlowState, ReviewFlow};
@@ -162,6 +164,14 @@ impl Fixture {
     }
 
     fn accept_with(&self, current: Option<AcceptanceDiff>, ids: &[&str]) -> anyhow::Result<usize> {
+        self.take(current, ids).map(|taken| taken.accepted)
+    }
+
+    fn take(
+        &self,
+        current: Option<AcceptanceDiff>,
+        ids: &[&str],
+    ) -> anyhow::Result<FlowAcceptance> {
         let mut guard = self.harness.flows();
         let flows = &mut *guard;
         flows.host.acceptance = current;
@@ -174,6 +184,53 @@ impl Fixture {
         );
         flows.host.acceptance = None;
         accepted
+    }
+
+    fn open_view(&self) -> Option<AcceptanceDiff> {
+        Some(AcceptanceDiff {
+            target: self.target.clone(),
+            diff: Ok(fresh_diff(&self.target)),
+        })
+    }
+
+    fn move_head(&self) {
+        std::fs::write(
+            self.repo.path().join("file.txt"),
+            "base\nfeature\nmore after the review\n",
+        )
+        .unwrap();
+    }
+
+    fn store_target(&self) {
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+            Path::new(&self.er_dir),
+            json!({"version": 1, "diff_hash": "a newer diff", "started_at": "t0", "stages": []}),
+        );
+        er_store::kinds::workflow_record::remember_run_target(
+            &er_store::layout::store(),
+            &er_store::Scope::dir(Path::new(&self.er_dir)).unwrap(),
+            er_core::workflow::WorkflowRunTarget::of(&self.run_id, &self.target),
+        )
+        .unwrap();
+    }
+
+    fn replace_flow(&self) {
+        let mut guard = self.harness.flows();
+        let mut flow = ReviewFlow::new("a newer diff".to_string());
+        flow.arena_run_id = Some("new-flow-run".into());
+        flow.state = FlowState::Done {
+            kept: 7,
+            dropped: 0,
+            awaiting_accept: 7,
+        };
+        guard.flows.insert(self.er_dir.clone(), flow);
+    }
+
+    fn accepted_rows(&self) -> Vec<er_core::accepted_findings::AcceptedFinding> {
+        er_store::sidecar_fixtures::read_sidecar::<er_core::accepted_findings::AcceptedFindings>(
+            Path::new(&self.er_dir),
+        )
+        .findings
     }
 
     fn results(&self, run_id: &str) -> anyhow::Result<ReviewFlowResults> {
@@ -726,32 +783,109 @@ fn acceptance_rejects_dropped_unknown_changed_and_stale_selection() {
         assert!(fixture.accept(&["dropped"]).is_err());
         assert!(fixture.accept(&["missing"]).is_err());
         assert!(!Path::new(&fixture.er_dir).join("review.json").exists());
-
-        fixture.results(&fixture.run_id).unwrap();
-        let mut guard = fixture.harness.flows();
-        let mut flow = guard
-            .flows
-            .review_flow_for(&fixture.er_dir)
-            .unwrap()
-            .clone();
-        flow.arena_run_id = Some("new-flow-run".into());
-        guard.flows.insert(fixture.er_dir.clone(), flow);
-        drop(guard);
-        assert!(fixture.accept(&["kept"]).is_err());
     });
 }
 
 #[test]
-fn acceptance_rejects_a_changed_working_diff() {
+fn acceptance_takes_a_run_whose_head_moved() {
     with_fixture(|fixture| {
-        std::fs::write(
-            fixture.repo.path().join("file.txt"),
-            "changed after review\n",
-        )
-        .unwrap();
-        let error = fixture.accept(&["kept"]).unwrap_err();
-        assert!(error.to_string().contains("The diff changed"), "{error:#}");
-        assert!(!Path::new(&fixture.er_dir).join("review.json").exists());
+        er_store::arena_runs::save_diff_patch(&fixture.paths(), &fresh_diff(&fixture.target))
+            .unwrap();
+        let same = fixture.take(fixture.open_view(), &["missing"]);
+        assert!(same.is_err());
+        fixture.move_head();
+
+        let taken = fixture.take(fixture.open_view(), &["kept"]).unwrap();
+
+        assert_eq!(
+            taken,
+            FlowAcceptance {
+                accepted: 1,
+                earlier_head: true
+            }
+        );
+        let run = load_run(&fixture.paths()).unwrap();
+        let rows = fixture.accepted_rows();
+        assert_eq!(rows[0].run_diff_hash, run.diff_hash);
+        assert_eq!(
+            rows[0].finding.line_content, "feature",
+            "the row is stamped from the diff the run reviewed"
+        );
+    });
+}
+
+#[test]
+fn acceptance_on_the_runs_own_head_is_not_from_an_earlier_one() {
+    with_fixture(|fixture| {
+        let taken = fixture.take(fixture.open_view(), &["kept"]).unwrap();
+        assert!(!taken.earlier_head);
+    });
+}
+
+#[test]
+fn acceptance_refuses_an_empty_diff() {
+    with_fixture(|fixture| {
+        let empty = AcceptanceDiff {
+            target: fixture.target.clone(),
+            diff: Ok(String::new()),
+        };
+        let error = fixture.accept_with(Some(empty), &["kept"]).unwrap_err();
+        assert!(error.to_string().contains("Nothing is left"), "{error:#}");
+        assert!(load_run(&fixture.paths())
+            .unwrap()
+            .accepted_finding_ids
+            .is_empty());
+    });
+}
+
+#[test]
+fn a_run_whose_flow_was_replaced_is_accepted_without_touching_the_new_flow() {
+    with_fixture(|fixture| {
+        fixture.replace_flow();
+        fixture.move_head();
+        assert_eq!(fixture.results(&fixture.run_id).unwrap().findings.len(), 1);
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let guard = fixture.harness.flows();
+        let flow = guard.flows.review_flow_for(&fixture.er_dir).unwrap();
+        assert!(
+            matches!(
+                flow.state,
+                FlowState::Done {
+                    awaiting_accept: 7,
+                    ..
+                }
+            ),
+            "{:?}",
+            flow.state
+        );
+    });
+}
+
+#[test]
+fn a_run_is_accepted_from_its_stored_target_after_a_restart() {
+    with_fixture(|fixture| {
+        let restarted = Fixture {
+            repo: tempfile::tempdir().unwrap(),
+            harness: Harness::new(Ports::cli()),
+            target: fixture.target.clone(),
+            er_dir: fixture.er_dir.clone(),
+            run_id: fixture.run_id.clone(),
+        };
+        let unknown = restarted.accept(&["kept"]).unwrap_err();
+        assert!(
+            unknown.to_string().contains("Unknown or stale"),
+            "{unknown:#}"
+        );
+
+        fixture.store_target();
+        assert_eq!(
+            restarted.results(&fixture.run_id).unwrap().findings.len(),
+            1
+        );
+        assert_eq!(restarted.accept(&["kept"]).unwrap(), 1);
+        assert!(crate::review_flow::driver::earlier_deep_runs(&fixture.er_dir).is_empty());
     });
 }
 
@@ -850,5 +984,42 @@ fn acceptance_replaces_the_deep_round() {
         assert!(!round.passed);
         assert_eq!(round.patterns, ["Kept finding"]);
         assert_eq!(rounds.rounds_to_pass, None, "the round no longer passes");
+    });
+}
+
+#[test]
+fn a_late_acceptance_updates_the_round_the_run_started_in() {
+    use er_core::review_rounds::{ReviewRound, RoundKind};
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+
+    with_fixture(|fixture| {
+        let hash = load_run(&fixture.paths()).unwrap().diff_hash;
+        let round = |n: u32, diff_hash: &str| ReviewRound {
+            n,
+            kind: RoundKind::Full,
+            depth: er_core::review_flow::FlowDepth::Deep,
+            diff_hash: diff_hash.to_string(),
+            started_at: format!("2026-10-2{n}T00:00:00Z"),
+            finished_at: format!("2026-10-2{n}T00:01:00Z"),
+            passed: true,
+            ..ReviewRound::default()
+        };
+        let newer = round(2, "newer");
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds = vec![round(1, &hash), newer.clone()];
+            rounds.rounds_to_pass = Some(1);
+        })
+        .unwrap();
+        fixture.move_head();
+
+        assert_eq!(fixture.accept(&["kept"]).unwrap(), 1);
+
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds.len(), 2);
+        assert_eq!(rounds.rounds[0].blocking_open, 1);
+        assert_eq!(rounds.rounds[0].patterns, ["Kept finding"]);
+        assert_eq!(rounds.rounds[1], newer);
+        assert_eq!(rounds.rounds_to_pass, Some(2));
+        assert!(rounds.ledger.is_empty());
     });
 }

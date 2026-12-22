@@ -19,7 +19,7 @@
     selectedModelDescription,
   } from "$lib/arena/effort";
   import { isPaletteSearchFocused, paletteQuickActionKey } from "$lib/commandPaletteKeys";
-  import { keybindIndex, paletteKeyIntent, providerDescription, validateDescription, type PaletteKeyIntent } from "$lib/commandPaletteModel";
+  import { keybindIndex, paletteKeyIntent, providerDescription, validateDescription, validateInputs, hasValidateInputs, type PaletteKeyIntent } from "$lib/commandPaletteModel";
   import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_EVERYTHING_AGAIN_ACTION_ID, REVIEW_FLOW_ACTION_ID, canReviewEverythingAgain, reviewFlowControls, reviewFlowEstimate, reviewFlowStage } from "$lib/reviewFlow";
   import { actionsMenu, filesMenu, navigateMenu, prMenu, viewMenu, type CommandItem, type PaletteRunners } from "$lib/commandPaletteMenus";
   import { RUN_FLASH_MS, fileDir, groupByMenu, isRowKey, isSingleKey, paletteFooterContext, paletteGlyph, palettePlaceholder } from "$lib/commandPaletteView";
@@ -89,17 +89,15 @@
     const mode = snapshot?.mode;
     const reviewScope = reviewScopeFromMode(mode);
     const scopeDescription = scopeDescriptionFromMode(mode);
-    const hasReviewJson = snapshot?.ai?.has_review_json ?? false;
-    const eligibleCommentCount = snapshot?.ai?.eligible_comment_count ?? 0;
-    const validateAvailable = hasReviewJson || eligibleCommentCount > 0;
+    const toValidate = validateInputs(snapshot?.ai);
+    const validateAvailable = hasValidateInputs(toValidate);
     const tourAvailable = snapshot?.tour?.available ?? false;
     const runningCommands = (snapshot?.agent_commands ?? []).filter((c) => c.status === "running");
     const activeAiLabel = sessionResource.activeAiLabel;
     const validateHint = validateDescription({
       inScope: !!reviewScope,
       scopeDescription,
-      hasReviewJson,
-      eligibleCommentCount,
+      ...toValidate,
     });
 
     const guard = (fn: () => void) => () => { if (!reviewScope) return; fn(); };

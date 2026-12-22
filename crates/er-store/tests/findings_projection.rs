@@ -575,6 +575,7 @@ fn case_07_expert_order() -> Value {
     let projection = build_findings_projection(ProjectionInputs {
         general: Some(review),
         accepted: &[],
+        accepted_outcomes: &[],
         experts: &experts,
         professor: None,
         arbiter: None,
@@ -647,6 +648,7 @@ fn case_08_provenance_before_the_arbiter() -> Value {
     let projection = build_findings_projection(ProjectionInputs {
         general: Some(review),
         accepted: std::slice::from_ref(&accepted),
+        accepted_outcomes: &[],
         experts: &[],
         professor: None,
         arbiter: Some(&arbiter),

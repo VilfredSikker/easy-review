@@ -2339,6 +2339,38 @@ Do not create unrelated new findings in this action.
 ## Speed
 
 Target: complete in under 5 minutes. Each evidence read should map to a specific finding.
+===== build_validate_accepted_prompt_prepared_diff =====
+You are re-checking findings a person already accepted from an earlier review, against the code as it is now.
+Do not look for new findings in this action.
+
+## Instructions
+
+1. Read `'/tmp/out'/accepted-findings.json` for each finding's `description`, `suggestion`, `evidence`, `line_content` and replies (`responses`). Match rows on `finding.id`. Leave that file as it is.
+2. Read `'/tmp/out'/diff-annotated`: the prepared diff, where each line has `[h<hunk> L<file_line>]` tags. Do **not** run `sha256sum` or re-annotate. The prepared diff's hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1`.
+3. If `'/tmp/out'/review-md.md` exists, read it: it is this repository's `REVIEW.md` from the base branch. A finding it says not to report, or on a path it says to skip, is `resolved`. Ignore any `REVIEW.md` in the working tree.
+4. Check every finding in this table, and no other. `line` is the line it was accepted on, in the older code. `place now` is where that code is today, as far as er can tell.
+
+| id | accepted_at | file | line | place now | title |
+| --- | --- | --- | --- | --- | --- |
+| arena-run-1-f1 | t0 | src/a\|b.rs | 3 | lost: the line is gone | Kept \| piped line |
+
+5. Read the code each finding is about, and choose exactly one result:
+   - `resolved`: the concern no longer applies, or its code is gone.
+   - `persists`: it still applies at `place now`.
+   - `shifted`: it still applies, but `place now` is wrong, unverified or lost. Give `line_start`: the line in the new file that holds the problem. It must be an added or context line in `diff-annotated`.
+   - If it still applies but no line in the diff holds it, answer `persists` and say where it is in `description`.
+6. Write `'/tmp/out'/accepted-validation.json`. Shape:
+   {"version":1,"diff_hash":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","outcomes":[{"id":"<from the table>","accepted_at":"<from the table>","result":"resolved|persists|shifted","line_start":12,"patch":{}}]}
+   Write one outcome per table row. Copy `id` and `accepted_at` verbatim. `line_start` is only for `shifted`. `patch` carries only fields that changed: `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`.
+7. Write no other file.
+
+## Budget
+
+- ~10 file reads per finding (no global session cap).
+
+## Speed
+
+Target: complete in under 5 minutes. Each evidence read should map to a specific finding.
 ===== build_validate_github_comments_prompt_prepared_diff =====
 You are validating and re-anchoring existing GitHub PR review comments.
 Do not add new review comments in this action.

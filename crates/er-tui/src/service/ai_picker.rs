@@ -66,6 +66,8 @@ pub struct HubFacts {
     pub(super) has_unanswered: bool,
     pub(super) has_unaddressed: bool,
     pub(super) comment_count: usize,
+    pub(super) accepted_to_validate: usize,
+    pub(super) has_review_json: bool,
     pub(super) open_must_fix: usize,
     flow: FlowFacts,
     setup: Option<Box<er_protocol::RepoSetup>>,
@@ -89,9 +91,19 @@ impl HubFacts {
                 .github_comments
                 .as_ref()
                 .map_or(0, er_service::front_end::ai::count_eligible_github_comments),
+            accepted_to_validate: er_service::front_end::ai::rows_to_check(ai).len(),
+            has_review_json: ai.review.is_some(),
             open_must_fix: er_service::open_findings(ai).0.must_fix,
             flow,
             setup: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_review_json(self, has_review_json: bool) -> Self {
+        Self {
+            has_review_json,
+            ..self
         }
     }
 

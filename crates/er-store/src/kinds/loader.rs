@@ -183,6 +183,11 @@ pub fn load_ai_state_with_arbiter(
             .map(|artifact| artifact.findings)
             .unwrap_or_default();
 
+    let accepted_outcomes =
+        crate::layout::read_found::<er_core::accepted_validation::AcceptedValidation>(er_dir, ())
+            .map(|artifact| artifact.outcomes)
+            .unwrap_or_default();
+
     let rounds = super::review_rounds::load_review_rounds(er_dir);
     let dispositions =
         crate::layout::read_found::<er_core::dispositions::FindingDispositions>(er_dir, ());
@@ -196,6 +201,7 @@ pub fn load_ai_state_with_arbiter(
         er_core::projection::build_findings_projection(er_core::projection::ProjectionInputs {
             general,
             accepted: &accepted,
+            accepted_outcomes: &accepted_outcomes,
             experts: &experts,
             professor: professor.as_ref(),
             arbiter: arbiter.as_ref(),
@@ -216,6 +222,7 @@ pub fn load_ai_state_with_arbiter(
     state.validation_effect = projection.validation_effect;
     state.repeat_effect = projection.repeat_effect;
     state.rounds = rounds;
+    state.accepted_ids = er_core::accepted_validation::accepted_ids(&accepted);
     state.dispositions = dispositions;
 
     state.diagrams = load_diagrams(er_dir, current_diff_hash);
@@ -470,6 +477,7 @@ mod tests {
             er_core::projection::build_findings_projection(er_core::projection::ProjectionInputs {
                 general: Some(review),
                 accepted,
+                accepted_outcomes: &[],
                 experts: &[],
                 professor: None,
                 arbiter: None,

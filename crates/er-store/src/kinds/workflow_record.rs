@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub use er_core::workflow::{
     ResumePlan, StageKind, StageRecord, StageStatus, WorkflowHolder, WorkflowKind, WorkflowOutcome,
-    WorkflowRecord,
+    WorkflowRecord, WorkflowRunTarget,
 };
 
 pub fn new_record(
@@ -131,6 +131,57 @@ pub fn update(
     }
 }
 
+fn kept_run_targets(
+    record_path: &std::path::Path,
+    current: Option<&WorkflowRecord>,
+) -> Vec<WorkflowRunTarget> {
+    let Some(bucket) = record_path.parent() else {
+        return Vec::new();
+    };
+    let runs = crate::arena_runs::list_run_ids(bucket);
+    current
+        .into_iter()
+        .flat_map(|record| &record.run_targets)
+        .filter(|held| runs.as_ref().map_or(true, |ids| ids.contains(&held.run_id)))
+        .cloned()
+        .collect()
+}
+
+pub fn replace(
+    store: &ArtifactStore,
+    scope: &Scope,
+    mut record: WorkflowRecord,
+) -> anyhow::Result<()> {
+    let key = ArtifactKey::<WorkflowRecord>::new(scope.clone(), ())?;
+    let current = load(store, scope).ok().flatten();
+    record.run_targets = kept_run_targets(&store.path(&key), current.as_ref());
+    save(store, scope, &record)
+}
+
+pub fn remember_run_target(
+    store: &ArtifactStore,
+    scope: &Scope,
+    target: WorkflowRunTarget,
+) -> anyhow::Result<bool> {
+    update(store, scope, |record| {
+        record
+            .run_targets
+            .retain(|held| held.run_id != target.run_id);
+        record.run_targets.push(target);
+    })
+}
+
+pub fn run_targets(er_dir: &str) -> Vec<WorkflowRunTarget> {
+    let Ok(scope) = Scope::dir(er_dir) else {
+        return Vec::new();
+    };
+    load(&crate::layout::store(), &scope)
+        .ok()
+        .flatten()
+        .map(|record| record.run_targets)
+        .unwrap_or_default()
+}
+
 pub fn try_lease(
     store: &ArtifactStore,
     scope: &Scope,
@@ -203,6 +254,7 @@ pub fn begin_arena_run(
     rounds: u8,
 ) -> anyhow::Result<()> {
     let key = ArtifactKey::<WorkflowRecord>::new(workflow.scope.clone(), ())?;
+    let path = store.path(&key);
     let fresh = WorkflowRecord {
         version: WorkflowRecord::VERSION,
         kind: Some(WorkflowKind::Arena),
@@ -211,6 +263,7 @@ pub fn begin_arena_run(
         outcome: None,
         holder: Some(workflow.holder.clone()),
         stages: arena_stages(run_id, &workflow.diff_hash, rounds),
+        run_targets: Vec::new(),
     };
     match store.update_durable(
         &key,
@@ -220,7 +273,11 @@ pub fn begin_arena_run(
                 return Ok(fresh);
             };
             if record.diff_hash != workflow.diff_hash {
-                return Ok(fresh);
+                let run_targets = kept_run_targets(&path, Some(&record));
+                return Ok(WorkflowRecord {
+                    run_targets,
+                    ..fresh
+                });
             }
             record.holder = Some(workflow.holder.clone());
             record.outcome = None;
@@ -450,6 +507,7 @@ mod tests {
 
     fn plan_record(stages: Vec<(&str, FlowTaskStage, StageStatus)>) -> WorkflowRecord {
         WorkflowRecord {
+            run_targets: Vec::new(),
             version: WorkflowRecord::VERSION,
             kind: Some(WorkflowKind::Deep),
             diff_hash: "hash".to_string(),
@@ -673,6 +731,56 @@ mod tests {
                 stored.stage("finding:security").unwrap().status,
                 StageStatus::Running
             );
+        });
+    }
+
+    fn target(run_id: &str) -> WorkflowRunTarget {
+        serde_json::from_value(serde_json::json!({
+            "run_id": run_id, "repo_root": "/repo", "branch_label": "feature",
+            "base_branch": "main", "scope": "branch"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_record_without_run_targets_is_written_without_the_field() {
+        let json = serde_json::to_value(record()).unwrap();
+        assert!(json.get("run_targets").is_none(), "{json}");
+    }
+
+    #[test]
+    fn a_fresh_record_keeps_the_targets_whose_run_is_still_there() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(dir.path(), || {
+            let store = crate::layout::store();
+            let bucket = dir.path().join("bucket");
+            let scope = Scope::dir(&bucket).unwrap();
+            save(&store, &scope, &record()).unwrap();
+            for run in ["kept", "deleted"] {
+                assert!(remember_run_target(&store, &scope, target(run)).unwrap());
+            }
+            let kept = crate::arena_runs::ArenaPaths::for_run(&bucket, "kept");
+            std::fs::create_dir_all(&kept.root).unwrap();
+            std::fs::write(kept.run_json(), "{}").unwrap();
+
+            replace(&store, &scope, record()).unwrap();
+            assert_eq!(run_targets(bucket.to_str().unwrap()), [target("kept")]);
+
+            let guard = store
+                .lease(&scope, crate::DEFAULT_LOCK_TIMEOUT, "arena")
+                .unwrap();
+            let workflow = ArenaWorkflow {
+                scope: scope.clone(),
+                diff_hash: "another diff".to_string(),
+                started_at: "t1".to_string(),
+                holder: WorkflowHolder {
+                    pid: 1,
+                    label: "arena".to_string(),
+                },
+                guard: std::sync::Arc::new(guard),
+            };
+            begin_arena_run(&store, &workflow, "manual", 1).unwrap();
+            assert_eq!(run_targets(bucket.to_str().unwrap()), [target("kept")]);
         });
     }
 }

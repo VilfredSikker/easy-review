@@ -299,7 +299,8 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         content.ai.state.github_comments.as_ref(),
         &content.context.comments_dir,
     );
-    if !has_review && comment_count == 0 {
+    let to_check = er_core::accepted_validation::rows_to_check(&content.ai.state);
+    if !has_review && comment_count == 0 && to_check.is_empty() {
         return Err(refused(
             "Nothing to validate. Run AI review or add GitHub comments first.",
         ));
@@ -318,12 +319,15 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     let target = target(content, er_dir.clone(), scope.clone());
     // Told before the launch, so a validation that fails at once tells its
     // failure after it, never under it.
-    let message = match (has_review, comment_count) {
-        (true, n) if n > 0 => format!("Validation started (review + {n} comments)"),
-        (true, _) => "Validation started (review)".to_string(),
-        (false, n) => format!("Validation started ({n} comments)"),
-    };
-    (run.hooks.notify)(message, false);
+    let parts: Vec<String> = [
+        has_review.then(|| "review".to_string()),
+        (!to_check.is_empty()).then(|| format!("{} accepted", to_check.len())),
+        (comment_count > 0).then(|| format!("{comment_count} comments")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (run.hooks.notify)(format!("Validation started ({})", parts.join(" + ")), false);
     if has_review {
         let (review, validation) = validation_inputs(&er_dir);
         let prompt = prompts::build_validate_prompt_prepared_diff(
@@ -334,6 +338,11 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
             validation.as_ref(),
         );
         agent(run, target.clone(), "validate", &prompt)?;
+    }
+    if !to_check.is_empty() {
+        let prompt =
+            prompts::build_validate_accepted_prompt_prepared_diff(&er_dir, &diff_hash, &to_check);
+        agent(run, target.clone(), "validate-accepted", &prompt)?;
     }
     if comment_count > 0 {
         let prompt =

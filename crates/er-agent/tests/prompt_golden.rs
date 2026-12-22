@@ -354,6 +354,21 @@ fn cases() -> Vec<(&'static str, String)> {
             validate_prompt(empty_bucket()),
         ),
         (
+            "build_validate_accepted_prompt_prepared_diff",
+            p::build_validate_accepted_prompt_prepared_diff(
+                "/tmp/out",
+                HASH,
+                &[er_core::accepted_validation::RowToCheck {
+                    id: "arena-run-1-f1".to_string(),
+                    accepted_at: "t0".to_string(),
+                    file: "src/a|b.rs".to_string(),
+                    line: Some(3),
+                    title: "Kept | piped\nline".to_string(),
+                    place: "lost: the line is gone".to_string(),
+                }],
+            ),
+        ),
+        (
             "build_validate_github_comments_prompt_prepared_diff",
             p::build_validate_github_comments_prompt_prepared_diff("/tmp/out", HASH),
         ),

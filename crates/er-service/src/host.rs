@@ -441,10 +441,7 @@ impl ServiceHost {
         let (er_dir, run_id) = (er_dir.to_string(), run_id.to_string());
         run_worker::read(self.worker(), move || {
             let live = view.as_ref().and_then(|view| view.review_flow(&er_dir));
-            let target = live.and_then(|live| {
-                let run = live.run_targets.iter().find(|(id, _)| *id == run_id);
-                run.map(|(_, target)| target)
-            });
+            let target = live.and_then(|live| live.run_target(&run_id));
             flow_run_results(live.map(|live| &live.flow), target, &er_dir, &run_id)
                 .map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
         })

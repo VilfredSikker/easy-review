@@ -1,0 +1,239 @@
+use super::*;
+use crate::projection::{build_findings_projection, ProjectionInputs};
+use serde_json::json;
+
+const DIFF: &str = "\
+diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,3 +1,4 @@
+ fn a() {
+-    old();
++    new_call();
++    other();
+ }
+";
+
+fn accepted(ids: &[&str]) -> AcceptedFindings {
+    let mut held = AcceptedFindings::empty();
+    held.extend(ids.iter().map(|id| {
+        serde_json::from_value(json!({
+            "file": "src/a.rs", "run_finding_id": id, "run_id": "r", "run_diff_hash": "old",
+            "accepted_at": "t0",
+            "finding": {"id": id, "severity": "high", "title": format!("Claim {id}"),
+                "description": "as accepted", "line_start": 40, "line_content": "    old();"},
+        }))
+        .unwrap()
+    }));
+    held
+}
+
+fn draft(outcomes: serde_json::Value) -> AcceptedValidationDraft {
+    serde_json::from_value(json!({"version": 1, "diff_hash": "now", "outcomes": outcomes})).unwrap()
+}
+
+fn merged(
+    held: Vec<AcceptedOutcome>,
+    outcomes: serde_json::Value,
+) -> (AcceptedValidation, RecheckTally) {
+    merge_draft(held, draft(outcomes), &accepted(&["f1", "f2"]), DIFF, "t1")
+}
+
+fn projected(held: &AcceptedFindings, outcomes: &[AcceptedOutcome], hash: &str) -> Vec<Finding> {
+    build_findings_projection(ProjectionInputs {
+        general: None,
+        accepted: &held.findings,
+        accepted_outcomes: outcomes,
+        experts: &[],
+        professor: None,
+        arbiter: None,
+        validation: None,
+        rounds: None,
+        dismissed: &[],
+        current_diff_hash: hash,
+    })
+    .review
+    .unwrap()
+    .files["src/a.rs"]
+        .findings
+        .clone()
+}
+
+#[test]
+fn a_shifted_outcome_is_stamped_from_the_diff_and_not_from_the_agent() {
+    let (stored, tally) = merged(
+        Vec::new(),
+        json!([{"id": "f1", "accepted_at": "t0", "result": "shifted", "line_start": 2,
+            "anchor": {"line_content": "made up"}}]),
+    );
+    let anchor = stored.outcomes[0].anchor.as_ref().unwrap();
+    assert_eq!(anchor.line_content, "    new_call();");
+    assert_eq!(anchor.context_before, ["fn a() {", "    old();"]);
+    assert_eq!(stored.outcomes[0].diff_hash, "now");
+    assert_eq!(tally.reanchored, 1);
+    let agent_line = serde_json::to_value(&stored).unwrap()["outcomes"][0]
+        .get("line_start")
+        .cloned();
+    assert_eq!(agent_line, None);
+}
+
+#[test]
+fn a_shifted_outcome_outside_the_diff_is_discarded_and_counted() {
+    let (stored, tally) = merged(
+        Vec::new(),
+        json!([
+            {"id": "f1", "accepted_at": "t0", "result": "shifted", "line_start": 90},
+            {"id": "f2", "accepted_at": "t0", "result": "shifted"}
+        ]),
+    );
+    assert!(stored.outcomes.is_empty());
+    assert_eq!(tally.unplaced, 2);
+    assert!(tally.line().contains("2 not placed"), "{}", tally.line());
+}
+
+#[test]
+fn a_pass_replaces_the_same_acceptance_and_drops_rows_no_longer_accepted() {
+    let (first, _) = merged(
+        Vec::new(),
+        json!([
+            {"id": "f1", "accepted_at": "t0", "result": "shifted", "line_start": 3,
+             "patch": {"description": "patched"}},
+            {"id": "f2", "accepted_at": "t0", "result": "resolved"}
+        ]),
+    );
+    let mut held = first.outcomes;
+    held.push(AcceptedOutcome {
+        id: "gone".to_string(),
+        ..held[0].clone()
+    });
+    let (second, _) = merged(
+        held,
+        json!([
+            {"id": "f1", "accepted_at": "t0", "result": "persists"},
+            {"id": "f2", "accepted_at": "another", "result": "persists"}
+        ]),
+    );
+    let ids: Vec<&str> = second.outcomes.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(ids, ["f1", "f2"]);
+    assert_eq!(second.outcomes[0].result, ValidationResult::Persists);
+    assert_eq!(
+        second.outcomes[0].anchor.as_ref().unwrap().line_content,
+        "    other();",
+        "a row that stays put keeps the place an earlier pass gave it"
+    );
+    assert_eq!(
+        second.outcomes[0].patch.description.as_deref(),
+        Some("patched")
+    );
+    assert_eq!(second.outcomes[1].result, ValidationResult::Resolved);
+}
+
+#[test]
+fn rows_from_an_earlier_head_are_marked_until_a_check_on_this_head() {
+    let held = accepted(&["f1"]);
+    assert!(!projected(&held, &[], "old")[0].earlier_review);
+    assert!(projected(&held, &[], "now")[0].earlier_review);
+    let (stored, _) = merged(
+        Vec::new(),
+        json!([{"id": "f1", "accepted_at": "t0", "result": "persists"}]),
+    );
+    assert!(!projected(&held, &stored.outcomes, "now")[0].earlier_review);
+    assert!(projected(&held, &stored.outcomes, "later")[0].earlier_review);
+}
+
+#[test]
+fn outcomes_patch_the_row_and_leave_its_keys() {
+    let held = accepted(&["f1", "f2"]);
+    let (stored, _) = merged(
+        Vec::new(),
+        json!([
+            {"id": "f1", "accepted_at": "t0", "result": "shifted", "line_start": 2,
+             "patch": {"description": "still true", "title": "ignored"}},
+            {"id": "f2", "accepted_at": "t0", "result": "resolved"}
+        ]),
+    );
+    let rows = projected(&held, &stored.outcomes, "now");
+    assert_eq!(rows[0].description, "still true");
+    assert_eq!(rows[0].line_content, "    new_call();");
+    assert_eq!(
+        (rows[0].line_start, rows[0].title.as_str()),
+        (Some(40), "Claim f1")
+    );
+    assert_eq!(rows[1].confidence, Confidence::Dropped);
+
+    let mut again = held;
+    again.findings[1].accepted_at = "t9".to_string();
+    let rows = projected(&again, &stored.outcomes, "now");
+    assert_ne!(
+        rows[1].confidence,
+        Confidence::Dropped,
+        "accepted again starts fresh"
+    );
+}
+
+#[test]
+fn an_arbiter_verdict_does_not_revive_a_resolved_row() {
+    let held = accepted(&["f1"]);
+    let (stored, _) = merged(
+        Vec::new(),
+        json!([{"id": "f1", "accepted_at": "t0", "result": "resolved"}]),
+    );
+    let key = crate::identity::finding_key("src/a.rs", Some(40), None, "Claim f1");
+    let arbiter = serde_json::from_value(json!({
+        "version": 1, "diff_hash": "now",
+        "verdicts": [{"id": key, "verdict": "kept", "confidence": "confirmed"}]
+    }))
+    .unwrap();
+    let review = build_findings_projection(ProjectionInputs {
+        general: None,
+        accepted: &held.findings,
+        accepted_outcomes: &stored.outcomes,
+        experts: &[],
+        professor: None,
+        arbiter: Some(&arbiter),
+        validation: None,
+        rounds: None,
+        dismissed: &[],
+        current_diff_hash: "now",
+    })
+    .review
+    .unwrap();
+    assert_eq!(
+        review.files["src/a.rs"].findings[0].confidence,
+        Confidence::Dropped
+    );
+}
+
+#[test]
+fn validate_checks_active_accepted_rows_that_are_old_or_lost() {
+    let held = accepted(&["current", "earlier", "lost", "resolved", "general"]);
+    let mut findings = projected(&held, &[], "old");
+    findings[1].earlier_review = true;
+    findings[2].place = Place::detached(DetachReason::LineGone);
+    findings[3].earlier_review = true;
+    findings[3].resolved = true;
+    findings[4].earlier_review = true;
+    let mut ai = AiState::default();
+    let mut review = build_findings_projection(ProjectionInputs {
+        general: None,
+        accepted: &held.findings,
+        accepted_outcomes: &[],
+        experts: &[],
+        professor: None,
+        arbiter: None,
+        validation: None,
+        rounds: None,
+        dismissed: &[],
+        current_diff_hash: "old",
+    })
+    .review
+    .unwrap();
+    review.files.get_mut("src/a.rs").unwrap().findings = findings;
+    ai.review = Some(review);
+    ai.accepted_ids = accepted_ids(&held.findings[..4]);
+    let rows = rows_to_check(&ai);
+    let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["earlier", "lost"]);
+    assert_eq!(rows[1].place, "lost: the line is gone");
+    assert_eq!(rows[0].accepted_at, "t0");
+}

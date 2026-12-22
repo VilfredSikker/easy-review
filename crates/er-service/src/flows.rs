@@ -13,7 +13,7 @@
 //! worker wakes the actor, which advances the flows. Arena stages run on the
 //! actor's own run controls, so their live progress is published too.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -37,8 +37,8 @@ use crate::review_flow::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,
 };
 use crate::review_flow::driver::{
-    flow_from_record, holder_of, rerun_plan, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease,
-    ReviewFlows, RoundRefused, StageCompletion,
+    earlier_deep_runs, flow_from_record, holder_of, rerun_plan, EarlierDeepRun, ReviewFlowHost,
+    ReviewFlowInputs, ReviewFlowLease, ReviewFlows, RoundRefused, StageCompletion,
 };
 use crate::workspace::LiveReviewFlow;
 
@@ -48,6 +48,7 @@ mod driver_tests;
 
 pub(crate) struct FlowsUpdate {
     pub(crate) flows: Vec<LiveReviewFlow>,
+    pub(crate) earlier_deep_runs: Vec<EarlierDeepRun>,
     /// Panel runs whose `panel-run.json` appeared since the last update, as
     /// `(bucket, run id)`.
     pub(crate) panel_runs: Vec<(String, String)>,
@@ -55,14 +56,37 @@ pub(crate) struct FlowsUpdate {
 
 #[derive(Clone)]
 pub(crate) struct FlowRunner {
-    shared: Arc<Mutex<Flows>>,
+    shared: Arc<Mutex<SharedFlows>>,
     advance_pending: Arc<AtomicBool>,
     tx: Sender<ActorMsg>,
 }
 
-struct Flows {
+struct SharedFlows {
     flows: ReviewFlows,
     host: ServiceFlowHost,
+    earlier: BTreeMap<String, Vec<EarlierDeepRun>>,
+}
+
+impl SharedFlows {
+    fn reread_earlier(&mut self, er_dir: &str) {
+        self.earlier
+            .insert(er_dir.to_owned(), earlier_deep_runs(er_dir));
+    }
+
+    fn earlier_deep_runs(&self) -> Vec<EarlierDeepRun> {
+        let current = |run: &EarlierDeepRun| {
+            self.flows
+                .review_flow_for(&run.er_dir)
+                .and_then(|flow| flow.arena_run_id.as_deref())
+                == Some(run.run_id.as_str())
+        };
+        self.earlier
+            .values()
+            .flatten()
+            .filter(|run| !current(run))
+            .cloned()
+            .collect()
+    }
 }
 
 impl FlowRunner {
@@ -94,9 +118,10 @@ impl FlowRunner {
         host.task_host
             .watch(move |_| wake.send(ActorMsg::TasksChanged).is_ok());
         Self {
-            shared: Arc::new(Mutex::new(Flows {
+            shared: Arc::new(Mutex::new(SharedFlows {
                 flows: ReviewFlows::default(),
                 host,
+                earlier: BTreeMap::new(),
             })),
             advance_pending: Arc::new(AtomicBool::new(false)),
             tx: tx.clone(),
@@ -105,14 +130,15 @@ impl FlowRunner {
 
     /// A driver panic must not strand the leases the flows hold, so a
     /// poisoned lock still hands out the flows it guards.
-    fn lock(&self) -> MutexGuard<'_, Flows> {
+    fn lock(&self) -> MutexGuard<'_, SharedFlows> {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Runs one flow command. Called on an effect thread.
     pub(crate) fn run(&self, command: FlowCommand) -> Result<Reply, WorkspaceError> {
         let mut guard = self.lock();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
+        let mut accepted_in = None;
         let result = match command {
             FlowCommand::Start {
                 context,
@@ -168,15 +194,26 @@ impl FlowRunner {
                 host.acceptance = current;
                 let accepted = flows
                     .accept_review_flow_findings(host, &er_dir, &run_id, finding_ids)
-                    .map(|accepted| Reply::FlowAccepted { accepted });
+                    .map(|taken| Reply::FlowAccepted {
+                        accepted: taken.accepted,
+                        earlier_head: taken.earlier_head,
+                    });
                 host.acceptance = None;
+                accepted_in = Some(er_dir);
                 accepted
             }
             FlowCommand::SaveVerdicts { er_dir, run_id } => flows
                 .save_review_flow_verdicts(host, &er_dir, &run_id)
                 .map(|()| Reply::FlowChanged { er_dir }),
         };
-        self.send_update(flows, host);
+        let changed = match &result {
+            Ok(Reply::FlowChanged { er_dir }) => Some(er_dir.clone()),
+            _ => accepted_in,
+        };
+        if let Some(er_dir) = changed {
+            guard.reread_earlier(&er_dir);
+        }
+        self.send_update(&mut guard);
         result.map_err(|error| match error.downcast_ref::<RoundRefused>() {
             Some(refused) => WorkspaceError::RoundRefused(*refused),
             None => WorkspaceError::Failed(format!("{error:#}")),
@@ -195,9 +232,9 @@ impl FlowRunner {
         let _ = thread::Builder::new().spawn(move || {
             runner.advance_pending.store(false, Ordering::Release);
             let mut guard = runner.lock();
-            let Flows { flows, host } = &mut *guard;
+            let SharedFlows { flows, host, .. } = &mut *guard;
             flows.advance_review_flows(host);
-            runner.send_update(flows, host);
+            runner.send_update(&mut guard);
         });
     }
 
@@ -207,7 +244,10 @@ impl FlowRunner {
     /// Nothing is started: resuming is an explicit `Rerun`.
     pub(crate) fn reconcile(&self, buckets: &[String]) -> Reply {
         let mut guard = self.lock();
-        let Flows { flows, host } = &mut *guard;
+        for bucket in buckets {
+            guard.reread_earlier(bucket);
+        }
+        let SharedFlows { flows, host, .. } = &mut *guard;
         let mut resumable = Vec::new();
         for bucket in buckets {
             let _ = arena::reconcile_stale_runs_excluding(Path::new(bucket), |run_id| {
@@ -225,13 +265,16 @@ impl FlowRunner {
                 flows.insert(bucket.clone(), flow_from_record(&record));
             }
         }
-        self.send_update(flows, host);
+        self.send_update(&mut guard);
         Reply::Reconciled { resumable }
     }
 
-    fn send_update(&self, flows: &ReviewFlows, host: &mut ServiceFlowHost) {
+    fn send_update(&self, held: &mut SharedFlows) {
+        let earlier_deep_runs = held.earlier_deep_runs();
+        let SharedFlows { flows, host, .. } = held;
         let update = FlowsUpdate {
             flows: project(flows),
+            earlier_deep_runs,
             panel_runs: host.new_panel_runs(flows),
         };
         let _ = self.tx.send(ActorMsg::FlowsChanged(update));
@@ -640,6 +683,18 @@ impl ReviewFlowHost for ServiceFlowHost {
     }
 }
 
+// ADR 0141
+pub fn acceptance_target(
+    view: &crate::workspace::WorkspaceView,
+    er_dir: &str,
+    run_id: &str,
+) -> Option<BackgroundTaskTarget> {
+    let published = view
+        .review_flow(er_dir)
+        .and_then(|live| live.run_target(run_id));
+    crate::review_flow::driver::run_target(published, er_dir, run_id).ok()
+}
+
 /// One flow run's snapshot for a reader: checked against the flow and the
 /// target the view published, then read from the store with the live status.
 /// Reads the published view and the store only (ADR 0067).
@@ -651,12 +706,7 @@ pub fn read_flow_run(
 ) -> Result<arena::ArenaRunSnapshot, WorkspaceError> {
     let failed = |error: anyhow::Error| WorkspaceError::Failed(format!("{error:#}"));
     let live = view.review_flow(er_dir);
-    let target = live.and_then(|live| {
-        live.run_targets
-            .iter()
-            .find(|(id, _)| id == run_id)
-            .map(|(_, target)| target)
-    });
+    let target = live.and_then(|live| live.run_target(run_id));
     crate::review_flow::driver::flow_run_results(
         live.map(|live| &live.flow),
         target,

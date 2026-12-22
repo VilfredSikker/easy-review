@@ -2,6 +2,28 @@ use crate::annotations::line_anchor_at;
 use crate::diff::parse::parse_diff;
 use crate::diff::{DiffFile, LineType};
 use crate::review::Finding;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AnchorText {
+    pub line_content: String,
+    #[serde(default)]
+    pub context_before: Vec<String>,
+    #[serde(default)]
+    pub context_after: Vec<String>,
+}
+
+// ADR 0142
+pub fn anchor_at(file: &DiffFile, line: usize) -> Option<AnchorText> {
+    let hunk = hunk_holding(file, line)?;
+    let anchor = line_anchor_at(Some(file), hunk, Some(line), None, Some("RIGHT"));
+    (!anchor.line_content.is_empty()).then_some(AnchorText {
+        line_content: anchor.line_content,
+        context_before: anchor.context_before,
+        context_after: anchor.context_after,
+    })
+}
 
 pub fn stamp_findings<'a>(
     files: impl IntoIterator<Item = (&'a String, &'a mut Vec<Finding>)>,

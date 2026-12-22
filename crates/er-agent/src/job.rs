@@ -21,6 +21,7 @@ pub enum JobKind {
     Questions,
     Summary,
     ValidateReview,
+    ValidateAccepted,
     ValidateComments,
     CardReply,
     ArenaRound,

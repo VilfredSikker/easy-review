@@ -241,7 +241,8 @@ fn apply_flows(
     view: &RwLock<Arc<WorkspaceView>>,
 ) {
     let changed = state.set_review_flows(update.flows);
-    if !changed.is_empty() {
+    let earlier_changed = state.set_earlier_deep_runs(update.earlier_deep_runs);
+    if earlier_changed || !changed.is_empty() {
         // A flow's arena run may have started or ended in the same call.
         state.set_arena_runs(jobs.live_arena_runs());
         let revision = state.bump_revision();

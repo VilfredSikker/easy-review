@@ -136,8 +136,14 @@
   const canValidateGeneralReview = $derived(
     !!ai?.has_review_json && !!reviewScope && !!activeTab && activeTab.kind !== "remote_pr",
   );
-  const canValidate = $derived(hasExpertFindings || canValidateGeneralReview);
+  const acceptedToValidate = $derived(
+    reviewScope && activeTab && activeTab.kind !== "remote_pr" ? (ai?.accepted_to_validate ?? 0) : 0,
+  );
+  const canValidate = $derived(
+    acceptedToValidate > 0 || hasExpertFindings || canValidateGeneralReview,
+  );
   const validateHint = $derived.by(() => {
+    if (acceptedToValidate > 0) return `Re-check ${acceptedToValidate} accepted finding(s) from an earlier head against the current diff`;
     if (hasExpertFindings) return "Merge duplicate expert findings and regrade confidence with one arbiter pass";
     if (activeTab?.kind === "remote_pr") return "Check out this PR locally to validate its review findings";
     return "Validate the review findings against the current diff and re-anchor their locations";
@@ -145,7 +151,9 @@
 
   function validate() {
     if (!canValidate) return;
-    if (hasExpertFindings) {
+    if (acceptedToValidate > 0) {
+      void app.cmd("run_ai_validate", { scope: reviewScope });
+    } else if (hasExpertFindings) {
       void arena.validateFindings();
     } else if (reviewScope) {
       void app.cmd("run_ai_validate", { scope: reviewScope });

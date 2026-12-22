@@ -8,6 +8,8 @@ _Amended by ADR 0114: expert and professor findings from an earlier head will be
 
 _Amended by ADR 0107: a changes-only review round's overlays move the review to the current diff when every file outside their scope is unchanged._
 
+_Amended by ADR 0142: accepted findings are validated into a record of their own, not into `validation.json`._
+
 ## Context
 
 A scoped re-review re-checks a subset of files and must not speak for the rest

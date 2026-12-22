@@ -333,10 +333,78 @@ fn flow_acceptance_checks_the_fresh_diff_for_the_run_target() {
 
         let moved_on = format!("{RAW}+fn d() {{}}\n");
         let stale = accept(target.clone(), &moved_on).unwrap_err().to_string();
-        assert!(stale.contains("The diff changed"), "{stale}");
+        assert!(stale.contains("Selection contains"), "{stale}");
 
         let matched = accept(target, RAW).unwrap_err().to_string();
         assert!(matched.contains("Selection contains"), "{matched}");
+    });
+}
+
+#[test]
+fn a_deep_run_is_accepted_after_a_restart_and_a_new_head() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let run = run_deep_flow(dir.path());
+        let target = view_of(&run.repo, &run.bucket).target;
+        let paths =
+            crate::review_flow::arena::ArenaPaths::for_run(Path::new(&run.bucket), &run.run_id);
+        let mut stored = er_store::arena_runs::load_run(&paths).unwrap();
+        stored.findings = serde_json::from_value(serde_json::json!([{
+            "id": "late", "file": "src/a.rs", "line": 1, "title": "Late", "body": "b",
+            "severity_by_round": {"1": "medium"}, "raised_by": [], "verdict": "kept",
+            "confidence": 0.9, "rationale": "", "rounds": []
+        }]))
+        .unwrap();
+        er_store::arena_runs::save_run(&paths, &stored).unwrap();
+        drop(run.handle);
+
+        let handle = spawn(WorkspaceDeps::new(ports()));
+        let mut events = Events {
+            events: handle.subscribe(),
+            seen: Vec::new(),
+        };
+        handle
+            .send_and_wait_with(
+                Command::Reconcile {
+                    buckets: vec![run.bucket.clone()],
+                },
+                DEADLINE,
+            )
+            .unwrap();
+        events.until(&handle, "the earlier Deep run is published", |view| {
+            view.newest_earlier_deep_run(&run.bucket)
+                .is_some_and(|earlier| earlier.run_id == run.run_id && earlier.awaiting_accept == 1)
+        });
+        assert_eq!(
+            crate::acceptance_target(&handle.view(), &run.bucket, &run.run_id).unwrap(),
+            target
+        );
+
+        let accepted = handle
+            .send_and_wait_with(
+                Command::Flow(FlowCommand::AcceptFindings {
+                    er_dir: run.bucket.clone(),
+                    run_id: run.run_id.clone(),
+                    finding_ids: vec!["late".into()],
+                    current: Some(AcceptanceDiff {
+                        target,
+                        diff: Ok(format!("{RAW}+fn d() {{}}\n")),
+                    }),
+                }),
+                DEADLINE,
+            )
+            .unwrap();
+        assert_eq!(
+            accepted,
+            Reply::FlowAccepted {
+                accepted: 1,
+                earlier_head: true
+            }
+        );
+        events.until(&handle, "nothing is left to accept", |view| {
+            view.newest_earlier_deep_run(&run.bucket).is_none()
+        });
     });
 }
 

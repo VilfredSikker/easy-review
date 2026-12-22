@@ -58,6 +58,8 @@ pub struct AiAnnotations {
     pub has_review_json: bool,
     #[ts(type = "number")]
     pub eligible_comment_count: u64,
+    #[ts(type = "number")]
+    pub accepted_to_validate: u64,
     pub triage: Option<Triage>,
     pub checklist: Option<Checklist>,
     pub diagrams: Vec<Diagram>,

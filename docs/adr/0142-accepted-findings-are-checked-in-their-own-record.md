@@ -1,0 +1,18 @@
+# Accepted findings are checked in their own record
+
+_Area: findings._
+
+_Amends ADRs 0059 and 0065._
+
+ADR 0141 lets accepted findings outlive the head they were raised on, so Validate has to say which still hold. `validation.json` cannot carry that: it belongs to one general review, and the next full review replaces both. The results are in `accepted-validation.json`, which only er writes. The agent drafts outcomes in its staging directory, and the job commit merges them into the stored record.
+
+- **An outcome is keyed by the finding's id and its acceptance time.** The same finding accepted again starts unchecked.
+- **The accepted row is never rewritten.** Its stored line and title are the keys dispositions and dedup use (ADRs 0105 and 0114), so a moved finding keeps them, and the outcome holds the text of the new place. That text is read by er from the diff at the line the agent names. An agent's own quote of the code is ignored, and a line outside the diff is counted as not placed.
+- **A resolved outcome hides the row whatever an arbiter ruled.** The check read newer code than the ruling did.
+- **Validate takes only active accepted findings that are from an earlier head or have lost their place.** Checking rows raised on this head would pay for an answer er already has.
+- **It is a job of its own**, beside the ones for the review and for GitHub comments, so a bucket with accepted findings and no general review can be validated.
+
+## Considered Options
+
+- **Write the outcomes into `accepted-findings.json`.** Rejected: that file records what the person accepted, and an agent's later opinion would be mixed into it.
+- **Extend `validation.json`.** Rejected: a full review clears it, and with it every accepted finding's answer.

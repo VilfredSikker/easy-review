@@ -580,13 +580,14 @@ class ArenaStore {
     if (!id) return;
     const seq = ++this.overlaySeq;
     const currentFlow = captureHistoryFlowOrigin(pageView.current);
+    const bucketErDir = pageView.current?.review_bucket_er_dir ?? null;
     if (!this.overlayOpen) {
       this.flowAcceptanceOrigin = null;
       this.overlayRunId = null;
       this.overlaySnapshot = null;
     }
     try {
-      const opened = await openArenaHistory(id, currentFlow, {
+      const opened = await openArenaHistory(id, currentFlow, bucketErDir, {
         loadArena: async (historyRunId) => normalizeArenaSnapshot(await arenaAdapter.get(historyRunId)),
         loadFlow: async (origin) => normalizeArenaSnapshot(
           await reviewFlowAdapter.getRun(origin.erDir, origin.runId),

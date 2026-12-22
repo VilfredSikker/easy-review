@@ -971,7 +971,7 @@
   },
   "crates/er-service/src/protocol.rs": {
     "comment": {
-      "count": 167
+      "count": 166
     }
   },
   "crates/er-service/src/review_json.rs": {
@@ -1611,7 +1611,7 @@
   },
   "desktop-ui/src/lib/arenaHistory.ts": {
     "comment": {
-      "count": 4
+      "count": 2
     }
   },
   "desktop-ui/src/lib/arenaOverlayRefresh.ts": {

@@ -503,15 +503,56 @@ pub fn record_round(
     } else {
         rounds.rounds.push(round);
     }
-    rounds.rounds_to_pass = rounds
-        .rounds
-        .iter()
-        .find(|round| round.passed)
-        .map(|round| round.n);
+    rounds.rounds_to_pass = first_passing_round(rounds);
     if rounds.pending.as_ref() == Some(start) {
         rounds.pending = None;
     }
     n
+}
+
+// ADR 0141
+pub fn add_late_findings(
+    rounds: &mut ReviewRounds,
+    diff_hash: &str,
+    review: Option<&ErReview>,
+    late: &BTreeSet<String>,
+) -> bool {
+    let Some(round) = rounds
+        .rounds
+        .iter_mut()
+        .rev()
+        .skip(1)
+        .find(|round| round.diff_hash == diff_hash)
+    else {
+        return false;
+    };
+    let rows = review
+        .into_iter()
+        .flat_map(|review| &review.files)
+        .flat_map(|(path, file)| file.findings.iter().map(move |row| (path, row)))
+        .filter(|(_, row)| row.is_active() && late.contains(&row.id));
+    for (path, row) in rows {
+        if !round.raised.insert(no_repeat_key(path, &row.title)) || !is_blocking(row) {
+            continue;
+        }
+        round.blocking_open = round.blocking_open.saturating_add(1);
+        round.passed = false;
+        let pattern = pattern_label(row);
+        if !round.patterns.contains(&pattern) {
+            round.patterns.push(pattern);
+            round.patterns.sort();
+        }
+    }
+    rounds.rounds_to_pass = first_passing_round(rounds);
+    true
+}
+
+fn first_passing_round(rounds: &ReviewRounds) -> Option<u32> {
+    rounds
+        .rounds
+        .iter()
+        .find(|round| round.passed)
+        .map(|round| round.n)
 }
 
 #[cfg(test)]
@@ -1426,5 +1467,33 @@ mod tests {
         abandon_round(&mut held, &first, Some(StepBack::default()));
         assert_eq!(held.pending, Some(second));
         assert_eq!(held.step_back, None);
+    }
+
+    #[test]
+    fn a_late_acceptance_updates_the_round_it_started_in_and_no_other() {
+        let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
+        held.rounds[0].diff_hash = "h1".to_string();
+        held.rounds[1].diff_hash = "h2".to_string();
+        for round in &mut held.rounds {
+            round.passed = true;
+        }
+        held.rounds_to_pass = Some(1);
+        let last = held.rounds[1].clone();
+        let mut late = finding("late claim", 3);
+        late.earlier_review = true;
+        let newer = finding("from the newer review", 9);
+        let shown = review(vec![late, newer]);
+        let ids = BTreeSet::from(["f-3".to_string()]);
+        for _ in 0..2 {
+            assert!(add_late_findings(&mut held, "h1", Some(&shown), &ids));
+            assert_eq!(held.rounds[0].blocking_open, 1);
+        }
+        assert!(!held.rounds[0].passed);
+        assert_eq!(held.rounds[0].patterns, ["late claim"]);
+        assert_eq!(held.rounds[1], last);
+        assert_eq!(held.rounds_to_pass, Some(2));
+        assert!(held.ledger.is_empty());
+        assert!(!add_late_findings(&mut held, "h2", Some(&shown), &ids));
+        assert!(!add_late_findings(&mut held, "unknown", Some(&shown), &ids));
     }
 }

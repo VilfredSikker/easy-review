@@ -193,6 +193,7 @@ impl ReviewFlows {
             .context("Deep review execution context disappeared")?;
         context.arena_run_id = Some(run_id.clone());
         context.arena_progress_round = 0;
+        Self::store_run_target(&target, &run_id);
         self.run_targets
             .insert((er_dir.to_owned(), run_id.clone()), target);
         if let Some(flow) = self.flows.get(er_dir) {

@@ -4,6 +4,8 @@ _Area: agents-jobs._
 
 _Amends ADR 0044._
 
+_Amended by ADR 0141: the record also carries the view of each Deep run the bucket still holds, from one flow to the next._
+
 ## Context
 
 The review flow kept its state in memory: the planned tasks, their progress, the
