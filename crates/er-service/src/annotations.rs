@@ -630,7 +630,7 @@ pub(crate) fn resolve_thread(ctx: &TabContext, id: &str) -> Written<String> {
         (ThreadKind::Question, "question"),
         (ThreadKind::Note, "note"),
     ] {
-        let outcome = resolve_thread_row(&ctx.er_dir, kind, id, false)
+        let outcome = resolve_thread_row(&ctx.er_dir, kind, id, false, None)
             .map_err(|error| failed(&format!("resolve the {what}"), error))?;
         if let ResolveOutcome::Resolved { updated, .. } = outcome {
             let scope = bucket_scope(&ctx.er_dir)?;

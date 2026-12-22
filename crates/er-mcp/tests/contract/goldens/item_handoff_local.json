@@ -1,0 +1,423 @@
+[
+  {
+    "arguments": {
+      "bucket": "local"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "items": [],
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_items_get"
+  },
+  {
+    "arguments": {
+      "bucket": "local"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "items": [
+              {
+                "at": "2026-01-01T00:00:00Z",
+                "author": "You",
+                "body": "Why staging?",
+                "code_at_the_time": [
+                  {
+                    "own": true,
+                    "text": "    branches: [main, master, staging, 'release/**', 'release-*']"
+                  }
+                ],
+                "file": ".github/workflows/ci.yml",
+                "id": "q-seed",
+                "kind": "question",
+                "line_end": null,
+                "line_start": 7,
+                "replies": [],
+                "resolvable": true,
+                "side": "RIGHT"
+              },
+              {
+                "at": "2026-01-01T00:00:00Z",
+                "author": "You",
+                "body": "Mirror this in release.yml",
+                "code_at_the_time": [
+                  {
+                    "own": true,
+                    "text": "    branches: [main, master, staging, 'release/**', 'release-*']"
+                  }
+                ],
+                "file": ".github/workflows/ci.yml",
+                "id": "n-seed",
+                "kind": "note",
+                "line_end": null,
+                "line_start": 7,
+                "replies": [],
+                "resolvable": true,
+                "side": "RIGHT"
+              },
+              {
+                "at": "2026-01-01T00:00:00Z",
+                "author": "AI",
+                "body": "Only PRs from staging run it.",
+                "code_at_the_time": [],
+                "file": ".github/workflows/ci.yml",
+                "id": "f-seed",
+                "kind": "finding",
+                "line_end": null,
+                "line_start": 173,
+                "replies": [],
+                "resolvable": false,
+                "severity": "low",
+                "title": "crap job skips staging pushes"
+              }
+            ],
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_items_get"
+  },
+  {
+    "arguments": {
+      "author": "agent\nbot",
+      "bucket": "local",
+      "id": "n-seed",
+      "text": "Fixed.\u001b[0m",
+      "type": "note"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "number": 575,
+            "project": null,
+            "reply": {
+              "id": "n-<millis>-0",
+              "kind": "note",
+              "parent_id": "n-seed"
+            },
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_feedback_reply"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "0000000",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "0000000 is not a commit in this repository"
+      }
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "HEAD",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "commit must be a commit sha of 7 to 64 hex digits (got 'HEAD')"
+      }
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "780268419c54b846d14c089669f1ff7b7b6949a8",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "780268419c54b846d14c089669f1ff7b7b6949a8 is already on origin/main, so it is not a commit of VilfredSikker/easy-review#575"
+      }
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "12f1882e15",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review",
+            "resolved": {
+              "already_resolved": false,
+              "id": "n-seed",
+              "kind": "note",
+              "resolved_by_commit": "12f1882e15f1e774de62b74c9662686e366dddf7"
+            }
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "12f1882e15f1e774de62b74c9662686e366dddf7",
+      "id": "n-seed",
+      "type": "note"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review",
+            "resolved": {
+              "already_resolved": true,
+              "id": "n-seed",
+              "kind": "note",
+              "note": "the note was already resolved, so commit 12f1882e15f1e774de62b74c9662686e366dddf7 was not recorded"
+            }
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "commit": "12f1882e15f1e774de62b74c9662686e366dddf7",
+      "id": "f-seed",
+      "type": "finding"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "findings cannot be resolved over MCP; reply with pr_feedback_reply and leave dismissal to the reviewer"
+      }
+    },
+    "tool": "pr_feedback_resolve"
+  },
+  {
+    "arguments": {
+      "bucket": "local"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "items": [
+              {
+                "at": "2026-01-01T00:00:00Z",
+                "author": "You",
+                "body": "Why staging?",
+                "code_at_the_time": [
+                  {
+                    "own": true,
+                    "text": "    branches: [main, master, staging, 'release/**', 'release-*']"
+                  }
+                ],
+                "file": ".github/workflows/ci.yml",
+                "id": "q-seed",
+                "kind": "question",
+                "line_end": null,
+                "line_start": 7,
+                "replies": [],
+                "resolvable": true,
+                "side": "RIGHT"
+              },
+              {
+                "at": "2026-01-01T00:00:00Z",
+                "author": "AI",
+                "body": "Only PRs from staging run it.",
+                "code_at_the_time": [],
+                "file": ".github/workflows/ci.yml",
+                "id": "f-seed",
+                "kind": "finding",
+                "line_end": null,
+                "line_start": 173,
+                "replies": [],
+                "resolvable": false,
+                "severity": "low",
+                "title": "crap job skips staging pushes"
+              }
+            ],
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_items_get"
+  },
+  {
+    "arguments": {
+      "bucket": "local",
+      "include_resolved": true
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "bucket": "local",
+            "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+            "feedback": {
+              "bucket_path": "<root>/storage/repos/vilfredsikker-easy-review-42b93a89/branches/ci-staging-prs-73612437/view-buckets/branch",
+              "diff_hash": "c24f0c10ea8cc3c6ca4fd98072123cb7b69c56552e9da03ff0fcb18929bb5094",
+              "findings": [
+                {
+                  "category": "correctness",
+                  "confidence": "tentative",
+                  "description": "Only PRs from staging run it.",
+                  "file": ".github/workflows/ci.yml",
+                  "hunk_index": 2,
+                  "id": "f-seed",
+                  "line_end": null,
+                  "line_start": 173,
+                  "outside_diff": false,
+                  "resolved": false,
+                  "responses": [],
+                  "severity": "low",
+                  "source": "review",
+                  "suggestion": "",
+                  "title": "crap job skips staging pushes"
+                }
+              ],
+              "notes": [
+                {
+                  "anchor_status": "original",
+                  "author": "You",
+                  "context_after": [],
+                  "context_before": [],
+                  "file": ".github/workflows/ci.yml",
+                  "hunk_header": "@@ -4,7 +4,7 @@ on:",
+                  "hunk_index": 0,
+                  "id": "n-seed",
+                  "line_content": "    branches: [main, master, staging, 'release/**', 'release-*']",
+                  "line_start": 7,
+                  "old_line_start": null,
+                  "relocated_at_hash": "",
+                  "resolved": true,
+                  "resolved_at": "<clock>",
+                  "resolved_by_commit": "12f1882e15f1e774de62b74c9662686e366dddf7",
+                  "side": "RIGHT",
+                  "text": "Mirror this in release.yml",
+                  "timestamp": "2026-01-01T00:00:00Z"
+                },
+                {
+                  "anchor_status": "original",
+                  "author": "agent bot",
+                  "context_after": [],
+                  "context_before": [],
+                  "file": ".github/workflows/ci.yml",
+                  "hunk_header": "@@ -4,7 +4,7 @@ on:",
+                  "hunk_index": 0,
+                  "id": "n-<millis>-0",
+                  "in_reply_to": "n-seed",
+                  "line_content": "    branches: [main, master, staging, 'release/**', 'release-*']",
+                  "line_start": 7,
+                  "old_line_start": null,
+                  "relocated_at_hash": "",
+                  "resolved": false,
+                  "side": "RIGHT",
+                  "text": "Fixed.[0m",
+                  "timestamp": "<clock>"
+                }
+              ],
+              "number": 575,
+              "owner": "VilfredSikker",
+              "questions": [
+                {
+                  "anchor_status": "original",
+                  "author": "You",
+                  "context_after": [],
+                  "context_before": [],
+                  "file": ".github/workflows/ci.yml",
+                  "hunk_header": "@@ -4,7 +4,7 @@ on:",
+                  "hunk_index": 0,
+                  "id": "q-seed",
+                  "line_content": "    branches: [main, master, staging, 'release/**', 'release-*']",
+                  "line_start": 7,
+                  "old_line_start": null,
+                  "relocated_at_hash": "",
+                  "resolved": false,
+                  "side": "RIGHT",
+                  "text": "Why staging?",
+                  "timestamp": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "repo": "easy-review"
+            },
+            "number": 575,
+            "project": null,
+            "repo": "VilfredSikker/easy-review"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "pr_feedback_get"
+  }
+]

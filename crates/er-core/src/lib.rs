@@ -26,6 +26,7 @@ pub mod filter;
 pub mod finding_context;
 pub mod findings;
 pub mod flow_providers;
+pub mod handoff;
 pub mod hash;
 pub mod identity;
 pub mod job_merge;

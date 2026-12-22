@@ -9,6 +9,8 @@
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import { navigateToThread } from "$lib/dom";
   import { copyToClipboard } from "$lib/clipboard";
+  import { COPY_AS_PROMPT, COPY_AS_PROMPT_TITLE } from "$lib/handoff";
+  import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
   import AnnotationOverflowMenu from "$lib/components/AnnotationOverflowMenu.svelte";
   import {
     askAiTitle,
@@ -255,6 +257,7 @@
   const overflowItems = $derived.by((): OverflowItem[] => {
     const byId: Record<string, OverflowItem> = {
       copy: { id: "copy", label: justCopied ? "Copied" : "Copy thread", title: "Copy thread as markdown", onselect: () => void copyThread() },
+      copyAsPrompt: { id: "copyAsPrompt", label: COPY_AS_PROMPT, title: COPY_AS_PROMPT_TITLE, onselect: () => void copyAsPrompt([thread.id]) },
       promoteNote: { id: "promoteNote", label: "Promote to note", title: "Turn this question into a local actionable note", onselect: () => void promoteToNote() },
       resolve: { id: "resolve", label: "Resolve", onselect: resolveThread },
       edit: { id: "edit", label: "Edit", onselect: () => openEdit(thread.root.id, thread.root.body_markdown) },
@@ -412,6 +415,13 @@
         {#if !draft.showReply}
           <button type="button" onclick={openReply} class="px-[7px] py-0.5 rounded-[5px] text-fg-2 hover:bg-hover hover:text-fg">Reply</button>
         {/if}
+      {:else if action === "copyAsPrompt"}
+        <button
+          type="button"
+          onclick={() => void copyAsPrompt([thread.id])}
+          title={COPY_AS_PROMPT_TITLE}
+          class="px-[7px] py-0.5 rounded-[5px] text-fg-2 hover:bg-hover hover:text-fg"
+        >{COPY_AS_PROMPT}</button>
       {:else if action === "resolve"}
         <button type="button" onclick={resolveThread} class="px-[7px] py-0.5 rounded-[5px] text-fg-2 hover:bg-hover hover:text-fg">Resolve</button>
       {:else if action === "promote"}

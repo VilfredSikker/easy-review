@@ -4,7 +4,10 @@
 //! These are plain functions over the store and the ports. MCP calls them
 //! from its own runtime and starts no workspace actor (ADR 0075).
 
+pub mod agent_text;
 pub mod diagram_upload;
+pub mod item_commit;
+pub mod open_items;
 pub mod pr_resolve;
 pub mod pr_review_feedback;
 pub mod review_queue;

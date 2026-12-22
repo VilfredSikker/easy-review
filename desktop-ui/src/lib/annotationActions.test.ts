@@ -39,13 +39,13 @@ describe("threadActions", () => {
   test("a comment keeps a short row and moves the rest to overflow", () => {
     const a = threadActions(base);
     expect(a.primary).toEqual(["reply", "resolve"]);
-    expect(a.overflow).toEqual(["copy", "edit", "validate", "delete"]);
+    expect(a.overflow).toEqual(["copy", "copyAsPrompt", "edit", "validate", "delete"]);
   });
 
   test("a question carries the AI actions and Promote", () => {
     const a = threadActions({ ...base, kind: "question" });
     expect(a.primary).toEqual(["askAi", "elaborate", "reply", "promote", "delete"]);
-    expect(a.overflow).toEqual(["copy", "promoteNote", "resolve", "edit"]);
+    expect(a.overflow).toEqual(["copy", "copyAsPrompt", "promoteNote", "resolve", "edit"]);
   });
 
   test("Promote is hidden once promoted and on document anchors", () => {
@@ -53,6 +53,23 @@ describe("threadActions", () => {
     const doc = threadActions({ ...base, kind: "question", documentAnchored: true });
     expect(doc.primary).not.toContain("promote");
     expect(doc.overflow).toContain("promoteNote");
+  });
+
+  test("an open note offers Copy as prompt on the card; every other thread in the overflow", () => {
+    expect(threadActions({ ...base, kind: "note" }).primary).toEqual([
+      "askAi",
+      "elaborate",
+      "reply",
+      "copyAsPrompt",
+      "promote",
+      "delete",
+    ]);
+    expect(threadActions({ ...base, kind: "note", resolved: true }).overflow).toContain("copyAsPrompt");
+    for (const kind of ["question", "comment"] as const) {
+      const a = threadActions({ ...base, kind });
+      expect(a.primary).not.toContain("copyAsPrompt");
+      expect(a.overflow).toContain("copyAsPrompt");
+    }
   });
 
   test("a note is never pushed and has no promote-to-note", () => {
