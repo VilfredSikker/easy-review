@@ -33,11 +33,32 @@ pub(crate) enum Write {
     Push,
 }
 
+pub(crate) enum Committed {
+    Keep,
+    Set(bool),
+    ClearAt { root: String, head: Option<String> },
+}
+
+impl Committed {
+    fn after(&self, git: &dyn er_git::Git, shown: bool) -> bool {
+        match self {
+            Self::Keep => shown,
+            Self::Set(committed) => *committed,
+            Self::ClearAt { root, head } => {
+                shown && (head.is_none() || head_of(git, root) != *head)
+            }
+        }
+    }
+}
+
+fn head_of(git: &dyn er_git::Git, root: &str) -> Option<String> {
+    git.rev_parse_verify(root, "HEAD").ok().flatten()
+}
+
 pub(crate) struct Written {
     key: TabKey,
     notice: String,
-    /// The committed view a commit sets and a push clears; `None` keeps it.
-    committed: Option<bool>,
+    committed: Committed,
     reply: ReplySender,
     tries: u8,
 }
@@ -150,12 +171,12 @@ fn answer(written: Written) {
 
 fn reload(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>, written: Written, base: &TabContent) {
     let mut input = reload_input(base, base.tab.mode);
-    if let Some(committed) = written.committed {
-        input.committed_unpushed = committed;
-    }
     let since = base.generation();
     let (deps, tx) = (deps.clone(), tx.clone());
     let _ = thread::Builder::new().spawn(move || {
+        input.committed_unpushed = written
+            .committed
+            .after(&*deps.ports().git, input.committed_unpushed);
         let loaded = crate::effect::load_tab(&deps, input).map(Box::new);
         let step = Step::Loaded {
             written,
@@ -178,7 +199,7 @@ pub(crate) fn run(
     deps: &WorkspaceDeps,
     content: &TabContent,
     write: Write,
-) -> Result<(String, Option<bool>), WorkspaceError> {
+) -> Result<(String, Committed), WorkspaceError> {
     let tab = &content.tab;
     let root = match (&tab.local_branch_view, &tab.checkout_root) {
         _ if tab.identity().is_remote() => None,
@@ -199,18 +220,18 @@ pub(crate) fn run(
                 _ => return Err(not_here()),
             };
             git.stage_file(root, &path).map_err(port)?;
-            (format!("{verb}: {path}"), None)
+            (format!("{verb}: {path}"), Committed::Keep)
         }
         Write::Unstage(path) => {
             if tab.mode != DiffMode::Staged {
                 return Err(not_here());
             }
             git.unstage_file(root, &path).map_err(port)?;
-            (format!("Unstaged: {path}"), None)
+            (format!("Unstaged: {path}"), Committed::Keep)
         }
         Write::StageAll => {
             git.stage_all(root).map_err(port)?;
-            ("Staged all files".to_string(), None)
+            ("Staged all files".to_string(), Committed::Keep)
         }
         Write::Commit(message) => {
             let message = message.trim();
@@ -220,12 +241,15 @@ pub(crate) fn run(
             git.commit(root, message).map_err(port)?;
             // A branch view's diff never shows the last commit.
             let committed = tab.local_branch_view.is_none();
-            ("Committed! Ctrl+P to push".to_string(), Some(committed))
+            let notice = "Committed! Ctrl+P to push".to_string();
+            (notice, Committed::Set(committed))
         }
         Write::Push => {
+            let head = head_of(git, root);
             git.push(root)
                 .map_err(|error| failed(format!("Push failed: {error}")))?;
-            ("Pushed!".to_string(), Some(false))
+            let root = root.to_string();
+            ("Pushed!".to_string(), Committed::ClearAt { root, head })
         }
     })
 }

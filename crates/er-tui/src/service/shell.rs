@@ -879,6 +879,7 @@ impl Shell {
                         || matches!(
                             pending.after,
                             After::Composed
+                                | After::Push
                                 | After::Deleted
                                 | After::Closed
                                 | After::Dismissed { .. }
@@ -1361,7 +1362,11 @@ impl Shell {
             }
             TuiAction::Write(Write::Push) => {
                 self.view.input_mode = Mode::Normal;
-                return self.post(key, workspace, Command::Push { key }, After::Nothing);
+                if self.writing(key, After::Push) {
+                    return self.notify("A push is already running".into());
+                }
+                self.post(key, workspace, Command::Push { key }, After::Push);
+                return self.notify("Pushing...".into());
             }
             TuiAction::Write(Write::DeleteWatchedFile) => {
                 self.view.input_mode = Mode::Normal;

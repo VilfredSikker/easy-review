@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use er_git::Git;
 use serde::Deserialize;
 
-use crate::{default_handle, CliGitHub, GhError};
+use crate::{default_handle, CliGitHub, GhError, RepoSlug};
 
 #[derive(Debug, Clone)]
 pub struct PrRef {
@@ -282,6 +282,65 @@ pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
 fn base_repo_of(pr_url: &str) -> Option<(String, String)> {
     let (repo_url, _) = pr_url.split_once("/pull/")?;
     crate::slug::RepoSlug::parse(repo_url).map(|slug| (slug.owner, slug.repo))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrRepository {
+    pub owner: String,
+    pub repo: String,
+    pub is_origin: bool,
+}
+
+impl CliGitHub {
+    fn pr_url_repository(
+        &self,
+        repo_root: &str,
+        number: u64,
+        slug: Option<&str>,
+    ) -> Result<RepoSlug, GhError> {
+        let number = number.to_string();
+        let mut args = vec!["pr", "view", &number, "--json", "url"];
+        if let Some(slug) = slug {
+            args.extend(["--repo", slug]);
+        }
+        let out = self.run_gh_args(&args, Some(repo_root))?;
+        serde_json::from_slice::<serde_json::Value>(&out.body)
+            .ok()
+            .and_then(|view| base_repo_of(view["url"].as_str()?))
+            .map(|(owner, repo)| RepoSlug { owner, repo })
+            .ok_or_else(|| GhError::Local {
+                message: "Could not read the pull request's repository".to_string(),
+            })
+    }
+
+    pub(crate) fn pr_repository(
+        &self,
+        git: &dyn Git,
+        repo_root: &str,
+        number: u64,
+    ) -> Result<PrRepository, GhError> {
+        let key = (repo_root.to_string(), number);
+        self.cache().pr_repository.get_or_fetch(key, || {
+            let shown = self.pr_url_repository(repo_root, number, None)?;
+            let origin = self
+                .get_repo_info(git, repo_root)
+                .ok()
+                .map(|(owner, repo)| RepoSlug { owner, repo })
+                .filter(|origin| {
+                    let named = origin.to_string();
+                    let on_origin = || self.pr_url_repository(repo_root, number, Some(&named));
+                    origin.eq_ignore_case(&shown)
+                        || on_origin().is_ok_and(|url| url.eq_ignore_case(&shown))
+                });
+            let is_origin = origin.is_some();
+            let RepoSlug { owner, repo } = origin.unwrap_or(shown);
+            Ok(PrRepository {
+                owner,
+                repo,
+                is_origin,
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

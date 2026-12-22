@@ -333,11 +333,20 @@ pub fn resolve_post_target_with(
         });
     }
     if let Some(pr) = ctx.pr_number {
-        let (owner, repo) = github.get_repo_info(git, &ctx.repo_root).map_err(|e| {
+        let er_github::PrRepository {
+            owner,
+            repo,
+            is_origin,
+        } = github.pr_repository(git, &ctx.repo_root, pr).map_err(|e| {
             GitHubPostError::NotPosted(format!(
                 "Could not read the repository for this pull request: {e:#}"
             ))
         })?;
+        if ctx.local_branch_view.is_some() && !is_origin {
+            return Err(GitHubPostError::NotPosted(format!(
+                "This tab shows {owner}/{repo}#{pr}, which is not in this checkout's origin repository; open it with er --remote to read and write its comments"
+            )));
+        }
         return Ok(PrPostTarget {
             owner,
             repo,

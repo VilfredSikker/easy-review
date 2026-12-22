@@ -275,6 +275,20 @@ fn a_note_promoted_on_a_branch_tab_names_the_shown_pr() -> anyhow::Result<()> {
 
 #[cfg(unix)]
 fn summarize(context: &TabContext, github: &Arc<FakeGitHub>) -> anyhow::Result<Vec<String>> {
+    run_summary(context, Arc::new(FakeGit::default()), github.clone())?;
+    Ok(github
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("edit_body("))
+        .collect())
+}
+
+#[cfg(unix)]
+pub(super) fn run_summary(
+    context: &TabContext,
+    git: Arc<dyn er_git::Git>,
+    github: Arc<dyn er_github::GitHub>,
+) -> anyhow::Result<()> {
     use crate::agent_jobs::agent_prompt::{launch_agent_prompt, AgentPromptRequest};
     use er_core::config::{AiProviderConfig, ErConfig};
 
@@ -296,7 +310,6 @@ fn summarize(context: &TabContext, github: &Arc<FakeGitHub>) -> anyhow::Result<V
     )]
     .into();
     let (log_tx, _log) = std::sync::mpsc::channel();
-    let github_port: Arc<dyn er_github::GitHub> = github.clone();
     let run = launch_agent_prompt(AgentPromptRequest {
         name: "summary",
         prompt: "summarize",
@@ -308,16 +321,12 @@ fn summarize(context: &TabContext, github: &Arc<FakeGitHub>) -> anyhow::Result<V
         post_context: crate::github_sync::post_context(context),
         config: &config,
         selection: er_core::config::AiSelection::default(),
-        git: Arc::new(FakeGit::default()),
-        github: github_port,
+        git,
+        github,
         log_tx,
     })?;
     run.result.recv_timeout(WAIT * 4)??;
-    Ok(github
-        .calls()
-        .into_iter()
-        .filter(|call| call.starts_with("edit_body("))
-        .collect())
+    Ok(())
 }
 
 #[cfg(unix)]

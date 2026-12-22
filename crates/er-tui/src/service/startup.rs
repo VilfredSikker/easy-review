@@ -157,6 +157,7 @@ pub enum After {
     Nothing,
     FetchPrRefs,
     Commit,
+    Push,
     Reviewed {
         advance_from: Option<usize>,
     },

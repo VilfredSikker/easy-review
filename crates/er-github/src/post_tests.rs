@@ -5,7 +5,7 @@ use er_git::FakeGit;
 use crate::review::ReviewBatchEntry;
 use crate::test_support::InputRunner;
 use crate::testing::ScriptedRunner;
-use crate::{CliGitHub, GhError, NewLineComment, PrLookup};
+use crate::{CliGitHub, GhError, NewLineComment, PrLookup, PrRepository};
 
 const SECRET: &str = "SECRET-BODY";
 
@@ -213,6 +213,42 @@ fn the_checked_out_branch_pr_is_named_by_its_own_repository() {
         ("me".to_string(), "widgets".to_string(), 10),
         "the storage bucket keeps the checkout's origin"
     );
+}
+
+#[test]
+fn a_numbered_pr_is_named_by_the_repository_its_checkout_shows() {
+    let acme_7 = r#"{"url":"https://github.com/acme/widgets/pull/7"}"#;
+    let mine_7 = r#"{"url":"https://github.com/me/widgets/pull/7"}"#;
+    let named = |owner: &str, is_origin| PrRepository {
+        owner: owner.into(),
+        repo: "widgets".into(),
+        is_origin,
+    };
+    let fork = from_origin("https://github.com/me/widgets.git");
+    for (git, answers, expected) in [
+        (acme(), vec![acme_7], named("acme", true)),
+        (fork, vec![acme_7, mine_7], named("acme", false)),
+        (
+            from_origin("https://github.com/old/widgets.git"),
+            vec![acme_7, acme_7],
+            named("old", true),
+        ),
+    ] {
+        let (runner, github) = scripted(&answers);
+        for _ in 0..2 {
+            assert_eq!(github.pr_repository(&git, "/tmp", 7).unwrap(), expected);
+        }
+        let calls = runner.calls();
+        assert_eq!(
+            calls.len(),
+            answers.len(),
+            "a repeat asked again: {calls:?}"
+        );
+        assert!(!calls[0].contains(&"--repo".to_string()), "{calls:?}");
+    }
+
+    let (_, unreadable) = scripted(&["{}"]);
+    assert!(unreadable.pr_repository(&acme(), "/tmp", 7).is_err());
 }
 
 fn by_branch(branch: &str, rows: &str) -> (Result<PrLookup, GhError>, Vec<String>) {

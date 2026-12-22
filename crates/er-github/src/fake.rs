@@ -7,7 +7,7 @@ use crate::GitHub;
 use crate::{
     BranchPrProbe, CheckRun, CreatedComment, FailedCheck, GhNotification, GitHubComment,
     IssueComment, NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData,
-    PrStatusBundle, PrSummary, ReviewThreadState,
+    PrRepository, PrStatusBundle, PrSummary, ReviewThreadState,
 };
 use er_core::commit::CommitInfo;
 use std::collections::{HashMap, VecDeque};
@@ -50,6 +50,7 @@ struct FakeState {
     pr_head_oid_remote: Option<Result<String, GhError>>,
     pr_head_oid_remote_answers: VecDeque<Result<String, GhError>>,
     get_repo_info: Option<Result<(String, String), GhError>>,
+    pr_repository: Option<Result<PrRepository, GhError>>,
     pr_comments: Option<Result<Vec<GitHubComment>, GhError>>,
     pr_comments_remote: Option<Result<Vec<GitHubComment>, GhError>>,
     review_threads: Option<Result<HashMap<u64, ReviewThreadState>, GhError>>,
@@ -299,6 +300,12 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_get_repo_info(self, value: Result<(String, String), GhError>) -> Self {
         self.lock().get_repo_info = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_repository(self, value: Result<PrRepository, GhError>) -> Self {
+        self.lock().pr_repository = Some(value);
         self
     }
 
@@ -993,6 +1000,28 @@ impl GitHub for FakeGitHub {
             .get_repo_info
             .clone()
             .unwrap_or_else(|| Err(unscripted("get_repo_info")))
+    }
+
+    fn pr_repository(
+        &self,
+        git: &dyn er_git::Git,
+        repo_root: &str,
+        number: u64,
+    ) -> Result<PrRepository, GhError> {
+        let scripted = self
+            .record(format!(
+                "pr_repository(repo_root={repo_root:?}, number={number:?})"
+            ))
+            .pr_repository
+            .clone();
+        scripted.unwrap_or_else(|| {
+            let (owner, repo) = self.get_repo_info(git, repo_root)?;
+            Ok(PrRepository {
+                owner,
+                repo,
+                is_origin: true,
+            })
+        })
     }
 
     fn pr_comments(

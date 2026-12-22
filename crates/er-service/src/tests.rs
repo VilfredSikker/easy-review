@@ -1663,6 +1663,7 @@ mod app_registry;
 mod ask_answers;
 mod branch_tab_posts;
 mod comment_patches;
+mod fork_posts;
 mod github_sync;
 mod pr_posts;
 mod reviewed_writes;

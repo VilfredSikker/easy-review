@@ -15,13 +15,14 @@ use crate::types::ThreadAddressingSummary;
 use crate::GitHub;
 use crate::{
     BranchPrProbe, CheckRun, CreatedComment, GhNotification, GitHubComment, IssueComment,
-    NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData, PrStatusBundle,
-    PrSummary, ReviewThreadState,
+    NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData, PrRepository,
+    PrStatusBundle, PrSummary, ReviewThreadState,
 };
 use std::collections::HashMap;
 
 pub struct Caches {
     pub repo_info: TtlCache<String, Arc<(String, String)>>,
+    pub pr_repository: TtlCache<(String, u64), PrRepository>,
     pub pr_comments: TtlCache<(String, String, u64), Arc<crate::comments::PrCommentBundle>>,
     pub merge_queue: TtlCache<String, bool>,
     pub bypass: TtlCache<String, bool>,
@@ -34,6 +35,7 @@ impl Caches {
     pub fn new() -> Self {
         Self {
             repo_info: TtlCache::new(Duration::from_secs(60), Some(64)),
+            pr_repository: TtlCache::new(Duration::from_secs(60), Some(64)),
             pr_comments: TtlCache::new(Duration::from_secs(60), Some(32)),
             merge_queue: TtlCache::new(Duration::from_mins(15), None),
             bypass: TtlCache::new(Duration::from_mins(15), None),
@@ -545,6 +547,15 @@ impl GitHub for CliGitHub {
         repo_root: &str,
     ) -> Result<(String, String), GhError> {
         CliGitHub::get_repo_info(self, git, repo_root)
+    }
+
+    fn pr_repository(
+        &self,
+        git: &dyn er_git::Git,
+        repo_root: &str,
+        number: u64,
+    ) -> Result<PrRepository, GhError> {
+        CliGitHub::pr_repository(self, git, repo_root, number)
     }
 
     fn pr_comments(

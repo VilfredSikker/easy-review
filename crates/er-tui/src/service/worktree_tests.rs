@@ -94,7 +94,7 @@ fn a_refused_push_shows_the_ports_message() {
 
         shell.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
         shell.handle_key(key(KeyCode::Char('y')));
-        settle(&mut shell, |shell| !notice(shell).is_empty());
+        settle(&mut shell, |shell| shell.in_flight() == 0);
         let shown = notice(&shell);
         assert!(
             shown.starts_with("Push failed: git push failed"),
@@ -125,6 +125,61 @@ fn a_refused_push_shows_the_ports_message() {
             Some("m"),
             "the refused commit lost its text"
         );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_push_waits_for_the_first() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = fixture(1);
+    let origin = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    git(origin.path(), &["init", "-q", "--bare"]);
+    git(repo.path(), &["remote", "add", "origin", &path_of(&origin)]);
+    git(repo.path(), &["push", "-q", "-u", "origin", "feature"]);
+    let hook = repo.path().join(".git/hooks/pre-push");
+    let script = "#!/bin/sh\necho run >> .git/runs\nn=0\nwhile [ ! -e .git/release ] && [ $n -lt 400 ]; do sleep 0.02; n=$((n+1)); done\n";
+    std::fs::write(&hook, script).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let runs = || {
+        let log = std::fs::read_to_string(repo.path().join(".git/runs"));
+        log.map_or(0, |log| log.lines().count())
+    };
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let args = Args {
+        paths: vec![path_of(&repo)],
+        ..Args::default()
+    };
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args, storage.path());
+        settle(&mut shell, loaded);
+        to_mode(&mut shell, DiffMode::Staged);
+        settle(&mut shell, |shell| shell.in_flight() == 0);
+        expire(&mut shell);
+        let push = |shell: &mut Shell| {
+            shell.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+            shell.handle_key(key(KeyCode::Char('y')));
+        };
+
+        push(&mut shell);
+        let first = notice(&shell);
+        settle(&mut shell, |_| runs() == 1);
+        push(&mut shell);
+        let second = notice(&shell);
+        let sent = shell.in_flight();
+        std::fs::write(repo.path().join(".git/release"), "").unwrap_or_else(|e| panic!("{e}"));
+        settle(&mut shell, |shell| shell.in_flight() == 0);
+
+        assert_eq!((sent, runs()), (1, 1), "a second push ran beside the first");
+        assert_eq!(first, "Pushing...");
+        assert_eq!(second, "A push is already running");
+        assert_eq!(notice(&shell), "Pushed!");
+
+        push(&mut shell);
+        settle(&mut shell, |shell| shell.in_flight() == 0);
+        assert_eq!(notice(&shell), "Pushed!", "a finished push blocks the next");
     });
 }
 

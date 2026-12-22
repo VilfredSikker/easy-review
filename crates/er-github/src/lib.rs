@@ -190,6 +190,13 @@ pub trait GitHub: Send + Sync {
         repo_root: &str,
     ) -> Result<(String, String), GhError>;
 
+    fn pr_repository(
+        &self,
+        git: &dyn er_git::Git,
+        repo_root: &str,
+        number: u64,
+    ) -> Result<PrRepository, GhError>;
+
     fn local_checkout_for_repo(
         &self,
         git: &dyn er_git::Git,
