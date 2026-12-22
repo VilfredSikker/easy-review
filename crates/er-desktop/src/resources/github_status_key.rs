@@ -7,6 +7,7 @@ use er_service::app_records::sidebar::PrInfo;
 
 pub fn resolve_github_status_key_for(
     tab: &er_service::front_end::tab_identity::TabIdentity<'_>,
+    origin: Option<&str>,
     pr_cache: &HashMap<String, Vec<PrInfo>>,
 ) -> Option<(String, String, u64)> {
     // 1. Remote PR: slug + number directly.
@@ -18,30 +19,21 @@ pub fn resolve_github_status_key_for(
 
     let branch = tab.local_branch_view.unwrap_or(tab.current_branch);
 
-    // 2. Local PR tab: trust the tab's own pr_number; only resolve the slug.
-    //    When the tab knows its own remote (local PR tabs resolve it from the
-    //    repo's git remote), restrict the slug search to that repo — otherwise
-    //    a PR number that exists in several repos (e.g. #73 in both easy-review
-    //    and design-system) matches an arbitrary repo's PR.
+    // ADR 0040
     if let Some(number) = tab.pr_number {
-        let matches = |slug: &str, prs: &[PrInfo]| {
-            let in_repo = tab
-                .remote_repo
-                .map(|r| r.eq_ignore_ascii_case(slug))
-                .unwrap_or(true);
-            in_repo && prs.iter().any(|p| p.number == number)
-        };
-        return pr_cache
+        let numbered_view = tab.local_branch_view.is_some();
+        let lists: Vec<_> = pr_cache
             .iter()
-            .find(|(slug, prs)| matches(slug, prs))
+            .filter(|(slug, _)| {
+                !numbered_view || origin.is_some_and(|own| own.eq_ignore_ascii_case(slug))
+            })
+            .collect();
+        return lists
+            .iter()
+            .find(|(_, prs)| prs.iter().any(|p| p.number == number))
             .or_else(|| {
-                pr_cache
+                lists
                     .iter()
-                    .filter(|(slug, _)| {
-                        tab.remote_repo
-                            .map(|r| r.eq_ignore_ascii_case(slug))
-                            .unwrap_or(true)
-                    })
                     .find(|(_, prs)| prs.iter().any(|p| p.head_ref == branch))
             })
             .and_then(|(slug, _)| {

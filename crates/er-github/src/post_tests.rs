@@ -251,6 +251,40 @@ fn a_numbered_pr_is_named_by_the_repository_its_checkout_shows() {
     assert!(unreadable.pr_repository(&acme(), "/tmp", 7).is_err());
 }
 
+#[test]
+fn a_failed_origin_lookup_is_an_error_and_is_not_held() {
+    let shown = r#"{"url":"https://github.com/acme/widgets/pull/7"}"#;
+    let answer = |body: &str| Ok(ScriptedRunner::output(0, body, ""));
+    let failed = |stderr: &str| Ok(ScriptedRunner::output(1, "", stderr));
+    let renamed = from_origin("https://github.com/old/widgets.git");
+    let failures = [
+        Err(std::io::Error::from(std::io::ErrorKind::TimedOut)),
+        failed("error connecting to api.github.com"),
+        failed("gh: Bad credentials (HTTP 401)"),
+    ];
+    for failure in failures {
+        let runner = Arc::new(InputRunner::default());
+        for scripted in [answer(shown), failure, answer(shown), answer(shown)] {
+            runner.script(&[], scripted);
+        }
+        let github = CliGitHub::new(runner);
+        let first = github.pr_repository(&renamed, "/tmp", 7);
+        assert!(first.is_err(), "{first:?}");
+        let again = github.pr_repository(&renamed, "/tmp", 7).unwrap();
+        assert!(again.is_origin, "{again:?}");
+    }
+
+    let runner = Arc::new(InputRunner::default());
+    runner.script(&[], answer(shown));
+    runner.script(
+        &[],
+        failed("GraphQL: Could not resolve to a PullRequest with the number of 7."),
+    );
+    let github = CliGitHub::new(runner);
+    let absent = github.pr_repository(&renamed, "/tmp", 7).unwrap();
+    assert!(!absent.is_origin, "{absent:?}");
+}
+
 fn by_branch(branch: &str, rows: &str) -> (Result<PrLookup, GhError>, Vec<String>) {
     let (runner, github) = scripted(&[rows]);
     let found = github.lookup_pr_for_branch(&acme(), "/tmp", branch);

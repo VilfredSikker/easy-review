@@ -10,6 +10,7 @@ use er_protocol::{
     ResourceChanged, ResourceKey, ResourceVersion, ReviewLine, ReviewRequest,
 };
 use er_service::app_records::SidebarOwner;
+use er_service::front_end::tab_identity::TabIdentity;
 use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
@@ -78,7 +79,8 @@ fn run_pr_action(
     };
     er_service::pr_actions::still_shown(&pr, &owner, &repo, number).map_err(refused)?;
     let action = er_service::PrActionRequest::from_wire(action).map_err(refused)?;
-    let (_, tab) = content_routes::keyed_content(desktop, key, None).map_err(refused)?;
+    let (content, tab) = content_routes::keyed_content(desktop, key, None).map_err(refused)?;
+    shows_the_pr(desktop, &content.tab.identity(), &pr).map_err(refused)?;
     let status = (owner.clone(), repo.clone(), number);
     let command = er_service::Command::RunGithubPrAction {
         pr: er_service::PrRef {
@@ -106,6 +108,30 @@ fn run_pr_action(
         }],
         created: None,
     })
+}
+
+// ADR 0040
+fn shows_the_pr(
+    desktop: &DesktopState,
+    tab: &TabIdentity<'_>,
+    pr: &er_service::PrRef,
+) -> Result<(), String> {
+    let (None, Some(number)) = (tab.remote_repo, tab.pr_number) else {
+        return Ok(());
+    };
+    let ports = &desktop.ports;
+    let shown = ports
+        .github
+        .pr_repository(&*ports.git, tab.repo_root, number)
+        .map_err(|e| format!("Could not read the repository for this pull request: {e:#}"))?;
+    if shown.owner.eq_ignore_ascii_case(&pr.owner) && shown.repo.eq_ignore_ascii_case(&pr.repo) {
+        return Ok(());
+    }
+    let (owner, repo) = (shown.owner, shown.repo);
+    Err(format!(
+        "This tab shows {owner}/{repo}#{number}, not {}/{}#{number}; open it as a remote pull request to act on it",
+        pr.owner, pr.repo
+    ))
 }
 
 pub fn pending_review(

@@ -325,15 +325,19 @@ impl CliGitHub {
             let origin = self
                 .get_repo_info(git, repo_root)
                 .ok()
-                .map(|(owner, repo)| RepoSlug { owner, repo })
-                .filter(|origin| {
-                    let named = origin.to_string();
-                    let on_origin = || self.pr_url_repository(repo_root, number, Some(&named));
-                    origin.eq_ignore_case(&shown)
-                        || on_origin().is_ok_and(|url| url.eq_ignore_case(&shown))
-                });
-            let is_origin = origin.is_some();
-            let RepoSlug { owner, repo } = origin.unwrap_or(shown);
+                .map(|(owner, repo)| RepoSlug { owner, repo });
+            let is_origin = match &origin {
+                None => false,
+                Some(origin) if origin.eq_ignore_case(&shown) => true,
+                Some(origin) => {
+                    match self.pr_url_repository(repo_root, number, Some(&origin.to_string())) {
+                        Ok(named) => named.eq_ignore_case(&shown),
+                        Err(GhError::NotFound { .. }) => false,
+                        Err(error) => return Err(error),
+                    }
+                }
+            };
+            let RepoSlug { owner, repo } = origin.filter(|_| is_origin).unwrap_or(shown);
             Ok(PrRepository {
                 owner,
                 repo,

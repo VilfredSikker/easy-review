@@ -165,7 +165,7 @@ pub(super) fn tabs_version(desktop: &DesktopState) -> u64 {
     tabs(desktop).0
 }
 
-fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
+pub(super) fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
     let ports = &desktop.ports;
     let (owner, repo) = ports.github.get_repo_info(&*ports.git, root).ok()?;
     Some(format!("{owner}/{repo}"))
