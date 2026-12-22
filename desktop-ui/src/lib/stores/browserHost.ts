@@ -63,8 +63,12 @@ export async function browserSetBounds(
   await invoke("browser_set_bounds", { x, y, width, height, tab });
 }
 
-export async function browserSendToPage(payload: Record<string, unknown>, tab: TabKey): Promise<void> {
-  await invoke("browser_send_to_page", { payload, tab });
+export async function browserSendToPage(
+  payload: Record<string, unknown>,
+  tab: TabKey,
+  page?: string,
+): Promise<void> {
+  await invoke("browser_send_to_page", { payload, tab, page });
 }
 
 export async function browserSetAnnotateMode(active: boolean, tab: TabKey): Promise<void> {

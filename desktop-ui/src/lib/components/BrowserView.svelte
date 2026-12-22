@@ -405,11 +405,11 @@
     }
   }
 
-  async function sendToPage(payload: Record<string, unknown>): Promise<void> {
+  async function sendToPage(payload: Record<string, unknown>, page = browser.url): Promise<void> {
     const tab = activeTab;
     if (tab === null) return;
     try {
-      await browserSendToPage(payload, tab);
+      await browserSendToPage(payload, tab, page);
     } catch (err) {
       console.warn("[er] browserSendToPage failed", err);
     }
@@ -469,9 +469,10 @@
     bbox: [number, number, number, number],
     text: string,
     elementContext: string | null,
-    selector: string | null = null,
+    selector: string | null,
+    page: string,
   ) {
-    void sendToPage({
+    const payload = {
       __er_show_popover: true,
       box: bbox,
       viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
@@ -479,7 +480,8 @@
       text,
       element_context: elementContext,
       label: elementContext,
-    });
+    };
+    void sendToPage(payload, page);
   }
 
 
@@ -753,11 +755,12 @@
     elementContext,
     domContext,
   }: AnnotationSubmission) {
+    const page = browser.url;
     try {
       await app.cmd(
         "add_ui_annotation",
         {
-          url: pageKey(browser.url),
+          url: pageKey(page),
           selector,
           bbox,
           viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
@@ -772,7 +775,7 @@
       // `app.cmd` already reported the failure; nothing saved to show.
       return;
     }
-    showSavedPopover(bbox, text, elementContext, selector);
+    showSavedPopover(bbox, text, elementContext, selector, page);
     syncPinsToPage();
   }
 

@@ -25,6 +25,7 @@ describe("the browser commands", () => {
     await host.browserNavigate("http://localhost:5173/a", 1017);
     await host.browserSetBounds(1, 2, 3, 4, 1017);
     await host.browserSendToPage({ ping: true }, 1017);
+    await host.browserSendToPage({ __er_sync_pins: true, items: [] }, 1017, "http://localhost:5173/a");
     await host.browserSetAnnotateMode(true, 1017);
     await host.browserReload(1017);
     await host.browserBack(1017);
@@ -35,6 +36,10 @@ describe("the browser commands", () => {
       ["browser_navigate", { url: "http://localhost:5173/a", tab: 1017 }],
       ["browser_set_bounds", { x: 1, y: 2, width: 3, height: 4, tab: 1017 }],
       ["browser_send_to_page", { payload: { ping: true }, tab: 1017 }],
+      [
+        "browser_send_to_page",
+        { payload: { __er_sync_pins: true, items: [] }, tab: 1017, page: "http://localhost:5173/a" },
+      ],
       ["browser_set_annotate_mode", { active: true, tab: 1017 }],
       ["browser_reload", { tab: 1017 }],
       ["browser_back", { tab: 1017 }],

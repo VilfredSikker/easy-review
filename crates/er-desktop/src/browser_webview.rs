@@ -27,6 +27,7 @@ pub struct BrowserWebviewState {
     annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
     pane: Mutex<Option<PaneBounds>>,
     awaiting: Mutex<Option<String>>,
+    committed: Mutex<HashMap<TabKey, (String, Url)>>,
 }
 
 impl BrowserWebviewState {
@@ -77,7 +78,22 @@ impl BrowserWebviewState {
             .unwrap_or(false)
     }
 
+    pub fn page_committed(&self, key: TabKey, label: &str, url: Url) {
+        if let Ok(mut committed) = self.committed.lock() {
+            committed.insert(key, (label.to_string(), url));
+        }
+    }
+
+    pub fn committed_page(&self, key: TabKey, label: &str) -> Option<Url> {
+        let committed = self.committed.lock().ok()?;
+        let (child, url) = committed.get(&key)?;
+        (child == label).then(|| url.clone())
+    }
+
     pub fn forget(&self, key: TabKey) {
+        if let Ok(mut committed) = self.committed.lock() {
+            committed.remove(&key);
+        }
         if let Ok(mut m) = self.annotate_by_tab.lock() {
             m.remove(&key);
         }
@@ -121,6 +137,7 @@ fn on_review_page_loaded(
     wv: &tauri::Webview,
     browser_state: &BrowserWebviewState,
     key: TabKey,
+    url: &Url,
 ) {
     if inject_frame_script(wv).is_err() {
         return;
@@ -130,10 +147,20 @@ fn on_review_page_loaded(
     if !speaks_for_active_tab(app, wv.label()) {
         return;
     }
-    let _ = app.emit(
-        BROWSER_MESSAGE_EVENT,
-        serde_json::json!({ "__er_ready": true, "__er_host_inject": true }),
-    );
+    announce_ready(app, wv.label(), url.as_str());
+}
+
+fn announce_ready(app: &AppHandle, label: &str, href: &str) {
+    let ready = serde_json::json!({ "__er_ready": true, "__er_host_inject": true, "href": href });
+    if let Some(ready) = relayed_payload(ready, committed_page(app, label).as_ref()) {
+        let _ = app.emit(BROWSER_MESSAGE_EVENT, ready);
+    }
+}
+
+fn committed_page(app: &AppHandle, label: &str) -> Option<Url> {
+    let (key, _) = app.try_state::<BrowserRegistry>()?.tab_for_label(label)?;
+    app.try_state::<BrowserWebviewState>()?
+        .committed_page(key, label)
 }
 
 fn is_current_child(app: &AppHandle, label: &str) -> bool {
@@ -254,13 +281,19 @@ impl ChildWebviews for AppChildren<'_> {
             .devtools(cfg!(debug_assertions))
             .on_navigation(child_may_navigate)
             .on_page_load(move |wv, payload| {
-                if payload.event() != PageLoadEvent::Finished
-                    || !is_current_child(&app_for_load, wv.label())
-                {
+                if !is_current_child(&app_for_load, wv.label()) {
                     return;
                 }
-                if let Some(state) = app_for_load.try_state::<BrowserWebviewState>() {
-                    on_review_page_loaded(&app_for_load, &wv, &state, key);
+                let Some(state) = app_for_load.try_state::<BrowserWebviewState>() else {
+                    return;
+                };
+                match payload.event() {
+                    PageLoadEvent::Started => {
+                        state.page_committed(key, wv.label(), payload.url().clone());
+                    }
+                    PageLoadEvent::Finished => {
+                        on_review_page_loaded(&app_for_load, &wv, &state, key, payload.url());
+                    }
                 }
             });
         if let Some(agent) = host_user_agent() {
@@ -337,10 +370,7 @@ impl ChildWebviews for AppChildren<'_> {
             return;
         };
         let href = wv.url().map(String::from).unwrap_or_default();
-        let _ = self.0.emit(
-            BROWSER_MESSAGE_EVENT,
-            serde_json::json!({ "__er_ready": true, "__er_host_inject": true, "href": href }),
-        );
+        announce_ready(self.0, label, &href);
     }
 }
 
@@ -567,7 +597,45 @@ pub fn browser_set_annotate_mode(
     sync_annotate_mode_to_page(&wv, active).map_err(failed)
 }
 
-pub fn relayed_payload(payload: serde_json::Value) -> Option<serde_json::Value> {
+const ANNOTATION_PAYLOADS: [&str; 5] = [
+    "__er_sync_pins",
+    "__er_reanchor",
+    "__er_show_popover",
+    "__er_show_composer",
+    "__er_query_rect",
+];
+
+// ADR 0136
+pub fn reaches_page(
+    payload: &serde_json::Value,
+    filtered_for: Option<&str>,
+    committed: Option<&Url>,
+) -> bool {
+    if ANNOTATION_PAYLOADS
+        .iter()
+        .all(|key| payload.get(key).is_none())
+    {
+        return true;
+    }
+    let filtered_for = filtered_for.and_then(|page| normalize_address(page).ok());
+    match (filtered_for, committed) {
+        (Some(page), Some(committed)) => page.origin() == committed.origin(),
+        _ => false,
+    }
+}
+
+// ADR 0136
+pub fn relayed_payload(
+    mut payload: serde_json::Value,
+    committed: Option<&Url>,
+) -> Option<serde_json::Value> {
+    if let Some(href) = payload.get_mut("href") {
+        let committed = committed?;
+        let claimed = href.as_str().and_then(|href| Url::parse(href).ok());
+        if claimed.is_none_or(|claimed| claimed.origin() != committed.origin()) {
+            *href = committed.as_str().into();
+        }
+    }
     match payload.get("__er_annotate_off") {
         None => Some(payload),
         Some(serde_json::Value::Bool(true)) => {
@@ -587,7 +655,8 @@ pub fn browser_host_message(
     if !speaks_for_active_tab(&app, webview.label()) {
         return Ok(());
     }
-    let Some(payload) = relayed_payload(payload) else {
+    let committed = committed_page(&app, webview.label());
+    let Some(payload) = relayed_payload(payload, committed.as_ref()) else {
         return Ok(());
     };
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
@@ -633,10 +702,15 @@ pub fn browser_send_to_page(
     desktop: State<'_, DesktopState>,
     payload: serde_json::Value,
     tab: er_protocol::TabKey,
+    page: Option<String>,
 ) -> Result<(), ErError> {
     let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(());
     };
+    let committed = committed_page(&app, wv.label());
+    if !reaches_page(&payload, page.as_deref(), committed.as_ref()) {
+        return Ok(());
+    }
     post_message_to_webview(&wv, &payload).map_err(failed)
 }
 
@@ -647,7 +721,9 @@ mod tests {
 
     #[test]
     fn a_page_can_only_ask_annotation_to_end() {
-        let off = relayed_payload(serde_json::json!({
+        let page = at("http://x/");
+        let relay = |payload| relayed_payload(payload, Some(&page));
+        let off = relay(serde_json::json!({
             "__er_annotate_off": true, "tab": 7, "__er_set_annotate_mode": true
         }));
         assert_eq!(off, Some(serde_json::json!({ "__er_annotate_off": true })));
@@ -656,10 +732,82 @@ mod tests {
             serde_json::json!({ "__er_annotate_off": "true" }),
             serde_json::json!({ "__er_annotate_off": 1 }),
         ] {
-            assert_eq!(relayed_payload(refused), None);
+            assert_eq!(relay(refused), None);
         }
         let other = serde_json::json!({ "__er_location": true, "href": "http://x/" });
-        assert_eq!(relayed_payload(other.clone()), Some(other));
+        assert_eq!(relay(other.clone()), Some(other));
+    }
+
+    #[test]
+    fn a_page_cannot_claim_another_sites_address() {
+        let evil = at("https://evil.test/a");
+        for key in ["__er_ready", "__er_location"] {
+            for marker in [serde_json::json!(true), serde_json::json!(1)] {
+                let mut forged = serde_json::json!({ "href": "http://localhost:5173/" });
+                forged[key] = marker;
+                let relayed = relayed_payload(forged, Some(&evil)).unwrap_or_default();
+                assert_eq!(relayed["href"], "https://evil.test/a", "{key}");
+            }
+        }
+        for href in ["http://evil.test/a", "https://evil.test:8443/", "not a url"] {
+            let forged = serde_json::json!({ "__er_location": true, "href": href });
+            let relayed = relayed_payload(forged, Some(&evil)).unwrap_or_default();
+            assert_eq!(relayed["href"], "https://evil.test/a", "{href}");
+        }
+        let early = serde_json::json!({ "__er_ready": true, "href": "http://localhost:5173/" });
+        assert_eq!(relayed_payload(early, None), None);
+    }
+
+    #[test]
+    fn a_page_reports_its_own_route_changes() {
+        let page = at("http://localhost:5173/");
+        for href in ["http://localhost:5173/a?b=c", "http://localhost:5173/#/d"] {
+            let moved = serde_json::json!({ "__er_location": true, "href": href });
+            assert_eq!(relayed_payload(moved.clone(), Some(&page)), Some(moved));
+        }
+    }
+
+    #[test]
+    fn annotations_reach_only_the_site_they_were_saved_for() {
+        let pins = serde_json::json!({ "__er_sync_pins": true, "items": [{ "text": "private" }] });
+        let evil = at("https://evil.test/");
+        let local = at("http://localhost:5173/other");
+        assert!(!reaches_page(
+            &pins,
+            Some("http://localhost:5173/"),
+            Some(&evil)
+        ));
+        assert!(!reaches_page(&pins, Some("http://localhost:5173/"), None));
+        assert!(!reaches_page(&pins, None, Some(&local)));
+        for saved in ["http://localhost:5173/", "localhost:5173/a"] {
+            assert!(reaches_page(&pins, Some(saved), Some(&local)), "{saved}");
+        }
+        for key in [
+            "__er_reanchor",
+            "__er_show_popover",
+            "__er_show_composer",
+            "__er_query_rect",
+        ] {
+            let payload = serde_json::json!({ key: true });
+            assert!(
+                !reaches_page(&payload, Some("http://localhost:5173/"), Some(&evil)),
+                "{key}"
+            );
+        }
+        let clear = serde_json::json!({ "__er_clear_pins": true });
+        assert!(reaches_page(&clear, None, Some(&evil)));
+    }
+
+    #[test]
+    fn a_new_child_inherits_no_committed_page() {
+        let state = BrowserWebviewState::default();
+        let key = TabKey::next();
+        let url = at("http://localhost:5173/");
+        state.page_committed(key, "old", url.clone());
+        assert_eq!(state.committed_page(key, "old"), Some(url));
+        assert_eq!(state.committed_page(key, "new"), None);
+        state.forget(key);
+        assert_eq!(state.committed_page(key, "old"), None);
     }
 
     #[test]
@@ -668,7 +816,7 @@ mod tests {
         assert!(!FRAME_SCRIPT.contains("delete_ui_annotation"));
         assert!(!FRAME_SCRIPT.contains("er_send"));
         let ask = serde_json::json!({ "__er_pin_delete": true, "id": "ui-made-up" });
-        assert_eq!(relayed_payload(ask.clone()), Some(ask));
+        assert_eq!(relayed_payload(ask.clone(), None), Some(ask));
     }
 
     #[test]

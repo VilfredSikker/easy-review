@@ -17,8 +17,8 @@ use er_desktop::watcher::{
     run_active_branch_watcher, spawn_base_probe, WatchStatusRecord, WatchStatusState,
 };
 use er_desktop::{
-    browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
-    terminal, window_placement,
+    browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs, terminal,
+    window_placement,
 };
 use er_service::app_records::app_owner::StatusFetched;
 use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
@@ -767,14 +767,6 @@ fn main() {
         .manage(BrowserWebviewState::default())
         .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
         .manage(browsers)
-        // `erp://host/path` proxies `http://host/path`; `erps://host/path`
-        // proxies `https://host/path`. HTML responses get the annotation script.
-        .register_uri_scheme_protocol("erp", |_app, request| {
-            browser_proxy::safe_proxied_response(&request, "http")
-        })
-        .register_uri_scheme_protocol("erps", |_app, request| {
-            browser_proxy::safe_proxied_response(&request, "https")
-        })
         .on_window_event(move |window, event| {
             if window.label() != "main" {
                 return;

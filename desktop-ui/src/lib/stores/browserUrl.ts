@@ -51,10 +51,11 @@ function legacyHashMatch(stored: string, current: string): boolean {
 
 /** Compatibility for annotations saved before page keys included origin or hash routes. */
 export function annotationMatchesPage(annotationUrl: string, currentUrl: string): boolean {
+  const saved = fromProxyUrl(annotationUrl);
   return (
-    annotationUrl === pageKey(currentUrl) ||
-    annotationUrl === urlPath(currentUrl) ||
-    legacyHashMatch(annotationUrl, currentUrl)
+    saved === pageKey(currentUrl) ||
+    saved === urlPath(currentUrl) ||
+    legacyHashMatch(saved, currentUrl)
   );
 }
 

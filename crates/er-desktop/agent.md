@@ -49,20 +49,12 @@ both. In the webview the switch is `localStorage.setItem("erProfilePoll", "1")`,
 its output goes to the devtools console, not the Tauri terminal.
 
 **`localhost` and `127.0.0.1` are different cookie origins.** Keep `localhost` in
-browser URLs and in the proxy's default authority; swapping one for the other splits
-the cookie jar and breaks OAuth.
+browser URLs; swapping one for the other splits the cookie jar and breaks OAuth.
 
-**Proxy redirects are pass-through by design.** A redirect `Location` is rewritten to
-`erp(s)://` and handed back to the WebView so the next hop runs in the browser's
-cookie jar. Never follow a redirect chain in ureq, never strip the handshake query
-before the app has handled it, and never add provider-specific URL checks — the policy
-is provider-agnostic. `crates/er-desktop/src/browser_proxy.rs`.
-
-**Overlay z-order depends on which browser path is live.** The native child webview is
-composited above the Svelte shell, so no modal can paint over it —
+**No modal can paint over the review browser.** The native child webview is
+composited above the Svelte shell, so
 `browser_suspend_for_overlay` destroys the child webviews when an overlay takes focus,
-because on macOS `hide()` leaves them stealing clicks. The `erp://` iframe fallback is
-a DOM element, and the shell layers over it normally.
+because on macOS `hide()` leaves them stealing clicks.
 
 **The backend tick drives what no page call does.** It asks each loaded tab's actor
 to read its sidecars again (how an outside agent's write reaches the content), has
