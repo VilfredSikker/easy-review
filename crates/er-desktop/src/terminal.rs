@@ -160,6 +160,10 @@ pub fn tab_of(session_id: &str) -> Option<u64> {
     session_id.strip_prefix("tab-")?.parse().ok()
 }
 
+pub fn is_open(terminals: &Terminals, session_id: &str) -> bool {
+    lock(terminals).contains_key(session_id)
+}
+
 pub fn open(
     terminals: &Terminals,
     session_id: &str,

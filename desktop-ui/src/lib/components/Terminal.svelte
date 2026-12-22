@@ -30,7 +30,7 @@
   let resizeObs: ResizeObserver | null = null;
   let disposed = false;
   let mountedSessionId = $state<string | null>(null);
-  let shell = $state<{ folder: string; checkout: string } | null>(null);
+  let shell = $state<{ folder: string; checkout: string | null } | null>(null);
   let endedSessionId: string | null = null;
   /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
@@ -113,7 +113,7 @@
     if (superseded()) return offExit();
     unlistenExit = offExit;
 
-    let started: { folder: string; checkout: string };
+    let started: { folder: string; checkout: string | null };
     try {
       started = await invoke("terminal_spawn", { sessionId: sid });
     } catch (e) {
@@ -246,7 +246,7 @@
     >
       zsh <span class="text-muted">· {terminalRepoName(shell?.folder ?? cwd)}</span>
     </span>
-    {#if shell && shell.folder !== shell.checkout}
+    {#if shell?.checkout && shell.folder !== shell.checkout}
       <span class="text-warning truncate px-2" role="status" title="{shell.folder} → {shell.checkout}">
         Shell is in {shell.folder}, the branch is now in {shell.checkout}. End session to open one there.
       </span>

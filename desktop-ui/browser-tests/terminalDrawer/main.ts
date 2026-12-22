@@ -4,7 +4,7 @@ type Args = Record<string, unknown>;
 const callbacks = new Map<number, Handler>();
 const listeners = new Map<string, number[]>();
 const shells = new Map<string, { cwd: string; typed: string }>();
-const checkouts = new Map<string, string>();
+const checkouts = new Map<string, string | null>();
 let spawnGate: Promise<void> | null = null;
 let openSpawnGate = () => {};
 const calls: { cmd: string; args: Args }[] = [];
@@ -22,8 +22,9 @@ const emit = (event: string, payload: unknown) => {
 function shellCall(cmd: string, args: Args) {
   const id = args.sessionId as string;
   if (cmd === "terminal_spawn") {
-    const checkout = checkouts.get(id) ?? tabs.tabs.find((tab) => `tab-${tab.key}` === id)?.repo_root ?? "";
-    const held = shells.get(id) ?? { cwd: (args.cwd as string | undefined) ?? checkout, typed: "" };
+    const root = tabs.tabs.find((tab) => `tab-${tab.key}` === id)?.repo_root ?? "";
+    const checkout = checkouts.get(id) ?? null;
+    const held = shells.get(id) ?? { cwd: (args.cwd as string | undefined) ?? checkout ?? root, typed: "" };
     shells.set(id, held);
     return { folder: held.cwd, checkout };
   }
@@ -95,7 +96,7 @@ Object.assign(window, {
   calls,
   shells: () => Object.fromEntries(shells),
   output: (session_id: string, bytes: number[]) => emit("terminal-output", { session_id, bytes }),
-  checkOut: (session_id: string, folder: string) => checkouts.set(session_id, folder),
+  checkOut: (session_id: string, folder: string | null) => checkouts.set(session_id, folder),
   showBranch(name: string) {
     shownBranch = name;
   },

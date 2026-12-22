@@ -111,6 +111,21 @@ describe("terminal drawer", () => {
     expect(await page.getByRole("tab").textContent()).toContain("· a");
   }, 30_000);
 
+  it("names no other folder when the shell's branch is checked out nowhere", async () => {
+    const rows: [number, string][] = [[10, "/a"], [11, "/a"]];
+    await call("checkOut", "tab-11", "/a/worktrees/feature");
+    await call("setTabs", rows, 11);
+    await page.waitForTimeout(300);
+    await call("setTabs", rows, 10);
+    await page.waitForTimeout(300);
+    await call("checkOut", "tab-11", null);
+    await call("setTabs", rows, 11);
+    await page.waitForTimeout(500);
+    expect((await calls("terminal_spawn")).filter((made) => made.sessionId === "tab-11").length).toBe(2);
+    expect(await page.getByRole("tab").textContent()).toContain("· feature");
+    expect(await page.getByRole("status").count()).toBe(0);
+  }, 30_000);
+
   it("leaves a shell that opened after its tab was left, and closes one that was ended", async () => {
     const rows: [number, string][] = [[10, "/a"], [11, "/b"], [12, "/c"]];
     await call("holdSpawn");

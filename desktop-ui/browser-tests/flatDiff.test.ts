@@ -77,13 +77,27 @@ describe("searching a diff whose files are not loaded yet", () => {
     expect(new Set(requests.flat()).size).toBe(requests.flat().length);
   }, 40_000);
 
-  it("gives the page a turn between batches of a large diff", async () => {
+  it("gives the page a turn between batches of a large diff, with no long stall", async () => {
     const files = Array.from({ length: 200 }, (_, i) => file(`p${i}`, Array.from({ length: 300 }, (_line, j) => `const v${j} = ${i};`)));
     await open({ tabs: { 1: files } });
     await shown("const v0");
+    await page.evaluate(() => {
+      let last = performance.now();
+      let worst = 0;
+      const turn = () => {
+        const now = performance.now();
+        worst = Math.max(worst, now - last);
+        last = now;
+        return worst;
+      };
+      setInterval(turn, 5);
+      Object.assign(window, { worstStall: turn });
+    });
     await drive((h) => h.search("nothing here"));
     await bar().getByText(/searching/).waitFor({ timeout: 5_000 });
     await bar().getByText(/searching/).waitFor({ state: "detached", timeout: 20_000 });
+    const stall = await page.evaluate(() => (Reflect.get(window, "worstStall") as () => number)());
+    expect(stall).toBeLessThan(1_000);
     const tasks = await drive((h) => h.requestTasks);
     expect(tasks.length).toBeGreaterThan(14);
     expect(new Set(tasks).size).toBeGreaterThan(tasks.length / 2);

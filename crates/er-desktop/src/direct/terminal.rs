@@ -1,9 +1,12 @@
 //! The in-app shell drawer's PTY sessions, and the dev-server URL the
 //! review browser opens first.
 
+use std::path::Path;
+
 use er_protocol::{ErError, ErErrorKind};
+use er_service::app_records::projects::normalize_remote_slug;
 use er_service::front_end::checkout::resolve_head_checkout;
-use er_service::front_end::tabs_record::TabKind;
+use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use portable_pty::CommandBuilder;
 use tauri::State;
 
@@ -25,10 +28,27 @@ struct TerminalExitPayload {
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct TabShell {
     pub folder: String,
-    pub checkout: String,
+    pub checkout: Option<String>,
 }
 
-fn tab_checkout(state: &DesktopState, session_id: &str) -> Result<String, ErError> {
+fn listed_head(state: &DesktopState, tab: &TabDescriptor) -> Option<String> {
+    let remote = format!("{}/{}", tab.pr_owner.as_ref()?, tab.pr_repo.as_ref()?);
+    let wanted = normalize_remote_slug(&remote);
+    let lists = state.app_owner.pr_cache().lock().ok()?;
+    lists
+        .iter()
+        .filter(|(remote, _)| normalize_remote_slug(remote) == wanted)
+        .flat_map(|(_, prs)| prs)
+        .find(|pr| Some(pr.number) == tab.pr_number && !pr.head_ref.is_empty())
+        .map(|pr| pr.head_ref.clone())
+}
+
+struct TabFolders {
+    repo_root: String,
+    checkout: Option<String>,
+}
+
+fn tab_folders(state: &DesktopState, session_id: &str) -> Result<TabFolders, ErError> {
     let wire = terminal::tab_of(session_id).ok_or_else(|| no_session(session_id))?;
     let view = state.service.registry().tabs_view();
     let key = er_service::resolve_tab_key(&view, er_protocol::TabKey(wire))?;
@@ -36,14 +56,20 @@ fn tab_checkout(state: &DesktopState, session_id: &str) -> Result<String, ErErro
     let tab = &entry.ok_or_else(|| no_session(session_id))?.descriptor;
     let branch = match (&tab.kind, tab.pr_number) {
         (TabKind::LocalBranch, _) => tab.branch.clone(),
-        (TabKind::LocalPr, Some(number)) => {
-            Some(tab.branch.clone().unwrap_or_else(|| format!("pr/{number}")))
-        }
+        (TabKind::LocalPr, Some(number)) => tab
+            .branch
+            .clone()
+            .or_else(|| listed_head(state, tab))
+            .or_else(|| Some(format!("pr/{number}"))),
         _ => None,
     };
-    let checkout =
-        branch.and_then(|branch| resolve_head_checkout(&*state.ports.git, &tab.repo_root, &branch));
-    Ok(checkout.unwrap_or_else(|| tab.repo_root.clone()))
+    let checkout = branch
+        .and_then(|branch| resolve_head_checkout(&*state.ports.git, &tab.repo_root, &branch))
+        .filter(|folder| Path::new(folder).is_dir());
+    Ok(TabFolders {
+        repo_root: tab.repo_root.clone(),
+        checkout,
+    })
 }
 
 // ADR 0019
@@ -53,7 +79,15 @@ pub(crate) fn open_tab_shell(
     shell: impl FnOnce(&str) -> CommandBuilder,
     emit: impl Fn(Output<'_>) + Send + 'static,
 ) -> Result<TabShell, ErError> {
-    let checkout = tab_checkout(state, session_id)?;
+    let TabFolders {
+        repo_root,
+        checkout,
+    } = tab_folders(state, session_id)?;
+    let start = checkout.as_deref().unwrap_or(&repo_root);
+    let gone = !start.is_empty() && !Path::new(start).is_dir();
+    if gone && !terminal::is_open(&state.terminals, session_id) {
+        return Err(failed(format!("{start} is not a folder")));
+    }
     let listed = |key| {
         er_service::resolve_tab_key(
             &state.service.registry().tabs_view(),
@@ -61,7 +95,7 @@ pub(crate) fn open_tab_shell(
         )
         .is_ok()
     };
-    let shell = || shell(&checkout);
+    let shell = || shell(start);
     let folder =
         terminal::open(&state.terminals, session_id, shell, listed, emit).map_err(failed)?;
     Ok(TabShell { folder, checkout })
