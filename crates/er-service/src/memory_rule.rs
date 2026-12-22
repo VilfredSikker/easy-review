@@ -8,8 +8,8 @@ use er_store::kinds::memory::update_memory;
 use er_store::kinds::memory_feedback::collect_feedback;
 use er_store::ArtifactStore;
 
-use crate::actor::WorkspaceDeps;
 use crate::agent_jobs::memory_condense::{condense_repo, rule_input};
+use crate::deps::WorkspaceDeps;
 use crate::handle::ActorMsg;
 use crate::protocol::TabContext;
 

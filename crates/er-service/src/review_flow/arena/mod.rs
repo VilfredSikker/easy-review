@@ -4,8 +4,10 @@ mod model;
 mod orchestrator;
 mod panel;
 mod projections;
+mod reviewers;
 mod runs;
 mod seeded;
+mod supervisor_ctx;
 #[cfg(test)]
 mod worker_tests;
 

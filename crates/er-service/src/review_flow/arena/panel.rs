@@ -1,7 +1,7 @@
 use super::control::ArenaRunControl;
 use super::jobs::{arena_job, arena_limits, run_arena_job, CancelBridge, JobFailure};
 use super::model::{Reviewer, ReviewerRunStatus, RunStatus, Vote};
-use super::orchestrator::{
+use super::supervisor_ctx::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
 };
 use anyhow::Result;

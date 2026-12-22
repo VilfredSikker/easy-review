@@ -853,7 +853,7 @@ fn fix_findings_queues_a_run() {
         assert!(sent.is_ok(), "{sent:?}");
         let row = tasks(&state)
             .into_iter()
-            .find(|row| row.kind == er_service::runs::fix::FIX_FINDINGS_COMMAND)
+            .find(|row| row.kind == er_service::runs::tree::FIX_FINDINGS_COMMAND)
             .unwrap_or_else(|| panic!("no fix task: {:?}", tasks(&state)));
         assert_eq!(
             (row.er_dir.as_str(), row.status.as_str()),

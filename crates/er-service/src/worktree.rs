@@ -17,9 +17,11 @@ use std::thread;
 use crate::tab_key::TabKey;
 use er_core::tab_identity::DiffMode;
 
-use crate::actor::{broadcast, publish, refuse_unknown_tab, reload_input, WorkspaceDeps};
 use crate::content::{ContentPatch, LoadedTab, PatchRefused, TabContent};
-use crate::handle::{ActorMsg, ReplySender, WorkspaceError};
+use crate::deps::WorkspaceDeps;
+use crate::effect::reload_input;
+use crate::error::WorkspaceError;
+use crate::handle::{broadcast, publish, refuse_unknown_tab, ActorMsg, ReplySender};
 use crate::protocol::{Event, Reply};
 use crate::workspace::{WorkspaceState, WorkspaceView};
 

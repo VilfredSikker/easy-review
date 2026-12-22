@@ -3,7 +3,6 @@
 //! A handle is cheap to clone and thread-safe. It carries the command sender,
 //! the subscriber list and the published view; it never owns the state itself.
 
-use std::fmt;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -13,67 +12,9 @@ use er_agent::job::JobProgress;
 use er_agent::jobs::JobId;
 
 use crate::content::ContentPatch;
+use crate::error::{WorkspaceError, REPLY_TIMEOUT};
 use crate::protocol::{Command, Event, JobOutcome, Reply};
-use crate::workspace::WorkspaceView;
-
-/// How long a caller waits for a reply before deciding the actor is stuck. The
-/// effects P40 runs are one GitHub call; 30s covers a slow `gh` without
-/// hanging a UI command forever.
-pub const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WorkspaceError {
-    Disconnected,
-    Timeout(Duration),
-    Failed(String),
-    Stale(String),
-    /// A GitHub call failed. The variant is the port's own classification
-    /// (ADR 0055), so a caller matches it instead of reading text.
-    Github(er_github::GhError),
-    RoundRefused(crate::review_flow::driver::RoundRefused),
-}
-
-impl fmt::Display for WorkspaceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Disconnected => write!(f, "workspace actor disconnected"),
-            Self::Timeout(timeout) => {
-                write!(f, "workspace actor did not reply within {timeout:?}")
-            }
-            Self::Failed(message) | Self::Stale(message) => write!(f, "{message}"),
-            Self::Github(error) => write!(f, "{error}"),
-            Self::RoundRefused(refused) => write!(f, "{refused}"),
-        }
-    }
-}
-
-impl From<er_github::GhError> for WorkspaceError {
-    fn from(error: er_github::GhError) -> Self {
-        Self::Github(error)
-    }
-}
-
-impl std::error::Error for WorkspaceError {}
-
-/// The kind the frontend branches on. A failed effect is the backend
-/// declining the command, with the port's message as the reason.
-impl From<WorkspaceError> for er_protocol::ErError {
-    fn from(error: WorkspaceError) -> Self {
-        use er_protocol::ErErrorKind;
-
-        let kind = match &error {
-            WorkspaceError::Disconnected => ErErrorKind::Disconnected,
-            WorkspaceError::Timeout(_) => ErErrorKind::Timeout,
-            WorkspaceError::Failed(_) | WorkspaceError::RoundRefused(_) => ErErrorKind::Refused,
-            WorkspaceError::Stale(_) => ErErrorKind::Stale,
-            WorkspaceError::Github(_) => ErErrorKind::Github,
-        };
-        Self {
-            kind,
-            message: error.to_string(),
-        }
-    }
-}
+use crate::workspace::{WorkspaceState, WorkspaceView};
 
 pub(crate) type ReplySender = Sender<Result<Reply, WorkspaceError>>;
 
@@ -195,5 +136,25 @@ impl WorkspaceHandle {
             // that gives up here would blank the UI over a writer panic.
             Err(poisoned) => Arc::clone(&poisoned.into_inner()),
         }
+    }
+}
+
+pub(crate) fn refuse_unknown_tab(reply: ReplySender) {
+    let _ = reply.send(Err(WorkspaceError::Failed(
+        "no loaded tab has that key".into(),
+    )));
+}
+
+pub(crate) fn publish(view: &RwLock<Arc<WorkspaceView>>, state: &WorkspaceState) {
+    let next = Arc::new(state.view().clone());
+    match view.write() {
+        Ok(mut current) => *current = next,
+        Err(poisoned) => *poisoned.into_inner() = next,
+    }
+}
+
+pub(crate) fn broadcast(subscribers: &Mutex<Vec<Sender<Event>>>, event: Event) {
+    if let Ok(mut subscribers) = subscribers.lock() {
+        subscribers.retain(|sender| sender.send(event.clone()).is_ok());
     }
 }

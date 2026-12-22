@@ -8,7 +8,7 @@ use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use super::{actor_over, content_of, load, with_root, working_tab, RAW, WAIT};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{Command, Reply};
 use crate::worktree::Write;
 use crate::{spawn, WorkspaceHandle};

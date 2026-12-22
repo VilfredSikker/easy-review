@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::projects;
-use crate::app_records::sidebar::{GithubStatusRecord, PrInfo};
+use crate::app_records::sidebar::{ChangeHook, GithubStatusRecord, PrInfo};
 use anyhow::Result;
 use er_store::{Artifact, Loaded};
 

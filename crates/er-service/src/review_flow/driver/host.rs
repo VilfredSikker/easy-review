@@ -1,4 +1,4 @@
-use super::flow_notification_message;
+use super::notices::flow_notification_message;
 use crate::review_flow::arena::{
     ArenaRunControl, ArenaRunInputs, ArenaScope, ArenaStartParams, SeededStartParams,
 };

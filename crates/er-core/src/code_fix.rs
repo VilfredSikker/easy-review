@@ -8,6 +8,16 @@ pub const MAX_EXISTING_LINES: usize = 10;
 pub const MAX_IMPROVED_LINES: usize = 40;
 pub const MAX_FIX_BYTES: usize = 4096;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixEdit {
+    pub path: String,
+    pub line_start: usize,
+    pub before: Vec<String>,
+    pub expected: String,
+    pub after: Vec<String>,
+    pub replacement: String,
+}
+
 pub(crate) fn code_lines(code: &str) -> Vec<&str> {
     code.strip_suffix('\n')
         .unwrap_or(code)

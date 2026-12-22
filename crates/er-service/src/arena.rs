@@ -15,8 +15,8 @@ use er_github::ports::Ports;
 use er_store::kinds::workflow_record::ArenaWorkflow;
 use er_store::Scope;
 
-use crate::actor::WorkspaceDeps;
-use crate::handle::WorkspaceError;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::protocol::{ArenaCommand, ArenaContext, Reply};
 use crate::review_flow::arena::{
     self, ArenaBatchStartParams, ArenaDiffPreview, ArenaProgressState, ArenaRunControls,

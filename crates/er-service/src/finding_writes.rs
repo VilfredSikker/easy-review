@@ -3,7 +3,7 @@ use er_core::dispositions::{
     self, Answer, DispositionKind, FindingDisposition, FindingDispositions, Stamp,
 };
 
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::{ReviewArtifact, TabContext};
 
 fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {

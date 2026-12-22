@@ -30,11 +30,13 @@ use crate::tab_key::TabKey;
 use er_core::tabs_record::TabDescriptor;
 use er_github::ports::Ports;
 
-use crate::actor::{spawn, WorkspaceDeps};
+use crate::actor::spawn;
 use crate::app_records::AppOwner;
 use crate::app_registry::AppRegistry;
 use crate::content::TabContent;
-use crate::handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
+use crate::deps::WorkspaceDeps;
+use crate::error::{WorkspaceError, REPLY_TIMEOUT};
+use crate::handle::WorkspaceHandle;
 use crate::protocol::{Command, Event, Reply};
 use crate::run_worker::{self, FlowInputs, FlowRequest, RunReceiver, RunRequest, Worker};
 use crate::settings::{spawn_settings, SettingsHandle};
@@ -328,7 +330,7 @@ impl ServiceHost {
             config: Arc::new(move || Arc::clone(&settings.view().config)),
             notify,
             finished: Arc::new(move |task| {
-                let importance = crate::tasks::committed_importance(task.row);
+                let importance = crate::risk_reload::committed_importance(task.row);
                 if !importance && !crate::setup::take_committed_setup(task.row) {
                     return;
                 }
@@ -337,7 +339,7 @@ impl ServiceHost {
                         .get(&entry.descriptor.workspace_key())
                         .cloned()
                 };
-                let reloaded = crate::tasks::reload_risk_rules(
+                let reloaded = crate::risk_reload::reload_risk_rules(
                     &registry.tabs_view(),
                     task.target,
                     &rules,

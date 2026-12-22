@@ -30,10 +30,12 @@ pub mod card_asks;
 mod changed_since;
 pub mod config;
 mod content;
+mod deps;
 pub mod dev_log;
 mod diff_resource;
 mod diff_reuse;
 mod effect;
+mod error;
 mod file_texts;
 pub mod finding_fix;
 mod finding_writes;
@@ -65,6 +67,7 @@ pub mod pr_actions;
 pub mod pr_bot;
 mod pr_posts;
 mod pr_resource;
+mod pr_stack;
 mod protocol;
 mod recent_prs;
 pub mod repo_profile;
@@ -72,6 +75,7 @@ mod review_export;
 pub mod review_flow;
 mod review_json;
 mod reviewed_resource;
+pub mod risk_reload;
 mod run_worker;
 pub mod runs;
 mod settings;
@@ -95,7 +99,7 @@ mod watch;
 mod workspace;
 mod worktree;
 
-pub use actor::{spawn, WorkspaceDeps};
+pub use actor::spawn;
 pub use ai_extras::{AiExtras, OtherBucketFacts};
 pub use ai_labels::{ai_labels, AiLabels};
 pub use annotations_resource::{
@@ -108,20 +112,22 @@ pub use app_registry::{
 pub use ask_context::{ask_raw_diff, ask_scope};
 pub use content::{
     refused_as_moved, AiSection, DiffMeta, DiffOids, DiffSection, FreshnessSection, HistorySection,
-    PrSection, ReviewedSection, ScopeStats, SidecarStamp, StackRead, TabContent,
+    PrSection, ReviewedSection, ScopeStats, SidecarStamp, TabContent,
 };
+pub use deps::WorkspaceDeps;
 pub use diff_resource::{
     diff_load_error, diff_resource, diff_version, file_rule_tables, listed_files, DiffInputs,
 };
 pub use effect::{descriptor_bucket, tab_bucket};
 pub use er_core::clock;
+pub use er_core::freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
+pub use error::{WorkspaceError, REPLY_TIMEOUT};
 pub use flow_view::{
     current_review_diff, flow_context, review_flow_inputs, review_raw_diff, review_rules,
 };
 pub use flows::read_flow_run;
-pub use freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
 pub use github_comments::{edit_message, EARLIER_VERSION_POSTED};
-pub use handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};
+pub use handle::WorkspaceHandle;
 pub use host::{ReplyReceiver, ServiceHost};
 pub use hunks::{file_hunks, read_hunks, HunkRead};
 pub use job_rows::{job_rows, run_status, JobRows};
@@ -130,10 +136,12 @@ pub use pending_review::{read_pending_review, NO_REVIEWED_HEAD, OWN_PR_APPROVAL_
 pub use people_facts::PeopleFacts;
 pub use pr_posts::{review_write_message, with_review_hints};
 pub use pr_resource::{pr_resource, pr_version};
+pub use pr_stack::StackRead;
 pub use protocol::{
-    AcceptanceDiff, AnnotationKind, AnnotationTarget, ArenaCommand, ArenaContext, Command, Event,
-    FlowCommand, FlowContext, JobOutcome, OpenTarget, PrRef, Reply, ReviewArtifact, ReviewEvent,
-    ReviewLineTarget, SyncSource, TabContext,
+    AcceptanceDiff, AnchorUpdate, AnnotationKind, AnnotationTarget, ArenaCommand, ArenaContext,
+    Command, Event, FlowCommand, FlowContext, JobOutcome, NewUiAnnotation, OpenTarget,
+    PrActionRequest, PrRef, Reply, ReviewArtifact, ReviewEvent, ReviewLineTarget, SyncSource,
+    TabContext, UiAnnotationWrite, WorkspaceTarget,
 };
 pub use review_json::review_json_resource;
 pub use reviewed_resource::{
@@ -146,7 +154,7 @@ pub use tab_pr::stack_source_of;
 pub use tab_refresh::Reattachment;
 pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
 pub use ui_annotations::ui_annotations_version;
-pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceTarget, WorkspaceView};
+pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceView};
 
 #[cfg(test)]
 mod agent_runtime_tests;

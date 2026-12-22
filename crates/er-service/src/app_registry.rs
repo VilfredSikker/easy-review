@@ -38,8 +38,8 @@ use er_store::kinds::pr_open_cache::{
 use er_store::kinds::tabs_record::{load_tabs, save_tabs};
 
 use crate::content::TabContent;
+use crate::error::WorkspaceError;
 use crate::guard;
-use crate::handle::WorkspaceError;
 use crate::protocol::{Event, Reply};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

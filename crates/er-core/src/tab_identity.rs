@@ -32,6 +32,13 @@ impl DiffMode {
     }
 }
 
+pub const fn own_diff(mode: DiffMode) -> bool {
+    matches!(
+        mode,
+        DiffMode::History | DiffMode::Conflicts | DiffMode::Hidden
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewBucket {
     Branch,

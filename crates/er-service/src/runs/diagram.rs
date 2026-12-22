@@ -4,8 +4,9 @@
 
 use er_agent::prompts;
 use er_protocol::ErError;
+use er_store::scratch::bucket_dir;
 
-use super::{admit, bucket_dir, filtered, launch, review_raw, target, RunTab};
+use super::{admit, filtered, launch, review_raw, target, RunTab};
 use crate::tasks::{self, refused};
 
 /// A diagram request whose kind and prompt were checked. A front end builds

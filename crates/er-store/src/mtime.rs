@@ -14,13 +14,15 @@ const SIDECARS: [&str; 10] = [
     "professor.json",
 ];
 
+pub fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
 pub fn er_mtimes(er_dir: &str) -> Vec<(PathBuf, SystemTime)> {
     let er_dir = Path::new(er_dir);
     let mtime = |path: PathBuf| {
-        Some((
-            path.clone(),
-            std::fs::metadata(&path).ok()?.modified().ok()?,
-        ))
+        let mtime = modified(&path)?;
+        Some((path, mtime))
     };
     let mut found: Vec<_> = SIDECARS
         .iter()

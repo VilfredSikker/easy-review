@@ -439,19 +439,17 @@ fn a_ui_annotation_write_after_the_read_is_pushed_again() {
             .service
             .tab_content(tab.0, &tab.1)
             .expect("the branch view");
-        let write = er_service::ui_annotations::UiAnnotationWrite::Add(Box::new(
-            er_service::ui_annotations::NewUiAnnotation {
-                url: "/".into(),
-                selector: None,
-                bbox: [0.0, 0.0, 1.0, 1.0],
-                viewport: [800, 600],
-                text: "during".into(),
-                screenshot_data_url: None,
-                element_context: None,
-                dom_context: None,
-                id: Some("ui-during".into()),
-            },
-        ));
+        let write = er_service::UiAnnotationWrite::Add(Box::new(er_service::NewUiAnnotation {
+            url: "/".into(),
+            selector: None,
+            bbox: [0.0, 0.0, 1.0, 1.0],
+            viewport: [800, 600],
+            text: "during".into(),
+            screenshot_data_url: None,
+            element_context: None,
+            dom_context: None,
+            id: Some("ui-during".into()),
+        }));
         let written = desktop.service.send_and_wait(
             &crate::service::actor_key(&tab.1),
             er_service::Command::WriteUiAnnotations {

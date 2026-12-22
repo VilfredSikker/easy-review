@@ -17,9 +17,9 @@ use er_github::preview_read::diff_text_blob_id;
 use er_store::kinds::session;
 use er_store::{ArtifactStore, Loaded, Scope};
 
-use crate::actor::WorkspaceDeps;
 use crate::content::ContentPatch;
-use crate::handle::WorkspaceError;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::headless::pr_review_feedback::{
     resolve_thread_row, write_thread_reply, ReplyAnchor, ReplyPlace, ResolveOutcome, ThreadKind,
     ThreadReply,

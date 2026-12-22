@@ -14,7 +14,7 @@ use super::context::{
     content_ask_tab, finding_ask, reviewed_head, AskContext, AskHead, AskRev, AskTab,
 };
 use super::run::{parsed_for_finding, AskHooks, AskedTab};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::Command;
 use crate::{TabContent, WorkspaceHandle};
 

@@ -11,7 +11,7 @@ use er_core::review_flow::ReviewFlow;
 use er_github::ports::Ports;
 
 use super::{FlowRunner, Flows};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::handle::ActorMsg;
 use crate::protocol::FlowContext;
 

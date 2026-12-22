@@ -14,7 +14,8 @@ pub mod remote_pr_open_cache;
 pub mod sidebar;
 pub mod status_fetch;
 
-pub use app_owner::{AppOwner, ChangeHook, SidebarOwner};
+pub use app_owner::{AppOwner, SidebarOwner};
+pub use sidebar::ChangeHook;
 
 /// Registers the three app records the store keeps for the desktop alone.
 /// The shared composition, which the TUI and MCP use, leaves them out.

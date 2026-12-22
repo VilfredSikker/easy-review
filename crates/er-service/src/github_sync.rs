@@ -2,12 +2,12 @@ use er_core::annotations::WrittenPayload;
 use er_core::diff::parse_diff;
 use er_store::Scope;
 
-use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw_with};
 use crate::content::ContentPatch;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
 use crate::github_posts::sync::{apply_comment_sync, fetch_comment_sync, CommentSyncContext};
-use crate::handle::WorkspaceError;
 use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
 pub(crate) enum Fetched {

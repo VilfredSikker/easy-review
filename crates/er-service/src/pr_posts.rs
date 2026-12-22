@@ -9,13 +9,13 @@
 
 use er_core::diff::{parse_diff, DiffFile};
 
-use crate::actor::WorkspaceDeps;
 use crate::annotations::fetch_raw;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::github_comments::{post, post_with};
 use crate::github_posts::post::PrPostTarget;
 use crate::github_posts::session::NewGitHubComment;
 use crate::github_sync::{pr_target, Fetched};
-use crate::handle::WorkspaceError;
 use crate::pending_review::{refuse_moved_head, refuse_own_pr};
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 

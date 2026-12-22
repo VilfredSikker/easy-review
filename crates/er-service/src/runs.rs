@@ -18,6 +18,7 @@ use er_core::tab_identity::DiffMode;
 use er_core::task_target::BackgroundTaskTarget;
 use er_github::ports::Ports;
 use er_protocol::ErError;
+use er_store::scratch::bucket_dir;
 
 use crate::content::TabContent;
 use crate::tab_identity::tour_bucket_er_dir;
@@ -510,18 +511,6 @@ pub(crate) fn target(content: &TabContent, er_dir: String, scope: String) -> Bac
 
 pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, ErError> {
     resolve_review_scope_in(scope, content.tab.mode).map_err(refused)
-}
-
-pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::io::Result<()> {
-    let store = er_store::layout::store();
-    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
-    match below {
-        None => store.create_bucket_dir(&scope),
-        Some(dir) => {
-            let dir = er_store::RelPath::new(dir).map_err(std::io::Error::other)?;
-            store.create_scratch_dir(&scope, &dir)
-        }
-    }
 }
 
 fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {

@@ -14,9 +14,10 @@ use std::thread;
 
 use crate::tab_key::TabKey;
 
-use crate::actor::{broadcast, publish, WorkspaceDeps};
 use crate::content::{ContentPatch, ReloadedAi, TabContent};
-use crate::handle::{ActorMsg, ReplySender, WorkspaceError};
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
+use crate::handle::{broadcast, publish, ActorMsg, ReplySender};
 use crate::protocol::{Event, Reply};
 use crate::workspace::{WorkspaceState, WorkspaceView};
 

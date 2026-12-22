@@ -77,7 +77,7 @@ fn run_pr_action(
         number: pr.number,
     };
     er_service::pr_actions::still_shown(&pr, &owner, &repo, number).map_err(refused)?;
-    let action = er_service::pr_actions::PrActionRequest::from_wire(action).map_err(refused)?;
+    let action = er_service::PrActionRequest::from_wire(action).map_err(refused)?;
     let (_, tab) = content_routes::keyed_content(desktop, key, None).map_err(refused)?;
     let status = (owner.clone(), repo.clone(), number);
     let command = er_service::Command::RunGithubPrAction {

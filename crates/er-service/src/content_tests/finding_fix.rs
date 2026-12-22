@@ -8,7 +8,8 @@ use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;
 
 use super::*;
-use crate::finding_fix::{apply_command, FixEdit};
+use crate::finding_fix::apply_command;
+use er_core::code_fix::FixEdit;
 
 const MOVED: &str = "\
 diff --git a/src/b.rs b/src/b.rs
@@ -235,7 +236,7 @@ fn apply_refuses_while_an_agent_holds_the_tree() -> anyhow::Result<()> {
         let at = loaded(repo, WORKING)?;
         let content = content_of(&at.handle.view(), at.key)?;
         let repo_root = content.context.repo_root.as_str();
-        let kind = crate::runs::fix::FIX_FINDINGS_COMMAND;
+        let kind = crate::runs::tree::FIX_FINDINGS_COMMAND;
         let rows = [running(kind, repo_root)];
         let refused = apply_command(&content, &rows, "matches".into()).unwrap_err();
         assert!(refused.contains("already"), "{kind}: {refused}");
@@ -405,7 +406,7 @@ fn apply_rechecks_the_live_tasks_under_its_lock() -> anyhow::Result<()> {
         let alias = format!("{}/.", ctx.repo_root);
 
         let refused = crate::finding_fix::apply(&ctx, "matches", &edit, || {
-            vec![running(crate::runs::fix::FIX_FINDINGS_COMMAND, &alias)]
+            vec![running(crate::runs::tree::FIX_FINDINGS_COMMAND, &alias)]
         })
         .unwrap_err()
         .to_string();

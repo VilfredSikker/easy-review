@@ -31,13 +31,13 @@ use er_core::config::{normalize_effort, AiSelection, ErConfig};
 use er_core::model_discovery::{overlay_discovered_models, DiscoveredModel};
 use er_core::risk_rules::RiskRuleTable;
 
-use crate::actor::WorkspaceDeps;
 use crate::config::{
     adopt_config_noting, config_hub_view, config_pair_load_banner, config_pair_load_failed,
     hub_edits, save_config_pair_to, ConfigHubView, ConfigLoadError, ModelUpsert, ProviderUpsert,
 };
+use crate::deps::WorkspaceDeps;
+use crate::error::{WorkspaceError, REPLY_TIMEOUT};
 use crate::guard::ActorThread;
-use crate::handle::{WorkspaceError, REPLY_TIMEOUT};
 use crate::protocol::Event;
 
 #[derive(Clone, Debug)]

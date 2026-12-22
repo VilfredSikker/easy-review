@@ -8,8 +8,8 @@ use er_git::FakeGit;
 use er_github::ports::Ports;
 use er_github::{FakeGitHub, GhError, PendingReview, PendingReviewComment};
 
-use crate::actor::WorkspaceDeps;
-use crate::handle::WorkspaceError;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::protocol::{
     Command, Event, PrRef, Reply, ReviewEvent, ReviewLineTarget, SyncSource, TabContext,
 };

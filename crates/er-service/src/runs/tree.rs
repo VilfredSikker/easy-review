@@ -11,7 +11,9 @@ pub(crate) fn checked_out(content: &crate::content::TabContent) -> Option<&str> 
     }
 }
 
-pub(crate) const TREE_EDITORS: [&str; 1] = [super::fix::FIX_FINDINGS_COMMAND];
+pub const FIX_FINDINGS_COMMAND: &str = "fix-findings";
+
+pub(crate) const TREE_EDITORS: [&str; 1] = [FIX_FINDINGS_COMMAND];
 
 pub(crate) fn tree_conflicts(name: &str) -> &'static [&'static str] {
     if TREE_EDITORS.contains(&name) {

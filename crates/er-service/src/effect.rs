@@ -11,7 +11,7 @@ use std::sync::Arc;
 use er_core::diff::{CompactionConfig, DiffFile, DiffFileHeader};
 use er_core::diff_load;
 use er_core::preview_key::StampSource;
-use er_core::tab_identity::{DiffMode, ResolvedTab, ReviewBucket};
+use er_core::tab_identity::{own_diff, DiffMode, ResolvedTab, ReviewBucket};
 use er_core::tab_refresh::compute_stale_files;
 use er_core::tabs_record::TabDescriptor;
 use er_git::diff_load::parse_lazy_file;
@@ -19,7 +19,6 @@ use er_git::preview_stamps::capture_stamps;
 use er_github::diff_load::{fetch_pr_refresh_with, fetch_raw_with_preview_head, PrRefreshInputs};
 use er_store::kinds::session;
 
-use crate::actor::WorkspaceDeps;
 use crate::ai_extras::read_extras;
 use crate::annotations::failed;
 use crate::content::preview_inputs;
@@ -27,12 +26,12 @@ use crate::content::{
     read_stamped, AiSection, DiffMeta, DiffSection, LoadedDiff, LoadedTab, PrSection, ReloadedAi,
     ScopeStats, SidecarStamp, TabContent,
 };
+use crate::deps::WorkspaceDeps;
 use crate::diff_reuse::{self, DiffFetch, KeptDiff};
+use crate::error::WorkspaceError;
 use crate::file_texts::TextSource;
-use crate::freshness::RemoteTips;
-use crate::handle::WorkspaceError;
-use crate::history::{own_diff, HistoryInput};
-use crate::protocol::{OpenTarget, TabContext};
+use crate::history::HistoryInput;
+use crate::protocol::{OpenTarget, TabContext, WorkspaceTarget};
 use crate::tab_ai::{assemble_tab_ai, TabAiLoad};
 use crate::tab_identity::{
     cross_tour_bucket_er_dir, managed_root, pr_bucket_er_dir, resolve_descriptor,
@@ -40,7 +39,7 @@ use crate::tab_identity::{
 };
 use crate::tab_pr::{load_pr, PrLoad};
 use crate::tab_refresh::{self, AnchorOwner};
-use crate::workspace::WorkspaceTarget;
+use er_core::freshness::RemoteTips;
 
 pub(crate) fn resolve_target(
     deps: &WorkspaceDeps,
@@ -226,6 +225,32 @@ pub(crate) struct LoadInput {
     pub kept: Option<KeptDiff>,
     pub warmed: Option<(String, Option<String>)>,
     pub background: bool,
+}
+
+pub(crate) fn reload_input(content: &TabContent, mode: DiffMode) -> LoadInput {
+    let mut tab = content.tab.clone();
+    tab.mode = mode;
+    LoadInput {
+        tab,
+        auto_unmark: true,
+        recheck_branch: true,
+        fetch_pr_refs: false,
+        pr_refs_fetched: content.pr_refs_fetched,
+        prev_ai: Some(Arc::clone(&content.ai)),
+        prev_branch_diff_hash: content.diff.meta.branch_diff_hash.clone(),
+        expanded: content.diff.expanded.clone(),
+        context: content.diff.context.clone(),
+        prev_pr: Some(Arc::clone(&content.pr)),
+        refresh_pr: false,
+        adopt_head_oid: None,
+        tips: content.freshness.value.tips.clone(),
+        history: HistoryInput::carried(content.history.clone()),
+        prev_meta: Some(Arc::clone(&content.diff.meta)),
+        committed_unpushed: content.diff.meta.committed_unpushed,
+        kept: None,
+        warmed: None,
+        background: false,
+    }
 }
 
 fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {

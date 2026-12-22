@@ -3,11 +3,11 @@ use std::fmt::Write as _;
 use er_core::review::{Finding, RiskLevel};
 use er_protocol::ErError;
 
-use super::tree::{checked_out, holding_checkout, tree_busy, tree_edit_blocked};
+use super::tree::{
+    checked_out, holding_checkout, tree_busy, tree_edit_blocked, FIX_FINDINGS_COMMAND,
+};
 use super::{agent, target, RunTab};
 use crate::tasks::refused;
-
-pub const FIX_FINDINGS_COMMAND: &str = "fix-findings";
 
 pub const FIX_CAP: usize = 20;
 

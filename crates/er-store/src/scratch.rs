@@ -91,6 +91,18 @@ impl ArtifactStore {
     }
 }
 
+pub fn bucket_dir(er_dir: &str, below: Option<&Path>) -> io::Result<()> {
+    let store = crate::layout::store();
+    let scope = Scope::dir(er_dir).map_err(io::Error::other)?;
+    match below {
+        None => store.create_bucket_dir(&scope),
+        Some(dir) => {
+            let dir = RelPath::new(dir).map_err(io::Error::other)?;
+            store.create_scratch_dir(&scope, &dir)
+        }
+    }
+}
+
 fn is_scratch(file: &RelPath) -> bool {
     SCRATCH_FILES
         .iter()

@@ -7,7 +7,7 @@ use er_git::FakeGit;
 use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{AnnotationTarget, Command, OpenTarget, Reply, TabContext};
 use crate::{spawn, WorkspaceHandle};
 

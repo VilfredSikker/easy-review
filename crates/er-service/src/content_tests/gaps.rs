@@ -431,7 +431,7 @@ fn a_load_applies_over_a_reload_but_not_over_a_write() -> Result<(), PatchRefuse
         diff_revision: 0,
     });
     state.apply_patch(ContentPatch::Ai { key, since, ai })?;
-    let stack = Box::new(crate::content::StackRead {
+    let stack = Box::new(crate::pr_stack::StackRead {
         source: er_github::gh_stack::StackSource::Checkout("/repo".into()),
         branch: "feature".into(),
         info: er_github::gh_stack::StackInfo::Unavailable(String::new()),

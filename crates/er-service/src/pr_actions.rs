@@ -4,53 +4,13 @@
 //! `gh`. Every call names the repository, a merge pins the head the page
 //! showed, and fork PRs keep their branch (ADR 0040).
 
-use er_github::actions::{MergeMethod, PrAction};
+use er_github::actions::PrAction;
 use er_github::{GhError, GitHub};
-use serde::Deserialize;
 
-use crate::actor::WorkspaceDeps;
 use crate::app_records::sidebar::GithubStatusRecord;
-use crate::handle::WorkspaceError;
-use crate::protocol::{PrRef, Reply};
-
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PrActionRequest {
-    Merge {
-        method: MergeMethod,
-        #[serde(default)]
-        auto: bool,
-        /// Merge now past unmet requirements; offered only to a viewer GitHub
-        /// lets bypass the base branch's rules.
-        #[serde(default)]
-        admin: bool,
-        /// The head commit the card showed; GitHub refuses the merge if the
-        /// branch moved since.
-        expected_head: String,
-        #[serde(default)]
-        delete_branch: bool,
-    },
-    DisableAutoMerge,
-    UpdateBranch {
-        #[serde(default)]
-        rebase: bool,
-    },
-    Close,
-    Reopen,
-    MarkReady,
-    ConvertToDraft,
-    DeleteBranch,
-    RestoreBranch,
-}
-
-impl PrActionRequest {
-    /// The wire action, which keeps the merge box's field names.
-    pub fn from_wire(action: &er_protocol::PrAction) -> Result<Self, String> {
-        serde_json::to_value(action)
-            .and_then(serde_json::from_value)
-            .map_err(|e| e.to_string())
-    }
-}
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
+use crate::protocol::{PrActionRequest, PrRef, Reply};
 
 fn matches(pr: &PrRef, owner: &str, repo: &str, number: u64) -> bool {
     pr.number == number

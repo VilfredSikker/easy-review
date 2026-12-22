@@ -7,7 +7,7 @@ use er_github::testing::ScriptedRunner;
 use er_github::{CliGitHub, GhCall, GhRunner};
 
 use super::github_sync::{pr_tab, WAIT};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{Command, ReviewEvent, SyncSource, TabContext};
 use crate::spawn;
 

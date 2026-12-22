@@ -5,7 +5,7 @@ use er_github::ports::Ports;
 use er_github::{CreatedComment, FakeGitHub, GhError, PendingReview, PrLookup};
 
 use super::github_sync::{calls_named, line_two, overview, pr_tab, RAW, WAIT};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::github_posts::post::NO_PR_FOR_COMMENT;
 use crate::protocol::{
     AnnotationTarget, Command, PrRef, Reply, ReviewEvent, SyncSource, TabContext,

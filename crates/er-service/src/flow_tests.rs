@@ -22,7 +22,7 @@ use er_git::FakeGit;
 use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{AcceptanceDiff, Command, Event, FlowCommand, FlowContext, Reply};
 use crate::{spawn, WorkspaceHandle, WorkspaceView};
 

@@ -143,7 +143,6 @@ disk-access = { allow = [
   "crates/er-service/src/agent_jobs/sidecar_upload.rs",
   "crates/er-service/src/agent_jobs/stage_job.rs",
   "crates/er-service/src/card_asks/context.rs",
-  "crates/er-service/src/content.rs",
   "crates/er-service/src/first_launch.rs",
   "crates/er-service/src/headless/diagram_upload.rs",
   "crates/er-service/src/headless/pr_resolve.rs",

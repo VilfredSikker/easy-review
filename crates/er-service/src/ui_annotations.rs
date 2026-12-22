@@ -5,55 +5,15 @@
 //! reads the bucket. The file is no store kind, so the lock is the workspace's
 //! own and not the store's scope lock.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 
 use er_store::kinds::ui_annotations::{load_ui_annotations, save_ui_annotations, UiAnnotation};
 
-use crate::actor::WorkspaceDeps;
 use crate::annotations::Written;
-use crate::content::ContentPatch;
-use crate::handle::WorkspaceError;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct NewUiAnnotation {
-    pub url: String,
-    pub selector: Option<String>,
-    pub bbox: [f64; 4],
-    pub viewport: [u32; 2],
-    pub text: String,
-    pub screenshot_data_url: Option<String>,
-    pub element_context: Option<String>,
-    pub dom_context: Option<serde_json::Value>,
-    pub id: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-pub struct AnchorUpdate {
-    pub id: String,
-    pub fresh: bool,
-    #[serde(default)]
-    pub new_box: Option<[f64; 4]>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum UiAnnotationWrite {
-    Add(Box<NewUiAnnotation>),
-    Screenshot { id: String, data_url: String },
-    Delete { id: String },
-    Clear { page_url: Option<String> },
-    Anchors(Vec<AnchorUpdate>),
-}
-
-/// A bucket's rows as a tab publishes them. `seq` is the last write the rows
-/// hold, so a load read before a write never replaces the rows it saved.
-#[derive(Clone, Debug, Default)]
-pub struct UiSection {
-    pub revision: u64,
-    pub seq: u64,
-    pub rows: Arc<Vec<UiAnnotation>>,
-}
+use crate::content::{ContentPatch, UiRows};
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
+use crate::protocol::{AnchorUpdate, NewUiAnnotation, UiAnnotationWrite};
 
 /// `ui_annotations(tab)`'s version: the rows' revision, or the load that
 /// chose the bucket. Both only rise, so a write or a move to another bucket
@@ -62,29 +22,7 @@ pub fn ui_annotations_version(content: &crate::content::TabContent) -> u64 {
     content.ui.revision.max(content.mode_revision)
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct UiRows {
-    pub rows: Vec<UiAnnotation>,
-    pub seq: u64,
-}
-
 static UI_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// One write lock per bucket, shared by the actors built from one
-/// `WorkspaceDeps`.
-#[derive(Clone, Default)]
-pub(crate) struct BucketLocks(Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>);
-
-impl BucketLocks {
-    pub(crate) fn holding<T>(&self, er_dir: &str, f: impl FnOnce() -> T) -> T {
-        let lock = {
-            let mut locks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(locks.entry(er_dir.to_string()).or_default())
-        };
-        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        f()
-    }
-}
 
 /// The rows in `er_dir`, read under its lock so the sequence they carry
 /// covers every write saved before them.

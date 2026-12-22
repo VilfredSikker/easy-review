@@ -41,8 +41,8 @@ use crate::app_records::projects::{
     self, ProjectRecord, ProjectReviewSettingsPatch, ProjectsFile, TabProjectRef,
 };
 use crate::app_records::sidebar::{
-    self, BranchInfo, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo, ProjectMeta,
-    WorktreeRecord,
+    self, BranchInfo, ChangeHook, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo,
+    ProjectMeta, WorktreeRecord,
 };
 use er_git::Git;
 use er_github::GitHub;
@@ -111,8 +111,6 @@ pub struct AppOwner {
     change_hook: OnceLock<Box<ChangeHook>>,
     notifier: OnceLock<Box<Notifier>>,
 }
-
-pub type ChangeHook = dyn Fn(&str, &[(&str, String)]) + Send + Sync;
 
 #[derive(Default)]
 struct Published {

@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 use er_github::ports::Ports;
 use er_github::{FakeGitHub, GhError};
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::effect::resolve_target;
+use crate::error::WorkspaceError;
 use crate::guard::TRIPS;
-use crate::handle::WorkspaceError;
 use crate::protocol::{Command, Event, OpenTarget, Reply};
 use crate::{spawn, WorkspaceHandle};
 
@@ -196,6 +196,7 @@ fn the_actor_loop_never_dereferences_a_port() {
         ("content.rs", include_str!("content.rs")),
         ("workspace.rs", include_str!("workspace.rs")),
         ("sidecar_reload.rs", include_str!("sidecar_reload.rs")),
+        ("handle.rs", include_str!("handle.rs")),
     ] {
         for forbidden in [".github", ".git", "CliGit", "CliGitHub"] {
             assert!(
@@ -273,8 +274,8 @@ mod annotations {
     use er_github::ports::Ports;
     use er_github::FakeGitHub;
 
-    use crate::actor::WorkspaceDeps;
-    use crate::handle::WorkspaceError;
+    use crate::deps::WorkspaceDeps;
+    use crate::error::WorkspaceError;
     use crate::protocol::{
         AnnotationKind, AnnotationTarget, Command, OpenTarget, Reply, TabContext,
     };

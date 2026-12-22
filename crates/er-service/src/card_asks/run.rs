@@ -27,7 +27,7 @@ use super::{
     DEFAULT_ASK_AI_PROMPT, VALIDATE_CARD_AI_PROMPT,
 };
 use crate::content::TabContent;
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, Reply, TabContext};
 
 #[derive(Clone)]

@@ -12,15 +12,8 @@ use er_git::history::{self, HistorySource};
 use er_git::{CommitInfo, Git};
 use er_github::history::{commit_diff, CommitDiff};
 
-use crate::actor::WorkspaceDeps;
 use crate::content::HistorySection;
-
-pub(crate) const fn own_diff(mode: DiffMode) -> bool {
-    matches!(
-        mode,
-        DiffMode::History | DiffMode::Conflicts | DiffMode::Hidden
-    )
-}
+use crate::deps::WorkspaceDeps;
 
 pub(crate) struct HistoryInput {
     pub prev: Option<Arc<HistorySection>>,
@@ -62,7 +55,7 @@ pub(crate) struct OwnDiff {
     pub conflicts: Option<(bool, usize)>,
 }
 
-/// Loads the view `tab.mode` shows, which [`own_diff`] names. History lists
+/// Loads the view `tab.mode` shows, which [`own_diff`](er_core::tab_identity::own_diff) names. History lists
 /// its commits, keeping the list it held unless it was entered from the
 /// other source, and diffs the selected commit; a remote PR's commits are
 /// display-only, and a commit git cannot diff lists no files. Conflicts parse

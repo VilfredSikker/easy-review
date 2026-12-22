@@ -10,7 +10,7 @@ use std::time::Duration;
 use er_core::config::{ConfigFieldValue, ConfigHubFieldDto, RISK_RULE_PATCH_KEY};
 use er_github::ports::Ports;
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::settings::{spawn_settings, SaveSlot, SettingsCommand, SettingsHandle, SettingsReply};
 
 const DEADLINE: Duration = Duration::from_secs(10);

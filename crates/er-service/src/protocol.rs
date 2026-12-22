@@ -14,13 +14,15 @@ use crate::tab_key::TabKey;
 use er_agent::job::{JobError, JobProgress};
 use er_agent::jobs::{JobId, JobResult, JobSubmission};
 use er_core::arena::model::{ArenaScope, ReviewerRef, Verdict};
+use er_core::code_fix::FixEdit;
 use er_core::config::ErConfig;
 use er_core::tab_identity::DiffMode;
 use er_core::tabs_record::TabDescriptor;
 use er_core::task_target::BackgroundTaskTarget;
+use er_github::actions::MergeMethod;
+use serde::Deserialize;
 
-use crate::freshness::RemoteTips;
-use crate::workspace::WorkspaceTarget;
+use er_core::freshness::RemoteTips;
 
 #[derive(Clone, Debug)]
 pub enum Command {
@@ -112,7 +114,7 @@ pub enum Command {
     },
     WriteUiAnnotations {
         context: TabContext,
-        write: crate::ui_annotations::UiAnnotationWrite,
+        write: UiAnnotationWrite,
     },
     ResolveThread {
         context: TabContext,
@@ -154,7 +156,7 @@ pub enum Command {
     ApplyFindingFix {
         context: TabContext,
         finding_id: String,
-        edit: crate::finding_fix::FixEdit,
+        edit: FixEdit,
     },
     /// Delete the threads linked to a finding; the finding stays.
     RemoveFindingThread {
@@ -336,7 +338,7 @@ pub enum Command {
     /// head from.
     RunGithubPrAction {
         pr: PrRef,
-        action: crate::pr_actions::PrActionRequest,
+        action: PrActionRequest,
         cached: Option<Box<crate::app_records::sidebar::GithubStatusRecord>>,
     },
 
@@ -776,6 +778,86 @@ impl OpenTarget {
             | Self::PrReview { repo_root, .. } => repo_root,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceTarget {
+    pub repo_root: String,
+    pub remote: String,
+    pub pr_number: Option<u64>,
+    pub branch: Option<String>,
+    pub label: String,
+    pub pr_state: Option<String>,
+}
+
+impl WorkspaceTarget {
+    pub fn workspace_key(&self) -> String {
+        er_core::tab_identity::workspace_key(Some(&self.repo_root), &self.remote)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PrActionRequest {
+    Merge {
+        method: MergeMethod,
+        #[serde(default)]
+        auto: bool,
+        #[serde(default)]
+        admin: bool,
+        expected_head: String,
+        #[serde(default)]
+        delete_branch: bool,
+    },
+    DisableAutoMerge,
+    UpdateBranch {
+        #[serde(default)]
+        rebase: bool,
+    },
+    Close,
+    Reopen,
+    MarkReady,
+    ConvertToDraft,
+    DeleteBranch,
+    RestoreBranch,
+}
+
+impl PrActionRequest {
+    pub fn from_wire(action: &er_protocol::PrAction) -> Result<Self, String> {
+        serde_json::to_value(action)
+            .and_then(serde_json::from_value)
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewUiAnnotation {
+    pub url: String,
+    pub selector: Option<String>,
+    pub bbox: [f64; 4],
+    pub viewport: [u32; 2],
+    pub text: String,
+    pub screenshot_data_url: Option<String>,
+    pub element_context: Option<String>,
+    pub dom_context: Option<serde_json::Value>,
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct AnchorUpdate {
+    pub id: String,
+    pub fresh: bool,
+    #[serde(default)]
+    pub new_box: Option<[f64; 4]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum UiAnnotationWrite {
+    Add(Box<NewUiAnnotation>),
+    Screenshot { id: String, data_url: String },
+    Delete { id: String },
+    Clear { page_url: Option<String> },
+    Anchors(Vec<AnchorUpdate>),
 }
 
 /// The actor's answer to one command. No `Eq`: an estimate carries prices.
