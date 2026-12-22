@@ -123,6 +123,7 @@ disk-access = { allow = [
   "crates/er-agent/src/env_path.rs",
   "crates/er-agent/src/job_staging.rs",
   "crates/er-agent/src/test_support.rs",
+  "crates/er-desktop/src/browser_native.rs",
   "crates/er-desktop/src/direct/export.rs",
   "crates/er-desktop/src/direct/os.rs",
   "crates/er-desktop/src/direct/terminal.rs",
