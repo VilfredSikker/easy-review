@@ -140,7 +140,7 @@ impl EditorCommand {
 
 fn editor_words(editor: &str) -> Vec<String> {
     let editor = editor.trim();
-    if Path::new(editor).is_file() {
+    if er_store::mtime::modified(Path::new(editor)).is_some() {
         return vec![editor.to_string()];
     }
     split_words(editor).unwrap_or_else(|| vec![editor.to_string()])

@@ -1,8 +1,8 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
-use crate::root::{
-    private_storage_root, storage_base, storage_root, storage_root_override, ROOT_VERSION_DIR,
-};
+use crate::root::{storage_base, storage_root, storage_root_override, ROOT_VERSION_DIR};
 use crate::{Artifact, ArtifactKey, ArtifactStore, Loaded, Scope, StoreError};
 
 #[derive(Clone, Debug)]
@@ -34,6 +34,43 @@ impl ErRoot {
     pub fn debug_log_path(&self) -> String {
         format!("{}/debug-agent.log", self.er_dir())
     }
+}
+
+fn private_storage_root() -> PathBuf {
+    static CLOSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let root = storage_root();
+    let mut closed = CLOSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !closed.contains(&root) {
+        if let Err(error) = close_to_others(&root) {
+            log::warn!("could not make {} private: {error}", root.display());
+        }
+        closed.insert(root.clone());
+    }
+    root
+}
+
+#[cfg(unix)]
+fn close_to_others(root: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    const OTHERS: u32 = 0o077;
+    const STICKY: u32 = 0o1000;
+    let _ = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root);
+    let Ok(metadata) = std::fs::metadata(root) else {
+        return Ok(());
+    };
+    let mode = metadata.permissions().mode();
+    if mode & OTHERS == 0 || mode & STICKY != 0 {
+        return Ok(());
+    }
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn close_to_others(_root: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 pub fn read_found<T: Artifact>(er_dir: &str, slot: T::Slot) -> Option<T> {

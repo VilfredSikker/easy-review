@@ -8,6 +8,8 @@ pub mod diff_load;
 mod error;
 mod fake;
 pub mod history;
+#[cfg(unix)]
+mod os_launch;
 pub mod preview_stamps;
 pub mod slug;
 mod snapshot;

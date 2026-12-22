@@ -3747,7 +3747,10 @@ mod bounded_draw_tests {
     }
 
     fn wrapped_bundle() -> (Scene, String) {
-        let content: String = (0..10_000).map(|n| format!("v{n}=f({n}); ")).collect();
+        let content = (0..10_000).fold(String::new(), |mut text, n| {
+            let _ = std::fmt::Write::write_fmt(&mut text, format_args!("v{n}=f({n}); "));
+            text
+        });
         let mut scene = section_scene();
         scene.config.display.wrap_lines = true;
         scene.files(vec![file(

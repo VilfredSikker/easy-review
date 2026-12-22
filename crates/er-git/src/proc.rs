@@ -43,24 +43,9 @@ fn kill_child(child: &mut Child) {
 fn kill_group(child: &mut Child) {
     #[cfg(unix)]
     for signal in ["TERM", "KILL"] {
-        signal_group(child.id(), signal);
+        crate::os_launch::signal_group(child.id(), signal);
     }
     let _ = child.kill();
-}
-
-#[cfg(unix)]
-fn signal_group(leader: u32, signal: &str) {
-    for bin in ["/bin/kill", "/usr/bin/kill"] {
-        let ran = Command::new(bin)
-            .args(["-s", signal, "--", &format!("-{leader}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok();
-        if ran {
-            return;
-        }
-    }
 }
 
 fn run(
