@@ -496,7 +496,7 @@ fn a_scoped_run_sends_one_notice() {
             focus_prompt: None,
         };
         let told = super::on_a_thread(&state, "the scoped run", move |state| {
-            let effects = crate::resources::send::Effects {
+            let effects = crate::resources::routed::Effects {
                 notify: &|_, _| {},
                 check_update: || panic!("no update check in this test"),
                 webviews: &crate::browser_webview::NoWebviews,

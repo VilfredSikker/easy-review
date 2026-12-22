@@ -35,9 +35,7 @@ pub mod ai {
         AiState, PanelContent, ReviewFocus,
     };
     pub use er_core::annotations::AI_ACTION_ELABORATE;
-    pub use er_core::attach::{
-        detached_items, AnnotationKind, DetachReason, DetachedItem, Place, Placement,
-    };
+    pub use er_core::attach::{detached_items, DetachedItem};
     pub use er_core::comments::{
         count_eligible_github_comments, CommentRef, CommentType, HintType,
     };
@@ -45,6 +43,7 @@ pub mod ai {
     pub use er_core::experts::list_ai_reviewers;
     pub use er_core::experts::EXPERTS;
     pub use er_core::open_findings::OpenFindings;
+    pub use er_core::place::{AnnotationKind, DetachReason, Place, Placement};
     pub use er_core::review::{
         Confidence, ErFileReview, Finding, FindingMark, FixAnchor, InlineLayers, RiskLevel,
     };

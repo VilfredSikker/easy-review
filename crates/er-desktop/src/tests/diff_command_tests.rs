@@ -7,7 +7,8 @@ use er_service::test_support::er_core;
 use super::diff_resource_tests::{fake_ports, state_over, with_storage};
 use super::on_a_thread;
 use crate::resources::content_routes;
-use crate::resources::send::{apply, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::apply;
 use crate::state::DesktopState;
 
 pub(super) fn with_tab(test: impl FnOnce(&DesktopState, (TabKey, TabDescriptor))) {

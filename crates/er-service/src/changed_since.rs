@@ -1,6 +1,6 @@
-use er_core::attach::Placement;
 use er_core::changed_since::{changed_since, CodeNow, SavedCode};
 use er_core::comments::CommentRef;
+use er_core::place::Placement;
 use er_core::preview_key::file_text_key;
 
 use crate::content::TabContent;

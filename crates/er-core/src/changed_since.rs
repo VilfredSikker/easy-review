@@ -1,7 +1,7 @@
 use crate::annotations::side_range_text;
-use crate::attach::{Place, Placement};
 use crate::comments::CommentRef;
 use crate::diff::DiffHunk;
+use crate::place::{Place, Placement};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SavedCode<'a> {
@@ -90,8 +90,8 @@ fn lines_differ(then: &[&str], now: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::attach::DetachReason;
     use crate::diff::parse_diff;
+    use crate::place::DetachReason;
 
     const RAW: &str = "\
 diff --git a/src/a.rs b/src/a.rs

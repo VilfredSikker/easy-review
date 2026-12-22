@@ -7,7 +7,7 @@ use std::sync::Arc;
 use er_protocol::{Ack, Command, ResourceChanged, ResourceKey, ResourceVersion};
 use er_service::app_records::auto_triage::AutoTriageContext;
 
-use super::send::Routed;
+use super::routed::Routed;
 use crate::state::DesktopState;
 
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {

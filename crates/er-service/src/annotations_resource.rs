@@ -6,10 +6,10 @@
 use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
-use er_core::attach::{AnnotationKind, DetachReason, Place, Placement};
 use er_core::comments::CommentRef;
 use er_core::config::ErConfig;
 use er_core::file_rows::{finding_is_escalated, severity_str};
+use er_core::place::{AnnotationKind, DetachReason, Place, Placement};
 use er_core::review::{Finding, FindingMark, RiskLevel};
 use er_core::tab_identity::DiffMode;
 use er_core::tour::ErTour;

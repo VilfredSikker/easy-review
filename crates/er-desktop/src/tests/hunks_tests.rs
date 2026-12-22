@@ -11,7 +11,8 @@ use super::diff_resource_tests::{fake_git, listed, state_over, with_storage};
 use super::watcher_tests::{canonical, git};
 use crate::resources;
 use crate::resources::content_routes;
-use crate::resources::send::{apply, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::apply;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 

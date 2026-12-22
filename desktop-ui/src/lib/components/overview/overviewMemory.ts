@@ -1,5 +1,4 @@
 import type { Memory } from "$lib/protocol/generated/Memory";
-import type { MemoryEdit } from "$lib/protocol/generated/MemoryEdit";
 import type { MemoryRow } from "$lib/protocol/generated/MemoryRow";
 import type { PillTone } from "$lib/pillTone";
 
@@ -55,23 +54,4 @@ export function memoryView(data: Memory | null): MemoryView | null {
       };
     }),
   };
-}
-
-export function memoryEdit(value: unknown): MemoryEdit | null {
-  if (typeof value !== "object" || value === null) return null;
-  const edit = value as Record<string, unknown>;
-  const id = typeof edit.id === "string" ? edit.id : null;
-  const text = typeof edit.text === "string" ? edit.text.trim() : null;
-  switch (edit.kind) {
-    case "add":
-      return text ? { kind: "add", text } : null;
-    case "edit":
-      return id !== null && text ? { kind: "edit", id, text } : null;
-    case "set_enabled":
-      return id !== null && typeof edit.enabled === "boolean" ? { kind: "set_enabled", id, enabled: edit.enabled } : null;
-    case "delete":
-      return id !== null ? { kind: "delete", id } : null;
-    default:
-      return null;
-  }
 }

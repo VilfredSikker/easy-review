@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::artifact::Artifact;
-use crate::attach::{Place, Placement};
+use crate::place::{Place, Placement};
 use crate::professor::PROFESSOR_ID;
 
 #[derive(Debug, Clone)]
@@ -92,19 +92,6 @@ where
 }
 
 pub fn lenient_findings<'de, D>(deserializer: D) -> Result<Vec<Finding>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(raw
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect())
-}
-
-pub fn lenient_verdicts<'de, D>(
-    deserializer: D,
-) -> Result<Vec<super::arbiter::ArbiterVerdict>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {

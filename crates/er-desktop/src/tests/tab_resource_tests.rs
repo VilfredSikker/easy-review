@@ -18,7 +18,8 @@ use crate::browser_children::{
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{BrowserWebviewState, TabWebviews};
 use crate::resources::content_routes;
-use crate::resources::send::{apply, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::apply;
 use crate::state::DesktopState;
 use crate::view_state::ViewStateHandle;
 

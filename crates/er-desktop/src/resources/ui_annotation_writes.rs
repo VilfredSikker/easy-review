@@ -12,7 +12,7 @@ use er_service::ui_annotations::{self as service, UiAnnotationWrite};
 use er_service::Reply;
 
 use super::content_routes;
-use super::send::Routed;
+use super::routed::Routed;
 use crate::state::DesktopState;
 
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {

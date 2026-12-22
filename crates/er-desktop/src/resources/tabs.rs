@@ -7,7 +7,7 @@ use er_service::{resolve_tab_key, wire_tab_key, AppCommand};
 
 use super::content_routes;
 use super::pr_open_freshness::PrOpenHint;
-use super::send::{Effects, Routed};
+use super::routed::{Effects, Routed};
 use super::tab_open;
 use crate::browser_nav::normalize_address;
 use crate::browser_webview::{invalid_address, webview_step, TabWebviews, WebviewStep};
@@ -136,11 +136,46 @@ pub(super) fn opened(desktop: &DesktopState) -> Ack {
     tabs_moved(desktop, active.map(|key| wire_tab_key(key).0.to_string()))
 }
 
+pub(super) fn tabs(desktop: &DesktopState) -> (u64, Resource) {
+    let view = desktop.service.registry().tabs_view();
+    let rows: Vec<_> = view
+        .tabs
+        .iter()
+        .map(|entry| {
+            let content = desktop.service.tab_content(entry.key, &entry.descriptor);
+            er_service::live_tab_row(entry, content.as_deref(), |root| repo_slug(desktop, root))
+        })
+        .collect();
+    let plain = er_service::tabs_resource(&view);
+    let added: Vec<_> = rows
+        .iter()
+        .zip(&plain.tabs)
+        .filter(|(row, plain)| row != plain)
+        .map(|(row, _)| row.clone())
+        .collect();
+    let version = view.revision + desktop.live_tabs.observe(&added);
+    let tabs = er_protocol::Tabs {
+        tabs: rows,
+        active: plain.active,
+    };
+    (version, Resource::Tabs(tabs))
+}
+
+pub(super) fn tabs_version(desktop: &DesktopState) -> u64 {
+    tabs(desktop).0
+}
+
+fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
+    let ports = &desktop.ports;
+    let (owner, repo) = ports.github.get_repo_info(&*ports.git, root).ok()?;
+    Some(format!("{owner}/{repo}"))
+}
+
 fn tabs_moved(desktop: &DesktopState, created: Option<String>) -> Ack {
     Ack {
         changed: vec![ResourceChanged {
             key: ResourceKey::Tabs,
-            version: ResourceVersion(super::host::tabs_version(desktop)),
+            version: ResourceVersion(tabs_version(desktop)),
         }],
         created,
     }

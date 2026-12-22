@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use er_core::attach::Place;
+use er_core::place::Place;
 use er_core::review::{ErReview, FixAnchor};
 use er_store::sidecar_fixtures::write_sidecar_json;
 use serde_json::json;

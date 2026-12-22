@@ -320,7 +320,7 @@ impl TabContent {
             return None;
         }
         let mut state = self.ai.state.clone();
-        payload.clone().adopt(&mut state);
+        state.adopt(payload.clone());
         er_core::attach::apply_anchor_plan(&mut state, &self.ai.reattachment.plan);
         let stamp = self
             .ai

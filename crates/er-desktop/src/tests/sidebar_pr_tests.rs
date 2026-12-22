@@ -100,7 +100,7 @@ fn send(state: &DesktopState, command: Command) -> er_protocol::Ack {
     resources::send::apply(
         state,
         command,
-        &resources::send::Effects {
+        &resources::routed::Effects {
             notify: &|_, _| {},
             check_update: || panic!("no update check in this test"),
             webviews: &crate::browser_webview::NoWebviews,
@@ -319,7 +319,7 @@ fn every_pr_command_reaches_the_sidebar_owner() {
             let applied = resources::send::apply(
                 &state,
                 command.clone(),
-                &resources::send::Effects {
+                &resources::routed::Effects {
                     notify: &|_, _| {},
                     check_update: || panic!("no update check in this test"),
                     webviews: &crate::browser_webview::NoWebviews,
@@ -333,7 +333,7 @@ fn every_pr_command_reaches_the_sidebar_owner() {
             Command::RefreshProjectPrList {
                 project: "gone".into(),
             },
-            &resources::send::Effects {
+            &resources::routed::Effects {
                 notify: &|_, _| {},
                 check_update: || panic!("no update check in this test"),
                 webviews: &crate::browser_webview::NoWebviews,

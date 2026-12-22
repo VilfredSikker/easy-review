@@ -14,7 +14,8 @@ use serde_json::json;
 
 use super::annotation_write_tests::{annotations, view};
 use super::diff_command_tests::{send, with_tab};
-use crate::resources::send::{apply, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::apply;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::card_asks::PendingAiReply;

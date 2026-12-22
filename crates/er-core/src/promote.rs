@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn promote_posts_at_the_reattached_line_and_refuses_a_detached_finding() {
         let mut moved = finding();
-        moved.place = crate::attach::Place::Moved {
+        moved.place = crate::place::Place::Moved {
             hunk_index: Some(2),
             line_start: 14,
             line_end: None,
@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(promoted.hunk_index(), Some(2));
 
         let mut detached = finding();
-        detached.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
+        detached.place = crate::place::Place::detached(crate::place::DetachReason::LineGone);
         assert_eq!(
             promote_finding("a.rs", &detached, &[], None, SuggestView::NotPr).unwrap_err(),
             PromoteError::Detached
@@ -703,7 +703,7 @@ mod tests {
     #[test]
     fn suggest_spans_from_the_reattached_line() {
         let mut finding = fixed("a\nb", "c");
-        finding.place = crate::attach::Place::Moved {
+        finding.place = crate::place::Place::Moved {
             hunk_index: Some(2),
             line_start: 14,
             line_end: None,
@@ -827,7 +827,7 @@ mod tests {
             PromoteError::SuggestionOutsidePr
         );
         let mut detached = fixed("a", "b");
-        detached.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
+        detached.place = crate::place::Place::detached(crate::place::DetachReason::LineGone);
         assert_eq!(refusal(PINNED, &detached), PromoteError::Detached);
     }
 

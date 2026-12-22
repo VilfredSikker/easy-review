@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::ai_state::AiState;
 use crate::annotations::{GithubComment, PrivateAnnotation};
 use crate::diff::{DiffFile, LineType};
+use crate::place::{AnnotationKind, CommentPlaces, DetachReason, Place, LOST};
 use crate::preview_key::same_blob;
 use crate::relocate::{
     relocate_comment, relocate_in_text, shifted_end, CommentAnchor, RelocationResult, Side,
@@ -12,93 +13,9 @@ use crate::relocate::{
 };
 use crate::review::{ErReview, Finding};
 use crate::status::FileStatus;
-use crate::tab_refresh::AnchorUpdate;
 
 const ORIGINAL: &str = "original";
 const RELOCATED: &str = "relocated";
-const LOST: &str = "lost";
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Place {
-    #[default]
-    Original,
-    Moved {
-        hunk_index: Option<usize>,
-        line_start: usize,
-        line_end: Option<usize>,
-    },
-    OutsideHunks {
-        line_start: usize,
-    },
-    Unverified,
-    Detached {
-        reason: DetachReason,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DetachReason {
-    FileLeftDiff,
-    LineGone,
-    Ambiguous { near: Option<usize> },
-    HunkGone,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Placement {
-    pub hunk_index: Option<usize>,
-    pub line_start: Option<usize>,
-    pub line_end: Option<usize>,
-}
-
-impl Place {
-    pub const fn detached(reason: DetachReason) -> Self {
-        Self::Detached { reason }
-    }
-
-    pub const fn is_detached(&self) -> bool {
-        matches!(self, Self::Detached { .. })
-    }
-
-    pub const fn detach_reason(&self) -> Option<DetachReason> {
-        match self {
-            Self::Detached { reason } => Some(*reason),
-            _ => None,
-        }
-    }
-
-    pub fn placement(&self, stored: Placement) -> Option<Placement> {
-        match *self {
-            Self::Original | Self::Unverified => Some(stored),
-            Self::Moved {
-                hunk_index,
-                line_start,
-                line_end,
-            } => Some(Placement {
-                hunk_index,
-                line_start: Some(line_start),
-                line_end,
-            }),
-            Self::OutsideHunks { line_start } => Some(Placement {
-                hunk_index: None,
-                line_start: Some(line_start),
-                line_end: stored
-                    .line_start
-                    .and_then(|start| shifted_end(start, stored.line_end, line_start)),
-            }),
-            Self::Detached { .. } => None,
-        }
-    }
-
-    #[must_use]
-    pub fn or_stored(self, anchor_status: &str) -> Self {
-        if self == Self::Original && anchor_status == LOST {
-            Self::detached(DetachReason::LineGone)
-        } else {
-            self
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub enum DiffLookup<'a> {
@@ -114,6 +31,17 @@ pub struct FileFacts {
     pub texts: HashMap<String, Arc<str>>,
     pub blob_ids: HashMap<String, String>,
     pub text_ids: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchorUpdate {
+    pub hunk_index: Option<usize>,
+    pub line_start: Option<usize>,
+    pub line_end: Option<usize>,
+    pub anchor_status: String,
+    pub relocated_at_hash: String,
+    pub stale: bool,
+    pub blob_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,16 +66,6 @@ impl AnchorPlan {
         self
     }
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum AnnotationKind {
-    Finding,
-    Question,
-    Note,
-    Comment,
-}
-
-pub type CommentPlaces = HashMap<(AnnotationKind, String), Place>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetachedItem {

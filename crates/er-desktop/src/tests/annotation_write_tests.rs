@@ -347,7 +347,7 @@ fn the_add_question_reports_its_median() {
         let state = state_over(dir, er_github::Ports { git, github });
         let key = open(&state, dir.path(), "repo");
         let painted = view(&state, key);
-        let effects = crate::resources::send::Effects {
+        let effects = crate::resources::routed::Effects {
             notify: &|_, _| {},
             check_update: || panic!("no update check in this test"),
             webviews: &crate::browser_webview::NoWebviews,

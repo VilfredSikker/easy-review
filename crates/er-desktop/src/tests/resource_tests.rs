@@ -214,7 +214,7 @@ fn a_tab_change_reaches_the_wire_as_one_tabs_change() {
 
 #[test]
 fn the_tabs_read_comes_from_the_published_list() {
-    let source = include_str!("../resources/host.rs");
+    let source = include_str!("../resources/tabs.rs");
     let body = source
         .split_once("fn tabs(")
         .and_then(|(_, rest)| rest.split_once("\n}\n"))

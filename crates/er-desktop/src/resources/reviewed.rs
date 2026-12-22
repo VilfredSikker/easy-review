@@ -15,7 +15,7 @@ use er_service::{resolve_tab_key, reviewed_resource, reviewed_version, wire_tab_
 
 use super::content_routes;
 use super::diff::{listed, published, Published};
-use super::send::Routed;
+use super::routed::Routed;
 use crate::state::DesktopState;
 
 pub fn reviewed(

@@ -35,7 +35,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         line_start: f.line,
         line_end: f.line,
         line_content: String::new(),
-        place: crate::attach::Place::Original,
+        place: crate::place::Place::Original,
         suggestion: f.rationale.clone(),
         existing_code: None,
         improved_code: None,

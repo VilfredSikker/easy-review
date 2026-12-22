@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ai_state::AiState;
 use crate::comments::CommentType;
 use crate::diff::{DiffFile, DiffHunk};
 
@@ -451,17 +450,6 @@ pub enum WrittenPayload {
     Questions(ErQuestions),
     Notes(ErNotes),
     Comments(ErGithubComments),
-}
-
-impl WrittenPayload {
-    pub fn adopt(self, state: &mut AiState) {
-        match self {
-            Self::Questions(questions) => state.questions = Some(questions),
-            Self::Notes(notes) => state.notes = Some(notes),
-            Self::Comments(comments) => state.github_comments = Some(comments),
-        }
-        state.rebuild_comment_index();
-    }
 }
 
 pub struct WrittenAnnotation {

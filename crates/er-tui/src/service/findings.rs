@@ -10,10 +10,7 @@
 
 use std::collections::HashSet;
 
-use er_service::front_end::ai::{
-    detached_items, AiState, AnnotationKind, DetachedItem, DispositionKind, Place, Placement,
-    ReviewFocus,
-};
+use er_service::front_end::ai::{AiState, AnnotationKind, Place, Placement, ReviewFocus};
 use er_service::front_end::git::{shows_whole_file, DiffFile, DEFAULT_CONTEXT_LINES, FULL_CONTEXT};
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
@@ -23,7 +20,7 @@ use tui_textarea::TextArea;
 use super::threads::Focus;
 use super::tui_view::{is_stub, TabViewState};
 use crate::input::keys::AiSummaryAction;
-use crate::ui::panel::{on_file, reason_label};
+use crate::screen::findings::{drawn_file_findings, on_file, reason_label};
 
 /// Ctrl+j/k: moves the focus to the next or previous finding in the diff's
 /// files that pass the Gate, wrapping, and selects its file and line.
@@ -133,25 +130,6 @@ pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
     }
 }
 
-#[derive(Default)]
-pub struct DetachedRows {
-    built_for: Option<u64>,
-    arrived: bool,
-    pub items: Vec<DetachedItem>,
-}
-
-impl DetachedRows {
-    pub fn follow(&mut self, content: &TabContent) {
-        if self.built_for == Some(content.ai.revision) {
-            return;
-        }
-        self.built_for = Some(content.ai.revision);
-        let was_empty = self.items.is_empty();
-        self.items = detached_items(&content.ai.state);
-        self.arrived |= was_empty && !self.items.is_empty();
-    }
-}
-
 fn focus_item(state: &mut TabViewState, kind: AnnotationKind, id: &str) {
     if kind == AnnotationKind::Finding {
         state.focused_finding_id = Some(id.to_string());
@@ -222,7 +200,7 @@ pub fn step_panel(state: &mut TabViewState, content: &TabContent, forward: bool)
         .filter(|item| on_file(ai, item, &file.path))
         .map(|item| (item.kind, item.id.clone()))
         .chain(
-            crate::ui::panel::drawn_file_findings(ai, &state.layers, &file.path)
+            drawn_file_findings(ai, &state.layers, &file.path)
                 .into_iter()
                 .map(|finding| (AnnotationKind::Finding, finding.id.clone())),
         )
@@ -485,15 +463,6 @@ pub const fn dismissed_notice(kept: bool) -> &'static str {
         "✓ Finding marked fixed"
     } else {
         "Finding dismissed"
-    }
-}
-
-pub const fn disposition_label(kind: DispositionKind) -> &'static str {
-    match kind {
-        DispositionKind::Fixed => "fixed",
-        DispositionKind::Wrong => "wrong",
-        DispositionKind::Intentional => "intentional",
-        DispositionKind::DoesNotMatter => "doesn't matter",
     }
 }
 

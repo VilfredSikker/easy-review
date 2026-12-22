@@ -13,6 +13,7 @@ mod clears;
 mod config_hub;
 mod context;
 mod copy;
+mod detached;
 mod export;
 mod filter;
 mod findings;

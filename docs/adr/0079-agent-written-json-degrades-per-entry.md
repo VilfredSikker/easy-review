@@ -2,7 +2,7 @@
 
 _Area: storage._
 
-Review sidecars are written by models, and models are sloppy in small ways: a negative line number, a free-form risk word, one malformed object in an array. A strict parse rejects the whole file, and a rejected sidecar shows as no review at all. So the deserializers in `crates/er-core/src/review.rs` and `crates/er-core/src/validation.rs` give up on the smallest unit they can and keep the rest.
+Review sidecars are written by models, and models are sloppy in small ways: a negative line number, a free-form risk word, one malformed object in an array. A strict parse rejects the whole file, and a rejected sidecar shows as no review at all. So the deserializers in `crates/er-core/src/review.rs`, `crates/er-core/src/arbiter.rs` and `crates/er-core/src/validation.rs` give up on the smallest unit they can and keep the rest.
 
 ## Choices that would surprise a reader
 

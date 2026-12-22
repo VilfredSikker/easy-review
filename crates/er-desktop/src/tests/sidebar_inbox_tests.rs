@@ -77,7 +77,7 @@ fn apply(state: &DesktopState, command: Command) -> Result<er_protocol::Ack, er_
     resources::send::apply(
         state,
         command,
-        &resources::send::Effects {
+        &resources::routed::Effects {
             notify: &|_, _| {},
             check_update: || panic!("no update check in this test"),
             webviews: &crate::browser_webview::NoWebviews,

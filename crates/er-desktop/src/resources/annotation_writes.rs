@@ -17,7 +17,7 @@ use er_service::{AnnotationKind, AnnotationTarget, Reply, ReviewArtifact, TabCon
 use er_service::app_records::SidebarOwner as _;
 
 use super::content_routes;
-use super::send::Routed;
+use super::routed::Routed;
 use crate::state::DesktopState;
 
 const DOCUMENT_CHANGED: &str = "The document changed before the comment was saved";

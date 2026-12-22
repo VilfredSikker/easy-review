@@ -15,7 +15,7 @@ use er_service::{resolve_tab_key, Reply, ReviewEvent, WorkspaceError};
 
 use super::content_routes;
 use super::pending_reviews::ReadScope;
-use super::send::Routed;
+use super::routed::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 

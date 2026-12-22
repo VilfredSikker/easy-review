@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use er_core::ai_state::AiState;
-use er_core::attach::Placement;
 use er_core::comments::CommentRef;
 use er_core::commit::full_sha;
 use er_core::dispositions::{DispositionKind, FindingDisposition};
@@ -11,6 +10,7 @@ use er_core::identity::finding_key;
 use er_core::log::{
     code_at_the_time, in_time_order, instant, status, Status, StatusFacts, StoredCode,
 };
+use er_core::place::Placement;
 use er_core::review::Finding;
 use er_protocol as wire;
 

@@ -1,7 +1,8 @@
 use super::*;
-use crate::attach::{attach_findings, DetachReason, FileFacts, Place};
+use crate::attach::{attach_findings, FileFacts};
 use crate::diff::parse::parse_diff;
 use crate::diff::{DiffLine, LineType};
+use crate::place::{DetachReason, Place};
 use crate::review::ErFileReview;
 use crate::status::FileStatus;
 

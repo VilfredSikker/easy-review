@@ -9,10 +9,13 @@ use ratatui::{
 use super::file_tree::shorten_path;
 use super::styles;
 use super::utils::{horizontal_rule, word_wrap};
+use crate::screen::findings::{
+    file_finding_rows, on_file, reason_label, sorted_file_findings, FindingGroups,
+};
 use crate::screen::Screen;
 use er_service::front_end::ai::{
-    AiState, AnnotationKind, CommentRef, CommentType, Confidence, DetachReason, DetachedItem,
-    FindingMark, PanelContent, Place, ReviewFocus, RiskLevel,
+    AnnotationKind, CommentRef, CommentType, Confidence, DetachedItem, FindingMark, PanelContent,
+    Place, ReviewFocus, RiskLevel,
 };
 use er_service::front_end::approval::{approval_covers_older_commit, older_approval_note};
 
@@ -535,117 +538,6 @@ fn findings_header(
     header
 }
 
-/// A file's findings in the File panel's order: resolved last, then by how
-/// much the grade can be trusted, the place and the severity.
-fn sorted_file_findings(
-    fr: &er_service::front_end::ai::ErFileReview,
-) -> Vec<&er_service::front_end::ai::Finding> {
-    let mut sorted_findings: Vec<&er_service::front_end::ai::Finding> =
-        fr.findings.iter().collect();
-    sorted_findings.sort_by(|a, b| {
-        let sev_ord = |r: &RiskLevel| match r {
-            RiskLevel::High => 0,
-            RiskLevel::Medium => 1,
-            RiskLevel::Low => 2,
-            RiskLevel::Info => 3,
-        };
-        // Resolved findings sink to the bottom; active ones sort by
-        // how much the grade can be trusted, then severity. The
-        // direction lives on the type (`trust_rank`), not here.
-        a.resolved
-            .cmp(&b.resolved)
-            .then_with(|| a.confidence.trust_rank().cmp(&b.confidence.trust_rank()))
-            .then_with(|| a.hunk_index.cmp(&b.hunk_index))
-            .then_with(|| a.line_start.cmp(&b.line_start))
-            .then_with(|| sev_ord(&a.severity).cmp(&sev_ord(&b.severity)))
-    });
-    sorted_findings
-}
-
-pub fn drawn_file_findings<'a>(
-    ai: &'a er_service::front_end::ai::AiState,
-    layers: &er_service::front_end::ai::InlineLayers,
-    path: &'a str,
-) -> Vec<&'a er_service::front_end::ai::Finding> {
-    let Some(fr) = ai.file_review(path).filter(|_| layers.show_ai_findings) else {
-        return Vec::new();
-    };
-    file_finding_rows(ai, layers, path, fr).drawn()
-}
-
-fn file_finding_rows<'a>(
-    ai: &'a er_service::front_end::ai::AiState,
-    layers: &er_service::front_end::ai::InlineLayers,
-    path: &'a str,
-    fr: &'a er_service::front_end::ai::ErFileReview,
-) -> FindingGroups<'a> {
-    let passing = sorted_file_findings(fr)
-        .into_iter()
-        .filter(|f| f.passes(layers) && !f.place.is_detached());
-    let visible = project_file_findings(path, passing, &ai.arbiter_graded_keys);
-    FindingGroups::of(&visible)
-}
-
-struct FindingGroups<'a> {
-    security: Vec<&'a er_service::front_end::ai::Finding>,
-    own: Vec<&'a er_service::front_end::ai::Finding>,
-    pre_existing: Vec<&'a er_service::front_end::ai::Finding>,
-}
-
-impl<'a> FindingGroups<'a> {
-    fn of(findings: &[&'a er_service::front_end::ai::Finding]) -> Self {
-        let (security, rest) = security_first(findings);
-        let (pre_existing, own) = rest.into_iter().partition(|finding| finding.pre_existing);
-        Self {
-            security,
-            own,
-            pre_existing,
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.security.len() + self.own.len() + self.pre_existing.len()
-    }
-
-    fn pre_existing_count(&self) -> usize {
-        self.security.iter().filter(|f| f.pre_existing).count() + self.pre_existing.len()
-    }
-
-    fn drawn(self) -> Vec<&'a er_service::front_end::ai::Finding> {
-        self.security
-            .into_iter()
-            .chain(self.own)
-            .chain(self.pre_existing)
-            .collect()
-    }
-}
-
-fn project_file_findings<'a>(
-    path: &'a str,
-    findings: impl IntoIterator<Item = &'a er_service::front_end::ai::Finding>,
-    graded_keys: &std::collections::HashSet<String>,
-) -> Vec<&'a er_service::front_end::ai::Finding> {
-    er_service::front_end::ai::project_visible_findings(
-        findings.into_iter().map(|finding| (path, finding)),
-        graded_keys,
-    )
-    .into_iter()
-    .map(|(_, finding)| finding)
-    .collect()
-}
-
-fn security_first<'a>(
-    findings: &[&'a er_service::front_end::ai::Finding],
-) -> (
-    Vec<&'a er_service::front_end::ai::Finding>,
-    Vec<&'a er_service::front_end::ai::Finding>,
-) {
-    findings
-        .iter()
-        .copied()
-        .partition(|finding| finding.is_security_stage())
-}
-
 pub fn finding_mark_style(mark: FindingMark, severity: Style) -> Style {
     match mark {
         FindingMark::Important => severity,
@@ -1096,20 +988,8 @@ fn render_ai_summary<'a>(
     )]));
     lines.push(Line::from(""));
 
-    if let Some(ref review) = ai.review {
-        let mut file_entries: Vec<_> = review.files.iter().collect();
-        file_entries.sort_by(|a, b| {
-            let risk_ord = |r: &RiskLevel| match r {
-                RiskLevel::High => 0,
-                RiskLevel::Medium => 1,
-                RiskLevel::Low => 2,
-                RiskLevel::Info => 3,
-            };
-            risk_ord(&a.1.risk)
-                .cmp(&risk_ord(&b.1.risk))
-                .then_with(|| a.0.cmp(b.0))
-        });
-
+    if ai.review.is_some() {
+        let file_entries = ai.review_files_by_risk();
         let cursor = tab.review_cursor;
         for (idx, (path, fr)) in file_entries.iter().enumerate() {
             let is_selected = is_files_focused && idx == cursor;
@@ -1258,20 +1138,6 @@ fn render_ai_summary<'a>(
             " No .er/checklist.json found",
             Style::default().fg(styles::MUTED()),
         )]));
-    }
-}
-
-pub fn on_file(ai: &AiState, item: &DetachedItem, path: &str) -> bool {
-    item.file == path || ai.renamed_from.get(path) == Some(&item.file)
-}
-
-pub fn reason_label(reason: DetachReason) -> String {
-    match reason {
-        DetachReason::FileLeftDiff => "file left the diff".to_string(),
-        DetachReason::LineGone => "line gone".to_string(),
-        DetachReason::Ambiguous { near: Some(near) } => format!("ambiguous, near line {near}"),
-        DetachReason::Ambiguous { near: None } => "ambiguous".to_string(),
-        DetachReason::HunkGone => "hunk gone".to_string(),
     }
 }
 
@@ -1769,6 +1635,7 @@ fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::findings::{drawn_file_findings, project_file_findings, security_first};
     use er_service::test_support::er_core;
     use std::collections::HashSet;
 
