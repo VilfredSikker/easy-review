@@ -1,8 +1,9 @@
 use crate::clock::now_rfc3339;
 use crate::dispositions::{DispositionKind, FindingDisposition};
+use crate::invisible::is_invisible;
 use crate::memory::{
-    entry_id, fresh_user_entry_id, is_invisible_format, upsert, MemoryEntry, MemoryEvidence,
-    MemoryOrigin, MemorySource, MEMORY_PROMPT_MAX_BYTES,
+    entry_id, fresh_user_entry_id, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource,
+    MEMORY_PROMPT_MAX_BYTES,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +38,7 @@ impl std::error::Error for EditRefused {}
 
 pub fn visible_text(text: &str) -> String {
     text.chars()
-        .filter(|ch| !is_invisible_format(*ch))
+        .filter(|ch| !is_invisible(*ch))
         .map(|ch| {
             if ch.is_control() && ch != '\n' {
                 ' '

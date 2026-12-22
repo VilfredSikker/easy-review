@@ -82,7 +82,7 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
     ));
     let watch_status = Arc::new(Mutex::new(crate::watcher::WatchStatusRecord::default()));
     let desktop = DesktopState {
-        ports: er_github::Ports::cli(),
+        ports: er_github::Ports::for_test(),
         service: crate::service::test_host(
             er_github::Ports::for_test(),
             dir.path().join("settings").join("config.toml"),

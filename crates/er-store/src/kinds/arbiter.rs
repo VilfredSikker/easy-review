@@ -45,6 +45,7 @@ mod tests {
             rationale: "Reproduced against the diff.".to_string(),
             raised_by: Vec::new(),
             providers: Vec::new(),
+            origin: None,
         }
     }
 

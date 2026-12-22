@@ -727,6 +727,18 @@ fn deduplicate_reviewers_keeps_the_approved_commit() {
 }
 
 #[test]
+fn deduplicate_reviewers_reads_the_submitted_time_not_the_list_order() {
+    let reviews = [
+        serde_json::json!({"author": {"login": "bob"}, "state": "APPROVED", "submittedAt": "2026-06-03T09:00:00Z", "commit": {"oid": "new"}}),
+        serde_json::json!({"author": {"login": "bob"}, "state": "CHANGES_REQUESTED", "submittedAt": "2026-06-02T09:00:00Z", "commit": {"oid": "old"}}),
+    ];
+    let got = crate::overview::deduplicate_reviewers(&reviews);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].state, "APPROVED");
+    assert_eq!(got[0].commit_oid.as_deref(), Some("new"));
+}
+
+#[test]
 fn pr_reviewers_latest_decisive_review_wins() {
     let reviews = vec![
         review("bob", "CHANGES_REQUESTED", "2026-10-30T10:00:00Z"),

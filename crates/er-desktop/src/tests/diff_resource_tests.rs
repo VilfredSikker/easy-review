@@ -54,6 +54,7 @@ pub(super) fn fake_ports() -> er_github::Ports {
 pub(super) fn state_over(dir: &ReviewFlowTestDir, ports: er_github::Ports) -> DesktopState {
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
+    state.ports = ports.clone();
     state.service = crate::service::test_host(ports, settings, &state.app_owner);
     state
 }

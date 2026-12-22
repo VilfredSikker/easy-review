@@ -53,6 +53,38 @@ pub struct ArbiterVerdict {
     /// Host-derived providers responsible for the surviving finding.
     #[serde(default)]
     pub providers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<VerdictOrigin>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VerdictOrigin {
+    #[serde(default)]
+    pub run_id: String,
+    #[serde(default)]
+    pub provider_id: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub ruled_at: String,
+}
+
+impl ArbiterReview {
+    pub fn backfill_origins(&mut self, arbiter: Option<(String, String)>) {
+        if self.run_id.is_empty() {
+            return;
+        }
+        let (provider_id, model_id) = arbiter.unwrap_or_default();
+        let origin = VerdictOrigin {
+            run_id: self.run_id.clone(),
+            provider_id,
+            model_id,
+            ruled_at: self.created_at.clone(),
+        };
+        for verdict in self.verdicts.iter_mut().filter(|v| v.origin.is_none()) {
+            verdict.origin = Some(origin.clone());
+        }
+    }
 }
 
 impl Artifact for ArbiterReview {
@@ -293,6 +325,7 @@ mod tests {
             rationale: "Reproduced against the diff.".to_string(),
             raised_by: Vec::new(),
             providers: Vec::new(),
+            origin: None,
         }
     }
 
@@ -619,5 +652,54 @@ mod tests {
         let mut from_another_generation = arbiter("new", vec![]);
         carry_verdicts(&mut from_another_generation, Some(&prior), "older", &scope);
         assert!(from_another_generation.verdicts.is_empty());
+    }
+
+    #[test]
+    fn a_verdict_without_an_origin_loads_and_saves_as_before() {
+        let old: ArbiterVerdict =
+            serde_json::from_value(serde_json::json!({"id": "v1", "verdict": "kept"})).unwrap();
+        assert_eq!(old.origin, None);
+        let raw = serde_json::to_value(&old).unwrap();
+        assert!(raw.get("origin").is_none(), "{raw}");
+
+        let mut stamped = old;
+        stamped.origin = Some(VerdictOrigin {
+            run_id: "run".into(),
+            provider_id: "anthropic".into(),
+            model_id: "opus".into(),
+            ruled_at: "2026-10-23T10:00:00Z".into(),
+        });
+        let back: ArbiterVerdict =
+            serde_json::from_value(serde_json::to_value(&stamped).unwrap()).unwrap();
+        assert_eq!(back.origin, stamped.origin);
+    }
+
+    #[test]
+    fn a_backfill_names_the_overlays_run_and_never_overwrites() {
+        let own = VerdictOrigin {
+            run_id: "deep".into(),
+            ..VerdictOrigin::default()
+        };
+        let mut stamped = verdict(ArbiterRuling::Kept, None);
+        stamped.origin = Some(own.clone());
+        let mut overlay = arbiter(HASH, vec![stamped, verdict(ArbiterRuling::Dropped, None)]);
+        overlay.run_id = "quick".into();
+        overlay.created_at = "T".into();
+        overlay.backfill_origins(Some(("openai".into(), "gpt".into())));
+        assert_eq!(overlay.verdicts[0].origin, Some(own));
+        assert_eq!(
+            overlay.verdicts[1].origin,
+            Some(VerdictOrigin {
+                run_id: "quick".into(),
+                provider_id: "openai".into(),
+                model_id: "gpt".into(),
+                ruled_at: "T".into(),
+            })
+        );
+
+        let mut unnamed = arbiter(HASH, vec![verdict(ArbiterRuling::Kept, None)]);
+        unnamed.run_id.clear();
+        unnamed.backfill_origins(None);
+        assert_eq!(unnamed.verdicts[0].origin, None);
     }
 }

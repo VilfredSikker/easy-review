@@ -29,6 +29,7 @@ pub mod flow_providers;
 pub mod handoff;
 pub mod hash;
 pub mod identity;
+pub mod invisible;
 pub mod job_merge;
 pub mod log;
 pub mod marked_block;

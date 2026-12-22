@@ -506,6 +506,53 @@ fn acceptance_supersedes_old_overlay_but_allows_later_verification() {
     });
 }
 
+fn overlay_origins(fixture: &Fixture) -> Vec<er_core::arbiter::VerdictOrigin> {
+    let overlay = er_store::kinds::arbiter::load_arbiter_review(&fixture.er_dir).unwrap();
+    assert!(overlay.run_id.is_empty());
+    overlay
+        .verdicts
+        .into_iter()
+        .map(|verdict| verdict.origin.unwrap())
+        .collect()
+}
+
+#[test]
+fn a_mixed_overlay_keeps_each_verdicts_run() {
+    with_fixture(|fixture| {
+        seed_old_overlay(fixture);
+        let mut quick = load_run(&fixture.paths()).unwrap();
+        quick.id = "old-quick".into();
+        quick.config.arbiter.provider_id = "openai".into();
+        quick.config.arbiter.model_id = "gpt".into();
+        save_run(
+            &ArenaPaths::for_run(Path::new(&fixture.er_dir), "old-quick"),
+            &quick,
+        )
+        .unwrap();
+        fixture.accept(&["kept"]).unwrap();
+        let origins = overlay_origins(fixture);
+        assert_eq!(origins[0].run_id, fixture.run_id);
+        assert_eq!(origins[0].provider_id, "fake");
+        assert_eq!(origins[0].model_id, "test");
+        assert_eq!(origins[0].ruled_at, "2026-10-23T00:01:00Z");
+        assert_eq!(origins[1].run_id, "old-quick");
+        assert_eq!(origins[1].provider_id, "openai");
+        assert_eq!(origins[1].model_id, "gpt");
+    });
+}
+
+#[test]
+fn a_mixed_overlay_names_a_source_run_that_is_gone() {
+    with_fixture(|fixture| {
+        seed_old_overlay(fixture);
+        fixture.accept(&["kept"]).unwrap();
+        let origins = overlay_origins(fixture);
+        assert_eq!(origins[1].run_id, "old-quick");
+        assert!(origins[1].provider_id.is_empty());
+        assert!(origins[1].model_id.is_empty());
+    });
+}
+
 /// Make the run's own save fail: its directory becomes read-only, so
 /// `save_run` cannot create its temporary file. The bucket stays writable
 /// for the review and arbiter sidecars the rollback restores.

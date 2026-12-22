@@ -61,6 +61,8 @@ impl AcceptedOverlay {
                 )
             })
             .collect();
+        crate::review_flow::arena::backfill_verdict_origins(er_dir, &mut overlay);
+        let origin = crate::review_flow::arena::verdict_origin_for_run(run);
         let mut changed = false;
         for verdict in &mut overlay.verdicts {
             let Some(finding) = replacements.get(&verdict.id) else {
@@ -83,6 +85,7 @@ impl AcceptedOverlay {
                     run.config.agent_kind.as_deref(),
                 ),
                 providers: crate::review_flow::arena::providers_for(finding, &run.reviewers),
+                origin: Some(origin.clone()),
             };
             changed = true;
         }

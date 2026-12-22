@@ -178,14 +178,13 @@ then the rule writes its template again.
   no block, does not parse, carries a field it does not know, or has more than
   10 proposals. It then drops any proposal whose `repeat_key` is not one of the
   groups it sent, whose text is empty, over 300 characters, holds a control
-  character or an invisible character, or that repeats a key. The invisible
-  set is the one the fence below skips, plus the variation selectors
-  U+FE00–FE0E and U+E0100–E01EF (U+FE0F stays, for emoji) and the Hangul
-  fillers U+115F, U+1160, U+3164 and U+FFA0. The fence's set is the format
-  characters (Cf, among them zero-width U+200B–200F and U+2060–2064, bidi
-  U+202A–202E and U+2066–2069, U+00AD, U+061C, U+180E and U+FEFF), the line
-  and paragraph separators U+2028 and U+2029, U+034F, and the tags
-  U+E0000–E007F. It checks the groups again at commit, so a proposal can only
+  character or an invisible character, or that repeats a key. er has one
+  invisible set, `is_invisible` in `crates/er-core/src/invisible.rs`: the format
+  characters (Cf, with the zero-width, bidi and tag characters), the line and
+  paragraph separators, the variation selectors and the blank fillers such as
+  the Hangul ones. U+FE0F is outside it, for emoji; the fence below folds that
+  one away as well. The setup digest and the handoff packet use the same set, so
+  a character found later is added once. It checks the groups again at commit, so a proposal can only
   name a pattern the buckets still show.
 - **What it writes.** At commit the host runs the rule first, so each group's
   entry exists, and then puts the agent's text on that entry and changes

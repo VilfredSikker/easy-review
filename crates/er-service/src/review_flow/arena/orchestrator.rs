@@ -626,7 +626,10 @@ pub fn carry_arbiter_forward(
     mut next: er_core::arbiter::ArbiterReview,
     carry: &ChangesOnlyVerdicts,
 ) -> Result<()> {
-    let prior = er_store::kinds::arbiter::load_arbiter_review(er_dir);
+    let mut prior = er_store::kinds::arbiter::load_arbiter_review(er_dir);
+    if let Some(prior) = prior.as_mut() {
+        backfill_verdict_origins(Path::new(er_dir), prior);
+    }
     let judged = next.verdicts.len();
     er_core::arbiter::carry_verdicts(
         &mut next,
@@ -745,6 +748,8 @@ pub fn start_seeded_run(
         match outcome {
             Ok(ArbiterOutcome::Cancelled) => {}
             Ok(ArbiterOutcome::Judged) => {
+                run.status = RunStatus::Complete;
+                run.completed_at = Some(er_core::clock::now_rfc3339());
                 let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
                 // ADR 0035
                 let written = match changes_only.as_ref() {
@@ -754,8 +759,6 @@ pub fn start_seeded_run(
                 if let Err(e) = written {
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
                 }
-                run.status = RunStatus::Complete;
-                run.completed_at = Some(er_core::clock::now_rfc3339());
                 control.set_status(RunStatus::Complete);
                 let _ = save_run(&paths_clone, &run);
                 control.emit(&ProgressEvent::RunComplete {
@@ -790,12 +793,38 @@ pub fn start_seeded_run(
     Ok(Some(run_id))
 }
 
+pub(crate) fn verdict_origin_for_run(run: &ArenaRun) -> er_core::arbiter::VerdictOrigin {
+    er_core::arbiter::VerdictOrigin {
+        run_id: run.id.clone(),
+        provider_id: run.config.arbiter.provider_id.clone(),
+        model_id: run.config.arbiter.model_id.clone(),
+        ruled_at: run
+            .completed_at
+            .clone()
+            .unwrap_or_else(er_core::clock::now_rfc3339),
+    }
+}
+
+pub(crate) fn backfill_verdict_origins(
+    er_dir: &Path,
+    overlay: &mut er_core::arbiter::ArbiterReview,
+) {
+    if overlay.run_id.is_empty() || overlay.verdicts.iter().all(|v| v.origin.is_some()) {
+        return;
+    }
+    let arbiter = load_run(&ArenaPaths::for_run(er_dir, &overlay.run_id))
+        .ok()
+        .map(|run| (run.config.arbiter.provider_id, run.config.arbiter.model_id));
+    overlay.backfill_origins(arbiter);
+}
+
 fn arbiter_review_from_run(
     run: &ArenaRun,
     run_id: &str,
     diff_hash: &str,
 ) -> er_core::arbiter::ArbiterReview {
     let mut verdicts = Vec::new();
+    let origin = verdict_origin_for_run(run);
     for f in &run.findings {
         let Some(canonical) = (|| {
             let verdict = match &f.verdict {
@@ -821,6 +850,7 @@ fn arbiter_review_from_run(
                     run.config.agent_kind.as_deref(),
                 ),
                 providers: er_core::arena::provenance::providers_for(f, &run.reviewers),
+                origin: Some(origin.clone()),
             })
         })() else {
             continue;
@@ -1865,10 +1895,23 @@ mod tests {
                 findings,
             )
             .unwrap();
+            run.completed_at = Some("2026-10-23T10:00:00Z".into());
             for verdict in [Verdict::Kept, Verdict::Dropped] {
                 run.findings[0].verdict = verdict.clone();
                 run.findings[0].confidence = 0.95;
                 let overlay = arbiter_review_from_run(&run, "seeded", "hash");
+                assert_eq!(overlay.verdicts.len(), 2);
+                for ruled in &overlay.verdicts {
+                    assert_eq!(
+                        ruled.origin,
+                        Some(er_core::arbiter::VerdictOrigin {
+                            run_id: "seeded".into(),
+                            provider_id: "arbiter".into(),
+                            model_id: "model".into(),
+                            ruled_at: "2026-10-23T10:00:00Z".into(),
+                        })
+                    );
+                }
                 er_store::kinds::arbiter::write_arbiter_review(er_dir, &overlay).unwrap();
                 let state = er_store::kinds::loader::load_ai_state(er_dir, "hash", None);
                 let review = state.review.unwrap();

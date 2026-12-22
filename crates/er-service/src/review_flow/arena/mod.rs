@@ -25,6 +25,7 @@ pub use er_core::arena::schema::{
 pub use er_store::arena_runs::{delete_run_dir, list_run_ids, load_run, save_run, ArenaPaths};
 pub use jobs::fake_arena_call_count;
 pub use model::{ARENA_ARBITER_ROUND, *};
+pub(crate) use orchestrator::{backfill_verdict_origins, verdict_origin_for_run};
 pub use orchestrator::{
     build_arena_diff_preview, carry_arbiter_forward, cross_model_arbiter, cross_provider_arbiter,
     default_arbiter_from_hub, effective_arena_rounds, estimate_batch_cost_usd, estimate_cost_usd,

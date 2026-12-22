@@ -123,7 +123,7 @@ pub(super) fn settings_config(
 }
 
 pub(super) fn settings_revision(desktop: &DesktopState) -> u64 {
-    config(desktop).map_or(0, |view| view.revision)
+    config(desktop).map_or(0, |view| view.revision + 1)
 }
 
 /// Three owners write what a diff shows: the workspace (its sections), the

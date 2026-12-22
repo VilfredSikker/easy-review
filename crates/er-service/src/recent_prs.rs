@@ -3,6 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use er_core::diff::DiffFileHeader;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_core::tabs_record::TabDescriptor;
 
@@ -117,7 +118,9 @@ impl RecentPrs {
         let mut opened = lock(&self.opened);
         let filing = opened.entry(tab).or_default();
         filing.settle(content);
-        filing.pending = Some((head, Arc::clone(&content.diff.meta)));
+        filing
+            .pending
+            .get_or_insert_with(|| (head, Arc::clone(&content.diff.meta)));
     }
 
     pub(crate) fn remember(&self, tab: TabKey, content: Option<Arc<TabContent>>) {
@@ -133,7 +136,7 @@ impl RecentPrs {
             return;
         };
         let built = opened.or_else(|| content.pr.head_oid.clone());
-        let bytes = content.diff.meta.raw.len();
+        let bytes = held_bytes(&content);
         let mut held = lock(&self.held);
         held.retain(|entry| entry.key != key);
         if bytes > self.budget / 2 {
@@ -191,6 +194,17 @@ impl RecentPrs {
                 state: Some(pr.state.clone()).filter(|state| !state.is_empty()),
             })
     }
+}
+
+pub(crate) fn held_bytes(content: &TabContent) -> usize {
+    let parsed: usize = content
+        .diff
+        .files
+        .iter()
+        .map(|file| file.held_bytes())
+        .sum();
+    let headers = content.diff.meta.headers.len() * std::mem::size_of::<DiffFileHeader>();
+    content.diff.meta.raw.len() + headers + parsed
 }
 
 pub(crate) fn opening_load(

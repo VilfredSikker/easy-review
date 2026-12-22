@@ -69,10 +69,11 @@ class PendingReviewStore {
     else if (key) void this.refresh();
   }
 
-  private hold(scope: PendingReviewScope, review: PendingReview): void {
-    if (!scope.key || pendingReviewNumber(scope.key) !== review.pr_number) return;
+  private hold(scope: PendingReviewScope, review: PendingReview): boolean {
+    if (!scope.key || pendingReviewNumber(scope.key) !== review.pr_number) return false;
     if (scope.key && !scope.key.startsWith("#")) this.recent.put(scope.key, review);
     if (samePendingReview(scope, this.scope)) this.review = review;
+    return true;
   }
 
   private get scope(): PendingReviewScope {
@@ -85,8 +86,10 @@ class PendingReviewStore {
     this.loading = true;
     try {
       const review = await getPendingReview();
-      this.hold(scope, review);
-      if (samePendingReview(scope, this.scope)) this.error = null;
+      const held = this.hold(scope, review);
+      if (samePendingReview(scope, this.scope)) {
+        this.error = held ? null : `GitHub answered for PR #${review.pr_number}. Open this again to retry.`;
+      }
     } catch (e) {
       if (samePendingReview(scope, this.scope)) this.error = String(e);
     } finally {

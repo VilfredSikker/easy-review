@@ -266,6 +266,7 @@ fn annotations_version(state: &DesktopState, (key, _): &(TabKey, TabDescriptor))
 fn a_service_question_moves_the_annotations_once_across_the_next_tick() {
     with_storage(|dir| {
         let (state, tab) = working(dir, raw_diff());
+        tick::run(&state);
         let before = annotations_version(&state, &tab);
         let context = content(&state, &tab).context.clone();
         let target = er_service::AnnotationTarget {

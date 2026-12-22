@@ -243,6 +243,7 @@ fn apply_finding_fix_routes_to_the_service_check() {
 fn a_finding_resolve_moves_the_annotations_once_across_the_next_tick() {
     with_tab(|state, (key, tab)| {
         seed(state, key, &tab);
+        crate::resources::tick::run(state);
         let (before, _) = annotations(state, key);
         let resolve = writes(key, &view(state, key)).swap_remove(0).1;
         let resolved = send(state, "resolve", resolve);
