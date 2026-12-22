@@ -160,6 +160,8 @@ fn payload_only(bytes: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_staged_file_lands_at_its_path_and_cannot_leave_the_root() {
         let dir = tempfile::tempdir().unwrap();
@@ -173,8 +175,6 @@ mod tests {
             assert!(staging.stage_file(path, b"x").is_err(), "{path}");
         }
     }
-
-    use super::*;
 
     #[test]
     fn the_sweep_removes_only_stale_staging_dirs() {
