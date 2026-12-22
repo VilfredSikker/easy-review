@@ -706,7 +706,7 @@
   },
   "crates/er-service/src/ask_context.rs": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "crates/er-service/src/card_asks.rs": {
@@ -721,7 +721,7 @@
   },
   "crates/er-service/src/card_asks/context_tests.rs": {
     "comment": {
-      "count": 11
+      "count": 10
     }
   },
   "crates/er-service/src/card_asks/run.rs": {

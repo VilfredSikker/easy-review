@@ -327,7 +327,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
 
-`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
 
 `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 
@@ -500,7 +500,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
 
-`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
 
 `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 
@@ -672,6 +672,8 @@ It uses the same payload shape this kind normally writes, with entries only for 
 }
 ```
 
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
+
 `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 
 Do not write `review.json`, `order.json`, `checklist.json`, `summary.md`, `professor.json` or `experts/<id>.json`; the full review's copies stay untouched.
@@ -820,7 +822,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
 - Finding `id` prefix: `sec-` (e.g. `sec-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, `convention`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — security posture of this diff: trust boundaries touched, authZ/authN, secrets, injection, and whether findings are blocking
-- `existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
+- `existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
 - `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 - `mkdir -p '/tmp/out'/experts` before writing
 ===== build_expert_review_prompt_prepared_diff =====
@@ -953,7 +955,7 @@ Write findings and a lens-specific `summary` in the expert JSON — do not write
 - Finding `id` prefix: `perf-` (e.g. `perf-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, `convention`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — performance impact: hot paths, allocations, blocking I/O, and whether the diff adds overhead or removes waste
-- `existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
+- `existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
 - `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 - `mkdir -p '/tmp/out'/experts` before writing
 ===== build_expert_review_prompt_prepared_diff/mentorship_scoped =====
@@ -1534,6 +1536,8 @@ It uses the same payload shape this kind normally writes, with entries only for 
   }
 }
 ```
+
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
 
 `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 
@@ -2969,7 +2973,7 @@ Short-circuit obvious issues. Read source files to verify, not to expand scope.
 
 `resolved` / `resolved_note` / `resolved_at` are populated by the validate pass — leave defaults during review.
 
-`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.
+`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.
 
 `pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.
 

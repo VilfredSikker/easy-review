@@ -79,12 +79,28 @@ pub struct DetachedItem {
     pub title: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewRoundKind {
+    Full,
+    ChangesOnly,
+    FullByHand,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewDepth {
+    Quick,
+    Standard,
+    Deep,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ReviewRoundLine {
     #[ts(type = "number")]
     pub n: u64,
-    pub kind: String,
-    pub depth: String,
+    pub kind: ReviewRoundKind,
+    pub depth: ReviewDepth,
     pub passed: bool,
     #[ts(type = "number")]
     pub blocking_open: u64,

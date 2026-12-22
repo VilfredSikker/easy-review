@@ -470,8 +470,10 @@ const prjKey = () => 'er-rules:' + (S && S.repo ? S.repo.name + (typeof S.repo.r
 function prjRules() { const k = prjKey(); if (PRJ.key !== k) { PRJ.key = k; try { const own = localStorage.getItem(k), lk = S && S.repo ? 'er-rules:' + S.repo.name : k, legacy = own == null && lk !== k ? localStorage.getItem(lk) : null; if (legacy != null) { localStorage.setItem(k, legacy); localStorage.removeItem(lk); } const renamed = own == null && legacy == null ? prjRenamed(k) : null; const list = JSON.parse(own ?? legacy ?? renamed ?? '[]'); PRJ.list = Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string') : []; } catch (_) { PRJ.list = []; } } return PRJ.list; }
 const IMP_NAMES = new Set(), IMP_KEYS = new Map();
 function impName(k) { const m = /^imp:([^@]*)@/.exec(k); if (!m) return null; try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; } }
-function impRemember(k, name) { if (typeof name !== 'string') return; IMP_KEYS.set(k, name); IMP_NAMES.add(name); }
-function impForget(k) { const n = IMP_KEYS.get(k); if (!IMP_KEYS.delete(k)) return; for (const v of IMP_KEYS.values()) if (v === n) return; IMP_NAMES.delete(n); }
+/* An old key holds its name unescaped, so an @ or a %XX in it reads more than one way. */
+function impNames(k) { const names = new Set([impName(k)]); if (k.startsWith('imp:')) for (let at = k.indexOf('@', 5); at > 0; at = k.indexOf('@', at + 1)) names.add(k.slice(4, at)); names.delete(null); return [...names]; }
+function impRemember(k, ...names) { const held = names.filter(n => typeof n === 'string'); if (!held.length) return; impForget(k); IMP_KEYS.set(k, held); held.forEach(n => IMP_NAMES.add(n)); }
+function impForget(k) { const gone = IMP_KEYS.get(k); if (!IMP_KEYS.delete(k)) return; const left = new Set([...IMP_KEYS.values()].flat()); for (const n of gone) if (!left.has(n)) IMP_NAMES.delete(n); }
 function prjRenamed(k) { const at = k.lastIndexOf('@'); if (at < 0 || !/^@[0-9a-f]{40,64}$/.test(k.slice(at))) return null; const tail = k.slice(at), found = [];
   for (let i = 0; i < localStorage.length; i++) { const o = localStorage.key(i); if (o && o !== k && o.startsWith('er-rules:') && o.endsWith(tail)) found.push(o); }
   if (found.length !== 1) return null; const o = found[0], name = o.slice('er-rules:'.length, o.length - tail.length);
@@ -1874,8 +1876,10 @@ let start = 'main', want = null; try { want = localStorage.getItem('er-map-snap'
 if (!SNAPS[start]) start = Object.keys(SNAPS)[0];
 if (start) loadSnap(start); else renderNav();
 IDB.all().then(list => {
-  list.forEach(([k]) => impRemember(k, impName(k)));
-  const one = ([k, text]) => { try { const key = useImport(text, false); if (k !== key) { impForget(k); IDB.put(key, text).then(ok => { if (ok) IDB.del(k); }); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
+  list.forEach(([k]) => impRemember(k, ...impNames(k)));
+  const held = new Set(list.map(([k]) => k));
+  const shown = list.find(([k]) => k === want); if (shown) try { const to = importKey(parseArch(shown[1]).repo); if (held.has(to)) want = to; } catch (_) {}
+  const one = ([k, text]) => { try { const to = importKey(parseArch(text).repo); if (to !== k && held.has(to)) return to; held.add(to); const key = useImport(text, false); if (k !== key) { impForget(k); IDB.put(key, text).then(ok => { if (ok) IDB.del(k); }); moveSnapStores(k, key); if (want === k) want = key; } return key; } catch (_) { return null; } };
   const first = list.findIndex(([k]) => k === want), rest = list.slice(); if (first > 0) rest.unshift(rest.splice(first, 1)[0]);
   if (rest.length && !(want && SNAPS[want])) one(rest.shift());
   importMsg = '';

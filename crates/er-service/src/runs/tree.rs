@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
 pub(crate) fn checked_out(content: &crate::content::TabContent) -> Option<&str> {
     let resolved = &content.tab;
     if resolved.pr_number.is_some() || resolved.local_branch_view.is_some() {
@@ -18,17 +22,36 @@ pub(crate) fn tree_conflicts(name: &str) -> &'static [&'static str] {
 }
 
 pub(crate) fn tree_busy_message() -> String {
-    "An agent is already fixing findings in this tab. Wait for it to finish.".into()
+    "An agent is already fixing findings in this checkout. Wait for it to finish.".into()
 }
 
-pub(crate) fn tree_busy(rows: &[er_protocol::TaskJob], er_dir: &str) -> Option<String> {
-    TREE_EDITORS
-        .into_iter()
-        .find(|kind| {
-            rows.iter()
-                .any(|row| row.kind == *kind && row.er_dir == er_dir && row.status == "running")
+pub(crate) fn tree_busy(rows: &[er_protocol::TaskJob], repo_root: &str) -> Option<String> {
+    let checkout = checkout_key(repo_root);
+    rows.iter()
+        .any(|row| {
+            TREE_EDITORS.contains(&row.kind.as_str())
+                && row.status == "running"
+                && checkout_key(&row.repo_root) == checkout
         })
-        .map(|_| tree_busy_message())
+        .then(tree_busy_message)
+}
+
+pub(crate) fn checkout_key(repo_root: &str) -> PathBuf {
+    er_git::canonical_dir(repo_root).unwrap_or_else(|_| PathBuf::from(repo_root))
+}
+
+static CHECKOUT_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
+
+pub(crate) fn holding_checkout<T>(repo_root: &str, f: impl FnOnce() -> T) -> T {
+    let lock = {
+        let mut locks = CHECKOUT_LOCKS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(locks.entry(checkout_key(repo_root)).or_default())
+    };
+    let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    f()
 }
 
 pub(crate) fn tree_edit_blocked(

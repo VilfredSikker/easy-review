@@ -2,10 +2,10 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 
 use er_core::ai_state::AiState;
-use er_core::attach::{AnchorPlan, FileFacts};
+use er_core::attach::{plan_anchor_updates, AnchorPlan, FileFacts};
 use er_core::diff::DiffFile;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
-use er_core::tab_refresh::{reattach, AnchorUpdates, Reattach};
+use er_core::tab_refresh::{reattach, reattach_planned, AnchorUpdates, Reattach};
 use er_store::kinds::tab_refresh::{
     write_comment_anchors, write_note_anchors, write_question_anchors,
 };
@@ -67,14 +67,20 @@ impl<F: Borrow<DiffFile>> Attach<'_, F> {
             blob_ids: self.texts.named_ids(state, self.files),
             ..FileFacts::default()
         };
+        let first = plan_anchor_updates(state, self.files, self.lazy, &facts, self.current_hash);
         let texts = self
             .texts
-            .gather(state, self.files, self.lazy, &facts, self.current_hash);
+            .gather(state, self.files, self.lazy, &facts, &first);
         facts.texts = facts_texts(&texts);
         facts.text_ids = facts_text_ids(&texts);
         let how = self.owner.how(self.lazy, self.current_hash);
+        let plan = if facts.texts.is_empty() {
+            reattach_planned(state, self.files, &facts, how, first)
+        } else {
+            reattach(state, self.files, &facts, how)
+        };
         Reattachment {
-            plan: reattach(state, self.files, &facts, how),
+            plan,
             file_hashes: self.file_hashes,
             texts,
         }

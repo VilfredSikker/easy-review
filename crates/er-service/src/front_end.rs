@@ -70,7 +70,7 @@ pub mod people_needed {
 
 pub mod arena {
     pub use crate::review_flow::arena::{
-        AgentGroupStart, ArenaBatchStartParams, ArenaDiffPreview, ArenaRunSnapshot,
+        scope_git_mode, AgentGroupStart, ArenaBatchStartParams, ArenaDiffPreview, ArenaRunSnapshot,
         ArenaStartParams,
     };
     pub use er_core::arena::model::{ArenaRunSummary, ArenaScope, ReviewerRef, Verdict};

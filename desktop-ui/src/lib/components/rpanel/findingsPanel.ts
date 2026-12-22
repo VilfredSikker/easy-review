@@ -124,7 +124,7 @@ export function recurringSummary(counts: { recurring: number }): string | null {
   return counts.recurring > 0 ? `${counts.recurring} recurring` : null;
 }
 
-const ROUND_KIND_LABELS: Record<string, string> = {
+const ROUND_KIND_LABELS: Record<ReviewRoundLine["kind"], string> = {
   full: "full",
   changes_only: "changes only",
   full_by_hand: "full, by hand",
@@ -134,7 +134,7 @@ export function roundSummary(round: ReviewRoundLine | null | undefined): string 
   if (!round) return null;
   const parts = [
     `Round ${round.n}`,
-    ROUND_KIND_LABELS[round.kind] ?? round.kind,
+    ROUND_KIND_LABELS[round.kind],
     round.passed ? "passed" : `${round.blocking_open} important open`,
   ];
   if (round.not_posted > 0) parts.push(`${round.not_posted} found and not posted`);

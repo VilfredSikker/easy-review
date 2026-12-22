@@ -1059,12 +1059,12 @@ pub fn replace_worktree_lines(repo_root: &str, rel_path: &str, edit: &LineEdit<'
         .ok_or_else(|| anyhow::anyhow!("The code at line {line_start} changed; run Validate"))?;
     let (tmp, handle) = create_sibling(&file)?;
     let written = write_durably(handle, &meta.permissions(), rewritten.as_bytes())
-        .and_then(|()| std::fs::rename(&tmp, &file))
-        .and_then(|()| sync_dir(&parent));
+        .and_then(|()| std::fs::rename(&tmp, &file));
     if let Err(error) = written {
         let _ = std::fs::remove_file(&tmp);
         return Err(error.into());
     }
+    let _ = sync_dir(&parent);
     Ok(())
 }
 

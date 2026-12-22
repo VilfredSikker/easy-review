@@ -130,13 +130,9 @@
   const exceedsCostLimit = $derived(estimate != null && estimate.cost_usd > estimate.cost_limit_usd);
   const noDiff = $derived(estimate != null && estimate.diff_bytes === 0);
 
-  /** PR tabs and read-only branch views have no working-tree unstaged/staged diff. */
-  const arenaDiffReadOnly = $derived(
-    pageView.current?.pr != null || (pageView.current?.local_branch != null && !pageView.current?.local_branch_checked_out),
-  );
-  const scopeOptions = $derived(
-    arenaDiffReadOnly ? SCOPE_OPTIONS.filter((o) => o.id === "branch" || o.id === "selected") : SCOPE_OPTIONS,
-  );
+  /** A run lands in the tab's own bucket, so it reviews the view the tab shows. */
+  const tabScope = $derived(scopeFromMode(pageView.current?.mode));
+  const scopeOptions = $derived(SCOPE_OPTIONS.filter((o) => o.id === tabScope || o.id === "selected"));
 
   const canStart = $derived(
     reviewers.length >= minReviewers &&
@@ -167,7 +163,7 @@
   const footerEstimate = $derived.by(() => {
     if (estimateLoading) return "Estimating…";
     if (estimateError) return "Estimate unavailable";
-    if (noDiff) return "No diff in this scope — try Unstaged, Staged, or selected files";
+    if (noDiff) return "No diff in this view — switch the tab to another view";
     const shape = isArena
       ? `${reviewers.length} reviewers × ${effectiveRounds} round${effectiveRounds === 1 ? "" : "s"}`
       : `${reviewers.length} reviewer`;
@@ -198,7 +194,7 @@
   }
 
   function startScopePayload(): { scope: ArenaScope; files?: string[] } {
-    if (scope === "selected") return { scope: scopeFromMode(pageView.current?.mode), files: selectedPaths };
+    if (scope === "selected") return { scope: tabScope, files: selectedPaths };
     return { scope };
   }
 
@@ -221,7 +217,6 @@
   }
 
   function selectScope(next: ArenaLauncherScope) {
-    if (arenaDiffReadOnly && (next === "unstaged" || next === "staged")) return;
     // The picker sets the scope itself once files are confirmed.
     if (next === "selected" && (scope === "selected" || selectedPaths.length === 0)) {
       openFilePicker();
@@ -266,13 +261,7 @@
 
   $effect(() => {
     if (!open) return;
-    if (arenaDiffReadOnly && (scope === "unstaged" || scope === "staged")) scope = "branch";
-  });
-
-  $effect(() => {
-    if (!open) return;
-    const mode = pageView.current?.mode;
-    scope = mode === "unstaged" || mode === "staged" ? mode : "branch";
+    scope = tabScope;
     selectedPaths = [];
     costApproved = false;
     if (preset.length) {

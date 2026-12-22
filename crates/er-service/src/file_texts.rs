@@ -5,8 +5,7 @@ use std::sync::Arc;
 use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
 use er_core::attach::{
-    attach_findings, placed_path, plan_anchor_updates, renamed_from, AnchorPlan, DetachReason,
-    FileFacts, Place,
+    attach_findings, placed_path, renamed_from, AnchorPlan, DetachReason, FileFacts, Place,
 };
 use er_core::diff::DiffFile;
 use er_core::preview_key::{file_text_key, supports_preview, PreviewKeyInputs};
@@ -25,6 +24,15 @@ pub struct KeptText {
 
 pub type KeptTexts = HashMap<String, KeptText>;
 
+pub(crate) const MAX_KEPT_BYTES: usize = 16 * 1024 * 1024;
+
+pub(crate) fn kept_bytes(kept: &KeptTexts) -> usize {
+    kept.values()
+        .filter_map(|kept| kept.text.as_ref())
+        .map(|text| text.len())
+        .sum()
+}
+
 pub(crate) struct TextSource<'a> {
     pub inputs: PreviewKeyInputs<'a>,
     pub tab: &'a ResolvedTab,
@@ -39,14 +47,15 @@ impl TextSource<'_> {
         files: &[F],
         lazy: bool,
         facts: &FileFacts,
-        current_hash: &str,
+        plan: &AnchorPlan,
     ) -> KeptTexts {
         let files: Vec<&DiffFile> = files.iter().map(Borrow::borrow).collect();
-        wanted(state, &files, lazy, facts, current_hash)
+        let mut held = 0;
+        wanted(state, &files, lazy, facts, plan)
             .into_iter()
             .filter_map(|path| {
                 let file = files.iter().find(|file| file.path == path)?;
-                Some((path, self.text_of(file)?))
+                Some((path, within_budget(self.text_of(file)?, &mut held)))
             })
             .collect()
     }
@@ -136,9 +145,20 @@ impl TextSource<'_> {
     }
 }
 
-pub(crate) fn facts_texts(kept: &KeptTexts) -> HashMap<String, String> {
+fn within_budget(mut kept: KeptText, held: &mut usize) -> KeptText {
+    let size = kept.text.as_ref().map_or(0, |text| text.len());
+    if held.saturating_add(size) > MAX_KEPT_BYTES {
+        kept.text = None;
+        kept.blob_id = None;
+    } else {
+        *held += size;
+    }
+    kept
+}
+
+pub(crate) fn facts_texts(kept: &KeptTexts) -> HashMap<String, Arc<str>> {
     kept.iter()
-        .filter_map(|(path, kept)| Some((path.clone(), kept.text.as_deref()?.to_string())))
+        .filter_map(|(path, kept)| Some((path.clone(), Arc::clone(kept.text.as_ref()?))))
         .collect()
 }
 
@@ -163,10 +183,9 @@ fn wanted(
     files: &[&DiffFile],
     lazy: bool,
     facts: &FileFacts,
-    current_hash: &str,
+    plan: &AnchorPlan,
 ) -> BTreeSet<String> {
     let current = |stored: &str| current_path(files, stored);
-    let plan = plan_anchor_updates(state, files, lazy, facts, current_hash);
     let private = state
         .questions
         .iter()
@@ -186,7 +205,7 @@ fn wanted(
             continue;
         }
         let document = row.in_reply_to.is_none() && row.is_document_anchor();
-        if (document && supports_preview(&row.file)) || line_gone(&plan, &row.id) {
+        if (document && supports_preview(&row.file)) || line_gone(plan, &row.id) {
             wanted.extend(current(&row.file));
         }
     }
@@ -195,7 +214,7 @@ fn wanted(
         .iter()
         .flat_map(|comments| &comments.comments)
     {
-        if line_gone(&plan, &comment.id) {
+        if line_gone(plan, &comment.id) {
             wanted.extend(current(&comment.file));
         }
     }
@@ -240,4 +259,26 @@ fn gone(place: Place) -> bool {
             reason: DetachReason::LineGone
         }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texts_past_the_budget_are_dropped() {
+        let kept = |size: usize| KeptText {
+            key: "key".into(),
+            text: Some(Arc::from("x".repeat(size))),
+            blob_id: Some("id".into()),
+        };
+        let mut held = 0;
+        let first = within_budget(kept(MAX_KEPT_BYTES - 1), &mut held);
+        let second = within_budget(kept(2), &mut held);
+        let third = within_budget(kept(1), &mut held);
+
+        assert!(first.text.is_some() && third.text.is_some());
+        assert_eq!((second.text, second.blob_id), (None, None));
+        assert_eq!(held, MAX_KEPT_BYTES);
+    }
 }

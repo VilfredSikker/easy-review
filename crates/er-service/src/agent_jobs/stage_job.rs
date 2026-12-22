@@ -181,8 +181,10 @@ impl StageJob {
         if let Some(label) = strict_read_only_label(kind) {
             validate_strict_read_only_user_config(label, family, &config_args)?;
         } else if let Some(label) = read_only_label {
-            if family == CliFamily::Claude {
-                validate_claude_read_only_user_config(label, &config_args)?;
+            match family {
+                CliFamily::Claude => validate_claude_read_only_user_config(label, &config_args)?,
+                CliFamily::Other => return Err(unknown_read_only_policy(label)),
+                CliFamily::Codex | CliFamily::Cursor | CliFamily::OpenCode => {}
             }
         }
         er_agent::argv::inject_provider_effort(
@@ -631,6 +633,12 @@ pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
     }
 }
 
+fn unknown_read_only_policy(label: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{label} is unavailable for custom CLI families because their read-only policy is unknown"
+    )
+}
+
 pub(crate) fn read_only_run_label(
     task_kind: &str,
     host_write_diagram: bool,
@@ -687,9 +695,7 @@ pub(crate) fn validate_strict_read_only_launch(
             .any(|(i, arg)| arg == flag && args.get(i + 1).is_some())
     };
     match family {
-        CliFamily::Other => anyhow::bail!(
-            "{label} is unavailable for custom CLI families because their read-only policy is unknown"
-        ),
+        CliFamily::Other => return Err(unknown_read_only_policy(label)),
         CliFamily::Codex => {
             let sandbox: Vec<_> = args
                 .iter()
@@ -731,9 +737,7 @@ pub(crate) fn validate_strict_read_only_launch(
                     || args.get(codex_config[0].0 + 1).map(String::as_str)
                         != Some(format!("model_reasoning_effort={level}").as_str())
                 {
-                    anyhow::bail!(
-                        "{label} requires the engine's configured Codex effort override"
-                    );
+                    anyhow::bail!("{label} requires the engine's configured Codex effort override");
                 }
             } else if !codex_config.is_empty() {
                 anyhow::bail!("{label} rejects Codex config overrides");
@@ -780,8 +784,9 @@ pub(crate) fn validate_strict_read_only_launch(
                     "{label} requires the engine-generated OpenCode read-only permission"
                 );
             };
-            let parsed: serde_json::Value = serde_json::from_str(value)
-                .with_context(|| format!("{label} received an invalid OpenCode permission policy"))?;
+            let parsed: serde_json::Value = serde_json::from_str(value).with_context(|| {
+                format!("{label} received an invalid OpenCode permission policy")
+            })?;
             if key != "OPENCODE_PERMISSION"
                 || parsed.get("edit").and_then(serde_json::Value::as_str) != Some("deny")
                 || parsed
@@ -809,9 +814,7 @@ pub(crate) fn validate_strict_read_only_user_config(
             .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
     };
     match family {
-        CliFamily::Other => anyhow::bail!(
-            "{label} is unavailable for custom CLI families because their read-only policy is unknown"
-        ),
+        CliFamily::Other => return Err(unknown_read_only_policy(label)),
         CliFamily::Codex
             if args
                 .iter()
@@ -1565,6 +1568,49 @@ mod tests {
             validate_strict_read_only_launch(label, CliFamily::Codex, &writable, None, None)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_diagram_on_a_custom_cli_family_is_refused_before_it_spawns() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let mut config = ErConfig::default();
+            config.agent.command = "/custom/provider".into();
+            let run = |host_write_diagram: Option<HostWriteDiagram>| {
+                StageJob::prepare(
+                    StageJobRequest {
+                        kind: "diagram:flow",
+                        command_name: "diagram",
+                        target: &target,
+                        execution_root: None,
+                        prompt: "draw".into(),
+                        prepared_diff: true,
+                        host_write_diagram,
+                        scoped_stamp: None,
+                        scoped_inputs: None,
+                        staging: None,
+                        config: &config,
+                        selection: &AiSelection::default(),
+                    },
+                    &er_github::ports::Ports::for_test().git,
+                    &er_github::ports::Ports::for_test().github,
+                )
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+            };
+            let refused = run(Some(HostWriteDiagram {
+                output_path: tmp.path().join("diagrams/d1.json"),
+                kind: "flow".into(),
+                diff_hash: er_core::hash::compute_diff_hash(DIFF),
+                custom_prompt: None,
+            }));
+            assert_eq!(
+                refused.unwrap_err(),
+                "Diagram is unavailable for custom CLI families because their read-only policy is unknown"
+            );
+            assert_eq!(run(None), Ok(()));
+        });
     }
 
     #[test]

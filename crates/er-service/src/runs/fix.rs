@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use er_core::review::{Finding, RiskLevel};
 use er_protocol::ErError;
 
-use super::tree::{checked_out, tree_busy, tree_edit_blocked};
+use super::tree::{checked_out, holding_checkout, tree_busy, tree_edit_blocked};
 use super::{agent, target, RunTab};
 use crate::tasks::refused;
 
@@ -22,7 +22,7 @@ pub fn fix_findings(run: &RunTab<'_>, finding_ids: Option<&[String]>) -> Result<
     )
     .map_err(refused)?;
     let er_dir = content.context.er_dir.clone();
-    if let Some(busy) = tree_busy(&run.host.rows(), &er_dir) {
+    if let Some(busy) = tree_busy(&run.host.rows(), &resolved.repo_root) {
         return Err(refused(busy));
     }
     let open = crate::annotations_resource::open_must_fix(&content.ai.state);
@@ -35,7 +35,9 @@ pub fn fix_findings(run: &RunTab<'_>, finding_ids: Option<&[String]>) -> Result<
         left,
     });
     let target = target(content, er_dir, content.context.scope.clone());
-    agent(run, target, FIX_FINDINGS_COMMAND, &prompt)?;
+    holding_checkout(&resolved.repo_root, || {
+        agent(run, target, FIX_FINDINGS_COMMAND, &prompt)
+    })?;
     (run.hooks.notify)(sent_toast(sent.len(), left), false);
     Ok(())
 }
@@ -221,17 +223,17 @@ mod tests {
 
     #[test]
     fn fix_refuses_while_a_note_run_holds_the_tree() {
-        let row = |kind: &str, er_dir: &str, status: &str| er_protocol::TaskJob {
+        let row = |kind: &str, repo_root: &str, status: &str| er_protocol::TaskJob {
             id: format!("{kind}-1"),
             kind: kind.into(),
             label: String::new(),
             target_label: String::new(),
             scope: String::new(),
-            repo_root: "/repo".into(),
+            repo_root: repo_root.into(),
             branch_label: String::new(),
             pr_number: None,
             remote_repo: None,
-            er_dir: er_dir.into(),
+            er_dir: "/bucket".into(),
             status: status.into(),
             error: None,
             started_at_ms: 0,

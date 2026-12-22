@@ -252,7 +252,7 @@ const fn general_review_instructions_read_analyze() -> &'static str {
 6. Set `confidence` on every finding: `confirmed`, `informational`, or `tentative` (with `verification_plan`)."#
 }
 
-const CODE_FIX_RULE: &str = "`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line, a fix that is not a local edit, or the mentorship lens.";
+const CODE_FIX_RULE: &str = "`existing_code` and `improved_code` carry the fix as code. In `existing_code`, copy at most 10 lines verbatim from the new side of the diff, starting at `line_start`, without the `[h<N> L<M>]` tags or `+`/`-` prefixes. In `improved_code`, give the full replacement for those lines with the same indentation, at most 40 lines; an empty string deletes them. Omit both for a finding on a deleted line or a fix that is not a local edit.";
 
 const PATTERN_RULE: &str = "`pattern` names the defect pattern this finding is one instance of, in a few words. When the same mistake occurs elsewhere in the diff, raise it once and list every other place in `sites` (`file` and `line_start`), rather than one finding per place; leave `sites` empty when there is no other.";
 
@@ -310,10 +310,20 @@ const fn general_review_json_template() -> &'static str {
         }"#
 }
 
-fn scoped_output_section(output_dir: &str, overlay_path: &str, shape: Option<&str>) -> String {
+fn scoped_output_section(
+    output_dir: &str,
+    overlay_path: &str,
+    shape: Option<&str>,
+    code_fix: bool,
+) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
     let shape = shape.map_or_else(String::new, |shape| {
-        format!("\n\n```json\n{shape}\n```\n\n{PATTERN_RULE}")
+        let code_fix = if code_fix {
+            format!("{CODE_FIX_RULE}\n\n")
+        } else {
+            String::new()
+        };
+        format!("\n\n```json\n{shape}\n```\n\n{code_fix}{PATTERN_RULE}")
     });
     format!(
         r#"7. Write **only** `{safe_output_dir}/{overlay_path}` — the scoped overlay for the selected files.
@@ -357,7 +367,7 @@ fn general_review_outputs_section(
 ) -> String {
     let review_json = general_review_json_block(scope, base_branch, head_branch_hint);
     if let Some(overlay) = scoped_overlay {
-        return scoped_output_section(output_dir, overlay, Some(&review_json));
+        return scoped_output_section(output_dir, overlay, Some(&review_json), true);
     }
     let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
@@ -492,10 +502,8 @@ fn expert_review_output_section(
     scoped_overlay: Option<&str>,
 ) -> String {
     let def = expert_by_id(expert_id).expect("unknown expert");
-    let example = general_review_json_example(
-        FindingCaps::for_expert(expert_id),
-        expert_id != MENTORSHIP_LENS,
-    );
+    let code_fix = expert_id != MENTORSHIP_LENS;
+    let example = general_review_json_example(FindingCaps::for_expert(expert_id), code_fix);
     let expert_json = format!(
         r#"{{
   "version": 1,
@@ -515,7 +523,7 @@ fn expert_review_output_section(
         summary_focus = expert_summary_focus(expert_id),
     );
     if let Some(overlay) = scoped_overlay {
-        return scoped_output_section(output_dir, overlay, Some(&expert_json));
+        return scoped_output_section(output_dir, overlay, Some(&expert_json), code_fix);
     }
     let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
@@ -528,10 +536,14 @@ fn expert_review_output_section(
 - Finding `id` prefix: `{prefix}-` (e.g. `{prefix}-1`)
 - Finding `category`: the **kind of defect** — `correctness`, `error-handling`, `security`, `performance`, `testing`, `api-contract`, `convention`, or another one-word kind that fits. This is not your lens name; the lens is recorded separately.
 - `summary`: lens-specific only — {summary_focus}
-- {CODE_FIX_RULE}
-- {PATTERN_RULE}
+{code_fix_rule}- {PATTERN_RULE}
 - `mkdir -p {safe_output_dir}/experts` before writing"#,
         prefix = def.id_prefix,
+        code_fix_rule = if code_fix {
+            format!("- {CODE_FIX_RULE}\n")
+        } else {
+            String::new()
+        },
         summary_focus = expert_summary_focus(expert_id),
     )
 }
@@ -1013,7 +1025,7 @@ Write teaching insights and a `summary` in the output file — no order.json, ch
 
 fn professor_output_section(output_dir: &str, scoped_overlay: Option<&str>) -> String {
     if let Some(overlay) = scoped_overlay {
-        return scoped_output_section(output_dir, overlay, None);
+        return scoped_output_section(output_dir, overlay, None, false);
     }
     let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
@@ -2960,6 +2972,14 @@ mod tests {
             build_review_prompt_local_managed("main", "branch", "/o"),
             build_expert_review_prompt_prepared_diff("branch", "/o", "security", HASH, None),
             build_expert_review_prompt_local_managed("main", "branch", "/o", "performance"),
+            expert_review_output_section("/o", "security", Some("scoped/experts/security.json")),
+            general_review_outputs_section(
+                "/o",
+                "branch",
+                "main",
+                "feat",
+                Some("scoped/general.json"),
+            ),
         ];
         for prompt in prompts {
             assert!(prompt.contains("\"existing_code\": \""), "{prompt}");
@@ -2970,14 +2990,15 @@ mod tests {
         }
         let mentorship =
             build_expert_review_prompt_prepared_diff("branch", "/o", "mentorship", HASH, None);
-        assert!(
-            !mentorship.contains("\"existing_code\": \""),
-            "{mentorship}"
+        let scoped_mentorship = expert_review_output_section(
+            "/o",
+            "mentorship",
+            Some("scoped/experts/mentorship.json"),
         );
-        assert!(
-            !mentorship.contains("\"improved_code\": \""),
-            "{mentorship}"
-        );
+        for prompt in [mentorship, scoped_mentorship] {
+            assert!(!prompt.contains("existing_code"), "{prompt}");
+            assert!(!prompt.contains("improved_code"), "{prompt}");
+        }
     }
 
     #[test]

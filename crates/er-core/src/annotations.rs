@@ -218,8 +218,10 @@ fn default_anchor_status() -> String {
     "original".to_string()
 }
 
+pub const LOCAL_AUTHOR: &str = "You";
+
 fn default_author() -> String {
-    "You".to_string()
+    LOCAL_AUTHOR.to_string()
 }
 
 impl Artifact for ErQuestions {

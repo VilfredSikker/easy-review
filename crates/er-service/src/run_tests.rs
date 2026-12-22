@@ -673,8 +673,46 @@ fn interrupted_deep(bucket: &str) {
     );
 }
 
+fn interrupted_finder(bucket: &str, raw: &str) {
+    let hash = crate::config::ensure_review_inputs_from_config(bucket, raw, "repo", None)
+        .unwrap_or_else(|e| panic!("inputs: {e}"));
+    let record = serde_json::json!({
+        "version": 1, "diff_hash": hash, "started_at": "t0",
+        "kind": "standard", "outcome": "interrupted",
+        "stages": [
+            { "id": "triage", "stage": "triage", "label": "Triage",
+              "status": "complete", "diff_hash": hash },
+            { "id": "finding:general", "stage": "finding", "label": "General",
+              "status": "interrupted", "diff_hash": hash }
+        ]
+    });
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
+        std::path::Path::new(bucket),
+        record,
+    );
+}
+
 #[test]
-fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()> {
+fn a_restarted_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()> {
+    rerun_reviews_its_view(
+        &|bucket, _| interrupted_deep(bucket),
+        "triage.json",
+        &|scope| format!("for scope `{scope}`"),
+    )
+}
+
+#[test]
+fn a_resumed_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()> {
+    rerun_reviews_its_view(&interrupted_finder, "order.json", &|scope| {
+        format!("\"diff_scope\": \"{scope}\"")
+    })
+}
+
+fn rerun_reviews_its_view(
+    plant: &dyn Fn(&str, &str),
+    first: &str,
+    names_scope: &dyn Fn(&str) -> String,
+) -> anyhow::Result<()> {
     for mode in [DiffMode::Staged, DiffMode::Unstaged] {
         with_repo(|dir, repo| {
             let agent = Agent::in_dir(dir);
@@ -695,7 +733,7 @@ fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()>
             let host = ServiceHost::new(gated_ports(Arc::default()), config);
             let (key, content) = loaded_in(&host, repo, Some(mode))?;
             let bucket = content.context.er_dir.clone();
-            interrupted_deep(&bucket);
+            plant(&bucket, &content.diff.meta.raw);
 
             let rerun = crate::FlowRequest::Rerun {
                 er_dir: bucket.clone(),
@@ -720,8 +758,12 @@ fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()>
             crate::test_support::open_gate(&agent.second);
             assert_eq!(answer, Ok(()), "a re-run in {mode:?}");
             assert!(
-                asked.contains(&format!("for scope `{}`", mode.git_mode())),
-                "the triage prompt names another scope: {asked}"
+                asked.contains(first),
+                "a re-run in {mode:?} started elsewhere: {asked}"
+            );
+            assert!(
+                asked.contains(&names_scope(mode.git_mode())),
+                "the prompt names another scope: {asked}"
             );
             Ok(())
         })?;

@@ -54,25 +54,25 @@ fn wire_analytics(metrics: RepoMetrics) -> wire::RepoAnalytics {
 
 fn flow_review(row: crate::analytics::FlowReviewCount) -> wire::FlowReviewCount {
     wire::FlowReviewCount {
-        depth: depth_name(row.depth).to_string(),
-        kind: kind_name(row.kind).to_string(),
+        depth: review_depth(row.depth),
+        kind: round_kind(row.kind),
         reviews: row.reviews,
     }
 }
 
-const fn depth_name(depth: FlowDepth) -> &'static str {
+pub(crate) const fn review_depth(depth: FlowDepth) -> wire::ReviewDepth {
     match depth {
-        FlowDepth::Quick => "quick",
-        FlowDepth::Standard => "standard",
-        FlowDepth::Deep => "deep",
+        FlowDepth::Quick => wire::ReviewDepth::Quick,
+        FlowDepth::Standard => wire::ReviewDepth::Standard,
+        FlowDepth::Deep => wire::ReviewDepth::Deep,
     }
 }
 
-const fn kind_name(kind: RoundKind) -> &'static str {
+pub(crate) const fn round_kind(kind: RoundKind) -> wire::ReviewRoundKind {
     match kind {
-        RoundKind::Full => "full",
-        RoundKind::ChangesOnly => "changes_only",
-        RoundKind::FullByHand => "full_by_hand",
+        RoundKind::Full => wire::ReviewRoundKind::Full,
+        RoundKind::ChangesOnly => wire::ReviewRoundKind::ChangesOnly,
+        RoundKind::FullByHand => wire::ReviewRoundKind::FullByHand,
     }
 }
 
@@ -160,8 +160,8 @@ mod tests {
         assert_eq!(
             analytics.reviews_by_flow,
             vec![wire::FlowReviewCount {
-                depth: "standard".to_string(),
-                kind: "changes_only".to_string(),
+                depth: wire::ReviewDepth::Standard,
+                kind: wire::ReviewRoundKind::ChangesOnly,
                 reviews: 1,
             }]
         );
