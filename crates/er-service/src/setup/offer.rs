@@ -10,7 +10,7 @@ use er_protocol::{self as wire, ErError, TaskJob};
 use er_store::kinds::memory::load_memory;
 use er_store::kinds::repo_profile::load_repo_profile;
 use er_store::kinds::risk_rules::load_risk_rules_artifact;
-use er_store::kinds::setup_dismissal::{record_setup_dismissal, setup_dismissed};
+use er_store::kinds::setup_dismissal::{load_setup_dismissal, record_setup_dismissal};
 use er_store::ArtifactStore;
 
 use super::{plan, short, SetupPlan, SetupRequest};
@@ -320,7 +320,7 @@ fn facts(ports: &Ports, root: &str) -> anyhow::Result<SetupFacts> {
     )?;
     let summary = load_repo_profile(&request.owner, &request.repo, &store)
         .map(|profile| summary(ports, &store, request, &profile));
-    let dismissed = setup_dismissed(&request.owner, &request.repo, &store);
+    let dismissed = load_setup_dismissal(&request.owner, &request.repo, &store).is_some();
     Ok(SetupFacts {
         plan,
         staleness,

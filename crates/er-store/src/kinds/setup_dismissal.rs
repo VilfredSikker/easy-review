@@ -12,14 +12,16 @@ fn dismissal_key(owner: &str, repo: &str) -> anyhow::Result<ArtifactKey<SetupDis
     )?)
 }
 
-pub fn setup_dismissed(owner: &str, repo: &str, store: &ArtifactStore) -> bool {
-    let Ok(key) = dismissal_key(owner, repo) else {
-        return false;
-    };
-    matches!(
-        store.read(&key),
-        Ok(Loaded::Found(stored)) if stored.value.repo == repo_name(owner, repo)
-    )
+pub fn load_setup_dismissal(
+    owner: &str,
+    repo: &str,
+    store: &ArtifactStore,
+) -> Option<SetupDismissal> {
+    let key = dismissal_key(owner, repo).ok()?;
+    match store.read(&key).ok()? {
+        Loaded::Found(stored) if stored.value.repo == repo_name(owner, repo) => Some(stored.value),
+        _ => None,
+    }
 }
 
 pub fn record_setup_dismissal(
@@ -51,15 +53,15 @@ mod tests {
     fn a_dismissal_is_kept_per_repo_until_it_is_cleared() {
         let dir = tempfile::tempdir().unwrap();
         let store = ArtifactStore::new(dir.path());
-        assert!(!setup_dismissed("acme", "widgets", &store));
+        assert!(load_setup_dismissal("acme", "widgets", &store).is_none());
         clear_setup_dismissal("acme", "widgets", &store).unwrap();
 
         record_setup_dismissal("Acme", "Widgets.git", &store).unwrap();
-        assert!(setup_dismissed("acme", "widgets", &store));
-        assert!(!setup_dismissed("other", "widgets", &store));
+        assert!(load_setup_dismissal("acme", "widgets", &store).is_some());
+        assert!(load_setup_dismissal("other", "widgets", &store).is_none());
 
         clear_setup_dismissal("acme", "widgets", &store).unwrap();
-        assert!(!setup_dismissed("acme", "widgets", &store));
+        assert!(load_setup_dismissal("acme", "widgets", &store).is_none());
     }
 
     #[test]
@@ -69,9 +71,9 @@ mod tests {
         record_setup_dismissal("acme", "widgets", &store).unwrap();
         let path = store.path(&dismissal_key("acme", "widgets").unwrap());
         std::fs::write(&path, b"{ not json").unwrap();
-        assert!(!setup_dismissed("acme", "widgets", &store));
+        assert!(load_setup_dismissal("acme", "widgets", &store).is_none());
 
         record_setup_dismissal("acme", "widgets", &store).unwrap();
-        assert!(setup_dismissed("acme", "widgets", &store));
+        assert!(load_setup_dismissal("acme", "widgets", &store).is_some());
     }
 }
