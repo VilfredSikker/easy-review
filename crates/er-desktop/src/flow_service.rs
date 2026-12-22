@@ -144,6 +144,9 @@ pub enum Control {
     Rerun,
     Cancel,
     RunStandard,
+    SaveVerdicts {
+        run_id: String,
+    },
 }
 
 pub fn run(
@@ -180,6 +183,10 @@ pub fn run(
         }
         Control::Cancel => FlowCommand::Cancel {
             er_dir: er_dir.clone(),
+        },
+        Control::SaveVerdicts { run_id } => FlowCommand::SaveVerdicts {
+            er_dir: er_dir.clone(),
+            run_id,
         },
         Control::RunStandard => FlowCommand::RunStandard {
             context: context(desktop, tab, None),

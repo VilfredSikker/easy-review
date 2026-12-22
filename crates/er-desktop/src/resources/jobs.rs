@@ -120,6 +120,7 @@ pub struct ReviewFlowRecord {
     pub successful_finder_providers: Vec<String>,
     pub successful_arbiter_provider: Option<String>,
     pub providers_used: Vec<String>,
+    pub verdicts_save_error: Option<String>,
     pub estimated_cost: Option<f64>,
     pub estimated_latency_seconds: Option<f64>,
     pub kept: usize,
@@ -190,6 +191,7 @@ impl ReviewFlowRecord {
             successful_finder_providers: flow.successful_finder_providers.clone(),
             successful_arbiter_provider: flow.successful_arbiter_provider.clone(),
             providers_used: flow.providers_used.clone(),
+            verdicts_save_error: flow.verdicts_save_error.clone(),
             estimated_cost: flow.estimated_cost,
             estimated_latency_seconds: flow.estimated_latency_seconds,
             kept,
@@ -232,10 +234,12 @@ mod tests {
             round: None,
             total_rounds: None,
         });
+        flow.verdicts_save_error = Some("disk full".into());
         let snapshot = ReviewFlowRecord::from_flow(&flow, false);
         let wire = serde_json::to_value(snapshot).unwrap();
         assert_eq!(wire["tasks"][0]["provider_id"], "captured-provider");
         assert_eq!(wire["tasks"][0]["model_id"], "captured-model");
+        assert_eq!(wire["verdicts_save_error"], "disk full");
         assert_eq!(wire["tasks"][0]["stage"], "finding");
         assert_eq!(wire["tasks"][0]["status"], "failed");
         assert_eq!(wire["tasks"][0]["error"], "provider failed");

@@ -70,10 +70,13 @@ workflow (`action.yml`, ER-142).
   keep their text, since `"$@"` and `@{u}` must survive; there an `@` or
   entity form gets the joiner only when it does not follow a letter or digit
   and a letter, digit or `&` follows, so a block GitHub does not read as code
-  still pings no one. On both paths a letter or digit that ends an entity
-  reference written without its `;` (`&nbsp@`, `&#32@`) does not count,
-  since GitHub's HTML parser still decodes it, and not into a letter or
-  digit. The marker is
+  still pings no one. On both paths a letter or digit that ends what may be
+  an entity reference written without its `;` (`&nbsp@`, `&#32@`) does not
+  count, since GitHub's HTML parser decodes some of those, and not into a
+  letter or digit. `er` keeps no list of the names: any two letters or more
+  after `&`, or anything after `&#`, is taken for one, at the cost of a joiner
+  in text that is not. A single letter never names one, so `AT&T@x` is left
+  as it is. The marker is
   written by `er` after the agent's text and only the last line is read as
   a marker, so a marker inside a finding's body is never taken for one.
 

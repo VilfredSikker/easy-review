@@ -26,7 +26,8 @@ describe("LogView", () => {
 
   it("shows each linked commit on its item and each commit's linked items in the list", () => {
     expect(src).toContain('event.kind === "linked_commit" && commitSubject(log, event.commit)');
-    expect(src).toContain("{#each entry.items as id (id)}");
+    expect(src).toContain("entry.items.slice(0, LINKED_ITEMS_SHOWN)");
+    expect(src).toContain("{#each shown as id (id)}");
     expect(src).toContain("{linkedItemLabel(items, id)}");
     expect(src).toContain("aria-pressed={selected?.id === id}");
     expect(src).toContain("onclick={() => choose(id)}");

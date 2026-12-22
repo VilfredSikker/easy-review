@@ -5,6 +5,7 @@
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { reviewFlowControls, reviewFlowStage } from "$lib/reviewFlow";
   import ReviewFlowProgress from "$lib/components/ReviewFlowProgress.svelte";
+  import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import Button from "$lib/components/ui/Button.svelte";
 
   // The one-click review (ADR 0044) as the Findings tab shows it: the start
@@ -55,6 +56,13 @@
     </div>
     {#if flow}
       <ReviewFlowProgress {flow} />
+      {#if flow.verdicts_save_error && flow.arena_run_id && pageView.current}
+        <VerdictSaveRetry
+          error={flow.verdicts_save_error}
+          erDir={pageView.current.review_bucket_er_dir}
+          runId={flow.arena_run_id}
+        />
+      {/if}
     {/if}
   </div>
 {/if}

@@ -75,6 +75,7 @@ describe("ReviewFlowAdapter", () => {
       ["decline_review_flow", { erDir: "/b" }, { kind: "decline" }],
       ["rerun_review_flow", { erDir: "/b" }, { kind: "rerun" }],
       ["cancel_review_flow", { erDir: "/b" }, { kind: "cancel" }],
+      ["save_flow_verdicts", { erDir: "/b", runId: "run-1" }, { kind: "save_verdicts", runId: "run-1" }],
       ["run_standard_review_flow", { erDir: "/b" }, { kind: "run_standard" }],
       [
         "flow_accept_findings",

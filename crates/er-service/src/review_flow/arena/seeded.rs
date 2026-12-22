@@ -220,6 +220,7 @@ pub fn build_seeded_run(
         reviewers,
         findings,
         accepted_finding_ids: Vec::new(),
+        unsaved_verdicts: None,
         cost_estimate: CostEstimate {
             tokens_in: 0,
             tokens_out: 0,

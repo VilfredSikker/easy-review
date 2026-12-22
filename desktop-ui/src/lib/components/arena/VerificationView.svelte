@@ -25,6 +25,7 @@
   import { arena } from "$lib/stores/arena.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
+  import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
   import VerificationFindingDetail from "$lib/components/arena/VerificationFindingDetail.svelte";
 
@@ -78,6 +79,11 @@
       awaiting: toAccept.length,
       seededText: seededVerificationNotice(snapshot),
     }),
+  );
+  const bucket = $derived(
+    arena.flowAcceptanceOrigin?.runId === run.id
+      ? arena.flowAcceptanceOrigin.erDir
+      : pageView.current?.review_bucket_er_dir,
   );
   const meta = $derived(verificationMeta(snapshot));
   const excerpt = $derived.by(() => {
@@ -161,6 +167,17 @@
   {/each}
   <div class="vf-note tone-{note.tone}" role="status">{note.text}</div>
 </div>
+
+{#if run.unsaved_verdicts && bucket}
+  <div class="px-5 py-2">
+    <VerdictSaveRetry
+      error={run.unsaved_verdicts.error}
+      erDir={bucket}
+      runId={run.id}
+      onSaved={() => arena.refreshOverlayRun()}
+    />
+  </div>
+{/if}
 
 {#if run.findings.length === 0}
   <div class="empty">

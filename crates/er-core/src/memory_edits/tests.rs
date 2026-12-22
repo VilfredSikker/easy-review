@@ -224,6 +224,28 @@ fn remembering_a_finding_the_person_turned_off_turns_it_back_on() {
 }
 
 #[test]
+fn a_dismissal_turned_off_comes_back_with_its_old_text() {
+    let mut entries = Vec::new();
+    let first = record(DispositionKind::Wrong, Some("first"));
+    remember_dismissal(&mut entries, &first, None).unwrap();
+    let id = entries[0].id.clone();
+    let set = |enabled| MemoryEdit::SetEnabled {
+        id: id.clone(),
+        enabled,
+    };
+    apply(&mut entries, set(false)).unwrap();
+    let again = record(DispositionKind::Wrong, Some("second"));
+    assert!(remember_dismissal(&mut entries, &again, None).unwrap());
+    assert!(entries[0].enabled);
+    assert!(entries[0].text.ends_with("Reason given: first"));
+
+    apply(&mut entries, set(false)).unwrap();
+    apply(&mut entries, set(true)).unwrap();
+    assert!(entries[0].enabled);
+    assert!(entries[0].edited);
+}
+
+#[test]
 fn invisible_and_control_characters_never_reach_an_entry() {
     let mut entries = Vec::new();
     apply(

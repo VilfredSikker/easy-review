@@ -195,6 +195,21 @@ pub struct ArenaRun {
     pub cost_estimate: CostEstimate,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accepted_finding_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved_verdicts: Option<UnsavedVerdicts>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsavedVerdicts {
+    pub error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes_only: Option<ChangesOnlyVerdicts>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangesOnlyVerdicts {
+    pub scope_paths: Vec<String>,
+    pub prior_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

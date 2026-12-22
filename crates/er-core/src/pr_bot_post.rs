@@ -822,7 +822,14 @@ mod tests {
             "<div>\n&#32@\u{200D}octocat &#x20@\u{200D}octocat &nbsp@\u{200D}octocat \
              &amp@\u{200D}octocat\n</div>"
         );
-        for kept in ["foo@bar", "a1@b", "`foo@bar`", "`a1@b`"] {
+        for kept in [
+            "foo@bar",
+            "a1@b",
+            "AT&T@x",
+            "`foo@bar`",
+            "`a1@b`",
+            "`AT&T@x`",
+        ] {
             assert_eq!(neutralize_mentions(kept), kept, "{kept}");
         }
     }

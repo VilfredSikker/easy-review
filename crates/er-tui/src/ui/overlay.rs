@@ -664,6 +664,8 @@ fn render_review_flow_progress(
         er_service::front_end::ai::review_flow::FlowState::Interrupted { .. }
     ) {
         " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · r re-run unfinished · Esc close "
+    } else if flow.verdicts_save_error.is_some() {
+        " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · s save verdicts · Esc close "
     } else {
         " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · Esc close "
     };
@@ -706,6 +708,9 @@ fn render_review_flow_progress(
         &mut list_state,
     );
     let mut detail = vec![format!("Bucket {er_dir}"), format!("Flow {:?}", flow.state)];
+    if let Some(error) = &flow.verdicts_save_error {
+        detail.push(format!("Verdicts not saved: {error} · s saves them again"));
+    }
     if let Some(task) = flow.tasks.get(selected) {
         detail.extend([
             task.label.clone(),
@@ -1182,5 +1187,30 @@ mod review_progress_tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(text.contains("ERROR TAIL"));
+    }
+
+    #[test]
+    fn review_progress_offers_to_save_unsaved_verdicts() {
+        let mut flow = ReviewFlow::new("captured");
+        flow.verdicts_save_error = Some("disk full".into());
+        let overlay = OverlayData::ReviewFlowProgress {
+            er_dir: "/captured/bucket",
+            flow: &flow,
+            selected: 0,
+            detail_scroll: 0,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal
+            .draw(|frame| render_overlay(frame, frame.area(), &overlay))
+            .unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(text.contains("s save verdicts"));
+        assert!(text.contains("Verdicts not saved: disk full"));
     }
 }

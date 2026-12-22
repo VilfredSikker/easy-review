@@ -61,6 +61,10 @@ pub enum FlowRequest {
         run_id: String,
         finding_ids: Vec<String>,
     },
+    SaveVerdicts {
+        er_dir: String,
+        run_id: String,
+    },
 }
 
 impl FlowRequest {
@@ -71,7 +75,8 @@ impl FlowRequest {
             | Self::Decline { er_dir }
             | Self::Rerun { er_dir }
             | Self::Cancel { er_dir }
-            | Self::RunStandard { er_dir } => Some(er_dir),
+            | Self::RunStandard { er_dir }
+            | Self::SaveVerdicts { er_dir, .. } => Some(er_dir),
             Self::Start { .. } | Self::Accept { .. } => None,
         }
     }
@@ -262,6 +267,9 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
             }
         }
         FlowRequest::Cancel { er_dir } => FlowCommand::Cancel { er_dir },
+        FlowRequest::SaveVerdicts { er_dir, run_id } => {
+            FlowCommand::SaveVerdicts { er_dir, run_id }
+        }
         FlowRequest::RunStandard { er_dir } => FlowCommand::RunStandard {
             context: context(None),
             er_dir,

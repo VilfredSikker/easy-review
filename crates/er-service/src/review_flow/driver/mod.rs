@@ -723,6 +723,8 @@ impl ReviewFlows {
                             progress::finish_arena_tasks(&context, &mut flow, &run);
                             let (kept, dropped, awaiting_accept) =
                                 record_verified_run(&mut context, &mut flow, &run);
+                            flow.verdicts_save_error =
+                                run.unsaved_verdicts.as_ref().map(|u| u.error.clone());
                             host.apply_flow_event_notifying(
                                 &mut flow,
                                 &context.target,
@@ -734,6 +736,11 @@ impl ReviewFlows {
                                     awaiting_accept,
                                 },
                             );
+                            if let Some(error) = &flow.verdicts_save_error {
+                                host.notify(&format!(
+                                    "Verification finished, but its verdicts were not saved: {error}"
+                                ));
+                            }
                             changed = true;
                         }
                         Some(run) if run.status == RunStatus::Failed => {

@@ -191,6 +191,7 @@ pub enum Ask {
     Decline,
     Cancel,
     Rerun,
+    SaveVerdicts,
     Accept { er_dir: String, run_id: String },
 }
 
@@ -217,6 +218,8 @@ impl Ask {
             (Self::Cancel, Ok(_)) => "Review stopping".into(),
             (Self::Cancel, Err(_)) => "No running review to cancel".into(),
             (Self::Rerun, Ok(_)) => return (None, None),
+            (Self::SaveVerdicts, Ok(_)) => "Verdicts saved".into(),
+            (Self::SaveVerdicts, Err(error)) => format!("Could not save the verdicts: {error}"),
             (Self::Start | Self::Rerun, Err(error)) => format!("Review: {error}"),
             (Self::Confirm | Self::Decline, Err(error)) => format!("Deep review: {error}"),
         };
@@ -313,6 +316,22 @@ pub fn progress_key(progress: &mut Progress, action: OverlayAction) -> Then {
             ask: Ask::Rerun,
             close: true,
         },
+        OverlayAction::SaveVerdicts => {
+            let (Some(_), Some(run_id)) = (
+                &progress.flow.verdicts_save_error,
+                &progress.flow.arena_run_id,
+            ) else {
+                return Then::Notify("There are no unsaved verdicts");
+            };
+            Then::Send {
+                request: FlowRequest::SaveVerdicts {
+                    er_dir: progress.er_dir.clone(),
+                    run_id: run_id.clone(),
+                },
+                ask: Ask::SaveVerdicts,
+                close: false,
+            }
+        }
         OverlayAction::Close => Then::Close,
         action => {
             let len = progress.flow.tasks.len();

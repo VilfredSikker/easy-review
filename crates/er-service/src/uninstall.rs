@@ -481,6 +481,7 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     }
 }
 
+#[cfg(unix)]
 fn shell_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
