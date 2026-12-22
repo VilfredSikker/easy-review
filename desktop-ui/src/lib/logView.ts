@@ -107,9 +107,9 @@ export function commitSubject(log: Log | null, sha: string | null): string {
   return listed?.subject ?? "";
 }
 
-export function linkedItemsLabel(items: readonly string[]): string {
-  if (items.length === 0) return "";
-  return items.length === 1 ? "→ 1 item" : `→ ${items.length} items`;
+export function linkedItemLabel(items: readonly Pick<LogItem, "id" | "kind">[], id: string): string {
+  const linked = items.find((item) => item.id === id);
+  return `→ ${linked ? ITEM_KIND_LABEL[linked.kind] : id}`;
 }
 
 export type LogKeyAction = "back" | "next" | "prev";

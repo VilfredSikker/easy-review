@@ -15,7 +15,7 @@ pub struct CommitInfo {
     /// and its zeros mean unknown, not an empty commit.
     #[serde(default)]
     pub diffstat_known: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip)]
     pub er_items: Vec<String>,
 }
 

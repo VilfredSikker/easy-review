@@ -7,7 +7,7 @@ import {
   isClosed,
   itemHeadline,
   itemLocation,
-  linkedItemsLabel,
+  linkedItemLabel,
   logItems,
   logKeyAction,
   logStatusCounts,
@@ -115,10 +115,11 @@ describe("the Log view", () => {
     expect(commitSubject(null, "abcdef1234")).toBe("");
   });
 
-  it("counts the items a commit links", () => {
-    expect(linkedItemsLabel([])).toBe("");
-    expect(linkedItemsLabel(["a"])).toBe("→ 1 item");
-    expect(linkedItemsLabel(["a", "b"])).toBe("→ 2 items");
+  it("names each item a commit links by its kind, or by its id when the Log has no such item", () => {
+    const items = logItems(LOG);
+    expect(linkedItemLabel(items, "b")).toBe("→ Note");
+    expect(linkedItemLabel(items, "c")).toBe("→ Finding");
+    expect(linkedItemLabel(items, "gone")).toBe("→ gone");
   });
 });
 

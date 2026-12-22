@@ -708,11 +708,10 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
         let relative_date = parts[5].to_string();
         let parents = parts[6];
         let is_merge = parents.split_whitespace().count() > 1;
-        let er_items = parts
-            .get(7)
-            .copied()
-            .map(er_core::commit::er_items_from_field)
-            .unwrap_or_default();
+        let er_items = match parts.as_slice() {
+            [.., field] if parts.len() == 8 => er_core::commit::er_items_from_field(field),
+            _ => Vec::new(),
+        };
 
         while lines.next_if(|next| next.trim().is_empty()).is_some() {}
         let (file_count, adds, dels) = lines
@@ -2087,6 +2086,38 @@ mod tests {
         assert!(commits[0].er_items.is_empty());
         assert_eq!(commits[1].er_items, ["q-1-0", "n-2-1"]);
         assert_eq!((commits[1].file_count, commits[1].adds), (1, 1));
+    }
+
+    #[test]
+    fn a_subject_holding_the_field_separator_names_no_item() {
+        let dir = repo_with_refs("feature", &[], &[]);
+        let root = dir.path();
+        std::fs::write(root.join("s.txt"), "s\n").unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        git(&["add", "s.txt"]);
+        git(&[
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "Fix\x1eq-evil",
+            "-m",
+            "Er-Item: q-1-0",
+        ]);
+        let commits = git_log_head(root.to_str().unwrap(), 1).unwrap();
+        assert_eq!(commits.len(), 1);
+        assert!(commits[0].er_items.is_empty(), "{:?}", commits[0].er_items);
     }
 
     #[test]

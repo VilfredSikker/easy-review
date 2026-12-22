@@ -17,7 +17,7 @@
     isItem,
     itemHeadline,
     itemLocation,
-    linkedItemsLabel,
+    linkedItemLabel,
     logItems,
     logKeyAction,
     logStatusCounts,
@@ -135,15 +135,16 @@
             <span class="w-1.5 h-1.5 rounded-full shrink-0 bg-ink-300"></span>
             <span class="mono shrink-0 text-fg-3">{entry.short_sha}</span>
             <span class="truncate text-fg-3" title={entry.subject}>{entry.subject}</span>
-            {#if entry.items.length > 0}
+            {#each entry.items as id (id)}
               <button
                 type="button"
-                class="shrink-0 px-1 rounded text-fg-2 hover:bg-hover hover:text-fg"
-                title={entry.items.join(", ")}
-                data-linked-items={entry.items.length}
-                onclick={() => choose(entry.items[0])}
-              >{linkedItemsLabel(entry.items)}</button>
-            {/if}
+                class="shrink-0 px-1 rounded {selected?.id === id ? 'bg-row-select text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg'}"
+                title={id}
+                aria-pressed={selected?.id === id}
+                data-linked-item={id}
+                onclick={() => choose(id)}
+              >{linkedItemLabel(items, id)}</button>
+            {/each}
             <span class="ml-auto shrink-0">{entry.author}{#if entry.at} · <span title={entry.at}>{timeAgo(entry.at)}</span>{/if}</span>
           </div>
         {/if}
