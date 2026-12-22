@@ -188,9 +188,37 @@ fn the_sync_fetch_runs_off_the_actor_thread() -> anyhow::Result<()> {
     })
 }
 
-/// The effect only reads; the actor thread writes the pulled comments, once.
 #[test]
-fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
+fn a_sync_waiting_for_the_bucket_lock_leaves_the_actor_answering() -> anyhow::Result<()> {
+    let (dir, bucket) = seeded_bucket()?;
+    let github = syncing_github()?;
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let handle = actor(&github);
+        let store = er_store::layout::store();
+        let held = store.lock_scope(
+            &er_store::Scope::dir(&bucket)?,
+            er_store::DEFAULT_LOCK_TIMEOUT,
+        )?;
+        let synced = handle.send(sync(&bucket));
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            let ping = handle.send_and_wait_with(Command::Ping, Duration::from_millis(400));
+            assert!(ping.is_ok(), "the actor stalled: {ping:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(synced.try_recv().is_err(), "the sync wrote past the lock");
+        drop(held);
+        let reply = synced.recv_timeout(WAIT)?;
+        assert!(
+            matches!(reply, Ok(Reply::CommentsSynced { .. })),
+            "{reply:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_sync_writes_the_pulled_comments_once_and_off_the_actor() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
     let github = syncing_github()?;
     er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
@@ -198,7 +226,7 @@ fn the_sync_apply_is_the_only_writer() -> anyhow::Result<()> {
         handle.send_and_wait_with(sync(&bucket), WAIT)?;
         let writers =
             crate::github_posts::sync::write_recorder::writers_of(&comments_path(&bucket)?);
-        assert_eq!(writers, vec![Some("er-workspace-actor".to_string())]);
+        assert_eq!(writers, vec![None]);
         Ok(())
     })
 }

@@ -95,6 +95,7 @@ struct FakeState {
     probe_pr_for_current_branch: Option<Result<BranchPrProbe, GhError>>,
     pr_for_current_branch: Option<Result<Option<(u64, String)>, GhError>>,
     lookup_pr_for_current_branch: Option<Result<PrLookup, GhError>>,
+    lookup_pr_for_branch: Option<Result<PrLookup, GhError>>,
     open_pr_number_for_head: Option<Result<Option<u64>, GhError>>,
     pr_title: Option<Result<Option<String>, GhError>>,
     get_pr_info: Option<Result<(String, String, u64), GhError>>,
@@ -601,6 +602,12 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_lookup_pr_for_current_branch(self, value: Result<PrLookup, GhError>) -> Self {
         self.lock().lookup_pr_for_current_branch = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_lookup_pr_for_branch(self, value: Result<PrLookup, GhError>) -> Self {
+        self.lock().lookup_pr_for_branch = Some(value);
         self
     }
 
@@ -1271,11 +1278,13 @@ impl GitHub for FakeGitHub {
         .unwrap_or_else(|| Err(unscripted("set_review_thread_resolved")))
     }
 
-    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
-        self.record(format!("edit_body(repo_root={repo_root:?}, body={body:?})"))
-            .edit_body
-            .clone()
-            .unwrap_or_else(|| Err(unscripted("edit_body")))
+    fn edit_body(&self, owner: &str, repo: &str, number: u64, body: &str) -> Result<(), GhError> {
+        self.record(format!(
+            "edit_body(owner={owner:?}, repo={repo:?}, number={number:?}, body={body:?})"
+        ))
+        .edit_body
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("edit_body")))
     }
 
     fn fetch_pr_comment_bundle(
@@ -1578,6 +1587,20 @@ impl GitHub for FakeGitHub {
         .lookup_pr_for_current_branch
         .clone()
         .unwrap_or_else(|| Err(unscripted("lookup_pr_for_current_branch")))
+    }
+
+    fn lookup_pr_for_branch(
+        &self,
+        _git: &dyn er_git::Git,
+        repo_root: &str,
+        branch: &str,
+    ) -> Result<PrLookup, GhError> {
+        self.record(format!(
+            "lookup_pr_for_branch(repo_root={repo_root:?}, branch={branch:?})"
+        ))
+        .lookup_pr_for_branch
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("lookup_pr_for_branch")))
     }
 
     fn open_pr_number_for_head(

@@ -1,5 +1,6 @@
 use super::job_commit::commit_error;
 use super::stage_job::{debug_agent_log_enabled, CLONE_DENY_RULE, DEBUG_LOG_FILE};
+use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, PrPostTarget};
 use anyhow::{Context, Result};
 use er_agent::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
 use er_agent::argv::ProviderFamily;
@@ -34,7 +35,11 @@ pub fn stored_text(er_dir: &str, file: &str) -> Result<er_store::Loaded<String>>
     Ok(store.read_text(&scope, &file)?)
 }
 
-fn push_summary_to_pr(github: &dyn er_github::GitHub, er_dir: &str, repo_root: &str) -> Result<()> {
+fn push_summary_to_pr(
+    github: &dyn er_github::GitHub,
+    er_dir: &str,
+    pr: &PrPostTarget,
+) -> Result<()> {
     let summary = match stored_text(er_dir, "summary.md") {
         Ok(er_store::Loaded::Found(stored)) => stored.value,
         _ => String::new(),
@@ -43,7 +48,7 @@ fn push_summary_to_pr(github: &dyn er_github::GitHub, er_dir: &str, repo_root: &
         return Ok(());
     }
     github
-        .edit_body(repo_root, &summary)
+        .edit_body(&pr.owner, &pr.repo, pr.pr, &summary)
         .map_err(|error| anyhow::anyhow!("Failed to update PR body: {error}"))
 }
 
@@ -79,6 +84,7 @@ pub struct AgentPromptRequest<'a> {
     pub er_dir: String,
     pub is_remote: bool,
     pub remote_repo: Option<String>,
+    pub post_context: CommentPostContext,
     pub config: &'a er_core::config::ErConfig,
     pub selection: er_core::config::AiSelection,
     pub git: std::sync::Arc<dyn er_git::Git>,
@@ -114,6 +120,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         er_dir: er_dir_path,
         is_remote,
         remote_repo,
+        post_context,
         config,
         selection,
         git,
@@ -236,6 +243,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     let run_for_tab = std::sync::Arc::clone(&run);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let push_to = push_to_pr.then(|| resolve_post_target_with(&*github, &*git, &post_context));
         let mut timer = er_agent::agent_timing::AgentRunTimer::start();
         let result = (|| -> Result<()> {
             let debug_path = std::path::Path::new(&er_dir_path).join(DEBUG_LOG_FILE);
@@ -427,8 +435,17 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                 }
             }
 
-            if push_to_pr {
-                push_summary_to_pr(&*github, &er_dir_path, &repo_root)?;
+            match &push_to {
+                Some(Ok(pr)) => push_summary_to_pr(&*github, &er_dir_path, pr)?,
+                Some(Err(error)) => {
+                    let _ = log_tx.send(AgentLogEntry {
+                        timestamp: std::time::Instant::now(),
+                        command_name: std::sync::Arc::clone(&name_owned),
+                        source: AgentLogSource::Status,
+                        text: format!("{name_owned}: not pushed to a pull request: {error}"),
+                    });
+                }
+                None => {}
             }
 
             Ok(())

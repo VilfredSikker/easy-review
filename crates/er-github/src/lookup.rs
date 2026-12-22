@@ -3,7 +3,6 @@ use anyhow::{Context, Result};
 use er_git::Git;
 use serde::Deserialize;
 
-use crate::repo::parse_origin_remote;
 use crate::{default_handle, CliGitHub, GhError};
 
 #[derive(Debug, Clone)]
@@ -280,6 +279,11 @@ pub fn gh_pr_for_current_branch(repo_root: &str) -> Option<(u64, String)> {
         .flatten()
 }
 
+fn base_repo_of(pr_url: &str) -> Option<(String, String)> {
+    let (repo_url, _) = pr_url.split_once("/pull/")?;
+    crate::slug::RepoSlug::parse(repo_url).map(|slug| (slug.owner, slug.repo))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrLookup {
     Present {
@@ -294,13 +298,10 @@ pub enum PrLookup {
 impl CliGitHub {
     pub(crate) fn lookup_pr_for_current_branch(
         &self,
-        git: &dyn Git,
+        _git: &dyn Git,
         repo_root: &str,
     ) -> Result<PrLookup, GhError> {
-        let out = match self.run_gh_args(
-            &["pr", "view", "--json", "number,headRepository"],
-            Some(repo_root),
-        ) {
+        let out = match self.run_gh_args(&["pr", "view", "--json", "number,url"], Some(repo_root)) {
             Ok(out) => out,
             Err(error) if crate::classify::is_no_pull_request_answer(&error) => {
                 return Ok(PrLookup::Absent);
@@ -317,25 +318,18 @@ impl CliGitHub {
                 message: "Missing PR number".to_string(),
             });
         };
-        let owner = v["headRepository"]["owner"]["login"].as_str().unwrap_or("");
-        let repo_name = v["headRepository"]["name"].as_str().unwrap_or("");
-        if !owner.is_empty() && !repo_name.is_empty() {
-            return Ok(PrLookup::Present {
-                owner: owner.to_string(),
-                repo: repo_name.to_string(),
-                number,
-            });
-        }
-        match parse_origin_remote(git, repo_root) {
-            Some((owner, repo)) => Ok(PrLookup::Present {
-                owner,
-                repo,
-                number,
-            }),
-            None => Err(GhError::Local {
-                message: "Could not read the repository's origin remote".to_string(),
-            }),
-        }
+        let (owner, repo) =
+            v["url"]
+                .as_str()
+                .and_then(base_repo_of)
+                .ok_or_else(|| GhError::Local {
+                    message: "Could not read the pull request's repository".to_string(),
+                })?;
+        Ok(PrLookup::Present {
+            owner,
+            repo,
+            number,
+        })
     }
 }
 
@@ -345,7 +339,71 @@ pub fn lookup_pr_for_current_branch(git: &dyn Git, repo_root: &str) -> PrLookup 
         .unwrap_or_else(|error| PrLookup::Unknown(error.to_string()))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeadPr {
+    number: u64,
+    state: String,
+    head_ref_name: String,
+    is_cross_repository: bool,
+}
+
 impl CliGitHub {
+    pub(crate) fn lookup_pr_for_branch(
+        &self,
+        git: &dyn Git,
+        repo_root: &str,
+        branch: &str,
+    ) -> Result<PrLookup, GhError> {
+        let (owner, repo) = self.get_repo_info(git, repo_root)?;
+        let slug = format!("{owner}/{repo}");
+        let out = self.run_gh_args(
+            &[
+                "pr",
+                "list",
+                "--repo",
+                &slug,
+                "--head",
+                branch,
+                "--state",
+                "all",
+                "--limit",
+                "100",
+                "--json",
+                "number,state,headRefName,isCrossRepository",
+            ],
+            None,
+        )?;
+        let rows: Vec<HeadPr> =
+            serde_json::from_slice(&out.body).map_err(|error| GhError::Local {
+                message: format!("invalid gh pr list JSON: {error}"),
+            })?;
+        let (open, closed): (Vec<HeadPr>, Vec<HeadPr>) = rows
+            .into_iter()
+            .filter(|row| row.head_ref_name == branch)
+            .partition(|row| row.state == "OPEN");
+        let shown = if open.is_empty() { closed } else { open };
+        match shown.as_slice() {
+            [] => Ok(PrLookup::Absent),
+            [row] if !row.is_cross_repository => Ok(PrLookup::Present {
+                owner,
+                repo,
+                number: row.number,
+            }),
+            [row] => Err(GhError::Local {
+                message: format!(
+                    "#{} comes from a fork's {branch}, not this one; open it in its own tab",
+                    row.number
+                ),
+            }),
+            _ => Err(GhError::Local {
+                message: format!(
+                    "more than one pull request comes from {branch}; open the one you mean in its own tab"
+                ),
+            }),
+        }
+    }
+
     pub(crate) fn open_pr_number_for_head(
         &self,
         owner: &str,
@@ -424,7 +482,11 @@ impl CliGitHub {
                 owner,
                 repo,
                 number,
-            } => Ok((owner, repo, number)),
+            } => {
+                let (owner, repo) =
+                    crate::repo::parse_origin_remote(git, repo_root).unwrap_or((owner, repo));
+                Ok((owner, repo, number))
+            }
             PrLookup::Absent => Err(GhError::Local {
                 message: "No PR associated with current branch".to_string(),
             }),

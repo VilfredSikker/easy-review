@@ -195,6 +195,37 @@ fn the_bots_comments_are_edited_and_its_duplicates_deleted() {
 }
 
 #[test]
+fn a_refused_review_still_updates_the_summary_and_reports_the_refusal() {
+    let github = Arc::new(
+        github(
+            vec![review_comment(10, BOT, &marked("Old", "old"))],
+            Vec::new(),
+        )
+        .with_submit_review_remote(Err(er_github::GhError::Unprocessable {
+            message: "Validation Failed".into(),
+        })),
+    );
+    let findings = [
+        finding("Bug", 2, FindingMark::Important, "new"),
+        finding("Old", 3, FindingMark::Important, "edited"),
+    ];
+    let error =
+        post_findings(&ports(&github, HEAD), &target(), inputs(true, &findings)).unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("Validation Failed"),
+        "{error:#}"
+    );
+    assert_eq!(calls_named(&github, "update_review_comment").len(), 1);
+    let summary = calls_named(&github, "post_general");
+    assert_eq!(summary.len(), 1);
+    assert!(
+        summary[0].contains("line comments could not be posted"),
+        "{summary:?}"
+    );
+}
+
+#[test]
 fn mentions_are_broken_before_they_reach_github() {
     let github = Arc::new(github(Vec::new(), Vec::new()));
     let findings = [finding(

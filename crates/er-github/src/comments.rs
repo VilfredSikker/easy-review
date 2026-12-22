@@ -4,6 +4,8 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::cli::graphql_args;
+use crate::review::{review_batch_entry, review_comment_json};
 use crate::{default_handle, CliGitHub, GhError};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -89,31 +91,6 @@ impl CliGitHub {
     }
 }
 
-fn review_comment_field_args(
-    path: &str,
-    line_start: usize,
-    line_end: usize,
-    side: &str,
-    body: &str,
-    commit_id: &str,
-) -> Vec<String> {
-    let end = line_end.max(line_start);
-    let mut args = vec![
-        format!("body={}", body),
-        format!("path={}", path),
-        format!("commit_id={}", commit_id),
-        format!("side={}", side),
-        format!("line={}", end),
-    ];
-    if end > line_start {
-        args.push(format!("start_line={}", line_start));
-        if side == "LEFT" {
-            args.push("start_side=LEFT".to_string());
-        }
-    }
-    args
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct NewLineComment<'a> {
     pub path: &'a str,
@@ -171,24 +148,12 @@ impl CliGitHub {
             body,
             side,
         } = comment;
-        let end = line_end.unwrap_or(line_start);
-        let field_args = review_comment_field_args(path, line_start, end, side, body, commit_id);
-        let mut args = vec![
-            "api".to_string(),
-            "-X".to_string(),
-            "POST".to_string(),
-            format!("repos/{owner}/{repo}/pulls/{pr}/comments"),
-        ];
-        for arg in &field_args {
-            let flag = if arg.starts_with("line=") || arg.starts_with("start_line=") {
-                "-F"
-            } else {
-                "-f"
-            };
-            args.push(flag.to_string());
-            args.push(arg.clone());
-        }
-        let output = self.run_gh(&args, repo_root, None)?;
+        let entry = review_batch_entry(path, line_start, line_end, Some(side), body)
+            .map_err(|message| GhError::Local { message })?;
+        let mut payload = review_comment_json(&entry);
+        payload["commit_id"] = serde_json::json!(commit_id);
+        let path = format!("repos/{owner}/{repo}/pulls/{pr}/comments");
+        let output = self.send_json("POST", &path, &payload, repo_root)?;
         let stdout = String::from_utf8_lossy(&output.body);
         let resp: CreateCommentResponse =
             serde_json::from_str(&stdout).map_err(|error| GhError::Local {
@@ -209,13 +174,8 @@ impl CliGitHub {
         repo_root: Option<&str>,
     ) -> Result<CreatedComment, GhError> {
         let path = format!("repos/{owner}/{repo}/pulls/{pr}/comments");
-        let in_reply_to = in_reply_to.to_string();
-        let body = format!("body={body}");
-        let reply = format!("in_reply_to={in_reply_to}");
-        let output = self.run_gh_args(
-            &["api", "-X", "POST", &path, "-f", &body, "-F", &reply],
-            repo_root,
-        )?;
+        let payload = serde_json::json!({ "body": body, "in_reply_to": in_reply_to });
+        let output = self.send_json("POST", &path, &payload, repo_root)?;
         let stdout = String::from_utf8_lossy(&output.body);
         let resp: CreateCommentResponse =
             serde_json::from_str(&stdout).map_err(|error| GhError::Local {
@@ -233,8 +193,8 @@ impl CliGitHub {
         repo_root: Option<&str>,
     ) -> Result<CreatedComment, GhError> {
         let path = format!("repos/{owner}/{repo}/issues/{pr}/comments");
-        let body = format!("body={body}");
-        let output = self.run_gh_args(&["api", "-X", "POST", &path, "-f", &body], repo_root)?;
+        let payload = serde_json::json!({ "body": body });
+        let output = self.send_json("POST", &path, &payload, repo_root)?;
         let stdout = String::from_utf8_lossy(&output.body);
         let resp: CreateCommentResponse =
             serde_json::from_str(&stdout).map_err(|error| GhError::Local {
@@ -251,8 +211,7 @@ impl CliGitHub {
         body: &str,
     ) -> Result<(), GhError> {
         let path = format!("repos/{owner}/{repo}/issues/comments/{comment_id}");
-        let body = format!("body={body}");
-        self.run_gh_args(&["api", "-X", "PATCH", &path, "-f", &body], None)
+        self.send_json("PATCH", &path, &serde_json::json!({ "body": body }), None)
             .map(|_| ())
     }
 
@@ -320,8 +279,8 @@ impl CliGitHub {
         repo_root: &str,
     ) -> Result<(), GhError> {
         let path = format!("repos/{owner}/{repo}/pulls/comments/{comment_id}");
-        let body = format!("body={body}");
-        self.run_gh_args(&["api", "-X", "PATCH", &path, "-f", &body], Some(repo_root))
+        let payload = serde_json::json!({ "body": body });
+        self.send_json("PATCH", &path, &payload, Some(repo_root))
             .map(|_| ())
     }
 
@@ -418,6 +377,10 @@ pub struct ReviewThreadState {
     pub outdated: bool,
 }
 
+const THREAD_STATES_QUERY: &str = "query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated comments(first:100){nodes{databaseId}}}}}}}";
+
+const MAX_THREAD_PAGES: usize = 10;
+
 impl CliGitHub {
     pub(crate) fn review_threads(
         &self,
@@ -426,22 +389,7 @@ impl CliGitHub {
         pr: u64,
         repo_root: &str,
     ) -> Result<HashMap<u64, ReviewThreadState>, GhError> {
-        let query = review_threads_query(owner, repo, pr);
-        match self.run_gh_args(
-            &["api", "graphql", "-f", &format!("query={query}")],
-            Some(repo_root),
-        ) {
-            Ok(output) => {
-                let stdout = String::from_utf8_lossy(&output.body);
-                parse_review_threads_response(&stdout).map_err(GhError::from)
-            }
-            Err(error) => match error {
-                GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. } => {
-                    Err(error)
-                }
-                _ => Ok(HashMap::new()),
-            },
-        }
+        self.review_threads_in(owner, repo, pr, Some(repo_root))
     }
 
     pub(crate) fn review_threads_remote(
@@ -450,26 +398,35 @@ impl CliGitHub {
         repo: &str,
         pr: u64,
     ) -> Result<HashMap<u64, ReviewThreadState>, GhError> {
-        let query = review_threads_query(owner, repo, pr);
-        match self.run_gh_args(&["api", "graphql", "-f", &format!("query={query}")], None) {
-            Ok(output) => {
-                let stdout = String::from_utf8_lossy(&output.body);
-                parse_review_threads_response(&stdout).map_err(GhError::from)
-            }
-            Err(error) => match error {
-                GhError::NotInstalled | GhError::Timeout | GhError::Tool { status: -1, .. } => {
-                    Err(error)
-                }
-                _ => Ok(HashMap::new()),
-            },
-        }
+        self.review_threads_in(owner, repo, pr, None)
     }
-}
 
-fn review_threads_query(owner: &str, repo: &str, pr: u64) -> String {
-    format!(
-        r#"query {{ repository(owner: "{owner}", name: "{repo}") {{ pullRequest(number: {pr}) {{ reviewThreads(first: 100) {{ nodes {{ isResolved isOutdated comments(first: 100) {{ nodes {{ databaseId }} }} }} }} }} }} }}"#
-    )
+    fn review_threads_in(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr: u64,
+        dir: Option<&str>,
+    ) -> Result<HashMap<u64, ReviewThreadState>, GhError> {
+        let pr = pr.to_string();
+        let mut states = HashMap::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_THREAD_PAGES {
+            let mut strings = vec![("owner", owner), ("name", repo)];
+            if let Some(after) = &cursor {
+                strings.push(("after", after));
+            }
+            let args = graphql_args(THREAD_STATES_QUERY, &strings, &[("pr", &pr)]);
+            let json = self.gh_ok(&args, dir)?;
+            let (page, next) = parse_review_threads_response(&json)?;
+            states.extend(page);
+            cursor = next;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(states)
+    }
 }
 
 pub(crate) fn run_parallel<A, B>(
@@ -565,17 +522,19 @@ pub fn gh_pr_comment_bundle_cached(
         .map_err(anyhow::Error::from)
 }
 
-pub(crate) fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, ReviewThreadState>> {
-    let mut state_map = HashMap::new();
-    let response: ReviewThreadsResponse = match serde_json::from_str(json) {
-        Ok(r) => r,
-        Err(_) => return Ok(state_map),
-    };
+type ThreadPage = (HashMap<u64, ReviewThreadState>, Option<String>);
 
-    for thread in &response.data.repository.pull_request.review_threads.nodes {
+pub(crate) fn parse_review_threads_response(json: &str) -> Result<ThreadPage, GhError> {
+    let response: ReviewThreadsResponse =
+        serde_json::from_str(json).map_err(|error| GhError::Local {
+            message: format!("invalid review threads JSON: {error}"),
+        })?;
+    let threads = response.data.repository.pull_request.review_threads;
+    let mut states = HashMap::new();
+    for thread in &threads.nodes {
         for comment in &thread.comments.nodes {
             if let Some(id) = comment.database_id {
-                state_map.insert(
+                states.insert(
                     id,
                     ReviewThreadState {
                         resolved: thread.is_resolved,
@@ -585,8 +544,12 @@ pub(crate) fn parse_review_threads_response(json: &str) -> Result<HashMap<u64, R
             }
         }
     }
-
-    Ok(state_map)
+    let next = threads
+        .page_info
+        .filter(|page| page.has_next_page)
+        .and_then(|page| page.end_cursor)
+        .filter(|cursor| !cursor.is_empty());
+    Ok((states, next))
 }
 
 impl CliGitHub {

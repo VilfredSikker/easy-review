@@ -66,20 +66,19 @@ fn start_review_payload(commit_id: &str, entry: &ReviewBatchEntry) -> serde_json
     })
 }
 
-fn add_thread_fields(review_node_id: &str, entry: &ReviewBatchEntry) -> (Vec<String>, Vec<String>) {
-    let mut strings = vec![
-        format!("query={ADD_THREAD_MUTATION}"),
-        format!("review={review_node_id}"),
-        format!("path={}", entry.file),
-        format!("body={}", entry.body),
-        format!("side={}", entry.side),
-    ];
-    let mut ints = vec![format!("line={}", entry.line)];
-    if let Some(start) = entry.start_line.filter(|s| *s < entry.line) {
-        ints.push(format!("startLine={start}"));
-        strings.push(format!("startSide={}", entry.side));
+fn add_thread_payload(review_node_id: &str, entry: &ReviewBatchEntry) -> serde_json::Value {
+    let mut variables = serde_json::json!({
+        "review": review_node_id,
+        "path": entry.file,
+        "body": entry.body,
+        "side": entry.side,
+        "line": entry.line,
+    });
+    if let Some(start) = entry.start_line.filter(|start| *start < entry.line) {
+        variables["startLine"] = serde_json::json!(start);
+        variables["startSide"] = serde_json::json!(entry.side);
     }
-    (strings, ints)
+    serde_json::json!({ "query": ADD_THREAD_MUTATION, "variables": variables })
 }
 
 fn parse_pending_review(json: &str) -> Result<PendingReview, GhError> {
@@ -178,27 +177,6 @@ fn parse_pending_comment(
 }
 
 impl CliGitHub {
-    fn post_json(&self, path: &str, payload: &serde_json::Value) -> Result<(), GhError> {
-        let mut tmp = tempfile::NamedTempFile::new().map_err(|error| GhError::Local {
-            message: format!("Failed to create review payload file: {error}"),
-        })?;
-        serde_json::to_writer(&mut tmp, payload).map_err(|error| GhError::Local {
-            message: format!("Failed to write review payload: {error}"),
-        })?;
-        let tmp_path = tmp.path().to_string_lossy().into_owned();
-        let args = vec![
-            "api".to_string(),
-            "-X".to_string(),
-            "POST".to_string(),
-            path.to_string(),
-            "--input".to_string(),
-            tmp_path,
-        ];
-        self.run_gh(&args, None, None).map(|_| ())
-    }
-}
-
-impl CliGitHub {
     pub(crate) fn pending_review(
         &self,
         owner: &str,
@@ -223,23 +201,15 @@ impl CliGitHub {
         let current = self.pending_review(owner, repo, pr)?;
         match current.review_node_id {
             Some(review) => {
-                let (strings, ints) = add_thread_fields(&review, entry);
-                let mut args = vec!["api".to_string(), "graphql".to_string()];
-                for value in strings {
-                    args.extend(["-f".to_string(), value]);
-                }
-                for value in ints {
-                    args.extend(["-F".to_string(), value]);
-                }
-                self.run_gh(&args, None, None).map(|_| ())
+                let payload = add_thread_payload(&review, entry);
+                self.send_json("POST", "graphql", &payload, None)
+                    .map(|_| ())
             }
             None => {
                 let commit_id = self.pr_head_oid_remote(owner, repo, pr)?;
                 let payload = start_review_payload(&commit_id, entry);
-                self.post_json(
-                    &format!("repos/{owner}/{repo}/pulls/{pr}/reviews"),
-                    &payload,
-                )
+                let path = format!("repos/{owner}/{repo}/pulls/{pr}/reviews");
+                self.send_json("POST", &path, &payload, None).map(|_| ())
             }
         }
     }
@@ -272,17 +242,9 @@ impl CliGitHub {
         }
         match current.review_id {
             Some(id) => {
-                let args = vec![
-                    "api".to_string(),
-                    "-X".to_string(),
-                    "POST".to_string(),
-                    format!("repos/{owner}/{repo}/pulls/{pr}/reviews/{id}/events"),
-                    "-f".to_string(),
-                    format!("event={event}"),
-                    "-f".to_string(),
-                    format!("body={body}"),
-                ];
-                self.run_gh(&args, None, None)?;
+                let path = format!("repos/{owner}/{repo}/pulls/{pr}/reviews/{id}/events");
+                let payload = serde_json::json!({ "event": event, "body": body });
+                self.send_json("POST", &path, &payload, None)?;
             }
             None => self.submit_review_remote(owner, repo, pr, expected_head, &[], event, body)?,
         }
@@ -434,14 +396,15 @@ mod tests {
 
     #[test]
     fn append_fields_send_a_start_line_only_for_ranges() {
-        let (s, i) = add_thread_fields("PRR_1", &entry(4, None, "RIGHT"));
-        assert!(s.contains(&"review=PRR_1".to_string()));
-        assert!(s.contains(&"side=RIGHT".to_string()));
-        assert_eq!(i, vec!["line=4".to_string()]);
+        let single = &add_thread_payload("PRR_1", &entry(4, None, "RIGHT"))["variables"];
+        assert_eq!(single["review"], "PRR_1");
+        assert_eq!(single["side"], "RIGHT");
+        assert_eq!(single["line"], 4);
+        assert!(single.get("startLine").is_none());
 
-        let (s, i) = add_thread_fields("PRR_1", &entry(9, Some(7), "RIGHT"));
-        assert!(i.contains(&"startLine=7".to_string()));
-        assert!(s.contains(&"startSide=RIGHT".to_string()));
+        let range = &add_thread_payload("PRR_1", &entry(9, Some(7), "RIGHT"))["variables"];
+        assert_eq!(range["startLine"], 7);
+        assert_eq!(range["startSide"], "RIGHT");
     }
 
     #[test]

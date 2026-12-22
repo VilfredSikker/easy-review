@@ -37,8 +37,8 @@ pub struct SummaryInput {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiffLineSet {
-    new: HashMap<String, HashSet<usize>>,
-    old: HashMap<String, HashSet<usize>>,
+    new: HashMap<String, HashMap<usize, usize>>,
+    old: HashMap<String, HashMap<usize, usize>>,
 }
 
 impl DiffLineSet {
@@ -49,15 +49,20 @@ impl DiffLineSet {
     pub fn from_files(files: &[DiffFile]) -> Self {
         let mut set = Self::default();
         for file in files {
-            for line in file.hunks.iter().flat_map(|hunk| &hunk.lines) {
+            for (hunk, line) in file
+                .hunks
+                .iter()
+                .enumerate()
+                .flat_map(|(index, hunk)| hunk.lines.iter().map(move |line| (index, line)))
+            {
                 if matches!(line.line_type, LineType::Add | LineType::Context) {
                     if let Some(num) = line.new_num {
-                        set.insert(&file.path, Side::New, num);
+                        set.insert_in_hunk(&file.path, Side::New, num, hunk);
                     }
                 }
                 if matches!(line.line_type, LineType::Delete | LineType::Context) {
                     if let Some(num) = line.old_num {
-                        set.insert(&file.path, Side::Old, num);
+                        set.insert_in_hunk(&file.path, Side::Old, num, hunk);
                     }
                 }
             }
@@ -66,19 +71,30 @@ impl DiffLineSet {
     }
 
     pub fn insert(&mut self, path: &str, side: Side, line: usize) {
+        self.insert_in_hunk(path, side, line, 0);
+    }
+
+    fn insert_in_hunk(&mut self, path: &str, side: Side, line: usize, hunk: usize) {
         let lines = match side {
             Side::New => &mut self.new,
             Side::Old => &mut self.old,
         };
-        lines.entry(path.to_string()).or_default().insert(line);
+        lines
+            .entry(path.to_string())
+            .or_default()
+            .insert(line, hunk);
     }
 
     pub fn contains(&self, path: &str, side: Side, line: usize) -> bool {
+        self.hunk_of(path, side, line).is_some()
+    }
+
+    fn hunk_of(&self, path: &str, side: Side, line: usize) -> Option<usize> {
         let lines = match side {
             Side::New => &self.new,
             Side::Old => &self.old,
         };
-        lines.get(path).is_some_and(|set| set.contains(&line))
+        lines.get(path)?.get(&line).copied()
     }
 }
 
@@ -249,16 +265,12 @@ fn in_diff(
     diff_lines: &DiffLineSet,
 ) -> Option<(usize, Option<usize>)> {
     let start = finding.line_start?;
-    if !diff_lines.contains(&finding.file, finding.side, start) {
-        return None;
-    }
-    if finding
-        .line_end
-        .is_some_and(|end| !diff_lines.contains(&finding.file, finding.side, end))
-    {
-        return None;
-    }
-    Some((start, finding.line_end))
+    let first = diff_lines.hunk_of(&finding.file, finding.side, start)?;
+    let Some(end) = finding.line_end else {
+        return Some((start, None));
+    };
+    let last = diff_lines.hunk_of(&finding.file, finding.side, end)?;
+    Some((start, (first == last).then_some(end)))
 }
 
 fn comment_title(body: &str) -> String {
@@ -488,6 +500,31 @@ mod tests {
             line_end: None,
             side: Side::New,
             body: body(path, title, description),
+        }
+    }
+
+    #[test]
+    fn a_range_across_two_hunks_is_posted_on_its_first_line() {
+        let raw = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,2 +1,3 @@\n one\n+two\n three\n@@ -40,2 +41,3 @@\n x\n+y\n z\n";
+        let lines = DiffLineSet::from_files(&parse_diff(raw));
+        let ranged = |start, end, side| PrBotFindingInput {
+            line_end: Some(end),
+            ..finding("src/a.rs", start, side, "Title", "desc")
+        };
+        for (start, end, side, want) in [
+            (2, 42, Side::New, None),
+            (1, 41, Side::Old, None),
+            (41, 43, Side::New, Some(43)),
+        ] {
+            let plan = plan_posts(
+                &[ranged(start, end, side)],
+                &[],
+                &lines,
+                SummaryInput::default(),
+            );
+            assert_eq!(plan.create.len(), 1);
+            assert_eq!(plan.create[0].line_start, start);
+            assert_eq!(plan.create[0].line_end, want);
         }
     }
 

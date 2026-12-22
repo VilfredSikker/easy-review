@@ -227,7 +227,8 @@ fn parse_review_threads_response_extracts_resolved_and_outdated_state() {
         }
     }"#;
 
-    let state = parse_review_threads_response(json).unwrap();
+    let (state, next) = parse_review_threads_response(json).unwrap();
+    assert_eq!(next, None);
 
     assert_eq!(
         state.get(&3188301632),
@@ -1391,7 +1392,11 @@ fn comment_bundle_cache_is_keyed_by_lowercased_owner_repo_pr() {
     );
     runner.script(
         &["gh", "api", "--include", "graphql"],
-        Ok(crate::testing::ScriptedRunner::output(0, "{}", "")),
+        Ok(crate::testing::ScriptedRunner::output(
+            0,
+            r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}"#,
+            "",
+        )),
     );
     let github = CliGitHub::new(runner);
     github
@@ -1409,7 +1414,7 @@ fn comment_bundle_cache_is_keyed_by_lowercased_owner_repo_pr() {
 
 #[test]
 fn push_comment_sends_path_line_side_and_body() {
-    let runner = Arc::new(crate::testing::ScriptedRunner::new());
+    let runner = Arc::new(crate::test_support::InputRunner::default());
     runner.script(
         &["gh", "pr", "view"],
         Ok(crate::test_support::output(0, "abc\n", "")),
@@ -1437,24 +1442,23 @@ fn push_comment_sends_path_line_side_and_body() {
     assert_eq!(id, 9);
     let calls = runner.calls();
     let post = &calls[1];
-    for expected in [
-        "path=a.rs",
-        "line=5",
-        "start_line=3",
-        "side=RIGHT",
-        "body=hey",
-        "commit_id=abc",
-    ] {
-        assert!(
-            post.iter().any(|arg| arg == expected),
-            "{expected} missing from {post:?}"
-        );
-    }
+    assert!(
+        post.iter().any(|arg| arg == "repos/o/r/pulls/7/comments"),
+        "{post:?}"
+    );
+    let payload: serde_json::Value = serde_json::from_str(&runner.inputs()[0]).unwrap();
+    assert_eq!(
+        payload,
+        serde_json::json!({
+            "path": "a.rs", "line": 5, "start_line": 3, "side": "RIGHT",
+            "body": "hey", "commit_id": "abc",
+        })
+    );
 }
 
 #[test]
 fn reply_comment_targets_the_parent_comment_id() {
-    let runner = Arc::new(crate::testing::ScriptedRunner::new());
+    let runner = Arc::new(crate::test_support::InputRunner::default());
     runner.script(
         &["gh", "api", "--include", "-X", "POST"],
         Ok(crate::test_support::output(0, r#"{"id":10}"#, "")),
@@ -1464,11 +1468,10 @@ fn reply_comment_targets_the_parent_comment_id() {
         .reply_comment("o", "r", 7, 42, "hi", "/root")
         .unwrap();
     assert_eq!(id, 10);
-    let calls = runner.calls();
-    assert!(
-        calls[0].iter().any(|arg| arg == "in_reply_to=42"),
-        "{:?}",
-        calls[0]
+    let payload: serde_json::Value = serde_json::from_str(&runner.inputs()[0]).unwrap();
+    assert_eq!(
+        payload,
+        serde_json::json!({ "body": "hi", "in_reply_to": 42 })
     );
 }
 
@@ -1811,7 +1814,7 @@ fn wrapper_prefix_delete_comment() {
 #[test]
 fn wrapper_prefix_update_pr_body() {
     let handle = scripted_timeout();
-    let error = crate::with_test_handle(handle, || gh_pr_edit_body("/tmp", "new body"))
+    let error = crate::with_test_handle(handle, || gh_pr_edit_body("o", "r", 1, "new body"))
         .unwrap_err()
         .to_string();
     assert_eq!(error, prefixed("Failed to update PR body"));

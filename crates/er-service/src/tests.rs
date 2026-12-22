@@ -1661,6 +1661,7 @@ index 1111111..a2f0ef4 100644
 
 mod app_registry;
 mod ask_answers;
+mod branch_tab_posts;
 mod comment_patches;
 mod github_sync;
 mod pr_posts;

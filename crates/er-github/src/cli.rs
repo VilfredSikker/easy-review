@@ -325,6 +325,24 @@ impl CliGitHub {
         self.run_gh(&args, dir, None)
     }
 
+    pub(crate) fn send_json(
+        &self,
+        method: &str,
+        path: &str,
+        payload: &serde_json::Value,
+        dir: Option<&str>,
+    ) -> Result<GhOutput, GhError> {
+        // ADR 0092
+        let mut tmp = tempfile::NamedTempFile::new().map_err(|error| GhError::Local {
+            message: format!("Failed to create the payload file: {error}"),
+        })?;
+        serde_json::to_writer(&mut tmp, payload).map_err(|error| GhError::Local {
+            message: format!("Failed to write the payload: {error}"),
+        })?;
+        let input = tmp.path().to_string_lossy();
+        self.run_gh_args(&["api", "-X", method, path, "--input", &input], dir)
+    }
+
     pub(crate) fn graphql(
         &self,
         query: &str,
@@ -721,8 +739,8 @@ impl GitHub for CliGitHub {
         CliGitHub::set_review_thread_resolved(self, owner, repo, pr, comment_id, resolved)
     }
 
-    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
-        CliGitHub::edit_body(self, repo_root, body)
+    fn edit_body(&self, owner: &str, repo: &str, number: u64, body: &str) -> Result<(), GhError> {
+        CliGitHub::edit_body(self, owner, repo, number, body)
     }
 
     fn fetch_pr_comment_bundle(
@@ -906,6 +924,15 @@ impl GitHub for CliGitHub {
         repo_root: &str,
     ) -> Result<PrLookup, GhError> {
         CliGitHub::lookup_pr_for_current_branch(self, git, repo_root)
+    }
+
+    fn lookup_pr_for_branch(
+        &self,
+        git: &dyn er_git::Git,
+        repo_root: &str,
+        branch: &str,
+    ) -> Result<PrLookup, GhError> {
+        CliGitHub::lookup_pr_for_branch(self, git, repo_root, branch)
     }
 
     fn open_pr_number_for_head(

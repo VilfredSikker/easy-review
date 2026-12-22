@@ -11,6 +11,9 @@ use er_github::{review_batch_entry, with_gh_sentence, GhError, ReviewBatchEntry}
 
 use super::PrTarget;
 
+const LINE_COMMENTS_REFUSED: &str =
+    "The new line comments could not be posted; the job log has GitHub's answer.";
+
 pub struct PostInputs<'a> {
     pub complete: bool,
     pub findings: &'a [PrBotFindingInput],
@@ -28,6 +31,7 @@ pub fn post_findings(
     let (owner, repo, pr) = (target.owner.as_str(), target.repo.as_str(), target.pr);
     let commit = reviewed_head(ports, target)?;
     let mut counts = PostedCounts::default();
+    let mut refused = None;
     let summary_body = if inputs.complete {
         let review_comments = github
             .pr_comments_remote(owner, repo, pr)
@@ -47,7 +51,7 @@ pub fn post_findings(
         );
         let (important, summary) = split_for_posting(inputs.findings, inputs.notes);
         let diff_lines = DiffLineSet::from_files(&parse_diff(inputs.diff));
-        let plan = plan_posts(&important, &existing, &diff_lines, summary);
+        let plan = plan_posts(&important, &existing, &diff_lines, summary.clone());
 
         let entries = plan
             .create
@@ -67,9 +71,10 @@ pub fn post_findings(
             })
             .collect::<Result<Vec<ReviewBatchEntry>>>()?;
         if !entries.is_empty() {
-            github
+            refused = github
                 .submit_review_remote(owner, repo, pr, &commit, &entries, "COMMENT", "")
-                .map_err(gh("post the review's line comments"))?;
+                .map_err(gh("post the review's line comments"))
+                .err();
         }
         for (id, body) in &plan.update {
             github
@@ -81,12 +86,18 @@ pub fn post_findings(
                 .delete_comment(owner, repo, *id, &target.repo_root)
                 .map_err(gh("delete a duplicate line comment"))?;
         }
-        counts.created = entries.len();
+        counts.created = if refused.is_none() { entries.len() } else { 0 };
         counts.updated = plan.update.len();
         counts.unchanged = plan.unchanged.len();
         counts.no_longer_raised = plan.gone.len();
         counts.duplicates_deleted = plan.duplicates.len();
-        plan.summary_body
+        if refused.is_some() {
+            let mut told = summary;
+            told.notes.push(LINE_COMMENTS_REFUSED.to_string());
+            plan_posts(&important, &existing, &diff_lines, told).summary_body
+        } else {
+            plan.summary_body
+        }
     } else {
         incomplete_summary(&inputs.notes)
     };
@@ -126,7 +137,7 @@ pub fn post_findings(
             .map_err(gh("delete a duplicate summary comment"))?;
     }
     counts.duplicates_deleted += summary.duplicates.len();
-    Ok(counts)
+    refused.map_or(Ok(counts), Err)
 }
 
 fn gh(what: &'static str) -> impl Fn(GhError) -> anyhow::Error {

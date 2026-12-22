@@ -300,6 +300,7 @@ pub struct CommentPostContext {
     pub is_remote: bool,
     pub remote_repo: Option<String>,
     pub pr_number: Option<u64>,
+    pub local_branch_view: Option<String>,
 }
 
 pub fn resolve_post_target(
@@ -344,13 +345,15 @@ pub fn resolve_post_target_with(
             repo_root: Some(ctx.repo_root.clone()),
         });
     }
-    let lookup = github
-        .lookup_pr_for_current_branch(git, &ctx.repo_root)
-        .map_err(|error| {
-            GitHubPostError::NotPosted(format!(
-                "Could not read this branch's pull request: {error}"
-            ))
-        })?;
+    let lookup = match &ctx.local_branch_view {
+        Some(branch) => github.lookup_pr_for_branch(git, &ctx.repo_root, branch),
+        None => github.lookup_pr_for_current_branch(git, &ctx.repo_root),
+    }
+    .map_err(|error| {
+        GitHubPostError::NotPosted(format!(
+            "Could not read this branch's pull request: {error}"
+        ))
+    })?;
     post_target_from_lookup(lookup, ctx)
 }
 

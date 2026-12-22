@@ -382,6 +382,7 @@ pub(crate) fn agent(
             er_dir,
             is_remote: content.context.is_remote,
             remote_repo: content.tab.remote_repo.clone(),
+            post_context: crate::github_sync::post_context(&content.context),
             config: &config,
             selection: selection(&config),
             git: run.hooks.ports.git.clone(),

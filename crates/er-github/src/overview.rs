@@ -37,9 +37,20 @@ fn review_commit_oid(review: &serde_json::Value) -> Option<String> {
 }
 
 impl CliGitHub {
-    pub(crate) fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError> {
-        self.run_gh_args(&["pr", "edit", "--body", body], Some(repo_root))
-            .map(|_| ())
+    pub(crate) fn edit_body(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        body: &str,
+    ) -> Result<(), GhError> {
+        self.send_json(
+            "PATCH",
+            &format!("repos/{owner}/{repo}/pulls/{number}"),
+            &serde_json::json!({ "body": body }),
+            None,
+        )
+        .map(|_| ())
     }
 }
 
@@ -94,7 +105,7 @@ impl CliGitHub {
         };
 
         let checks = if include_checks {
-            self.checks_data(repo_root).unwrap_or_default()
+            self.checks_data(repo_root, number).unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -113,9 +124,15 @@ impl CliGitHub {
         })
     }
 
-    fn checks_data(&self, repo_root: &str) -> Result<Vec<CiCheck>, GhError> {
+    fn checks_data(&self, repo_root: &str, number: u64) -> Result<Vec<CiCheck>, GhError> {
         let Ok(output) = self.run_gh_args(
-            &["pr", "checks", "--json", "name,state,bucket"],
+            &[
+                "pr",
+                "checks",
+                &number.to_string(),
+                "--json",
+                "name,state,bucket",
+            ],
             Some(repo_root),
         ) else {
             return Ok(Vec::new());
@@ -634,9 +651,9 @@ pub fn gh_pr_checks_remote(owner: &str, repo: &str, number: u64) -> Result<Vec<C
         .map_err(anyhow::Error::from)
 }
 
-pub fn gh_pr_edit_body(repo_root: &str, body: &str) -> Result<()> {
+pub fn gh_pr_edit_body(owner: &str, repo: &str, number: u64, body: &str) -> Result<()> {
     default_handle()
-        .edit_body(repo_root, body)
+        .edit_body(owner, repo, number, body)
         .map_err(|error| with_prefix("Failed to update PR body", error))
 }
 
