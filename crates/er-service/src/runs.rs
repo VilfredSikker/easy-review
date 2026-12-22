@@ -407,11 +407,12 @@ fn accepted_rows_placed_in(
 ) -> Vec<er_core::accepted_validation::RowToCheck> {
     use er_core::attach::Place;
     let mut ai = ai.clone();
+    let files = er_core::diff::parse_diff(raw);
     if let Some(review) = ai.review.as_mut() {
         let shown = review.clone();
         er_core::attach::attach_findings(
             review,
-            &er_core::diff::parse_diff(raw),
+            &files,
             false,
             &er_core::attach::FileFacts::default(),
         );
@@ -428,7 +429,16 @@ fn accepted_rows_placed_in(
             }
         }
     }
-    er_core::accepted_validation::rows_to_check(&ai)
+    let mut rows = er_core::accepted_validation::rows_to_check(&ai);
+    for row in &mut rows {
+        match er_core::attach::placed_path(&files, &row.file) {
+            Some(path) if path != row.file => {
+                row.place = format!("{}, file renamed to {path}", row.place);
+            }
+            _ => {}
+        }
+    }
+    rows
 }
 
 pub fn selection(config: &ErConfig) -> AiSelection {
@@ -912,5 +922,28 @@ mod tests {
         let mode = DiffMode::Tour;
         assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
+    }
+
+    #[test]
+    fn a_row_in_a_renamed_file_names_the_new_path() {
+        let raw = "diff --git a/src/old.rs b/src/new.rs\nsimilarity index 80%\n\
+                   rename from src/old.rs\nrename to src/new.rs\n\
+                   --- a/src/old.rs\n+++ b/src/new.rs\n@@ -1,1 +1,2 @@\n one\n+two\n";
+        let review = serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h", "files": {"src/old.rs": {"risk": "low", "findings": [{
+                "id": "f1", "severity": "high", "title": "t", "line_start": 1,
+                "line_content": "two"
+            }]}}
+        }))
+        .unwrap();
+        let mut ai = er_core::ai_state::AiState::default();
+        ai.review = Some(review);
+        ai.unchecked_accepted.insert("f1".into(), "t0".into());
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            file.findings[0].earlier_review = true;
+        }
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(rows[0].file, "src/old.rs");
+        assert_eq!(rows[0].place, "moved to line 2, file renamed to src/new.rs");
     }
 }

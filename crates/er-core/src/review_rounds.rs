@@ -67,6 +67,8 @@ pub struct ReviewRound {
     pub not_posted: u32,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub late_blocking: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub late_raised: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -463,7 +465,7 @@ pub fn record_round_without(
     let previous_raised = index
         .checked_sub(1)
         .and_then(|before| rounds.rounds.get(before))
-        .map(|round| round.raised.clone())
+        .map(|round| &round.raised - &round.late_raised)
         .unwrap_or_default();
     let outcome = outcome(review, late);
 
@@ -521,6 +523,7 @@ pub fn record_round_without(
         passed,
         not_posted: u32::try_from(not_posted).unwrap_or(u32::MAX),
         late_blocking: BTreeSet::new(),
+        late_raised: BTreeSet::new(),
     };
     if replaces {
         rounds.rounds[index] = round;
@@ -568,7 +571,10 @@ pub fn add_late_findings(
         .flat_map(|(path, file)| file.findings.iter().map(move |row| (path, row)))
         .filter(|(_, row)| row.is_active() && late.contains(&row.id));
     for (path, row) in rows {
-        round.raised.insert(no_repeat_key(path, &row.title));
+        let key = no_repeat_key(path, &row.title);
+        if round.raised.insert(key.clone()) {
+            round.late_raised.insert(key);
+        }
         if !is_blocking(row) || !round.late_blocking.insert(row.id.clone()) {
             continue;
         }
@@ -1543,6 +1549,18 @@ mod tests {
         add_late_findings(&mut held, 1, Some(&shown), &ids);
         assert_eq!(held.rounds[0].blocking_open, 1);
         assert!(!held.rounds[0].passed);
+    }
+
+    #[test]
+    fn a_late_finding_is_not_marked_fixed_by_the_next_recording() {
+        let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
+        held.rounds[1].diff_hash = "h2".to_string();
+        let shown = review(vec![finding("late claim", 3)]);
+        let ids = BTreeSet::from(["f-3".to_string()]);
+        add_late_findings(&mut held, 1, Some(&shown), &ids);
+        let (start, depth) = last_round_start(&held).unwrap();
+        record_round(&mut held, &start, depth, None, 0, "2026-12-03T00:02:00Z");
+        assert!(held.ledger.is_empty(), "{:?}", held.ledger);
     }
 
     #[test]
