@@ -525,7 +525,7 @@ impl ReviewEvent {
 
 /// The PR a GitHub command acted on, so the caller can refresh what it caches
 /// for that PR.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PrRef {
     pub owner: String,
     pub repo: String,

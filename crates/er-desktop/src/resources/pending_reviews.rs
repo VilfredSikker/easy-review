@@ -45,7 +45,26 @@ struct Held {
 #[derive(Default)]
 struct Answers {
     held: HashMap<TabKey, Held>,
-    generation: u64,
+    writes: u64,
+    tab_writes: HashMap<TabKey, u64>,
+    pr_writes: HashMap<PrRef, u64>,
+}
+
+impl Answers {
+    fn wrote(&mut self, tab: Option<TabKey>, pr: Option<&PrRef>) {
+        self.writes += 1;
+        if let Some(tab) = tab {
+            self.tab_writes.insert(tab, self.writes);
+        }
+        if let Some(pr) = pr {
+            self.pr_writes.insert(pr.clone(), self.writes);
+        }
+    }
+
+    fn unwritten_since(&self, started: u64, tab: TabKey, pr: &PrRef) -> bool {
+        let last = |at: Option<&u64>| at.copied().unwrap_or(0);
+        last(self.tab_writes.get(&tab)) <= started && last(self.pr_writes.get(pr)) <= started
+    }
 }
 
 // ADR 0123
@@ -75,7 +94,7 @@ impl PendingReviews {
         scope: ReadScope,
         fetch: impl FnOnce() -> Result<(PrRef, Review), E>,
     ) -> Result<(PrRef, Review), E> {
-        let generation = {
+        let started = {
             let now = (self.now)();
             let answers = self.lock();
             if let Some(entry) = answers.held.get(&tab) {
@@ -83,12 +102,12 @@ impl PendingReviews {
                     return Ok((entry.pr.clone(), entry.review.clone()));
                 }
             }
-            answers.generation
+            answers.writes
         };
         let (pr, review) = fetch()?;
         let now = (self.now)();
         let mut answers = self.lock();
-        if answers.generation == generation {
+        if answers.unwritten_since(started, tab, &pr) {
             prune(&mut answers.held, now);
             answers.held.insert(
                 tab,
@@ -106,7 +125,7 @@ impl PendingReviews {
     pub fn hold(&self, tab: TabKey, scope: ReadScope, pr: PrRef, review: Review) {
         let at = (self.now)();
         let mut answers = self.lock();
-        answers.generation += 1;
+        answers.wrote(Some(tab), Some(&pr));
         prune(&mut answers.held, at);
         answers.held.insert(
             tab,
@@ -121,13 +140,13 @@ impl PendingReviews {
 
     pub fn forget(&self, pr: &PrRef) {
         let mut answers = self.lock();
-        answers.generation += 1;
+        answers.wrote(None, Some(pr));
         answers.held.retain(|_, held| held.pr != *pr);
     }
 
     pub fn forget_tab(&self, tab: TabKey) {
         let mut answers = self.lock();
-        answers.generation += 1;
+        answers.wrote(Some(tab), None);
         answers.held.remove(&tab);
     }
 
@@ -278,6 +297,40 @@ mod tests {
             .read(reads.tab, scope, || Err(()))
             .map(|(_, review)| review.review_id);
         assert_eq!(after, Ok(Some(2)));
+    }
+
+    #[test]
+    fn a_write_on_another_pr_leaves_a_read_in_flight_to_be_kept() {
+        let reads = Window::new();
+        let scope = ReadScope::of(&context(), "topic", None);
+        let other = PrRef { number: 8, ..pr() };
+        let read = reads.held.read(reads.tab, scope.clone(), || {
+            reads.held.forget(&other);
+            reads.held.hold(
+                TabKey::next(),
+                scope.clone(),
+                other.clone(),
+                Review::default(),
+            );
+            Ok::<_, ()>((pr(), Review::default()))
+        });
+        assert!(read.is_ok());
+        let again = reads.held.read(reads.tab, scope, || Err(()));
+        assert!(again.is_ok(), "the read was not kept");
+    }
+
+    #[test]
+    fn a_write_on_the_same_pr_from_another_tab_drops_a_read_in_flight() {
+        let reads = Window::new();
+        let scope = ReadScope::of(&context(), "topic", None);
+        let read = reads.held.read(reads.tab, scope.clone(), || {
+            reads
+                .held
+                .hold(TabKey::next(), scope.clone(), pr(), Review::default());
+            Ok::<_, ()>((pr(), Review::default()))
+        });
+        assert!(read.is_ok());
+        assert!(reads.held.read(reads.tab, scope, || Err(())).is_err());
     }
 
     #[test]

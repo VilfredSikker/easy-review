@@ -549,6 +549,7 @@ mod tests {
                 rationale: String::new(),
                 raised_by: Vec::new(),
                 providers: Vec::new(),
+                origin: None,
             }],
         }
     }

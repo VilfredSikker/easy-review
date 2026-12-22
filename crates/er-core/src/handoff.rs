@@ -1,3 +1,4 @@
+use crate::invisible::is_invisible;
 use std::collections::HashSet;
 
 use crate::ai_state::AiState;
@@ -479,30 +480,8 @@ fn neutral(text: &str) -> String {
         .filter_map(|ch| match ch {
             '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}' | '\u{000B}' | '\u{000C}' => Some('\n'),
             '\n' | '\t' => Some(ch),
-            ch if ch.is_control() || is_hidden(ch) => None,
+            ch if ch.is_control() || is_invisible(ch) => None,
             ch => Some(ch),
         })
         .collect()
-}
-
-const fn is_hidden(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{1BCA0}'..='\u{1BCA3}'
-            | '\u{E0000}'..='\u{E007F}'
-            | '\u{E0100}'..='\u{E01EF}'
-    )
 }

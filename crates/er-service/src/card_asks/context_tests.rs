@@ -518,7 +518,10 @@ fn a_pr_head_every_file_of_the_diff_confirms_is_trusted() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
     let tab = local_tab(&pr.repo, DiffMode::PrDiff, Some(7));
-    let raw = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    let raw = git_out(
+        Path::new(&pr.repo),
+        &["diff", "--no-ext-diff", "--no-color", &pr.base, &pr.head],
+    );
     assert!(raw.contains("deleted file mode"), "{raw}");
 
     let found = reviewed_head(&er_git::CliGit, &tab, Some(&pr.head), None, &pr.repo);
@@ -533,7 +536,10 @@ fn a_pr_head_every_file_of_the_diff_confirms_is_trusted() {
 fn a_pr_head_older_than_a_push_to_another_file_is_named_as_last_synced() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
-    let raw = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.pushed]);
+    let raw = git_out(
+        Path::new(&pr.repo),
+        &["diff", "--no-ext-diff", "--no-color", &pr.base, &pr.pushed],
+    );
     assert!(
         raw.contains(pr.head_blob.get(..7).unwrap_or_default()),
         "{raw}"
@@ -560,7 +566,10 @@ fn a_pr_head_older_than_a_push_to_another_file_is_named_as_last_synced() {
 fn a_deleted_file_confirms_only_a_head_without_it() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
-    let full = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    let full = git_out(
+        Path::new(&pr.repo),
+        &["diff", "--no-ext-diff", "--no-color", &pr.base, &pr.head],
+    );
     let deletion = er_core::diff::filter_raw_diff_by_paths(&full, &["gone.yml".to_string()]);
     assert!(deletion.contains("index "), "{deletion}");
 
@@ -578,7 +587,10 @@ fn a_deleted_file_confirms_only_a_head_without_it() {
 fn a_diff_without_index_lines_or_too_many_files_confirms_nothing() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
-    let full = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    let full = git_out(
+        Path::new(&pr.repo),
+        &["diff", "--no-ext-diff", "--no-color", &pr.base, &pr.head],
+    );
     let bare = full
         .lines()
         .filter(|line| !line.starts_with("index "))
@@ -900,7 +912,10 @@ fn a_branch_checked_out_in_a_worktree_is_asked_there() {
 fn a_quoted_deleted_path_confirms_nothing() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let pr = pr_fixture(dir.path(), "pr-topic");
-    let mut raw = git_out(Path::new(&pr.repo), &["diff", &pr.base, &pr.head]);
+    let mut raw = git_out(
+        Path::new(&pr.repo),
+        &["diff", "--no-ext-diff", "--no-color", &pr.base, &pr.head],
+    );
     assert_eq!(
         confirmed(&pr, &pr.head, &raw),
         pr_head(false, &pr.head, HeadOnDisk::InRepository)

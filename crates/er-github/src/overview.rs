@@ -7,7 +7,9 @@ pub use er_core::pr_overview::{CiCheck, PrOverviewData, ReviewerStatus};
 
 pub(crate) fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<ReviewerStatus> {
     let mut reviewer_map: HashMap<String, ReviewerStatus> = HashMap::new();
-    for r in reviews_arr {
+    let mut oldest_first: Vec<&serde_json::Value> = reviews_arr.iter().collect();
+    oldest_first.sort_by_key(|review| review["submittedAt"].as_str().unwrap_or("9"));
+    for r in oldest_first {
         if let Some(login) = r["author"]["login"].as_str() {
             let state = r["state"].as_str().unwrap_or("PENDING").to_string();
             if let Some(existing) = reviewer_map.get(login) {

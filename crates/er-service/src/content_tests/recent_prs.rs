@@ -390,7 +390,11 @@ fn the_byte_budget_evicts_the_oldest() -> anyhow::Result<()> {
         let mut at = Switcher::new(github());
         at.list(&[(7, "h1"), (8, "h1"), (9, "h1")])?;
         let contents = [at.open(7)?, at.open(8)?, at.open(9)?];
-        let bytes = contents[0].diff.meta.raw.len();
+        let bytes = crate::recent_prs::held_bytes(&contents[0]);
+        assert!(
+            bytes > contents[0].diff.meta.raw.len() * 2,
+            "the parsed lines are not counted"
+        );
         let recent = RecentPrs::with_budget(bytes * 2 + 1);
         for content in &contents {
             recent.remember(TabKey::next(), Some(Arc::clone(content)));
@@ -451,6 +455,30 @@ fn a_tab_dropped_mid_refresh_stays_under_its_old_head() -> anyhow::Result<()> {
             before + 1,
             "the old diff was filed under the new head"
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_second_refresh_does_not_file_the_first_ones_diff_under_the_newer_head() -> anyhow::Result<()> {
+    with_root(|_| {
+        let mut at = Switcher::new(github());
+        at.list(&[(7, "h1")])?;
+        let before = at.open(7)?;
+        at.list(&[(7, "h3"), (8, "h1")])?;
+        let recent = RecentPrs::with_budget(usize::MAX);
+        recent.opened(before.key, Some("h1".to_string()));
+        recent.refile(before.key, Some("h2".to_string()), &before);
+        recent.refile(before.key, Some("h3".to_string()), &before);
+        assert!(send(&at.handle, refresh(before.key)).is_ok());
+        let landed = at.open(7)?;
+        assert!(!Arc::ptr_eq(&before.diff.meta, &landed.diff.meta));
+        recent.remember(before.key, Some(Arc::clone(&landed)));
+        let key = RecentPrKey::of(&landed.tab).ok_or_else(|| anyhow::anyhow!("no key"))?;
+        let kept = recent
+            .take(&key)
+            .ok_or_else(|| anyhow::anyhow!("not kept"))?;
+        assert_eq!(kept.built.as_deref(), Some("h2"));
         Ok(())
     })
 }

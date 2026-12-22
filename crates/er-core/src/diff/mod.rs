@@ -43,6 +43,24 @@ pub struct DiffHunk {
     pub lines: Vec<DiffLine>,
 }
 
+impl DiffFile {
+    pub fn held_bytes(&self) -> usize {
+        let hunks: usize = self
+            .hunks
+            .iter()
+            .map(|hunk| {
+                let lines: usize = hunk
+                    .lines
+                    .iter()
+                    .map(|line| std::mem::size_of::<DiffLine>() + line.content.len())
+                    .sum();
+                std::mem::size_of::<DiffHunk>() + hunk.header.len() + lines
+            })
+            .sum();
+        std::mem::size_of::<Self>() + self.path.len() + hunks
+    }
+}
+
 impl DiffHunk {
     pub fn to_text(&self) -> String {
         let mut text = String::new();

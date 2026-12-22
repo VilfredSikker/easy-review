@@ -509,6 +509,7 @@ mod rounds {
                 rationale: String::new(),
                 raised_by: Vec::new(),
                 providers: Vec::new(),
+                origin: None,
             };
             er_store::kinds::arbiter::write_arbiter_review(
                 &dirs.bucket,
@@ -708,6 +709,53 @@ mod rounds {
 
             assert_full_round(harness, dirs);
         });
+    }
+
+    fn expert_round_starts_again(expert_files: &serde_json::Value) -> RoundKind {
+        let _serial = er_agent::agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let config = changes_only_config(&dirs(dir.path()).bucket);
+        let mut kind = RoundKind::Full;
+        flow_in(dir.path(), &config, |harness, dirs| {
+            let first = reviewed_once(harness, dirs, &config);
+            let mut triage = er_store::kinds::triage::load_triage_review(&dirs.bucket)
+                .expect("the first round's triage");
+            triage.verdict.primary = er_core::triage::TriageVerdictPrimary::Expert;
+            triage.verdict.experts = vec!["security".to_string()];
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::triage::TriageReview>(
+                std::path::Path::new(&dirs.bucket),
+                serde_json::to_value(triage).unwrap(),
+            );
+            er_store::sidecar_fixtures::write_sidecar_json_slot::<er_core::experts::ExpertReview>(
+                std::path::Path::new(&dirs.bucket),
+                er_store::ExpertId::new("security").unwrap(),
+                serde_json::json!({
+                    "version": 1,
+                    "expert_id": "security",
+                    "diff_hash": er_core::hash::compute_diff_hash(TWO_FILES),
+                    "files": expert_files,
+                }),
+            );
+            start_again(harness, &config, first, &TWO_FILES.replace("+a1", "+a2"));
+            kind = held(&dirs.bucket).pending.expect("a pending round").kind;
+            harness.run_until_terminal(&dirs.bucket);
+        });
+        kind
+    }
+
+    #[test]
+    fn an_expert_row_outside_the_diff_falls_back_to_full() {
+        assert_eq!(
+            expert_round_starts_again(&serde_json::json!({"src/b.rs": {"findings": []}})),
+            RoundKind::ChangesOnly
+        );
+        assert_eq!(
+            expert_round_starts_again(&serde_json::json!({
+                "src/b.rs": {"findings": []},
+                "notes.md": {"findings": []},
+            })),
+            RoundKind::Full
+        );
     }
 
     #[test]

@@ -1,12 +1,11 @@
+use crate::invisible::is_invisible;
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{now_rfc3339, parse_rfc3339_secs};
 use crate::dispositions::DispositionKind;
-use crate::memory::{
-    entry_id, is_invisible_format, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource,
-};
+use crate::memory::{entry_id, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource};
 use crate::memory_feedback::{FeedbackEvent, FeedbackKind, FeedbackScope, Trust};
 
 pub const MEMORY_CONDENSE_JSON_BEGIN: &str = "===MEMORY_CONDENSE_JSON_BEGIN===";
@@ -154,17 +153,7 @@ pub fn render_groups(groups: &[CondenseGroup]) -> String {
 }
 
 fn refused_char(c: char) -> bool {
-    c.is_control()
-        || is_invisible_format(c)
-        || matches!(
-            c,
-            '\u{FE00}'..='\u{FE0E}'
-                | '\u{E0100}'..='\u{E01EF}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{3164}'
-                | '\u{FFA0}'
-        )
+    c.is_control() || is_invisible(c)
 }
 
 fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<CondenseGroup> {
