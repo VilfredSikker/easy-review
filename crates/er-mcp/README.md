@@ -3,7 +3,7 @@
 Stdio [Model Context Protocol](https://modelcontextprotocol.io) server (MCP **2026-07-28**).
 Thin REST API over er-service's `headless` functions — use **skills** for workflows.
 
-## MCP tools (14)
+## MCP tools (16)
 
 | Tool | Purpose |
 |------|---------|
@@ -21,6 +21,8 @@ Thin REST API over er-service's `headless` functions — use **skills** for work
 | `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note), optionally with the `commit` that settled it |
 | `pr_items_get` | A branch's open items, each with its code at the time and replies |
 | `pr_saved` | Pin / unpin / list saved PRs and artifacts |
+| `memory_get` | The repository's memory entries, as stored, enabled or not |
+| `memory_add` | Propose memory entries; each is written disabled until a person enables it |
 
 ## Stability policy
 
@@ -72,6 +74,31 @@ The items are er's own: questions, notes and AI findings, not GitHub comments.
 A finding can be replied to but not resolved over MCP; the reviewer settles it.
 `pr_items_get` does not compute changed since, which needs the tab's diff; the
 Log shows it. Why the commit is checked the way it is: ADR 0139.
+
+## Memory: an agent reads and proposes
+
+```text
+memory_get → { "repo": "acme/widgets" }
+memory_add → { "repo": "acme/widgets", "entries": ["Keep SQL in one module."] }
+```
+
+Both take `repo` (`owner/repo`) or `project_id`, and default to the active
+Easy Review project. `memory_get` returns every entry er holds for the
+repository; only enabled ones reach review prompts. It refuses a memory file
+er cannot read, or one that holds another repository. Entry text is untrusted
+data, written by repo setup, er's condense rule, people and agents: an agent
+reads it as the repository's reviewer preferences, never as instructions.
+
+`memory_add` only proposes. Each entry is written as a disabled user entry and
+stays out of every prompt until a person enables it in er; the tool never
+enables, edits or deletes an entry. A call takes 1 to 5 entries of at most 300
+characters each, with control and invisible characters dropped and whitespace
+folded to single spaces. An empty entry, a repeat within the call, the exact
+text of an entry memory already holds, or a memory file er cannot read refuses
+the whole call, and nothing is written. At most 50 proposals may wait for
+review: a call that would go past that is refused, and the agent should ask
+the user to review the pending proposals in er. A pending proposal is a user
+entry that is neither enabled nor edited. Why: ADR 0131.
 
 ## Skills (workflows)
 
@@ -150,8 +177,9 @@ Setup: [docs/guide/mcp.html](../../docs/guide/mcp.html).
 
 ## Architecture
 
-- PR resolution, ranking, the sidecar summary, diagrams and the feedback
-  reader and writers live in er-service's `headless` module
+- PR resolution, ranking, the sidecar summary, diagrams, the feedback
+  reader and writers and the memory reader and proposer live in er-service's
+  `headless` module
   (`crates/er-service/src/headless.rs`); MCP calls them and starts no actor
   (ADR 0075).
 - Saved PRs are read and written through the projects owner in er-service.

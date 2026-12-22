@@ -253,7 +253,8 @@ _Avoid_: outcome, answer, verdict, ruling, response, resolution
 A repo-scoped set of short entries that reviews read as input: what repo setup
 took from the repo's instruction files, what repeated dismissals taught, and
 what a person wrote. It is rendered into a prompt in a fixed order and
-capped, and a learned entry stays disabled until a person enables it. See
+capped, and a learned entry, like an entry an agent proposes, stays disabled
+until a person enables it. See
 [`docs/adr/0131-repo-memory.md`](./docs/adr/0131-repo-memory.md).
 _Avoid_: preferences, rules (see **Risk rule**), lessons, profile (see **Repo profile**)
 

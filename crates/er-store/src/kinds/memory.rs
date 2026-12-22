@@ -51,6 +51,18 @@ pub fn update_memory(
     store: &ArtifactStore,
     change: impl FnOnce(&mut Vec<MemoryEntry>),
 ) -> anyhow::Result<bool> {
+    try_update_memory(owner, repo, store, |entries| {
+        change(entries);
+        Ok(())
+    })
+}
+
+pub fn try_update_memory(
+    owner: &str,
+    repo: &str,
+    store: &ArtifactStore,
+    change: impl FnOnce(&mut Vec<MemoryEntry>) -> anyhow::Result<()>,
+) -> anyhow::Result<bool> {
     let key = memory_key(owner, repo)?;
     let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
     let mut entries = match store.read(&key)? {
@@ -70,7 +82,7 @@ pub fn update_memory(
         }
         Loaded::Absent => Vec::new(),
     };
-    change(&mut entries);
+    change(&mut entries)?;
     let artifact = MemoryArtifact {
         repo: repo_name(owner, repo),
         entries,
@@ -274,6 +286,29 @@ mod tests {
         assert!(!wrote);
         let wrote = update_memory("acme", "widgets.git", &store, |_| {}).unwrap();
         assert!(!wrote);
+    }
+
+    #[test]
+    fn a_checked_update_refuses_an_unreadable_file_and_a_failed_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(dir.path());
+        let key = memory_key("acme", "widgets").unwrap();
+        let path = store.path(&key);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{ not json").unwrap();
+        let result = try_update_memory("acme", "widgets", &store, |entries| {
+            entries.push(entry("a", "mine"));
+            Ok(())
+        });
+        assert!(result.unwrap_err().to_string().contains("cannot be read"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"{ not json");
+        std::fs::remove_file(&path).unwrap();
+        let result = try_update_memory("acme", "widgets", &store, |entries| {
+            entries.push(entry("a", "mine"));
+            anyhow::bail!("refused")
+        });
+        assert!(result.is_err());
+        assert!(!path.exists());
     }
 
     #[test]

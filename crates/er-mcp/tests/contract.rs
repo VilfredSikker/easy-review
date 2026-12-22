@@ -521,6 +521,41 @@ fn local_item_handoff_matches_its_golden() {
     assert_golden("item_handoff_local", &run_twice(item_handoff_local));
 }
 
+fn memory_proposal(s: &mut Scenario) {
+    s.call("memory_get", json!({}));
+    s.call("memory_get", json!({ "repo": REPO }));
+    let made = s.call(
+        "memory_add",
+        json!({ "repo": REPO, "entries": [
+            "Prefer `Result`\u{202E} over panics\r\nin library code.\u{E0041}",
+            "Keep SQL in one module."
+        ] }),
+    );
+    let proposed = made["proposed"].as_array().expect("proposed").clone();
+    for (at, entry) in proposed.iter().enumerate() {
+        let id = entry["id"].as_str().expect("entry id");
+        s.generated(id, &format!("<memory-id-{}>", at + 1));
+        let at_time = entry["updated_at"].as_str().expect("updated_at");
+        s.generated(at_time, "<clock>");
+    }
+    for entries in [
+        json!(["Keep SQL in one module."]),
+        json!(["fresh", "fresh "]),
+        json!([" \u{200B}\u{7} "]),
+        json!([]),
+        json!(["1", "2", "3", "4", "5", "6"]),
+        json!(["x".repeat(301)]),
+    ] {
+        s.call("memory_add", json!({ "repo": REPO, "entries": entries }));
+    }
+    s.call("memory_get", json!({ "repo": REPO }));
+}
+
+#[test]
+fn a_memory_proposal_matches_its_golden() {
+    assert_golden("memory_proposal", &run_twice(memory_proposal));
+}
+
 #[test]
 fn review_flow_matches_its_golden() {
     assert_golden("review_flow", &run_twice(review_flow));
