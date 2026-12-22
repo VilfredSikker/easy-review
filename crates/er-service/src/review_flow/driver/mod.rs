@@ -736,11 +736,7 @@ impl ReviewFlows {
                                     awaiting_accept,
                                 },
                             );
-                            if let Some(error) = &flow.verdicts_save_error {
-                                host.notify(&format!(
-                                    "Verification finished, but its verdicts were not saved: {error}"
-                                ));
-                            }
+                            notify_unsaved_verdicts(host, &flow);
                             changed = true;
                         }
                         Some(run) if run.status == RunStatus::Failed => {
@@ -1311,6 +1307,14 @@ fn record_successful_finder_provider(context: &mut ReviewFlowContext, lens: &str
         context.successful_finder_providers.push(provider_id);
         context.successful_finder_providers.sort();
         context.successful_finder_providers.dedup();
+    }
+}
+
+fn notify_unsaved_verdicts(host: &mut dyn ReviewFlowHost, flow: &ReviewFlow) {
+    if let Some(error) = &flow.verdicts_save_error {
+        host.notify(&format!(
+            "Verification finished, but its verdicts were not saved: {error}"
+        ));
     }
 }
 
