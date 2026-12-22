@@ -419,6 +419,20 @@ fn the_newer_of_a_check_and_a_ruling_sets_the_confidence() {
 }
 
 #[test]
+fn a_ruling_a_newer_check_beats_leaves_no_trace() {
+    for (checked_at, regraded) in [("t4", 0), ("t2", 1)] {
+        let projection = graded(checked_at, None, ("t3", ""));
+        let review = projection.review.unwrap();
+        assert_eq!(
+            review.files["src/a.rs"].findings[0].responses.len(),
+            regraded
+        );
+        assert_eq!(projection.arbiter_effect.regraded, regraded);
+        assert_eq!(projection.arbiter_effect.kept, regraded);
+    }
+}
+
+#[test]
 fn a_newer_ruling_brings_back_a_row_a_check_graded_away() {
     for ruled in [Some("confirmed"), None] {
         for (checked_at, active) in [("t2", true), ("t4", false)] {

@@ -119,6 +119,7 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
     let mut arbiter_effect = ArbiterEffect::default();
     let mut arbiter_graded_keys = HashSet::new();
     let mut arbiter_verdicts = HashMap::new();
+    let responses_before = accepted_response_counts(review.as_ref(), accepted_rows);
     if let Some(arbiter) = arbiter {
         if let Some(general) = review.as_mut() {
             if arbiter.diff_hash == general.diff_hash {
@@ -160,7 +161,9 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
             accepted_rows,
             accepted_outcomes,
             arbiter,
+            &responses_before,
             &mut arbiter_verdicts,
+            &mut arbiter_effect,
         );
     }
 
@@ -191,13 +194,31 @@ fn review_shell(diff_hash: &str, created_at: &str) -> ErReview {
     }
 }
 
+fn accepted_response_counts(
+    review: Option<&ErReview>,
+    accepted: &[AcceptedFinding],
+) -> HashMap<String, usize> {
+    let ids: HashSet<&str> = (accepted.iter())
+        .map(|row| row.finding.id.as_str())
+        .collect();
+    review
+        .into_iter()
+        .flat_map(|review| review.files.values())
+        .flat_map(|file| &file.findings)
+        .filter(|finding| ids.contains(finding.id.as_str()))
+        .map(|finding| (finding.id.clone(), finding.responses.len()))
+        .collect()
+}
+
 // ADR 0142
 fn keep_checked_confidence(
     review: &mut ErReview,
     accepted: &[AcceptedFinding],
     outcomes: &[AcceptedOutcome],
     arbiter: Option<&ArbiterReview>,
+    responses_before: &HashMap<String, usize>,
     arbiter_verdicts: &mut HashMap<String, (ArbiterRuling, String)>,
+    effect: &mut ArbiterEffect,
 ) {
     let checked: HashMap<&str, (&AcceptedFinding, &AcceptedOutcome)> = accepted
         .iter()
@@ -214,6 +235,7 @@ fn keep_checked_confidence(
         .collect();
     let mut overruled = HashSet::new();
     let mut still_ruled = HashSet::new();
+    let mut regraded = HashSet::new();
     for (path, file) in &mut review.files {
         for finding in &mut file.findings {
             let key = finding_key(path, finding.line_start, finding.hunk_index, &finding.title);
@@ -230,6 +252,11 @@ fn keep_checked_confidence(
             });
             if let Some(confidence) = confidence {
                 finding.confidence = confidence;
+                let before = responses_before.get(&finding.id).copied();
+                if before.is_some_and(|before| finding.responses.len() > before) {
+                    finding.responses.truncate(before.unwrap_or_default());
+                    regraded.insert(key.clone());
+                }
                 overruled.insert(key);
             } else {
                 let kept = matches!(
@@ -243,7 +270,20 @@ fn keep_checked_confidence(
             }
         }
     }
-    arbiter_verdicts.retain(|key, _| !overruled.contains(key) || still_ruled.contains(key));
+    for key in overruled.difference(&still_ruled) {
+        let Some((ruling, _)) = arbiter_verdicts.remove(key) else {
+            continue;
+        };
+        let count = match ruling {
+            ArbiterRuling::Kept | ArbiterRuling::Escalated => &mut effect.kept,
+            ArbiterRuling::Merged => &mut effect.merged,
+            ArbiterRuling::Dropped => &mut effect.dropped,
+        };
+        *count = count.saturating_sub(1);
+        if regraded.contains(key) {
+            effect.regraded = effect.regraded.saturating_sub(1);
+        }
+    }
 }
 
 fn holds_its_place(finding: &crate::review::Finding) -> bool {

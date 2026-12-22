@@ -178,11 +178,12 @@ impl ReviewFlows {
                     .as_deref()
                     .is_some_and(|view| row.raised_on(view))
         };
-        let (review, not_posted) = projected_review_where(er_dir, diff_hash, |outcome| {
-            outcome.checked_at <= run.created_at
-                || outcome.diff_hash == diff_hash
-                || Some(&outcome.diff_hash) == run.view_diff_hash.as_ref()
-        });
+        let (review, not_posted) =
+            projected_review_where(er_dir, diff_hash, same_head, |outcome| {
+                outcome.checked_at <= run.created_at
+                    || outcome.diff_hash == diff_hash
+                    || Some(&outcome.diff_hash) == run.view_diff_hash.as_ref()
+            });
         let now = er_core::clock::now_rfc3339();
         let written = update_review_rounds(er_dir, |rounds| {
             let Some((start, depth)) = last_round_start(rounds) else {
@@ -299,13 +300,14 @@ fn changes_only_plan(
 }
 
 fn projected_review(er_dir: &str, diff_hash: &str) -> (Option<ErReview>, usize) {
-    projected_review_where(er_dir, diff_hash, |_| true)
+    projected_review_where(er_dir, diff_hash, |row| row.raised_on(diff_hash), |_| true)
 }
 
 // ADR 0142
 fn projected_review_where(
     er_dir: &str,
     diff_hash: &str,
+    same_head: impl Fn(&AcceptedFinding) -> bool,
     counts: impl Fn(&er_core::accepted_validation::AcceptedOutcome) -> bool,
 ) -> (Option<ErReview>, usize) {
     let state = er_store::kinds::loader::load_ai_state_with_checks(er_dir, diff_hash, counts);
@@ -316,7 +318,7 @@ fn projected_review_where(
                     .map(|held| held.findings)
                     .unwrap_or_default()
                     .into_iter()
-                    .filter(|row| row.run_diff_hash == diff_hash)
+                    .filter(|row| same_head(row))
                     .map(|row| row.finding.id)
                     .collect();
             for file in review.files.values_mut() {

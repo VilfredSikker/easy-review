@@ -1233,3 +1233,45 @@ fn a_round_keeps_counting_a_finding_accepted_before_it_started() {
         });
     }
 }
+
+#[test]
+fn a_narrowed_round_counts_whole_view_rows_beside_an_old_review() {
+    use er_core::review_rounds::{ReviewRound, RoundKind};
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+    with_fixture(|fixture| {
+        let mut run = load_run(&fixture.paths()).unwrap();
+        run.view_diff_hash = Some("whole view".into());
+        er_store::arena_runs::save_run(&fixture.paths(), &run).unwrap();
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
+        >(
+            Path::new(&fixture.er_dir),
+            json!({"version": 1, "findings": [{
+                "file": "file.txt", "run_finding_id": "other", "run_id": "manual",
+                "run_diff_hash": "whole view", "accepted_at": "2026-10-23T00:02:00Z",
+                "finding": {"id": "arena-manual-other", "severity": "high", "title": "Manual finding",
+                    "confidence": "confirmed"}
+            }]}),
+        );
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            Path::new(&fixture.er_dir),
+            json!({"version": 1, "diff_hash": "an older head", "files": {}}),
+        );
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds.push(ReviewRound {
+                n: 1,
+                kind: RoundKind::Full,
+                depth: er_core::review_flow::FlowDepth::Deep,
+                diff_hash: run.diff_hash.clone(),
+                started_at: "2026-10-23T00:00:00Z".to_string(),
+                ..ReviewRound::default()
+            });
+        })
+        .unwrap();
+
+        fixture.accept(&["kept"]).unwrap();
+
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds[0].blocking_open, 2);
+    });
+}
