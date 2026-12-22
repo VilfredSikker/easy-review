@@ -108,6 +108,10 @@ user entry in the prompt order. No new source value marks a proposal:
 `enabled_entries` drops an entry whose `MemorySource` is not known
 (`is_known()`), so such an entry could never reach a prompt, and a new value or
 field would be a stored-format change.
+Pending proposals are capped per repository, and a pending proposal is a user
+entry that is neither enabled nor edited, so a person turning off a user entry
+must also mark it `edited`, as rejecting a learned entry already does, or it
+counts toward the cap; the Memory page must keep to this rule.
 
 ## The condense rule
 
