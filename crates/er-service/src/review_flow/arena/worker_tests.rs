@@ -243,6 +243,7 @@ fn start(
             branch_ref: "feature".to_string(),
             base_branch: "main".to_string(),
             raw_diff: DIFF.to_string(),
+            view_diff_hash: er_core::hash::compute_diff_hash(DIFF),
             reviewed_ref_note: None,
             review_md: None,
         },

@@ -230,8 +230,11 @@ fn append_accepted_findings(
         if let Some(outcome) = outcome {
             outcome.apply(&mut finding, current_diff_hash);
         }
-        let checked_at = outcome.map_or(row.run_diff_hash.as_str(), |outcome| &outcome.diff_hash);
-        finding.earlier_review = checked_at != current_diff_hash;
+        let checked_here = outcome.map_or_else(
+            || row.raised_on(current_diff_hash),
+            |outcome| outcome.diff_hash == current_diff_hash,
+        );
+        finding.earlier_review = !checked_here;
         finding.providers.clear();
         let entry = review
             .files

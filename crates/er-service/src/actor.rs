@@ -951,7 +951,15 @@ fn handle_command(
         Command::Arena(command) => {
             let deps = deps.clone();
             let arena = jobs.arena().clone();
-            spawn_effect(tx, reply, move || crate::arena::run(&deps, &arena, command));
+            let flows = flows.clone();
+            spawn_effect(tx, reply, move || {
+                let deletes = matches!(command, crate::protocol::ArenaCommand::Delete { .. });
+                let done = crate::arena::run(&deps, &arena, command);
+                if deletes {
+                    flows.reread_earlier_runs();
+                }
+                done
+            });
         }
         Command::AddComment {
             context,

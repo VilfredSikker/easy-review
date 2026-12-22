@@ -296,5 +296,49 @@ diff --git a/src/a.rs b/src/a.rs
         let row = &review.files["src/a.rs"].findings[0];
         assert_eq!(row.placed().and_then(|at| at.line_start), Some(line));
         assert_eq!(row.line_start, Some(40));
+        assert_eq!(row.current_lines().0, Some(line));
     }
+}
+
+#[test]
+fn a_row_from_a_narrowed_run_is_current_on_the_whole_view() {
+    let mut held = accepted(&["f1"]);
+    held.findings[0].view_diff_hash = Some("whole".to_string());
+    assert!(!projected(&held, &[], "whole")[0].earlier_review);
+    assert!(!projected(&held, &[], "old")[0].earlier_review);
+    assert!(projected(&held, &[], "now")[0].earlier_review);
+}
+
+#[test]
+fn a_malformed_draft_outcome_costs_only_itself() {
+    let (stored, tally) = merged(
+        Vec::new(),
+        json!([
+            {"id": "f1", "accepted_at": "t0", "result": "still-there"},
+            {"id": "f2", "accepted_at": "t0", "result": "resolved"}
+        ]),
+    );
+    assert_eq!(stored.outcomes.len(), 1);
+    assert_eq!(stored.outcomes[0].id, "f2");
+    assert_eq!(tally.resolved, 1);
+}
+
+#[test]
+fn a_checked_row_is_read_at_its_new_line_with_no_diff_at_hand() {
+    let mut held = accepted(&["f1"]);
+    held.findings[0].finding.line_end = Some(42);
+    let (stored, _) = merge_draft(
+        Vec::new(),
+        draft(json!([{"id": "f1", "accepted_at": "t0", "result": "shifted", "line_start": 2}])),
+        &held,
+        DIFF,
+        "t1",
+    );
+    assert_eq!(
+        projected(&held, &[], "now")[0].current_lines(),
+        (Some(40), Some(42))
+    );
+    let row = &projected(&held, &stored.outcomes, "now")[0];
+    assert_eq!(row.current_lines(), (Some(2), Some(4)));
+    assert_eq!(row.line_start, Some(40));
 }

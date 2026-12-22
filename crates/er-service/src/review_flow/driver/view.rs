@@ -99,6 +99,7 @@ pub fn review_flow_inputs(
         branch_ref,
         base_branch: id.base_branch.to_owned(),
         raw_diff: filtered,
+        view_diff_hash: er_core::hash::compute_diff_hash(&raw),
         owned_rules: tab.owned_rules(),
         review_md_source: tab.review_md_source(),
     })

@@ -269,6 +269,15 @@ impl FlowRunner {
         Reply::Reconciled { resumable }
     }
 
+    pub(crate) fn reread_earlier_runs(&self) {
+        let mut guard = self.lock();
+        let buckets: Vec<String> = guard.earlier.keys().cloned().collect();
+        for bucket in &buckets {
+            guard.reread_earlier(bucket);
+        }
+        self.send_update(&mut guard);
+    }
+
     fn send_update(&self, held: &mut SharedFlows) {
         let earlier_deep_runs = held.earlier_deep_runs();
         let SharedFlows { flows, host, .. } = held;

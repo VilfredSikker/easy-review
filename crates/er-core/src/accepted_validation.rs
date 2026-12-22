@@ -117,6 +117,7 @@ pub struct AcceptedValidationDraft {
     pub version: u32,
     #[serde(default)]
     pub diff_hash: String,
+    #[serde(deserialize_with = "crate::validation::lenient_outcomes")]
     pub outcomes: Vec<DraftOutcome>,
 }
 

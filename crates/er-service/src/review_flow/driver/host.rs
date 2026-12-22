@@ -50,6 +50,7 @@ pub struct ReviewFlowInputs {
     pub branch_ref: String,
     pub base_branch: String,
     pub raw_diff: String,
+    pub view_diff_hash: String,
     pub owned_rules: OwnedRepoRules,
     pub review_md_source: ReviewMdSource,
 }

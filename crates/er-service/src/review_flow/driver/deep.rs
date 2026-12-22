@@ -71,6 +71,7 @@ impl ReviewFlows {
                     branch_ref: context.branch_ref.clone(),
                     base_branch: context.base_branch.clone(),
                     raw_diff: context.raw_diff.clone(),
+                    view_diff_hash: context.view_diff_hash.clone(),
                     reviewed_ref_note: context.reviewed_ref_note.clone(),
                     review_md: context.review_md.clone(),
                 },

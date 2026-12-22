@@ -116,6 +116,7 @@ fn run_arena(label: &str, reviewers: usize, rounds: Option<u8>, tmp: &Path) -> D
             branch_ref: "feature/x".to_string(),
             base_branch: "main".to_string(),
             raw_diff: SAMPLE_DIFF.to_string(),
+            view_diff_hash: er_core::hash::compute_diff_hash(SAMPLE_DIFF),
             reviewed_ref_note: None,
             review_md: None,
         },

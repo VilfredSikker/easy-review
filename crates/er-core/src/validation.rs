@@ -78,9 +78,10 @@ impl Artifact for ValidationReview {
     }
 }
 
-fn lenient_outcomes<'de, D>(deserializer: D) -> Result<Vec<ValidationOutcome>, D::Error>
+pub(crate) fn lenient_outcomes<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
 {
     let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
     Ok(raw

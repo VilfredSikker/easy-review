@@ -317,6 +317,7 @@ fn review_inputs(
         branch_ref: label,
         base_branch: base.to_string(),
         raw_diff,
+        view_diff_hash: er_core::hash::compute_diff_hash(&raw),
         owned_rules,
         review_md_source: ReviewMdSource::Git {
             repo_root: target.repo_root.clone(),

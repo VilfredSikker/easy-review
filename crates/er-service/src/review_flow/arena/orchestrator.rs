@@ -383,6 +383,7 @@ pub struct ArenaRunInputs {
     pub branch_ref: String,
     pub base_branch: String,
     pub raw_diff: String,
+    pub view_diff_hash: String,
     pub reviewed_ref_note: Option<String>,
     pub review_md: Option<String>,
 }
@@ -436,6 +437,7 @@ fn start_arena_run_with_kind(
         branch_ref,
         base_branch,
         raw_diff,
+        view_diff_hash,
         reviewed_ref_note,
         review_md,
     } = inputs;
@@ -505,6 +507,7 @@ fn start_arena_run_with_kind(
         branch_ref,
         base_branch,
         scope: params.scope,
+        view_diff_hash: Some(view_diff_hash).filter(|view| *view != diff_hash),
         diff_hash,
         created_at: er_core::clock::now_rfc3339(),
         completed_at: None,

@@ -139,11 +139,8 @@
   const acceptedToValidate = $derived(
     reviewScope && activeTab && activeTab.kind !== "remote_pr" ? (ai?.accepted_to_validate ?? 0) : 0,
   );
-  const canValidate = $derived(
-    acceptedToValidate > 0 || hasExpertFindings || canValidateGeneralReview,
-  );
+  const canValidate = $derived(hasExpertFindings || canValidateGeneralReview);
   const validateHint = $derived.by(() => {
-    if (acceptedToValidate > 0) return `Re-check ${acceptedToValidate} accepted finding(s) from an earlier head against the current diff`;
     if (hasExpertFindings) return "Merge duplicate expert findings and regrade confidence with one arbiter pass";
     if (activeTab?.kind === "remote_pr") return "Check out this PR locally to validate its review findings";
     return "Validate the review findings against the current diff and re-anchor their locations";
@@ -151,14 +148,18 @@
 
   function validate() {
     if (!canValidate) return;
-    if (acceptedToValidate > 0) {
-      void app.cmd("run_ai_validate", { scope: reviewScope });
-    } else if (hasExpertFindings) {
+    if (hasExpertFindings) {
       void arena.validateFindings();
     } else if (reviewScope) {
       void app.cmd("run_ai_validate", { scope: reviewScope });
     }
     app.showToast("info", `Validation pass started: re-reading code for ${view.openCount} open findings`);
+  }
+
+  function checkAccepted() {
+    if (acceptedToValidate === 0 || !reviewScope) return;
+    void app.cmd("run_ai_validate", { scope: reviewScope });
+    app.showToast("info", `Checking ${acceptedToValidate} accepted finding(s) against the current diff`);
   }
 
   const openCounts = $derived(ai?.open ?? null);
@@ -480,6 +481,14 @@
   <PanelActions
     actions={[
       { glyph: "✓", label: "Validate findings", title: validateHint, disabled: !canValidate, run: validate },
+      ...(acceptedToValidate > 0
+        ? [{
+            glyph: "✓",
+            label: `Check ${acceptedToValidate} accepted`,
+            title: `Re-check ${acceptedToValidate} accepted finding(s) from an earlier review against the current diff`,
+            run: checkAccepted,
+          }]
+        : []),
       { glyph: "⚒", label: "Fix open findings", title: fixHint, disabled: !canFix, run: fixFindings },
       { glyph: "⇢", label: "Copy open findings as prompt", title: "Copy the open findings this filter shows as one task for an agent", disabled: promptIds.length === 0, run: () => void copyAsPrompt(promptIds) },
       { glyph: "⧉", label: "Copy findings JSON", title: "Copy the projected findings for an agent prompt", disabled: view.openCount === 0, run: copyFindingsJson },
