@@ -308,18 +308,21 @@ fn commit_accepted_validation(
 ) -> Result<Vec<String>> {
     use er_core::accepted_findings::AcceptedFindings;
     use er_core::accepted_validation::{
-        merge_draft, with_tally, AcceptedValidation, AcceptedValidationDraft,
+        merge_draft, with_tally, AcceptedValidation, AcceptedValidationDraft, AskedRow, ASKED_FILE,
     };
     let name = AcceptedValidation::FILE;
-    let draft: AcceptedValidationDraft = read_json(staging, name)?;
+    let mut draft: AcceptedValidationDraft = read_json(staging, name)?;
     super::sidecar_upload::check_version(name, draft.version, AcceptedValidation::VERSION)?;
     let diff_hash = er_core::hash::compute_diff_hash(diff);
     super::sidecar_upload::check_diff_hash(name, &draft.diff_hash, &diff_hash)?;
+    let asked: Vec<AskedRow> = read_json(staging, ASKED_FILE)?;
+    let unanswered = draft.only_asked(&asked);
     let accepted =
         stored_or_none::<AcceptedFindings>(store, scope)?.unwrap_or_else(AcceptedFindings::empty);
     let held = stored_or_none::<AcceptedValidation>(store, scope)?.unwrap_or_default();
     let now = er_core::clock::now_rfc3339();
-    let (merged, tally) = merge_draft(held.outcomes, draft, &accepted, diff, &now);
+    let (merged, mut tally) = merge_draft(held.outcomes, draft, &accepted, diff, &now);
+    tally.unanswered = unanswered;
     if tally.answered() == 0 {
         anyhow::bail!("the agent answered none of the accepted findings in {name}");
     }
@@ -966,6 +969,11 @@ diff --git a/src/a.rs b/src/a.rs
             }]}),
         );
         std::fs::write(staging.join("diff-tmp"), PLACED_DIFF).unwrap();
+        std::fs::write(
+            staging.join("accepted-to-check.json"),
+            r#"[{"id": "arena-r-f1", "accepted_at": "t0"}]"#,
+        )
+        .unwrap();
         (bucket, staging)
     }
 
@@ -1014,6 +1022,31 @@ diff --git a/src/a.rs b/src/a.rs
             let summary = std::fs::read_to_string(bucket.join("summary.md")).unwrap();
             assert!(summary.starts_with("# Summary\n\n"), "{summary}");
             assert!(summary.contains("1 re-anchored"), "{summary}");
+        });
+    }
+
+    #[test]
+    fn a_recheck_changes_only_the_findings_it_was_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let (bucket, staging) = accepted_bucket(tmp.path());
+            write_recheck(&staging, &er_core::hash::compute_diff_hash(PLACED_DIFF));
+            std::fs::write(
+                staging.join("accepted-to-check.json"),
+                r#"[{"id": "another", "accepted_at": "t0"}]"#,
+            )
+            .unwrap();
+            assert!(commit_recheck(&staging, &bucket).is_err());
+            assert!(!bucket.join("accepted-validation.json").exists());
+
+            std::fs::write(
+                staging.join("accepted-to-check.json"),
+                r#"[{"id": "arena-r-f1", "accepted_at": "t0"}, {"id": "another", "accepted_at": "t0"}]"#,
+            )
+            .unwrap();
+            commit_recheck(&staging, &bucket).unwrap();
+            let summary = std::fs::read_to_string(bucket.join("summary.md")).unwrap();
+            assert!(summary.contains("1 not answered"), "{summary}");
         });
     }
 

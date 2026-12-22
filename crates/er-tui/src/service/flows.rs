@@ -164,7 +164,8 @@ pub fn rows(facts: &FlowFacts) -> Vec<Row> {
             Act::Progress(er_dir.clone()),
         ));
     }
-    if let Some(earlier) = facts.earlier.as_ref().filter(|_| !running && !draining) {
+    let idle = !running && !awaiting && !draining;
+    if let Some(earlier) = facts.earlier.as_ref().filter(|_| idle) {
         let about = format!(
             "{} findings from an earlier Deep review waiting to accept · open results",
             earlier.awaiting_accept
@@ -175,7 +176,7 @@ pub fn rows(facts: &FlowFacts) -> Vec<Row> {
         };
         rows.push(("Earlier Deep results", about, true, act));
     }
-    if facts.rounds_counted && !running && !awaiting && !draining {
+    if facts.rounds_counted && idle {
         let about = format!(
             "Review every file of the active {} diff again, past the round cap",
             facts.scope
@@ -512,6 +513,19 @@ mod tests {
                 run_id: "deep-1".into()
             }
         );
+        let mut waiting = facts(false).with_earlier(Some(&earlier));
+        let mut flow = ReviewFlow::new("a newer diff");
+        flow.state = FlowState::AwaitingConfirmation;
+        waiting.live = Some(Box::new(LiveReviewFlow {
+            er_dir: "/bucket".into(),
+            flow,
+            draining: false,
+            run_targets: Vec::new(),
+            rerun_stages: Vec::new(),
+        }));
+        assert!(rows(&waiting)
+            .iter()
+            .all(|row| row.0 != "Earlier Deep results"));
     }
 
     #[test]

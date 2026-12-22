@@ -1,6 +1,6 @@
 //! ADR 0142
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -181,6 +181,28 @@ pub struct RecheckTally {
     pub persists: usize,
     pub reanchored: usize,
     pub unplaced: usize,
+    pub unanswered: usize,
+}
+
+pub const ASKED_FILE: &str = "accepted-to-check.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AskedRow {
+    pub id: String,
+    pub accepted_at: String,
+}
+
+impl AcceptedValidationDraft {
+    pub fn only_asked(&mut self, asked: &[AskedRow]) -> usize {
+        let mut open: HashSet<AskedRow> = asked.iter().cloned().collect();
+        self.outcomes.retain(|outcome| {
+            open.remove(&AskedRow {
+                id: outcome.id.clone(),
+                accepted_at: outcome.accepted_at.clone(),
+            })
+        });
+        open.len()
+    }
 }
 
 const TALLY_PREFIX: &str = "Accepted findings re-checked:";
@@ -219,6 +241,9 @@ impl RecheckTally {
                 ", {} not placed (the named line is not in the diff)",
                 self.unplaced
             ));
+        }
+        if self.unanswered > 0 {
+            line.push_str(&format!(", {} not answered", self.unanswered));
         }
         line.push('.');
         line

@@ -59,6 +59,12 @@ impl ScopedInputs {
         }
     }
 
+    #[must_use]
+    pub fn with_file(mut self, name: &'static str, text: String) -> Self {
+        self.files.push((name, text));
+        self
+    }
+
     pub fn diff_hash(&self) -> &str {
         &self.diff_hash
     }

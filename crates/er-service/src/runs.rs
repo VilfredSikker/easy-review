@@ -293,6 +293,7 @@ pub fn validate_accepted(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
 }
 
 fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result<(), ErError> {
+    use er_core::accepted_validation::{AskedRow, ASKED_FILE};
     let content = run.content;
     let scope = review_scope(content, scope)?;
     if content.context.is_remote {
@@ -387,7 +388,15 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             .unwrap_or_default(),
         );
         let prompt = prompts::with_reviewed_ref_note(prompt, reviewed_ref.as_deref());
-        let inputs = er_core::prepared_diff::ScopedInputs::new(&raw, &[]);
+        let asked: Vec<AskedRow> = (to_check.iter())
+            .map(|row| AskedRow {
+                id: row.id.clone(),
+                accepted_at: row.accepted_at.clone(),
+            })
+            .collect();
+        let asked = serde_json::to_string(&asked).map_err(|error| refused(error.to_string()))?;
+        let inputs =
+            er_core::prepared_diff::ScopedInputs::new(&raw, &[]).with_file(ASKED_FILE, asked);
         agent_in(
             run,
             target,
