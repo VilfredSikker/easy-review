@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::annotations::{ReviewDepth, ReviewRoundKind};
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct RepoAnalytics {
     pub reviews_by_flow: Vec<FlowReviewCount>,
@@ -13,8 +15,8 @@ pub struct RepoAnalytics {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct FlowReviewCount {
-    pub depth: String,
-    pub kind: String,
+    pub depth: ReviewDepth,
+    pub kind: ReviewRoundKind,
     #[ts(type = "number")]
     pub reviews: u64,
 }

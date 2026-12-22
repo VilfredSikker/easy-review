@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-
 use er_core::diff::LineType;
 use er_core::dispositions::DispositionKind;
 use er_core::review::{Finding, FixAnchor};
@@ -10,7 +7,7 @@ use er_protocol::TaskJob;
 use crate::content::TabContent;
 use crate::handle::WorkspaceError;
 use crate::protocol::{Command, TabContext};
-use crate::runs::tree::{checked_out, tree_busy, tree_edit_blocked};
+use crate::runs::tree::{checked_out, holding_checkout, tree_busy, tree_edit_blocked};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixEdit {
@@ -140,7 +137,7 @@ pub fn apply_command(
         checked_out(content),
         &content.tab.repo_root,
     )?;
-    if let Some(busy) = tree_busy(rows, &content.context.er_dir) {
+    if let Some(busy) = tree_busy(rows, &content.context.repo_root) {
         return Err(busy);
     }
     let line_start = finding
@@ -172,25 +169,19 @@ pub fn apply_command(
     })
 }
 
-static REPO_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
-
-fn holding_repo<T>(repo_root: &str, f: impl FnOnce() -> T) -> T {
-    let lock = {
-        let mut locks = REPO_LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(locks.entry(repo_root.to_string()).or_default())
-    };
-    let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    f()
-}
-
 pub(crate) fn apply(
     ctx: &TabContext,
     finding_id: &str,
     edit: &FixEdit,
     live_rows: impl FnOnce() -> Vec<TaskJob>,
 ) -> Result<(), WorkspaceError> {
-    holding_repo(&ctx.repo_root, || {
-        if let Some(busy) = tree_busy(&live_rows(), &ctx.er_dir) {
+    holding_checkout(&ctx.repo_root, || {
+        let _other_process = er_store::Scope::dir(&ctx.er_dir)
+            .and_then(|bucket| {
+                er_store::layout::store().lock_scope(&bucket, er_store::DEFAULT_LOCK_TIMEOUT)
+            })
+            .map_err(|error| WorkspaceError::Failed(format!("Apply fix: {error}")))?;
+        if let Some(busy) = tree_busy(&live_rows(), &ctx.repo_root) {
             return Err(WorkspaceError::Failed(busy));
         }
         er_git::replace_worktree_lines(

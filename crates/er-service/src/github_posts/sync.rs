@@ -288,12 +288,25 @@ pub fn fetch_comment_sync(
         let pr_data = overview_h.join().ok().flatten();
         (bundle, pr_data)
     });
-    let (gh_comments, thread_state) = bundle?;
+    let (mut gh_comments, thread_state) = bundle?;
+    if !gh_comments.is_empty() {
+        if let Ok(viewer) = ctx.github.viewer_login(repo_root) {
+            mark_own_comments(&mut gh_comments, &viewer);
+        }
+    }
     Ok(FetchedCommentSync {
         gh_comments,
         thread_state,
         pr_data,
     })
+}
+
+fn mark_own_comments(comments: &mut [github::GitHubComment], viewer: &str) {
+    for comment in comments {
+        if comment.user.login.eq_ignore_ascii_case(viewer) {
+            comment.user.login = er_core::annotations::LOCAL_AUTHOR.to_string();
+        }
+    }
 }
 
 pub fn apply_comment_sync(
@@ -944,6 +957,43 @@ mod tests {
             pr_number_for_overview: Some(7),
             github,
         }
+    }
+
+    #[test]
+    fn a_comment_the_viewer_wrote_on_github_is_stored_as_yours() {
+        let listed = |id: u64, login: &str| -> er_github::GitHubComment {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "body": "text", "path": "src/a.rs", "line": 2,
+                "user": { "login": login },
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z",
+                "diff_hunk": null
+            }))
+            .unwrap()
+        };
+        let authors = |viewer: Result<String, er_github::GhError>| {
+            let fake = er_github::FakeGitHub::default()
+                .with_pr_comment_bundle_cached(Ok(std::sync::Arc::new(
+                    er_github::PrCommentBundle {
+                        comments: vec![listed(1, "Octo-Dev"), listed(2, "someone")],
+                        threads: std::collections::HashMap::new(),
+                    },
+                )))
+                .with_viewer_login(viewer);
+            let ctx = comment_sync_context(std::sync::Arc::new(fake));
+            let fetched = fetch_comment_sync(&ctx, true).expect("fetched");
+            fetched
+                .gh_comments
+                .into_iter()
+                .map(|comment| comment.user.login)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(authors(Ok("octo-dev".into())), ["You", "someone"]);
+        let offline = er_github::GhError::Local {
+            message: "offline".into(),
+        };
+        assert_eq!(authors(Err(offline)), ["Octo-Dev", "someone"]);
     }
 
     #[test]

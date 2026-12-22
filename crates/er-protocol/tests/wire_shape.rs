@@ -637,8 +637,8 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
     assert_wire(
         &Resource::Analytics(RepoAnalytics {
             reviews_by_flow: vec![FlowReviewCount {
-                depth: "standard".into(),
-                kind: "changes_only".into(),
+                depth: er_protocol::ReviewDepth::Standard,
+                kind: er_protocol::ReviewRoundKind::ChangesOnly,
                 reviews: 2,
             }],
             findings: FindingDecisions {

@@ -9,6 +9,7 @@ const WHOLE_FILE_EXCERPT_BYTES: usize = 6 * 1024;
 pub enum HeadKind<'a> {
     PrHead { synced_only: bool },
     Branch(Option<&'a str>),
+    Commit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +47,7 @@ impl<'a> ReviewedHead<'a> {
     fn branch(&self) -> Option<&'a str> {
         match self.kind {
             HeadKind::Branch(name) => name.filter(|name| is_plain_ref_name(name)),
-            HeadKind::PrHead { .. } => None,
+            HeadKind::PrHead { .. } | HeadKind::Commit => None,
         }
     }
 
@@ -135,6 +136,10 @@ fn repository_head_lines(out: &mut String, head: ReviewedHead<'_>) {
             out.push_str(&format!("- **PR head:** `{oid}`{synced}\n"));
         }
         (HeadKind::PrHead { .. }, None) => out.push_str("- **PR head:** unknown\n"),
+        (HeadKind::Commit, Some(oid)) => {
+            out.push_str(&format!("- **selected commit:** `{oid}`\n"));
+        }
+        (HeadKind::Commit, None) => {}
         (HeadKind::Branch(_), oid) => {
             if let Some(name) = head.branch() {
                 out.push_str(&format!("- **reviewed branch:** `{name}`\n"));
@@ -159,6 +164,11 @@ fn revision_guidance(head: ReviewedHead<'_>, checkout: &str) -> String {
             "The reviewed branch",
             head.branch()
                 .map_or(String::new(), |name| format!(" `{name}`")),
+        ),
+        HeadKind::Commit => (
+            "the selected commit",
+            "The selected commit",
+            oid.map_or(String::new(), |oid| format!(" `{oid}`")),
         ),
     };
     let mut out = String::new();

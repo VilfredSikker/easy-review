@@ -266,8 +266,8 @@
               <b>No diff was captured for this run</b>
               <p class="dim">
                 Scope was <span class="mono">{run.config.scope}</span> against
-                <span class="mono">{run.base_branch}</span>, with no changes to review. Start a new arena on
-                Unstaged, Staged or selected files.
+                <span class="mono">{run.base_branch}</span>, with no changes to review. Switch the tab to a view
+                with changes and start a new arena.
               </p>
             {:else}
               <b>Reviewers reported no issues</b>

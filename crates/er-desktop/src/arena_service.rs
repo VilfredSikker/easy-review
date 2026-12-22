@@ -227,12 +227,20 @@ pub fn estimate_batch(
     er_service::arena::estimate_batch(&desktop.ports, &arena, params).map_err(failed)
 }
 
+fn check_scope(tab: &ArenaTab, scope: ArenaScope) -> Result<(), ErError> {
+    let scope = er_service::front_end::arena::scope_git_mode(scope);
+    er_service::runs::resolve_review_scope_in(scope, tab.content.tab.mode)
+        .map(|_| ())
+        .map_err(failed)
+}
+
 /// Starts one run. A run with no effort of its own takes the saved one.
 pub fn start(
     desktop: &DesktopState,
     tab: &ArenaTab,
     mut params: ArenaStartParams,
 ) -> Result<String, ErError> {
+    check_scope(tab, params.scope)?;
     let config = config(desktop);
     params.effort = resolve_effort(&config, params.effort.as_deref());
     let arena = context(desktop, tab, config);
@@ -251,6 +259,7 @@ pub fn start_batch(
     tab: &ArenaTab,
     mut params: ArenaBatchStartParams,
 ) -> Result<Vec<String>, ErError> {
+    check_scope(tab, params.scope)?;
     let config = config(desktop);
     params.effort = resolve_effort(&config, params.effort.as_deref());
     let arena = context(desktop, tab, config);

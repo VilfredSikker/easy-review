@@ -27,7 +27,9 @@ use er_github::gh_stack::{StackInfo, StackSource};
 use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
-use crate::file_texts::{current_path, KeptText, KeptTexts, TextSource};
+use crate::file_texts::{
+    current_path, kept_bytes, KeptText, KeptTexts, TextSource, MAX_KEPT_BYTES,
+};
 use crate::freshness::Freshness;
 use crate::protocol::TabContext;
 use crate::tab_pr::still_reads;
@@ -245,8 +247,15 @@ impl TabContent {
         let mut reattachment = attach.in_memory(&mut state);
         reattachment.plan = self.ai.reattachment.plan.clone().merged(reattachment.plan);
         let mut texts = self.ai.reattachment.texts.clone();
-        texts.extend(reattachment.texts);
-        reattachment.texts = texts;
+        texts.extend(
+            reattachment
+                .texts
+                .iter()
+                .map(|(path, kept)| (path.clone(), kept.clone())),
+        );
+        if kept_bytes(&texts) <= MAX_KEPT_BYTES {
+            reattachment.texts = texts;
+        }
         ReloadedAi {
             state,
             reattachment,

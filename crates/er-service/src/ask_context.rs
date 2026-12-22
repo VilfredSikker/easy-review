@@ -18,18 +18,16 @@ pub fn ask_scope(mode: DiffMode) -> &'static str {
 
 /// The raw diff an ask on `content`'s tab reads: the diff the content holds
 /// when it is the one the ask's scope reviews and it was hashed, else a fresh
-/// fetch of that scope. History, Conflicts and Hidden always fetch, since the
-/// content keeps no diff of the view it left: History and Conflicts answer
-/// none, which the fetch refuses, and Hidden an empty diff. Called off the
+/// fetch of that scope. History reads the selected commit's. Called off the
 /// actor, since the fetch runs git.
 pub fn ask_raw_diff(ports: &Ports, content: &TabContent) -> Option<String> {
     let id = content.tab.identity();
     let scope = ask_scope(id.mode);
     let meta = &content.diff.meta;
-    let shows_a_diff = !matches!(
-        id.mode,
-        DiffMode::History | DiffMode::Conflicts | DiffMode::Hidden
-    );
+    if id.mode == DiffMode::History {
+        return (!meta.raw.is_empty()).then(|| meta.raw.clone());
+    }
+    let shows_a_diff = !matches!(id.mode, DiffMode::Conflicts | DiffMode::Hidden);
     if shows_a_diff && !meta.branch_diff_hash.is_empty() && cached_diff_matches_scope(&id, scope) {
         return Some(meta.raw.clone());
     }

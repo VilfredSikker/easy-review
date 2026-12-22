@@ -66,7 +66,7 @@ fn an_invalid_saved_id_counts_as_absent() {
 #[test]
 fn a_different_blob_id_places_the_row_from_the_text_and_saves_the_texts_id() {
     let facts = FileFacts {
-        texts: HashMap::from([("README.md".to_string(), padded(5, README))]),
+        texts: HashMap::from([("README.md".to_string(), padded(5, README).into())]),
         blob_ids: HashMap::from([("README.md".to_string(), "50006c9".to_string())]),
         text_ids: HashMap::from([("README.md".to_string(), OTHER.to_string())]),
         ..FileFacts::default()
@@ -90,7 +90,7 @@ fn a_different_blob_id_places_the_row_from_the_text_and_saves_the_texts_id() {
 #[test]
 fn a_row_with_no_saved_id_gets_the_texts_id_even_when_nothing_moved() {
     let facts = FileFacts {
-        texts: HashMap::from([("README.md".to_string(), README.to_string())]),
+        texts: HashMap::from([("README.md".to_string(), README.into())]),
         text_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),
         ..FileFacts::default()
     };
@@ -105,7 +105,7 @@ fn a_row_with_no_saved_id_gets_the_texts_id_even_when_nothing_moved() {
 #[test]
 fn a_text_with_no_verified_id_clears_a_stale_saved_id() {
     let facts = FileFacts {
-        texts: HashMap::from([("README.md".to_string(), padded(5, README))]),
+        texts: HashMap::from([("README.md".to_string(), padded(5, README).into())]),
         ..FileFacts::default()
     };
     let mut state = with_rows(Vec::new(), vec![saved_note("n1", Some(SAVED))], Vec::new());
@@ -138,7 +138,7 @@ fn a_reply_takes_its_parents_place_from_the_saved_id() {
 #[test]
 fn a_view_that_does_not_own_the_row_writes_no_blob_id() {
     let facts = FileFacts {
-        texts: HashMap::from([("README.md".to_string(), padded(5, README))]),
+        texts: HashMap::from([("README.md".to_string(), padded(5, README).into())]),
         text_ids: HashMap::from([("README.md".to_string(), OTHER.to_string())]),
         ..FileFacts::default()
     };
@@ -170,7 +170,7 @@ fn an_old_row_without_the_field_round_trips_without_it() {
 #[test]
 fn a_text_in_hand_that_the_diff_does_not_name_is_trusted_over_the_diffs_id() {
     let facts = FileFacts {
-        texts: HashMap::from([("README.md".to_string(), padded(5, README))]),
+        texts: HashMap::from([("README.md".to_string(), padded(5, README).into())]),
         blob_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),
         ..FileFacts::default()
     };
@@ -214,7 +214,9 @@ fn a_note_promoted_from_a_lost_document_question_is_not_drawn_attached() {
     let facts = FileFacts {
         texts: HashMap::from([(
             "README.md".to_string(),
-            README.replace("Run the installer.", "Download a release."),
+            README
+                .replace("Run the installer.", "Download a release.")
+                .into(),
         )]),
         blob_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),
         text_ids: HashMap::from([("README.md".to_string(), SAVED.to_string())]),

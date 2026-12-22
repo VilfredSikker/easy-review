@@ -532,7 +532,7 @@ async function bAsk(text) {
     const here = B.m === turn.m;
     if (!B.turnEdits.length && here) { B.aiUndo = null; B.hist.pop(); } else if (!here) B.aiUndo = null;
     B.busy = false; B.live = ''; B.ctl = null; bFlush(); bSaveNow(turn.ctx, turn.m, turn.snap); if (turn.ctx.kind === 'map') { if (turn.snap === state.snap) dsPersist(); else dsWrite('er-design:' + turn.snap, dsDocFor(turn.snap)); }
-  } finally { if (turn.held) dsRelease(turn.snap); B.busy = false; }
+  } finally { if (turn.held) dsRelease(turn.snap); B.busy = false; B.ctl = null; B.live = ''; }
   bDraw();
 }
 
