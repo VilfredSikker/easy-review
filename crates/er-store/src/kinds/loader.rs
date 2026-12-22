@@ -222,7 +222,11 @@ pub fn load_ai_state_with_arbiter(
     state.validation_effect = projection.validation_effect;
     state.repeat_effect = projection.repeat_effect;
     state.rounds = rounds;
-    state.accepted_ids = er_core::accepted_validation::accepted_ids(&accepted);
+    state.unchecked_accepted = er_core::accepted_validation::unchecked_ids(
+        &accepted,
+        &accepted_outcomes,
+        current_diff_hash,
+    );
     state.dispositions = dispositions;
 
     state.diagrams = load_diagrams(er_dir, current_diff_hash);

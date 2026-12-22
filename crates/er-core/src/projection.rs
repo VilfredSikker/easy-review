@@ -155,7 +155,12 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
     }
 
     if let Some(general) = review.as_mut() {
-        keep_resolved_rows_dropped(general, accepted_rows, accepted_outcomes);
+        keep_resolved_rows_dropped(
+            general,
+            accepted_rows,
+            accepted_outcomes,
+            &mut arbiter_verdicts,
+        );
     }
 
     let mut repeat_effect = RepeatEffect::default();
@@ -190,16 +195,23 @@ fn keep_resolved_rows_dropped(
     review: &mut ErReview,
     accepted: &[AcceptedFinding],
     outcomes: &[AcceptedOutcome],
+    arbiter_verdicts: &mut HashMap<String, (ArbiterRuling, String)>,
 ) {
     let dropped: HashSet<&str> = accepted
         .iter()
         .filter(|row| outcome_for(outcomes, row).is_some_and(AcceptedOutcome::drops))
         .map(|row| row.finding.id.as_str())
         .collect();
-    for file in review.files.values_mut() {
+    for (path, file) in &mut review.files {
         for finding in &mut file.findings {
             if dropped.contains(finding.id.as_str()) {
                 finding.confidence = Confidence::Dropped;
+                arbiter_verdicts.remove(&finding_key(
+                    path,
+                    finding.line_start,
+                    finding.hunk_index,
+                    &finding.title,
+                ));
             }
         }
     }
@@ -216,7 +228,7 @@ fn append_accepted_findings(
         let mut finding = row.finding.clone();
         let outcome = outcome_for(outcomes, row);
         if let Some(outcome) = outcome {
-            outcome.apply(&mut finding);
+            outcome.apply(&mut finding, current_diff_hash);
         }
         let checked_at = outcome.map_or(row.run_diff_hash.as_str(), |outcome| &outcome.diff_hash);
         finding.earlier_review = checked_at != current_diff_hash;
@@ -334,6 +346,7 @@ mod tests {
             sites: Vec::new(),
             recurring: false,
             earlier_review: false,
+            checked_line: None,
             context_before: Vec::new(),
             context_after: Vec::new(),
         }

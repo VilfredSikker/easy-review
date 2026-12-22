@@ -246,7 +246,7 @@ pub fn commit_contract(
                 (),
                 &validation,
             )?);
-            written.push(write_summary(store, &guard, &summary)?);
+            written.push(write_validated_summary(store, &guard, &scope, &summary)?);
         }
         ArtifactContract::ValidateAccepted => {
             let diff = staged_diff.as_deref().unwrap_or_default();
@@ -291,7 +291,7 @@ pub fn commit_contract(
             dropped.extend(lost);
             if std::path::Path::new(staging).join("summary.md").is_file() {
                 let summary = read_text(staging, "summary.md")?;
-                written.push(write_summary(store, &guard, &summary)?);
+                written.push(write_validated_summary(store, &guard, &scope, &summary)?);
             }
         }
     }
@@ -307,7 +307,9 @@ fn commit_accepted_validation(
     guard: &er_store::ScopeGuard,
 ) -> Result<Vec<String>> {
     use er_core::accepted_findings::AcceptedFindings;
-    use er_core::accepted_validation::{merge_draft, AcceptedValidation, AcceptedValidationDraft};
+    use er_core::accepted_validation::{
+        merge_draft, with_tally, AcceptedValidation, AcceptedValidationDraft,
+    };
     let name = AcceptedValidation::FILE;
     let draft: AcceptedValidationDraft = read_json(staging, name)?;
     super::sidecar_upload::check_version(name, draft.version, AcceptedValidation::VERSION)?;
@@ -318,18 +320,48 @@ fn commit_accepted_validation(
     let held = stored_or_none::<AcceptedValidation>(store, scope)?.unwrap_or_default();
     let now = er_core::clock::now_rfc3339();
     let (merged, tally) = merge_draft(held.outcomes, draft, &accepted, diff, &now);
-    let summary_path =
-        er_store::RelPath::new("summary.md").map_err(|error| anyhow::anyhow!("{error}"))?;
-    let summary = match store
-        .read_text(scope, &summary_path)
-        .map_err(|error| anyhow::anyhow!("{error}"))?
-    {
-        er_store::Loaded::Found(stored) => format!("{}\n\n", stored.value.trim_end()),
+    let mut written = vec![write_artifact(store, guard, scope.clone(), (), &merged)?];
+    match stored_summary(store, scope)? {
+        er_store::Loaded::Unreadable(reason) => {
+            log::warn!("summary.md is unreadable ({reason:?}); the re-check is not noted in it");
+        }
+        held => {
+            let text = match held {
+                er_store::Loaded::Found(stored) => stored.value,
+                _ => String::new(),
+            };
+            written.push(write_summary(
+                store,
+                guard,
+                &with_tally(&text, &tally.line()),
+            )?);
+        }
+    }
+    Ok(written)
+}
+
+fn stored_summary(store: &ArtifactStore, scope: &Scope) -> Result<er_store::Loaded<String>> {
+    let path = er_store::RelPath::new("summary.md").map_err(|error| anyhow::anyhow!("{error}"))?;
+    store
+        .read_text(scope, &path)
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+fn write_validated_summary(
+    store: &ArtifactStore,
+    guard: &er_store::ScopeGuard,
+    scope: &Scope,
+    summary: &str,
+) -> Result<String> {
+    use er_core::accepted_validation::{tally_in, with_tally};
+    let held = match stored_summary(store, scope)? {
+        er_store::Loaded::Found(stored) => stored.value,
         _ => String::new(),
     };
-    let written = write_artifact(store, guard, scope.clone(), (), &merged)?;
-    let noted = write_summary(store, guard, &format!("{summary}{}\n", tally.line()))?;
-    Ok(vec![written, noted])
+    match tally_in(&held) {
+        Some(tally) => write_summary(store, guard, &with_tally(summary, tally)),
+        None => write_summary(store, guard, summary),
+    }
 }
 
 fn stored_or_none<T: Artifact<Slot = ()>>(
@@ -979,6 +1011,48 @@ diff --git a/src/a.rs b/src/a.rs
             let summary = std::fs::read_to_string(bucket.join("summary.md")).unwrap();
             assert!(summary.starts_with("# Summary\n\n"), "{summary}");
             assert!(summary.contains("1 re-anchored"), "{summary}");
+        });
+    }
+
+    #[test]
+    fn a_later_validation_keeps_the_recheck_line_and_a_new_recheck_replaces_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let (bucket, staging) = accepted_bucket(tmp.path());
+            let hash = er_core::hash::compute_diff_hash(PLACED_DIFF);
+            write_recheck(&staging, &hash);
+            commit_recheck(&staging, &bucket).unwrap();
+            commit_recheck(&staging, &bucket).unwrap();
+            std::fs::write(
+                staging.join("validation.json"),
+                serde_json::json!({"version": 1, "diff_hash": hash, "review_created_at": "t0",
+                    "created_at": "t1", "outcomes": []})
+                .to_string(),
+            )
+            .unwrap();
+            std::fs::write(staging.join("summary.md"), "Refresh: 0 removed\n").unwrap();
+            commit(ArtifactContract::ValidateReview, &staging, &bucket);
+
+            let summary = std::fs::read_to_string(bucket.join("summary.md")).unwrap();
+            assert!(summary.starts_with("Refresh: 0 removed\n\n"), "{summary}");
+            assert_eq!(summary.matches("re-checked").count(), 1, "{summary}");
+        });
+    }
+
+    #[test]
+    fn a_recheck_leaves_an_unreadable_summary_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let (bucket, staging) = accepted_bucket(tmp.path());
+            let unreadable: &[u8] = &[0xff, 0xfe, 0x00];
+            std::fs::write(bucket.join("summary.md"), unreadable).unwrap();
+            write_recheck(&staging, &er_core::hash::compute_diff_hash(PLACED_DIFF));
+            commit_recheck(&staging, &bucket).unwrap();
+            assert!(bucket.join("accepted-validation.json").exists());
+            assert_eq!(
+                std::fs::read(bucket.join("summary.md")).unwrap(),
+                unreadable
+            );
         });
     }
 

@@ -55,6 +55,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         sites: Vec::new(),
         recurring: false,
         earlier_review: false,
+        checked_line: None,
         context_before: Vec::new(),
         context_after: Vec::new(),
     }

@@ -372,6 +372,14 @@ pub struct Finding {
     pub recurring: bool,
     #[serde(skip)]
     pub earlier_review: bool,
+    #[serde(skip)]
+    pub checked_line: Option<CheckedLine>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckedLine {
+    pub line: usize,
+    pub exact: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

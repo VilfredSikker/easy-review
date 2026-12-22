@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
-use er_core::accepted_findings::AcceptedFindings;
+use er_core::accepted_findings::{AcceptedFinding, AcceptedFindings};
 use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{
     abandon_round, add_late_findings, changes_only_depth, last_round_start, plan_next_round,
-    record_round, start_round, PendingRound, ReviewRounds, RoundKind, RoundPlan, StepBack,
+    record_round, record_round_without, start_round, PendingRound, ReviewRounds, RoundKind,
+    RoundPlan, StepBack,
 };
 use er_store::kinds::review_rounds::update_review_rounds;
 
@@ -176,11 +177,22 @@ impl ReviewFlows {
                     rounds,
                     diff_hash,
                     review.as_ref(),
-                    &accepted_from(er_dir, diff_hash),
+                    &accepted_ids_where(er_dir, |row| row.run_diff_hash == diff_hash),
                 );
                 return;
             }
-            record_round(rounds, &start, depth, review.as_ref(), not_posted, &now);
+            let late = accepted_ids_where(er_dir, |row| {
+                row.run_diff_hash != diff_hash && row.accepted_at > start.started_at
+            });
+            record_round_without(
+                rounds,
+                &start,
+                depth,
+                review.as_ref(),
+                &late,
+                not_posted,
+                &now,
+            );
         });
         if let Err(error) = written {
             log::warn!("review flow: could not record the accepted review round: {error}");
@@ -188,17 +200,14 @@ impl ReviewFlows {
     }
 }
 
-fn accepted_from(er_dir: &str, diff_hash: &str) -> std::collections::BTreeSet<String> {
-    let held = er_store::Scope::dir(er_dir).ok().and_then(|scope| {
-        let key = er_store::ArtifactKey::<AcceptedFindings>::new(scope, ()).ok()?;
-        match er_store::layout::store().read(&key).ok()? {
-            er_store::Loaded::Found(stored) => Some(stored.value),
-            _ => None,
-        }
-    });
-    held.into_iter()
+fn accepted_ids_where(
+    er_dir: &str,
+    keep: impl Fn(&AcceptedFinding) -> bool,
+) -> std::collections::BTreeSet<String> {
+    er_store::layout::read_found::<AcceptedFindings>(er_dir, ())
+        .into_iter()
         .flat_map(|held| held.findings)
-        .filter(|row| row.run_diff_hash == diff_hash)
+        .filter(keep)
         .map(|row| row.finding.id)
         .collect()
 }

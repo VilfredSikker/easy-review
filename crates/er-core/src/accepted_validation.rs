@@ -11,7 +11,7 @@ use crate::artifact::Artifact;
 use crate::attach::{DetachReason, Place};
 use crate::diff::parse::parse_diff;
 use crate::finding_context::{anchor_at, AnchorText};
-use crate::review::{Confidence, EvidenceItem, Finding};
+use crate::review::{CheckedLine, Confidence, EvidenceItem, Finding};
 use crate::validation::ValidationResult;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -24,17 +24,6 @@ pub struct AcceptedPatch {
     pub confidence: Option<Confidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<Vec<EvidenceItem>>,
-}
-
-impl AcceptedPatch {
-    fn over(self, earlier: &Self) -> Self {
-        Self {
-            description: self.description.or_else(|| earlier.description.clone()),
-            suggestion: self.suggestion.or_else(|| earlier.suggestion.clone()),
-            confidence: self.confidence.or(earlier.confidence),
-            evidence: self.evidence.or_else(|| earlier.evidence.clone()),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -68,7 +57,7 @@ impl AcceptedOutcome {
             || self.patch.confidence == Some(Confidence::Dropped)
     }
 
-    pub fn apply(&self, finding: &mut Finding) {
+    pub fn apply(&self, finding: &mut Finding, current_diff_hash: &str) {
         if self.drops() {
             finding.confidence = Confidence::Dropped;
         } else if let Some(confidence) = self.patch.confidence {
@@ -90,6 +79,11 @@ impl AcceptedOutcome {
             finding.line_content.clone_from(&anchor.line_content);
             finding.context_before.clone_from(&anchor.context_before);
             finding.context_after.clone_from(&anchor.context_after);
+            finding.checked_line = Some(CheckedLine {
+                line: anchor.line_start,
+                exact: self.result == ValidationResult::Shifted
+                    && self.diff_hash == current_diff_hash,
+            });
         }
     }
 }
@@ -145,10 +139,31 @@ pub struct RecheckTally {
     pub unplaced: usize,
 }
 
+const TALLY_PREFIX: &str = "Accepted findings re-checked:";
+
+pub fn tally_in(summary: &str) -> Option<&str> {
+    summary
+        .lines()
+        .rev()
+        .find(|line| line.starts_with(TALLY_PREFIX))
+}
+
+pub fn with_tally(summary: &str, tally: &str) -> String {
+    let kept: Vec<&str> = summary
+        .lines()
+        .filter(|line| !line.starts_with(TALLY_PREFIX))
+        .collect();
+    let kept = kept.join("\n");
+    match kept.trim_end() {
+        "" => format!("{tally}\n"),
+        kept => format!("{kept}\n\n{tally}\n"),
+    }
+}
+
 impl RecheckTally {
     pub fn line(self) -> String {
         let mut line = format!(
-            "Accepted findings re-checked: {} resolved, {} still apply, {} re-anchored",
+            "{TALLY_PREFIX} {} resolved, {} still apply, {} re-anchored",
             self.resolved, self.persists, self.reanchored
         );
         if self.unplaced > 0 {
@@ -207,10 +222,6 @@ pub fn merge_draft(
                 stamped
             }
         };
-        let patch = match earlier {
-            Some(earlier) => checked.patch.over(&earlier.patch),
-            None => checked.patch,
-        };
         let outcome = AcceptedOutcome {
             id: checked.id,
             accepted_at: checked.accepted_at,
@@ -218,7 +229,7 @@ pub fn merge_draft(
             diff_hash: draft.diff_hash.clone(),
             checked_at: now.to_string(),
             result: checked.result,
-            patch,
+            patch: checked.patch,
             anchor,
         };
         match outcomes.iter_mut().find(|held| held.is_for(row)) {
@@ -269,8 +280,15 @@ fn needs_check(finding: &Finding) -> bool {
             || finding.place.is_detached())
 }
 
-pub fn accepted_ids(rows: &[AcceptedFinding]) -> HashMap<String, String> {
+pub fn unchecked_ids(
+    rows: &[AcceptedFinding],
+    outcomes: &[AcceptedOutcome],
+    current_diff_hash: &str,
+) -> HashMap<String, String> {
     rows.iter()
+        .filter(|row| {
+            outcome_for(outcomes, row).is_none_or(|outcome| outcome.diff_hash != current_diff_hash)
+        })
         .map(|row| (row.finding.id.clone(), row.accepted_at.clone()))
         .collect()
 }
@@ -285,7 +303,7 @@ pub fn rows_to_check(ai: &AiState) -> Vec<RowToCheck> {
         .filter_map(|(path, finding)| {
             Some(RowToCheck {
                 id: finding.id.clone(),
-                accepted_at: ai.accepted_ids.get(&finding.id)?.clone(),
+                accepted_at: ai.unchecked_accepted.get(&finding.id)?.clone(),
                 file: path.clone(),
                 line: finding.line_start,
                 title: finding.title.clone(),

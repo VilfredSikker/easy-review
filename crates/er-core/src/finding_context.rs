@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AnchorText {
+    pub line_start: usize,
     pub line_content: String,
     #[serde(default)]
     pub context_before: Vec<String>,
@@ -19,6 +20,7 @@ pub fn anchor_at(file: &DiffFile, line: usize) -> Option<AnchorText> {
     let hunk = hunk_holding(file, line)?;
     let anchor = line_anchor_at(Some(file), hunk, Some(line), None, Some("RIGHT"));
     (!anchor.line_content.is_empty()).then_some(AnchorText {
+        line_start: line,
         line_content: anchor.line_content,
         context_before: anchor.context_before,
         context_after: anchor.context_after,
@@ -65,7 +67,7 @@ fn clear_context(finding: &mut Finding) {
     finding.context_after.clear();
 }
 
-fn hunk_holding(file: &DiffFile, line: usize) -> Option<usize> {
+pub(crate) fn hunk_holding(file: &DiffFile, line: usize) -> Option<usize> {
     file.hunks.iter().position(|hunk| {
         hunk.lines.iter().any(|dl| {
             matches!(dl.line_type, LineType::Add | LineType::Context) && dl.new_num == Some(line)

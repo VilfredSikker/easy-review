@@ -1533,7 +1533,7 @@ Do not look for new findings in this action.
    - If it still applies but no line in the diff holds it, answer `persists` and say where it is in `description`.
 6. Write `{safe_output_dir}/accepted-validation.json`. Shape:
    {{"version":1,"diff_hash":"{diff_hash}","outcomes":[{{"id":"<from the table>","accepted_at":"<from the table>","result":"resolved|persists|shifted","line_start":12,"patch":{{}}}}]}}
-   Write one outcome per table row. Copy `id` and `accepted_at` verbatim. `line_start` is only for `shifted`. `patch` carries only fields that changed: `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`.
+   Write one outcome per table row. Copy `id` and `accepted_at` verbatim. `line_start` is only for `shifted`. `patch` carries every field that should now differ from `accepted-findings.json`: `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`.
 7. Write no other file.
 
 ## Budget

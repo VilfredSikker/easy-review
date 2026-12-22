@@ -393,7 +393,7 @@ struct Outcome {
     blocking_open: usize,
 }
 
-fn outcome(review: Option<&ErReview>) -> Outcome {
+fn outcome(review: Option<&ErReview>, late: &BTreeSet<String>) -> Outcome {
     let mut outcome = Outcome {
         raised: BTreeMap::new(),
         seen: BTreeSet::new(),
@@ -407,7 +407,7 @@ fn outcome(review: Option<&ErReview>) -> Outcome {
     for (path, row) in rows {
         let key = no_repeat_key(path, &row.title);
         outcome.seen.insert(key.clone());
-        if !row.is_active() {
+        if !row.is_active() || late.contains(&row.id) {
             continue;
         }
         if is_blocking(row) {
@@ -428,6 +428,27 @@ pub fn record_round(
     not_posted: usize,
     now: &str,
 ) -> u32 {
+    record_round_without(
+        rounds,
+        start,
+        depth,
+        review,
+        &BTreeSet::new(),
+        not_posted,
+        now,
+    )
+}
+
+// ADR 0141
+pub fn record_round_without(
+    rounds: &mut ReviewRounds,
+    start: &PendingRound,
+    depth: FlowDepth,
+    review: Option<&ErReview>,
+    late: &BTreeSet<String>,
+    not_posted: usize,
+    now: &str,
+) -> u32 {
     let replaces = rounds
         .last_round()
         .is_some_and(|last| last.diff_hash == start.diff_hash);
@@ -442,7 +463,7 @@ pub fn record_round(
         .and_then(|before| rounds.rounds.get(before))
         .map(|round| round.raised.clone())
         .unwrap_or_default();
-    let outcome = outcome(review);
+    let outcome = outcome(review, late);
 
     for (key, pattern) in &outcome.raised {
         let prior = rounds.ledger.get(key);
@@ -1495,5 +1516,23 @@ mod tests {
         assert!(held.ledger.is_empty());
         assert!(!add_late_findings(&mut held, "h2", Some(&shown), &ids));
         assert!(!add_late_findings(&mut held, "unknown", Some(&shown), &ids));
+    }
+
+    #[test]
+    fn re_recording_the_last_round_leaves_out_rows_accepted_late() {
+        let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
+        held.rounds[1].diff_hash = "h2".to_string();
+        let late = finding("late claim", 3);
+        held.rounds[0]
+            .raised
+            .insert(no_repeat_key("src/a.rs", "late claim"));
+        let shown = review(vec![late]);
+        let (start, depth) = last_round_start(&held).unwrap();
+        let ids = BTreeSet::from(["f-3".to_string()]);
+        record_round_without(&mut held, &start, depth, Some(&shown), &ids, 0, "t");
+        assert_eq!(held.rounds.len(), 2);
+        assert!(held.rounds[1].passed);
+        assert!(held.rounds[1].raised.is_empty());
+        assert!(held.ledger.is_empty(), "{:?}", held.ledger);
     }
 }
