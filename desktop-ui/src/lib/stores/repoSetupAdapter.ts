@@ -1,3 +1,4 @@
+import type { Command } from "$lib/protocol/generated/Command";
 import type { ErError } from "$lib/protocol/generated/ErError";
 import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
 import type { TabSummary } from "$lib/pageTypes";
@@ -9,6 +10,11 @@ interface RepoSetupAdapterDeps {
   activeTab: () => Pick<TabSummary, "repo_root"> | null;
   report: (message: string) => void;
 }
+
+type SetupCommand = Extract<
+  Command,
+  { kind: "check_repo_setup" | "start_repo_setup" | "dismiss_repo_setup" | "accept_repo_setup" }
+>;
 
 function message(e: unknown): string {
   if (e && typeof e === "object" && "message" in e) return String((e as ErError).message);
@@ -28,8 +34,15 @@ export class RepoSetupAdapter {
     this.shown = root ? { root, release: this.deps.store.show(repoSetupKey(root)) } : null;
     if (root && !this.checked.has(root)) {
       this.checked.add(root);
-      void this.send("check_repo_setup", root);
+      void this.send({ kind: "check_repo_setup", root, fresh: false });
     }
+  }
+
+  recheck(): Promise<boolean> {
+    const root = this.root();
+    if (!root) return Promise.resolve(false);
+    this.checked.add(root);
+    return this.send({ kind: "check_repo_setup", root, fresh: true });
   }
 
   get setup(): RepoSetup | null {
@@ -40,7 +53,10 @@ export class RepoSetupAdapter {
   }
 
   start(): Promise<boolean> {
-    return this.act("start_repo_setup");
+    const root = this.root();
+    const commit = this.setup?.plan?.commit;
+    if (!root || !commit) return Promise.resolve(false);
+    return this.send({ kind: "start_repo_setup", root, commit });
   }
 
   dismiss(): Promise<boolean> {
@@ -51,17 +67,14 @@ export class RepoSetupAdapter {
     return this.act("accept_repo_setup");
   }
 
-  private act(kind: "start_repo_setup" | "dismiss_repo_setup" | "accept_repo_setup"): Promise<boolean> {
+  private act(kind: "dismiss_repo_setup" | "accept_repo_setup"): Promise<boolean> {
     const root = this.root();
-    return root ? this.send(kind, root) : Promise.resolve(false);
+    return root ? this.send({ kind, root }) : Promise.resolve(false);
   }
 
-  private async send(
-    kind: "check_repo_setup" | "start_repo_setup" | "dismiss_repo_setup" | "accept_repo_setup",
-    root: string,
-  ): Promise<boolean> {
+  private async send(command: SetupCommand): Promise<boolean> {
     try {
-      await this.deps.store.send({ kind, root });
+      await this.deps.store.send(command);
       return true;
     } catch (e) {
       this.deps.report(`Repo setup: ${message(e)}`);

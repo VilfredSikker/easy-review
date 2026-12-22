@@ -23,6 +23,7 @@ export function setup(over: Partial<RepoSetup> = {}): RepoSetup {
     root: "/r",
     status: "never_set_up",
     reason: null,
+    detail: null,
     offer: true,
     plan: plan(),
     taskId: null,

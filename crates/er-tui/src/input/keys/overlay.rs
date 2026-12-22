@@ -32,6 +32,7 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
             KeyCode::PageDown => O::ScrollDetail(8),
             KeyCode::PageUp => O::ScrollDetail(-8),
             KeyCode::Enter => O::SelectRow,
+            KeyCode::Char('s') => O::StartSetup,
             KeyCode::Char('r') => O::SecondaryRow,
             KeyCode::Esc | KeyCode::Char('q') => O::Close,
             _ => return TuiAction::Noop,

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
   import RiskTierPill from "$lib/components/settings/RiskTierPill.svelte";
-  import { agentCalls, canStart, changedFiles, readsLine, setupPane, setupRowDescription, setupTitle } from "$lib/repoSetup";
+  import { agentCalls, canStart, changedFiles, focusTarget, readsLine, setupPane, setupRowDescription, setupTitle } from "$lib/repoSetup";
 
   interface Props {
     setup: RepoSetup | null;
@@ -29,6 +29,7 @@
       : [],
   );
   const title = $derived(setupTitle(pane, setup));
+  const focus = $derived(focusTarget(pane));
 </script>
 
 <div class="grid gap-2.5 px-4 pt-3.5 pb-3 text-[12px]" data-repo-setup={pane}>
@@ -121,6 +122,9 @@
     <p class="text-muted">The profile, risk rules and memory keep what they had before the run.</p>
   {:else}
     <p class="text-muted">{setupRowDescription(setup)}</p>
+    {#if setup?.detail}
+      <p class="font-mono text-[11px] text-fg-3 break-words">{setup.detail}</p>
+    {/if}
   {/if}
 </div>
 
@@ -134,19 +138,19 @@
         Run again · {agentCalls(plan)}
       </button>
     {/if}
-    <button type="button" data-rs-primary onclick={onaccept} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
+    <button type="button" data-rs-focus={focus === "accept" || undefined} onclick={onaccept} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
       Accept
     </button>
   {:else if pane === "progress"}
-    <button type="button" data-rs-primary onclick={onlater} class="px-3 py-1.5 rounded-md border border-border text-[12px] text-fg-2 hover:bg-hover">
+    <button type="button" data-rs-focus={focus === "hide" || undefined} onclick={onlater} class="px-3 py-1.5 rounded-md border border-border text-[12px] text-fg-2 hover:bg-hover">
       Hide <span class="font-mono text-[10.5px] text-muted">esc</span>
     </button>
   {:else}
-    <button type="button" onclick={onlater} class="px-3 py-1.5 rounded-md text-[12px] text-fg-3 hover:bg-hover hover:text-fg">
+    <button type="button" data-rs-focus={focus === "later" || undefined} onclick={onlater} class="px-3 py-1.5 rounded-md text-[12px] text-fg-3 hover:bg-hover hover:text-fg">
       {pane === "offer" ? "Not now" : "Close"} <span class="font-mono text-[10.5px] text-muted">esc</span>
     </button>
     {#if canStart(setup) && plan}
-      <button type="button" data-rs-primary onclick={onstart} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
+      <button type="button" data-rs-start onclick={onstart} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
         {pane === "failed" ? "Run again" : "Run setup"} · {agentCalls(plan)}
       </button>
     {/if}

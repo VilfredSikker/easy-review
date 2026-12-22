@@ -3,7 +3,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Clear, Paragraph, Wrap},
     Frame,
 };
 
@@ -18,6 +18,7 @@ pub fn render(
     pane: SetupPane,
     progress: &[String],
     scroll: usize,
+    auto: bool,
 ) {
     let mut lines = body(setup, pane, progress);
     let width = 78u16.min(area.width.saturating_sub(4));
@@ -31,7 +32,7 @@ pub fn render(
     lines = lines.split_off(top);
     lines.truncate(visible);
     lines.push(Line::from(""));
-    lines.push(hints(setup, pane));
+    lines.push(hints(setup, pane, auto));
     let title = match pane {
         SetupPane::Summary => " REPO SETUP · RESULT ",
         _ if setup.status == RepoSetupStatus::Stale => " REPO SETUP · FILES CHANGED ",
@@ -47,7 +48,12 @@ pub fn render(
                 .add_modifier(Modifier::BOLD),
         ))
         .style(Style::default().bg(styles::PANEL()));
-    f.render_widget(Paragraph::new(lines).block(block), popup);
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
 }
 
 fn text(value: impl Into<String>) -> Span<'static> {
@@ -112,10 +118,15 @@ fn body(setup: &RepoSetup, pane: SetupPane, progress: &[String]) -> Vec<Line<'st
                 " The profile, risk rules and memory keep what they had before the run.",
             )));
         }
-        _ => lines.push(Line::from(muted(format!(
-            " {}",
-            crate::screen::setup::waiting(setup)
-        )))),
+        _ => {
+            lines.push(Line::from(muted(format!(
+                " {}",
+                crate::screen::setup::waiting(setup)
+            ))));
+            if let Some(detail) = setup.detail.as_deref().filter(|detail| !detail.is_empty()) {
+                lines.push(Line::from(dim(format!(" {detail}"))));
+            }
+        }
     }
     lines
 }
@@ -237,7 +248,7 @@ fn result(lines: &mut Vec<Line<'static>>, summary: &RepoSetupSummary) {
     }
 }
 
-fn hints(setup: &RepoSetup, pane: SetupPane) -> Line<'static> {
+fn hints(setup: &RepoSetup, pane: SetupPane, auto: bool) -> Line<'static> {
     let key = |k: &str| Span::styled(format!(" {k} "), styles::key_hint_style());
     let mut spans = Vec::new();
     let startable = crate::screen::setup::startable(setup);
@@ -257,7 +268,12 @@ fn hints(setup: &RepoSetup, pane: SetupPane) -> Line<'static> {
                 } else {
                     "run setup"
                 };
-                spans.extend([key("Enter"), dim(verb)]);
+                let start = if auto && pane == SetupPane::Offer {
+                    "s"
+                } else {
+                    "Enter"
+                };
+                spans.extend([key(start), dim(verb)]);
             }
             spans.extend([
                 key("Esc"),

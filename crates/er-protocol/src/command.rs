@@ -509,9 +509,11 @@ pub enum Command {
     },
     CheckRepoSetup {
         root: String,
+        fresh: bool,
     },
     StartRepoSetup {
         root: String,
+        commit: String,
     },
     DismissRepoSetup {
         root: String,

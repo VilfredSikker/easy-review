@@ -6,13 +6,17 @@ use crate::state::DesktopState;
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let setups = desktop.service.repo_setups();
     let (root, ran) = match command {
-        Command::CheckRepoSetup { root } => {
-            setups.check(&root);
+        Command::CheckRepoSetup { root, fresh } => {
+            if fresh {
+                setups.recheck(&root);
+            } else {
+                setups.check(&root);
+            }
             (root, Ok(false))
         }
-        Command::StartRepoSetup { root } => {
+        Command::StartRepoSetup { root, commit } => {
             let hooks = crate::task_hooks::hooks(desktop);
-            let ran = setups.start(&root, desktop.service.tasks(), &hooks);
+            let ran = setups.start(&root, &commit, desktop.service.tasks(), &hooks);
             (root, ran.map(|_| true))
         }
         Command::DismissRepoSetup { root } => {

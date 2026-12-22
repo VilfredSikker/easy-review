@@ -19,7 +19,7 @@ use crate::tasks::{refused, TaskHooks, TaskHost};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCheck {
     Checking,
-    Unavailable(String),
+    Unavailable { reason: String, detail: String },
     Ready(Box<SetupFacts>),
 }
 
@@ -125,8 +125,10 @@ impl RepoSetups {
             setups.settle(&owned, generation, check);
         });
         if let Err(error) = spawned {
-            let check =
-                SetupCheck::Unavailable(format!("could not start the setup check: {error}"));
+            let check = SetupCheck::Unavailable {
+                reason: "could not start the setup check".into(),
+                detail: error.to_string(),
+            };
             self.settle(root, generation, check);
         }
     }
@@ -171,38 +173,66 @@ impl RepoSetups {
         self.moved(held);
     }
 
-    pub fn start(&self, root: &str, host: &TaskHost, hooks: &TaskHooks) -> Result<String, ErError> {
-        self.start_with(root, host, hooks, Arc::new(LocalJobSink))
+    pub fn start(
+        &self,
+        root: &str,
+        commit: &str,
+        host: &TaskHost,
+        hooks: &TaskHooks,
+    ) -> Result<String, ErError> {
+        self.start_with(root, commit, host, hooks, Arc::new(LocalJobSink))
     }
 
     pub(crate) fn start_with(
         &self,
         root: &str,
+        commit: &str,
         host: &TaskHost,
         hooks: &TaskHooks,
         sink: Arc<dyn JobSink>,
     ) -> Result<String, ErError> {
-        let request = self.request(root)?;
-        let id = super::start_with(host, hooks, request, sink)?;
+        let (request, oid) = self.request(root)?;
+        if commit.is_empty() || (commit != oid && commit != short(&oid)) {
+            self.recheck(root);
+            return Err(refused(
+                "Repo setup: the plan changed; look again before starting",
+            ));
+        }
+        let id = super::start_with(host, hooks, request, Some(oid), sink)?;
         let mut held = self.lock();
         if let Some(state) = held.repos.get_mut(root) {
             state.run = Some(SetupRunState::Running(id.clone()));
             state.dismissed = true;
         }
         self.moved(held);
+        self.tasks_moved(&host.rows());
         Ok(id)
     }
 
-    fn request(&self, root: &str) -> Result<SetupRequest, ErError> {
+    pub fn offers(&self, root: &str) -> bool {
+        let held = self.lock();
+        held.repos
+            .get(root)
+            .is_some_and(|state| match (&state.run, &state.check) {
+                (None, SetupCheck::Ready(facts)) => {
+                    !state.dismissed && !matches!(facts.staleness, SetupStaleness::Current)
+                }
+                _ => false,
+            })
+    }
+
+    fn request(&self, root: &str) -> Result<(SetupRequest, String), ErError> {
         let held = self.lock();
         let state = held.repos.get(root);
         match state.map(|state| (&state.check, &state.run)) {
             Some((_, Some(SetupRunState::Running(_)))) => {
                 Err(refused("Repo setup is already running for this repository"))
             }
-            Some((SetupCheck::Ready(facts), _)) => Ok(facts.plan.request.clone()),
-            Some((SetupCheck::Unavailable(reason), _)) => {
-                Err(refused(format!("Repo setup is not available: {reason}")))
+            Some((SetupCheck::Ready(facts), _)) => {
+                Ok((facts.plan.request.clone(), facts.plan.commit.clone()))
+            }
+            Some((SetupCheck::Unavailable { detail, .. }, _)) => {
+                Err(refused(format!("Repo setup is not available: {detail}")))
             }
             Some((SetupCheck::Checking, _)) | None => Err(refused(
                 "Repo setup is still checking this repository; try again in a moment",
@@ -248,7 +278,10 @@ impl RepoSetups {
 pub fn check_repo(ports: &Ports, root: &str) -> SetupCheck {
     match facts(ports, root) {
         Ok(facts) => SetupCheck::Ready(Box::new(facts)),
-        Err(error) => SetupCheck::Unavailable(format!("{error:#}")),
+        Err(error) => SetupCheck::Unavailable {
+            reason: error.to_string(),
+            detail: format!("{error:#}"),
+        },
     }
 }
 
@@ -342,44 +375,63 @@ pub fn view(root: &str, state: Option<&RepoSetupState>) -> wire::RepoSetup {
     };
     let facts = match &state.check {
         SetupCheck::Ready(facts) => Some(&**facts),
-        SetupCheck::Checking | SetupCheck::Unavailable(_) => None,
+        SetupCheck::Checking | SetupCheck::Unavailable { .. } => None,
     };
-    let (status, reason, task_id) = match (&state.run, &state.check) {
-        (Some(SetupRunState::Running(id)), _) => (wire::RepoSetupStatus::Running, None, Some(id)),
-        (Some(SetupRunState::Done(id)), _) => (wire::RepoSetupStatus::Done, None, Some(id)),
-        (Some(SetupRunState::Failed { id, error }), _) => {
-            (wire::RepoSetupStatus::Failed, Some(error.clone()), Some(id))
-        }
-        (None, SetupCheck::Checking) => (wire::RepoSetupStatus::Checking, None, None),
-        (None, SetupCheck::Unavailable(reason)) => (
-            wire::RepoSetupStatus::Unavailable,
-            Some(reason.clone()),
-            None,
-        ),
-        (None, SetupCheck::Ready(facts)) => (
-            match facts.staleness {
-                SetupStaleness::NeverSetUp => wire::RepoSetupStatus::NeverSetUp,
-                SetupStaleness::Stale(_) => wire::RepoSetupStatus::Stale,
-                SetupStaleness::Current => wire::RepoSetupStatus::Current,
-            },
-            None,
-            None,
-        ),
-    };
-    let offer = !state.dismissed
-        && matches!(
-            status,
-            wire::RepoSetupStatus::NeverSetUp | wire::RepoSetupStatus::Stale
-        );
+    let (status, reason, detail, task_id) = status_of(state);
+    let offer = offered(status, state.dismissed);
     wire::RepoSetup {
         root: root.to_string(),
         status,
         reason,
+        detail,
         offer,
         plan: facts.map(plan_wire),
-        task_id: task_id.cloned(),
+        task_id,
         summary: facts.and_then(|facts| facts.summary.clone()),
     }
+}
+
+type StatusOf = (
+    wire::RepoSetupStatus,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+fn status_of(state: &RepoSetupState) -> StatusOf {
+    use wire::RepoSetupStatus as S;
+    match (&state.run, &state.check) {
+        (Some(SetupRunState::Running(id)), _) => (S::Running, None, None, Some(id.clone())),
+        (Some(SetupRunState::Done(id)), _) => (S::Done, None, None, Some(id.clone())),
+        (Some(SetupRunState::Failed { id, error }), _) => {
+            (S::Failed, Some(error.clone()), None, Some(id.clone()))
+        }
+        (None, SetupCheck::Checking) => (S::Checking, None, None, None),
+        (None, SetupCheck::Unavailable { reason, detail }) => (
+            S::Unavailable,
+            Some(reason.clone()),
+            Some(detail.clone()),
+            None,
+        ),
+        (None, SetupCheck::Ready(facts)) => (
+            match facts.staleness {
+                SetupStaleness::NeverSetUp => S::NeverSetUp,
+                SetupStaleness::Stale(_) => S::Stale,
+                SetupStaleness::Current => S::Current,
+            },
+            None,
+            None,
+            None,
+        ),
+    }
+}
+
+fn offered(status: wire::RepoSetupStatus, dismissed: bool) -> bool {
+    !dismissed
+        && matches!(
+            status,
+            wire::RepoSetupStatus::NeverSetUp | wire::RepoSetupStatus::Stale
+        )
 }
 
 fn plan_wire(facts: &SetupFacts) -> wire::RepoSetupPlan {

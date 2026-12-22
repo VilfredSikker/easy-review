@@ -3,4 +3,4 @@ import type { RepoSetupPlan } from "./RepoSetupPlan";
 import type { RepoSetupStatus } from "./RepoSetupStatus";
 import type { RepoSetupSummary } from "./RepoSetupSummary";
 
-export type RepoSetup = { root: string, status: RepoSetupStatus, reason: string | null, offer: boolean, plan: RepoSetupPlan | null, taskId: string | null, summary: RepoSetupSummary | null, };
+export type RepoSetup = { root: string, status: RepoSetupStatus, reason: string | null, detail: string | null, offer: boolean, plan: RepoSetupPlan | null, taskId: string | null, summary: RepoSetupSummary | null, };

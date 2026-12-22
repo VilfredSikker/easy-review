@@ -160,16 +160,19 @@ front end first opens it: the plan, the re-run check and, for a stored profile,
 the summary of what setup wrote. A repository with no GitHub repository is
 unavailable and is not offered. The offer appears by itself once, only for a
 repository never set up or with changed instruction files, and names the commit
-and the agent-call count before anything runs. Closing it dismisses it; so does
-starting a run. The dismissal lives in the service process, not on disk: no
+and the agent-call count before anything runs. Because it arrives unasked, no
+default key starts it: the desktop focuses "Not now", and the TUI starts it on
+`s`, not Enter, unless the person opened the panel from the hub, which checks
+the repository again. Closing the offer dismisses it; so does starting a run. The dismissal lives in the service process, not on disk: no
 stored place records "not now" per repository, and adding one is a store-format
 change the owner has not decided, so a dismissed offer comes back the next time
 er starts.
 
 A run started in the app is the `setup` task (ADR 0074), started by the service
 from the plan it showed, so the front ends write nothing themselves (ADR 0073).
-Unlike `er setup`, the task resolves the default branch again when it starts,
-so a push between the offer and the start runs on the newer commit.
+Like `er setup`, it pins the commit the person saw: the start names that commit,
+the service refuses it and checks again when the held plan has moved on, and
+the task reads that commit even if the branch moves before it runs.
 Its progress is the task's status lines. When the task ends, the service checks
 the repository again and shows the summary: the profile, the setup memory
 entries and the risk rules. Accepting it only clears the result. Risk rules are

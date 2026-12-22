@@ -588,7 +588,7 @@ fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
         };
         let agent = Arc::new(Agent::new(two_rules("")));
 
-        let id = start_with(&host, &hooks, fixture.request.clone(), agent.clone())
+        let id = start_with(&host, &hooks, fixture.request.clone(), None, agent.clone())
             .map_err(|error| anyhow::anyhow!(error.message))?;
 
         let row = finished.recv_timeout(Duration::from_secs(20))?;

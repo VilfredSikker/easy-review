@@ -175,6 +175,7 @@ pub enum OverlayData<'a> {
         pane: SetupPane,
         progress: &'a [String],
         scroll: usize,
+        auto: bool,
     },
 }
 

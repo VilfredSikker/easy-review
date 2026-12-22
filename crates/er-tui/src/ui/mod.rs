@@ -112,11 +112,12 @@ pub fn setup_lines(
     setup: &er_protocol::RepoSetup,
     pane: crate::screen::view::SetupPane,
     progress: &[String],
+    auto: bool,
 ) -> String {
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40))
         .unwrap_or_else(|e| panic!("{e}"));
     terminal
-        .draw(|f| setup::render(f, f.area(), setup, pane, progress, 0))
+        .draw(|f| setup::render(f, f.area(), setup, pane, progress, 0, auto))
         .unwrap_or_else(|e| panic!("{e}"));
     let buffer = terminal.backend().buffer();
     buffer

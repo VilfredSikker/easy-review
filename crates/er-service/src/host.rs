@@ -303,8 +303,13 @@ impl ServiceHost {
         &self.setups
     }
 
-    pub fn start_repo_setup(&self, root: &str) -> Result<String, er_protocol::ErError> {
-        self.setups.start(root, &self.tasks, &self.task_hooks())
+    pub fn start_repo_setup(
+        &self,
+        root: &str,
+        commit: &str,
+    ) -> Result<String, er_protocol::ErError> {
+        self.setups
+            .start(root, commit, &self.tasks, &self.task_hooks())
     }
 
     /// What a task on this host reads and tells: the settings view's config,
@@ -552,7 +557,7 @@ mod tests {
                     }
                 }
             }
-            assert!(host.start_repo_setup(&root).is_err());
+            assert!(host.start_repo_setup(&root, "").is_err());
             assert!(host.tasks().rows().is_empty());
             Ok(())
         })

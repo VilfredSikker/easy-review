@@ -183,6 +183,7 @@ pub enum OverlayAction {
     SelectRow,
     /// The selected row's second action; only a stacked-PR row has one.
     SecondaryRow,
+    StartSetup,
     GoUp,
 }
 

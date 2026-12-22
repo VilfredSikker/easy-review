@@ -79,9 +79,23 @@ fn a_repo_never_set_up_offers_setup_once_naming_its_cost_and_starts_nothing() {
         assert!(drawn.contains("acme/widgets"), "{drawn}");
         assert!(drawn.contains("1 instruction file at main@"), "{drawn}");
         assert!(drawn.contains("agent call"), "{drawn}");
-        assert!(drawn.contains("run setup"), "{drawn}");
+        assert!(drawn.contains("s run setup"), "{drawn}");
+        assert!(!drawn.contains("Enter run setup"), "{drawn}");
         assert!(drawn.contains("not now"), "{drawn}");
         assert!(shell.host().tasks().rows().is_empty());
+
+        shell.handle_key(key(KeyCode::Enter));
+        for _ in 0..5 {
+            shell.tick(std::time::Instant::now());
+        }
+        assert!(
+            offered(&shell),
+            "Enter on an offer that opened by itself left it"
+        );
+        assert!(
+            shell.host().tasks().rows().is_empty(),
+            "Enter started setup"
+        );
 
         shell.handle_key(key(KeyCode::Esc));
         assert!(panel(&shell).is_none());
@@ -120,9 +134,12 @@ fn the_ai_hub_has_a_repo_setup_row_that_opens_the_panel() {
         picker.selected = at;
         shell.handle_key(key(KeyCode::Enter));
 
+        settle(&mut shell, offered);
         let opened = panel(&shell).unwrap_or_else(|| panic!("the row opened no panel"));
-        assert_eq!(opened.pane(), SetupPane::Offer);
+        assert!(!opened.auto);
         assert!(!opened.setup.offer);
+        let drawn = screen(&mut shell);
+        assert!(drawn.contains("Enter run setup"), "{drawn}");
         shell.handle_key(key(KeyCode::Char('q')));
         assert!(panel(&shell).is_none());
         assert!(shell.host().tasks().rows().is_empty());
@@ -130,7 +147,7 @@ fn the_ai_hub_has_a_repo_setup_row_that_opens_the_panel() {
 }
 
 #[test]
-fn a_repo_with_no_github_repository_shows_the_row_disabled_and_offers_nothing() {
+fn a_repo_with_no_github_repository_shows_a_plain_reason_and_offers_nothing() {
     let repo = repo();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
@@ -148,8 +165,22 @@ fn a_repo_with_no_github_repository_shows_the_row_disabled_and_offers_nothing() 
         };
         let row = picker.rows.iter().find(|row| row.label == "Repo setup");
         let row = row.unwrap_or_else(|| panic!("no Repo setup row"));
-        assert!(!row.enabled);
-        assert!(!row.description.is_empty());
+        assert!(row.enabled);
+        assert!(
+            row.description.starts_with("Not available: "),
+            "{}",
+            row.description
+        );
+        let view = shell.host().repo_setups().view(&root);
+        let (reason, detail) = (
+            view.reason.unwrap_or_default(),
+            view.detail.unwrap_or_default(),
+        );
+        assert!(row.description.ends_with(&reason), "{}", row.description);
+        assert!(
+            detail.len() > reason.len(),
+            "{detail:?} adds nothing to {reason:?}"
+        );
     });
 }
 
@@ -200,10 +231,13 @@ fn setup(status: RepoSetupStatus) -> RepoSetup {
 
 #[test]
 fn the_panel_shows_progress_then_the_result_to_accept() {
-    let mut running = SetupPanel::new(RepoSetup {
-        task_id: Some("setup:1".into()),
-        ..setup(RepoSetupStatus::Running)
-    });
+    let mut running = SetupPanel::new(
+        RepoSetup {
+            task_id: Some("setup:1".into()),
+            ..setup(RepoSetupStatus::Running)
+        },
+        false,
+    );
     let log: Vec<TaskLogLine> = ["setup: reading main", "raw", "setup: setup-digest started"]
         .into_iter()
         .enumerate()
@@ -244,7 +278,17 @@ fn the_panel_shows_progress_then_the_result_to_accept() {
         SetupStep::Close
     );
 
-    let mut offer = SetupPanel::new(setup(RepoSetupStatus::NeverSetUp));
+    let mut asked = SetupPanel::new(setup(RepoSetupStatus::NeverSetUp), true);
+    assert_eq!(
+        repo_setup::key(&mut asked, OverlayAction::SelectRow),
+        SetupStep::Stay
+    );
+    assert_eq!(
+        repo_setup::key(&mut asked, OverlayAction::StartSetup),
+        SetupStep::Start
+    );
+
+    let mut offer = SetupPanel::new(setup(RepoSetupStatus::NeverSetUp), false);
     assert_eq!(
         repo_setup::key(&mut offer, OverlayAction::SelectRow),
         SetupStep::Start
@@ -254,10 +298,17 @@ fn the_panel_shows_progress_then_the_result_to_accept() {
         SetupStep::Later
     );
 
-    let mut checking = SetupPanel::new(RepoSetup {
-        plan: None,
-        ..setup(RepoSetupStatus::Checking)
-    });
+    let mut checking = SetupPanel::new(
+        RepoSetup {
+            plan: None,
+            ..setup(RepoSetupStatus::Checking)
+        },
+        false,
+    );
+    assert_eq!(
+        repo_setup::key(&mut checking, OverlayAction::StartSetup),
+        SetupStep::Stay
+    );
     assert_eq!(
         repo_setup::key(&mut checking, OverlayAction::SelectRow),
         SetupStep::Stay
@@ -270,7 +321,7 @@ fn the_result_draws_the_profile_memory_and_risk_rules_read_only() {
         summary: Some(summary()),
         ..setup(RepoSetupStatus::Done)
     };
-    let drawn = crate::ui::setup_lines(&done, SetupPane::Summary, &[]);
+    let drawn = crate::ui::setup_lines(&done, SetupPane::Summary, &[], false);
     for wanted in [
         "REPO SETUP · RESULT",
         "Languages  Rust",

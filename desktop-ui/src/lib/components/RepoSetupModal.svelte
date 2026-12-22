@@ -2,13 +2,15 @@
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import RepoSetupView from "$lib/components/RepoSetupView.svelte";
   import { app } from "$lib/stores/app.svelte";
-  import { closeRepoSetup, openRepoSetup, repoSetupPanel, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
+  import { closeRepoSetup, repoSetupPanel, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
   import { tasksAdapter } from "$lib/stores/tasksResource.svelte";
   import { progressLines } from "$lib/repoSetup";
   import type { AgentLogEntry } from "$lib/pageTypes";
 
   const setup = $derived(repoSetupResource.setup);
-  const open = $derived(repoSetupPanel.open || (setup?.offer ?? false));
+  let hidden = $state<string | null>(null);
+  const offered = $derived(Boolean(setup?.offer) && setup?.root !== hidden);
+  const open = $derived(repoSetupPanel.open || offered);
   const runningId = $derived(setup?.status === "running" ? setup.taskId : null);
 
   let log = $state<AgentLogEntry[]>([]);
@@ -22,12 +24,15 @@
   const progress = $derived(progressLines(log));
 
   function later() {
-    if (setup?.offer) void repoSetupResource.dismiss();
+    if (setup?.offer) {
+      hidden = setup.root;
+      void repoSetupResource.dismiss();
+    }
     closeRepoSetup();
   }
 
   async function start() {
-    openRepoSetup();
+    repoSetupPanel.open = true;
     log = [];
     await repoSetupResource.start();
   }
@@ -47,7 +52,7 @@
   {open}
   ariaLabel="Repo setup"
   onClose={later}
-  focusSelector="[data-rs-primary]"
+  focusSelector="[data-rs-focus]"
   dataModal="repo-setup"
   backdropClass="fixed inset-0 z-[240] bg-bg/55"
   panelClass="left-1/2 -translate-x-1/2 top-[12vh] w-[560px] max-w-[calc(100vw-2rem)] rounded-xl bg-card border border-border shadow-2xl overflow-hidden"

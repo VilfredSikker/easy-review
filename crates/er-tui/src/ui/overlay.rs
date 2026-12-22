@@ -66,7 +66,8 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
             pane,
             progress,
             scroll,
-        } => super::setup::render(f, area, setup, *pane, progress, *scroll),
+            auto,
+        } => super::setup::render(f, area, setup, *pane, progress, *scroll, *auto),
         OverlayData::ReviewFlowProgress {
             er_dir,
             flow,

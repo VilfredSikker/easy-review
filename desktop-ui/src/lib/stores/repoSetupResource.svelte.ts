@@ -13,6 +13,7 @@ export const repoSetupPanel = $state({ open: false });
 
 export function openRepoSetup(): void {
   repoSetupPanel.open = true;
+  void repoSetupResource.recheck();
 }
 
 export function closeRepoSetup(): void {

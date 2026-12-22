@@ -43,8 +43,8 @@ describe("RepoSetupAdapter", () => {
     activate("/a");
     await settle();
     expect(sent).toEqual([
-      { kind: "check_repo_setup", root: "/a" },
-      { kind: "check_repo_setup", root: "/b" },
+      { kind: "check_repo_setup", root: "/a", fresh: false },
+      { kind: "check_repo_setup", root: "/b", fresh: false },
     ]);
     expect(setups.setup?.root).toBe("/a");
     expect(setups.setup?.offer).toBe(true);
@@ -57,10 +57,12 @@ describe("RepoSetupAdapter", () => {
     expect(await setups.start()).toBe(true);
     expect(await setups.dismiss()).toBe(true);
     expect(await setups.accept()).toBe(true);
+    expect(await setups.recheck()).toBe(true);
     expect(sent.slice(1)).toEqual([
-      { kind: "start_repo_setup", root: "/a" },
+      { kind: "start_repo_setup", root: "/a", commit: "0123456789ab" },
       { kind: "dismiss_repo_setup", root: "/a" },
       { kind: "accept_repo_setup", root: "/a" },
+      { kind: "check_repo_setup", root: "/a", fresh: true },
     ]);
   });
 

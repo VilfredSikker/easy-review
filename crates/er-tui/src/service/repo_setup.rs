@@ -12,6 +12,9 @@ pub struct SetupPanel {
     pub setup: RepoSetup,
     pub progress: Vec<String>,
     pub scroll: usize,
+    pub auto: bool,
+    seen: u64,
+    written: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,11 +27,14 @@ pub enum SetupStep {
 }
 
 impl SetupPanel {
-    pub fn new(setup: RepoSetup) -> Self {
+    pub fn new(setup: RepoSetup, auto: bool) -> Self {
         Self {
             setup,
             progress: Vec::new(),
             scroll: 0,
+            auto,
+            seen: 0,
+            written: None,
         }
     }
 
@@ -72,9 +78,15 @@ pub fn key(panel: &mut SetupPanel, action: OverlayAction) -> SetupStep {
     use OverlayAction as O;
     let pane = panel.pane();
     match action {
+        O::StartSetup
+            if matches!(pane, SetupPane::Offer | SetupPane::Failed) && startable(&panel.setup) =>
+        {
+            SetupStep::Start
+        }
         O::SelectRow => match pane {
             SetupPane::Summary => SetupStep::Accept,
             SetupPane::Progress => SetupStep::Close,
+            SetupPane::Offer if panel.auto => SetupStep::Stay,
             SetupPane::Offer | SetupPane::Failed if startable(&panel.setup) => SetupStep::Start,
             SetupPane::Offer | SetupPane::Failed | SetupPane::Waiting => SetupStep::Stay,
         },
@@ -115,28 +127,50 @@ pub fn progress_lines(log: &[TaskLogLine]) -> Vec<String> {
 }
 
 pub fn hub_row(setup: Option<&RepoSetup>) -> (String, bool) {
-    let open = setup.is_some_and(|setup| setup.status != RepoSetupStatus::Unavailable);
-    (description(setup), open)
+    (description(setup), setup.is_some())
 }
 
-pub fn open(host: &er_service::ServiceHost, root: &str) -> SetupPanel {
+pub fn open(host: &er_service::ServiceHost, root: &str, auto: bool) -> SetupPanel {
     let setups = host.repo_setups();
-    setups.check(root);
-    let mut panel = SetupPanel::new(setups.view(root));
+    if auto {
+        setups.check(root);
+    } else {
+        setups.recheck(root);
+    }
+    let mut panel = SetupPanel::new(setups.view(root), auto);
+    panel.seen = setups.revision();
     refresh(host, &mut panel);
     panel
 }
 
 pub fn refresh(host: &er_service::ServiceHost, panel: &mut SetupPanel) -> bool {
-    let setup = host.repo_setups().view(panel.root());
-    let log = setup
-        .task_id
-        .as_deref()
-        .map(|id| host.tasks().log(id))
-        .unwrap_or_default();
-    let progress = progress_lines(&log);
-    let moved = setup != panel.setup || (!log.is_empty() && progress != panel.progress);
-    panel.refresh(setup, &log);
+    let setups = host.repo_setups();
+    let revision = setups.revision();
+    let mut moved = false;
+    if revision != panel.seen {
+        panel.seen = revision;
+        let setup = setups.view(panel.root());
+        if setup != panel.setup {
+            if setup.task_id != panel.setup.task_id {
+                panel.written = None;
+            }
+            panel.refresh(setup, &[]);
+            moved = true;
+        }
+    }
+    let Some(id) = panel.setup.task_id.clone() else {
+        return moved;
+    };
+    let written = host.tasks().log_written(&id);
+    if written.is_none() || written == panel.written {
+        return moved;
+    }
+    panel.written = written;
+    let progress = progress_lines(&host.tasks().log(&id));
+    if progress != panel.progress {
+        panel.progress = progress;
+        moved = true;
+    }
     moved
 }
 
@@ -144,14 +178,20 @@ pub fn offered(
     host: &er_service::ServiceHost,
     root: &str,
     asked: &mut std::collections::HashSet<String>,
+    seen: &mut (String, u64),
 ) -> Option<SetupPanel> {
     let setups = host.repo_setups();
     setups.check(root);
-    if asked.contains(root) || !setups.view(root).offer {
+    let revision = setups.revision();
+    if asked.contains(root) || (seen.0 == root && seen.1 == revision) {
+        return None;
+    }
+    *seen = (root.to_owned(), revision);
+    if !setups.offers(root) {
         return None;
     }
     asked.insert(root.to_owned());
-    Some(open(host, root))
+    Some(open(host, root, true))
 }
 
 pub enum Done {
@@ -173,12 +213,19 @@ pub fn act(host: &er_service::ServiceHost, panel: &mut SetupPanel, step: SetupSt
             host.repo_setups().accept(&root);
             Done::Close
         }
-        SetupStep::Start => match host.start_repo_setup(&root) {
-            Ok(_) => {
-                refresh(host, panel);
-                Done::Stay
+        SetupStep::Start => {
+            let commit = panel.setup.plan.as_ref().map(|plan| plan.commit.clone());
+            match host.start_repo_setup(&root, &commit.unwrap_or_default()) {
+                Ok(_) => {
+                    panel.auto = false;
+                    refresh(host, panel);
+                    Done::Stay
+                }
+                Err(error) => {
+                    refresh(host, panel);
+                    Done::Refused(error.message)
+                }
             }
-            Err(error) => Done::Refused(error.message),
-        },
+        }
     }
 }

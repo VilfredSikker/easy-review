@@ -21,6 +21,7 @@ pub struct RepoSetup {
     pub root: String,
     pub status: RepoSetupStatus,
     pub reason: Option<String>,
+    pub detail: Option<String>,
     pub offer: bool,
     pub plan: Option<RepoSetupPlan>,
     pub task_id: Option<String>,

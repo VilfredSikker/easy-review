@@ -49,10 +49,10 @@ pub fn description(setup: Option<&RepoSetup>) -> String {
     let plan = setup.plan.as_ref();
     match (setup.status, plan) {
         (RepoSetupStatus::Checking, _) => "Checking this repository…".into(),
-        (RepoSetupStatus::Unavailable, _) => setup
-            .reason
-            .clone()
-            .unwrap_or_else(|| "Repo setup is not available here".into()),
+        (RepoSetupStatus::Unavailable, _) => match setup.reason.as_deref() {
+            Some(reason) if !reason.is_empty() => format!("Not available: {reason}"),
+            _ => "Not available for this repository".into(),
+        },
         (RepoSetupStatus::NeverSetUp, Some(plan)) => {
             format!("Not set up · {} to read {}", agent_calls(plan), reads(plan))
         }

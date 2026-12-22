@@ -33,6 +33,11 @@ fn until(
     }
 }
 
+fn shown(setups: &RepoSetups, root: &str) -> String {
+    let view = setups.view(root);
+    view.plan.map(|plan| plan.commit).unwrap_or_default()
+}
+
 fn checked(setups: &RepoSetups, root: &str) -> wire::RepoSetup {
     until(setups, root, |view| {
         view.status != wire::RepoSetupStatus::Checking
@@ -106,7 +111,7 @@ fn a_repo_with_no_github_repository_is_unavailable_and_not_offered() {
         assert!(!view.offer);
         assert!(view.reason.is_some());
         let refused = setups
-            .start(&root, &TaskHost::default(), &hooks())
+            .start(&root, "", &TaskHost::default(), &hooks())
             .unwrap_err();
         assert!(refused.message.contains("not available"), "{refused:?}");
     });
@@ -144,7 +149,13 @@ fn a_started_setup_is_a_setup_task_whose_result_is_shown_then_accepted() {
         let agent = Arc::new(Agent::new(two_rules("")));
 
         let id = setups
-            .start_with(&root, &host, &hooks(), agent.clone())
+            .start_with(
+                &root,
+                &shown(&setups, &root),
+                &host,
+                &hooks(),
+                agent.clone(),
+            )
             .unwrap();
 
         let row = host.rows().into_iter().find(|row| row.id == id).unwrap();
@@ -152,7 +163,8 @@ fn a_started_setup_is_a_setup_task_whose_result_is_shown_then_accepted() {
         let running = setups.view(&root);
         assert!(!running.offer);
         assert_eq!(running.task_id.as_deref(), Some(id.as_str()));
-        let again = setups.start_with(&root, &host, &hooks(), agent.clone());
+        let commit = running.plan.clone().unwrap().commit;
+        let again = setups.start_with(&root, &commit, &host, &hooks(), agent.clone());
         assert!(again.is_err(), "a second start while one runs");
         let done = until(&setups, &root, |view| {
             view.status == wire::RepoSetupStatus::Done && view.summary.is_some()
@@ -192,7 +204,13 @@ fn a_changed_instruction_file_on_the_default_branch_offers_a_rerun_naming_it() {
         checked(&setups, &root);
         let agent = Arc::new(Agent::new(two_rules("")));
         setups
-            .start_with(&root, &host, &hooks(), agent.clone())
+            .start_with(
+                &root,
+                &shown(&setups, &root),
+                &host,
+                &hooks(),
+                agent.clone(),
+            )
             .unwrap();
         until(&setups, &root, |view| {
             view.status == wire::RepoSetupStatus::Done && view.summary.is_some()
@@ -210,5 +228,106 @@ fn a_changed_instruction_file_on_the_default_branch_offers_a_rerun_naming_it() {
         let plan = view.plan.unwrap();
         assert_eq!(plan.changed, ["CLAUDE.md"]);
         assert_eq!(plan.agent_calls, 2);
+    });
+}
+
+#[test]
+fn a_start_for_a_commit_the_plan_no_longer_holds_is_refused_and_starts_no_task() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let (setups, _moved) = setups();
+        let host = watched(&setups);
+        let root = root(&fixture);
+        setups.check(&root);
+        checked(&setups, &root);
+        let seen = shown(&setups, &root);
+        git(&fixture.repo, &["checkout", "-q", "--", "CLAUDE.md"]);
+        write(&fixture.repo, "CLAUDE.md", "pushed after the offer");
+        git(&fixture.repo, &["commit", "-q", "-am", "pushed"]);
+        setups.recheck(&root);
+        checked(&setups, &root);
+        assert_ne!(shown(&setups, &root), seen);
+
+        let agent = Arc::new(Agent::new(two_rules("")));
+        let refused = setups
+            .start_with(&root, &seen, &host, &hooks(), agent.clone())
+            .unwrap_err();
+
+        assert!(refused.message.contains("the plan changed"), "{refused:?}");
+        assert!(host.rows().is_empty());
+        assert!(agent.kinds().is_empty());
+        let view = checked(&setups, &root);
+        assert!(view.plan.is_some());
+        assert!(view.task_id.is_none());
+    });
+}
+
+#[test]
+fn a_run_reads_the_commit_the_offer_showed_not_a_later_push() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let (setups, _moved) = setups();
+        let host = watched(&setups);
+        let root = root(&fixture);
+        setups.check(&root);
+        checked(&setups, &root);
+        let seen = shown(&setups, &root);
+        git(&fixture.repo, &["checkout", "-q", "--", "CLAUDE.md"]);
+        write(&fixture.repo, "CLAUDE.md", "pushed after the offer");
+        git(&fixture.repo, &["commit", "-q", "-am", "pushed"]);
+
+        let agent = Arc::new(Agent::new(two_rules("")));
+        let id = setups
+            .start_with(&root, &seen, &host, &hooks(), agent.clone())
+            .unwrap();
+
+        let log = host.log(&id);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut lines = log;
+        while !lines
+            .iter()
+            .any(|line| line.text.contains("setup: reading"))
+        {
+            assert!(Instant::now() < deadline, "{lines:#?}");
+            std::thread::sleep(Duration::from_millis(20));
+            lines = host.log(&id);
+        }
+        let reading = lines
+            .iter()
+            .find(|line| line.text.contains("setup: reading"))
+            .unwrap();
+        assert!(reading.text.ends_with(&seen), "{}", reading.text);
+        until(&setups, &root, |view| {
+            view.status != wire::RepoSetupStatus::Running
+        });
+    });
+}
+
+#[test]
+fn a_run_that_fails_at_once_does_not_stay_running_and_can_be_started_again() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let (setups, _moved) = setups();
+        let host = watched(&setups);
+        let root = root(&fixture);
+        setups.check(&root);
+        checked(&setups, &root);
+        let failing = Arc::new(Agent::new(serde_json::json!([{"bogus": 1}])));
+
+        setups
+            .start_with(&root, &shown(&setups, &root), &host, &hooks(), failing)
+            .unwrap();
+        let failed = until(&setups, &root, |view| {
+            view.status == wire::RepoSetupStatus::Failed
+        });
+        assert!(failed.reason.is_some());
+
+        until(&setups, &root, |view| view.plan.is_some());
+        let agent = Arc::new(Agent::new(two_rules("")));
+        let again = setups.start_with(&root, &shown(&setups, &root), &host, &hooks(), agent);
+        assert!(again.is_ok(), "{again:?}");
+        until(&setups, &root, |view| {
+            view.status == wire::RepoSetupStatus::Done
+        });
     });
 }

@@ -174,6 +174,7 @@ pub struct Shell {
     flow_reads: Vec<Receiver<Result<ReviewFlowResults, WorkspaceError>>>,
     reconciled: HashSet<String>,
     setup_asked: HashSet<String>,
+    setup_seen: (String, u64),
     pub should_quit: bool,
     #[cfg(test)]
     pub refuse_reloads: Option<String>,
@@ -252,6 +253,7 @@ impl Shell {
             flow_reads: Vec::new(),
             reconciled: HashSet::new(),
             setup_asked: HashSet::new(),
+            setup_seen: (String::new(), 0),
             should_quit: false,
             #[cfg(test)]
             refuse_reloads: None,
@@ -767,7 +769,8 @@ impl Shell {
         {
             return;
         }
-        if let Some(panel) = repo_setup::offered(&self.host, root, &mut self.setup_asked) {
+        let (asked, seen) = (&mut self.setup_asked, &mut self.setup_seen);
+        if let Some(panel) = repo_setup::offered(&self.host, root, asked, seen) {
             self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
             self.redraw = true;
         }
@@ -2788,7 +2791,7 @@ impl Shell {
             return self.flow_act(key, act);
         }
         if let Step::Setup = step {
-            let panel = repo_setup::open(&self.host, &content.tab.repo_root);
+            let panel = repo_setup::open(&self.host, &content.tab.repo_root, false);
             self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
             return;
         }

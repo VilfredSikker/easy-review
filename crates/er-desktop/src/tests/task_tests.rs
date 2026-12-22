@@ -446,7 +446,10 @@ fn repo_setup_is_checked_read_and_refused_through_the_wire_without_a_github_repo
         let ack = send(
             &state,
             "a setup check",
-            Command::CheckRepoSetup { root: root.clone() },
+            Command::CheckRepoSetup {
+                root: root.clone(),
+                fresh: false,
+            },
         )
         .unwrap_or_else(|e| panic!("{e:?}"));
         assert!(ack.changed.iter().any(|changed| changed.key == key));
@@ -467,7 +470,11 @@ fn repo_setup_is_checked_read_and_refused_through_the_wire_without_a_github_repo
         };
         assert!(!setup.offer);
 
-        let err = send(&state, "a setup start", Command::StartRepoSetup { root })
+        let start = Command::StartRepoSetup {
+            root,
+            commit: String::new(),
+        };
+        let err = send(&state, "a setup start", start)
             .expect_err("a repo setup needs a GitHub repository");
         assert_eq!(err.kind, er_protocol::ErErrorKind::Refused);
         assert!(tasks(&state).iter().all(|row| row.kind != "setup"));

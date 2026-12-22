@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { plan, setup, summary } from "./repoSetupFixture";
-import { canStart, changedFiles, progressLines, repoSetupKey, setupPane, setupRowDescription } from "./repoSetup";
+import { focusTarget, canStart, changedFiles, progressLines, repoSetupKey, setupPane, setupRowDescription } from "./repoSetup";
 
 describe("repo setup", () => {
   it("keys the resource by the repo root", () => {
@@ -26,7 +26,9 @@ describe("repo setup", () => {
     expect(setupRowDescription(setup({ status: "current", offer: false, plan: plan({ unchanged: true, agentCalls: 0 }) }))).toBe(
       "Set up from main@0123456789ab",
     );
-    expect(setupRowDescription(setup({ status: "unavailable", plan: null, reason: "no GitHub remote" }))).toBe("no GitHub remote");
+    expect(setupRowDescription(setup({ status: "unavailable", plan: null, reason: "no GitHub remote", detail: "no GitHub remote: gh said 404" }))).toBe(
+      "Not available: no GitHub remote",
+    );
     expect(setupRowDescription(setup({ status: "failed", reason: "digest refused" }))).toBe("Failed: digest refused");
     expect(setupRowDescription(null)).toBe("Open a local repository to set it up");
   });
@@ -45,6 +47,14 @@ describe("repo setup", () => {
     expect(setupPane(setup({ status: "done", summary }))).toBe("summary");
     expect(setupPane(setup({ status: "current", summary }))).toBe("summary");
     expect(setupPane(setup({ status: "failed", reason: "x" }))).toBe("failed");
+  });
+
+  it("never focuses the start button, so Enter or Space on an offer that opened by itself starts nothing", () => {
+    expect(focusTarget("offer")).toBe("later");
+    expect(focusTarget("failed")).toBe("later");
+    expect(focusTarget("waiting")).toBe("later");
+    expect(focusTarget("summary")).toBe("accept");
+    expect(focusTarget("progress")).toBe("hide");
   });
 
   it("shows the setup task's status lines, last ones kept", () => {

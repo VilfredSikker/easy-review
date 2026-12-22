@@ -39,7 +39,7 @@ export function setupRowDescription(setup: RepoSetup | null): string {
     case "checking":
       return "Checking this repository…";
     case "unavailable":
-      return setup.reason ?? "Repo setup is not available here";
+      return setup.reason ? `Not available: ${setup.reason}` : "Not available for this repository";
     case "never_set_up":
       return plan ? `Not set up · ${agentCalls(plan)} to read ${readsLine(plan)}` : "Not set up";
     case "stale":
@@ -96,4 +96,12 @@ export function setupTitle(pane: SetupPane, setup: RepoSetup | null): string {
   if (pane === "summary") return "Repo setup result";
   if (setup?.status === "stale") return "Instruction files changed";
   return "Set up this repository";
+}
+
+export type SetupFocus = "later" | "accept" | "hide";
+
+export function focusTarget(pane: SetupPane): SetupFocus {
+  if (pane === "summary") return "accept";
+  if (pane === "progress") return "hide";
+  return "later";
 }

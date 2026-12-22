@@ -173,6 +173,7 @@ impl Overlay {
                 pane: panel.pane(),
                 progress: &panel.progress,
                 scroll: panel.scroll,
+                auto: panel.auto,
             },
             Self::Copy(ref hub) => OverlayData::ModalHub {
                 kind: HubKind::Copy,
