@@ -388,6 +388,7 @@ fn accepted_rows_placed_in(
     ai: &er_core::ai_state::AiState,
     raw: &str,
 ) -> Vec<er_core::accepted_validation::RowToCheck> {
+    use er_core::attach::Place;
     let mut ai = ai.clone();
     if let Some(review) = ai.review.as_mut() {
         let shown = review.clone();
@@ -399,9 +400,12 @@ fn accepted_rows_placed_in(
         );
         for (path, file) in &mut review.files {
             for (row, seen) in file.findings.iter_mut().zip(&shown.files[path].findings) {
-                if row.place.is_detached()
-                    && matches!(seen.place, er_core::attach::Place::OutsideHunks { .. })
-                {
+                let seen_knows_more = match seen.place {
+                    Place::OutsideHunks { .. } => row.place.is_detached(),
+                    Place::Unverified => row.place == Place::Original,
+                    _ => false,
+                };
+                if seen_knows_more {
                     row.place = seen.place;
                 }
             }
@@ -851,6 +855,15 @@ mod tests {
             rows[0].place, "moved to line 81",
             "the diff being checked wins"
         );
+
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            let row = &mut file.findings[0];
+            row.line_content.clear();
+            row.earlier_review = false;
+            row.place = er_core::attach::Place::Unverified;
+        }
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(rows.len(), 1, "a row the view offered is not left out");
     }
 
     #[test]
