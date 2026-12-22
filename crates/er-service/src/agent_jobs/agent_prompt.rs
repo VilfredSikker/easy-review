@@ -77,6 +77,7 @@ pub struct AgentPromptRequest<'a> {
     pub prompt: &'a str,
     pub repo_root: String,
     pub er_dir: String,
+    pub inputs: Option<er_core::prepared_diff::ScopedInputs>,
     pub is_remote: bool,
     pub remote_repo: Option<String>,
     pub config: &'a er_core::config::ErConfig,
@@ -112,6 +113,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         prompt,
         repo_root,
         er_dir: er_dir_path,
+        inputs,
         is_remote,
         remote_repo,
         config,
@@ -340,6 +342,11 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                     staging
                         .stage_inputs(&er_dir_path)
                         .with_context(|| format!("{name_owned}: failed to stage its inputs"))?;
+                    if let Some(inputs) = &inputs {
+                        staging
+                            .stage_scoped_inputs(inputs)
+                            .with_context(|| format!("{name_owned}: failed to stage its diff"))?;
+                    }
                     staging
                         .stage_update_inputs(
                             &er_dir_path,

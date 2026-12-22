@@ -6,8 +6,8 @@ use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{
     abandon_round, add_late_findings, changes_only_depth, last_round_start, plan_next_round,
-    record_round, record_round_without, round_of_run, start_round, PendingRound, ReviewRounds,
-    RoundKind, RoundPlan, StepBack,
+    record_round_without, round_of_run, start_round, PendingRound, ReviewRounds, RoundKind,
+    RoundPlan, StepBack,
 };
 use er_store::kinds::review_rounds::update_review_rounds;
 
@@ -151,11 +151,15 @@ impl ReviewFlows {
         let (review, not_posted) = projected_review(er_dir, &start.diff_hash);
         let now = er_core::clock::now_rfc3339();
         let written = update_review_rounds(er_dir, |rounds| {
-            record_round(
+            let late = accepted_for_earlier_rounds(er_dir, rounds, start, |row| {
+                row.raised_on(&start.diff_hash)
+            });
+            record_round_without(
                 rounds,
                 start,
                 depth.unwrap_or_default(),
                 review.as_ref(),
+                &late,
                 not_posted,
                 &now,
             );
@@ -195,11 +199,7 @@ impl ReviewFlows {
                 add_late_findings(rounds, n, review.as_ref(), &late);
                 return;
             }
-            let late = accepted_ids_where(er_dir, |row| {
-                let counted_earlier = (rounds.rounds.iter())
-                    .any(|round| round.n != n && round.late_blocking.contains(&row.finding.id));
-                counted_earlier || (!same_head(row) && row.accepted_at > start.started_at)
-            });
+            let late = accepted_for_earlier_rounds(er_dir, rounds, &start, same_head);
             record_round_without(
                 rounds,
                 &start,
@@ -214,6 +214,19 @@ impl ReviewFlows {
             log::warn!("review flow: could not record the accepted review round: {error}");
         }
     }
+}
+
+fn accepted_for_earlier_rounds(
+    er_dir: &str,
+    rounds: &ReviewRounds,
+    start: &PendingRound,
+    same_head: impl Fn(&AcceptedFinding) -> bool,
+) -> std::collections::BTreeSet<String> {
+    accepted_ids_where(er_dir, |row| {
+        let counted =
+            (rounds.rounds.iter()).any(|round| round.late_blocking.contains(&row.finding.id));
+        row.accepted_at > start.started_at && (counted || !same_head(row))
+    })
 }
 
 fn accepted_ids_where(

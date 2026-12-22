@@ -14,7 +14,7 @@ ADR 0141 lets accepted findings outlive the head they were raised on, so Validat
 - **Validate takes only active accepted findings that are from an earlier head or have lost their place, and were not checked on this diff already.** Checking rows raised on this head would pay for an answer er already has.
 - **A run records the whole view's diff beside its own when it read less.** Ignored files and a file selection narrow the diff a run reads, so its hash never equals the view's. A row counts as raised on this head when either hash matches. Runs from before this record have only their own hash, so their rows are checked once.
 - **A check on a later head does not change an older round.** Accepting another finding rebuilds the round its run started in, and that round is about the code the run read.
-- **It is a job of its own**, beside the ones for the review and for GitHub comments, so a bucket with accepted findings and no general review can be validated.
+- **It is a job of its own**, beside the ones for the review and for GitHub comments, so a bucket with accepted findings and no general review can be validated. It carries its own copy of the current diff, because the bucket's copy is the one the review was made on, and checking expert findings needs that one.
 
 ## Considered Options
 

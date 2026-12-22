@@ -1189,3 +1189,47 @@ fn a_late_acceptance_finds_its_round_after_the_diff_came_back() {
         assert!(rounds.ledger.is_empty());
     });
 }
+
+#[test]
+fn a_round_keeps_counting_a_finding_accepted_before_it_started() {
+    use er_core::review_rounds::ReviewRound;
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+
+    for (accepted_at, blocking) in [("2026-10-22T00:00:00Z", 2), ("2026-10-23T00:02:00Z", 1)] {
+        with_fixture(|fixture| {
+            let hash = load_run(&fixture.paths()).unwrap().diff_hash;
+            er_store::sidecar_fixtures::write_sidecar_json::<
+                er_core::accepted_findings::AcceptedFindings,
+            >(
+                Path::new(&fixture.er_dir),
+                json!({"version": 1, "findings": [{
+                    "file": "file.txt", "run_finding_id": "other", "run_id": "first",
+                    "run_diff_hash": "first", "accepted_at": accepted_at,
+                    "finding": {"id": "arena-first-other", "severity": "high",
+                        "title": "Still open", "confidence": "confirmed"}
+                }]}),
+            );
+            update_review_rounds(&fixture.er_dir, |rounds| {
+                rounds.rounds = vec![
+                    ReviewRound {
+                        n: 1,
+                        diff_hash: "first".to_string(),
+                        started_at: "2026-10-20T00:00:00Z".to_string(),
+                        late_blocking: ["arena-first-other".to_string()].into(),
+                        ..ReviewRound::default()
+                    },
+                    ReviewRound {
+                        n: 2,
+                        diff_hash: hash.clone(),
+                        started_at: "2026-10-23T00:00:00Z".to_string(),
+                        ..ReviewRound::default()
+                    },
+                ];
+            })
+            .unwrap();
+            fixture.accept(&["kept"]).unwrap();
+            let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+            assert_eq!(rounds.rounds[1].blocking_open, blocking, "{accepted_at}");
+        });
+    }
+}

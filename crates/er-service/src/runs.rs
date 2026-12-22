@@ -329,8 +329,10 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     if !has_review && comment_count == 0 && to_check.is_empty() {
         return Err(refused("Nothing to validate"));
     }
-    let diff_hash =
+    let diff_hash = er_core::hash::compute_diff_hash(&raw);
+    if has_review || comment_count > 0 {
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
+    }
     let ports = &run.hooks.ports;
     let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
     let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
@@ -385,7 +387,15 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             .unwrap_or_default(),
         );
         let prompt = prompts::with_reviewed_ref_note(prompt, reviewed_ref.as_deref());
-        agent_in(run, target, root, "validate-accepted", &prompt)
+        let inputs = er_core::prepared_diff::ScopedInputs::new(&raw, &[]);
+        agent_in(
+            run,
+            target,
+            root,
+            "validate-accepted",
+            &prompt,
+            Some(inputs),
+        )
     };
     review.and(comments).and(accepted)
 }
@@ -450,7 +460,7 @@ pub(crate) fn agent(
     prompt: &str,
 ) -> Result<(), ErError> {
     let root = target.repo_root.clone();
-    agent_in(run, target, root, name, prompt)
+    agent_in(run, target, root, name, prompt, None)
 }
 
 fn agent_in(
@@ -459,6 +469,7 @@ fn agent_in(
     repo_root: String,
     name: &str,
     prompt: &str,
+    inputs: Option<er_core::prepared_diff::ScopedInputs>,
 ) -> Result<(), ErError> {
     let content = run.content;
     let config = (run.hooks.config)();
@@ -469,6 +480,7 @@ fn agent_in(
             prompt,
             repo_root,
             er_dir,
+            inputs,
             is_remote: content.context.is_remote,
             remote_repo: content.tab.remote_repo.clone(),
             config: &config,

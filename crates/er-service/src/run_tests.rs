@@ -605,7 +605,14 @@ fn an_accepted_check_leaves_the_review_alone() -> anyhow::Result<()> {
         );
         host.post(&workspace, Command::ReloadSidecars { key })
             .recv_timeout(WAIT)??;
+        let bucket = content.context.er_dir.clone();
+        er_store::kinds::prepared_inputs::ensure_diff_artifacts(&bucket, "the reviewed diff")
+            .map_err(|error| anyhow::anyhow!(error))?;
         let planned = validate();
+        assert_eq!(
+            er_store::kinds::prepared_inputs::read_diff_tmp(&bucket).unwrap(),
+            "the reviewed diff"
+        );
         let kinds = || -> Vec<String> {
             host.tasks()
                 .rows()
@@ -968,7 +975,7 @@ fn a_running_review_check_does_not_stop_the_accepted_one() -> anyhow::Result<()>
 fn a_check_on_a_branch_that_is_not_checked_out_reads_that_branch() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
         let agent = Agent::in_dir(dir);
-        let script = r#"pwd; printf '%s\n' "$1""#;
+        let script = r#"pwd; cat "$ER_JOB_STAGING/diff-tmp"; printf '%s\n' "$1""#;
         let host = ServiceHost::new(
             gated_ports(Arc::default()),
             agent.write_script_config(script),
@@ -988,7 +995,11 @@ fn a_check_on_a_branch_that_is_not_checked_out_reads_that_branch() -> anyhow::Re
                 .collect()
         };
         let told = "git show feature:<path>";
-        for (checkout, expected) in [(None, told), (Some(worktree.clone()), worktree.as_str())] {
+        for (checkout, expected) in [
+            (None, told),
+            (None, "+a-new"),
+            (Some(worktree.clone()), worktree.as_str()),
+        ] {
             let mut content = TabContent::clone(&*host.content(&workspace, key).unwrap());
             content.tab.local_branch_view = Some("feature".into());
             content.tab.checkout_root = checkout;
