@@ -51,8 +51,8 @@ describe("optimistic local-write call sites", () => {
     expect(bar).not.toContain('await app.cmd("resolve_thread"');
 
     const finding = component("InlineFinding.svelte");
+    expect(finding).toContain("void app.cmd(dismissCommand(");
     for (const command of [
-      "dismiss_finding",
       "update_thread_message",
       "update_finding_response",
       "delete_finding_response",
@@ -62,8 +62,8 @@ describe("optimistic local-write call sites", () => {
     ]) {
       expect(finding).toContain(`void app.cmd("${command}"`);
     }
+    expect(finding).not.toContain("await app.cmd(dismissCommand(");
     for (const command of [
-      "dismiss_finding",
       "update_thread_message",
       "update_finding_response",
       "delete_finding_response",
