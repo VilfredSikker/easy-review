@@ -111,6 +111,18 @@ fn disabling_a_learned_entry_rejects_it_and_enabling_does_not() {
 }
 
 #[test]
+fn disabling_a_users_entry_marks_it_edited_so_it_is_not_a_pending_proposal() {
+    let mut entries = vec![held("u", MemorySource::User, true)];
+    let disable = MemoryEdit::SetEnabled {
+        id: "u".into(),
+        enabled: false,
+    };
+    apply(&mut entries, disable).unwrap();
+    assert!(!entries[0].enabled);
+    assert!(entries[0].edited);
+}
+
+#[test]
 fn disabling_a_setup_entry_leaves_it_to_setup() {
     let mut entries = vec![held("s", MemorySource::Setup, true)];
     let disable = MemoryEdit::SetEnabled {

@@ -79,7 +79,7 @@ pub fn apply(entries: &mut Vec<MemoryEntry>, edit: MemoryEdit) -> Result<(), Edi
             let entry = find(entries, &id)?;
             if entry.enabled != enabled {
                 entry.enabled = enabled;
-                if !enabled && entry.source == MemorySource::Learned {
+                if !enabled && matches!(entry.source, MemorySource::Learned | MemorySource::User) {
                     entry.edited = true;
                 }
                 entry.updated_at = now_rfc3339();
