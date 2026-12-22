@@ -158,6 +158,30 @@ describe("the annotation writes", () => {
     expect(sent[0]).toMatchObject({ kind: "dismiss_finding", disposition: "does_not_matter", reason: null });
   });
 
+  it("send a remembered dismissal only with a reason and a removing answer", async () => {
+    const { sent, writes, settle } = harness(ai([], [finding(null)]));
+    const done = writes.route("dismiss_finding_and_remember", {
+      findingId: "f-1",
+      disposition: "intentional",
+      reason: "  the caller checks it ",
+    });
+    await settle();
+    await done;
+    await writes.route("dismiss_finding_and_remember", { findingId: "f-1", disposition: "wrong", reason: "  " });
+    await writes.route("dismiss_finding_and_remember", { findingId: "f-1", disposition: "fixed", reason: "guarded" });
+    await settle();
+    expect(sent).toEqual([
+      {
+        kind: "dismiss_finding_and_remember",
+        tab: TAB,
+        view: VIEW,
+        findingId: "f-1",
+        disposition: "intentional",
+        reason: "the caller checks it",
+      },
+    ]);
+  });
+
   it("paint nothing for the browser annotation writes, each sent as its command keyed to the painted view", async () => {
     const { sent, writes, settle } = harness(ai([]));
     const added = { url: "/a", selector: "#save", bbox: [1, 2, 3, 4], viewport: [800, 600], text: "moved", domContext: { tag: "button" } };

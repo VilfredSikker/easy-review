@@ -16,7 +16,7 @@ use super::parity::assert_frame;
 use super::parity::assert_json;
 use super::shell::Shell;
 use super::tests::{
-    fixture, key, loaded, path_of, service_sources, settle, settle_within, shell, shell_frame,
+    fixture, git, key, loaded, path_of, service_sources, settle, settle_within, shell, shell_frame,
 };
 use super::threads_tests::{
     active_key, args, both_on, draft_text, er_dir, settle_replies, state, step, type_text,
@@ -542,7 +542,29 @@ impl Answered {
 }
 
 fn answer_focused_finding(answer: &[KeyCode]) -> Answered {
+    answered(false, answer).0
+}
+
+fn remembered(store: &er_store::ArtifactStore) -> Vec<(String, bool)> {
+    er_store::kinds::memory::load_memory("acme", "widgets", store)
+        .map(|memory| {
+            memory
+                .entries
+                .into_iter()
+                .map(|entry| (entry.text, entry.enabled))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn answered(remote: bool, answer: &[KeyCode]) -> (Answered, Vec<(String, bool)>) {
     let repo = fixture(1);
+    if remote {
+        git(
+            repo.path(),
+            &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+        );
+    }
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
@@ -561,13 +583,15 @@ fn answer_focused_finding(answer: &[KeyCode]) -> Answered {
         let typed = shell.view().base_input.clone();
         settle_replies(&mut shell);
         let dir = er_dir(&shell);
-        Answered {
+        let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let answered = Answered {
             focused,
             findings: review_findings(&dir),
             records: dispositions(&dir),
             typed,
             mode: shell.view().input_mode,
-        }
+        };
+        (answered, remembered(&store))
     })
 }
 
@@ -1303,4 +1327,166 @@ fn detached_rows_take_focus_on_arrival_and_release_it_when_gone() {
     );
     assert_eq!(scene.state.focused_comment_id, None);
     assert_eq!(scene.state.focused_finding_id, None);
+}
+
+#[test]
+fn shift_w_then_a_reason_dismisses_and_remembers_why() {
+    let mut keys = vec![KeyCode::Char('W')];
+    keys.extend(typed("generated code"));
+    keys.push(KeyCode::Enter);
+    let (answered, memory) = answered(true, &keys);
+    assert_dismissed(&answered);
+    assert_eq!(
+        answered.records,
+        [("wrong".to_string(), Some("generated code".to_string()))]
+    );
+    assert_eq!(memory.len(), 1, "{memory:?}");
+    assert!(memory[0].1, "a remembered dismissal is written enabled");
+    assert!(
+        memory[0]
+            .0
+            .ends_with("dismissed as wrong. Reason given: generated code"),
+        "{memory:?}"
+    );
+}
+
+#[test]
+fn remembering_needs_a_reason_and_keeps_the_field_open() {
+    let keys = [KeyCode::Char('I'), KeyCode::Enter];
+    let (answered, memory) = answered(true, &keys);
+    assert_untouched(&answered);
+    assert_eq!(
+        answered.mode,
+        Mode::RememberReason(er_service::front_end::ai::DispositionKind::Intentional)
+    );
+    assert!(memory.is_empty());
+}
+
+#[test]
+fn a_plain_dismissal_remembers_nothing() {
+    let mut keys = vec![KeyCode::Char('w')];
+    keys.extend(typed("not reachable"));
+    keys.push(KeyCode::Enter);
+    let (answered, memory) = answered(true, &keys);
+    assert_dismissed(&answered);
+    assert!(memory.is_empty());
+}
+
+fn memory_rows(shell: &Shell) -> Vec<String> {
+    let page = shell.view().memory.as_ref();
+    let page = page.unwrap_or_else(|| panic!("the memory page is closed"));
+    page.rows.iter().map(|row| row.label.clone()).collect()
+}
+
+#[test]
+fn the_memory_page_adds_toggles_and_deletes_an_entry() {
+    let repo = fixture(1);
+    git(
+        repo.path(),
+        &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+    );
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        shell.handle_key(key(KeyCode::Char('M')));
+        assert!(matches!(
+            shell.view().overlay,
+            Some(super::tui_view::Overlay::Memory)
+        ));
+        settle_replies(&mut shell);
+        assert_eq!(memory_rows(&shell)[0], "Memory for acme/widgets: 0 entries");
+
+        shell.handle_key(key(KeyCode::Char('a')));
+        assert_eq!(shell.view().input_mode, Mode::MemoryText);
+        for code in typed("Prefer early returns") {
+            shell.handle_key(key(code));
+        }
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(
+            remembered(&store),
+            [("Prefer early returns".to_string(), true)]
+        );
+        assert_eq!(memory_rows(&shell)[1], "Prefer early returns");
+
+        shell.handle_key(key(KeyCode::Char(' ')));
+        settle_replies(&mut shell);
+        assert_eq!(
+            remembered(&store),
+            [("Prefer early returns".to_string(), false)]
+        );
+
+        shell.handle_key(key(KeyCode::Char('e')));
+        for _ in 0.."returns".len() {
+            shell.handle_key(key(KeyCode::Backspace));
+        }
+        for code in typed("exits") {
+            shell.handle_key(key(code));
+        }
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(
+            remembered(&store),
+            [("Prefer early exits".to_string(), false)]
+        );
+
+        shell.handle_key(key(KeyCode::Char('d')));
+        assert_eq!(
+            shell.view().input_mode,
+            Mode::Confirm(super::tui_view::Ask::DeleteMemory)
+        );
+        shell.handle_key(key(KeyCode::Char('y')));
+        settle_replies(&mut shell);
+        assert!(remembered(&store).is_empty());
+        assert_eq!(memory_rows(&shell)[0], "Memory for acme/widgets: 0 entries");
+
+        shell.handle_key(key(KeyCode::Esc));
+        assert!(shell.view().overlay.is_none());
+        assert!(shell.view().memory.is_none());
+    });
+}
+
+#[test]
+fn a_refused_memory_entry_keeps_the_typed_text_to_fix() {
+    let repo = fixture(1);
+    git(
+        repo.path(),
+        &["remote", "add", "origin", "git@github.com:acme/widgets.git"],
+    );
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        shell.handle_key(key(KeyCode::Char('M')));
+        settle_replies(&mut shell);
+
+        shell.handle_key(key(KeyCode::Char('a')));
+        shell.handle_key(key(KeyCode::Char('\u{200B}')));
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+
+        assert!(remembered(&store).is_empty());
+        assert_eq!(shell.view().input_mode, Mode::MemoryText);
+        let page = shell.view().memory.as_ref();
+        assert_eq!(page.map(|page| page.draft.as_str()), Some("\u{200B}"));
+
+        shell.handle_key(key(KeyCode::Backspace));
+        for code in typed("Prefer early returns") {
+            shell.handle_key(key(code));
+        }
+        shell.handle_key(key(KeyCode::Enter));
+        settle_replies(&mut shell);
+        assert_eq!(
+            remembered(&store),
+            [("Prefer early returns".to_string(), true)]
+        );
+        assert_eq!(shell.view().input_mode, Mode::Normal);
+        assert_eq!(
+            shell.view().memory.as_ref().map(|page| page.draft.as_str()),
+            Some("")
+        );
+    });
 }

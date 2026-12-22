@@ -161,6 +161,19 @@ pub struct RenderedMemory {
 }
 
 pub fn enabled_entries(entries: &[MemoryEntry]) -> RenderedMemory {
+    let (_, rendered) = admit(entries);
+    rendered
+}
+
+pub fn sent_entry_ids(entries: &[MemoryEntry]) -> Vec<&str> {
+    admit(entries)
+        .0
+        .into_iter()
+        .map(|entry| entry.id.as_str())
+        .collect()
+}
+
+fn admit(entries: &[MemoryEntry]) -> (Vec<&MemoryEntry>, RenderedMemory) {
     let mut ordered: Vec<&MemoryEntry> = entries
         .iter()
         .filter(|entry| entry.enabled && entry.source.is_known())
@@ -187,10 +200,9 @@ pub fn enabled_entries(entries: &[MemoryEntry]) -> RenderedMemory {
         text.push_str(&rendered);
         admitted += 1;
     }
-    RenderedMemory {
-        text,
-        omitted: ordered.len() - admitted,
-    }
+    let omitted = ordered.len() - admitted;
+    ordered.truncate(admitted);
+    (ordered, RenderedMemory { text, omitted })
 }
 
 pub const MEMORY_PROMPT_BEGIN: &str = "<<<ER_MEMORY_BEGIN>>>";

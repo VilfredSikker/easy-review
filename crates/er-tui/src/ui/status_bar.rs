@@ -780,7 +780,8 @@ pub fn bottom_bar_height(screen: &Screen, width: u16) -> u16 {
         | InputMode::RemoteUrl
         | InputMode::BaseBranch
         | InputMode::DismissReason { .. }
-        | InputMode::ReviewSummary => 1,
+        | InputMode::ReviewSummary
+        | InputMode::MemoryText => 1,
         InputMode::Normal => {
             let hints = build_hints(screen);
             let lines = pack_hint_lines(&hints, width as usize);
@@ -805,7 +806,7 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
                 ConfirmAction::DeleteComment { delete: false, .. } => {
                     "Close comment? (c) close (n/Esc) cancel".to_string()
                 }
-                ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (n/Esc) cancel".to_string(),
+                ConfirmAction::DismissFinding => "Dismiss finding: (f) fixed (w) wrong (i) intentional (m) doesn't matter (W/I/M) and remember why (n/Esc) cancel".to_string(),
                 ConfirmAction::ApplyFix { file, line } => {
                     format!("apply fix to {file}:{line}  y apply  Esc cancel")
                 }
@@ -834,6 +835,7 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
                 ConfirmAction::RemoveReviewComment => {
                     "Remove this comment from your pending review? (y/n)".to_string()
                 }
+                ConfirmAction::DeleteMemory => "Delete this memory entry? (y/n)".to_string(),
             };
             let spans = vec![
                 Span::styled(
@@ -958,6 +960,30 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
             let bar = Paragraph::new(Line::from(spans)).style(panel_bg);
             f.render_widget(bar, area);
         }
+        InputMode::MemoryText => {
+            let dim = ratatui::style::Style::default().fg(styles::DIM());
+            let spans = vec![
+                Span::styled(
+                    " memory ",
+                    ratatui::style::Style::default()
+                        .fg(styles::BG())
+                        .bg(styles::PURPLE())
+                        .add_modifier(ratatui::style::Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!(" {}", screen.chrome.remote_url_input),
+                    ratatui::style::Style::default().fg(styles::TEXT()),
+                ),
+                Span::styled("█", ratatui::style::Style::default().fg(styles::PURPLE())),
+                Span::styled("  ", ratatui::style::Style::default()),
+                Span::styled("Enter", styles::key_hint_style()),
+                Span::styled(" save  ", dim),
+                Span::styled("Esc", styles::key_hint_style()),
+                Span::styled(" cancel", dim),
+            ];
+            let bar = Paragraph::new(Line::from(spans)).style(panel_bg);
+            f.render_widget(bar, area);
+        }
         InputMode::ReviewSummary => {
             let dim = ratatui::style::Style::default().fg(styles::DIM());
             let spans = vec![
@@ -1043,10 +1069,14 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
             let bar = Paragraph::new(Line::from(spans)).style(panel_bg);
             f.render_widget(bar, area);
         }
-        InputMode::DismissReason { kind_label } => {
+        InputMode::DismissReason {
+            kind_label,
+            remember,
+        } => {
+            let verb = if *remember { "remember why" } else { "dismiss" };
             let spans = vec![
                 Span::styled(
-                    format!(" dismiss: {kind_label} "),
+                    format!(" {verb}: {kind_label} "),
                     ratatui::style::Style::default()
                         .fg(styles::BG())
                         .bg(styles::PURPLE())

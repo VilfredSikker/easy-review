@@ -5,8 +5,8 @@ use crate::settings::{
     ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
-    ArenaPlan, PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine,
-    TabKey,
+    ArenaPlan, MemoryEdit, PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged,
+    ReviewLine, TabKey,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -365,6 +365,17 @@ pub enum Command {
         finding_id: String,
         disposition: Disposition,
         reason: Option<String>,
+    },
+    DismissFindingAndRemember {
+        tab: TabKey,
+        view: PaintedView,
+        finding_id: String,
+        disposition: Disposition,
+        reason: String,
+    },
+    EditMemory {
+        remote: String,
+        edit: MemoryEdit,
     },
     SetFindingResolved {
         tab: TabKey,

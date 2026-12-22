@@ -172,6 +172,8 @@ pub enum After {
     Dismissed {
         kept: bool,
     },
+    Remembered,
+    Memory,
     FixApplied,
     Checklist {
         checked: bool,

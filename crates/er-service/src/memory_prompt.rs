@@ -7,7 +7,7 @@ pub fn memory_section(git: &dyn Git, repo_root: &str, remote_repo: Option<&str>)
     er_core::memory::render_memory_section(&memory.entries)
 }
 
-fn owner_repo(
+pub(crate) fn owner_repo(
     git: &dyn Git,
     repo_root: &str,
     remote_repo: Option<&str>,

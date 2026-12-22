@@ -34,6 +34,7 @@ pub mod log;
 pub mod marked_block;
 pub mod memory;
 pub mod memory_condense;
+pub mod memory_edits;
 pub mod memory_feedback;
 pub mod model_discovery;
 pub mod navigation;

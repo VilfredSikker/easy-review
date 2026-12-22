@@ -21,6 +21,7 @@ mod github;
 mod handoff;
 mod history;
 mod layers;
+mod memory_page;
 mod modes;
 mod open;
 mod open_hub;

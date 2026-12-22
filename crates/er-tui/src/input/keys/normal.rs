@@ -138,6 +138,7 @@ fn shared(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
         KeyCode::Char('g') => A::OpenGitHub,
         KeyCode::Char('v') => A::OpenVerifyHub,
         KeyCode::Char('?') => A::OpenHelpHub,
+        KeyCode::Char('M') => A::OpenMemory,
         KeyCode::Enter if tab.selected_diff_file.is_some_and(|f| f.compacted) => A::ToggleCompacted,
         KeyCode::Char('+' | '=') => A::ExpandContext,
         KeyCode::Char('-') => A::CollapseContext,

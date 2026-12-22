@@ -38,7 +38,7 @@ shape, the trust rule and the deterministic condense rule on 2026-12-19.
   `repeat_key` for a user entry remembered from a finding. A setup re-run, a
   second condense pass and a CI run in another storage root make the same id for
   the same entry, so they update one entry instead of adding a second. A user
-  entry with no finding, added on the Memory page or through `memory_add`, has
+  entry with no finding, added on the Memory page, has
   no such key: it gets a fresh unique id when it is created, so two entries
   never collide even when their text matches, and nothing ever re-creates it.
 - **Sources are setup, learned and user, and an unknown source survives.**
@@ -225,6 +225,52 @@ run directory, and a memory copy there is a new stored file. Professor prompts
 teach the change rather than judge it, so a list of what not to report does not
 apply. MCP review kits hand their review instructions to an agent outside er,
 and whether repository memory leaves er that way is the owner's call.
+
+## The Memory page and remembering a dismissal
+
+Only a person's own commands change memory: the Memory page in the TUI and the
+desktop, and "dismiss and remember why" on a finding. Both are service
+commands, so neither front end writes the file, and er-mcp and the browser
+frame carry no memory write.
+
+- **Remembering a dismissal is one command.** It answers the finding through
+  the same dismissal that records the Disposition, then writes a user entry
+  from that record, so the record and the entry carry one `repeat_key` and one
+  `recorded_at`. It needs a typed reason and an answer that removes the
+  finding. The inputs are checked before anything is written: the reason, the
+  answer, the tab's repository, that er still holds the finding's record, and
+  that the memory file can be locked and read for this repository. The
+  dismissal then runs under the memory file's lock. A failure after that point,
+  which is only the memory write itself, is reported after the dismissal has
+  landed, and says so.
+- **Remembering is the person's own command, so the entry is on.** The entry
+  is written enabled, because user entries are and the person typed the
+  reason. Remembering a finding whose entry the person had turned off turns it
+  back on: the toggle and the new remembering are both the person's, and the
+  newer one wins. An entry the person edited keeps their text. Its text is
+  `Do not report "<title>" in <file>: dismissed as <answer>. Reason given:
+  <reason>`, so the entry still reads on its own in a prompt where the finding
+  is not.
+- **What reaches an entry is visible text.** Typed text, and the finding's
+  title, file and reason copied into a remembered entry, lose the invisible
+  characters the prompt fence skips (bidi controls among them), and every other
+  control character but a newline becomes a space. A remembered entry is
+  enabled and carries AI-written text into later prompts, so nothing in it can
+  be hidden from the person reading the page.
+- **An edit makes the entry the person's.** Editing any entry's text sets
+  `edited`, so a later remembered dismissal of the same finding or a setup
+  re-run never overwrites what the person wrote. Disabling a learned entry also
+  sets it, which is the rejection the trust rule describes; disabling a setup
+  entry does not, so a re-run can still refresh its text.
+- **An entry longer than the prompt cap is refused.** An entry is never cut in
+  the prompt, so one over 4,096 bytes could never be sent.
+- **The page shows what the prompt leaves out.** Each row says whether the
+  prompt order admits it, and the page counts the enabled entries over the cap,
+  from the same admission the prompt uses.
+- **The desktop reads memory per repository.** The sidebar's owner publishes
+  `memory(remote)` like `analytics(remote)`: built on first read, rebuilt on
+  each publish, stamped only when it changed. A write from the TUI or the
+  condense rule reaches the page at the next publish.
 
 ## Considered Options
 

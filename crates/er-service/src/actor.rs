@@ -792,20 +792,39 @@ fn handle_command(
             finding_id,
             disposition,
             reason,
+            remember,
         } => {
+            let deps_off = deps.clone();
             let learn =
                 crate::memory_rule::learns_from(disposition).then(|| (deps.clone(), tx.clone()));
             spawn_ai_write(deps, state, tx, reply, context, move |context| {
-                crate::finding_writes::dismiss_finding(
+                crate::memory_page::dismiss_for_tab(
+                    deps_off.ports(),
                     context,
                     &finding_id,
                     disposition,
                     reason.as_deref(),
+                    remember,
                 )?;
                 if let Some((deps, tx)) = learn {
                     crate::memory_rule::after_dismissal(&deps, context, tx);
                 }
                 Ok(())
+            });
+        }
+        Command::ReadMemory { context } => {
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                Ok(Reply::Memory(crate::memory_page::read_for_tab(
+                    deps.ports(),
+                    &context,
+                )))
+            });
+        }
+        Command::EditMemory { context, edit } => {
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                crate::memory_page::edit_for_tab(deps.ports(), &context, edit).map(Reply::Memory)
             });
         }
         Command::ApplyFindingFix {

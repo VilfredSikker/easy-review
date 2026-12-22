@@ -137,6 +137,14 @@ pub enum Command {
         finding_id: String,
         disposition: er_core::dispositions::DispositionKind,
         reason: Option<String>,
+        remember: bool,
+    },
+    ReadMemory {
+        context: TabContext,
+    },
+    EditMemory {
+        context: TabContext,
+        edit: er_protocol::MemoryEdit,
     },
     SetFindingResolved {
         context: TabContext,
@@ -842,6 +850,7 @@ pub enum Reply {
     FlowAccepted {
         accepted: usize,
     },
+    Memory(er_protocol::Memory),
     #[cfg(test)]
     Pong,
     Tabs(crate::app_registry::TabsView),
