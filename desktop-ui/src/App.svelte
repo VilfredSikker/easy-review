@@ -29,6 +29,7 @@
   import ArenaOverlay from "$lib/components/arena/ArenaOverlay.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import PrUrlModal from "$lib/components/PrUrlModal.svelte";
+  import RepoSetupModal from "$lib/components/RepoSetupModal.svelte";
   import TabStrip from "$lib/components/TabStrip.svelte";
   import TopBar from "$lib/components/shell/TopBar.svelte";
   import ViewBar from "$lib/components/shell/ViewBar.svelte";
@@ -321,6 +322,7 @@
 </script>
 
 <PrUrlModal />
+<RepoSetupModal />
 
 {#if showFullWelcome}
   <EmptyState />

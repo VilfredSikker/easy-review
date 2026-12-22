@@ -518,6 +518,20 @@ pub enum Command {
     RunMemoryCondense {
         tab: TabKey,
     },
+    CheckRepoSetup {
+        root: String,
+        fresh: bool,
+    },
+    StartRepoSetup {
+        root: String,
+        commit: String,
+    },
+    DismissRepoSetup {
+        root: String,
+    },
+    AcceptRepoSetup {
+        root: String,
+    },
     GenerateDiagram {
         tab: TabKey,
         diagram_kind: String,

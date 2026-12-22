@@ -177,4 +177,13 @@ pub enum OverlayData<'a> {
         selected_ids: &'a HashSet<String>,
         detail_scroll: usize,
     },
+    RepoSetup {
+        setup: &'a er_protocol::RepoSetup,
+        pane: SetupPane,
+        progress: &'a [String],
+        scroll: usize,
+        auto: bool,
+    },
 }
+
+pub use super::setup::SetupPane;

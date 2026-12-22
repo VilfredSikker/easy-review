@@ -30,6 +30,8 @@ use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
 use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
 use crate::tasks::{self, refused, TaskHooks, TaskHost};
 
+pub mod offer;
+
 const PROGRESS_CAPACITY: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,11 +131,13 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
     let repo_root = ports
         .git
         .repo_root_in(dir)
-        .map_err(|error| anyhow::anyhow!("{dir} is not a git repository: {error}"))?;
+        .map_err(|error| anyhow::Error::msg(error.to_string()))
+        .with_context(|| format!("{dir} is not a git repository"))?;
     let (owner, repo) = ports
         .github
         .get_repo_info(&*ports.git, &repo_root)
-        .map_err(|error| anyhow::anyhow!("cannot tell which GitHub repository this is: {error}"))?;
+        .map_err(|error| anyhow::Error::msg(error.to_string()))
+        .context("cannot tell which GitHub repository this is")?;
     let default_branch = default_branch(&*ports.git, &repo_root)?;
     let er_dir =
         crate::tab_identity::local_branch_bucket_dir(&*ports.git, &repo_root, &default_branch)
@@ -271,13 +275,14 @@ pub(crate) fn run_headless_with(
 }
 
 pub fn start(host: &TaskHost, hooks: &TaskHooks, request: SetupRequest) -> Result<String, ErError> {
-    start_with(host, hooks, request, Arc::new(LocalJobSink))
+    start_with(host, hooks, request, None, Arc::new(LocalJobSink))
 }
 
 pub(crate) fn start_with(
     host: &TaskHost,
     hooks: &TaskHooks,
     request: SetupRequest,
+    oid: Option<String>,
     sink: Arc<dyn JobSink>,
 ) -> Result<String, ErError> {
     request.check()?;
@@ -293,7 +298,7 @@ pub(crate) fn start_with(
         std::thread::Builder::new()
             .spawn(move || {
                 let store = er_store::layout::store();
-                let outcome = run_setup(&SetupRun {
+                let run = SetupRun {
                     request: &request,
                     git: &ports.git,
                     github: &ports.github,
@@ -303,7 +308,11 @@ pub(crate) fn start_with(
                     sink: &*sink,
                     handle: control,
                     log: &log,
-                });
+                };
+                let outcome = match &oid {
+                    Some(oid) => run_setup_at(&run, oid),
+                    None => run_setup(&run),
+                };
                 if let Ok(outcome) = &outcome {
                     status(&log, outcome_line(outcome));
                     if let Ok(id) = id_rx.recv() {

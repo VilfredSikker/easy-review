@@ -395,6 +395,7 @@ pub(super) fn shell_on(ports: Ports, start: &Start, config_dir: &Path) -> Shell 
     // The goldens were drawn with no watcher and no automatic context pick.
     shell.watch_mut().on = false;
     shell.auto_context = Some(0);
+    shell.offers_setup = false;
     shell
 }
 
@@ -478,7 +479,10 @@ pub(super) fn save_session_of(
 }
 
 pub(super) fn loaded(shell: &Shell) -> bool {
-    shell.active_content().is_some()
+    shell.active_content().is_some_and(|content| {
+        let setup = shell.host().repo_setups().view(&content.tab.repo_root);
+        setup.status != er_protocol::RepoSetupStatus::Checking
+    })
 }
 
 #[test]

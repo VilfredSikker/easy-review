@@ -151,6 +151,38 @@ overwrites it. Instruction files over
 classifies new paths under a known kind can make an older build report files as
 removed, the same version flap as an unknown kind.
 
+## In the app
+
+The TUI and the desktop ask the service for a repository's setup state (never
+set up, stale, current, running, done or failed) and show it as a "Repo setup"
+row in the AI hub. The service checks a repository once, on a thread, when a
+front end first opens it: the plan, the re-run check and, for a stored profile,
+the summary of what setup wrote. A repository with no GitHub repository is
+unavailable and is not offered. The offer appears by itself once, only for a
+repository never set up or with changed instruction files, and names the commit
+and the agent-call count before anything runs. Because it arrives unasked, no
+default key starts it. The desktop focuses "Not now". The TUI ignores every key
+for 700 ms after the offer opens, so a key already on its way is not taken as a
+yes, and then starts it only on `Y`, which no normal-mode key uses; Enter starts
+a run only from a panel the person opened from the hub, which checks the
+repository again. Closing the offer dismisses it; so does starting a run. The
+dismissal lives in the service process, not on disk: no stored place records
+"not now" per repository, and adding one is a store-format change the owner has
+not decided, so a dismissed offer comes back the next time er starts. A desktop
+"Not now" also hides that repository's later offers in that window until er
+restarts.
+
+A run started in the app is the `setup` task (ADR 0074), started by the service
+from the plan it showed, so the front ends write nothing themselves (ADR 0073).
+Like `er setup`, it pins the commit the person saw: the start names that commit,
+the service refuses it and checks again when the held plan has moved on, and
+the task reads that commit even if the branch moves before it runs.
+Its progress is the task's status lines. When the task ends, the service checks
+the repository again and shows the summary: the profile, the setup memory
+entries and the risk rules. Accepting it only clears the result. Risk rules are
+edited in the desktop's existing Settings editor; the memory and the profile
+have no editor yet, so both show read-only, as the TUI shows all three.
+
 ## Consequences
 
 - **A huge repository fails the scan.** The tree listing at the default branch

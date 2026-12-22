@@ -20,6 +20,7 @@ mod reviewed;
 mod risk;
 mod session;
 mod settings;
+mod setup;
 mod sidebar;
 mod tabs;
 
@@ -81,6 +82,9 @@ pub use settings::{
     AiModel, AiProvider, ConfigFieldValue, ConfigHubField, DisplayConfig, FeatureFlags,
     ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, Settings, SettingsRows,
     UninstallOptions, UninstallPreview, UninstallTarget,
+};
+pub use setup::{
+    RepoSetup, RepoSetupMemory, RepoSetupPlan, RepoSetupRiskRule, RepoSetupStatus, RepoSetupSummary,
 };
 pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,

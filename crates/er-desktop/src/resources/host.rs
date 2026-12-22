@@ -118,6 +118,7 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             er_dir,
             run_id,
         } => super::flows::run(desktop, *tab, er_dir, run_id)?,
+        ResourceKey::RepoSetup { root } => super::setup::repo_setup(desktop, root),
     };
     Ok(Versioned {
         key,
@@ -160,6 +161,7 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::ReviewFlowRun { .. }
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
+        ResourceKey::RepoSetup { .. } => desktop.service.repo_setups().revision(),
         ResourceKey::Analytics { remote } => sidebar(desktop).analytics(remote).0,
         ResourceKey::Memory { remote } => sidebar(desktop).memory(remote).0,
         ResourceKey::Worktrees { root } => sidebar(desktop).worktrees(root).0,
@@ -433,6 +435,10 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::GenerateTour { .. }
         | Command::RunImportanceAgent { .. }
         | Command::RunMemoryCondense { .. }
+        | Command::CheckRepoSetup { .. }
+        | Command::StartRepoSetup { .. }
+        | Command::DismissRepoSetup { .. }
+        | Command::AcceptRepoSetup { .. }
         | Command::GenerateDiagram { .. }
         | Command::RunExpertReview { .. }
         | Command::RunScopedReview { .. }
@@ -657,6 +663,7 @@ pub enum Watched {
     UiAnnotations(TabKey),
     Log(TabKey),
     Jobs,
+    RepoSetup(String),
     /// A listed tab's `reviewed(tab)`: its marks, the file list they are
     /// counted over and the view, or its load failure.
     TabReviewed(TabKey),
@@ -688,6 +695,7 @@ impl Watched {
                 tab: er_service::wire_tab_key(*key),
             }),
             Self::Jobs => Some(ResourceKey::Jobs),
+            Self::RepoSetup(root) => Some(ResourceKey::RepoSetup { root: root.clone() }),
             Self::TabReviewed(key) => Some(ResourceKey::Reviewed {
                 tab: er_service::wire_tab_key(*key),
             }),
@@ -714,6 +722,14 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         (Watched::Panels, super::session::panels_version(desktop)),
         (Watched::Jobs, super::jobs::version(desktop)),
     ]);
+    let setups = desktop.service.repo_setups();
+    let setup_revision = setups.revision();
+    versions.extend(
+        setups
+            .roots()
+            .into_iter()
+            .map(|root| (Watched::RepoSetup(root), setup_revision)),
+    );
     let sidebar = sidebar(desktop).versions();
     versions.extend(sidebar.into_iter().map(|(key, v)| {
         let v = match &key {
