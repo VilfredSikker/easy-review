@@ -7,8 +7,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use er_core::change_facts::OwnedRepoRules;
 use er_core::config::ErConfig;
 use er_core::pr_bot::{
-    confirmed_findings, github_token_holders, missing_provider_keys, review_outcome,
-    stored_credentials, PrBotReport, ReviewOutcome,
+    askpass_holders, confirmed_findings, github_token_holders, missing_provider_keys,
+    review_outcome, stored_credentials, PrBotReport, ReviewOutcome,
 };
 use er_core::pr_bot_post::PrBotFindingInput;
 use er_core::review_flow::FlowState;
@@ -60,8 +60,12 @@ impl EnvVars {
             .filter(|value| !value.trim().is_empty())
     }
 
-    pub fn on_actions(&self) -> bool {
-        self.get("GITHUB_ACTIONS") == Some("true")
+    pub fn in_ci(&self) -> bool {
+        ["GITHUB_ACTIONS", "CI"].iter().any(|name| {
+            self.get(name).is_some_and(|value| {
+                value.trim().eq_ignore_ascii_case("true") || value.trim() == "1"
+            })
+        })
     }
 }
 
@@ -108,12 +112,12 @@ pub fn resolve_target(ports: &Ports, dir: &str, repo: Option<&str>, pr: u64) -> 
     })
 }
 
-pub fn refuse_stored_credential(ports: &Ports, repo_root: &str, on_actions: bool) -> Result<()> {
+pub fn refuse_stored_credential(ports: &Ports, repo_root: &str, in_ci: bool) -> Result<()> {
     let listing = ports
         .git
         .config_list_all(repo_root)
         .map_err(|error| anyhow!("cannot read this repository's git config: {error}"))?;
-    let found = stored_credentials(&listing, on_actions);
+    let found = stored_credentials(&listing, in_ci);
     if found.is_empty() {
         return Ok(());
     }
@@ -125,14 +129,23 @@ pub fn refuse_stored_credential(ports: &Ports, repo_root: &str, on_actions: bool
 }
 
 pub fn refuse_token_in_ci(env: &EnvVars) -> Result<()> {
-    if !env.on_actions() {
+    if !env.in_ci() {
         return Ok(());
     }
-    let held = github_token_holders(
+    let pairs = || {
         env.0
             .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str())),
-    );
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+    };
+    let askpass = askpass_holders(pairs());
+    if !askpass.is_empty() {
+        bail!(
+            "the review step sets {}, a program git would run to fetch a credential; unset it \
+             for the review step (ADR 0137)",
+            askpass.join(", ")
+        );
+    }
+    let held = github_token_holders(pairs());
     if held.is_empty() {
         return Ok(());
     }
@@ -153,7 +166,7 @@ pub fn preflight_agents(config: &ErConfig, env: &EnvVars) -> Result<()> {
              and Standard models. Install one (for example `claude`) and configure it in agents.toml"
         );
     }
-    if !env.on_actions() {
+    if !env.in_ci() {
         return Ok(());
     }
     let providers: Vec<(String, String)> = pools

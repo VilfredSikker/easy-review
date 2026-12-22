@@ -26,16 +26,26 @@ pub const GITHUB_TOKEN_VARS: [&str; 6] = [
 pub const GITHUB_TOKEN_PREFIXES: [&str; 6] =
     ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
 
+pub const ASKPASS_VARS: [&str; 2] = ["GIT_ASKPASS", "SSH_ASKPASS"];
+
 pub fn github_token_holders<'a>(env: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
     let mut names: Vec<String> = env
         .into_iter()
         .filter(|(name, value)| {
             let value = value.trim();
-            (GITHUB_TOKEN_VARS.contains(name) && !value.is_empty())
-                || GITHUB_TOKEN_PREFIXES
-                    .iter()
-                    .any(|prefix| value.starts_with(prefix))
+            (GITHUB_TOKEN_VARS.contains(name) && !value.is_empty()) || holds_github_token(value)
         })
+        .map(|(name, _)| name.to_string())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+pub fn askpass_holders<'a>(env: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
+    let mut names: Vec<String> = env
+        .into_iter()
+        .filter(|(name, value)| ASKPASS_VARS.contains(name) && !value.trim().is_empty())
         .map(|(name, _)| name.to_string())
         .collect();
     names.sort();
@@ -184,46 +194,36 @@ pub fn stored_credentials(listing: &str, ci: bool) -> Vec<String> {
         };
         let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
         let lower = key.to_ascii_lowercase();
+        let set = !value.trim().is_empty();
         let reason = if lower == "http.extraheader"
             || (lower.starts_with("http.") && lower.ends_with(".extraheader"))
         {
             Some("an http extraheader")
-        } else if (lower.starts_with("remote.")
-            && (lower.ends_with(".url") || lower.ends_with(".pushurl"))
-            && url_has_credential(value))
-            || (lower.starts_with("url.")
-                && (url_has_credential(url_section_target(key)) || url_has_credential(value)))
-        {
+        } else if url_has_credential(key) || url_has_credential(value) {
             Some("a URL with credentials")
         } else if holds_github_token(key) || holds_github_token(value) {
             Some("a GitHub token")
-        } else if ci
-            && lower.starts_with("credential.")
-            && lower.ends_with("helper")
-            && !value.trim().is_empty()
-        {
+        } else if ci && set && lower.starts_with("credential.") && lower.ends_with("helper") {
             Some("a credential helper")
+        } else if ci && set && lower == "core.askpass" {
+            Some("an askpass program")
+        } else if ci
+            && set
+            && (lower == "http.cookiefile"
+                || (lower.starts_with("http.") && lower.ends_with(".cookiefile")))
+        {
+            Some("an http cookie file")
         } else {
             None
         };
         if let Some(reason) = reason {
-            let shown = if lower.starts_with("url.") || holds_github_token(key) {
-                "url.<redacted>".to_string()
-            } else {
-                key.to_string()
-            };
-            let line = format!("{reason} ({scope} config {shown})");
+            let line = format!("{reason} ({scope} config {})", shown_key(key));
             if !found.contains(&line) {
                 found.push(line);
             }
         }
     }
     found
-}
-
-fn url_section_target(key: &str) -> &str {
-    let inner = key.get(4..).unwrap_or_default();
-    inner.rsplit_once('.').map_or(inner, |(target, _)| target)
 }
 
 fn holds_github_token(text: &str) -> bool {
@@ -236,19 +236,43 @@ fn holds_github_token(text: &str) -> bool {
         })
 }
 
+fn shown_key(key: &str) -> String {
+    let (Some((section, rest)), Some((_, name))) = (key.split_once('.'), key.rsplit_once('.'))
+    else {
+        return key.to_string();
+    };
+    if rest == name {
+        return key.to_string();
+    }
+    if section.eq_ignore_ascii_case("url")
+        || rest.contains('@')
+        || rest.contains("://")
+        || holds_github_token(rest)
+    {
+        format!("{section}.<redacted>.{name}")
+    } else {
+        key.to_string()
+    }
+}
+
 fn url_has_credential(text: &str) -> bool {
-    let parts: Vec<&str> = text.split("://").collect();
+    let lower = text.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split("://").collect();
     parts.windows(2).any(|pair| {
         let scheme = pair[0]
-            .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '.')
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '-')
             .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let authority = pair[1].split(['/', '?', '#']).next().unwrap_or_default();
+            .unwrap_or_default();
+        let authority = pair[1]
+            .trim_start_matches('/')
+            .split(|c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace())
+            .next()
+            .unwrap_or_default();
         let Some((userinfo, _)) = authority.rsplit_once('@') else {
             return false;
         };
-        !userinfo.is_empty() && (userinfo.contains(':') || scheme.starts_with("http"))
+        !userinfo.is_empty()
+            && (userinfo.contains(':') || scheme.ends_with("http") || scheme.ends_with("https"))
     })
 }
 
@@ -622,14 +646,12 @@ mod tests {
             found.iter().all(|line| !line.contains("SECRET")),
             "{found:?}"
         );
-        assert!(found[0].contains("local config http.https://github.com/.extraheader"));
+        assert!(found[0].contains("local config http.<redacted>.extraheader"));
         assert!(found[1].contains("worktree config"));
         assert!(found[4].contains("url.<redacted>"));
         assert!(found[5].contains("system config url.<redacted>"));
         assert!(found[6].contains("local config url.<redacted>"));
-        assert!(
-            found[7].contains("a GitHub token (local config http.https://github.com/.proxyauth)")
-        );
+        assert!(found[7].contains("a GitHub token (local config http.<redacted>.proxyauth)"));
 
         let in_ci = stored_credentials(
             &listing(&[
@@ -647,12 +669,133 @@ mod tests {
     }
 
     #[test]
+    fn a_username_only_token_anywhere_in_a_key_or_value_is_refused() {
+        let found = stored_credentials(
+            &listing(&[
+                (
+                    "global",
+                    "url.https://ghs_SECRET@github.com/.insteadOf\nhttps://github.com/",
+                ),
+                (
+                    "local",
+                    "URL.HTTPS://ghs_SECRET@GitHub.com/.PushInsteadOf\nhttps://github.com/",
+                ),
+                ("local", "lfs.url\nhttps://SECRET@lfs.example.com/o/r"),
+                (
+                    "local",
+                    "remote.origin.lfsurl\nHTTP://SECRET@lfs.example.com/o/r",
+                ),
+                (
+                    "local",
+                    "submodule.lib.url\nhttps://SECRET@github.com/o/lib",
+                ),
+                ("local", "http.https://SECRET@github.com/.sslverify\ntrue"),
+                ("local", "submodule.ssh.url\nssh://git@github.com/o/lib"),
+                ("local", "user.email\nme@example.com"),
+                ("local", "url.https://github.com/.insteadOf\ngh:"),
+            ]),
+            false,
+        );
+        assert_eq!(found.len(), 6, "{found:?}");
+        assert!(
+            found.iter().all(|line| !line.contains("SECRET")),
+            "{found:?}"
+        );
+        assert!(
+            found[0].contains("global config url.<redacted>.insteadOf"),
+            "{found:?}"
+        );
+        assert!(
+            found[1].contains("URL.<redacted>.PushInsteadOf"),
+            "{found:?}"
+        );
+        assert!(found[2].contains("local config lfs.url"), "{found:?}");
+        assert!(found[5].contains("http.<redacted>.sslverify"), "{found:?}");
+    }
+
+    #[test]
+    fn a_triple_slash_url_does_not_hide_its_userinfo() {
+        let found = stored_credentials(
+            &listing(&[
+                ("local", "remote.origin.url\nhttps:///SECRET@github.com/o/r"),
+                ("local", "remote.up.url\nHTTPS:////u:SECRET@github.com/o/r"),
+                (
+                    "global",
+                    "url.https:///SECRET@github.com/.insteadOf\nhttps://github.com/",
+                ),
+                ("local", "remote.plain.url\nhttps:///github.com/o/r"),
+            ]),
+            false,
+        );
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(
+            found.iter().all(|line| !line.contains("SECRET")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_subsection_holding_a_url_is_redacted() {
+        let found = stored_credentials(
+            &listing(&[(
+                "local",
+                "http.https://github.com/?token=SECRET.extraheader\nx",
+            )]),
+            false,
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(!found[0].contains("SECRET"), "{found:?}");
+        assert!(
+            found[0].contains("http.<redacted>.extraheader"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn askpass_and_cookie_files_are_refused_only_in_ci() {
+        let entries = listing(&[
+            ("global", "core.askPass\n/usr/bin/ask"),
+            ("local", "http.cookieFile\n/tmp/c"),
+            ("local", "http.https://github.com/.cookiefile\n/tmp/c"),
+            ("local", "core.askpass\n"),
+        ]);
+        assert!(stored_credentials(&entries, false).is_empty());
+        let found = stored_credentials(&entries, true);
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found[0].contains("askpass"), "{found:?}");
+        assert!(found[1].contains("cookie"), "{found:?}");
+        assert_eq!(
+            askpass_holders([
+                ("GIT_ASKPASS", "/x"),
+                ("SSH_ASKPASS", " "),
+                ("HOME", "/root")
+            ]),
+            vec!["GIT_ASKPASS".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_token_prefix_counts_at_a_word_boundary_anywhere_in_a_value() {
+        let holders = github_token_holders([
+            ("AUTH", "Bearer ghp_abc0123456789abcdefghij"),
+            ("URL", "https://x:gho_abc0123456789abcdefghij@github.com"),
+            ("LIST", "a,github_pat_abc0123456789abcdefghij"),
+            ("WORD", "aghp_abc0123456789abcdefghij"),
+            ("SNAKE", "my_ghs_abc0123456789abcdefghij"),
+        ]);
+        assert_eq!(
+            holders,
+            vec!["AUTH".to_string(), "LIST".to_string(), "URL".to_string()]
+        );
+    }
+
+    #[test]
     fn github_tokens_are_found_by_name_and_by_prefix() {
         let holders = github_token_holders([
             ("GITHUB_TOKEN", "x"),
             ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "y"),
-            ("INPUT_TOKEN", "ghs_abc"),
-            ("SOMETHING", " github_pat_abc"),
+            ("INPUT_TOKEN", "ghs_abc0123456789abcdefghij"),
+            ("SOMETHING", " github_pat_abc0123456789abcdefghij"),
             ("GH_TOKEN", ""),
             ("HOME", "/root"),
         ]);
