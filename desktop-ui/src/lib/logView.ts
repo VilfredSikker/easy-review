@@ -79,7 +79,7 @@ export function dispositionLabel(disposition: string | null): string {
   return disposition ? disposition.replace(/_/g, " ") : "";
 }
 
-export function eventLabel(event: Pick<LogEvent, "kind" | "author" | "disposition">): string {
+export function eventLabel(event: Pick<LogEvent, "kind" | "author" | "disposition" | "commit">): string {
   const disposition = dispositionLabel(event.disposition);
   switch (event.kind) {
     case "reply":
@@ -90,11 +90,26 @@ export function eventLabel(event: Pick<LogEvent, "kind" | "author" | "dispositio
       return disposition ? `resolved · ${disposition}` : "resolved";
     case "dismissed":
       return disposition ? `dismissed · ${disposition}` : "dismissed";
+    case "linked_commit":
+      return `commit ${shortSha(event.commit)}`;
   }
 }
 
 export function shortSha(sha: string | null): string {
   return sha ? sha.slice(0, 7) : "";
+}
+
+export function commitSubject(log: Log | null, sha: string | null): string {
+  if (!sha) return "";
+  const listed = (log?.entries ?? []).find(
+    (entry): entry is LogCommitEntry => entry.entry === "commit" && entry.sha.toLowerCase() === sha.toLowerCase(),
+  );
+  return listed?.subject ?? "";
+}
+
+export function linkedItemLabel(items: readonly Pick<LogItem, "id" | "kind">[], id: string): string {
+  const linked = items.find((item) => item.id === id);
+  return `→ ${linked ? ITEM_KIND_LABEL[linked.kind] : id}`;
 }
 
 export type LogKeyAction = "back" | "next" | "prev";

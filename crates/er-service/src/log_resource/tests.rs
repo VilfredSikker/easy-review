@@ -7,7 +7,7 @@ use super::{log_resource, log_version, LogCache};
 use crate::content::TabContent;
 use crate::front_end::TabKey;
 
-fn commit(hash: &str, date: &str) -> er_git::CommitInfo {
+pub(super) fn commit(hash: &str, date: &str) -> er_git::CommitInfo {
     serde_json::from_value(json!({
         "hash": hash, "short_hash": hash.chars().take(3).collect::<String>(), "subject": format!("commit {hash}"),
         "author": "dev", "date": date, "relative_date": "", "file_count": 0,
@@ -16,7 +16,7 @@ fn commit(hash: &str, date: &str) -> er_git::CommitInfo {
     .unwrap()
 }
 
-fn content_with(ai: serde_json::Value, commits: Vec<er_git::CommitInfo>) -> TabContent {
+pub(super) fn content_with(ai: serde_json::Value, commits: Vec<er_git::CommitInfo>) -> TabContent {
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     if let Some(questions) = ai.get("questions") {
         loaded.ai.questions = Some(serde_json::from_value(questions.clone()).unwrap());
@@ -44,7 +44,7 @@ fn rows(log: &wire::Log) -> Vec<(String, Option<wire::LogStatus>)> {
         .collect()
 }
 
-fn item<'a>(log: &'a wire::Log, id: &str) -> &'a wire::LogItem {
+pub(super) fn item<'a>(log: &'a wire::Log, id: &str) -> &'a wire::LogItem {
     log.entries
         .iter()
         .find_map(|entry| match entry {
@@ -54,7 +54,7 @@ fn item<'a>(log: &'a wire::Log, id: &str) -> &'a wire::LogItem {
         .unwrap()
 }
 
-fn question(id: &str, at: &str, resolved: bool) -> serde_json::Value {
+pub(super) fn question(id: &str, at: &str, resolved: bool) -> serde_json::Value {
     json!({ "id": id, "timestamp": at, "file": "src/a.rs", "hunk_index": null,
         "line_start": 3, "line_content": "let x = 1;", "text": id, "resolved": resolved })
 }
@@ -396,6 +396,10 @@ fn a_resolve_with_a_time_is_placed_at_it_among_the_replies() {
         [
             (
                 wire::LogEventKind::Resolved,
+                "2026-12-20T10:00:00Z".to_string()
+            ),
+            (
+                wire::LogEventKind::LinkedCommit,
                 "2026-12-20T10:00:00Z".to_string()
             ),
             (

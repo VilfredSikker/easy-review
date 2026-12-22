@@ -10,12 +10,14 @@
     ITEM_KIND_LABEL,
     NO_SAVED_CODE,
     STATUS_LABEL,
+    commitSubject,
     entryKey,
     eventLabel,
     isClosed,
     isItem,
     itemHeadline,
     itemLocation,
+    linkedItemLabel,
     logItems,
     logKeyAction,
     logStatusCounts,
@@ -133,6 +135,16 @@
             <span class="w-1.5 h-1.5 rounded-full shrink-0 bg-ink-300"></span>
             <span class="mono shrink-0 text-fg-3">{entry.short_sha}</span>
             <span class="truncate text-fg-3" title={entry.subject}>{entry.subject}</span>
+            {#each entry.items as id (id)}
+              <button
+                type="button"
+                class="shrink-0 px-1 rounded {selected?.id === id ? 'bg-row-select text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg'}"
+                title={id}
+                aria-pressed={selected?.id === id}
+                data-linked-item={id}
+                onclick={() => choose(id)}
+              >{linkedItemLabel(items, id)}</button>
+            {/each}
             <span class="ml-auto shrink-0">{entry.author}{#if entry.at} · <span title={entry.at}>{timeAgo(entry.at)}</span>{/if}</span>
           </div>
         {/if}
@@ -176,7 +188,10 @@
             {#each selected.events as event, i (event.id ?? `${event.kind}-${i}`)}
               <div class="grid gap-0.5 py-1 border-t border-hairline first-of-type:border-t-0" data-event={event.kind}>
                 <span class="flex items-center gap-1.5 text-[11.5px] text-fg-3">
-                  <span class="text-fg-2">{eventLabel(event)}</span>
+                  <span class="text-fg-2 shrink-0" title={event.commit ?? undefined}>{eventLabel(event)}</span>
+                  {#if event.kind === "linked_commit" && commitSubject(log, event.commit)}
+                    <span class="truncate text-fg-3">{commitSubject(log, event.commit)}</span>
+                  {/if}
                   {#if event.at}<span class="ml-auto shrink-0" title={event.at}>{timeAgo(event.at)}</span>{/if}
                 </span>
                 {#if event.body_markdown}

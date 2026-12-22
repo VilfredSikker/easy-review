@@ -130,6 +130,7 @@ fn history_ports() -> er_github::Ports {
         dels: 0,
         is_merge: false,
         diffstat_known: false,
+        er_items: Vec::new(),
     };
     let git = fake_git()
         .with_log_range(Ok(vec![commit]))

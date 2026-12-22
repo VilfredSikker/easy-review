@@ -1,11 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import type { Log, LogItem } from "$lib/types";
 import {
+  commitSubject,
   entryKey,
   eventLabel,
   isClosed,
   itemHeadline,
   itemLocation,
+  linkedItemLabel,
   logItems,
   logKeyAction,
   logStatusCounts,
@@ -39,7 +41,7 @@ function item(over: Partial<LogItem>): LogItem {
 const LOG: Log = {
   entries: [
     { entry: "item", ...item({ id: "a", status: "resolved" }) },
-    { entry: "commit", sha: "abcdef1234", short_sha: "abcdef1", subject: "Fix it", author: "dev", at: "2026-12-01T11:00:00Z" },
+    { entry: "commit", sha: "abcdef1234", short_sha: "abcdef1", subject: "Fix it", author: "dev", at: "2026-12-01T11:00:00Z", items: ["b"] },
     { entry: "item", ...item({ id: "b", status: "changed_since" }) },
     { entry: "item", ...item({ id: "c", status: "dismissed", kind: "finding" }) },
   ],
@@ -94,7 +96,7 @@ describe("the Log view", () => {
 
   it("names each event since, with its disposition", () => {
     const at = "";
-    const base = { at, body_markdown: "", id: null, disposition: null };
+    const base = { at, body_markdown: "", id: null, disposition: null, commit: null };
     expect(eventLabel({ ...base, kind: "reply", author: "AI" })).toBe("AI replied");
     expect(eventLabel({ ...base, kind: "reply", author: "" })).toBe("You replied");
     expect(eventLabel({ ...base, kind: "lines_changed", author: "" })).toBe("its lines changed since");
@@ -103,6 +105,21 @@ describe("the Log view", () => {
     expect(eventLabel({ ...base, kind: "dismissed", author: "", disposition: "does_not_matter" })).toBe(
       "dismissed · does not matter",
     );
+    expect(eventLabel({ ...base, kind: "linked_commit", author: "", commit: "abcdef1234" })).toBe("commit abcdef1");
+  });
+
+  it("names a linked commit by the subject the Log lists for it, and nothing when it is not listed", () => {
+    expect(commitSubject(LOG, "ABCDEF1234")).toBe("Fix it");
+    expect(commitSubject(LOG, "0000000000")).toBe("");
+    expect(commitSubject(LOG, null)).toBe("");
+    expect(commitSubject(null, "abcdef1234")).toBe("");
+  });
+
+  it("names each item a commit links by its kind, or by its id when the Log has no such item", () => {
+    const items = logItems(LOG);
+    expect(linkedItemLabel(items, "b")).toBe("→ Note");
+    expect(linkedItemLabel(items, "c")).toBe("→ Finding");
+    expect(linkedItemLabel(items, "gone")).toBe("→ gone");
   });
 });
 

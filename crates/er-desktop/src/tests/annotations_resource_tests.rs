@@ -28,7 +28,7 @@ fn ports() -> er_github::Ports {
     er_github::Ports { git, github }
 }
 
-fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+pub(super) fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;
     while !ready() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -36,7 +36,10 @@ fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
-fn content(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> Arc<TabContent> {
+pub(super) fn content(
+    state: &DesktopState,
+    (key, tab): &(TabKey, TabDescriptor),
+) -> Arc<TabContent> {
     state
         .service
         .tab_content(*key, tab)
@@ -78,7 +81,7 @@ pub(super) fn branch_view_of_a_pr(
     (state, entry)
 }
 
-fn stamp_ahead(path: &Path) {
+pub(super) fn stamp_ahead(path: &Path) {
     let ahead = std::time::SystemTime::now() + Duration::from_secs(5);
     let file = std::fs::OpenOptions::new().write(true).open(path);
     let stamped = file.and_then(|file| file.set_modified(ahead));
