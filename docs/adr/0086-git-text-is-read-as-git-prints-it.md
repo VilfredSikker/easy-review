@@ -6,6 +6,9 @@ _Area: git-github._
 
 ## Choices that would surprise a reader
 
+- Every patch is asked for with fixed `a/` and `b/` prefixes and `core.quotePath=false`, because a user's `diff.noprefix` or `diff.mnemonicPrefix` otherwise changes the line a file's path is read from. Names are still unquoted when parsed: git always quotes a name holding a quote, a backslash or a control character, and the diff `gh` returns is made with settings `er` does not choose.
+- A hunk ends where its own header counts say it does. A deleted line starting `-- ` prints as `--- `, the same as a file header, and only the counts tell the two apart.
+- An untracked file over a few megabytes is listed with its size and modification time and its content is left unread. Every refresh would otherwise copy the whole file, and the two values still move the file's hash when it is edited.
 - Blame for a commit range attributes added lines from `git blame <start>..<end>`; lines whose blame stops at the boundary existed before the range and stay unattributed. Deleted lines come from `git blame --reverse`, which names the last commit a line still existed in, and the commit that removed it is that commit's first-parent successor. That successor is exact on linear history and a best guess across merges, so deleted-line attribution is best-effort and its failure never fails the added side.
 - Blame without a range start runs with `--root`; without it git reports a root commit as a boundary and its lines would go unattributed.
 - Porcelain blame repeats the `<sha> <orig> <final>` header before every line but names `boundary` only the first time a commit appears, so the boundary flag is applied after the whole output is read.

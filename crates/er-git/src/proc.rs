@@ -1,22 +1,93 @@
 //! ADR 0093
 
-use std::io::Read;
-use std::process::{Command, Output, Stdio};
+use std::io::{Read, Write};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 pub const GH_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub const GIT_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub const GIT_PUSH_TIMEOUT: Duration = Duration::from_mins(10);
+
+pub const GIT_LOCAL_TIMEOUT: Duration = Duration::from_secs(20);
+
 pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result<Output> {
+    run(cmd, timeout, None, kill_child)
+}
+
+pub fn run_with_input(
+    cmd: &mut Command,
+    input: Vec<u8>,
+    timeout: Duration,
+) -> std::io::Result<Output> {
+    run(cmd, timeout, Some(input), kill_child)
+}
+
+pub fn run_group_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result<Output> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    if std::env::var_os("SSH_ASKPASS_REQUIRE").is_none() {
+        cmd.env("SSH_ASKPASS_REQUIRE", "force");
+    }
+    run(cmd, timeout, None, kill_group)
+}
+
+fn kill_child(child: &mut Child) {
+    let _ = child.kill();
+}
+
+fn kill_group(child: &mut Child) {
+    #[cfg(unix)]
+    for signal in ["TERM", "KILL"] {
+        signal_group(child.id(), signal);
+    }
+    let _ = child.kill();
+}
+
+#[cfg(unix)]
+fn signal_group(leader: u32, signal: &str) {
+    for bin in ["/bin/kill", "/usr/bin/kill"] {
+        let ran = Command::new(bin)
+            .args(["-s", signal, "--", &format!("-{leader}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok();
+        if ran {
+            return;
+        }
+    }
+}
+
+fn run(
+    cmd: &mut Command,
+    timeout: Duration,
+    input: Option<Vec<u8>>,
+    kill: fn(&mut Child),
+) -> std::io::Result<Output> {
+    let stdin = if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     cmd.env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     let mut child = cmd.spawn()?;
+
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&input);
+        });
+    }
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -29,7 +100,7 @@ pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result
             Some(status) => break status,
             None => {
                 if start.elapsed() >= timeout {
-                    let _ = child.kill();
+                    kill(&mut child);
                     let _ = child.wait();
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
@@ -243,6 +314,26 @@ mod tests {
         let out = run_with_timeout(&mut cmd, GH_TIMEOUT)
             .expect("a 200 KB result is not a stalled command");
         assert_eq!(out.stdout.len(), 200_000);
+    }
+
+    #[test]
+    fn input_larger_than_the_pipe_buffer_is_echoed_back() {
+        let input = vec![b'x'; 400_000];
+        let out = run_with_input(&mut Command::new("cat"), input.clone(), GH_TIMEOUT).unwrap();
+        assert!(out.stdout == input, "{} bytes", out.stdout.len());
+    }
+
+    #[test]
+    fn a_child_that_never_reads_its_input_still_times_out() {
+        let start = Instant::now();
+        let error = run_with_input(
+            Command::new("sleep").arg("30"),
+            vec![b'x'; 400_000],
+            Duration::from_millis(150),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

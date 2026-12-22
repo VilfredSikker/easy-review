@@ -238,6 +238,25 @@ pub fn gh_pr_commit_shas_remote(owner: &str, repo: &str, number: u64) -> Result<
 }
 
 impl CliGitHub {
+    fn merge_base_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        base_sha: &str,
+        head_sha: &str,
+    ) -> Result<String, GhError> {
+        let path =
+            format!("repos/{owner}/{repo}/compare/{base_sha}...{head_sha}?per_page=1&page=2");
+        let out = self.run_gh_args(&["api", &path, "--jq", ".merge_base_commit.sha"], None)?;
+        let sha = String::from_utf8_lossy(&out.body).trim().to_string();
+        if !er_core::preview_key::valid_oid(&sha) {
+            return Err(GhError::Local {
+                message: format!("GitHub named no merge base for {base_sha}...{head_sha}"),
+            });
+        }
+        Ok(sha)
+    }
+
     fn pr_diff_via_clone(
         &self,
         git: &dyn Git,
@@ -246,6 +265,7 @@ impl CliGitHub {
         number: u64,
     ) -> Result<String, GhError> {
         let (base_sha, head_sha) = self.commit_shas_remote(owner, repo, number)?;
+        let merge_base = self.merge_base_remote(owner, repo, &base_sha, &head_sha)?;
         let repo_url = format!("https://github.com/{owner}/{repo}.git");
         let tmp_dir = tempfile::Builder::new()
             .prefix("er-remote-")
@@ -275,7 +295,7 @@ impl CliGitHub {
             }
         }
 
-        match git.fetch(&tmp_path, &["--depth=1", "origin", &base_sha, &head_sha]) {
+        match git.fetch(&tmp_path, &["--depth=1", "origin", &merge_base, &head_sha]) {
             Ok(()) => {}
             Err(GitError::Failed { stderr, .. }) => {
                 return Err(GhError::Local {
@@ -289,7 +309,7 @@ impl CliGitHub {
             }
         }
 
-        let diff = match git.diff_revs(&tmp_path, &[&base_sha, &head_sha]) {
+        let diff = match git.diff_revs(&tmp_path, &[&merge_base, &head_sha]) {
             Ok(diff) => diff,
             Err(e) => {
                 drop(tmp_dir);
@@ -484,6 +504,85 @@ mod tests {
     use super::*;
     use crate::testing::ScriptedRunner;
     use std::sync::Arc;
+
+    fn too_large_pr(answers: &[(&[&str], &str)]) -> (Arc<ScriptedRunner>, CliGitHub) {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "pr", "view"],
+            Ok(ScriptedRunner::output(
+                0,
+                r#"{"additions":1,"deletions":0,"files":1}"#,
+                "",
+            )),
+        );
+        runner.script(
+            &["gh", "pr", "diff"],
+            Ok(ScriptedRunner::output(
+                1,
+                "",
+                "gh: HTTP 406: the diff exceeded the maximum number of files",
+            )),
+        );
+        for (prefix, stdout) in answers {
+            runner.script(prefix, Ok(ScriptedRunner::output(0, *stdout, "")));
+        }
+        let github = CliGitHub::new(runner.clone());
+        (runner, github)
+    }
+
+    #[test]
+    fn the_clone_fallback_diffs_the_merge_base_against_the_head() {
+        let (runner, github) = too_large_pr(&[
+            (&["gh", "pr", "view"], "ba5e\tbead"),
+            (&["gh", "api"], "f0f0\n"),
+        ]);
+        let git = er_git::FakeGit::default()
+            .with_shallow_clone(Ok(()))
+            .with_fetch(Ok(()))
+            .with_diff_revs(Ok("the diff".into()));
+
+        assert_eq!(
+            github.pr_diff_remote(&git, "o", "r", 7).unwrap(),
+            "the diff"
+        );
+
+        let calls = git.calls();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("diff_revs(") && c.contains(r#"["f0f0", "bead"]"#)),
+            "{calls:?}"
+        );
+        assert!(!calls.iter().any(|c| c.contains("ba5e")), "{calls:?}");
+        assert!(
+            runner
+                .calls()
+                .iter()
+                .flatten()
+                .any(|arg| arg.starts_with("repos/o/r/compare/ba5e...bead")),
+            "{:?}",
+            runner.calls()
+        );
+    }
+
+    #[test]
+    fn the_clone_fallback_refuses_a_merge_base_that_is_not_a_commit() {
+        for answer in ["", "null", "--output=x"] {
+            let (_runner, github) = too_large_pr(&[
+                (&["gh", "pr", "view"], "ba5e\tbead"),
+                (&["gh", "api"], answer),
+            ]);
+            let git = er_git::FakeGit::default()
+                .with_shallow_clone(Ok(()))
+                .with_fetch(Ok(()))
+                .with_diff_revs(Ok("the diff".into()));
+            assert!(
+                github.pr_diff_remote(&git, "o", "r", 7).is_err(),
+                "{answer:?}"
+            );
+            assert!(git.calls().is_empty(), "{:?}", git.calls());
+        }
+    }
 
     #[test]
     fn blob_batch_args_send_every_path_as_a_variable() {

@@ -149,6 +149,28 @@ fn detect_base_branch_impl(repo_root: Option<&str>) -> Result<String, GitError> 
     Ok("main".to_string())
 }
 
+pub(crate) fn patch_command(subcommand: &str, dir: &str) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(dir).args([
+        "-c",
+        "core.quotePath=false",
+        subcommand,
+        "--no-color",
+        "--no-ext-diff",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ]);
+    command
+}
+
+fn nul_separated(bytes: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(bytes)
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+        .collect()
+}
+
 pub(crate) fn git_diff_raw(
     mode: &str,
     base: &str,
@@ -162,27 +184,14 @@ pub(crate) fn git_diff_raw(
     let merge_base_ref = format!("{}...{}", base, head);
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
     let args: Vec<&str> = match mode {
-        "branch" => vec![
-            "diff",
-            &merge_base_ref,
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ],
-        "unstaged" => vec!["diff", &unified_arg, "--no-color", "--no-ext-diff"],
-        "staged" => vec![
-            "diff",
-            "--staged",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ],
+        "branch" => vec![&merge_base_ref, &unified_arg],
+        "unstaged" => vec![&unified_arg],
+        "staged" => vec!["--staged", &unified_arg],
         _ => return Err(invalid(format!("Unknown diff mode: {mode}"))),
     };
 
-    let output = Command::new("git")
+    let output = patch_command("diff", repo_root)
         .args(&args)
-        .current_dir(repo_root)
         .output()
         .map_err(|e| spawn_error("Failed to run git diff", e))?;
 
@@ -215,30 +224,15 @@ pub(crate) fn git_diff_raw_file(
         context_lines.unwrap_or(crate::DEFAULT_CONTEXT_LINES)
     );
     let mut args: Vec<&str> = match mode {
-        "branch" => vec![
-            "diff",
-            &merge_base_ref,
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-            "--",
-        ],
-        "unstaged" => vec!["diff", &unified_arg, "--no-color", "--no-ext-diff", "--"],
-        "staged" => vec![
-            "diff",
-            "--staged",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-            "--",
-        ],
+        "branch" => vec![&merge_base_ref, &unified_arg, "--"],
+        "unstaged" => vec![&unified_arg, "--"],
+        "staged" => vec!["--staged", &unified_arg, "--"],
         _ => return Err(invalid(format!("Unknown diff mode: {mode}"))),
     };
     args.push(path);
 
-    let output = Command::new("git")
+    let output = patch_command("diff", repo_root)
         .args(&args)
-        .current_dir(repo_root)
         .output()
         .map_err(|e| spawn_error("Failed to run git diff for single file", e))?;
 
@@ -262,7 +256,13 @@ pub(crate) fn append_untracked_synthetic_diffs(
     }
     let mut combined = combined;
     for path in untracked {
-        if let Ok(content) = std::fs::read_to_string(std::path::Path::new(repo_root).join(&path)) {
+        let full_path = Path::new(repo_root).join(&path);
+        let Some(meta) = std::fs::metadata(&full_path).ok().filter(|m| m.is_file()) else {
+            continue;
+        };
+        if meta.len() > UNTRACKED_READ_LIMIT {
+            combined.push_str(&unread_new_file_diff(&path, &meta));
+        } else if let Ok(content) = std::fs::read_to_string(&full_path) {
             combined.push_str(&synthetic_new_file_diff(&path, &content));
         }
     }
@@ -271,27 +271,56 @@ pub(crate) fn append_untracked_synthetic_diffs(
 
 fn untracked_files(repo_root: &str) -> Result<Vec<String>, GitError> {
     let output = Command::new("git")
-        .args(["ls-files", "--others", "--exclude-standard"])
+        .args(["ls-files", "-z", "--others", "--exclude-standard"])
         .current_dir(repo_root)
         .output()
         .map_err(|e| spawn_error("Failed to list untracked files", e))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect())
+    Ok(nul_separated(&output.stdout))
+}
+
+const UNTRACKED_READ_LIMIT: u64 = 4 * 1024 * 1024;
+
+fn patch_name(side: &str, path: &str) -> String {
+    if !path.contains(|c: char| matches!(c, '"' | '\\') || c.is_ascii_control()) {
+        return format!("{side}/{path}");
+    }
+    let mut quoted = format!("\"{side}/");
+    for c in path.chars() {
+        match c {
+            '"' | '\\' => quoted.extend(['\\', c]),
+            c if c.is_ascii_control() => quoted.push_str(&format!("\\{:03o}", u32::from(c))),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+fn new_file_header(path: &str) -> String {
+    let (old, new) = (patch_name("a", path), patch_name("b", path));
+    format!("diff --git {old} {new}\nnew file mode 100644\n")
+}
+
+fn unread_new_file_diff(path: &str, meta: &std::fs::Metadata) -> String {
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_nanos());
+    format!(
+        "{}Untracked file left unread: {} bytes, modified {modified}\n",
+        new_file_header(path),
+        meta.len()
+    )
 }
 
 fn synthetic_new_file_diff(path: &str, content: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
     let count = lines.len();
-    let mut diff = String::new();
-    diff.push_str(&format!("diff --git a/{path} b/{path}\n"));
-    diff.push_str("new file mode 100644\n");
+    let mut diff = new_file_header(path);
     diff.push_str("--- /dev/null\n");
-    diff.push_str(&format!("+++ b/{path}\n"));
+    diff.push_str(&format!("+++ {}\n", patch_name("b", path)));
     diff.push_str(&format!("@@ -0,0 +1,{count} @@\n"));
     for line in &lines {
         diff.push_str(&format!("+{line}\n"));
@@ -301,17 +330,12 @@ fn synthetic_new_file_diff(path: &str, content: &str) -> String {
 
 pub(crate) fn unmerged_files(repo_root: &str) -> Result<Vec<String>, GitError> {
     let output = Command::new("git")
-        .args(["diff", "--name-only", "--diff-filter=U"])
+        .args(["diff", "-z", "--name-only", "--diff-filter=U"])
         .current_dir(repo_root)
         .output()
         .map_err(|e| spawn_error("Failed to list unmerged files", e))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect())
+    Ok(nul_separated(&output.stdout))
 }
 
 pub(crate) fn is_merge_in_progress(repo_root: &str) -> bool {
@@ -337,16 +361,8 @@ pub(crate) fn git_diff_conflicts(repo_root: &str) -> Result<String, GitError> {
     let mut combined = String::new();
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
 
-    let staged_output = Command::new("git")
-        .args([
-            "diff",
-            "--cached",
-            "HEAD",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ])
-        .current_dir(repo_root)
+    let staged_output = patch_command("diff", repo_root)
+        .args(["--cached", "HEAD", &unified_arg])
         .output()
         .map_err(|e| spawn_error("Failed to run git diff --cached HEAD", e))?;
 
@@ -358,17 +374,8 @@ pub(crate) fn git_diff_conflicts(repo_root: &str) -> Result<String, GitError> {
 
     let unmerged = unmerged_files(repo_root)?;
     for file in &unmerged {
-        let output = Command::new("git")
-            .args([
-                "diff",
-                "HEAD",
-                &unified_arg,
-                "--no-color",
-                "--no-ext-diff",
-                "--",
-                file,
-            ])
-            .current_dir(repo_root)
+        let output = patch_command("diff", repo_root)
+            .args(["HEAD", &unified_arg, "--", file])
             .output()
             .map_err(|e| {
                 spawn_error(
@@ -490,11 +497,15 @@ pub(crate) fn git_stage_all(repo_root: &str) -> Result<(), GitError> {
 }
 
 pub(crate) fn git_push(repo_root: &str) -> Result<String, GitError> {
-    let output = Command::new("git")
-        .args(["push"])
-        .current_dir(repo_root)
-        .output_timed(crate::proc::GIT_FETCH_TIMEOUT)
-        .map_err(|e| spawn_error("Failed to run git push", e))?;
+    git_push_within(repo_root, crate::proc::GIT_PUSH_TIMEOUT)
+}
+
+fn git_push_within(repo_root: &str, timeout: std::time::Duration) -> Result<String, GitError> {
+    let output = crate::proc::run_group_with_timeout(
+        Command::new("git").arg("push").current_dir(repo_root),
+        timeout,
+    )
+    .map_err(|e| spawn_error(format!("Failed to run git push: {e}"), e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -511,9 +522,8 @@ pub(crate) fn git_diff_raw_range(
 ) -> Result<String, GitError> {
     let range = format!("{}..{}", from, to);
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .args(["diff", &range, &unified_arg, "--no-color", "--no-ext-diff"])
-        .current_dir(repo_root)
+    let output = patch_command("diff", repo_root)
+        .args([&range, &unified_arg])
         .output()
         .map_err(|e| spawn_error("Failed to run git diff for range", e))?;
 
@@ -545,15 +555,8 @@ pub(crate) fn git_diff_checkout_against_base(root: &str, base: &str) -> Result<S
         .to_string();
 
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .args([
-            "diff",
-            &merge_base,
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ])
-        .current_dir(root)
+    let output = patch_command("diff", root)
+        .args([&merge_base, &unified_arg])
         .output()
         .map_err(|e| spawn_error("failed to run git diff <merge-base>", e))?;
     if !output.status.success() {
@@ -570,9 +573,8 @@ pub(crate) fn git_diff_against_branch(
     branch: &str,
 ) -> Result<String, GitError> {
     let spec = format!("{base}...{branch}");
-    let output = Command::new("git")
-        .args(["diff", "--no-color", "--no-ext-diff", &spec])
-        .current_dir(root)
+    let output = patch_command("diff", root)
+        .arg(&spec)
         .output()
         .map_err(|e| spawn_error("failed to run git diff <base>...<branch>", e))?;
     if !output.status.success() {
@@ -857,15 +859,8 @@ fn parse_shortstat(line: &str) -> (usize, usize, usize) {
 
 pub(crate) fn git_diff_commit(hash: &str, repo_root: &str) -> Result<String, GitError> {
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .args([
-            "diff",
-            &format!("{}^..{}", hash, hash),
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ])
-        .current_dir(repo_root)
+    let output = patch_command("diff", repo_root)
+        .args([&format!("{}^..{}", hash, hash), &unified_arg])
         .output()
         .map_err(|e| spawn_error("Failed to run git diff for commit", e))?;
 
@@ -873,17 +868,8 @@ pub(crate) fn git_diff_commit(hash: &str, repo_root: &str) -> Result<String, Git
         return Ok(String::from_utf8_lossy(&output.stdout).to_string());
     }
 
-    let output = Command::new("git")
-        .args([
-            "diff-tree",
-            "-p",
-            "--root",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-            hash,
-        ])
-        .current_dir(repo_root)
+    let output = patch_command("diff-tree", repo_root)
+        .args(["-p", "--root", &unified_arg, hash])
         .output()
         .map_err(|e| spawn_error("Failed to run git diff-tree for root commit", e))?;
 
@@ -968,35 +954,18 @@ pub(crate) fn gitignored_paths(
     repo_root: &str,
     paths: &[String],
 ) -> std::collections::HashSet<String> {
-    use std::collections::HashSet;
-    use std::io::Write;
-    use std::process::Stdio;
-
     if paths.is_empty() {
-        return HashSet::new();
+        return std::collections::HashSet::new();
     }
-    let mut child = match Command::new("git")
-        .args(["check-ignore", "-z", "--stdin"])
-        .current_dir(repo_root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(_) => return HashSet::new(),
-    };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(paths.join("\0").as_bytes());
-    }
-    let Ok(output) = child.wait_with_output() else {
-        return HashSet::new();
-    };
-    String::from_utf8_lossy(&output.stdout)
-        .split('\0')
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .collect()
+    crate::proc::run_with_input(
+        Command::new("git")
+            .args(["check-ignore", "-z", "--stdin"])
+            .current_dir(repo_root),
+        paths.join("\0").into_bytes(),
+        crate::proc::GIT_LOCAL_TIMEOUT,
+    )
+    .map(|output| nul_separated(&output.stdout).into_iter().collect())
+    .unwrap_or_default()
 }
 
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
@@ -1247,14 +1216,7 @@ pub(crate) fn git_paths_present_at(
     let output = crate::proc::run_with_bounded_stdout(
         Command::new("git")
             .current_dir(root)
-            .args([
-                "-c",
-                "core.quotePath=false",
-                "ls-tree",
-                "--name-only",
-                rev,
-                "--",
-            ])
+            .args(["ls-tree", "-z", "--name-only", rev, "--"])
             .args(paths),
         std::time::Duration::from_secs(5),
         64 * 1024,
@@ -1266,12 +1228,7 @@ pub(crate) fn git_paths_present_at(
             stderr: String::new(),
         });
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect())
+    Ok(nul_separated(&output.stdout))
 }
 
 pub(crate) fn git_blob_oids_at(
@@ -1378,11 +1335,9 @@ pub(crate) fn git_update_ref(root: &str, name: &str, target: &str) -> Result<(),
 
 pub(crate) fn git_diff_revs(root: &str, revs: &[&str]) -> Result<String, GitError> {
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .arg("diff")
+    let output = patch_command("diff", root)
         .args(revs)
-        .args([&unified_arg, "--no-color", "--no-ext-diff"])
-        .current_dir(root)
+        .arg(&unified_arg)
         .output()
         .map_err(|e| spawn_error("Failed to run git diff", e))?;
 
@@ -2185,6 +2140,43 @@ mod tests {
         assert!(diff.contains("new file mode 100644"));
         assert!(diff.contains("+line one"));
         assert!(diff.contains("+line two"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_push_past_its_limit_stops_the_hook_too() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let run = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+        };
+        run(&["init", "-q", "--bare", "remote"]);
+        run(&["init", "-q", "-b", "main", "repo"]);
+        run(&["-C", "repo", "commit", "-q", "--allow-empty", "-m", "one"]);
+        run(&["-C", "repo", "remote", "add", "origin", "../remote"]);
+        run(&["-C", "repo", "push", "-q", "-u", "origin", "main"]);
+        run(&["-C", "repo", "commit", "-q", "--allow-empty", "-m", "two"]);
+        let hook = root.join(".git/hooks/pre-push");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\ntouch started\nsleep 3\ntouch finished\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let limit = std::time::Duration::from_millis(1500);
+        let error = git_push_within(root.to_str().unwrap(), limit).unwrap_err();
+
+        assert!(matches!(error, GitError::TimedOut { .. }), "{error:?}");
+        assert!(error.to_string().contains("timed out"), "{error}");
+        assert!(root.join("started").exists());
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(!root.join("finished").exists(), "the hook ran on");
     }
 
     #[test]
