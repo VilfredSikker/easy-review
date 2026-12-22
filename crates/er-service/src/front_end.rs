@@ -177,6 +177,10 @@ pub mod preview_read {
     };
 }
 
+pub mod handoff {
+    pub use er_core::handoff::{build, HandoffPacket, HANDOFF_MAX_BYTES};
+}
+
 pub mod release_update {
     pub use er_core::release_update::{
         checksum_for, parse_latest_release, self_update_blocker, tui_asset_name, verify_sha256,

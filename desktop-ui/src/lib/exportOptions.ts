@@ -135,6 +135,14 @@ export function buildExportOpts(prefs: ExportPrefs, items: ExportItems, excluded
   };
 }
 
+export function pickedItemIds(prefs: ExportPrefs, items: ExportItems, excluded: ReadonlySet<string>): string[] {
+  return PICKABLE_CATEGORIES.filter((key) => prefs.include[key]).flatMap((key) =>
+    visibleItems(items[key], prefs.onlyUnresolved)
+      .filter((item) => !excluded.has(item.id))
+      .map((item) => item.id),
+  );
+}
+
 // Item headings and UI annotation pins as `render` writes them in
 // `crates/er-core/src/review_export.rs`. Item bodies are blockquoted and titles are
 // bold, so neither can start a line that matches.
