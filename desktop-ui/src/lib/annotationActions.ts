@@ -1,8 +1,8 @@
 import type { ThreadMessage, ThreadView } from "./pageTypes";
 
 /** Buttons shown on the card itself; everything else lives in the overflow menu. */
-export type PrimaryAction = "askAi" | "elaborate" | "reply" | "resolve" | "promote" | "delete";
-export type OverflowAction = "copy" | "promoteNote" | "resolve" | "edit" | "validate" | "delete";
+export type PrimaryAction = "askAi" | "elaborate" | "reply" | "copyAsPrompt" | "resolve" | "promote" | "delete";
+export type OverflowAction = "copy" | "copyAsPrompt" | "promoteNote" | "resolve" | "edit" | "validate" | "delete";
 
 export interface OverflowItem {
   id: string;
@@ -77,13 +77,18 @@ function primaryActions(t: ThreadActionInput): PrimaryAction[] {
   if (t.kind === "comment") return ["reply", "resolve"];
   // Promote-to-comment needs a diff line for GitHub to accept (ADR 0041).
   const promote: PrimaryAction[] = t.promoted || t.documentAnchored ? [] : ["promote"];
-  return ["askAi", "elaborate", "reply", ...promote, "delete"];
+  const handoff: PrimaryAction[] = promptOnCard(t) ? ["copyAsPrompt"] : [];
+  return ["askAi", "elaborate", "reply", ...handoff, ...promote, "delete"];
+}
+
+function promptOnCard(t: ThreadActionInput): boolean {
+  return t.kind === "note" && !t.resolved;
 }
 
 function overflowActions(t: ThreadActionInput): OverflowAction[] {
   const isLocal = t.kind !== "comment";
   const open = !t.resolved;
-  const overflow: OverflowAction[] = ["copy"];
+  const overflow: OverflowAction[] = promptOnCard(t) ? ["copy"] : ["copy", "copyAsPrompt"];
   if (t.kind === "question" && open) overflow.push("promoteNote");
   if (isLocal && open) overflow.push("resolve");
   if (t.rootEditable) overflow.push("edit");

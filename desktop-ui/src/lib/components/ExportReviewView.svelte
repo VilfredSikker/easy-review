@@ -17,6 +17,8 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
+  import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
+  import { COPY_AS_PROMPT } from "$lib/handoff";
 
   let preview = $state("");
   let loadingPreview = $state(false);
@@ -120,6 +122,13 @@
     <span class="flex-1"></span>
     <span class="faint text-[12px]" aria-live="polite">{exportOptions.itemCount ?? "…"} items</span>
     <button type="button" class="ex-btn" onclick={saveToFile}>Save to file</button>
+    <button
+      type="button"
+      class="ex-btn"
+      disabled={exportOptions.pickedIds.length === 0}
+      title="Copy the picked comments, questions, notes and findings as one task for an agent"
+      onclick={() => void copyAsPrompt(exportOptions.pickedIds)}
+    >{COPY_AS_PROMPT}</button>
     <button type="button" class="ex-btn primary" onclick={() => void exportOptions.quickCopy()}>
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
         <path d="M5.5 5.5V3.25c0-.4.35-.75.75-.75h6.5c.4 0 .75.35.75.75v6.5c0 .4-.35.75-.75.75H10.5" />
@@ -269,6 +278,10 @@
   }
   .ex-btn:hover {
     border-color: color-mix(in srgb, var(--color-fg) 25%, transparent);
+  }
+  .ex-btn:disabled {
+    opacity: 0.4;
+    pointer-events: none;
   }
   .ex-btn.primary {
     background: var(--color-accent);

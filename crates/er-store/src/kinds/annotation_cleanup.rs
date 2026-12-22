@@ -71,6 +71,8 @@ fn cleanup_claude_replies(items: &mut Vec<PrivateAnnotation>) {
     for q in items.iter_mut() {
         if parent_ids.contains(&q.id) {
             q.resolved = false;
+            q.resolved_at = None;
+            q.resolved_by_commit = None;
         }
     }
 }

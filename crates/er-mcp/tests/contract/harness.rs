@@ -272,7 +272,7 @@ fn is_rfc3339(text: &str) -> bool {
 fn is_written_clock(key: &str, value: &Value) -> bool {
     let in_range = |range: std::ops::Range<u64>| value.as_u64().is_some_and(|n| range.contains(&n));
     match key {
-        "timestamp" | "created_at" => value.as_str().is_some_and(|text| {
+        "timestamp" | "created_at" | "resolved_at" => value.as_str().is_some_and(|text| {
             text != SEEDED_AT
                 && (is_rfc3339(text)
                     || ((9..=13).contains(&text.len()) && text.chars().all(|c| c.is_ascii_digit())))

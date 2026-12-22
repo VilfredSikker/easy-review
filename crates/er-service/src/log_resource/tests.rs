@@ -7,7 +7,7 @@ use super::{log_resource, log_version, LogCache};
 use crate::content::TabContent;
 use crate::front_end::TabKey;
 
-fn commit(hash: &str, date: &str) -> er_git::CommitInfo {
+pub(super) fn commit(hash: &str, date: &str) -> er_git::CommitInfo {
     serde_json::from_value(json!({
         "hash": hash, "short_hash": hash.chars().take(3).collect::<String>(), "subject": format!("commit {hash}"),
         "author": "dev", "date": date, "relative_date": "", "file_count": 0,
@@ -16,7 +16,7 @@ fn commit(hash: &str, date: &str) -> er_git::CommitInfo {
     .unwrap()
 }
 
-fn content_with(ai: serde_json::Value, commits: Vec<er_git::CommitInfo>) -> TabContent {
+pub(super) fn content_with(ai: serde_json::Value, commits: Vec<er_git::CommitInfo>) -> TabContent {
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     if let Some(questions) = ai.get("questions") {
         loaded.ai.questions = Some(serde_json::from_value(questions.clone()).unwrap());
@@ -44,7 +44,7 @@ fn rows(log: &wire::Log) -> Vec<(String, Option<wire::LogStatus>)> {
         .collect()
 }
 
-fn item<'a>(log: &'a wire::Log, id: &str) -> &'a wire::LogItem {
+pub(super) fn item<'a>(log: &'a wire::Log, id: &str) -> &'a wire::LogItem {
     log.entries
         .iter()
         .find_map(|entry| match entry {
@@ -54,7 +54,7 @@ fn item<'a>(log: &'a wire::Log, id: &str) -> &'a wire::LogItem {
         .unwrap()
 }
 
-fn question(id: &str, at: &str, resolved: bool) -> serde_json::Value {
+pub(super) fn question(id: &str, at: &str, resolved: bool) -> serde_json::Value {
     json!({ "id": id, "timestamp": at, "file": "src/a.rs", "hunk_index": null,
         "line_start": 3, "line_content": "let x = 1;", "text": id, "resolved": resolved })
 }
@@ -372,4 +372,40 @@ fn the_cache_answers_the_built_log_until_the_version_moves() {
     let _ = cache.log(&other, || std::iter::once(other.key).collect());
     let (_, fresh) = cache.log(&moved, Default::default);
     assert!(!Arc::ptr_eq(&rebuilt, &fresh));
+}
+
+#[test]
+fn a_resolve_with_a_time_is_placed_at_it_among_the_replies() {
+    let mut root = question("q-1", "2026-12-20T09:00:00Z", true);
+    root["resolved_at"] = json!("2026-12-20T10:00:00Z");
+    root["resolved_by_commit"] = json!("0123456789abcdef0123456789abcdef01234567");
+    let mut reply = question("q-r1", "2026-12-20T11:00:00Z", false);
+    reply["in_reply_to"] = json!("q-1");
+    let content = content_with(
+        json!({ "questions": { "version": 1, "diff_hash": "", "questions": [root, reply] } }),
+        Vec::new(),
+    );
+    let log = log_resource(&content);
+    let events: Vec<_> = item(&log, "q-1")
+        .events
+        .iter()
+        .map(|event| (event.kind, event.at.clone()))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (
+                wire::LogEventKind::Resolved,
+                "2026-12-20T10:00:00Z".to_string()
+            ),
+            (
+                wire::LogEventKind::LinkedCommit,
+                "2026-12-20T10:00:00Z".to_string()
+            ),
+            (
+                wire::LogEventKind::Reply,
+                "2026-12-20T11:00:00Z".to_string()
+            ),
+        ]
+    );
 }

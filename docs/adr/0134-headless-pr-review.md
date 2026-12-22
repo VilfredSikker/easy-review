@@ -100,11 +100,12 @@ review job to the post job.
   failed: with no stored review it posts the incomplete summary, says that no
   review was recorded, and exits 2.
 - **Fail before an agent starts.** The review refuses when no installed agent
-  CLI backs the Fast and Standard models, and, on Actions, when a known CLI's
+  CLI backs the Fast and Standard models, and, in CI, when a known CLI's
   key (`ANTHROPIC_API_KEY` for `claude`, for one) is unset, since a fresh
   runner has no stored login to fall back on. It refuses when the checkout's
-  git config stores a credential, and on Actions when it holds a GitHub token
-  (ADR 0137).
+  git config stores a credential, and in CI when it holds a GitHub token
+  (ADR 0137). The macOS and Windows hosted runners set a system credential
+  helper, so the review refuses them: run it on a Linux runner.
 - **Line comments go out as one review.** New line comments are submitted
   together as one `COMMENT` review on the head commit, so a push notifies
   once. The post refuses before any write when the checkout's HEAD is not

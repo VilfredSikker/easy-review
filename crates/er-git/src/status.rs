@@ -684,7 +684,7 @@ pub(crate) fn git_log_head(repo_root: &str, limit: usize) -> Result<Vec<CommitIn
     parse_git_log(&String::from_utf8_lossy(&output.stdout)).map_err(|e| invalid(e.to_string()))
 }
 
-const LOG_FORMAT: &str = "--format=%H\x1e%h\x1e%s\x1e%an\x1e%aI\x1e%ar\x1e%P";
+const LOG_FORMAT: &str = "--format=%H\x1e%h\x1e%s\x1e%an\x1e%aI\x1e%ar\x1e%P\x1e%(trailers:key=Er-Item,valueonly,unfold,separator=%x1f)";
 
 fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
     let mut commits = Vec::new();
@@ -708,6 +708,10 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
         let relative_date = parts[5].to_string();
         let parents = parts[6];
         let is_merge = parents.split_whitespace().count() > 1;
+        let er_items = match parts.as_slice() {
+            [.., field] if parts.len() == 8 => er_core::commit::er_items_from_field(field),
+            _ => Vec::new(),
+        };
 
         while lines.next_if(|next| next.trim().is_empty()).is_some() {}
         let (file_count, adds, dels) = lines
@@ -726,6 +730,7 @@ fn parse_git_log(output: &str) -> Result<Vec<CommitInfo>> {
             dels,
             is_merge,
             diffstat_known: true,
+            er_items,
         });
     }
 
@@ -2037,6 +2042,82 @@ mod tests {
         assert_eq!(commits.len(), 2);
         assert_eq!((commits[0].file_count, commits[0].adds), (1, 2));
         assert_eq!((commits[1].file_count, commits[1].adds), (1, 1));
+    }
+
+    #[test]
+    fn parse_git_log_reads_each_er_item_trailer() {
+        let output = "abc1234def5678901234567890abcdef12345678\x1eabc1234\x1eFix\x1eWill\x1e2026-02-25T10:00:00+01:00\x1e2 hours ago\x1ep1\x1eq-1-0\x1fn-2-1\x1fq-1-0\n 1 file changed, 1 insertion(+)\n";
+        let commits = parse_git_log(output).unwrap();
+        assert_eq!(commits[0].er_items, ["q-1-0", "n-2-1"]);
+        assert_eq!(commits[0].file_count, 1);
+    }
+
+    #[test]
+    fn git_log_head_reads_er_item_trailers_from_the_message() {
+        let dir = repo_with_refs("feature", &[], &[]);
+        let root = dir.path();
+        std::fs::write(root.join("t.txt"), "t\n").unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        git(&["add", "t.txt"]);
+        git(&[
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "Answer the question",
+            "-m",
+            "Why it changed.",
+            "-m",
+            "Er-Item: q-1-0\ner-item: n-2-1\nCo-Authored-By: A <a@b.c>",
+        ]);
+        commit_file(root, "u.txt", "u\n");
+        let commits = git_log_head(root.to_str().unwrap(), 10).unwrap();
+        assert!(commits[0].er_items.is_empty());
+        assert_eq!(commits[1].er_items, ["q-1-0", "n-2-1"]);
+        assert_eq!((commits[1].file_count, commits[1].adds), (1, 1));
+    }
+
+    #[test]
+    fn a_subject_holding_the_field_separator_names_no_item() {
+        let dir = repo_with_refs("feature", &[], &[]);
+        let root = dir.path();
+        std::fs::write(root.join("s.txt"), "s\n").unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        git(&["add", "s.txt"]);
+        git(&[
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "-m",
+            "Fix\x1eq-evil",
+            "-m",
+            "Er-Item: q-1-0",
+        ]);
+        let commits = git_log_head(root.to_str().unwrap(), 1).unwrap();
+        assert_eq!(commits.len(), 1);
+        assert!(commits[0].er_items.is_empty(), "{:?}", commits[0].er_items);
     }
 
     #[test]

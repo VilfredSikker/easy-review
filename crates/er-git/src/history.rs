@@ -150,6 +150,7 @@ pub struct ScrollerCommit {
     pub additions: Option<usize>,
     pub deletions: Option<usize>,
     pub unpushed: bool,
+    pub er_items: Vec<String>,
 }
 
 pub fn scroller_rows(commits: Vec<CommitInfo>, meta: &CommitMeta) -> Vec<ScrollerCommit> {
@@ -171,6 +172,7 @@ pub fn scroller_rows(commits: Vec<CommitInfo>, meta: &CommitMeta) -> Vec<Scrolle
                 committed_at: c.date,
                 additions,
                 deletions,
+                er_items: c.er_items,
             }
         })
         .collect()
@@ -194,6 +196,7 @@ mod tests {
             dels: 1,
             is_merge: false,
             diffstat_known: known,
+            er_items: Vec::new(),
         }
     }
 

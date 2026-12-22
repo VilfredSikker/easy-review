@@ -386,6 +386,41 @@ fn parse_pr_commits_graphql_reads_every_page_with_diffstat() {
 }
 
 #[test]
+fn pr_commits_read_er_item_trailers_from_the_message_body() {
+    let raw = br#"{"commits": [
+        {"oid": "1111111111111111111111111111111111111111", "messageHeadline": "fix",
+         "messageBody": "Why.\n\nEr-Item: q-1-0\nEr-Item: n-2-1"},
+        {"oid": "2222222222222222222222222222222222222222", "messageHeadline": "prose",
+         "messageBody": "Er-Item: q-1-0\n\nThe closing words."}
+    ]}"#;
+    let commits = parse_pr_commits_view_json(raw, 10).expect("parse commits");
+    assert!(commits[0].er_items.is_empty());
+    assert_eq!(commits[1].er_items, ["q-1-0", "n-2-1"]);
+
+    let page = r#"{"data":{"repository":{"pullRequest":{"commits":{
+      "pageInfo":{"hasNextPage":false,"endCursor":"c"},
+      "nodes":[{"commit":{"oid":"3333333333333333333333333333333333333333",
+        "messageHeadline":"fix","messageBody":"Er-Item: q-9-0","authors":{"nodes":[]}}}]}}}}}"#;
+    let remote = parse_pr_commits_graphql(page.as_bytes(), 10).expect("parse commits");
+    assert_eq!(remote[0].er_items, ["q-9-0"]);
+}
+
+#[test]
+fn remote_commits_ask_for_the_message_body() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.script(&[], Ok(ScriptedRunner::output(0, "{}", "")));
+    let github = CliGitHub::new(runner.clone());
+
+    let _ = github.commits_remote("o", "r", 7, 100);
+
+    let call = &runner.calls()[0];
+    assert!(
+        call.iter().any(|arg| arg.contains("messageBody")),
+        "the GraphQL commit listing must ask for the body its trailers live in: {call:?}"
+    );
+}
+
+#[test]
 fn combined_status_json_parses_overview_comments_reviews_independently() {
     let json = r#"{
         "number": 42,

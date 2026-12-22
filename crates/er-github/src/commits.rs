@@ -64,6 +64,11 @@ pub fn parse_pr_commits_view_value(value: &serde_json::Value, limit: usize) -> V
                 dels: dels.unwrap_or(0),
                 is_merge: false,
                 diffstat_known: adds.is_some() && dels.is_some(),
+                er_items: commit
+                    .get("messageBody")
+                    .and_then(|v| v.as_str())
+                    .map(er_core::commit::er_items_from_body)
+                    .unwrap_or_default(),
             })
         })
         .collect()
@@ -79,6 +84,7 @@ const PR_COMMITS_GRAPHQL: &str =
           commit {
             oid
             messageHeadline
+            messageBody
             committedDate
             additions
             deletions
@@ -112,6 +118,7 @@ pub fn parse_pr_commits_graphql(bytes: &[u8], limit: usize) -> Result<Vec<Commit
             commits.push(serde_json::json!({
                 "oid": c.get("oid"),
                 "messageHeadline": c.get("messageHeadline"),
+                "messageBody": c.get("messageBody"),
                 "committedDate": c.get("committedDate"),
                 "authors": authors,
                 "additions": c.get("additions"),

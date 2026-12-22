@@ -27,6 +27,13 @@ pub struct LineCommits {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct HandoffPacket {
+    pub text: String,
+    pub included: u32,
+    pub left_out: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct BlameSpan {
     pub start: u32,
     pub len: u32,
