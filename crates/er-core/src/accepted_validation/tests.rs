@@ -466,3 +466,17 @@ fn a_check_does_not_put_a_row_without_line_text_back_in_place() {
     assert!(projected(&held, &stored.outcomes, "now")[0].earlier_review);
     assert!(unchecked_ids(&held.findings, &stored.outcomes, "now").is_empty());
 }
+
+#[test]
+fn going_back_to_the_diff_a_row_was_raised_on_clears_its_mark() {
+    let held = accepted(&["f1"]);
+    let (stored, _) = merge_draft(
+        Vec::new(),
+        draft(json!([{"id": "f1", "accepted_at": "t0", "result": "persists"}])),
+        &held,
+        DIFF,
+        "t1",
+    );
+    assert!(!projected(&held, &stored.outcomes, "old")[0].earlier_review);
+    assert!(projected(&held, &stored.outcomes, "third")[0].earlier_review);
+}

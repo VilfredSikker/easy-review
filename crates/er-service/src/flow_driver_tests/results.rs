@@ -1109,3 +1109,20 @@ fn a_late_acceptance_updates_the_round_the_run_started_in() {
         assert!(rounds.ledger.is_empty());
     });
 }
+
+#[test]
+fn accepting_shows_a_finding_a_newer_ruling_dropped() {
+    with_fixture(|fixture| {
+        seed_old_overlay(fixture);
+        let mut newer = er_store::kinds::arbiter::load_arbiter_review(&fixture.er_dir).unwrap();
+        newer.created_at = "2099-01-01T00:00:00Z".into();
+        er_store::kinds::arbiter::write_arbiter_review(&fixture.er_dir, &newer).unwrap();
+        fixture.accept(&["kept"]).unwrap();
+        let run = load_run(&fixture.paths()).unwrap();
+        let state = er_store::kinds::loader::load_ai_state(&fixture.er_dir, &run.diff_hash, None);
+        assert!(state.review.unwrap().files["file.txt"]
+            .findings
+            .iter()
+            .any(|row| row.id == "arena-flow-run-kept" && row.is_active()));
+    });
+}

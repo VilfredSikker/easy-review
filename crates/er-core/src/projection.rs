@@ -256,14 +256,9 @@ fn append_accepted_findings(
         if let Some(outcome) = outcome {
             outcome.apply(&mut finding, current_diff_hash);
         }
-        let checked_here = outcome.map_or_else(
-            || row.raised_on(current_diff_hash),
-            |outcome| {
-                outcome.diff_hash == current_diff_hash
-                    && (row.raised_on(current_diff_hash) || holds_its_place(&finding))
-            },
-        );
-        finding.earlier_review = !checked_here;
+        let checked_here = outcome.is_some_and(|outcome| outcome.diff_hash == current_diff_hash)
+            && holds_its_place(&finding);
+        finding.earlier_review = !(checked_here || row.raised_on(current_diff_hash));
         finding.providers.clear();
         let entry = review
             .files
