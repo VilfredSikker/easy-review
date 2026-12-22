@@ -241,7 +241,8 @@ fn apply_flows(
     view: &RwLock<Arc<WorkspaceView>>,
 ) {
     let changed = state.set_review_flows(update.flows);
-    if !changed.is_empty() {
+    let earlier_changed = state.set_earlier_deep_runs(update.earlier_deep_runs);
+    if earlier_changed || !changed.is_empty() {
         // A flow's arena run may have started or ended in the same call.
         state.set_arena_runs(jobs.live_arena_runs());
         let revision = state.bump_revision();
@@ -404,6 +405,28 @@ fn context_matches(state: &WorkspaceState, context: &TabContext) -> bool {
         return true;
     };
     target.workspace_key() == context.workspace_key()
+}
+
+fn shown_place(
+    state: &WorkspaceState,
+    context: &TabContext,
+    finding_id: &str,
+) -> Option<er_core::attach::Place> {
+    let view = state.view();
+    let content = view
+        .tabs
+        .values()
+        .find(|content| content.context == *context)?;
+    content
+        .ai
+        .state
+        .review
+        .as_ref()?
+        .files
+        .values()
+        .flat_map(|file| &file.findings)
+        .find(|finding| finding.id == finding_id)
+        .map(|finding| finding.place)
 }
 
 /// Runs a finding, checklist or review write on an effect thread, then reads
@@ -746,11 +769,12 @@ fn handle_command(
                 return refuse_stale(reply);
             }
             let deps = deps.clone();
+            let shown = shown_place(state, &context, &finding_id);
             spawn_effect(tx, reply, move || {
                 crate::annotations::reply_to_finding(
                     &deps,
                     &context,
-                    &finding_id,
+                    (&finding_id, shown),
                     &body,
                     ai_assist,
                     client_id,
@@ -950,7 +974,15 @@ fn handle_command(
         Command::Arena(command) => {
             let deps = deps.clone();
             let arena = jobs.arena().clone();
-            spawn_effect(tx, reply, move || crate::arena::run(&deps, &arena, command));
+            let flows = flows.clone();
+            spawn_effect(tx, reply, move || {
+                let deletes = matches!(command, crate::protocol::ArenaCommand::Delete { .. });
+                let done = crate::arena::run(&deps, &arena, command);
+                if deletes {
+                    flows.reread_earlier_runs();
+                }
+                done
+            });
         }
         Command::AddComment {
             context,

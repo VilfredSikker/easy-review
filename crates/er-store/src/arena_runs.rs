@@ -231,6 +231,7 @@ mod tests {
             base_branch: "main".into(),
             scope: ArenaScope::Branch,
             diff_hash: "abc".into(),
+            view_diff_hash: None,
             created_at: "2026-05-27T00:00:00Z".into(),
             completed_at: None,
             status: RunStatus::Complete,

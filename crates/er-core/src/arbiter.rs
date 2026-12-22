@@ -70,6 +70,15 @@ pub struct VerdictOrigin {
 }
 
 impl ArbiterReview {
+    pub fn ruled_at<'a>(&'a self, verdict: &'a ArbiterVerdict) -> &'a str {
+        verdict
+            .origin
+            .as_ref()
+            .map(|origin| origin.ruled_at.as_str())
+            .filter(|at| !at.is_empty())
+            .unwrap_or(&self.created_at)
+    }
+
     pub fn backfill_origins(&mut self, arbiter: Option<(String, String)>) {
         if self.run_id.is_empty() {
             return;

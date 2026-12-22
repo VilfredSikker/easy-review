@@ -285,6 +285,15 @@ fn lens(
 /// Through the agent launcher, as the tab commands run. The comments
 /// are the tab's own: its actor relocated them at its last load.
 pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
+    validate_inputs(run, scope, false)
+}
+
+pub fn validate_accepted(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
+    validate_inputs(run, scope, true)
+}
+
+fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result<(), ErError> {
+    use er_core::accepted_validation::{AskedRow, ASKED_FILE};
     let content = run.content;
     let scope = review_scope(content, scope)?;
     if content.context.is_remote {
@@ -294,12 +303,17 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     }
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    let has_review = er_store::kinds::review::review_file_exists(&er_dir);
-    let comment_count = github_comment_count(
-        content.ai.state.github_comments.as_ref(),
-        &content.context.comments_dir,
-    );
-    if !has_review && comment_count == 0 {
+    let has_review = !accepted_only && er_store::kinds::review::review_file_exists(&er_dir);
+    let comment_count = if accepted_only {
+        0
+    } else {
+        github_comment_count(
+            content.ai.state.github_comments.as_ref(),
+            &content.context.comments_dir,
+        )
+    };
+    let to_check = er_core::accepted_validation::rows_to_check(&content.ai.state);
+    if !has_review && comment_count == 0 && to_check.is_empty() {
         return Err(refused(
             "Nothing to validate. Run AI review or add GitHub comments first.",
         ));
@@ -308,8 +322,18 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     if raw.trim().is_empty() {
         return Err(refused("Nothing to validate"));
     }
-    let diff_hash =
+    let to_check = if to_check.is_empty() {
+        to_check
+    } else {
+        accepted_rows_placed_in(&content.ai.state, &raw)
+    };
+    if !has_review && comment_count == 0 && to_check.is_empty() {
+        return Err(refused("Nothing to validate"));
+    }
+    let diff_hash = er_core::hash::compute_diff_hash(&raw);
+    if has_review || comment_count > 0 {
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
+    }
     let ports = &run.hooks.ports;
     let source = crate::review_flow::driver::review_md_source(ports, &content.tab.identity());
     let review_md = er_github::review_md::collect(&*ports.git, &*ports.github, &source, &raw);
@@ -318,13 +342,16 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     let target = target(content, er_dir.clone(), scope.clone());
     // Told before the launch, so a validation that fails at once tells its
     // failure after it, never under it.
-    let message = match (has_review, comment_count) {
-        (true, n) if n > 0 => format!("Validation started (review + {n} comments)"),
-        (true, _) => "Validation started (review)".to_string(),
-        (false, n) => format!("Validation started ({n} comments)"),
-    };
-    (run.hooks.notify)(message, false);
-    if has_review {
+    let parts: Vec<String> = [
+        has_review.then(|| "review".to_string()),
+        (!to_check.is_empty()).then(|| format!("{} accepted", to_check.len())),
+        (comment_count > 0).then(|| format!("{comment_count} comments")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (run.hooks.notify)(format!("Validation started ({})", parts.join(" + ")), false);
+    let review = if has_review {
         let (review, validation) = validation_inputs(&er_dir);
         let prompt = prompts::build_validate_prompt_prepared_diff(
             &scope,
@@ -333,14 +360,113 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
             review.as_ref(),
             validation.as_ref(),
         );
-        agent(run, target.clone(), "validate", &prompt)?;
-    }
-    if comment_count > 0 {
+        agent(run, target.clone(), "validate", &prompt)
+    } else {
+        Ok(())
+    };
+    let comments = if comment_count > 0 {
         let prompt =
             prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
-        agent(run, target, "validate-comments", &prompt)?;
+        agent(run, target.clone(), "validate-comments", &prompt)
+    } else {
+        Ok(())
+    };
+    let accepted = if to_check.is_empty() {
+        Ok(())
+    } else {
+        let (root, reviewed_ref) =
+            crate::review_flow::driver::branch_execution_root(&content.tab.identity());
+        let prompt = prompts::build_validate_accepted_prompt_prepared_diff(
+            &er_dir,
+            &diff_hash,
+            &to_check,
+            &er_store::layout::read_found::<er_core::accepted_validation::AcceptedValidation>(
+                &er_dir,
+                (),
+            )
+            .map(|held| held.outcomes)
+            .unwrap_or_default(),
+        );
+        let prompt = prompts::with_reviewed_ref_note(prompt, reviewed_ref.as_deref());
+        let asked: Vec<AskedRow> = (to_check.iter())
+            .map(|row| AskedRow {
+                id: row.id.clone(),
+                accepted_at: row.accepted_at.clone(),
+            })
+            .collect();
+        let asked = serde_json::to_string(&asked).map_err(|error| refused(error.to_string()))?;
+        let inputs =
+            er_core::prepared_diff::ScopedInputs::new(&raw, &[]).with_file(ASKED_FILE, asked);
+        agent_in(
+            run,
+            target,
+            root,
+            "validate-accepted",
+            &prompt,
+            Some(inputs),
+        )
+    };
+    let refusals: Vec<String> = [
+        ("review", review),
+        ("comments", comments),
+        ("accepted findings", accepted),
+    ]
+    .into_iter()
+    .filter_map(|(part, launched)| Some(format!("{part}: {}", launched.err()?.message)))
+    .collect();
+    if refusals.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let rest = if refusals.len() < parts.len() {
+        ". The other checks are running"
+    } else {
+        ""
+    };
+    Err(refused(format!(
+        "Not started: {}{rest}",
+        refusals.join("; ")
+    )))
+}
+
+// ADR 0142
+fn accepted_rows_placed_in(
+    ai: &er_core::ai_state::AiState,
+    raw: &str,
+) -> Vec<er_core::accepted_validation::RowToCheck> {
+    use er_core::attach::Place;
+    let mut ai = ai.clone();
+    let files = er_core::diff::parse_diff(raw);
+    if let Some(review) = ai.review.as_mut() {
+        let shown = review.clone();
+        er_core::attach::attach_findings(
+            review,
+            &files,
+            false,
+            &er_core::attach::FileFacts::default(),
+        );
+        for (path, file) in &mut review.files {
+            for (row, seen) in file.findings.iter_mut().zip(&shown.files[path].findings) {
+                let seen_knows_more = match seen.place {
+                    Place::OutsideHunks { .. } => row.place.is_detached(),
+                    Place::Unverified => row.place == Place::Original,
+                    _ => false,
+                };
+                if seen_knows_more {
+                    row.place = seen.place;
+                }
+            }
+        }
+    }
+    let mut rows = er_core::accepted_validation::rows_to_check(&ai);
+    for row in &mut rows {
+        match er_core::attach::placed_path(&files, &row.file) {
+            Some(path) if path != row.file => {
+                row.place = format!("{}, file renamed to {path}", row.place);
+            }
+            _ => {}
+        }
+    }
+    rows
 }
 
 pub fn selection(config: &ErConfig) -> AiSelection {
@@ -371,15 +497,28 @@ pub(crate) fn agent(
     name: &str,
     prompt: &str,
 ) -> Result<(), ErError> {
+    let root = target.repo_root.clone();
+    agent_in(run, target, root, name, prompt, None)
+}
+
+fn agent_in(
+    run: &RunTab<'_>,
+    target: BackgroundTaskTarget,
+    repo_root: String,
+    name: &str,
+    prompt: &str,
+    inputs: Option<er_core::prepared_diff::ScopedInputs>,
+) -> Result<(), ErError> {
     let content = run.content;
     let config = (run.hooks.config)();
-    let (repo_root, er_dir) = (target.repo_root.clone(), target.er_dir.clone());
+    let er_dir = target.er_dir.clone();
     tasks::hold_agent(run.host, run.hooks, target, name, |log_tx| {
         agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
             name,
             prompt,
             repo_root,
             er_dir,
+            inputs,
             is_remote: content.context.is_remote,
             remote_repo: content.tab.remote_repo.clone(),
             config: &config,
@@ -752,6 +891,50 @@ mod tests {
     }
 
     #[test]
+    fn a_row_in_an_unparsed_file_is_placed_before_the_check() {
+        let mut ai = er_core::ai_state::AiState::default();
+        ai.review = serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "now", "created_at": "t0",
+            "files": {"src/a.rs": {"risk": "low", "findings": [{
+                "id": "f1", "severity": "low", "title": "Moved",
+                "hunk_index": 0, "line_start": 40, "line_content": "moved();"
+            }]}}
+        }))
+        .unwrap();
+        ai.unchecked_accepted.insert("f1".into(), "t0".into());
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            file.findings[0].earlier_review = true;
+        }
+        let raw = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
+                   @@ -80,1 +80,2 @@\n keep();\n+moved();\n";
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(rows[0].line, Some(40));
+        assert_eq!(rows[0].place, "moved to line 81");
+
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            file.findings[0].place = er_core::attach::Place::Moved {
+                hunk_index: Some(0),
+                line_start: 60,
+                line_end: None,
+            };
+        }
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(
+            rows[0].place, "moved to line 81",
+            "the diff being checked wins"
+        );
+
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            let row = &mut file.findings[0];
+            row.line_content.clear();
+            row.earlier_review = false;
+            row.place = er_core::attach::Place::Unverified;
+        }
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(rows.len(), 1, "a row the view offered is not left out");
+    }
+
+    #[test]
     fn validate_inputs_are_empty_without_a_review() {
         let dir = tempfile::tempdir().unwrap();
         er_store::root::with_test_storage_root(dir.path(), || {
@@ -767,5 +950,28 @@ mod tests {
         let mode = DiffMode::Tour;
         assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");
+    }
+
+    #[test]
+    fn a_row_in_a_renamed_file_names_the_new_path() {
+        let raw = "diff --git a/src/old.rs b/src/new.rs\nsimilarity index 80%\n\
+                   rename from src/old.rs\nrename to src/new.rs\n\
+                   --- a/src/old.rs\n+++ b/src/new.rs\n@@ -1,1 +1,2 @@\n one\n+two\n";
+        let review = serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h", "files": {"src/old.rs": {"risk": "low", "findings": [{
+                "id": "f1", "severity": "high", "title": "t", "line_start": 1,
+                "line_content": "two"
+            }]}}
+        }))
+        .unwrap();
+        let mut ai = er_core::ai_state::AiState::default();
+        ai.review = Some(review);
+        ai.unchecked_accepted.insert("f1".into(), "t0".into());
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            file.findings[0].earlier_review = true;
+        }
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(rows[0].file, "src/old.rs");
+        assert_eq!(rows[0].place, "moved to line 2, file renamed to src/new.rs");
     }
 }

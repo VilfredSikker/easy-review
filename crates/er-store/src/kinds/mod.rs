@@ -57,6 +57,7 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::workflow::WorkflowRecord>()?;
     registry.register::<er_core::panel::PanelRun>()?;
     registry.register::<er_core::accepted_findings::AcceptedFindings>()?;
+    registry.register::<er_core::accepted_validation::AcceptedValidation>()?;
     registry.register::<er_core::config::RiskRulesArtifact>()?;
     registry.register::<er_core::memory::MemoryArtifact>()?;
     registry.register::<er_core::repo_profile::RepoProfile>()?;
@@ -170,6 +171,11 @@ mod tests {
             er_core::accepted_findings::AcceptedFindings,
             (),
             serde_json::json!({"version": 1, "findings": []})
+        );
+        check!(
+            er_core::accepted_validation::AcceptedValidation,
+            (),
+            serde_json::json!({"version": 1, "outcomes": []})
         );
         check!(
             er_core::memory::MemoryArtifact,

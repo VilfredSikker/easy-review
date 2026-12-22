@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
-use er_core::accepted_findings::AcceptedFindings;
+use er_core::accepted_findings::{AcceptedFinding, AcceptedFindings};
 use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{
-    abandon_round, changes_only_depth, last_round_start, plan_next_round, record_round,
-    start_round, PendingRound, ReviewRounds, RoundKind, RoundPlan, StepBack,
+    abandon_round, add_late_findings, changes_only_depth, last_round_start, plan_next_round,
+    record_round_without, round_of_run, start_round, PendingRound, ReviewRounds, RoundKind,
+    RoundPlan, StepBack,
 };
 use er_store::kinds::review_rounds::update_review_rounds;
 
@@ -150,11 +151,15 @@ impl ReviewFlows {
         let (review, not_posted) = projected_review(er_dir, &start.diff_hash);
         let now = er_core::clock::now_rfc3339();
         let written = update_review_rounds(er_dir, |rounds| {
-            record_round(
+            let late = accepted_for_earlier_rounds(er_dir, rounds, start, |row| {
+                row.raised_on(&start.diff_hash)
+            });
+            record_round_without(
                 rounds,
                 start,
                 depth.unwrap_or_default(),
                 review.as_ref(),
+                &late,
                 not_posted,
                 &now,
             );
@@ -164,22 +169,77 @@ impl ReviewFlows {
         }
     }
 
-    pub(super) fn rerecord_review_round(er_dir: &str, diff_hash: &str) {
-        let (review, not_posted) = projected_review(er_dir, diff_hash);
+    pub(super) fn rerecord_review_round(er_dir: &str, run: &er_core::arena::ArenaRun) {
+        let diff_hash = run.diff_hash.as_str();
+        let same_head = |row: &AcceptedFinding| {
+            row.raised_on(diff_hash)
+                || run
+                    .view_diff_hash
+                    .as_deref()
+                    .is_some_and(|view| row.raised_on(view))
+        };
+        let (review, not_posted) =
+            projected_review_where(er_dir, diff_hash, same_head, |outcome| {
+                outcome.checked_at <= run.created_at
+                    || outcome.diff_hash == diff_hash
+                    || Some(&outcome.diff_hash) == run.view_diff_hash.as_ref()
+            });
         let now = er_core::clock::now_rfc3339();
         let written = update_review_rounds(er_dir, |rounds| {
             let Some((start, depth)) = last_round_start(rounds) else {
                 return;
             };
-            if start.diff_hash != diff_hash {
+            let Some(round) = round_of_run(rounds, diff_hash, &run.created_at) else {
+                return;
+            };
+            let (n, recorded) = (round.n, round.finished_at.clone());
+            if rounds.last_round() != Some(round) {
+                let late = accepted_ids_where(er_dir, |row| {
+                    row.run_id == run.id && row.accepted_at > recorded
+                });
+                add_late_findings(rounds, n, review.as_ref(), &late);
                 return;
             }
-            record_round(rounds, &start, depth, review.as_ref(), not_posted, &now);
+            let late = accepted_for_earlier_rounds(er_dir, rounds, &start, same_head);
+            record_round_without(
+                rounds,
+                &start,
+                depth,
+                review.as_ref(),
+                &late,
+                not_posted,
+                &now,
+            );
         });
         if let Err(error) = written {
             log::warn!("review flow: could not record the accepted review round: {error}");
         }
     }
+}
+
+fn accepted_for_earlier_rounds(
+    er_dir: &str,
+    rounds: &ReviewRounds,
+    start: &PendingRound,
+    same_head: impl Fn(&AcceptedFinding) -> bool,
+) -> std::collections::BTreeSet<String> {
+    accepted_ids_where(er_dir, |row| {
+        let counted =
+            (rounds.rounds.iter()).any(|round| round.late_accepted.contains(&row.finding.id));
+        row.accepted_at > start.started_at && (counted || !same_head(row))
+    })
+}
+
+fn accepted_ids_where(
+    er_dir: &str,
+    keep: impl Fn(&AcceptedFinding) -> bool,
+) -> std::collections::BTreeSet<String> {
+    er_store::layout::read_found::<AcceptedFindings>(er_dir, ())
+        .into_iter()
+        .flat_map(|held| held.findings)
+        .filter(keep)
+        .map(|row| row.finding.id)
+        .collect()
 }
 
 // ADR 0107
@@ -240,7 +300,17 @@ fn changes_only_plan(
 }
 
 fn projected_review(er_dir: &str, diff_hash: &str) -> (Option<ErReview>, usize) {
-    let state = er_store::kinds::loader::load_ai_state(er_dir, diff_hash, None);
+    projected_review_where(er_dir, diff_hash, |row| row.raised_on(diff_hash), |_| true)
+}
+
+// ADR 0142
+fn projected_review_where(
+    er_dir: &str,
+    diff_hash: &str,
+    same_head: impl Fn(&AcceptedFinding) -> bool,
+    counts: impl Fn(&er_core::accepted_validation::AcceptedOutcome) -> bool,
+) -> (Option<ErReview>, usize) {
+    let state = er_store::kinds::loader::load_ai_state_with_checks(er_dir, diff_hash, counts);
     let review = state.review.map(|mut review| {
         if review.diff_hash != diff_hash {
             let accepted: HashSet<String> =
@@ -248,7 +318,7 @@ fn projected_review(er_dir: &str, diff_hash: &str) -> (Option<ErReview>, usize) 
                     .map(|held| held.findings)
                     .unwrap_or_default()
                     .into_iter()
-                    .filter(|row| row.run_diff_hash == diff_hash)
+                    .filter(|row| same_head(row))
                     .map(|row| row.finding.id)
                     .collect();
             for file in review.files.values_mut() {

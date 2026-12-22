@@ -161,6 +161,7 @@ fn collect_findings(review: &er_core::review::ErReview) -> Vec<PrFindingItem> {
 }
 
 fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
+    let (line_start, line_end) = f.current_lines();
     PrFindingItem {
         id: f.id.clone(),
         file: file.to_string(),
@@ -171,9 +172,9 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
         suggestion: f.suggestion.clone(),
         existing_code: f.existing_code.clone(),
         improved_code: f.improved_code.clone(),
-        hunk_index: f.hunk_index,
-        line_start: f.line_start,
-        line_end: f.line_end,
+        hunk_index: f.current_hunk(),
+        line_start,
+        line_end,
         confidence: format!("{:?}", f.confidence).to_ascii_lowercase(),
         resolved: f.resolved,
         outside_diff: f.outside_diff,
@@ -877,6 +878,7 @@ mod tests {
                 sites: Vec::new(),
                 recurring: false,
                 earlier_review: false,
+                checked_line: None,
                 context_before: Vec::new(),
                 context_after: Vec::new(),
             };

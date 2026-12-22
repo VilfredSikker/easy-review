@@ -89,8 +89,15 @@ pub fn validate(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
     scope: String,
+    accepted_only: bool,
 ) -> Result<(), ErError> {
-    on(desktop, wire, |run| er_service::runs::validate(run, &scope))
+    on(desktop, wire, |run| {
+        if accepted_only {
+            er_service::runs::validate_accepted(run, &scope)
+        } else {
+            er_service::runs::validate(run, &scope)
+        }
+    })
 }
 
 pub fn fix_findings(

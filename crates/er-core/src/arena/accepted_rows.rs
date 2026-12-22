@@ -55,6 +55,7 @@ fn arena_finding_to_review(f: &ArenaFinding, run: &ArenaRun) -> Finding {
         sites: Vec::new(),
         recurring: false,
         earlier_review: false,
+        checked_line: None,
         context_before: Vec::new(),
         context_after: Vec::new(),
     }
@@ -90,6 +91,7 @@ pub fn accepted_finding_rows(
                 run_finding_id: finding.id.clone(),
                 run_id: run.id.clone(),
                 run_diff_hash: run.diff_hash.clone(),
+                view_diff_hash: run.view_diff_hash.clone(),
                 accepted_at: accepted_at.to_string(),
                 providers: row.providers.clone(),
                 finding: row,

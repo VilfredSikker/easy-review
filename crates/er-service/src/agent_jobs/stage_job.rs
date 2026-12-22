@@ -578,6 +578,7 @@ pub(crate) fn background_job_kind(kind: &str) -> er_agent::job::JobKind {
         "questions" => er_agent::job::JobKind::Questions,
         "summary" => er_agent::job::JobKind::Summary,
         "validate" => er_agent::job::JobKind::ValidateReview,
+        "validate-accepted" => er_agent::job::JobKind::ValidateAccepted,
         "validate-comments" => er_agent::job::JobKind::ValidateComments,
         other => match other.strip_prefix("expert:") {
             Some(id) => er_agent::job::JobKind::Expert(id.to_string()),

@@ -118,7 +118,7 @@ pub use er_core::clock;
 pub use flow_view::{
     current_review_diff, flow_context, review_flow_inputs, review_raw_diff, review_rules,
 };
-pub use flows::read_flow_run;
+pub use flows::{acceptance_target, read_flow_run};
 pub use freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
 pub use github_comments::{edit_message, EARLIER_VERSION_POSTED};
 pub use handle::{WorkspaceError, WorkspaceHandle, REPLY_TIMEOUT};

@@ -66,8 +66,9 @@ pub fn project_visible_findings<'a>(
         .collect()
 }
 
-fn visible_representative_key(finding: &Finding) -> (u8, &str, &str) {
+fn visible_representative_key(finding: &Finding) -> (bool, u8, &str, &str) {
     (
+        !finding.is_active(),
         u8::from(finding.lens != GENERAL_LENS),
         finding.lens.as_str(),
         finding.id.as_str(),
@@ -150,6 +151,7 @@ pub struct AiState {
     pub repeat_effect: crate::review_rounds::RepeatEffect,
     pub rounds: Option<crate::review_rounds::ReviewRounds>,
     pub dispositions: Option<crate::dispositions::FindingDispositions>,
+    pub unchecked_accepted: HashMap<String, String>,
     comment_index: OnceLock<CommentIndexData>,
 }
 
@@ -179,6 +181,7 @@ impl Default for AiState {
             repeat_effect: crate::review_rounds::RepeatEffect::default(),
             rounds: None,
             dispositions: None,
+            unchecked_accepted: HashMap::new(),
             comment_index: OnceLock::new(),
         }
     }
@@ -210,6 +213,7 @@ impl Clone for AiState {
             repeat_effect: self.repeat_effect,
             rounds: self.rounds.clone(),
             dispositions: self.dispositions.clone(),
+            unchecked_accepted: self.unchecked_accepted.clone(),
             comment_index: OnceLock::new(),
         }
     }
@@ -1541,6 +1545,7 @@ mod tests {
             sites: Vec::new(),
             recurring: false,
             earlier_review: false,
+            checked_line: None,
             context_before: Vec::new(),
             context_after: Vec::new(),
         }
@@ -1586,6 +1591,7 @@ mod tests {
             sites: Vec::new(),
             recurring: false,
             earlier_review: false,
+            checked_line: None,
             context_before: Vec::new(),
             context_after: Vec::new(),
         }

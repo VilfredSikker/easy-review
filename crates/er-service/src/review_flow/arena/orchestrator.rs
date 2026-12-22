@@ -383,6 +383,7 @@ pub struct ArenaRunInputs {
     pub branch_ref: String,
     pub base_branch: String,
     pub raw_diff: String,
+    pub view_diff_hash: String,
     pub reviewed_ref_note: Option<String>,
     pub review_md: Option<String>,
 }
@@ -436,6 +437,7 @@ fn start_arena_run_with_kind(
         branch_ref,
         base_branch,
         raw_diff,
+        view_diff_hash,
         reviewed_ref_note,
         review_md,
     } = inputs;
@@ -505,6 +507,7 @@ fn start_arena_run_with_kind(
         branch_ref,
         base_branch,
         scope: params.scope,
+        view_diff_hash: Some(view_diff_hash).filter(|view| *view != diff_hash),
         diff_hash,
         created_at: er_core::clock::now_rfc3339(),
         completed_at: None,
@@ -604,6 +607,7 @@ pub struct SeededStartParams {
     pub base_branch: String,
     pub scope: ArenaScope,
     pub diff_hash: String,
+    pub view_diff_hash: Option<String>,
     pub review_hash: String,
     pub raw_diff: String,
     pub arbiter: Option<ReviewerRef>,
@@ -682,7 +686,7 @@ pub fn start_seeded_run(
 
     let run_id = new_run_id();
     let paths = ArenaPaths::for_run(Path::new(&params.er_dir), &run_id);
-    let run = super::seeded::build_seeded_run(
+    let mut run = super::seeded::build_seeded_run(
         &config,
         super::seeded::SeededRunParams {
             id: run_id.clone(),
@@ -696,6 +700,9 @@ pub fn start_seeded_run(
         },
         findings,
     )?;
+    run.view_diff_hash = params
+        .view_diff_hash
+        .filter(|view| *view != params.diff_hash);
     if !params.raw_diff.trim().is_empty() {
         save_diff_patch(&paths, &params.raw_diff)?;
         store_review_md(&paths, params.review_md.as_deref());

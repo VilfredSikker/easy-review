@@ -488,6 +488,7 @@ export interface Ai {
   has_review_json: boolean;
   /** Top-level GitHub comments eligible for batch validate (!resolved, !outdated). */
   eligible_comment_count: number;
+  accepted_to_validate: number;
   triage: TriageView | null;
   /** The review checklist (`checklist.json`) — the outcomes a human verifies.
    *  Null when the view bucket has none. */

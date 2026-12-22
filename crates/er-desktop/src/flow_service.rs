@@ -209,12 +209,10 @@ pub fn accept(
 ) -> Result<usize, ErError> {
     let key = flow_key(desktop, &er_dir, fallback);
     let view = desktop.service.handle_for(&key).view();
-    let current = view
-        .review_flow(&er_dir)
-        .and_then(|live| live.run_targets.iter().find(|(id, _)| *id == run_id))
-        .map(|(_, target)| AcceptanceDiff {
-            target: target.clone(),
-            diff: acceptance_diff(desktop, target),
+    let current =
+        er_service::acceptance_target(&view, &er_dir, &run_id).map(|target| AcceptanceDiff {
+            diff: acceptance_diff(desktop, &target),
+            target,
         });
     let command = FlowCommand::AcceptFindings {
         er_dir,
@@ -223,7 +221,7 @@ pub fn accept(
         current,
     };
     match send(desktop, &key, command)? {
-        Reply::FlowAccepted { accepted } => Ok(accepted),
+        Reply::FlowAccepted { accepted, .. } => Ok(accepted),
         other => Err(error(
             ErErrorKind::Internal,
             format!("unexpected answer from the workspace: {other:?}"),

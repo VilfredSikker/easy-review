@@ -568,6 +568,7 @@ mod tests {
             branch_ref: "feature".into(),
             base_branch: "main".into(),
             raw_diff: "diff --git a/x b/x\n".into(),
+            view_diff_hash: String::new(),
             reviewed_ref_note: None,
             review_md: None,
         }
@@ -724,6 +725,7 @@ mod tests {
             base_branch: "main".into(),
             scope: ArenaScope::Branch,
             diff_hash: "hash".into(),
+            view_diff_hash: None,
             created_at: "t0".into(),
             completed_at: None,
             status: RunStatus::Complete,

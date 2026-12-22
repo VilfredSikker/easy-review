@@ -1,4 +1,5 @@
 use crate::artifact::Artifact;
+use crate::task_target::BackgroundTaskTarget;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -81,6 +82,60 @@ pub enum WorkflowOutcome {
     Interrupted,
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(
+    description = "The view a Deep run was started for. A run is read and accepted only\nagainst this view, also after a newer review or a restart."
+)]
+pub struct WorkflowRunTarget {
+    pub run_id: String,
+    pub repo_root: String,
+    pub branch_label: String,
+    pub base_branch: String,
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_number: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_repo: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub managed_local: bool,
+}
+
+impl WorkflowRunTarget {
+    pub fn of(run_id: &str, target: &BackgroundTaskTarget) -> Self {
+        Self {
+            run_id: run_id.to_string(),
+            repo_root: target.repo_root.clone(),
+            branch_label: target.branch_label.clone(),
+            base_branch: target.base_branch.clone(),
+            scope: target.scope.clone(),
+            pr_number: target.pr_number,
+            remote_repo: target.remote_repo.clone(),
+            managed_local: target.managed_local,
+        }
+    }
+
+    pub fn target_in(&self, er_dir: &str) -> BackgroundTaskTarget {
+        BackgroundTaskTarget {
+            repo_root: self.repo_root.clone(),
+            er_dir: er_dir.to_string(),
+            branch_label: self.branch_label.clone(),
+            base_branch: self.base_branch.clone(),
+            scope: self.scope.clone(),
+            pr_number: self.pr_number,
+            remote_repo: self.remote_repo.clone(),
+            managed_local: self.managed_local,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkflowRecord {
     pub version: u32,
@@ -99,6 +154,11 @@ pub struct WorkflowRecord {
     pub holder: Option<WorkflowHolder>,
     #[serde(default)]
     pub stages: Vec<StageRecord>,
+    #[schemars(
+        description = "The view of each Deep run this bucket still holds, carried from one\nrecord to the next."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_targets: Vec<WorkflowRunTarget>,
 }
 
 impl Artifact for WorkflowRecord {
@@ -128,7 +188,12 @@ impl WorkflowRecord {
             outcome: None,
             holder: Some(holder),
             stages,
+            run_targets: Vec::new(),
         }
+    }
+
+    pub fn run_target(&self, run_id: &str) -> Option<&WorkflowRunTarget> {
+        self.run_targets.iter().find(|held| held.run_id == run_id)
     }
 
     pub fn stage(&self, id: &str) -> Option<&StageRecord> {

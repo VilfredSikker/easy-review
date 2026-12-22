@@ -13,6 +13,11 @@ pub struct AcceptedFinding {
     pub run_finding_id: String,
     pub run_id: String,
     pub run_diff_hash: String,
+    #[schemars(
+        description = "The view's whole diff when the run started. Absent when the run read all of it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_diff_hash: Option<String>,
     pub accepted_at: String,
     /// Host-derived provider ids. `Finding.providers` never serializes, so the
     /// row keeps them and the projection restores them after the provenance
@@ -20,6 +25,12 @@ pub struct AcceptedFinding {
     #[serde(default)]
     pub providers: Vec<String>,
     pub finding: Finding,
+}
+
+impl AcceptedFinding {
+    pub fn raised_on(&self, diff_hash: &str) -> bool {
+        self.run_diff_hash == diff_hash || self.view_diff_hash.as_deref() == Some(diff_hash)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

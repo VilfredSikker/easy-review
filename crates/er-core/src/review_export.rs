@@ -386,7 +386,7 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
             }
         }
         ItemBlock::Finding(f) => {
-            let line_label = match (f.line_start, f.line_end) {
+            let line_label = match f.current_lines() {
                 (Some(s), Some(e)) if e > s => format!("{s}-{e}"),
                 (Some(s), _) => s.to_string(),
                 _ => "—".into(),
@@ -818,6 +818,7 @@ mod tests {
                     sites: Vec::new(),
                     recurring: false,
                     earlier_review: false,
+                    checked_line: None,
                     context_before: Vec::new(),
                     context_after: Vec::new(),
                 }],
@@ -994,6 +995,7 @@ mod tests {
                         sites: Vec::new(),
                         recurring: false,
                         earlier_review: false,
+                        checked_line: None,
                         context_before: Vec::new(),
                         context_after: Vec::new(),
                     },
@@ -1030,6 +1032,7 @@ mod tests {
                         sites: Vec::new(),
                         recurring: false,
                         earlier_review: false,
+                        checked_line: None,
                         context_before: Vec::new(),
                         context_after: Vec::new(),
                     },

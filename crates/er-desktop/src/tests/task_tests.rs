@@ -812,6 +812,7 @@ fn a_validation_starts_on_the_host() {
         let command = Command::RunValidate {
             tab: er_service::wire_tab_key(tab.0),
             scope: "branch".into(),
+            accepted_only: false,
         };
         let sent = send(&state, "run_validate", command);
         assert!(sent.is_ok(), "{sent:?}");

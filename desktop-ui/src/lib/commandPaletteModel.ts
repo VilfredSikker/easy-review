@@ -89,15 +89,41 @@ export function keybindIndex<T extends { kbd?: string }>(items: readonly T[]): M
   return m;
 }
 
-export function validateDescription(opts: {
-  inScope: boolean;
-  scopeDescription: string;
+export interface ValidateInputs {
   hasReviewJson: boolean;
   eligibleCommentCount: number;
+  acceptedToValidate: number;
+}
+
+export function validateInputs(
+  ai: { has_review_json: boolean; eligible_comment_count: number; accepted_to_validate: number } | null | undefined,
+): ValidateInputs {
+  return {
+    hasReviewJson: ai?.has_review_json ?? false,
+    eligibleCommentCount: ai?.eligible_comment_count ?? 0,
+    acceptedToValidate: ai?.accepted_to_validate ?? 0,
+  };
+}
+
+export function hasValidateInputs(inputs: ValidateInputs): boolean {
+  return inputs.hasReviewJson || inputs.eligibleCommentCount > 0 || inputs.acceptedToValidate > 0;
+}
+
+export function validateDescription(opts: ValidateInputs & {
+  inScope: boolean;
+  scopeDescription: string;
 }): string {
-  const { inScope, scopeDescription, hasReviewJson, eligibleCommentCount } = opts;
+  const { inScope, scopeDescription, hasReviewJson, eligibleCommentCount, acceptedToValidate } = opts;
   if (!inScope) return scopeDescription;
   const hasComments = eligibleCommentCount > 0;
+  if (acceptedToValidate > 0) {
+    const parts = [
+      ...(hasReviewJson ? ["review"] : []),
+      `${acceptedToValidate} accepted finding(s)`,
+      ...(hasComments ? [`${eligibleCommentCount} comment(s)`] : []),
+    ];
+    return `Re-anchor ${parts.join(" + ")}`;
+  }
   if (!hasReviewJson && !hasComments) return "Run General review or add GitHub comments first";
   if (hasReviewJson && hasComments) return `Re-anchor review + ${eligibleCommentCount} comment(s)`;
   if (hasComments) return `Re-anchor ${eligibleCommentCount} GitHub comment(s)`;

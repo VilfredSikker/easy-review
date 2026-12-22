@@ -123,6 +123,7 @@ fn view_of(repo: &str, bucket: &str) -> ReviewFlowInputs {
         branch_ref: "feature".into(),
         base_branch: "main".into(),
         raw_diff: RAW.into(),
+        view_diff_hash: "the whole view".into(),
         owned_rules: Default::default(),
         review_md_source: ReviewMdSource::Git {
             repo_root: repo.into(),
@@ -333,10 +334,131 @@ fn flow_acceptance_checks_the_fresh_diff_for_the_run_target() {
 
         let moved_on = format!("{RAW}+fn d() {{}}\n");
         let stale = accept(target.clone(), &moved_on).unwrap_err().to_string();
-        assert!(stale.contains("The diff changed"), "{stale}");
+        assert!(stale.contains("Selection contains"), "{stale}");
 
         let matched = accept(target, RAW).unwrap_err().to_string();
         assert!(matched.contains("Selection contains"), "{matched}");
+    });
+}
+
+struct EarlierRun {
+    handle: WorkspaceHandle,
+    events: Events,
+    repo: String,
+    bucket: String,
+    run_id: String,
+}
+
+fn earlier_run_after_a_restart(dir: &Path) -> EarlierRun {
+    let run = run_deep_flow(dir);
+    let paths = crate::review_flow::arena::ArenaPaths::for_run(Path::new(&run.bucket), &run.run_id);
+    let mut stored = er_store::arena_runs::load_run(&paths).unwrap();
+    assert_eq!(stored.view_diff_hash.as_deref(), Some("the whole view"));
+    stored.findings = serde_json::from_value(serde_json::json!([{
+        "id": "late", "file": "src/a.rs", "line": 1, "title": "Late", "body": "b",
+        "severity_by_round": {"1": "medium"}, "raised_by": [], "verdict": "kept",
+        "confidence": 0.9, "rationale": "", "rounds": []
+    }]))
+    .unwrap();
+    er_store::arena_runs::save_run(&paths, &stored).unwrap();
+    drop(run.handle);
+
+    let handle = spawn(WorkspaceDeps::new(ports()));
+    let mut events = Events {
+        events: handle.subscribe(),
+        seen: Vec::new(),
+    };
+    handle
+        .send_and_wait_with(
+            Command::Reconcile {
+                buckets: vec![run.bucket.clone()],
+            },
+            DEADLINE,
+        )
+        .unwrap();
+    events.until(&handle, "the earlier Deep run is published", |view| {
+        view.earlier_deep_runs_in(&run.bucket)
+            .first()
+            .is_some_and(|earlier| earlier.run_id == run.run_id && earlier.awaiting_accept == 1)
+    });
+    EarlierRun {
+        handle,
+        events,
+        repo: run.repo,
+        bucket: run.bucket,
+        run_id: run.run_id,
+    }
+}
+
+#[test]
+fn a_deep_run_is_accepted_after_a_restart_and_a_new_head() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let mut run = earlier_run_after_a_restart(dir.path());
+        let target = view_of(&run.repo, &run.bucket).target;
+        assert_eq!(
+            crate::acceptance_target(&run.handle.view(), &run.bucket, &run.run_id).unwrap(),
+            target
+        );
+
+        let accepted = run
+            .handle
+            .send_and_wait_with(
+                Command::Flow(FlowCommand::AcceptFindings {
+                    er_dir: run.bucket.clone(),
+                    run_id: run.run_id.clone(),
+                    finding_ids: vec!["late".into()],
+                    current: Some(AcceptanceDiff {
+                        target,
+                        diff: Ok(format!("{RAW}+fn d() {{}}\n")),
+                    }),
+                }),
+                DEADLINE,
+            )
+            .unwrap();
+        assert_eq!(
+            accepted,
+            Reply::FlowAccepted {
+                accepted: 1,
+                earlier_head: true
+            }
+        );
+        let row = &er_store::layout::read_found::<er_core::accepted_findings::AcceptedFindings>(
+            &run.bucket,
+            (),
+        )
+        .unwrap()
+        .findings[0];
+        assert!(row.raised_on("the whole view"));
+        let bucket = run.bucket;
+        run.events
+            .until(&run.handle, "nothing is left to accept", |view| {
+                view.earlier_deep_runs_in(&bucket).is_empty()
+            });
+    });
+}
+
+#[test]
+fn a_deleted_run_is_no_longer_offered_for_acceptance() {
+    let _serial = er_agent::agent_slots::test_serial();
+    let dir = tempfile::tempdir().unwrap();
+    er_store::root::with_process_test_storage_root(dir.path(), || {
+        let mut run = earlier_run_after_a_restart(dir.path());
+        run.handle
+            .send_and_wait_with(
+                Command::Arena(crate::protocol::ArenaCommand::Delete {
+                    arena: crate::job_tests::arena_context(&run.bucket),
+                    run_id: run.run_id.clone(),
+                }),
+                DEADLINE,
+            )
+            .unwrap();
+        let bucket = run.bucket;
+        run.events
+            .until(&run.handle, "the deleted run is not offered", |view| {
+                view.earlier_deep_runs_in(&bucket).is_empty()
+            });
     });
 }
 

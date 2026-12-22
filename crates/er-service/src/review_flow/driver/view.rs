@@ -43,6 +43,19 @@ fn checkout_root<'a>(id: &TabIdentity<'a>) -> Option<&'a str> {
     Some(id.repo_root)
 }
 
+pub(crate) fn branch_execution_root(id: &TabIdentity<'_>) -> (String, Option<String>) {
+    match checkout_root(id) {
+        Some(root) => (root.to_owned(), None),
+        None => (
+            id.repo_root.to_owned(),
+            Some(er_agent::prompts::reviewed_ref_section(
+                id.pr_head_ref.unwrap_or(id.branch_ref()),
+                id.pr_number,
+            )),
+        ),
+    }
+}
+
 pub fn filtered_review_diff(raw: &str, ignore_globs: &[String]) -> String {
     er_core::diff::filter_raw_diff_exclude_globs(raw, ignore_globs)
 }
@@ -63,19 +76,10 @@ pub fn review_flow_inputs(
         bail!("Review requires a local repository view");
     }
     let branch_ref = id.branch_ref().to_owned();
-    let (execution_root, reviewed_ref_note) = match checkout_root(&id) {
-        Some(root) => (root.to_owned(), None),
-        None if arena_scope == ArenaScope::Branch => (
-            id.repo_root.to_owned(),
-            Some(er_agent::prompts::reviewed_ref_section(
-                id.pr_head_ref.unwrap_or(&branch_ref),
-                id.pr_number,
-            )),
-        ),
-        None => {
-            bail!("Review of staged or unstaged changes requires a checkout of the viewed branch")
-        }
-    };
+    let (execution_root, reviewed_ref_note) = branch_execution_root(&id);
+    if reviewed_ref_note.is_some() && arena_scope != ArenaScope::Branch {
+        bail!("Review of staged or unstaged changes requires a checkout of the viewed branch")
+    }
     let raw = tab.raw_diff(scope)?;
     let filtered = filtered_review_diff(&raw, ignore_globs);
     if filtered.trim().is_empty() {
@@ -99,6 +103,7 @@ pub fn review_flow_inputs(
         branch_ref,
         base_branch: id.base_branch.to_owned(),
         raw_diff: filtered,
+        view_diff_hash: er_core::hash::compute_diff_hash(&raw),
         owned_rules: tab.owned_rules(),
         review_md_source: tab.review_md_source(),
     })

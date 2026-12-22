@@ -5,6 +5,8 @@ import {
   paletteKeyIntent,
   providerDescription,
   validateDescription,
+  validateInputs,
+  hasValidateInputs,
   type PaletteKeyContext as FullContext,
 } from "./commandPaletteModel";
 
@@ -88,7 +90,7 @@ describe("keybindIndex", () => {
 });
 
 describe("validateDescription", () => {
-  const base = { inScope: true, scopeDescription: "Not in scope", hasReviewJson: false, eligibleCommentCount: 0 };
+  const base = { inScope: true, scopeDescription: "Not in scope", hasReviewJson: false, eligibleCommentCount: 0, acceptedToValidate: 0 };
 
   test("out of scope shows the scope description", () => {
     expect(validateDescription({ ...base, inScope: false, hasReviewJson: true })).toBe("Not in scope");
@@ -106,6 +108,22 @@ describe("validateDescription", () => {
 
   test("comments only", () => {
     expect(validateDescription({ ...base, eligibleCommentCount: 3 })).toBe("Re-anchor 3 GitHub comment(s)");
+  });
+
+  test("accepted findings, alone and with the rest", () => {
+    expect(validateDescription({ ...base, acceptedToValidate: 2 })).toBe("Re-anchor 2 accepted finding(s)");
+    expect(
+      validateDescription({ ...base, hasReviewJson: true, eligibleCommentCount: 1, acceptedToValidate: 2 }),
+    ).toBe("Re-anchor review + 2 accepted finding(s) + 1 comment(s)");
+  });
+
+  test("accepted findings alone make Validate available", () => {
+    expect(hasValidateInputs(validateInputs(null))).toBe(false);
+    expect(
+      hasValidateInputs(
+        validateInputs({ has_review_json: false, eligible_comment_count: 0, accepted_to_validate: 1 }),
+      ),
+    ).toBe(true);
   });
 
   test("review only", () => {

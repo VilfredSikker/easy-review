@@ -23,7 +23,7 @@ export function arenaAcceptanceRoute(
     return { kind: "flow", erDir: origin.erDir, runId, findingIds: findingIds ? [...new Set(findingIds)] : undefined };
   }
   if (runKind === "review_flow") {
-    throw new Error("This historical flow result is read only. Start a new Review to accept findings.");
+    throw new Error("er no longer knows the view this review ran for, so it is read only. Start a new Review to accept findings.");
   }
   return { kind: "manual", request: { run_id: runId, finding_ids: findingIds } };
 }

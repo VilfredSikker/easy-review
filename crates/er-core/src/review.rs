@@ -372,6 +372,14 @@ pub struct Finding {
     pub recurring: bool,
     #[serde(skip)]
     pub earlier_review: bool,
+    #[serde(skip)]
+    pub checked_line: Option<CheckedLine>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckedLine {
+    pub line: usize,
+    pub exact: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -433,11 +441,38 @@ impl Finding {
     }
 
     pub fn placed(&self) -> Option<Placement> {
-        self.place.placement(Placement {
+        self.place.placement(self.checked_placement())
+    }
+
+    // ADR 0142
+    fn checked_placement(&self) -> Placement {
+        let stored = Placement {
             hunk_index: self.hunk_index,
             line_start: self.line_start,
             line_end: self.line_end,
-        })
+        };
+        match self.checked_line {
+            Some(checked) if self.line_start != Some(checked.line) => Placement {
+                hunk_index: None,
+                line_start: Some(checked.line),
+                line_end: self
+                    .line_end
+                    .zip(self.line_start)
+                    .map(|(end, start)| checked.line + end.saturating_sub(start)),
+            },
+            _ => stored,
+        }
+    }
+
+    pub fn current_hunk(&self) -> Option<usize> {
+        self.placed()
+            .unwrap_or_else(|| self.checked_placement())
+            .hunk_index
+    }
+
+    pub fn current_lines(&self) -> (Option<usize>, Option<usize>) {
+        let at = self.placed().unwrap_or_else(|| self.checked_placement());
+        (at.line_start, at.line_end)
     }
 
     pub fn raisers(&self) -> Vec<&str> {

@@ -1145,3 +1145,23 @@ mod ai_state_lookups {
 }
 
 mod blob_ids;
+
+#[test]
+fn a_row_from_an_earlier_head_is_not_taken_to_be_in_place() {
+    let (_, after) = head_moves(&before(), &shifted(5));
+    let current = FileFacts {
+        review_stale: false,
+        ..stale_facts()
+    };
+    for (earlier, unstamped) in [(false, Place::Original), (true, Place::Unverified)] {
+        let mut bare = finding("bare", Some(2), "");
+        let mut stamped = target_finding();
+        bare.earlier_review = earlier;
+        stamped.earlier_review = earlier;
+        let mut review = review_of(PATH, vec![bare, stamped]);
+        attach_findings(&mut review, &after, false, &current);
+        let rows = &review.files[PATH].findings;
+        assert_eq!(rows[0].place, unstamped);
+        assert!(matches!(rows[1].place, Place::Moved { line_start: 15, .. }));
+    }
+}

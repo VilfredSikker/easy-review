@@ -136,12 +136,13 @@ fn finding_item(created_at: &str, path: &str, finding: &Finding) -> OpenItem {
         })
         .collect();
     in_time_order(&mut replies, |reply| &reply.at);
+    let (line_start, line_end) = finding.current_lines();
     OpenItem {
         id: finding.id.clone(),
         kind: OpenItemKind::Finding,
         file: path.to_string(),
-        line_start: finding.line_start,
-        line_end: finding.line_end,
+        line_start,
+        line_end,
         side: String::new(),
         author: "AI".to_string(),
         at: created_at.to_string(),

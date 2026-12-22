@@ -185,6 +185,8 @@ pub struct ArenaRun {
     pub base_branch: String,
     pub scope: ArenaScope,
     pub diff_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_diff_hash: Option<String>,
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<String>,

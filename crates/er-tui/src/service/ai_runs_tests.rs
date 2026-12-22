@@ -682,3 +682,36 @@ fn a_review_run_commits_its_staged_sidecars_into_the_bucket() {
         release(&mut shell, &agent);
     });
 }
+
+#[test]
+fn validate_runs_on_a_bucket_that_holds_only_accepted_findings() {
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let agent = agent_with(storage.path(), "", "");
+        let mut shell = shell_on(&[&repo], &agent);
+        let dir = er_dir(&shell);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
+        >(
+            Path::new(&dir),
+            serde_json::json!({"version": 1, "findings": [{
+                "file": "src/f000.rs", "run_finding_id": "f1", "run_id": "r",
+                "run_diff_hash": "an earlier head", "accepted_at": "t0",
+                "finding": {"id": "arena-r-f1", "severity": "high", "title": "deep", "line_start": 1}
+            }]}),
+        );
+        settle(&mut shell, |shell| {
+            let content = shell.active_content();
+            content.is_some_and(|content| content.ai.state.review.is_some())
+        });
+        super::tests::let_the_reload_notice_go(&mut shell);
+        choose(&mut shell, 'a', "Validate review");
+        settle(&mut shell, |shell| {
+            kinds(shell).iter().any(|kind| kind == "validate-accepted")
+        });
+        assert_eq!(notice(&shell), "Validation started (1 accepted)");
+        release(&mut shell, &agent);
+    });
+}

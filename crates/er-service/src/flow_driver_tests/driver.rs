@@ -53,6 +53,7 @@ pub(super) fn view(dirs: &Dirs) -> ReviewFlowInputs {
         branch_ref: "feature".into(),
         base_branch: "main".into(),
         raw_diff: RAW.into(),
+        view_diff_hash: er_core::hash::compute_diff_hash(RAW),
         owned_rules: Default::default(),
         review_md_source: ReviewMdSource::None,
     }
@@ -649,6 +650,7 @@ pub(super) fn interrupted_record(bucket: &str, finder: StageStatus, verifier: St
             stage("finding:general", StageKind::Finding, finder),
             stage("verifying:arbiter", StageKind::Verifying, verifier),
         ],
+        run_targets: Vec::new(),
     };
     let scope = er_store::Scope::dir(bucket).unwrap();
     workflow_record::save(&er_store::layout::store(), &scope, &record).unwrap();

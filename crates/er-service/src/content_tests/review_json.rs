@@ -128,6 +128,43 @@ fn the_review_json_from_the_loaded_section_matches_the_bucket_read() -> anyhow::
     })
 }
 
+#[test]
+fn a_checked_finding_is_copied_with_its_new_line() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(git(RAW));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        write_sidecar_json::<er_core::accepted_findings::AcceptedFindings>(
+            Path::new(&er_dir),
+            json!({ "version": 1, "findings": [{
+                "file": "src/b.rs", "run_finding_id": "f1", "run_id": "r",
+                "run_diff_hash": "old", "accepted_at": "t0",
+                "finding": { "id": "f1", "severity": "high", "title": "Moved",
+                    "line_start": 40, "line_content": "gone" }
+            }] }),
+        );
+        write_sidecar_json::<er_core::accepted_validation::AcceptedValidation>(
+            Path::new(&er_dir),
+            json!({ "version": 1, "outcomes": [{
+                "id": "f1", "accepted_at": "t0", "file": "src/b.rs", "diff_hash": "h",
+                "checked_at": "t1", "result": "shifted",
+                "anchor": { "line_start": 2, "line_content": "b-new" }
+            }] }),
+        );
+        handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        let json = review_json_resource(&content)
+            .map_err(anyhow::Error::msg)?
+            .unwrap();
+        let review: er_core::review::ErReview = serde_json::from_str(&json)?;
+        let row = &review.files["src/b.rs"].findings[0];
+        assert_eq!(row.line_start, Some(2));
+        assert_eq!(row.line_content, "b-new");
+        Ok(())
+    })
+}
+
 fn stage_review(staging: &Path, diff: &str) -> anyhow::Result<()> {
     std::fs::create_dir_all(staging)?;
     std::fs::write(staging.join("diff-tmp"), diff)?;

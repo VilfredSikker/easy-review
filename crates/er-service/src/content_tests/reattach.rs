@@ -300,6 +300,45 @@ fn a_deep_accepted_row_stamped_at_acceptance_follows_the_head() -> anyhow::Resul
     })
 }
 
+#[test]
+fn a_shifted_check_places_a_lost_accepted_row_and_leaves_the_acceptance_alone() -> anyhow::Result<()>
+{
+    use er_core::accepted_validation::{merge_draft, AcceptedValidation};
+    with_root(|repo| {
+        let handle = actor_over(git(AFTER));
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        let er_dir = loaded_bucket(&handle, key)?;
+        write_accepted(&er_dir, OLD_LINE);
+        let accepted_file = er_dir.join("accepted-findings.json");
+        let mut held: AcceptedFindings = er_store::sidecar_fixtures::read_sidecar(&er_dir);
+        held.findings[0].finding.line_content = "edited away".into();
+        write_sidecar_json::<AcceptedFindings>(&er_dir, serde_json::to_value(&held)?);
+        let written = std::fs::read(&accepted_file)?;
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        let lost = crate::annotations_resource(&content, &ErConfig::default());
+        assert_eq!(lost.ai.detached.len(), 1, "{:?}", lost.ai.detached);
+        assert_eq!(lost.ai.accepted_to_validate, 1);
+
+        let draft = serde_json::from_value(json!({ "version": 1,
+            "diff_hash": er_core::hash::compute_diff_hash(AFTER),
+            "outcomes": [{ "id": "arena-run-1-f1", "accepted_at": "now",
+                "result": "shifted", "line_start": NEW_LINE }] }))?;
+        let (merged, _) = merge_draft(Vec::new(), draft, &held, AFTER, "later");
+        write_sidecar_json::<AcceptedValidation>(&er_dir, serde_json::to_value(&merged)?);
+        handle.send_and_wait_with(refresh(key), WAIT)?;
+
+        let content = content_of(&handle.view(), key)?;
+        let found = crate::annotations_resource(&content, &ErConfig::default());
+        assert!(found.ai.detached.is_empty(), "{:?}", found.ai.detached);
+        assert_eq!(finding_lines(&found.ai)[0].1, Some(NEW_LINE));
+        assert_eq!(found.ai.accepted_to_validate, 0);
+        assert_eq!(std::fs::read(&accepted_file)?, written);
+        Ok(())
+    })
+}
+
 fn sidecar_bytes(er_dir: &Path) -> anyhow::Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut files = Vec::new();
     for entry in walk(er_dir)? {
