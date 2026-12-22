@@ -8,6 +8,7 @@ use std::path::Path;
 use er_agent::prompts as p;
 use er_core::experts::FindingCaps;
 use er_core::identity::finding_key;
+use er_core::memory::{render_memory_section, MemoryEntry, MemoryOrigin, MemorySource};
 use er_core::review::ErReview;
 use er_core::scoped::{apply_scoped_review, ScopedReview};
 use er_core::validation::ValidationReview;
@@ -120,6 +121,18 @@ fn cases() -> Vec<(&'static str, String)> {
             p::CARD_AI_READ_BUDGET_LINE.to_string(),
         ),
         ("IMPORTANCE_TASK_KIND", p::IMPORTANCE_TASK_KIND.to_string()),
+        ("SETUP_TASK_KIND", p::SETUP_TASK_KIND.to_string()),
+        (
+            "SETUP_DIGEST_TASK_KIND",
+            p::SETUP_DIGEST_TASK_KIND.to_string(),
+        ),
+        (
+            "build_setup_digest_prompt",
+            p::build_setup_digest_prompt(
+                "acme/widgets",
+                &["CLAUDE.md".to_string(), "docs/adr/0001-it's.md".to_string()],
+            ),
+        ),
         (
             "sanitize_for_shell",
             p::sanitize_for_shell("it's a $dir/x y"),
@@ -278,6 +291,7 @@ fn cases() -> Vec<(&'static str, String)> {
                 branch_ref: "feat",
                 diff_hash: HASH,
                 reviewed_ref_note: None,
+                memory: None,
                 changes_only: Some(p::ChangesOnlyFinder {
                     overlay: "scoped/experts/security.json",
                     prior: &changes_only_prior(),
@@ -348,16 +362,12 @@ fn cases() -> Vec<(&'static str, String)> {
             p::build_summary_prompt_local_managed("main", "branch", "/tmp/out"),
         ),
         (
-            "build_review_prompt_remote",
-            p::build_review_prompt_remote("owner", "repo", 42, "/tmp/out"),
-        ),
-        (
             "build_summary_prompt_remote",
-            p::build_summary_prompt_remote("owner", "repo", 42, "/tmp/out"),
+            p::build_summary_prompt_remote("/tmp/out"),
         ),
         (
             "build_questions_prompt_remote",
-            p::build_questions_prompt_remote("owner", "repo", 42, "/tmp/out"),
+            p::build_questions_prompt_remote("/tmp/out"),
         ),
         (
             "build_notes_prompt_local_managed",
@@ -365,7 +375,7 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_notes_prompt_remote",
-            p::build_notes_prompt_remote("owner", "repo", 42, "/tmp/out"),
+            p::build_notes_prompt_remote("/tmp/out"),
         ),
         (
             "build_arena_round1_prompt",
@@ -414,7 +424,63 @@ fn cases() -> Vec<(&'static str, String)> {
             "build_arena_round3_prompt/none",
             p::build_arena_round3_prompt("{}", "", None),
         ),
+        (
+            "review_flow_triage_prompt with memory",
+            p::review_flow_triage_prompt("branch", "/tmp/out", HASH, memory().as_deref(), None),
+        ),
+        (
+            "review_flow_finder_prompt general with memory",
+            p::review_flow_finder_prompt(&p::FinderPromptInputs {
+                lens: "general",
+                scope: "branch",
+                er_dir: "/tmp/out",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: None,
+                memory: memory().as_deref(),
+                changes_only: None,
+            }),
+        ),
     ]
+}
+
+fn memory_entry(id: &str, text: &str, source: MemorySource, enabled: bool) -> MemoryEntry {
+    MemoryEntry {
+        id: id.to_string(),
+        text: text.to_string(),
+        source,
+        origin: MemoryOrigin::User,
+        evidence: Vec::new(),
+        enabled,
+        created_at: "2026-12-01T00:00:00Z".to_string(),
+        updated_at: "2026-12-01T00:00:00Z".to_string(),
+        edited: false,
+        extra: serde_json::Map::new(),
+    }
+}
+
+fn memory() -> Option<String> {
+    render_memory_section(&[
+        memory_entry(
+            "s1",
+            "Generated files under gen/ are not reviewed.",
+            MemorySource::Setup,
+            true,
+        ),
+        memory_entry(
+            "l1",
+            "Do not report \"Missing timeout\" in src/net.rs: dismissed 3 times as wrong or not worth changing.",
+            MemorySource::Learned,
+            false,
+        ),
+        memory_entry(
+            "u1",
+            "Errors here are logged, never shown to the user.",
+            MemorySource::User,
+            true,
+        ),
+    ])
 }
 
 fn render() -> String {

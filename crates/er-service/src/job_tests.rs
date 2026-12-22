@@ -50,13 +50,12 @@ fn script_job(script: &str, work_dir: &Path) -> JobSubmission {
     JobSubmission {
         spec: JobSpec {
             kind: JobKind::Other("test".into()),
-            provider: ProviderSpec {
-                program: "/bin/sh".into(),
-                args: vec!["-c".into(), script.into()],
-                env: Vec::new(),
-                protocol: OutputProtocol::Plain,
-                timeout: Duration::from_secs(60),
-            },
+            provider: ProviderSpec::new(
+                "/bin/sh",
+                vec!["-c".into(), script.into()],
+                OutputProtocol::Plain,
+                Duration::from_secs(60),
+            ),
             prompt: String::new(),
             work_dir: work_dir.to_string_lossy().into_owned(),
             workload: Workload::Arena,
@@ -240,6 +239,7 @@ fn arena_context(bucket: &str) -> ArenaContext {
             checkout_root: None,
             branch_diff_hash: String::new(),
             diff_hash: String::new(),
+            head_oid: None,
         },
         branch_ref: "feature".to_string(),
         config: Arc::new(config),

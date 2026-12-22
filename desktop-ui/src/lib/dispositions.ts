@@ -15,6 +15,16 @@ export const DISPOSITION_CHOICES: readonly DispositionChoice[] = [
   { kind: "does_not_matter", label: "Doesn't matter", title: "Remove the finding: true, but not worth changing" },
 ];
 
+export function dismissCommand(
+  disposition: Disposition,
+  reason: string,
+  remember: boolean,
+): "dismiss_finding" | "dismiss_finding_and_remember" {
+  return remember && disposition !== "fixed" && reason.trim().length > 0
+    ? "dismiss_finding_and_remember"
+    : "dismiss_finding";
+}
+
 export function dismissArgs(
   findingId: string,
   disposition: Disposition,

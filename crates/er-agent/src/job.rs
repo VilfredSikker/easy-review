@@ -355,13 +355,9 @@ impl JobRunner {
     }
 
     fn provider_for(spec: &JobSpec) -> ProviderSpec {
-        ProviderSpec {
-            program: spec.provider.program.clone(),
-            args: substituted_args(&spec.provider.args, &spec.prompt),
-            env: spec.provider.env.clone(),
-            protocol: spec.provider.protocol,
-            timeout: spec.provider.timeout,
-        }
+        let mut provider = spec.provider.clone();
+        provider.args = substituted_args(&spec.provider.args, &spec.prompt);
+        provider
     }
 
     fn retryable(result: &Result<JobOutput, JobError>) -> bool {
@@ -529,13 +525,12 @@ mod tests {
     fn prompt_spec(program: &str, args: Vec<String>, dir: &std::path::Path) -> JobSpec {
         JobSpec {
             kind: JobKind::CardReply,
-            provider: ProviderSpec {
-                program: program.into(),
+            provider: ProviderSpec::new(
+                program,
                 args,
-                env: Vec::new(),
-                protocol: OutputProtocol::Plain,
-                timeout: Duration::from_secs(10),
-            },
+                OutputProtocol::Plain,
+                Duration::from_secs(10),
+            ),
             prompt: String::new(),
             work_dir: dir.to_string_lossy().into_owned(),
             workload: Workload::Background,
@@ -551,6 +546,74 @@ mod tests {
         assert_eq!(appended, ["run", "hello"]);
         let empty = substituted_args(&["run".into()], "");
         assert_eq!(empty, ["run"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_strips_github_and_actions_tokens_unless_it_opts_out() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let script = concat!(
+            "printf '%s\\n' \"${GH_TOKEN-unset}\" \"${GITHUB_TOKEN-unset}\" ",
+            "\"${GH_ENTERPRISE_TOKEN-unset}\" \"${GITHUB_ENTERPRISE_TOKEN-unset}\" ",
+            "\"${ACTIONS_RUNTIME_TOKEN-unset}\" \"${ACTIONS_ID_TOKEN_REQUEST_TOKEN-unset}\""
+        );
+        let tokens = [
+            ("GH_TOKEN", "gh-token"),
+            ("GITHUB_TOKEN", "github-token"),
+            ("GH_ENTERPRISE_TOKEN", "gh-enterprise"),
+            ("GITHUB_ENTERPRISE_TOKEN", "github-enterprise"),
+            ("ACTIONS_RUNTIME_TOKEN", "runtime"),
+            ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "id-request"),
+        ];
+        let mut stripped = prompt_spec("sh", vec!["-c".into(), script.into()], dir.path());
+        stripped.provider.env = tokens
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        let runner = JobRunner::new(1, 1);
+        let hidden = runner.run(&stripped).expect("the stripped job runs");
+        assert_eq!(
+            hidden.text.lines().collect::<Vec<_>>(),
+            ["unset"; 6],
+            "a token reached the agent: {}",
+            hidden.text
+        );
+
+        let mut kept = stripped.clone();
+        kept.provider = kept.provider.inheriting_github_token();
+        let visible = runner.run(&kept).expect("the kept job runs");
+        assert_eq!(
+            visible.text.lines().collect::<Vec<_>>(),
+            tokens.iter().map(|(_, value)| *value).collect::<Vec<_>>(),
+            "a local run lost a token: {}",
+            visible.text
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_inherited_github_token_reaches_only_an_opted_out_job() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let spec = prompt_spec(
+            "sh",
+            vec!["-c".into(), "printf '%s' \"${GH_TOKEN-unset}\"".into()],
+            dir.path(),
+        );
+        let mut kept = spec.clone();
+        kept.provider = kept.provider.inheriting_github_token();
+        let runner = JobRunner::new(1, 1);
+        let previous = std::env::var_os("GH_TOKEN");
+        std::env::set_var("GH_TOKEN", "inherited");
+        let hidden = runner.run(&spec).map(|output| output.text);
+        let visible = runner.run(&kept).map(|output| output.text);
+        match previous {
+            Some(value) => std::env::set_var("GH_TOKEN", value),
+            None => std::env::remove_var("GH_TOKEN"),
+        }
+        assert_eq!(hidden.expect("the stripped job runs"), "unset");
+        assert_eq!(visible.expect("the kept job runs"), "inherited");
     }
 
     #[test]

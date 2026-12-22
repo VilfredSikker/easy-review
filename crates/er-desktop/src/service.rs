@@ -84,7 +84,7 @@ fn bumps_revision(event: &Event) -> bool {
 fn wakes_resources(event: &Event) -> bool {
     matches!(
         event,
-        Event::ViewPublished { .. } | Event::TabsChanged { .. }
+        Event::ViewPublished { .. } | Event::TabsChanged { .. } | Event::SetupChanged { .. }
     )
 }
 

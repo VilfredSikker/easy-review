@@ -20,6 +20,7 @@ commands.allow = [
   "export_review",
   "export_review_to_file",
   "export_to_agent",
+  "handoff_packet",
   "terminal_spawn",
   "terminal_write",
   "terminal_resize",

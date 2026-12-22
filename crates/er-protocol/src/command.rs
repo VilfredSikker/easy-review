@@ -5,8 +5,8 @@ use crate::settings::{
     ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
-    ArenaPlan, PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine,
-    TabKey,
+    ArenaPlan, MemoryEdit, PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged,
+    ReviewLine, TabKey,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -366,6 +366,17 @@ pub enum Command {
         disposition: Disposition,
         reason: Option<String>,
     },
+    DismissFindingAndRemember {
+        tab: TabKey,
+        view: PaintedView,
+        finding_id: String,
+        disposition: Disposition,
+        reason: String,
+    },
+    EditMemory {
+        remote: String,
+        edit: MemoryEdit,
+    },
     SetFindingResolved {
         tab: TabKey,
         view: PaintedView,
@@ -504,6 +515,23 @@ pub enum Command {
     RunImportanceAgent {
         tab: TabKey,
     },
+    RunMemoryCondense {
+        tab: TabKey,
+    },
+    CheckRepoSetup {
+        root: String,
+        fresh: bool,
+    },
+    StartRepoSetup {
+        root: String,
+        commit: String,
+    },
+    DismissRepoSetup {
+        root: String,
+    },
+    AcceptRepoSetup {
+        root: String,
+    },
     GenerateDiagram {
         tab: TabKey,
         diagram_kind: String,
@@ -524,10 +552,6 @@ pub enum Command {
     RunValidate {
         tab: TabKey,
         scope: String,
-    },
-    SendNoteToAgent {
-        tab: TabKey,
-        note_id: String,
     },
     FixFindings {
         tab: TabKey,

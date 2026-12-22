@@ -61,6 +61,13 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
                 *selected,
             );
         }
+        OverlayData::RepoSetup {
+            setup,
+            pane,
+            progress,
+            scroll,
+            auto,
+        } => super::setup::render(f, area, setup, *pane, progress, *scroll, *auto),
         OverlayData::ReviewFlowProgress {
             er_dir,
             flow,
@@ -418,7 +425,7 @@ fn render_modal_hub(
 ) {
     // For Help hub, use wider popup to fit descriptions
     let is_help = kind == HubKind::Help;
-    let popup_width = if is_help {
+    let popup_width = if is_help || kind == HubKind::Memory {
         70u16.min(area.width.saturating_sub(6))
     } else {
         55u16.min(area.width.saturating_sub(6))
@@ -440,6 +447,7 @@ fn render_modal_hub(
         HubKind::Help => styles::CYAN(),
         HubKind::Open => styles::BLUE(),
         HubKind::Copy => styles::CYAN(),
+        HubKind::Memory => styles::PURPLE(),
     };
 
     let list_items: Vec<ListItem> = items
@@ -510,6 +518,8 @@ fn render_modal_hub(
     let has_secondary = items.iter().any(|item| item.enabled && item.opens_stack_pr);
     let close_hint = if is_help {
         "Esc=close"
+    } else if kind == HubKind::Memory {
+        "Space=on/off, e=edit, a=add, d=delete, Esc=close"
     } else if has_secondary {
         "Enter=review, b=browser, Esc=close"
     } else {

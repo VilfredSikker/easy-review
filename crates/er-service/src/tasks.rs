@@ -93,6 +93,7 @@ pub struct Finished<'a> {
 struct Task {
     row: TaskJob,
     log: VecDeque<TaskLogLine>,
+    written: u64,
     run: Option<Arc<AgentRunHandle>>,
     queued: Option<Queued>,
     target: BackgroundTaskTarget,
@@ -169,6 +170,13 @@ impl TaskHost {
             .find(|task| task.row.id == id)
             .map(|task| task.log.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    pub fn log_written(&self, id: &str) -> Option<u64> {
+        self.lock()
+            .iter()
+            .find(|task| task.row.id == id)
+            .map(|task| task.written)
     }
 
     pub fn cancel_queued(&self, id: &str) -> bool {
@@ -325,6 +333,7 @@ pub(crate) fn enqueue(
         tasks.push(Task {
             row,
             log: VecDeque::new(),
+            written: 0,
             run: None,
             queued: Some(Queued { launch, staging }),
             target: target.clone(),
@@ -371,7 +380,7 @@ pub(crate) fn hold_agent(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    let conflicts = crate::runs::note::tree_conflicts(name);
+    let conflicts = crate::runs::tree::tree_conflicts(name);
     hold(host, hooks, target, name, conflicts, true, launch)
 }
 
@@ -385,7 +394,7 @@ pub(crate) fn hold_agent_unadmitted(
     name: &str,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    let conflicts = crate::runs::note::tree_conflicts(name);
+    let conflicts = crate::runs::tree::tree_conflicts(name);
     hold(host, hooks, target, name, conflicts, false, launch)
 }
 
@@ -414,13 +423,13 @@ fn hold(
             target.display_label()
         ));
     }
-    let editing = tasks.iter().find(|task| {
+    let editing = tasks.iter().any(|task| {
         task.target.er_dir == target.er_dir
             && task.run.is_some()
             && conflicts.contains(&task.row.kind.as_str())
     });
-    if let Some(task) = editing {
-        return Err(crate::runs::note::tree_busy_message(&task.row.kind));
+    if editing {
+        return Err(crate::runs::tree::tree_busy_message());
     }
     let (lines_tx, lines) = std::sync::mpsc::channel();
     let started = launch(lines_tx).map_err(|e| e.to_string())?;
@@ -444,6 +453,7 @@ fn hold(
     tasks.push(Task {
         row,
         log: VecDeque::new(),
+        written: 0,
         run: Some(started.run),
         queued: None,
         target,
@@ -625,7 +635,7 @@ pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), S
         task.row.finished_at_ms = Some(er_core::clock::now_epoch_ms());
         task.run = None;
         let line = status_line(&what, message.clone());
-        push_line(&mut task.log, line.clone());
+        push_line(task, line.clone());
         host.keep_line(&task.target.er_dir, line);
         (task.row.clone(), message, task.agent, task.target.clone())
     };
@@ -675,7 +685,7 @@ fn append(host: &TaskHost, id: &str, line: TaskLogLine) {
         let Some(task) = tasks.iter_mut().find(|task| task.row.id == id) else {
             return;
         };
-        push_line(&mut task.log, line.clone());
+        push_line(task, line.clone());
         task.target.er_dir.clone()
     };
     host.keep_line(&er_dir, line);
@@ -703,10 +713,11 @@ impl TaskHost {
     }
 }
 
-fn push_line(log: &mut VecDeque<TaskLogLine>, line: TaskLogLine) {
-    log.push_back(line);
-    while log.len() > LOG_LINES {
-        log.pop_front();
+fn push_line(task: &mut Task, line: TaskLogLine) {
+    task.written += 1;
+    task.log.push_back(line);
+    while task.log.len() > LOG_LINES {
+        task.log.pop_front();
     }
 }
 

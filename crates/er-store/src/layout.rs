@@ -139,12 +139,21 @@ pub fn view_bucket_dir(repo_slug: &str, branch_slug: &str, bucket: &str) -> Path
         .join(bucket)
 }
 
+pub fn pr_dir_name(pr_number: u64) -> String {
+    format!("pr-{pr_number}")
+}
+
+pub fn parse_pr_dir_name(name: &str) -> Option<u64> {
+    let number = name.strip_prefix("pr-")?.parse().ok()?;
+    (pr_dir_name(number) == name).then_some(number)
+}
+
 pub fn pr_bucket_dir(owner_repo_slug: &str, pr_number: u64) -> PathBuf {
     storage_root()
         .join("repos")
         .join(owner_repo_slug)
         .join("prs")
-        .join(format!("pr-{pr_number}"))
+        .join(pr_dir_name(pr_number))
 }
 
 pub fn resolve_managed_root_for_view_bucket(

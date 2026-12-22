@@ -21,11 +21,13 @@ mod github;
 mod handoff;
 mod history;
 mod layers;
+mod memory_page;
 mod modes;
 mod open;
 mod open_hub;
 mod open_pr;
 mod pr_probe;
+mod repo_setup;
 mod review_hub;
 mod reviewed;
 mod session;
@@ -80,6 +82,8 @@ mod open_tests;
 mod parity;
 #[cfg(test)]
 mod pr_stack_tests;
+#[cfg(test)]
+mod repo_setup_tests;
 #[cfg(test)]
 mod review_hub_tests;
 #[cfg(test)]

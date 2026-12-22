@@ -1,5 +1,6 @@
+use super::MemoryKey;
 use super::{Edit, OverlayAction, TuiAction};
-use crate::screen::view::OverlayData;
+use crate::screen::view::{HubKind, OverlayData};
 use crossterm::event::{KeyCode, KeyEvent};
 use er_service::front_end::config::SettingsScope;
 
@@ -25,6 +26,17 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
             ReviewFlowResultsKeyAction::Accept => O::AcceptFlowFindings,
             ReviewFlowResultsKeyAction::Close => O::Close,
             ReviewFlowResultsKeyAction::Ignore => return TuiAction::Noop,
+        },
+        OverlayData::RepoSetup { .. } => match key.code {
+            KeyCode::Char('j') | KeyCode::Down => O::Next,
+            KeyCode::Char('k') | KeyCode::Up => O::Prev,
+            KeyCode::PageDown => O::ScrollDetail(8),
+            KeyCode::PageUp => O::ScrollDetail(-8),
+            KeyCode::Enter => O::SelectRow,
+            KeyCode::Char(crate::screen::setup::START_KEY) => O::StartSetup,
+            KeyCode::Char('r') => O::SecondaryRow,
+            KeyCode::Esc | KeyCode::Char('q') => O::Close,
+            _ => return TuiAction::Noop,
         },
         OverlayData::ExportPicker { .. } => match key.code {
             KeyCode::Char('j') | KeyCode::Down => O::Next,
@@ -59,6 +71,19 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
                 _ => SettingsScope::General,
             }),
             KeyCode::Char('s' | 'S' | 'q') | KeyCode::Esc => O::CloseSettings,
+            _ => return TuiAction::Noop,
+        },
+        OverlayData::ModalHub {
+            kind: HubKind::Memory,
+            ..
+        } => match key.code {
+            KeyCode::Char('j') | KeyCode::Down => O::Next,
+            KeyCode::Char('k') | KeyCode::Up => O::Prev,
+            KeyCode::Char(' ') => O::Memory(MemoryKey::Toggle),
+            KeyCode::Char('e') | KeyCode::Enter => O::Memory(MemoryKey::Edit),
+            KeyCode::Char('a') => O::Memory(MemoryKey::Add),
+            KeyCode::Char('d') => O::Memory(MemoryKey::Delete),
+            KeyCode::Esc | KeyCode::Char('q') => O::Close,
             _ => return TuiAction::Noop,
         },
         _ => match key.code {

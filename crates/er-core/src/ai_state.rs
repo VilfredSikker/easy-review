@@ -149,6 +149,7 @@ pub struct AiState {
     pub validation_effect: crate::validation::ValidationEffect,
     pub repeat_effect: crate::review_rounds::RepeatEffect,
     pub rounds: Option<crate::review_rounds::ReviewRounds>,
+    pub dispositions: Option<crate::dispositions::FindingDispositions>,
     comment_index: OnceLock<CommentIndexData>,
 }
 
@@ -177,6 +178,7 @@ impl Default for AiState {
             validation_effect: crate::validation::ValidationEffect::default(),
             repeat_effect: crate::review_rounds::RepeatEffect::default(),
             rounds: None,
+            dispositions: None,
             comment_index: OnceLock::new(),
         }
     }
@@ -207,6 +209,7 @@ impl Clone for AiState {
             validation_effect: self.validation_effect,
             repeat_effect: self.repeat_effect,
             rounds: self.rounds.clone(),
+            dispositions: self.dispositions.clone(),
             comment_index: OnceLock::new(),
         }
     }
@@ -2560,8 +2563,12 @@ mod tests {
             line_start: None,
             line_end: None,
             line_content: String::new(),
+            commit: None,
+            line_text: Vec::new(),
             text: "question text".to_string(),
             resolved: false,
+            resolved_at: None,
+            resolved_by_commit: None,
             stale: false,
             context_before: vec![],
             context_after: vec![],
@@ -2593,6 +2600,8 @@ mod tests {
             line_start: None,
             line_end: None,
             line_content: String::new(),
+            commit: None,
+            line_text: Vec::new(),
             comment: "comment text".to_string(),
             in_reply_to: in_reply_to.map(|s| s.to_string()),
             resolved: false,
@@ -3238,8 +3247,12 @@ mod tests {
                 line_start: Some(1),
                 line_end: None,
                 line_content: String::new(),
+                commit: None,
+                line_text: Vec::new(),
                 text: "stub".into(),
                 resolved: false,
+                resolved_at: None,
+                resolved_by_commit: None,
                 stale: false,
                 context_before: vec![],
                 context_after: vec![],
@@ -3268,6 +3281,8 @@ mod tests {
                 line_start: Some(1),
                 line_end: None,
                 line_content: String::new(),
+                commit: None,
+                line_text: Vec::new(),
                 comment: "stub".into(),
                 in_reply_to: None,
                 resolved: false,

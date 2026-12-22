@@ -13,6 +13,50 @@ pub struct ProviderSpec {
     pub env: Vec<(String, String)>,
     pub protocol: OutputProtocol,
     pub timeout: Duration,
+    strip_github_token: bool,
+}
+
+pub use er_core::pr_bot::GITHUB_TOKEN_VARS;
+
+impl ProviderSpec {
+    pub fn new(
+        program: impl Into<String>,
+        args: Vec<String>,
+        protocol: OutputProtocol,
+        timeout: Duration,
+    ) -> Self {
+        Self {
+            program: program.into(),
+            args,
+            env: Vec::new(),
+            protocol,
+            timeout,
+            strip_github_token: true,
+        }
+    }
+
+    #[must_use]
+    pub fn with_env(mut self, env: Vec<(String, String)>) -> Self {
+        debug_assert!(
+            !self.strip_github_token
+                || env
+                    .iter()
+                    .all(|(name, _)| !GITHUB_TOKEN_VARS.contains(&name.as_str())),
+            "a stripping spec drops a GitHub token set in its env; opt out first"
+        );
+        self.env = env;
+        self
+    }
+
+    #[must_use]
+    pub fn inheriting_github_token(mut self) -> Self {
+        self.strip_github_token = false;
+        self
+    }
+
+    pub const fn strips_github_token(&self) -> bool {
+        self.strip_github_token
+    }
 }
 
 #[derive(Debug)]
@@ -61,6 +105,11 @@ pub fn spawn_with(
         .stderr(Stdio::piped());
     for (key, value) in &spec.env {
         cmd.env(key, value);
+    }
+    if spec.strip_github_token {
+        for name in GITHUB_TOKEN_VARS {
+            cmd.env_remove(name);
+        }
     }
     let child = run.spawn(&mut cmd).map_err(ProviderError::Spawn)?;
     run.arm_timeout(spec.timeout);

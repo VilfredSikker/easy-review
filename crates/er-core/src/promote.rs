@@ -148,10 +148,14 @@ pub fn promote_to_note(
         file,
         hunk_index,
         line_start: source.line_start,
-        line_end: None,
+        line_end: source.line_end,
         line_content: anchor.line_content,
+        commit: source.commit.clone(),
+        line_text: source.line_text.clone(),
         text,
         resolved: false,
+        resolved_at: None,
+        resolved_by_commit: None,
         stale: false,
         context_before: anchor.context_before,
         context_after: anchor.context_after,
@@ -165,7 +169,11 @@ pub fn promote_to_note(
         promoted_to: None,
         finding_ref: None,
         ai_action: None,
-        blob_id: None,
+        blob_id: if source.anchor_status == "lost" {
+            None
+        } else {
+            source.blob_id.clone()
+        },
     }
 }
 
@@ -492,8 +500,12 @@ mod tests {
             line_start: Some(4),
             line_end: None,
             line_content: "line".to_string(),
+            commit: None,
+            line_text: Vec::new(),
             text: "text".to_string(),
             resolved: false,
+            resolved_at: None,
+            resolved_by_commit: None,
             stale: false,
             context_before: Vec::new(),
             context_after: Vec::new(),
@@ -602,8 +614,12 @@ mod tests {
     }
 
     #[test]
-    fn promote_to_note_generates_an_n_id() {
-        let source = annotation("q-1");
+    fn promote_to_note_generates_an_n_id_and_keeps_the_code_at_the_time() {
+        let mut source = annotation("q-1");
+        source.line_end = Some(6);
+        source.commit = Some("abc123".to_string());
+        source.line_text = vec!["four".to_string(), "five".to_string(), "six".to_string()];
+        source.blob_id = Some("blob-1".to_string());
         let note = promote_to_note(
             &source,
             std::slice::from_ref(&source),
@@ -613,6 +629,10 @@ mod tests {
             "hash".to_string(),
         );
         assert!(note.id.starts_with("n-"));
+        assert_eq!(note.line_end, Some(6));
+        assert_eq!(note.commit.as_deref(), Some("abc123"));
+        assert_eq!(note.line_text, vec!["four", "five", "six"]);
+        assert_eq!(note.blob_id.as_deref(), Some("blob-1"));
     }
 
     #[test]

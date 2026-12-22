@@ -18,14 +18,21 @@ import {
   toggleSeverity,
 } from "./findingsPanel";
 import {
+  byKind,
+  byStatus,
   commentRows,
   kindCounts,
   lineRange,
   loadKindFilter,
   panelThreads,
+  quickCopyOpts,
   replyTally,
+  STATUS_EMPTY,
+  statusCounts,
+  STATUS_FILTERS,
   threadAudience,
   threadExcerpt,
+  threadStatus,
   COMMENTS_KIND_KEY,
 } from "./commentsPanel";
 import {
@@ -83,6 +90,7 @@ function thread(over: Partial<ThreadView>): ThreadView {
     stale: false,
     detached: false,
     unverified: false,
+    changed_since: false,
     resolved: false,
     root: { id: "r", author: "ann", kind: "human", timestamp: "", body_markdown: "hi" },
     replies: [],
@@ -325,6 +333,61 @@ describe("comments panel", () => {
     expect(s.getItem(COMMENTS_KIND_KEY)).toBe("question");
     s.setItem(COMMENTS_KIND_KEY, "note");
     expect(loadKindFilter(s)).toBe("note");
+  });
+});
+
+describe("comments panel status filter", () => {
+  const threads = [
+    thread({ id: "open", kind: "note" }),
+    thread({ id: "moved", kind: "comment", changed_since: true }),
+    thread({ id: "closed", kind: "comment", resolved: true, changed_since: true }),
+    thread({ id: "asked", kind: "question", resolved: true }),
+  ];
+
+  it("reads a thread's status in the Log's order: resolved over changed since over open", () => {
+    expect(threads.map(threadStatus)).toEqual(["open", "changed_since", "resolved", "resolved"]);
+  });
+
+  it("offers the Log's words for the statuses a listed thread can have", () => {
+    expect(STATUS_FILTERS.map((f) => f.label)).toEqual(["Any", "open", "changed since", "resolved"]);
+  });
+
+  it("counts each status and narrows the list to one", () => {
+    expect(statusCounts(threads)).toEqual({ all: 4, open: 1, changed_since: 1, resolved: 2 });
+    expect(byStatus(threads, "changed_since").map((t) => t.id)).toEqual(["moved"]);
+    expect(byStatus(threads, "resolved").map((t) => t.id)).toEqual(["closed", "asked"]);
+    expect(byStatus(threads, "all")).toHaveLength(4);
+  });
+
+  it("crosses with the kind filter so each chip counts the list the other leaves", () => {
+    expect(statusCounts(byKind(threads, "comment"))).toEqual({ all: 2, open: 0, changed_since: 1, resolved: 1 });
+    expect(kindCounts(byStatus(threads, "resolved"))).toEqual({ all: 2, comment: 1, question: 1, note: 0 });
+  });
+
+  it("copies the whole kind, annotations under All, while no status is picked", () => {
+    const opts = quickCopyOpts("all", "all", threads);
+    expect(opts).toMatchObject({ includeComments: true, includeQuestions: true, includeNotes: true, includeAnnotations: true });
+    expect(opts.onlyUnresolved).toBe(false);
+    expect(opts.includeCommentIds).toBeUndefined();
+    expect(quickCopyOpts("note", "all", threads)).toMatchObject({ includeComments: false, includeNotes: true, includeAnnotations: false });
+  });
+
+  it("copies exactly the threads a status leaves on screen, by id", () => {
+    const open = quickCopyOpts("all", "open", byStatus(threads, "open"));
+    expect(open).toMatchObject({ includeCommentIds: [], includeQuestionIds: [], includeNoteIds: ["open"], includeAnnotations: false });
+    const moved = quickCopyOpts("all", "changed_since", byStatus(threads, "changed_since"));
+    expect(moved).toMatchObject({ includeCommentIds: ["moved"], includeQuestionIds: [], includeNoteIds: [] });
+    const closed = quickCopyOpts("comment", "resolved", byKind(byStatus(threads, "resolved"), "comment"));
+    expect(closed).toMatchObject({ includeComments: true, includeQuestions: false, includeCommentIds: ["closed"] });
+    expect(closed.onlyUnresolved).toBe(false);
+  });
+
+  it("says plainly when a status leaves nothing", () => {
+    expect(STATUS_EMPTY).toEqual({
+      open: "No open threads.",
+      changed_since: "No thread has changed since it was written.",
+      resolved: "No resolved threads.",
+    });
   });
 });
 

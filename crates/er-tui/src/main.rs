@@ -5,8 +5,10 @@ mod help;
 mod input;
 mod os_launch;
 mod release_install;
+mod review_cli;
 mod screen;
 mod service;
+mod setup_cli;
 mod ui;
 mod update;
 
@@ -69,6 +71,15 @@ enum Commands {
     },
     /// Download and install the latest release in place of this binary
     Update,
+    #[command(
+        about = "Read this repository's instruction files into its profile, risk rules and memory (exit 0 done or unchanged, 1 failed, 2 not run)",
+        after_help = setup_cli::EXIT_HELP
+    )]
+    Setup(setup_cli::SetupArgs),
+    #[command(
+        about = "Review a pull request headlessly, or post its stored review (exit 0 clean, 1 Important findings, 2 error)"
+    )]
+    Review(review_cli::ReviewArgs),
 }
 
 /// Restore the terminal before the default panic handler runs, so a panic
@@ -178,8 +189,14 @@ fn main() -> Result<()> {
         };
         return run_uninstall(yes, dry_run, opts);
     }
+    if let Some(Commands::Setup(args)) = &cli.command {
+        std::process::exit(i32::from(setup_cli::run(args)));
+    }
     if matches!(cli.command, Some(Commands::Update)) {
         return update::run();
+    }
+    if let Some(Commands::Review(args)) = &cli.command {
+        std::process::exit(i32::from(review_cli::run(args)));
     }
 
     if cli.pr.is_some() && cli.paths.iter().any(|p| github::is_github_pr_url(p)) {

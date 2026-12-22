@@ -24,12 +24,12 @@
 |                               ││  Confidence gate  [T]  Cycle which grades show: all,│
 |                               ││  Show arbiter's drops  List the findings the arbiter│
 |                               ││  Propose risk rules  Agent reads the repo and writes│
+|                               ││  Repo setup  Not available: cannot tell which GitHub│
 |                               ││  Cleanup questions & notes  [z]  no questions or not│
-|                               ││  Cleanup reviews  [Z]  no review data to clean up   │
 |                               │└─────────────────────────────────────────────────────┘
 |                               │  27   27 │ let line_26 = 26;
 | j/k nav n/N hunks +/- context ␣ review / search g git a ai o open v verify ? help ^q quit
-|styles 8a75d98af057f5d9
+|styles c8593f48c7ce06a7
 @@@ 02 frame progress < 01
 01|  ┌ REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · r re-run unfinished · Esc close ───────────────────────────────────┐d
 02| F│┌Captured tasks──────────────────────────────────────────────────────────────────────────────────────────────────┐│

@@ -5,7 +5,7 @@ use er_core::tour::ErTour;
 use er_core::triage::TriageReview;
 use er_store::kinds::loader::load_tour_sidecar;
 use er_store::kinds::triage::load_triage_review;
-use er_store::layout::pr_bucket_dir;
+use er_store::layout::{parse_pr_dir_name, pr_bucket_dir};
 use er_store::root::storage_root;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -219,10 +219,7 @@ fn list_repo_pr_artifacts_in_dir(
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let Some(number_str) = name.strip_prefix("pr-") else {
-            continue;
-        };
-        let Ok(number) = number_str.parse::<u64>() else {
+        let Some(number) = parse_pr_dir_name(name) else {
             continue;
         };
 
@@ -464,6 +461,18 @@ mod tests {
             assert!(numbers.contains(&20));
             assert!(!numbers.contains(&1));
             assert!(!numbers.contains(&30));
+
+            for alias in ["pr-010", "pr-+10"] {
+                let aliased = prs.join(alias);
+                std::fs::create_dir_all(&aliased).unwrap();
+                er_store::sidecar_fixtures::write_sidecar(&aliased, &tour);
+            }
+            let canonical = list_repo_pr_artifacts_in_dir("acme", "widgets", prs, None, 50);
+            assert_eq!(
+                canonical.iter().filter(|e| e.summary.number == 10).count(),
+                1,
+                "a non-canonical PR directory must not list as PR 10"
+            );
 
             let tours_only = list_repo_pr_artifacts_in_dir(
                 "acme",

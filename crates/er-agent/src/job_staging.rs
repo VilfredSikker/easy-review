@@ -37,6 +37,25 @@ impl JobStaging {
         self.root.to_string_lossy().into_owned()
     }
 
+    pub fn stage_file(&self, relative: &str, bytes: &[u8]) -> std::io::Result<()> {
+        let path = Path::new(relative);
+        if relative.is_empty()
+            || !path
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("refused to stage the path {relative:?}"),
+            ));
+        }
+        let path = self.root.join(path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, bytes)
+    }
+
     pub fn repoint_prompt(&self, prompt: &str, er_dir: &str) -> String {
         let from = crate::prompts::sanitize_for_shell(er_dir);
         let to = crate::prompts::sanitize_for_shell(&self.path());
@@ -142,6 +161,20 @@ fn payload_only(bytes: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_staged_file_lands_at_its_path_and_cannot_leave_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = JobStaging::create_in(&dir.path().join("staging")).unwrap();
+        staging.stage_file("docs/adr/0001.md", b"why").unwrap();
+        assert_eq!(
+            std::fs::read(PathBuf::from(staging.path()).join("docs/adr/0001.md")).unwrap(),
+            b"why"
+        );
+        for path in ["", "../x.md", "docs/../../x", "/etc/passwd", "./x.md"] {
+            assert!(staging.stage_file(path, b"x").is_err(), "{path}");
+        }
+    }
 
     #[test]
     fn the_sweep_removes_only_stale_staging_dirs() {

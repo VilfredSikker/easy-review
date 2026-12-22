@@ -1,5 +1,7 @@
 use er_core::accepted_findings::AcceptedFindings;
-use er_core::dispositions::{self, Answer, DispositionKind, FindingDispositions, Stamp};
+use er_core::dispositions::{
+    self, Answer, DispositionKind, FindingDisposition, FindingDispositions, Stamp,
+};
 
 use crate::handle::WorkspaceError;
 use crate::protocol::{ReviewArtifact, TabContext};
@@ -16,6 +18,10 @@ struct Located {
     file: String,
     finding: er_core::review::Finding,
     group: Vec<String>,
+}
+
+pub(crate) fn locates(ctx: &TabContext, finding_id: &str) -> bool {
+    locate(ctx, finding_id).is_some()
 }
 
 fn locate(ctx: &TabContext, finding_id: &str) -> Option<Located> {
@@ -70,8 +76,17 @@ pub(crate) fn dismiss_finding(
     disposition: DispositionKind,
     reason: Option<&str>,
 ) -> Result<(), WorkspaceError> {
+    dismiss_finding_recorded(ctx, finding_id, disposition, reason).map(drop)
+}
+
+pub(crate) fn dismiss_finding_recorded(
+    ctx: &TabContext,
+    finding_id: &str,
+    disposition: DispositionKind,
+    reason: Option<&str>,
+) -> Result<Option<FindingDisposition>, WorkspaceError> {
     if disposition.keeps_finding() {
-        return resolve(ctx, finding_id, true, reason);
+        return resolve(ctx, finding_id, true, reason).map(|()| None);
     }
     let located = locate(ctx, finding_id);
     let group = group_of(located.as_ref(), finding_id);
@@ -85,7 +100,7 @@ pub(crate) fn dismiss_finding(
     if !removed {
         return Err(not_found(finding_id));
     }
-    let recorded = located.map_or(Ok(()), |located| {
+    let recorded = located.map_or(Ok(None), |located| {
         record(
             ctx,
             &located,
@@ -94,6 +109,7 @@ pub(crate) fn dismiss_finding(
                 reason,
             },
         )
+        .map(Some)
     });
     let mut promotions = er_store::kinds::promotions::load_finding_promotions(&ctx.er_dir);
     let mut promoted = false;
@@ -154,13 +170,18 @@ fn resolve(
                 kind: DispositionKind::Fixed,
                 reason,
             },
-        ),
+        )
+        .map(drop),
         Some(located) => retract_fixed(ctx, &located),
         None => Ok(()),
     }
 }
 
-fn record(ctx: &TabContext, located: &Located, answer: Answer<'_>) -> Result<(), WorkspaceError> {
+fn record(
+    ctx: &TabContext,
+    located: &Located,
+    answer: Answer<'_>,
+) -> Result<FindingDisposition, WorkspaceError> {
     let recorded_at = er_core::clock::now_rfc3339();
     let disposition = dispositions::from_finding(
         &located.file,
@@ -172,9 +193,10 @@ fn record(ctx: &TabContext, located: &Located, answer: Answer<'_>) -> Result<(),
         },
     );
     edit_dispositions(ctx, |held| {
-        held.upsert(disposition);
+        held.upsert(disposition.clone());
         true
-    })
+    })?;
+    Ok(disposition)
 }
 
 fn retract_fixed(ctx: &TabContext, located: &Located) -> Result<(), WorkspaceError> {
@@ -377,6 +399,7 @@ mod tests {
             checkout_root: None,
             branch_diff_hash: String::new(),
             diff_hash: String::new(),
+            head_oid: None,
         }
     }
 

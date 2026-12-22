@@ -12,6 +12,9 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 - A crate a justfile or Makefile runs from a build, lint or quality step is tooling unless another crate depends on it at run time; with `--bin`, only that binary is.
 - Every edge from a categorised file counts as non-functional, so a wrong category on an importer makes everything it imports look test-only.
 - A file a `package.json` script names is an entry point, and tooling only when a runner word runs it from a build, generate or seed step; a file handed to a bundler or linter is product code.
+- `dist`, `build`, `out`, `target` and `vendor` are build output only directly under the repo root or a folder with a manifest, and `env`/`venv` only when they hold `pyvenv.cfg`. Deeper down the name is the code's own word (`src/build/`), so skipping it everywhere dropped real source. A manifest inside one of these folders does not make it a package root, so a root `build/` with its own `package.json` is still skipped: build tools write manifests into their output.
+- `tasks.py` is tooling only when it imports invoke: Celery names its production task modules `tasks.py`. `app.config.*` is runtime configuration (Nuxt, Angular), not a build config.
+- A shell script's relative paths resolve from the folder it is run from, taken as the repo root, and then from its own folder, because the caller is unknown; a script that `cd`s to its own folder uses only that.
 
 ## Extractor: Rust
 
@@ -22,6 +25,7 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 - A call, constructor or macro (`ureq::get(`, `reqwest::Client::new()`) reaches the network; a type only names it and counts once if the file has no call, because a client handed in still sends.
 - A module the file declares (`pub mod config;`) is in scope by its bare name, so `use config::X` means `self::config`.
 - Line positions come from line starts built once per file; slicing per match made large files quadratic.
+- Other crates import a crate's library, never its binary, so when a crate has both `lib.rs` and `main.rs` its root module is `lib.rs`. A crate root (`lib.rs`, `main.rs`, a `bin` target) declares its modules from its own folder, unlike any other file.
 
 ## Extractor: JS, Python and Go
 
@@ -34,6 +38,11 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 - A name counts as mentioned only as a whole word (`[\w$-]` on neither side), found by splitting each file into words once and looking them up in a set. One pattern with hundreds of alternatives is fast in one JavaScript engine and slow in another.
 - A package a pyproject builds as a library is public: anything outside the repo may import any of its modules. A dotted module path in a string loads it, and a package's `__init__.py` runs whenever a module under it does.
 - Go compiles every file of a package together, so one used file keeps the package's other files alive.
+
+## Extractor: change
+
+- A `--base` with no merge base with HEAD computes no change. Falling back to the base tip, as a shallow clone forces, counts the base branch's newer work as this change.
+- A dependency is added only when the base had none and removed only when the head has none; a reference that grew or shrank is neither.
 
 ## Extractor: parts and draft model
 

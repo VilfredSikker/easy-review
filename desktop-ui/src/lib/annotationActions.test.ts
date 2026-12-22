@@ -6,7 +6,6 @@ import {
   kindStyle,
   lineRangeLabel,
   messageDeleteCommand,
-  sendToAgentButton,
   threadDeleteCommand,
   threadActions,
   type ThreadActionInput,
@@ -40,13 +39,13 @@ describe("threadActions", () => {
   test("a comment keeps a short row and moves the rest to overflow", () => {
     const a = threadActions(base);
     expect(a.primary).toEqual(["reply", "resolve"]);
-    expect(a.overflow).toEqual(["copy", "edit", "validate", "delete"]);
+    expect(a.overflow).toEqual(["copy", "copyAsPrompt", "edit", "validate", "delete"]);
   });
 
   test("a question carries the AI actions and Promote", () => {
     const a = threadActions({ ...base, kind: "question" });
     expect(a.primary).toEqual(["askAi", "elaborate", "reply", "promote", "delete"]);
-    expect(a.overflow).toEqual(["copy", "promoteNote", "resolve", "edit"]);
+    expect(a.overflow).toEqual(["copy", "copyAsPrompt", "promoteNote", "resolve", "edit"]);
   });
 
   test("Promote is hidden once promoted and on document anchors", () => {
@@ -56,18 +55,21 @@ describe("threadActions", () => {
     expect(doc.overflow).toContain("promoteNote");
   });
 
-  test("an open note can be sent to an agent; nothing else can", () => {
+  test("an open note offers Copy as prompt on the card; every other thread in the overflow", () => {
     expect(threadActions({ ...base, kind: "note" }).primary).toEqual([
       "askAi",
       "elaborate",
       "reply",
-      "sendToAgent",
+      "copyAsPrompt",
       "promote",
       "delete",
     ]);
-    expect(threadActions({ ...base, kind: "question" }).primary).not.toContain("sendToAgent");
-    expect(threadActions(base).primary).not.toContain("sendToAgent");
-    expect(threadActions({ ...base, kind: "note", resolved: true }).primary).not.toContain("sendToAgent");
+    expect(threadActions({ ...base, kind: "note", resolved: true }).overflow).toContain("copyAsPrompt");
+    for (const kind of ["question", "comment"] as const) {
+      const a = threadActions({ ...base, kind });
+      expect(a.primary).not.toContain("copyAsPrompt");
+      expect(a.overflow).toContain("copyAsPrompt");
+    }
   });
 
   test("a note is never pushed and has no promote-to-note", () => {
@@ -99,26 +101,6 @@ describe("threadActions", () => {
     const a = threadActions({ ...base, resolved: true });
     expect(a.primary).toEqual(["reply"]);
     expect(a.overflow).toContain("delete");
-  });
-});
-
-describe("sendToAgentButton", () => {
-  test("is disabled on a remote PR tab with the reason", () => {
-    const b = sendToAgentButton({ remotePr: true, running: false });
-    expect(b.disabled).toBe(true);
-    expect(b.title).toContain("remote PR");
-  });
-
-  test("waits while an agent already runs in the tab", () => {
-    const b = sendToAgentButton({ remotePr: false, running: true });
-    expect(b.disabled).toBe(true);
-    expect(b.label).toBe("Agent working…");
-  });
-
-  test("says it takes an agent slot when enabled", () => {
-    const b = sendToAgentButton({ remotePr: false, running: false });
-    expect(b.disabled).toBe(false);
-    expect(b.title).toContain("agent slot");
   });
 });
 

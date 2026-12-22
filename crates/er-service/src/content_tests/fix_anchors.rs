@@ -189,6 +189,7 @@ fn history_git() -> Arc<FakeGit> {
         dels: 0,
         is_merge: false,
         diffstat_known: false,
+        er_items: Vec::new(),
     };
     Arc::new(
         FakeGit::default()

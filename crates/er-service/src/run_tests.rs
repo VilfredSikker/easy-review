@@ -343,6 +343,47 @@ fn a_scoped_run_leaves_the_full_diff_in_the_bucket_for_validate() -> anyhow::Res
 }
 
 #[test]
+fn a_remote_tab_command_gets_its_diff_from_er_not_gh() -> anyhow::Result<()> {
+    let mut seen = (None, false, String::new());
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (_, content) = loaded(&host, repo)?;
+        let mut remote = (*content).clone();
+        remote.context.is_remote = true;
+        remote.tab.remote_repo = Some("owner/repo".into());
+        remote.tab.pr_number = Some(7);
+        let hooks = host.task_hooks();
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &remote,
+        };
+        let ran = crate::tab_commands::summary(&run);
+        let bucket = std::path::Path::new(&remote.context.er_dir);
+        seen = (
+            std::fs::read_to_string(bucket.join("diff-tmp")).ok(),
+            bucket.join("diff-annotated").is_file(),
+            crate::tab_commands::tab_command_prompt(
+                &remote,
+                crate::tab_commands::TabCommand::Questions,
+            )
+            .map_err(|error| anyhow::anyhow!(error.message))?,
+        );
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        ran.map_err(|error| anyhow::anyhow!(error.message))
+    })?;
+    assert_eq!(seen.0.as_deref(), Some(RAW));
+    assert!(seen.1, "no annotated diff in the bucket");
+    assert!(!seen.2.contains("gh "), "{}", seen.2);
+    Ok(())
+}
+
+#[test]
 fn the_lenses_refuse_what_the_app_refuses() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
         let host = ServiceHost::new(gated_ports(Arc::default()), dir.join("config.toml"));
@@ -665,7 +706,10 @@ fn a_rerun_on_a_staged_or_unstaged_tab_reviews_that_view() -> anyhow::Result<()>
                 .map(|_| ())
                 .map_err(|error| format!("{error:?}"));
             let deadline = Instant::now() + WAIT;
-            while answer.is_ok() && !prompt.exists() && Instant::now() < deadline {
+            while answer.is_ok()
+                && std::fs::metadata(&prompt).map_or(true, |m| m.len() == 0)
+                && Instant::now() < deadline
+            {
                 std::thread::sleep(Duration::from_millis(20));
             }
             let asked = std::fs::read_to_string(&prompt).unwrap_or_default();

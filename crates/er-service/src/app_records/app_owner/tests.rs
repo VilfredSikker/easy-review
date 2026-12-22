@@ -3,6 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use er_protocol::{ResourceChanged, ResourceKey, ResourceVersion};
 
+use er_core::review_rounds::{ReviewRound, ReviewRounds};
+use er_store::{ArtifactKey, ArtifactStore, Scope, Slug};
+
 use super::{AppOwner, SidebarOwner};
 use crate::app_records::projects::{self, ProjectRecord, ProjectsFile};
 use crate::app_records::sidebar::PrInfo;
@@ -893,5 +896,98 @@ fn a_fetched_draft_status_takes_the_pr_off_to_review() {
         assert!(store(&owner, status));
 
         assert!(listed(&owner).to_review.is_empty());
+    });
+}
+
+#[test]
+fn analytics_moves_only_when_its_repo_bucket_moves() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let (before, first) = owner.analytics(remote);
+        assert!(first.reviews_by_flow.is_empty());
+        assert!(owner.publish().is_empty());
+        let store = ArtifactStore::new(er_store::root::storage_root());
+        let scope = Scope::Pr {
+            repo: Slug::new(&er_core::slug::repo_storage_slug("acme", "widgets")).unwrap(),
+            number: 7,
+        };
+        let key = ArtifactKey::<ReviewRounds>::new(scope, ()).unwrap();
+        store
+            .write(
+                &key,
+                &ReviewRounds {
+                    rounds: vec![ReviewRound {
+                        n: 1,
+                        diff_hash: "h".to_string(),
+                        finished_at: "2026-01-01T00:00:00Z".to_string(),
+                        ..ReviewRound::default()
+                    }],
+                    ..ReviewRounds::default()
+                },
+            )
+            .unwrap();
+
+        let changed = owner.publish();
+
+        assert!(changed.iter().any(|change| change.key
+            == ResourceKey::Analytics {
+                remote: remote.to_string()
+            }));
+        let (after, second) = owner.analytics(remote);
+        assert!(after > before);
+        assert_eq!(second.reviews_by_flow.len(), 1);
+        assert!(owner.publish().is_empty());
+    });
+}
+
+#[test]
+fn an_edit_to_read_memory_moves_its_key_at_the_next_publish_and_only_then() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let key = ResourceKey::Memory {
+            remote: remote.to_string(),
+        };
+        let (before, first) = owner.memory(remote);
+        assert!(first.entries.is_empty());
+        assert_eq!(version(&owner, &key), before);
+        assert!(owner.publish().is_empty());
+
+        owner
+            .edit_memory(
+                remote,
+                er_protocol::MemoryEdit::Add {
+                    text: "Prefer early returns".into(),
+                },
+            )
+            .unwrap();
+        let changed = owner.publish();
+
+        let moved: Vec<_> = changed.iter().filter(|change| change.key == key).collect();
+        assert_eq!(moved.len(), 1);
+        let (after, second) = owner.memory(remote);
+        assert!(after > before);
+        assert_eq!(moved[0].version.0, after);
+        assert_eq!(second.entries.len(), 1);
+        assert_eq!(second.entries[0].text, "Prefer early returns");
+        assert!(owner.publish().is_empty());
+        assert_eq!(version(&owner, &key), after);
+    });
+}
+
+#[test]
+fn a_refused_memory_edit_moves_nothing() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let (before, _) = owner.memory(remote);
+        let refused = owner.edit_memory(remote, er_protocol::MemoryEdit::Add { text: "  ".into() });
+        assert!(refused.is_err());
+        assert!(owner.publish().is_empty());
+        assert_eq!(owner.memory(remote).0, before);
     });
 }

@@ -160,6 +160,20 @@ pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> V
     args
 }
 
+fn card_job_spec(inv: &CardAiInvocation, args: Vec<String>, protocol: OutputProtocol) -> JobSpec {
+    JobSpec {
+        kind: JobKind::CardReply,
+        provider: ProviderSpec::new(inv.command.clone(), args, protocol, inv.timeout)
+            .with_env(inv.env.clone()),
+        // `build_card_ai_argv` already carries the system/user prompt.
+        prompt: String::new(),
+        work_dir: inv.work_dir.clone(),
+        // The card path has always drawn from the background workload.
+        workload: Workload::Background,
+        output: OutputContract::Stdout,
+    }
+}
+
 /// Run card AI as a job; honors `ER_FAKE_CLAUDE` for tests.
 ///
 /// The reply returns on the `result` line while the CLI may still be running.
@@ -200,22 +214,7 @@ pub fn run_card_ai_subprocess(
         OutputProtocol::Plain
     };
 
-    let spec = JobSpec {
-        kind: JobKind::CardReply,
-        provider: ProviderSpec {
-            program: inv.command.clone(),
-            args,
-            env: inv.env.clone(),
-            protocol,
-            timeout: inv.timeout,
-        },
-        // `build_card_ai_argv` already carries the system/user prompt.
-        prompt: String::new(),
-        work_dir: inv.work_dir.clone(),
-        // The card path has always drawn from the background workload.
-        workload: Workload::Background,
-        output: OutputContract::Stdout,
-    };
+    let spec = card_job_spec(inv, args, protocol);
     let runner = JobRunner::new(inv.slot_cap, inv.slot_ceiling);
     let (tx, drain) = match progress {
         Some(sink) => {
@@ -380,6 +379,24 @@ mod tests {
         let mut text = args(&["--print", "--output-format", "text"]);
         assert!(!ensure_claude_stream_json(&mut text));
         assert_eq!(text, args(&["--print", "--output-format", "text"]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_card_reply_strips_an_inherited_github_token() {
+        let _serial = crate::agent_slots::test_serial();
+        let inv = fake_claude(r#"printf '{"type":"result","result":"%s"}\n' "${GH_TOKEN-unset}""#);
+        assert!(card_job_spec(&inv, Vec::new(), OutputProtocol::Plain)
+            .provider
+            .strips_github_token());
+        let previous = std::env::var_os("GH_TOKEN");
+        std::env::set_var("GH_TOKEN", "inherited");
+        let reply = run_card_ai_subprocess(&inv, "", "", None, None, None);
+        match previous {
+            Some(value) => std::env::set_var("GH_TOKEN", value),
+            None => std::env::remove_var("GH_TOKEN"),
+        }
+        assert_eq!(reply.as_str(), "unset");
     }
 
     #[cfg(unix)]

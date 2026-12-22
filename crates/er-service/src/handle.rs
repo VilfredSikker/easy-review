@@ -137,6 +137,7 @@ pub(crate) enum ActorMsg {
     /// it can now let its lease go.
     TasksChanged,
     Worktree(Box<crate::worktree::Step>),
+    Notice(String),
 }
 
 #[derive(Clone)]

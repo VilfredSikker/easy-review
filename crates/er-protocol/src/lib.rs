@@ -1,5 +1,6 @@
 //! ADR 0072
 
+mod analytics;
 mod annotations;
 mod arena;
 mod browser_page;
@@ -9,6 +10,8 @@ mod direct;
 mod error;
 mod hunks;
 mod jobs;
+mod log;
+mod memory;
 mod notice;
 mod pr;
 mod preview;
@@ -17,9 +20,13 @@ mod reviewed;
 mod risk;
 mod session;
 mod settings;
+mod setup;
 mod sidebar;
 mod tabs;
 
+pub use analytics::{
+    CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
+};
 pub use annotations::{
     AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, DetachedItem,
     Diagram, DiagramPreset, FileRisk, Finding, FindingFix, FindingMark, FindingResponse,
@@ -48,10 +55,16 @@ pub use diff::{
     BaseBehind, BranchDivergence, CommitRow, DiffLineStats, FileRow, FilterSuggestion, ScopeStat,
     TabDiff,
 };
-pub use direct::{BlameSpan, ExportOptions, LineCommits, OpenSource, OpenSourceKind};
+pub use direct::{
+    BlameSpan, ExportOptions, HandoffPacket, LineCommits, OpenSource, OpenSourceKind,
+};
 pub use error::{ErError, ErErrorKind};
 pub use hunks::{FileHunks, Hunk, HunkLine};
 pub use jobs::{AiReplyJob, Jobs, ReviewFlowJob, TaskJob, TaskLog, TaskLogLine};
+pub use log::{
+    CodeLine, Log, LogCommit, LogEntry, LogEvent, LogEventKind, LogItem, LogItemKind, LogStatus,
+};
+pub use memory::{Memory, MemoryEdit, MemoryRow, MemorySource};
 pub use notice::{Notice, NoticeLevel};
 pub use pr::{
     CheckRun, FailedCheck, GithubStatus, MergeMethod, PendingReview, PendingReviewComment,
@@ -69,6 +82,9 @@ pub use settings::{
     AiModel, AiProvider, ConfigFieldValue, ConfigHubField, DisplayConfig, FeatureFlags,
     ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, Settings, SettingsRows,
     UninstallOptions, UninstallPreview, UninstallTarget,
+};
+pub use setup::{
+    RepoSetup, RepoSetupMemory, RepoSetupPlan, RepoSetupRiskRule, RepoSetupStatus, RepoSetupSummary,
 };
 pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,

@@ -137,6 +137,14 @@ pub enum Command {
         finding_id: String,
         disposition: er_core::dispositions::DispositionKind,
         reason: Option<String>,
+        remember: bool,
+    },
+    ReadMemory {
+        context: TabContext,
+    },
+    EditMemory {
+        context: TabContext,
+        edit: er_protocol::MemoryEdit,
     },
     SetFindingResolved {
         context: TabContext,
@@ -698,6 +706,7 @@ pub struct TabContext {
     /// an empty value stays empty.
     pub branch_diff_hash: String,
     pub diff_hash: String,
+    pub head_oid: Option<String>,
 }
 
 impl TabContext {
@@ -841,6 +850,7 @@ pub enum Reply {
     FlowAccepted {
         accepted: usize,
     },
+    Memory(er_protocol::Memory),
     #[cfg(test)]
     Pong,
     Tabs(crate::app_registry::TabsView),
@@ -952,5 +962,8 @@ pub enum Event {
     TaskNotice {
         message: String,
         long: bool,
+    },
+    SetupChanged {
+        revision: u64,
     },
 }

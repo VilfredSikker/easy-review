@@ -44,11 +44,13 @@ use super::github;
 use super::handoff::{self, Launch};
 use super::history;
 use super::layers::{self, Layer};
+use super::memory_page::{self, MemoryPage, PageStep};
 use super::modes::{self, BaseStep, Follow};
 use super::open;
 use super::open_hub::{OpenHub, OpenStep};
 use super::open_pr::{self, Opened};
 use super::pr_probe::Probe;
+use super::repo_setup;
 use super::review_hub::{self, ReviewHub};
 use super::reviewed::ReviewedCache;
 use super::settings::{SettingsBridge, Side, Then};
@@ -172,6 +174,8 @@ pub struct Shell {
     flow_replies: Vec<(flows::Ask, ReplyReceiver)>,
     flow_reads: Vec<Receiver<Result<ReviewFlowResults, WorkspaceError>>>,
     reconciled: HashSet<String>,
+    setup_asked: HashSet<String>,
+    setup_seen: (String, u64),
     pub should_quit: bool,
     #[cfg(test)]
     pub refuse_reloads: Option<String>,
@@ -183,6 +187,7 @@ pub struct Shell {
     pub runs_started: usize,
     #[cfg(test)]
     pub auto_context: Option<usize>,
+    pub offers_setup: bool,
 }
 
 impl Shell {
@@ -248,6 +253,8 @@ impl Shell {
             flow_replies: Vec::new(),
             flow_reads: Vec::new(),
             reconciled: HashSet::new(),
+            setup_asked: HashSet::new(),
+            setup_seen: (String::new(), 0),
             should_quit: false,
             #[cfg(test)]
             refuse_reloads: None,
@@ -259,6 +266,7 @@ impl Shell {
             runs_started: 0,
             #[cfg(test)]
             auto_context: None,
+            offers_setup: true,
         };
         if !start.notices.is_empty() {
             let notice = start.notices.join("; ");
@@ -541,6 +549,7 @@ impl Shell {
         flows::reconcile(&self.host, &mut self.reconciled);
         self.refresh_progress();
         self.sync_tasks();
+        self.sync_setup(now);
         self.sync_watch(now);
         self.sync_probe();
         self.sync_watched(now);
@@ -747,6 +756,27 @@ impl Shell {
         }
     }
 
+    fn sync_setup(&mut self, now: Instant) {
+        if let Some(Overlay::Setup(panel)) = self.view.overlay.as_mut() {
+            self.redraw |= repo_setup::refresh(&self.host, panel);
+            return;
+        }
+        let Some((_, _, Some(content))) = self.active() else {
+            return;
+        };
+        let root = &content.tab.repo_root;
+        self.host.repo_setups().check(root);
+        if !self.offers_setup || self.view.overlay.is_some() || self.view.input_mode != Mode::Normal
+        {
+            return;
+        }
+        let (asked, seen) = (&mut self.setup_asked, &mut self.setup_seen);
+        if let Some(panel) = repo_setup::offered(&self.host, root, asked, seen, now) {
+            self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
+            self.redraw = true;
+        }
+    }
+
     fn reload_sidecars(&mut self) {
         let tabs = self.host.registry().tabs_view();
         for entry in &tabs.tabs {
@@ -837,6 +867,8 @@ impl Shell {
                                 | After::Deleted
                                 | After::Closed
                                 | After::Dismissed { .. }
+                                | After::Remembered
+                                | After::Memory
                                 | After::FixApplied
                                 | After::Posted
                                 | After::ReviewRead
@@ -1057,6 +1089,22 @@ impl Shell {
                 Ok(_) if after == After::FixApplied => {
                     self.notify("Fix applied; the finding is marked fixed".into());
                 }
+                Ok(Reply::Memory(memory)) if after == After::Memory => {
+                    if let Some(page) = self.view.memory.as_mut().filter(|page| page.key == key) {
+                        page.load(memory);
+                    }
+                }
+                Err(error) if after == After::Memory => {
+                    let page = self.view.memory.as_mut().filter(|page| page.key == key);
+                    if page.is_some_and(MemoryPage::refused) {
+                        self.view.overlay = None;
+                        self.view.input_mode = Mode::MemoryText;
+                    }
+                    self.failure(Side::Reply, error.to_string());
+                }
+                Ok(_) if after == After::Remembered => {
+                    self.notify("Finding dismissed, and memory keeps why".into());
+                }
                 Ok(_) if matches!(after, After::Dismissed { .. }) => {
                     let kept = after == After::Dismissed { kept: true };
                     self.notify(findings::dismissed_notice(kept).into());
@@ -1190,6 +1238,28 @@ impl Shell {
             TuiAction::Overlay(action) if matches!(self.view.overlay, Some(Overlay::Review)) => {
                 return self.review_key(action);
             }
+            TuiAction::Overlay(action) if matches!(self.view.overlay, Some(Overlay::Memory)) => {
+                let step = self.view.memory.as_mut().map(|page| page.act(action));
+                return self.memory_step(step);
+            }
+            TuiAction::MemoryText(edit) => {
+                let step = self
+                    .view
+                    .memory
+                    .as_mut()
+                    .and_then(|page| page.text_key(edit));
+                if step.is_some() {
+                    self.view.input_mode = Mode::Normal;
+                    self.view.overlay = Some(Overlay::Memory);
+                }
+                return self.memory_step(step);
+            }
+            TuiAction::Write(Write::DeleteMemory) => {
+                self.view.input_mode = Mode::Normal;
+                self.view.overlay = Some(Overlay::Memory);
+                let edit = self.view.memory.as_mut().and_then(MemoryPage::delete);
+                return self.memory_step(edit.map(PageStep::Send));
+            }
             TuiAction::ReviewSummary(edit) => {
                 let done = self
                     .view
@@ -1298,7 +1368,7 @@ impl Shell {
                 return;
             }
             TuiAction::Write(Write::DismissFinding(disposition)) => {
-                return self.dismiss(key, workspace, content, disposition, None);
+                return self.dismiss(key, workspace, content, disposition, None, false);
             }
             TuiAction::Write(Write::ApplyFix) => return self.apply_fix(key, workspace, content),
             TuiAction::Write(Write::DeleteComment) => {
@@ -1366,12 +1436,23 @@ impl Shell {
                 self.view.input_mode = Mode::DismissReason(disposition);
                 return;
             }
+            TuiAction::Confirm(ConfirmKey::RememberReason(disposition)) => {
+                self.view.base_input.clear();
+                self.view.input_mode = Mode::RememberReason(disposition);
+                return;
+            }
             TuiAction::Confirm(ConfirmKey::Cancel) => {
                 if self.view.input_mode == Mode::Confirm(Ask::ApplyFix) {
                     self.view.tab_mut(key, content).applying_fix = None;
                 }
                 if self.view.input_mode == Mode::Confirm(Ask::RemoveReviewComment) {
                     self.view.overlay = Some(Overlay::Review);
+                }
+                if self.view.input_mode == Mode::Confirm(Ask::DeleteMemory) {
+                    self.view.overlay = Some(Overlay::Memory);
+                    if let Some(page) = self.view.memory.as_mut() {
+                        page.deleting = None;
+                    }
                 }
                 self.view.input_mode = Mode::Normal;
                 return;
@@ -1499,7 +1580,11 @@ impl Shell {
                     .as_ref()
                     .and_then(|view| view.review_flow(&content.context.er_dir));
                 let flow = flows::FlowFacts::of(content, live);
-                let facts = ai_picker::HubFacts::of(&content.ai.state, has_diff, flow);
+                let root = &content.tab.repo_root;
+                self.host.repo_setups().check(root);
+                let setup = Some(self.host.repo_setups().view(root));
+                let facts =
+                    ai_picker::HubFacts::of(&content.ai.state, has_diff, flow).with_setup(setup);
                 return self.run_step(ai_picker::open_ai_hub(&view, &label, facts));
             }
             A::OpenVerifyHub => {
@@ -1614,6 +1699,12 @@ impl Shell {
             }
             A::OpenHelpHub => {
                 self.view.overlay = Some(Overlay::Help(HelpHub::open()));
+                return;
+            }
+            A::OpenMemory => {
+                self.view.memory = Some(MemoryPage::open(key, workspace));
+                self.view.overlay = Some(Overlay::Memory);
+                self.post(key, workspace, memory_page::read(content), After::Memory);
                 return;
             }
             A::StartQuestion => {
@@ -2263,10 +2354,15 @@ impl Shell {
         workspace: &str,
         content: &TabContent,
     ) {
-        let Mode::DismissReason(disposition) = self.view.input_mode else {
-            return;
+        let (disposition, remember) = match self.view.input_mode {
+            Mode::DismissReason(disposition) => (disposition, false),
+            Mode::RememberReason(disposition) => (disposition, true),
+            _ => return,
         };
         match modes::reason_key(&mut self.view.base_input, edit) {
+            BaseStep::Send(reason) if remember && reason.is_empty() => {
+                self.notify("Type why, so memory can keep it".into());
+            }
             BaseStep::Stay => {}
             BaseStep::Close => {
                 self.view.input_mode = Mode::Normal;
@@ -2274,7 +2370,7 @@ impl Shell {
             }
             BaseStep::Send(reason) => {
                 let reason = Some(reason).filter(|reason| !reason.is_empty());
-                self.dismiss(key, workspace, content, disposition, reason);
+                self.dismiss(key, workspace, content, disposition, reason, remember);
             }
         }
     }
@@ -2286,6 +2382,7 @@ impl Shell {
         content: &TabContent,
         disposition: DispositionKind,
         reason: Option<String>,
+        remember: bool,
     ) {
         self.view.input_mode = Mode::Normal;
         let state = self.view.tab_mut(key, content);
@@ -2295,9 +2392,45 @@ impl Shell {
                 finding_id,
                 disposition,
                 reason,
+                remember,
             };
-            let kept = disposition.keeps_finding();
-            self.post(key, workspace, command, After::Dismissed { kept });
+            let after = if remember {
+                After::Remembered
+            } else {
+                After::Dismissed {
+                    kept: disposition.keeps_finding(),
+                }
+            };
+            self.post(key, workspace, command, after);
+        }
+    }
+
+    fn memory_step(&mut self, step: Option<PageStep>) {
+        match step {
+            None | Some(PageStep::Stay) => {}
+            Some(PageStep::Close) => {
+                self.view.memory = None;
+                self.view.overlay = None;
+            }
+            Some(PageStep::Type) => {
+                self.view.overlay = None;
+                self.view.input_mode = Mode::MemoryText;
+            }
+            Some(PageStep::AskDelete) => {
+                self.view.overlay = None;
+                self.view.input_mode = Mode::Confirm(Ask::DeleteMemory);
+            }
+            Some(PageStep::Send(edit)) => {
+                let Some(page) = self.view.memory.as_ref() else {
+                    return;
+                };
+                let (key, workspace) = (page.key, page.workspace.clone());
+                let Some(content) = self.host.content(&workspace, key) else {
+                    return;
+                };
+                let command = memory_page::edit(&content.context, edit);
+                self.post(key, &workspace, command, After::Memory);
+            }
         }
     }
 
@@ -2730,10 +2863,20 @@ impl Shell {
                 let then = flows::results_key(results, action);
                 return self.flow_then(key, then);
             }
+            Some(Overlay::Setup(panel)) => {
+                let step = repo_setup::key(panel, action);
+                match repo_setup::act(&self.host, panel, step) {
+                    repo_setup::Done::Stay => {}
+                    repo_setup::Done::Close => self.view.overlay = None,
+                    repo_setup::Done::Refused(message) => self.refuse(message),
+                }
+                return;
+            }
             // `execute` routes each of these to its own handler.
             Some(
                 Overlay::GitHub(_)
                 | Overlay::Review
+                | Overlay::Memory
                 | Overlay::Open(_)
                 | Overlay::FilterHistory { .. }
                 | Overlay::Copy(_)
@@ -2747,6 +2890,11 @@ impl Shell {
         if let Step::Flow(act) = step {
             self.view.overlay = None;
             return self.flow_act(key, act);
+        }
+        if let Step::Setup = step {
+            let panel = repo_setup::open(&self.host, &content.tab.repo_root, false);
+            self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
+            return;
         }
         if let Step::Layer(row) = step {
             self.view.overlay = None;
@@ -2802,6 +2950,7 @@ impl Shell {
             | Step::Clear(_)
             | Step::Copy(_)
             | Step::Run(_)
+            | Step::Setup
             | Step::Flow(_) => (true, None),
             Step::Send(command) => (false, Some((command, Then::Nothing))),
             Step::Leave(command) => (true, Some((command, Then::Nothing))),

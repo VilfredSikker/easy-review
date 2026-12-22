@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repo } from './fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), tool = path.dirname(here);
 const EMIT = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/release-v1.0.0-emit.er-arch.json'), 'utf8'));
@@ -112,4 +113,36 @@ test('a fit and the task made from it give the same "adds N parts", counted from
     assert.equal(f.proposal, f.ledger, f.id);
     assert.ok(f.task.endsWith(f.ledger), f.id);
   }
+});
+
+test('the output of the current extractor loads in the page and shows its parts and dependencies', async () => {
+  const r = repo('er-arch-page-');
+  try {
+    r.put('web/package.json', '{"name":"web","dependencies":{"lib":"*"}}');
+    r.put('web/src/index.ts', "import { greet } from 'lib';\nimport { local } from './local';\nexport const x = greet() + local;\n");
+    r.put('web/src/local.ts', 'export const local = "l";\n');
+    r.put('lib/package.json', '{"name":"lib","main":"src/index.ts"}');
+    r.put('lib/src/index.ts', 'export const greet = () => "hi";\n');
+    r.commit('fixture');
+    const model = r.extract();
+    assert.deepEqual(model.parts.map((p) => p.id).sort(), ['lib', 'web']);
+    const page = await browser.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.route('**/data.js', (x) => x.fulfill({ contentType: 'text/javascript', body: 'var SNAPS = {};' }));
+      await page.goto('file://' + path.join(tool, 'er-map.html'));
+      const seen = await page.evaluate((text) => {
+        const k = useImport(text, false); state.mode = 'map'; loadSnap(k); state.path = '';
+        const v = view('', null);
+        return { msg: importMsg, nodes: v.V.children.map((c) => c.id).sort(), edges: [...v.items.values()].filter((it) => it.w > 0).map((it) => it.from + '>' + it.to), drawn: document.querySelector('svg') ? document.querySelector('svg').textContent : '', status: ($('impStatus') || {}).textContent || '' };
+      }, JSON.stringify(model));
+      assert.deepEqual(errors, []);
+      assert.match(seen.msg, /^Imported .*: 3 files, 2 parts, 2 dependencies\./);
+      assert.deepEqual(seen.nodes, ['lib', 'web']);
+      assert.deepEqual(seen.edges, ['web>lib']);
+      assert.match(seen.drawn, /web/);
+      assert.match(seen.drawn, /lib/);
+      assert.doesNotMatch(seen.status, /not an er-arch|Could not|error/i);
+    } finally { await page.close(); }
+  } finally { r.cleanup(); }
 });

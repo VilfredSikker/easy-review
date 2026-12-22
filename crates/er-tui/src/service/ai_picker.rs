@@ -22,7 +22,7 @@ use crate::screen::view::{HubItem, HubKind};
 
 /// The AI hub's rows with no review flow: a label and
 /// its key hint. `None` is the Advanced header.
-const AI_HUB_ROWS: [Option<(&str, &str)>; 23] = [
+const AI_HUB_ROWS: [Option<(&str, &str)>; 24] = [
     Some(("Review", "")),
     Some(("Triage branch", "")),
     None,
@@ -44,6 +44,7 @@ const AI_HUB_ROWS: [Option<(&str, &str)>; 23] = [
     Some(("Confidence gate", "T")),
     Some(("Show arbiter's drops", "")),
     Some(("Propose risk rules", "")),
+    Some((super::repo_setup::REPO_SETUP, "")),
     Some((CLEANUP_DRAFTS, "z")),
     Some((CLEANUP_REVIEWS, "Z")),
 ];
@@ -67,6 +68,7 @@ pub struct HubFacts {
     pub(super) comment_count: usize,
     pub(super) open_must_fix: usize,
     flow: FlowFacts,
+    setup: Option<Box<er_protocol::RepoSetup>>,
 }
 
 impl HubFacts {
@@ -89,6 +91,15 @@ impl HubFacts {
                 .map_or(0, er_service::front_end::ai::count_eligible_github_comments),
             open_must_fix: er_service::open_findings(ai).0.must_fix,
             flow,
+            setup: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_setup(self, setup: Option<er_protocol::RepoSetup>) -> Self {
+        Self {
+            setup: setup.map(Box::new),
+            ..self
         }
     }
 }
@@ -156,6 +167,7 @@ enum Pick {
     Refresh(String),
     Clear(Clear),
     CopyContext,
+    Setup,
 }
 
 pub struct Picker {
@@ -333,6 +345,18 @@ fn build(of: Of, view: &SettingsView, ai_label: &str) -> Option<Picker> {
                     ),
                     Pick::Clear(Clear::Reviews),
                 )],
+                Some((super::repo_setup::REPO_SETUP, hint)) => {
+                    let (description, enabled) = super::repo_setup::hub_row(facts.setup.as_deref());
+                    vec![(
+                        row(
+                            super::repo_setup::REPO_SETUP.into(),
+                            hint,
+                            description,
+                            enabled,
+                        ),
+                        Pick::Setup,
+                    )]
+                }
                 Some((SPECIALIZED, hint)) => vec![(
                     row(SPECIALIZED.into(), hint, SPECIALIZED_ABOUT.into(), true),
                     Pick::Experts,
@@ -560,6 +584,7 @@ fn select(picker: &Picker, view: &SettingsView, label: &str) -> Step {
         Pick::Layer(layer) => Step::Layer(*layer),
         Pick::Clear(clear) => Step::Clear(*clear),
         Pick::CopyContext => Step::Copy(super::copy::Pick::Context),
+        Pick::Setup => Step::Setup,
         Pick::Run(start) => Step::Run(start.clone()),
         Pick::Flow(act) => Step::Flow(act.clone()),
         Pick::Experts => opened(Of::Experts, view, label, None),

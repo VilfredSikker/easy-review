@@ -173,6 +173,26 @@ and the wire field `stale` on a comment keep their names. See ADR 0114, which
 lands with the ER-188 PRs.
 _Avoid_: outdated, lost, orphaned
 
+**Log**:
+A tab's review items and the commits between them, shown in time order: each item with its status, code at the time and events since. Closed items stay, dimmed. Statuses are open, changed since, resolved, dismissed and detached; dismissed is a finding with a Disposition other than fixed, and no new term is added for it. It is a main view; the Overview's activity timeline keeps its own name. See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+_Avoid_: history, timeline, activity
+
+**Changed since**:
+Said of an item that is still placed and whose own lines now differ from its code at the time. Unlike Stale, where the diff a finding or tour was made against has moved (by hash), and unlike Detached, where no place is found: the item is placed, and the text of its own lines differs. The wire field is `changed_since`; GitHub's stored `outdated` field keeps its name (ADR 0114). See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+_Avoid_: outdated, modified, stale
+
+**Code at the time**:
+The code an item was written against, saved with it: the text of every line the item covers, or its line text with the saved context when that is empty. Shown in the Log and the handoff; an older item with none says "no saved code". See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+_Avoid_: snapshot
+
+**Handoff packet**:
+The prompt that Copy as prompt builds from the items a reviewer picked: each item's Ask, file and lines, its text quoted, and its code at the time. er copies it to the clipboard and never sends it anywhere itself. See [`docs/adr/0138`](./docs/adr/0138-the-handoff-packet-quotes-every-item-line.md).
+_Avoid_: export, send to agent
+
+**Linked commit**:
+A commit that names an item: the commit an MCP resolve recorded, or one whose `Er-Item:` trailer gives the item's id. Shown as an event on the item in the Log. The link itself never resolves an item or changes its status, and no commit is linked for touching an item's lines. See [`docs/adr/0140`](./docs/adr/0140-a-commit-links-an-item-only-when-nothing-else-is-meant.md).
+_Avoid_: fix commit, related commit
+
 **Tour**:
 A guided walkthrough that reorders a diff into a narrative. A tour is bound to
 the diff it was generated from, and is regenerated rather than edited when that
@@ -208,6 +228,13 @@ base branch, never from the change under review. It is input to the agent;
 er never reads it as configuration.
 _Avoid_: review config, review settings
 
+**Instruction file**:
+A repository file that tells agents how the project works: `REVIEW.md`,
+`CLAUDE.md`, `AGENTS.md`, `CONTEXT.md`, the ADRs under `docs/adr/`, and Cursor
+rules. Repo setup reads them from the default branch; they are input to agents,
+never er configuration.
+_Avoid_: docs, guidelines, context files
+
 **Arbiter**:
 A pass that judges findings other reviewers produced: merging duplicates,
 regrading confidence, and dropping claims it cannot substantiate. It records its
@@ -221,6 +248,29 @@ intentional, or doesn't matter, with an optional reason. er keeps it beside
 the findings, and it outlives the finding it answered. See
 [`docs/adr/0105`](./docs/adr/0105-findings-keep-a-disposition.md).
 _Avoid_: outcome, answer, verdict, ruling, response, resolution
+
+**Memory**:
+A repo-scoped set of short entries that reviews read as input: what repo setup
+took from the repo's instruction files, what repeated dismissals taught, and
+what a person wrote. It is rendered into a prompt in a fixed order and
+capped, and a learned entry, like an entry an agent proposes, stays disabled
+until a person enables it. See
+[`docs/adr/0131-repo-memory.md`](./docs/adr/0131-repo-memory.md).
+_Avoid_: preferences, rules (see **Risk rule**), lessons, profile (see **Repo profile**)
+
+**Repo setup**:
+The run that reads a repo's instruction files from the default branch and
+writes its repo profile, risk rules and setup memory entries. A re-run replaces
+the setup memory entries the previous run made; user and learned entries, and
+any entry a person edited, are left alone. It is offered, never started unasked.
+See [`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md).
+_Avoid_: onboarding, initialization, index
+
+**Repo profile**:
+The facts repo setup scanned about a repo: its languages, frameworks, build and
+test commands, and its instruction files with their hashes. See
+[`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md).
+_Avoid_: repo metadata, manifest, settings
 
 **Review round**:
 One counted Review of a view, from the flow's start to its end. Rounds are the
@@ -245,6 +295,14 @@ The default AI review whose triage picks a depth and lenses, whose finders run,
 and whose arbiter grades their findings. A run is bound to its starting diff
 hash. Deep requires cost confirmation and explicit result acceptance.
 _Avoid_: pipeline, auto-review, full review
+
+**PR bot**:
+The review flow run headlessly in CI on every push to a pull request, posting
+its Confirmed findings as comments that it edits rather than repeats on the
+next push. Its agents never hold the GitHub token; only `er` posts. See
+[`docs/adr/0134`](./docs/adr/0134-headless-pr-review.md) and
+[`docs/adr/0137`](./docs/adr/0137-agents-never-hold-a-github-token.md).
+_Avoid_: CI review, review action, auto-review
 
 **Workflow record**:
 The durable `workflow.json` for a review bucket: one stage per planned piece of
@@ -286,6 +344,25 @@ by triage from the engine's change facts, and weighed into risk. A tier is a
 standing property of a path; reach is a property of one diff. See
 [`docs/adr/0039`](./docs/adr/0039-reach-is-judged-from-engine-facts.md).
 _Avoid_: blast radius, impact, scope
+
+**Code index**:
+A proposed cache of a repo's definitions and the references to them, built from
+tree-sitter, that would feed caller facts. It is not built: the 1.0.0 spike
+missed its accuracy targets, so ADR 0133 records a no-go.
+_Avoid_: call graph, symbol table, tags file
+
+**Caller**:
+A reference outside the diff to a name the diff changes. A reference in file F to
+name N is a caller of the definition in file D when D holds the only definition
+of N in the repo, or F imports D; otherwise it is ambiguous and is reported by
+count only.
+_Avoid_: blast radius, dependent, downstream
+
+**Importer**:
+A file that imports another, which is how a reference in one file resolves to a
+definition in another — a Rust use path, a TS/JS relative import, or a tsconfig
+path.
+_Avoid_: dependency, module path, include
 
 **Guard**:
 A switch that keeps new code from running until someone turns it on: a

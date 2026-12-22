@@ -234,13 +234,13 @@ pub struct AgentInvocation {
 
 impl AgentInvocation {
     pub fn provider_spec(&self, timeout: std::time::Duration) -> crate::provider::ProviderSpec {
-        crate::provider::ProviderSpec {
-            program: self.command.clone(),
-            args: self.args.clone(),
-            env: self.env.clone(),
-            protocol: self.output_protocol,
+        crate::provider::ProviderSpec::new(
+            self.command.clone(),
+            self.args.clone(),
+            self.output_protocol,
             timeout,
-        }
+        )
+        .with_env(self.env.clone())
     }
 }
 

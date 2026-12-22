@@ -76,6 +76,7 @@ mod tests {
             dels: 3,
             is_merge: false,
             diffstat_known: true,
+            er_items: Vec::new(),
         }
     }
 
@@ -103,6 +104,47 @@ mod tests {
             ]),
             last_touched: 0,
         }
+    }
+
+    fn stored_text(dir: &std::path::Path) -> String {
+        let mut text = String::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(at) = pending.pop() {
+            for entry in std::fs::read_dir(&at).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if let Ok(read) = std::fs::read_to_string(&path) {
+                    text.push_str(&read);
+                }
+            }
+        }
+        text
+    }
+
+    #[test]
+    fn a_saved_cache_keeps_no_trailer_items_of_its_commits() {
+        let tmp = tempfile::tempdir().unwrap();
+        crate::root::with_test_storage_root(tmp.path(), || {
+            let mut entry = make_entry("oid-33", "diff for 33".to_string());
+            if let Some(commits) = entry.pr_commits.as_mut() {
+                commits[0].er_items = vec!["q-named-1".to_string()];
+            }
+            let mut cache: HashMap<PrOpenCacheKey, PrOpenCacheEntry> = HashMap::new();
+            cache.insert(make_key(33), entry);
+            save_persisted_pr_open_cache(&Arc::new(Mutex::new(cache)));
+
+            let stored = stored_text(tmp.path());
+            assert!(stored.contains("first commit"), "the cache was not written");
+            assert!(!stored.contains("er_items"), "{stored}");
+            assert!(!stored.contains("q-named-1"), "{stored}");
+
+            let loaded = load_persisted_pr_open_cache()
+                .expect("load")
+                .expect("a written cache");
+            let commits = loaded[&make_key(33)].pr_commits.clone().unwrap_or_default();
+            assert!(commits.iter().all(|commit| commit.er_items.is_empty()));
+        });
     }
 
     #[test]

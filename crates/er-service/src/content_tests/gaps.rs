@@ -98,6 +98,7 @@ fn commit(hash: &str) -> er_git::CommitInfo {
         dels: 0,
         is_merge: false,
         diffstat_known: false,
+        er_items: Vec::new(),
     }
 }
 
@@ -660,6 +661,37 @@ fn history_draws_a_question_it_cannot_place_unverified_and_never_stamps_it() -> 
             Some((true, false))
         );
         assert_eq!(std::fs::read(path.join("questions.json"))?, written);
+        Ok(())
+    })
+}
+
+#[test]
+fn history_never_reads_an_unverified_question_changed_since() -> anyhow::Result<()> {
+    with_root(|repo| {
+        let handle = actor_over(views_git());
+        let key = TabKey::next();
+        load(&handle, key, repo)?;
+        send(&handle, set_mode(key, DiffMode::History))?;
+        let er_dir = content_of(&handle.view(), key)?.context.er_dir.clone();
+        let path = Path::new(&er_dir);
+        std::fs::create_dir_all(path)?;
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErQuestions>(
+            path,
+            serde_json::json!({ "version": 1, "diff_hash": "old", "questions": [{
+                "id": "q-1", "file": "src/c.rs", "hunk_index": 0, "line_start": 1,
+                "line_content": "nowhere", "line_text": ["nowhere"], "text": "q",
+                "relocated_at_hash": "old" }] }),
+        );
+
+        send(&handle, refresh(key))?;
+
+        let content = content_of(&handle.view(), key)?;
+        let ai = crate::annotations_resource(&content, &er_core::config::ErConfig::default()).ai;
+        let thread = ai.threads.iter().find(|t| t.id == "q-1");
+        assert_eq!(
+            thread.map(|t| (t.unverified, t.detached, t.changed_since)),
+            Some((true, false, false))
+        );
         Ok(())
     })
 }

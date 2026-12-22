@@ -15,6 +15,7 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::RunReview { tab, scope } => crate::runs::review(desktop, Some(tab), scope),
         Command::GenerateTour { tab } => crate::runs::tour(desktop, Some(tab)),
         Command::RunImportanceAgent { tab } => crate::runs::importance(desktop, Some(tab)),
+        Command::RunMemoryCondense { tab } => crate::runs::memory_condense(desktop, Some(tab)),
         Command::GenerateDiagram {
             tab,
             diagram_kind,
@@ -33,9 +34,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             focus_prompt,
         } => crate::runs::scoped(desktop, Some(tab), scope, paths, reviewers, focus_prompt),
         Command::RunValidate { tab, scope } => crate::runs::validate(desktop, Some(tab), scope),
-        Command::SendNoteToAgent { tab, note_id } => {
-            crate::runs::send_note(desktop, Some(tab), note_id)
-        }
         Command::FixFindings { tab, finding_ids } => {
             crate::runs::fix_findings(desktop, Some(tab), finding_ids)
         }

@@ -40,13 +40,13 @@ pub(crate) fn arena_job(
     )?;
     Ok(JobSpec {
         kind: JobKind::ArenaRound,
-        provider: ProviderSpec {
-            program: command.program,
-            args: command.args,
-            env: command.env,
-            protocol: command.protocol,
-            timeout: command.timeout,
-        },
+        provider: ProviderSpec::new(
+            command.program,
+            command.args,
+            command.protocol,
+            command.timeout,
+        )
+        .with_env(command.env),
         prompt: prompt.to_string(),
         work_dir: work_dir.to_string(),
         workload: Workload::Arena,
@@ -212,6 +212,23 @@ mod tests {
 
     fn frozen_calls(count: u8) {
         FAKE_ARENA_CALLS.store(count, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn an_arena_round_strips_the_github_token() {
+        let mut config = ErConfig::default();
+        config.ai_hub.providers.insert(
+            "fake".to_string(),
+            er_core::config::AiProviderConfig {
+                command: "fake-provider".to_string(),
+                args: vec!["{prompt}".to_string()],
+                ..Default::default()
+            },
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().to_string_lossy();
+        let spec = arena_job(&config, "fake", "fake-1", None, &dir, "p", &dir).unwrap();
+        assert!(spec.provider.strips_github_token());
     }
 
     #[test]

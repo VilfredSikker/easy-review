@@ -1,12 +1,16 @@
 //! What the MCP server calls: PR resolution, the review queue, the sidecar
-//! summary, diagram uploads, and the review feedback reader and writers.
+//! summary, diagram uploads, and the review feedback and repo memory tools.
 //!
 //! These are plain functions over the store and the ports. MCP calls them
 //! from its own runtime and starts no workspace actor (ADR 0075).
 
+pub mod agent_text;
 pub mod diagram_upload;
+pub mod item_commit;
+pub mod open_items;
 pub mod pr_resolve;
 pub mod pr_review_feedback;
+pub mod repo_memory;
 pub mod review_queue;
 pub mod sidecar_summary;
 

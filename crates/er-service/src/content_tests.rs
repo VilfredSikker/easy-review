@@ -18,11 +18,13 @@ use crate::workspace::{WorkspaceState, WorkspaceView};
 use crate::{spawn, WorkspaceHandle};
 
 mod branch_pr;
+mod changed_since;
 mod context;
 mod finding_fix;
 mod fix_anchors;
 mod gaps;
 mod hunks;
+mod memory_rule;
 mod parse_under_switch;
 mod reattach;
 mod recent_prs;
@@ -551,6 +553,7 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
             checkout_root: None,
             branch_diff_hash: String::new(),
             diff_hash: String::new(),
+            head_oid: None,
         },
         pr_refs_fetched: false,
         diff: LoadedDiff::Fresh {

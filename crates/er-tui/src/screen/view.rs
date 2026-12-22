@@ -43,8 +43,12 @@ pub enum InputMode<'a> {
     Commit,
     RemoteUrl,
     BaseBranch,
-    DismissReason { kind_label: &'static str },
+    DismissReason {
+        kind_label: &'static str,
+        remember: bool,
+    },
     ReviewSummary,
+    MemoryText,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +65,7 @@ pub enum ConfirmAction<'a> {
     RunAgentNotes,
     ApprovePR,
     RemoveReviewComment,
+    DeleteMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +81,7 @@ pub enum HubKind {
     Help,
     Open,
     Copy,
+    Memory,
 }
 
 impl HubKind {
@@ -91,6 +97,7 @@ impl HubKind {
             Self::Help => "HELP",
             Self::Open => "OPEN",
             Self::Copy => "COPY",
+            Self::Memory => "MEMORY",
         }
     }
 }
@@ -170,4 +177,13 @@ pub enum OverlayData<'a> {
         selected_ids: &'a HashSet<String>,
         detail_scroll: usize,
     },
+    RepoSetup {
+        setup: &'a er_protocol::RepoSetup,
+        pane: SetupPane,
+        progress: &'a [String],
+        scroll: usize,
+        auto: bool,
+    },
 }
+
+pub use super::setup::SetupPane;

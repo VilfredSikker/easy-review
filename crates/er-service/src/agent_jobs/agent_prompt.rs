@@ -91,6 +91,21 @@ pub struct AgentPromptRun {
     pub result: std::sync::mpsc::Receiver<Result<()>>,
 }
 
+fn tab_job_provider(
+    program: String,
+    args: Vec<String>,
+    stream_json: bool,
+    timeout: std::time::Duration,
+    env: Vec<(String, String)>,
+) -> ProviderSpec {
+    let protocol = if stream_json {
+        er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
+    } else {
+        er_agent::agent_runtime::OutputProtocol::Plain
+    };
+    ProviderSpec::new(program, args, protocol, timeout).with_env(env)
+}
+
 pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromptRun> {
     let AgentPromptRequest {
         name,
@@ -298,10 +313,12 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                     name_owned.as_ref(),
                 )
                 .job_kind(),
-                provider: ProviderSpec {
-                    program: agent_cmd.clone(),
-                    args: agent_args,
-                    env: opencode_env
+                provider: tab_job_provider(
+                    agent_cmd.clone(),
+                    agent_args,
+                    is_stream_json,
+                    agent_timeout,
+                    opencode_env
                         .iter()
                         .cloned()
                         .chain(
@@ -310,13 +327,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                                 .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                         )
                         .collect(),
-                    protocol: if is_stream_json {
-                        er_agent::agent_runtime::OutputProtocol::ClaudeStreamJson
-                    } else {
-                        er_agent::agent_runtime::OutputProtocol::Plain
-                    },
-                    timeout: agent_timeout,
-                },
+                ),
                 prompt: prompt_owned,
                 work_dir: work_dir.clone(),
                 workload: er_agent::agent_slots::Workload::Background,
@@ -432,4 +443,21 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         run: run_for_tab,
         result: rx,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tab_job_strips_the_github_token() {
+        let spec = tab_job_provider(
+            "claude".into(),
+            Vec::new(),
+            true,
+            std::time::Duration::from_secs(10),
+            vec![("ER_JOB_STAGING".into(), "/staging".into())],
+        );
+        assert!(spec.strips_github_token());
+    }
 }

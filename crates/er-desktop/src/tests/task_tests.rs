@@ -415,6 +415,74 @@ fn each_run_command_through_er_send_lists_its_kind_in_jobs() {
 }
 
 #[test]
+fn a_memory_condense_without_a_github_remote_is_refused_and_queues_nothing() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let tab = open(&state, dir.path(), "a");
+        let wire = er_service::wire_tab_key(tab.0);
+        let err = send(
+            &state,
+            "a condense",
+            Command::RunMemoryCondense { tab: wire },
+        )
+        .expect_err("a repo with no GitHub remote has no memory to condense");
+        assert_eq!(err.kind, er_protocol::ErErrorKind::Refused);
+        assert!(err.message.contains("no GitHub remote"), "{}", err.message);
+        assert!(tasks(&state)
+            .iter()
+            .all(|row| row.kind != "memory-condense"));
+        release(&state, &agent);
+    });
+}
+
+#[test]
+fn repo_setup_is_checked_read_and_refused_through_the_wire_without_a_github_repo() {
+    with_storage(|dir| {
+        let (state, agent) = tasking(dir, 50);
+        let root = dir.path().join("a").to_string_lossy().into_owned();
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let key = ResourceKey::RepoSetup { root: root.clone() };
+
+        let ack = send(
+            &state,
+            "a setup check",
+            Command::CheckRepoSetup {
+                root: root.clone(),
+                fresh: false,
+            },
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(ack.changed.iter().any(|changed| changed.key == key));
+        assert!(crate::resources::watched(&state)
+            .contains_key(&crate::resources::Watched::RepoSetup(root.clone())));
+        wait_until("the check to settle", || {
+            matches!(
+                crate::resources::fetch(&state, key.clone()).map(|held| held.value),
+                Ok(Resource::RepoSetup(setup)) if setup.status == er_protocol::RepoSetupStatus::Unavailable
+            )
+        });
+        let held = crate::resources::fetch(&state, key.clone()).unwrap_or_else(|e| panic!("{e:?}"));
+        let version =
+            crate::resources::version(&state, key.clone()).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(held.version, version);
+        let Resource::RepoSetup(setup) = held.value else {
+            panic!("{:?}", held.value);
+        };
+        assert!(!setup.offer);
+
+        let start = Command::StartRepoSetup {
+            root,
+            commit: String::new(),
+        };
+        let err = send(&state, "a setup start", start)
+            .expect_err("a repo setup needs a GitHub repository");
+        assert_eq!(err.kind, er_protocol::ErErrorKind::Refused);
+        assert!(tasks(&state).iter().all(|row| row.kind != "setup"));
+        release(&state, &agent);
+    });
+}
+
+#[test]
 fn a_scoped_run_sends_one_notice() {
     with_storage(|dir| {
         let (state, agent) = tasking(dir, 50);
@@ -527,13 +595,6 @@ fn the_runs_refuse_a_bad_request_before_the_tab_resolves() {
                 },
                 "No reviewers selected",
             ),
-            (
-                Command::SendNoteToAgent {
-                    tab,
-                    note_id: "q-1".into(),
-                },
-                "Send to agent works on notes only",
-            ),
         ];
         for (command, text) in commands {
             let refused = send(&state, "a run", command)
@@ -577,8 +638,7 @@ fn no_desktop_module_plans_a_desktop_run() {
         ["append_file_scope", "_if_present"].concat(),
         ["ScopedRun", "Stamp"].concat(),
         ["scoped/", "experts"].concat(),
-        ["send_note", "_blocked"].concat(),
-        ["note", "_prompt("].concat(),
+        ["tree_edit", "_blocked"].concat(),
     ];
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
@@ -730,121 +790,6 @@ fn the_tick_is_off_the_app() {
     for word in ["poll_background_tasks", "process_ai_task_inbox"] {
         assert!(!tick.contains(word), "the tick runs {word}");
     }
-}
-
-fn note(
-    state: &DesktopState,
-    (key, tab): &(TabKey, er_service::front_end::tabs_record::TabDescriptor),
-) -> String {
-    let content = state
-        .service
-        .tab_content(*key, tab)
-        .unwrap_or_else(|| panic!("no content"));
-    let written = state.service.send_and_wait(
-        &crate::service::actor_key(tab),
-        er_service::Command::AddNote {
-            context: content.context.clone(),
-            target: er_service::AnnotationTarget {
-                file: "src/f0.rs".into(),
-                hunk_idx: 0,
-                line_num: Some(1),
-                line_num_end: None,
-            },
-            body: "Rename this".into(),
-            side: None,
-            client_id: None,
-            reply_to: None,
-            finding_ref: None,
-        },
-    );
-    match written {
-        Ok(er_service::Reply::AnnotationWritten { id }) => {
-            wait_until("the note in the content", || {
-                state.service.tab_content(*key, tab).is_some_and(|c| {
-                    c.ai.state
-                        .notes
-                        .as_ref()
-                        .is_some_and(|n| n.notes.iter().any(|n| n.id == id))
-                })
-            });
-            id
-        }
-        other => panic!("no note: {other:?}"),
-    }
-}
-
-#[test]
-fn a_note_goes_to_the_agent_from_the_ai_section() {
-    with_storage(|dir| {
-        let (state, agent) = tasking(dir, 50);
-        let tab = open(&state, dir.path(), "a");
-        let bucket = bucket(&state, &tab);
-        let id = note(&state, &tab);
-        let command = Command::SendNoteToAgent {
-            tab: er_service::wire_tab_key(tab.0),
-            note_id: id,
-        };
-        let sent = send(&state, "send_note_to_agent", command);
-        assert!(sent.is_ok(), "{sent:?}");
-        let row = tasks(&state)
-            .into_iter()
-            .find(|row| row.kind == er_service::runs::note::SEND_NOTE_COMMAND)
-            .unwrap_or_else(|| panic!("no note task: {:?}", tasks(&state)));
-        assert_eq!(
-            (row.er_dir.as_str(), row.status.as_str()),
-            (bucket.as_str(), "running")
-        );
-        wait_until("the agent's first line in the task log", || {
-            log(&state, &row.id).iter().any(|line| line == "line-a")
-        });
-        open_gate(&agent.first);
-        open_gate(&agent.second);
-        wait_until("the note task to finish", || {
-            tasks(&state)
-                .iter()
-                .any(|r| r.id == row.id && r.status == "done")
-        });
-    });
-}
-
-#[test]
-fn a_note_goes_to_the_agent_on_a_detached_head() {
-    with_storage(|dir| {
-        let git: Arc<dyn er_git::Git> = Arc::new(
-            er_git::FakeGit::default()
-                .with_current_branch(Ok(String::new()))
-                .with_detect_base_branch(Ok("main".to_string()))
-                .with_diff_raw(Ok(raw_diff()))
-                .with_diff_shortstat((3, 3, 3))
-                .with_rev_parse_verify(Ok(Some("b".repeat(40))))
-                .with_is_merge_in_progress(false),
-        );
-        let (state, agent) = tasking_on(dir, 50, er_github::Ports::with_git(git));
-        let tab = open(&state, dir.path(), "a");
-        let id = note(&state, &tab);
-        let content = state
-            .service
-            .tab_content(tab.0, &tab.1)
-            .unwrap_or_else(|| panic!("no content"));
-        assert_eq!(
-            content.tab.checkout_root, None,
-            "the fixture's detached HEAD"
-        );
-        let command = Command::SendNoteToAgent {
-            tab: er_service::wire_tab_key(tab.0),
-            note_id: id,
-        };
-        let sent = send(&state, "send_note_to_agent", command);
-        assert!(sent.is_ok(), "{sent:?}");
-        assert!(
-            tasks(&state)
-                .iter()
-                .any(|row| row.kind == er_service::runs::note::SEND_NOTE_COMMAND),
-            "{:?}",
-            tasks(&state)
-        );
-        release(&state, &agent);
-    });
 }
 
 #[test]

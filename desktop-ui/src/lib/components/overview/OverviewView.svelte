@@ -17,6 +17,8 @@
   import OverviewFindings from "./OverviewFindings.svelte";
   import OverviewTour from "./OverviewTour.svelte";
   import OverviewActivity from "./OverviewActivity.svelte";
+  import OverviewAnalytics from "./OverviewAnalytics.svelte";
+  import OverviewMemory from "./OverviewMemory.svelte";
   import EmptyBucket from "./EmptyBucket.svelte";
   import OverviewAside from "./OverviewAside.svelte";
   import OverviewSection from "./OverviewSection.svelte";
@@ -166,6 +168,10 @@
           <OverviewActivity {github} {ai} />
         </OverviewSection>
       {/if}
+
+      <OverviewAnalytics />
+
+      <OverviewMemory />
 
       <!-- The active tab's agent commands and log, which the old Triage tab
            carried. Outside the bucket gate: a run in flight belongs to the

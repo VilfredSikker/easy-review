@@ -47,6 +47,14 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             let (version, worktrees) = sidebar(desktop).worktrees(root);
             (version, Resource::Worktrees(worktrees))
         }
+        ResourceKey::Analytics { remote } => {
+            let (version, analytics) = sidebar(desktop).analytics(remote);
+            (version, Resource::Analytics(analytics))
+        }
+        ResourceKey::Memory { remote } => {
+            let (version, memory) = sidebar(desktop).memory(remote);
+            (version, Resource::Memory(memory))
+        }
         ResourceKey::Inbox => {
             let (version, inbox) = sidebar(desktop).inbox();
             (version, Resource::Inbox(inbox))
@@ -84,6 +92,7 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         ResourceKey::DiffPaths { tab } => super::preview::diff_paths(desktop, *tab)?,
         ResourceKey::Annotations { tab } => super::annotations::annotations(desktop, *tab)?,
         ResourceKey::UiAnnotations { tab } => super::annotations::ui_annotations(desktop, *tab)?,
+        ResourceKey::Log { tab } => super::log::log(desktop, *tab)?,
         ResourceKey::Jobs => super::jobs::jobs(desktop),
         ResourceKey::TaskLog { id } => (
             0,
@@ -109,6 +118,7 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             er_dir,
             run_id,
         } => super::flows::run(desktop, *tab, er_dir, run_id)?,
+        ResourceKey::RepoSetup { root } => super::setup::repo_setup(desktop, root),
     };
     Ok(Versioned {
         key,
@@ -151,6 +161,9 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::ReviewFlowRun { .. }
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
+        ResourceKey::RepoSetup { .. } => desktop.service.repo_setups().revision(),
+        ResourceKey::Analytics { remote } => sidebar(desktop).analytics(remote).0,
+        ResourceKey::Memory { remote } => sidebar(desktop).memory(remote).0,
         ResourceKey::Worktrees { root } => sidebar(desktop).worktrees(root).0,
         ResourceKey::Inbox => sidebar(desktop).inbox().0,
         ResourceKey::Settings => desktop.service.settings().view().revision,
@@ -171,6 +184,10 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         ResourceKey::UiAnnotations { tab } => {
             let entry = super::diff::listed(desktop, *tab)?;
             super::annotations::ui_annotations_version(desktop, entry.key, &entry.descriptor)
+        }
+        ResourceKey::Log { tab } => {
+            let entry = super::diff::listed(desktop, *tab)?;
+            super::log::log_version(desktop, entry.key, &entry.descriptor)
         }
         ResourceKey::Jobs => super::jobs::version(desktop),
         ResourceKey::Reviewed { tab } => {
@@ -326,6 +343,12 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         Command::PrefetchInboxItem { id } => {
             super::tab_open::prefetch_inbox_target(&id, desktop).map_err(refused)?;
         }
+        Command::EditMemory { remote, edit } => {
+            desktop
+                .app_owner
+                .edit_memory(&remote, edit)
+                .map_err(refused)?;
+        }
         // Other owners apply these; `send::apply` routes them there.
         other @ (Command::ReloadSettings
         | Command::ApplyConfigPatch { .. }
@@ -383,6 +406,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::PromoteFindingToComment { .. }
         | Command::ReplyToFinding { .. }
         | Command::DismissFinding { .. }
+        | Command::DismissFindingAndRemember { .. }
         | Command::SetFindingResolved { .. }
         | Command::ApplyFindingFix { .. }
         | Command::RemoveFindingThread { .. }
@@ -410,11 +434,15 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunReview { .. }
         | Command::GenerateTour { .. }
         | Command::RunImportanceAgent { .. }
+        | Command::RunMemoryCondense { .. }
+        | Command::CheckRepoSetup { .. }
+        | Command::StartRepoSetup { .. }
+        | Command::DismissRepoSetup { .. }
+        | Command::AcceptRepoSetup { .. }
         | Command::GenerateDiagram { .. }
         | Command::RunExpertReview { .. }
         | Command::RunScopedReview { .. }
         | Command::RunValidate { .. }
-        | Command::SendNoteToAgent { .. }
         | Command::FixFindings { .. }
         | Command::RunPrTriage { .. }
         | Command::RunBranchTriage { .. }
@@ -633,7 +661,9 @@ pub enum Watched {
     /// and mode.
     Annotations(TabKey),
     UiAnnotations(TabKey),
+    Log(TabKey),
     Jobs,
+    RepoSetup(String),
     /// A listed tab's `reviewed(tab)`: its marks, the file list they are
     /// counted over and the view, or its load failure.
     TabReviewed(TabKey),
@@ -661,7 +691,11 @@ impl Watched {
             Self::UiAnnotations(key) => Some(ResourceKey::UiAnnotations {
                 tab: er_service::wire_tab_key(*key),
             }),
+            Self::Log(key) => Some(ResourceKey::Log {
+                tab: er_service::wire_tab_key(*key),
+            }),
             Self::Jobs => Some(ResourceKey::Jobs),
+            Self::RepoSetup(root) => Some(ResourceKey::RepoSetup { root: root.clone() }),
             Self::TabReviewed(key) => Some(ResourceKey::Reviewed {
                 tab: er_service::wire_tab_key(*key),
             }),
@@ -688,6 +722,14 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         (Watched::Panels, super::session::panels_version(desktop)),
         (Watched::Jobs, super::jobs::version(desktop)),
     ]);
+    let setups = desktop.service.repo_setups();
+    let setup_revision = setups.revision();
+    versions.extend(
+        setups
+            .roots()
+            .into_iter()
+            .map(|root| (Watched::RepoSetup(root), setup_revision)),
+    );
     let sidebar = sidebar(desktop).versions();
     versions.extend(sidebar.into_iter().map(|(key, v)| {
         let v = match &key {
@@ -737,6 +779,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
                 Some([
                     (Watched::UiAnnotations(entry.key), version),
                     (Watched::Annotations(entry.key), annotations),
+                    (Watched::Log(entry.key), er_service::log_version(&content)),
                 ])
             })
             .flatten(),
