@@ -348,7 +348,7 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     .flatten()
     .collect();
     (run.hooks.notify)(format!("Validation started ({})", parts.join(" + ")), false);
-    if has_review {
+    let review = if has_review {
         let (review, validation) = validation_inputs(&er_dir);
         let prompt = prompts::build_validate_prompt_prepared_diff(
             &scope,
@@ -357,8 +357,10 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             review.as_ref(),
             validation.as_ref(),
         );
-        agent(run, target.clone(), "validate", &prompt)?;
-    }
+        agent(run, target.clone(), "validate", &prompt)
+    } else {
+        Ok(())
+    };
     let comments = if comment_count > 0 {
         let prompt =
             prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
@@ -366,7 +368,11 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     } else {
         Ok(())
     };
-    if !to_check.is_empty() {
+    let accepted = if to_check.is_empty() {
+        Ok(())
+    } else {
+        let (root, reviewed_ref) =
+            crate::review_flow::driver::branch_execution_root(&content.tab.identity());
         let prompt = prompts::build_validate_accepted_prompt_prepared_diff(
             &er_dir,
             &diff_hash,
@@ -378,9 +384,10 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             .map(|held| held.outcomes)
             .unwrap_or_default(),
         );
-        agent(run, target, "validate-accepted", &prompt)?;
-    }
-    comments
+        let prompt = prompts::with_reviewed_ref_note(prompt, reviewed_ref.as_deref());
+        agent_in(run, target, root, "validate-accepted", &prompt)
+    };
+    review.and(comments).and(accepted)
 }
 
 // ADR 0142
@@ -442,9 +449,20 @@ pub(crate) fn agent(
     name: &str,
     prompt: &str,
 ) -> Result<(), ErError> {
+    let root = target.repo_root.clone();
+    agent_in(run, target, root, name, prompt)
+}
+
+fn agent_in(
+    run: &RunTab<'_>,
+    target: BackgroundTaskTarget,
+    repo_root: String,
+    name: &str,
+    prompt: &str,
+) -> Result<(), ErError> {
     let content = run.content;
     let config = (run.hooks.config)();
-    let (repo_root, er_dir) = (target.repo_root.clone(), target.er_dir.clone());
+    let er_dir = target.er_dir.clone();
     tasks::hold_agent(run.host, run.hooks, target, name, |log_tx| {
         agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
             name,

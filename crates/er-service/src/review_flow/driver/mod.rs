@@ -16,6 +16,7 @@ pub use results::{
     ReviewFlowResultFinding, ReviewFlowResults,
 };
 pub use rounds::RoundRefused;
+pub(crate) use view::branch_execution_root;
 pub use view::{
     cached_diff_matches_scope, filtered_review_diff, review_flow_inputs, review_md_source,
     shows_target, ReviewedTab,

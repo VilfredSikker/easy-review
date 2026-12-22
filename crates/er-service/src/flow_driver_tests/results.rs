@@ -1126,3 +1126,34 @@ fn accepting_shows_a_finding_a_newer_ruling_dropped() {
             .any(|row| row.id == "arena-flow-run-kept" && row.is_active()));
     });
 }
+
+#[test]
+fn accepting_after_the_head_moved_beats_only_a_ruling_that_hides_the_finding() {
+    for (ruling, confidence, run_after) in [
+        ("dropped", "tentative", None),
+        ("kept", "confirmed", Some("newer-quick")),
+    ] {
+        with_fixture(|fixture| {
+            seed_old_overlay(fixture);
+            let key = er_core::identity::finding_key("file.txt", Some(2), None, "Kept finding");
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::arbiter::ArbiterReview>(
+                Path::new(&fixture.er_dir),
+                json!({
+                    "version": 1, "diff_hash": "a later head", "run_id": "newer-quick",
+                    "created_at": "2099-01-01T00:00:00Z",
+                    "verdicts": [{"id": key, "file": "file.txt", "verdict": ruling,
+                        "confidence": confidence}]
+                }),
+            );
+            fixture.accept(&["kept"]).unwrap();
+            let overlay = er_store::kinds::arbiter::load_arbiter_review(&fixture.er_dir).unwrap();
+            let verdict = &overlay.verdicts[0];
+            assert_eq!(overlay.diff_hash, "a later head");
+            assert_eq!(verdict.verdict, er_core::arbiter::ArbiterRuling::Kept);
+            match run_after {
+                Some(run_id) => assert_eq!(overlay.run_id, run_id),
+                None => assert_eq!(verdict.origin.as_ref().unwrap().run_id, fixture.run_id),
+            }
+        });
+    }
+}

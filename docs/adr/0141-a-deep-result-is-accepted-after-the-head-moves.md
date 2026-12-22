@@ -10,7 +10,7 @@ A Deep run takes long enough that commits land while it works, and acceptance re
 - **Acceptance still needs the run's view open, with something left in its diff.** The view is what the person judges the findings against.
 - **The workflow record keeps the view each Deep run was started for**, and a new flow carries those over for every run whose files are still there. A run is matched to that view and never to whichever view happens to use the bucket. A run made before the record held this stays read only once its flow is gone, because er would have to guess the view.
 - **A late acceptance counts in the review round the run started.** It adds the accepted findings to that round and leaves the later rounds and the ledger alone. Counting them in the latest round would say the newer review raised them, and moving the ledger back would undo what later rounds learned (ADR 0107).
-- **Accepting wins over an arbiter's ruling on the same diff, also a newer one.** A person chose the finding after both, and a ruling that dropped it would make it vanish the moment it was accepted.
+- **Accepting wins over an arbiter's ruling that would hide the finding, also a newer one or one on a later diff.** A person chose the finding after both, and it would otherwise vanish the moment it was accepted. A ruling on another diff that keeps the finding stands, because it read newer code.
 
 ## Considered Options
 

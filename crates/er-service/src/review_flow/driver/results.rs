@@ -42,9 +42,7 @@ impl AcceptedOverlay {
             return Ok(None);
         };
         let mut overlay = stored.value;
-        if overlay.diff_hash != run.diff_hash {
-            return Ok(None);
-        }
+        let same_diff = overlay.diff_hash == run.diff_hash;
         let replacements: std::collections::HashMap<_, _> = run
             .findings
             .iter()
@@ -68,6 +66,13 @@ impl AcceptedOverlay {
             let Some(finding) = replacements.get(&verdict.id) else {
                 continue;
             };
+            let hides = matches!(
+                verdict.verdict,
+                er_core::arbiter::ArbiterRuling::Dropped | er_core::arbiter::ArbiterRuling::Merged
+            );
+            if !same_diff && !hides {
+                continue;
+            }
             *verdict = er_core::arbiter::ArbiterVerdict {
                 id: verdict.id.clone(),
                 file: finding.file.clone(),

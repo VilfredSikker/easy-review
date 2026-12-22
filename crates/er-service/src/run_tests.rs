@@ -907,3 +907,107 @@ fn rerun_reviews_its_view(
     }
     Ok(())
 }
+
+fn write_accepted(content: &TabContent) {
+    er_store::sidecar_fixtures::write_sidecar_json::<er_core::accepted_findings::AcceptedFindings>(
+        std::path::Path::new(&content.context.er_dir),
+        serde_json::json!({"version": 1, "findings": [{
+            "file": "src/a.rs", "run_finding_id": "f1", "run_id": "r",
+            "run_diff_hash": "an earlier head", "accepted_at": "t0",
+            "finding": {"id": "arena-r-f1", "severity": "high", "title": "deep",
+                "line_start": 2, "line_content": "a-new"}
+        }]}),
+    );
+}
+
+#[test]
+fn a_running_review_check_does_not_stop_the_accepted_one() -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, content) = loaded(&host, repo)?;
+        let workspace = content.context.workspace_key();
+        let validate = || {
+            let hooks = host.task_hooks();
+            let content = host.content(&workspace, key).unwrap();
+            let run = crate::runs::RunTab {
+                host: host.tasks(),
+                hooks: &hooks,
+                content: &content,
+            };
+            crate::runs::validate(&run, "current").map_err(|error| error.message)
+        };
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            std::path::Path::new(&content.context.er_dir),
+            serde_json::json!({"version": 1, "diff_hash": "h", "created_at": "t0", "files": {}}),
+        );
+        let first = validate();
+        write_accepted(&content);
+        host.post(&workspace, Command::ReloadSidecars { key })
+            .recv_timeout(WAIT)??;
+        let second = validate();
+        let kinds: Vec<String> = (host.tasks().rows().into_iter())
+            .map(|row| row.kind)
+            .collect();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        assert_eq!(first, Ok(()));
+        assert!(second.is_err(), "the review check still runs");
+        assert!(
+            kinds.iter().any(|kind| kind == "validate-accepted"),
+            "{kinds:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_check_on_a_branch_that_is_not_checked_out_reads_that_branch() -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let script = r#"pwd; printf '%s\n' "$1""#;
+        let host = ServiceHost::new(
+            gated_ports(Arc::default()),
+            agent.write_script_config(script),
+        );
+        let (key, content) = loaded(&host, repo)?;
+        let workspace = content.context.workspace_key();
+        write_accepted(&content);
+        host.post(&workspace, Command::ReloadSidecars { key })
+            .recv_timeout(WAIT)??;
+        let worktree = dir.join("feature-worktree");
+        std::fs::create_dir_all(&worktree)?;
+        let worktree = worktree.to_string_lossy().into_owned();
+        let bucket = content.context.er_dir.clone();
+        let log = || -> Vec<String> {
+            (host.tasks().bucket_log(&bucket).into_iter())
+                .map(|line| line.text)
+                .collect()
+        };
+        let told = "git show feature:<path>";
+        for (checkout, expected) in [(None, told), (Some(worktree.clone()), worktree.as_str())] {
+            let mut content = TabContent::clone(&*host.content(&workspace, key).unwrap());
+            content.tab.local_branch_view = Some("feature".into());
+            content.tab.checkout_root = checkout;
+            let hooks = host.task_hooks();
+            let run = crate::runs::RunTab {
+                host: host.tasks(),
+                hooks: &hooks,
+                content: &content,
+            };
+            let deadline = Instant::now() + WAIT;
+            while let Err(error) = crate::runs::validate_accepted(&run, "current") {
+                anyhow::ensure!(Instant::now() < deadline, "{}", error.message);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            while !log().iter().any(|line| line.contains(expected)) {
+                anyhow::ensure!(Instant::now() < deadline, "no {expected}: {:?}", log());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        Ok(())
+    })
+}
