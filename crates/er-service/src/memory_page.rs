@@ -46,6 +46,7 @@ fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
             source: match entry.source {
                 MemorySource::Setup => wire::MemorySource::Setup,
                 MemorySource::Learned => wire::MemorySource::Learned,
+                MemorySource::User if entry.proposed_by_agent() => wire::MemorySource::Agent,
                 MemorySource::User => wire::MemorySource::User,
                 MemorySource::Unknown(_) => wire::MemorySource::Other,
             },

@@ -218,10 +218,13 @@ pub fn act(host: &er_service::ServiceHost, panel: &mut SetupPanel, step: SetupSt
     match step {
         SetupStep::Stay => Done::Stay,
         SetupStep::Close => Done::Close,
-        SetupStep::Later => {
-            host.repo_setups().dismiss(&root);
-            Done::Close
-        }
+        SetupStep::Later => match host.repo_setups().dismiss(&root) {
+            Ok(()) => Done::Close,
+            Err(error) => {
+                refresh(host, panel);
+                Done::Refused(error.message)
+            }
+        },
         SetupStep::Accept => {
             host.repo_setups().accept(&root);
             Done::Close

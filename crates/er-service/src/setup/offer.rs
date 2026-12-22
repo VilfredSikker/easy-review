@@ -10,6 +10,7 @@ use er_protocol::{self as wire, ErError, TaskJob};
 use er_store::kinds::memory::load_memory;
 use er_store::kinds::repo_profile::load_repo_profile;
 use er_store::kinds::risk_rules::load_risk_rules_artifact;
+use er_store::kinds::setup_dismissal::{record_setup_dismissal, setup_dismissed};
 use er_store::ArtifactStore;
 
 use super::{plan, short, SetupPlan, SetupRequest};
@@ -27,6 +28,7 @@ pub enum SetupCheck {
 pub struct SetupFacts {
     pub plan: SetupPlan,
     pub staleness: SetupStaleness,
+    pub dismissed: bool,
     pub summary: Option<wire::RepoSetupSummary>,
 }
 
@@ -141,20 +143,37 @@ impl RepoSetups {
         let Some(state) = held.repos.get_mut(root) else {
             return;
         };
+        if let SetupCheck::Ready(facts) = &check {
+            state.dismissed |= facts.dismissed;
+        }
         state.check = check;
         self.moved(held);
     }
 
-    pub fn dismiss(&self, root: &str) {
+    pub fn dismiss(&self, root: &str) -> Result<(), ErError> {
         let mut held = self.lock();
         let Some(state) = held.repos.get_mut(root) else {
-            return;
+            return Ok(());
         };
         if state.dismissed {
-            return;
+            return Ok(());
         }
         state.dismissed = true;
+        let request = match &state.check {
+            SetupCheck::Ready(facts) => Some(facts.plan.request.clone()),
+            SetupCheck::Checking | SetupCheck::Unavailable { .. } => None,
+        };
         self.moved(held);
+        let Some(request) = request else {
+            return Ok(());
+        };
+        record_setup_dismissal(&request.owner, &request.repo, &er_store::layout::store()).map_err(
+            |error| {
+                refused(format!(
+                    "Repo setup: \"Not now\" could not be saved, so the offer returns when er restarts: {error:#}"
+                ))
+            },
+        )
     }
 
     pub fn accept(&self, root: &str) {
@@ -301,9 +320,11 @@ fn facts(ports: &Ports, root: &str) -> anyhow::Result<SetupFacts> {
     )?;
     let summary = load_repo_profile(&request.owner, &request.repo, &store)
         .map(|profile| summary(ports, &store, request, &profile));
+    let dismissed = setup_dismissed(&request.owner, &request.repo, &store);
     Ok(SetupFacts {
         plan,
         staleness,
+        dismissed,
         summary,
     })
 }

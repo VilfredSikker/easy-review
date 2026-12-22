@@ -90,6 +90,10 @@ pub struct MemoryEntry {
 }
 
 impl MemoryEntry {
+    pub fn proposed_by_agent(&self) -> bool {
+        self.source == MemorySource::User && self.id.starts_with(AGENT_ENTRY_PREFIX)
+    }
+
     fn same_content(&self, other: &MemoryEntry) -> bool {
         self.text == other.text
             && self.source == other.source
@@ -118,11 +122,21 @@ pub fn entry_id(source: &MemorySource, key: &str) -> String {
     format!("{digest:x}")
 }
 
+const AGENT_ENTRY_PREFIX: &str = "agent-";
+
 pub fn fresh_user_entry_id() -> String {
+    fresh_id("user-")
+}
+
+pub fn fresh_agent_entry_id() -> String {
+    fresh_id(AGENT_ENTRY_PREFIX)
+}
+
+fn fresh_id(prefix: &str) -> String {
     let seq = USER_ENTRY_SEQ.fetch_add(1, Ordering::Relaxed);
     let millis = now_epoch_ms();
     let random = std::collections::hash_map::RandomState::new().hash_one(millis);
-    format!("user-{millis}-{seq}-{random:016x}")
+    format!("{prefix}{millis}-{seq}-{random:016x}")
 }
 
 pub fn upsert(entries: &mut Vec<MemoryEntry>, entry: MemoryEntry) -> bool {

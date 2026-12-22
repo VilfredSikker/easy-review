@@ -56,6 +56,7 @@ const fn source_label(row: &MemoryRow) -> &'static str {
     match (row.source, row.edited) {
         (MemorySource::User, _) => "you",
         (_, true) => "edited",
+        (MemorySource::Agent, false) => "agent",
         (MemorySource::Setup, false) => "setup",
         (MemorySource::Learned, false) => "learned",
         (MemorySource::Other, false) => "other",

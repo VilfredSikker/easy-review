@@ -266,3 +266,35 @@ fn a_finding_er_cannot_locate_is_refused_before_the_dismissal() {
         assert!(memory_resource("acme/widgets").entries.is_empty());
     });
 }
+
+#[test]
+fn an_agents_proposal_is_told_apart_from_a_persons_entry() {
+    in_storage(|_| {
+        crate::headless::repo_memory::propose_memory_entries(
+            &store(),
+            "acme",
+            "widgets",
+            &["Keep SQL in one module.".to_string()],
+        )
+        .unwrap();
+        edit_memory("acme/widgets", add("Prefer early returns")).unwrap();
+        let source = |text: &str| {
+            let rows = memory_resource("acme/widgets").entries;
+            let row = rows.into_iter().find(|row| row.text == text).unwrap();
+            (row.source, row.id)
+        };
+        assert_eq!(source("Prefer early returns").0, wire::MemorySource::User);
+        let (from, id) = source("Keep SQL in one module.");
+        assert_eq!(from, wire::MemorySource::Agent);
+
+        edit_memory(
+            "acme/widgets",
+            wire::MemoryEdit::SetEnabled { id, enabled: true },
+        )
+        .unwrap();
+        assert_eq!(
+            source("Keep SQL in one module.").0,
+            wire::MemorySource::Agent
+        );
+    });
+}

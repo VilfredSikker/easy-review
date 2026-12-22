@@ -78,6 +78,8 @@ fn a_proposal_is_a_disabled_user_entry_and_leaves_held_entries_alone() {
         for entry in &proposed {
             assert!(!entry.enabled);
             assert!(!entry.edited);
+            assert!(entry.id.starts_with("agent-"), "{}", entry.id);
+            assert!(entry.proposed_by_agent());
             assert_eq!(entry.source, MemorySource::User);
             assert_eq!(entry.origin, MemoryOrigin::User);
             assert!(entry.evidence.is_empty());

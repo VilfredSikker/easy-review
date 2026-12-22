@@ -80,7 +80,7 @@ fn a_dismissed_offer_stays_dismissed_and_a_second_open_does_not_check_again() {
         setups.check(&root);
         checked(&setups, &root);
 
-        setups.dismiss(&root);
+        setups.dismiss(&root).unwrap();
         let revision = setups.revision();
         setups.check(&root);
 
@@ -88,6 +88,43 @@ fn a_dismissed_offer_stays_dismissed_and_a_second_open_does_not_check_again() {
         assert!(!view.offer);
         assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp);
         assert_eq!(setups.revision(), revision, "a second open re-checked");
+    });
+}
+
+#[test]
+fn a_dismissed_offer_stays_away_after_a_restart_until_setup_has_run() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let (first, _moved) = setups();
+        first.check(&root);
+        assert!(checked(&first, &root).offer);
+        first.dismiss(&root).unwrap();
+
+        let (restarted, _moved) = setups();
+        let host = watched(&restarted);
+        restarted.check(&root);
+        let view = checked(&restarted, &root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp);
+        assert!(!view.offer);
+        assert!(!restarted.offers(&root));
+        let commit = shown(&restarted, &root);
+        let agent = Arc::new(Agent::new(two_rules("")));
+        restarted
+            .start_with(&root, &commit, &host, &hooks(), agent)
+            .unwrap();
+        until(&restarted, &root, |view| {
+            view.status == wire::RepoSetupStatus::Done && view.summary.is_some()
+        });
+        git(&fixture.repo, &["checkout", "-q", "--", "CLAUDE.md"]);
+        write(&fixture.repo, "CLAUDE.md", "new committed rules");
+        git(&fixture.repo, &["commit", "-q", "-am", "rules"]);
+
+        let (later, _moved) = setups();
+        later.check(&root);
+        let view = checked(&later, &root);
+        assert_eq!(view.status, wire::RepoSetupStatus::Stale);
+        assert!(view.offer, "a finished setup run ends the dismissal");
     });
 }
 
