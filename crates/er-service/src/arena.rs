@@ -366,6 +366,7 @@ fn validate_findings(
         base_branch: arena.tab.base_branch.clone(),
         scope: ArenaScope::Branch,
         review_hash: diff_hash.clone(),
+        view_diff_hash: None,
         diff_hash,
         raw_diff: raw,
         arbiter: None,

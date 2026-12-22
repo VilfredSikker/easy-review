@@ -61,6 +61,26 @@ pub fn load_ai_state_with_arbiter(
     branch_scope: Option<&str>,
     overlay: Option<&[u8]>,
 ) -> AiState {
+    load_with_checks(er_dir, current_diff_hash, branch_scope, overlay, |_| true)
+}
+
+// ADR 0142
+pub fn load_ai_state_with_checks(
+    er_dir: &str,
+    current_diff_hash: &str,
+    counts: impl Fn(&er_core::accepted_validation::AcceptedOutcome) -> bool,
+) -> AiState {
+    let overlay = super::arbiter::arbiter_overlay_stamp(er_dir);
+    load_with_checks(er_dir, current_diff_hash, None, overlay.as_deref(), counts)
+}
+
+fn load_with_checks(
+    er_dir: &str,
+    current_diff_hash: &str,
+    branch_scope: Option<&str>,
+    overlay: Option<&[u8]>,
+    counts: impl Fn(&er_core::accepted_validation::AcceptedOutcome) -> bool,
+) -> AiState {
     let mut state = AiState::default();
     let er_path = Path::new(er_dir);
 
@@ -186,7 +206,10 @@ pub fn load_ai_state_with_arbiter(
     let accepted_outcomes =
         crate::layout::read_found::<er_core::accepted_validation::AcceptedValidation>(er_dir, ())
             .map(|artifact| artifact.outcomes)
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .filter(counts)
+            .collect::<Vec<_>>();
 
     let rounds = super::review_rounds::load_review_rounds(er_dir);
     let dispositions =

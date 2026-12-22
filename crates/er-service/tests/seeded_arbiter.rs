@@ -155,6 +155,7 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
                 base_branch: "main".to_string(),
                 scope: er_service::review_flow::arena::ArenaScope::Branch,
                 diff_hash: HASH.to_string(),
+                view_diff_hash: Some("the whole view".into()),
                 review_hash: String::new(),
                 raw_diff: concat!(
                     "diff --git a/src/a.rs b/src/a.rs\n",
@@ -215,6 +216,7 @@ fn a_seeded_run_rules_on_expert_findings_without_touching_review_json() {
         };
 
         assert_eq!(run.config.run_kind, ArenaRunKind::Seeded);
+        assert_eq!(run.view_diff_hash.as_deref(), Some("the whole view"));
         assert_eq!(run.status, RunStatus::Complete, "the arbiter was reached");
         assert_eq!(
             run.findings.len(),

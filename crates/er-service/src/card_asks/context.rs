@@ -537,10 +537,11 @@ pub fn lookup_finding_fields(ai: &AiState, finding_id: &str) -> Result<FindingFi
     for (path, fr) in review.files.iter() {
         for f in fr.findings.iter() {
             if f.id == finding_id {
+                let at = f.placed();
                 return Ok(FindingFields {
                     file: path.clone(),
-                    hunk: f.current_hunk(),
-                    line: f.current_lines().0,
+                    hunk: at.and_then(|at| at.hunk_index),
+                    line: at.and_then(|at| at.line_start),
                     title: f.title.clone(),
                     description: f.description.clone(),
                 });

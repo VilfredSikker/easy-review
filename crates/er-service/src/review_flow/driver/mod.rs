@@ -1093,6 +1093,7 @@ impl ReviewFlows {
             base_branch: context.base_branch.clone(),
             scope: context.arena_scope,
             diff_hash: flow.diff_hash.clone(),
+            view_diff_hash: Some(context.view_diff_hash.clone()),
             review_hash: String::new(),
             raw_diff: context.raw_diff.clone(),
             arbiter: Some(arbiter),
