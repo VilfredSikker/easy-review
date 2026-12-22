@@ -274,7 +274,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo check -p er-service
-      - run: cargo test -p er-agent --lib env_path::
+      - run: cargo test -p er-agent --lib env_path
       - run: cargo build -p er-tui
 
   # er-desktop and er-tui each in its own graph, tests included. A workspace

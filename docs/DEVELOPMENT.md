@@ -448,6 +448,8 @@ git push origin v0.3.0
 
 CI builds `er-tui` for `x86_64-apple-darwin`, `aarch64-apple-darwin`, and `x86_64-unknown-linux-gnu`, packages `er-<target>.tar.gz`, and creates a GitHub Release with a `SHA256SUMS` for `er update`. When the updater key is set it also attaches the signed desktop archive and `latest.json` ([In-app updates](#in-app-updates)).
 
+Windows is build-checked, not a supported runtime. The `Windows build` job in CI compiles the service and the TUI there, and no Windows archive is published.
+
 **Local release smoke test:**
 
 ```bash
