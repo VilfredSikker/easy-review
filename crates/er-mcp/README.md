@@ -98,7 +98,8 @@ text of an entry memory already holds, or a memory file er cannot read refuses
 the whole call, and nothing is written. At most 50 proposals may wait for
 review: a call that would go past that is refused, and the agent should ask
 the user to review the pending proposals in er. A pending proposal is a user
-entry that is neither enabled nor edited. Why: ADR 0131.
+entry that is neither enabled nor edited. A proposal's id starts with `agent-`,
+which is how the Memory page tells it from a person's own entry. Why: ADR 0131.
 
 ## Skills (workflows)
 

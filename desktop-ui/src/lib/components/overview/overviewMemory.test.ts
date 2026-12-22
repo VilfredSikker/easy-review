@@ -29,6 +29,8 @@ describe("memoryView", () => {
           row(),
           row({ id: "l", source: "learned", enabled: false, sent: false }),
           row({ id: "s", source: "setup", edited: true, sent: false }),
+          row({ id: "agent-1", source: "agent", enabled: false, sent: false }),
+          row({ id: "agent-2", source: "agent", edited: true }),
         ],
         1,
       ),
@@ -38,6 +40,8 @@ describe("memoryView", () => {
       ["You", null],
       ["Learned", "Off"],
       ["Edited", "Over the cap"],
+      ["Agent", "Off"],
+      ["Edited", null],
     ]);
   });
 

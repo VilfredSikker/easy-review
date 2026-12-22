@@ -30,6 +30,7 @@ pub enum MemorySource {
     Setup,
     Learned,
     User,
+    Agent,
     Other,
 }
 

@@ -25,6 +25,7 @@ pub mod risk_rules;
 pub mod scoped_overlay;
 pub mod scoped_stamp;
 pub mod session;
+pub mod setup_dismissal;
 pub mod tab_refresh;
 pub mod tabs_record;
 pub mod triage;
@@ -60,6 +61,7 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::config::RiskRulesArtifact>()?;
     registry.register::<er_core::memory::MemoryArtifact>()?;
     registry.register::<er_core::repo_profile::RepoProfile>()?;
+    registry.register::<er_core::setup_dismissal::SetupDismissal>()?;
     registry.register_text("summary", "summary.md")?;
     Ok(())
 }
@@ -184,6 +186,11 @@ mod tests {
             er_core::repo_profile::RepoProfile,
             (),
             serde_json::json!({"repo": "acme/widgets"})
+        );
+        check!(
+            er_core::setup_dismissal::SetupDismissal,
+            (),
+            serde_json::json!({"repo": "acme/widgets", "dismissed_at": "2026-12-22T00:00:00Z"})
         );
     }
 

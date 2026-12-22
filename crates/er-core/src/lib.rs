@@ -68,6 +68,7 @@ pub mod risk_rules;
 pub mod scoped;
 pub mod session;
 pub mod setup_digest;
+pub mod setup_dismissal;
 pub mod slot;
 pub mod slug;
 pub mod status;
