@@ -20,8 +20,8 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             (root, ran.map(|_| true))
         }
         Command::DismissRepoSetup { root } => {
-            setups.dismiss(&root);
-            (root, Ok(false))
+            let ran = setups.dismiss(&root);
+            (root, ran.map(|()| false))
         }
         Command::AcceptRepoSetup { root } => {
             setups.accept(&root);

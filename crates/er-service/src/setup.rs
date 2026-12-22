@@ -21,6 +21,7 @@ use er_protocol::{ErError, TaskJob};
 use er_store::kinds::memory::{memory_present, update_memory};
 use er_store::kinds::repo_profile::{read_repo_profile, store_repo_profile, ProfileState};
 use er_store::kinds::risk_rules::load_risk_rules_artifact;
+use er_store::kinds::setup_dismissal::clear_setup_dismissal;
 use er_store::ArtifactStore;
 use er_store::Unreadable;
 
@@ -365,6 +366,17 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
 }
 
 pub(crate) fn run_setup_at(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
+    let outcome = write_setup(run, oid)?;
+    if let Err(error) = clear_setup_dismissal(&run.request.owner, &run.request.repo, run.store) {
+        status(
+            run.log,
+            format!("setup: could not clear the earlier \"Not now\": {error:#}"),
+        );
+    }
+    Ok(outcome)
+}
+
+fn write_setup(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
     let request = run.request;
     request
         .check()
