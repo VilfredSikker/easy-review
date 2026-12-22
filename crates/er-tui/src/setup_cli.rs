@@ -5,10 +5,10 @@ use er_service::setup::{self, SetupOutcome, SetupPlan, SetupWrites};
 use std::io::{BufRead, IsTerminal, Write};
 
 pub const EXIT_OK: u8 = 0;
-pub const EXIT_FAILED: u8 = 1;
-pub const EXIT_NOT_RUN: u8 = 2;
+pub const EXIT_FAILED: u8 = 2;
+pub const EXIT_NOT_RUN: u8 = 1;
 
-pub const EXIT_HELP: &str = "Exit codes:\n  0  setup wrote its results, or found nothing changed and wrote nothing\n  1  setup failed\n  2  setup was not run: it was declined, or there is no terminal to ask on and --yes was not given";
+pub const EXIT_HELP: &str = "Exit codes:\n  0  setup wrote its results, or found nothing changed and wrote nothing\n  1  setup was not run: it was declined, or there is no terminal to ask on and --yes was not given\n  2  setup failed";
 
 #[derive(Args, Debug, PartialEq, Eq)]
 pub struct SetupArgs {

@@ -175,21 +175,35 @@ impl ReviewFlows {
         }
         let target =
             require_run_target(self.review_flow_run_target(er_dir, run_id), er_dir)?.clone();
-        crate::review_flow::arena::check_bucket_admission(er_dir)?;
-        host.recover_arena_bucket(er_dir)?;
-        let lease = host.acquire_review_flow_lease(er_dir)?;
+        with_bucket_lease(host, er_dir, |host| {
+            self.accept_flow_findings_with_lease(host, er_dir, run_id, &target, finding_ids)
+        })
+    }
 
-        let result =
-            self.accept_flow_findings_with_lease(host, er_dir, run_id, &target, finding_ids);
-        let release = host.release_review_flow_lease(&lease);
-        match (result, release) {
-            (Ok(count), Ok(())) => Ok(count),
-            (Err(error), Ok(())) => Err(error),
-            (Ok(_), Err(release_error)) => Err(release_error),
-            (Err(error), Err(release_error)) => Err(error.context(format!(
-                "also failed to release the short-lived review bucket lease: {release_error}"
-            ))),
+    // ADR 0035
+    pub fn save_review_flow_verdicts(
+        &mut self,
+        host: &mut dyn ReviewFlowHost,
+        er_dir: &str,
+        run_id: &str,
+    ) -> Result<()> {
+        let saved = with_bucket_lease(host, er_dir, |_| {
+            crate::review_flow::arena::save_unsaved_verdicts(er_dir, run_id)
+        });
+        if let Some(flow) = self
+            .flows
+            .get_mut(er_dir)
+            .filter(|flow| flow.arena_run_id.as_deref() == Some(run_id))
+        {
+            let run = load_run(&ArenaPaths::for_run(Path::new(er_dir), run_id));
+            if let Ok(run) = run {
+                flow.verdicts_save_error = run.unsaved_verdicts.map(|unsaved| unsaved.error);
+                self.bump_review_flow_revision();
+            }
         }
+        Self::rerecord_review_round(er_dir, &saved?.diff_hash);
+        host.notify("Verdicts saved");
+        Ok(())
     }
 
     fn accept_flow_findings_with_lease(
@@ -307,6 +321,24 @@ impl ReviewFlows {
         self.bump_review_flow_revision();
         host.notify(&format!("Accepted {} finding(s) into Review", rows.len()));
         Ok(rows.len())
+    }
+}
+
+fn with_bucket_lease<T>(
+    host: &mut dyn ReviewFlowHost,
+    er_dir: &str,
+    write: impl FnOnce(&mut dyn ReviewFlowHost) -> Result<T>,
+) -> Result<T> {
+    crate::review_flow::arena::check_bucket_admission(er_dir)?;
+    host.recover_arena_bucket(er_dir)?;
+    let lease = host.acquire_review_flow_lease(er_dir)?;
+    let result = write(host);
+    match (result, host.release_review_flow_lease(&lease)) {
+        (Ok(written), Ok(())) => Ok(written),
+        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
+        (Err(error), Err(release_error)) => Err(error.context(format!(
+            "also failed to release the short-lived review bucket lease: {release_error}"
+        ))),
     }
 }
 

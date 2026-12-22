@@ -1,11 +1,8 @@
 use anyhow::{bail, Context, Result};
 use er_core::clock::now_rfc3339;
-use er_core::memory::{
-    fresh_user_entry_id, MemoryArtifact, MemoryEntry, MemoryOrigin, MemorySource,
-};
-use er_core::slug::{repo_name, repo_storage_slug};
-use er_store::kinds::memory::try_update_memory;
-use er_store::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug};
+use er_core::memory::{fresh_user_entry_id, MemoryEntry, MemoryOrigin, MemorySource};
+use er_store::kinds::memory::{read_memory, try_update_memory};
+use er_store::ArtifactStore;
 
 use super::agent_text;
 
@@ -17,24 +14,8 @@ pub fn managed_store() -> ArtifactStore {
 }
 
 pub fn memory_entries(store: &ArtifactStore, owner: &str, repo: &str) -> Result<Vec<MemoryEntry>> {
-    let slug = Slug::new(&repo_storage_slug(owner, repo))?;
-    let key = ArtifactKey::<MemoryArtifact>::new(Scope::Repo { repo: slug }, ())?;
-    let name = repo_name(owner, repo);
-    match store.read(&key)? {
-        Loaded::Absent => Ok(Vec::new()),
-        Loaded::Found(stored) if same_repo(&name, &stored.value.repo) => Ok(stored.value.entries),
-        Loaded::Found(stored) => bail!(
-            "memory file for {name} holds repo {}; refusing to read it",
-            stored.value.repo
-        ),
-        Loaded::Unreadable(why) => bail!("memory file for {name} cannot be read ({why:?})"),
-    }
-}
-
-fn same_repo(name: &str, stored: &str) -> bool {
-    stored
-        .split_once('/')
-        .is_some_and(|(owner, repo)| repo_name(owner, repo) == name)
+    let memory = read_memory(owner, repo, store)?;
+    Ok(memory.map_or_else(Vec::new, |memory| memory.entries))
 }
 
 fn folded(text: &str) -> String {

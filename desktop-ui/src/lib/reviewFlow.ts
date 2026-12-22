@@ -141,6 +141,7 @@ function reviewFlowOverallStage(flow: ReviewFlowRecord): string {
   if (flow.state === "finding") return `Review ${flow.depth ?? ""} · ${flow.pending_finders.length} pending`.trim();
   if (flow.state === "awaiting_confirmation") return "Deep review needs confirmation";
   if (flow.state === "done") {
+    if (flow.verdicts_save_error) return "Review done · verdicts not saved";
     const providerNote = flow.successful_arbiter_provider && flow.providers_used.length < 2
       ? " · single provider · no cross-provider check"
       : "";

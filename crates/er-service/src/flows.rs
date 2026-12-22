@@ -172,6 +172,9 @@ impl FlowRunner {
                 host.acceptance = None;
                 accepted
             }
+            FlowCommand::SaveVerdicts { er_dir, run_id } => flows
+                .save_review_flow_verdicts(host, &er_dir, &run_id)
+                .map(|()| Reply::FlowChanged { er_dir }),
         };
         self.send_update(flows, host);
         result.map_err(|error| match error.downcast_ref::<RoundRefused>() {

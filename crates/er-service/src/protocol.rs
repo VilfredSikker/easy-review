@@ -569,6 +569,10 @@ pub enum FlowCommand {
         finding_ids: Vec<String>,
         current: Option<AcceptanceDiff>,
     },
+    SaveVerdicts {
+        er_dir: String,
+        run_id: String,
+    },
 }
 
 /// What a flow command reads from the tab and the settings, resolved by the

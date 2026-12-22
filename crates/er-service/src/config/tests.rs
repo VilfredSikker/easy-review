@@ -896,6 +896,29 @@ fn a_people_needed_change_in_the_app_is_saved_over_the_file() {
 }
 
 #[test]
+fn a_save_keeps_the_keys_this_build_does_not_know() {
+    let dir = tempfile::tempdir().unwrap();
+    er_store::root::with_test_storage_root(dir.path(), || {
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[display]\ntab_width = 2\nfrom_a_newer_build = 7\n\n[newer_section]\nkey = \"v\"\n",
+        )
+        .unwrap();
+        let (mut config, error) = load_config_from(&path);
+        assert!(error.is_none(), "{error:?}");
+        config.display.tab_width = 8;
+
+        save_config_to(&path, &config).unwrap();
+
+        let saved = read_config_table(&path).ok().unwrap();
+        assert_eq!(saved["display"]["from_a_newer_build"].as_integer(), Some(7));
+        assert_eq!(saved["display"]["tab_width"].as_integer(), Some(8));
+        assert_eq!(saved["newer_section"]["key"].as_str(), Some("v"));
+    });
+}
+
+#[test]
 fn a_malformed_risk_rule_survives_a_load_and_a_save() {
     let fixtures = [
         "[risk.er]\ndefault = \"low\"\n\"db/**\" = 3\n\"ci/**\" = { tier = 7, label = \"CI\" }\n\"src/**\" = \"high\"\n\n[display]\ntheme = \"paper\"\n",

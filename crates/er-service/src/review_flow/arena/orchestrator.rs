@@ -1,6 +1,6 @@
 use super::control::{new_run_id, start_arena_supervisor, ArenaRunControl, ArenaRunControls};
 use super::model::*;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use er_agent::prompts::{arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt};
 use er_core::arena::agents::agent_meta;
 use er_core::arena::merge::findings_from_round1;
@@ -523,6 +523,7 @@ fn start_arena_run_with_kind(
         reviewers: reviewers.clone(),
         findings: vec![],
         accepted_finding_ids: vec![],
+        unsaved_verdicts: None,
         cost_estimate: CostEstimate {
             tokens_in: raw_diff.len() as u64,
             tokens_out: 0,
@@ -612,12 +613,6 @@ pub struct SeededStartParams {
     pub reviewed_ref_note: Option<String>,
     pub review_md: Option<String>,
     pub changes_only: Option<ChangesOnlyVerdicts>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ChangesOnlyVerdicts {
-    pub scope_paths: Vec<String>,
-    pub prior_hash: String,
 }
 
 // ADR 0107
@@ -720,7 +715,6 @@ pub fn start_seeded_run(
     let run_id_thread = run_id.clone();
     let paths_clone = paths.clone();
     let er_dir = params.er_dir.clone();
-    let diff_hash = params.diff_hash.clone();
     let reviewed_ref_note = params.reviewed_ref_note;
     let changes_only = params.changes_only;
     let workflow_for_error = workflow.clone();
@@ -750,14 +744,13 @@ pub fn start_seeded_run(
             Ok(ArbiterOutcome::Judged) => {
                 run.status = RunStatus::Complete;
                 run.completed_at = Some(er_core::clock::now_rfc3339());
-                let arbiter = arbiter_review_from_run(&run, &run_id_thread, &diff_hash);
                 // ADR 0035
-                let written = match changes_only.as_ref() {
-                    Some(carry) => carry_arbiter_forward(&er_dir, arbiter, carry),
-                    None => er_store::kinds::arbiter::write_arbiter_review(&er_dir, &arbiter),
-                };
-                if let Err(e) = written {
+                if let Err(e) = write_run_verdicts(&er_dir, &run, changes_only.as_ref()) {
                     crate::dev_log::arena_line(format!("seeded {run_id_thread}: {e:#}"));
+                    run.unsaved_verdicts = Some(UnsavedVerdicts {
+                        error: format!("{e:#}"),
+                        changes_only,
+                    });
                 }
                 control.set_status(RunStatus::Complete);
                 let _ = save_run(&paths_clone, &run);
@@ -791,6 +784,48 @@ pub fn start_seeded_run(
         return Err(error).context("start the seeded arena supervisor");
     }
     Ok(Some(run_id))
+}
+
+fn write_run_verdicts(
+    er_dir: &str,
+    run: &ArenaRun,
+    changes_only: Option<&ChangesOnlyVerdicts>,
+) -> Result<()> {
+    let arbiter = arbiter_review_from_run(run, &run.id, &run.diff_hash);
+    match changes_only {
+        Some(carry) => carry_arbiter_forward(er_dir, arbiter, carry),
+        None => er_store::kinds::arbiter::write_arbiter_review(er_dir, &arbiter),
+    }
+}
+
+// ADR 0035
+pub(crate) fn save_unsaved_verdicts(er_dir: &str, run_id: &str) -> Result<ArenaRun> {
+    let paths = ArenaPaths::for_run(Path::new(er_dir), run_id);
+    let mut run = load_run(&paths)?;
+    let (ArenaRunKind::Seeded, RunStatus::Complete, Some(unsaved)) = (
+        &run.config.run_kind,
+        &run.status,
+        run.unsaved_verdicts.clone(),
+    ) else {
+        bail!("This verification has no unsaved verdicts");
+    };
+    if let Some(saved) = er_store::kinds::arbiter::load_arbiter_review(er_dir) {
+        if saved.run_id.is_empty() && saved.diff_hash == run.diff_hash {
+            bail!("Findings were accepted on this diff; these verdicts would overwrite them");
+        }
+        if saved.run_id != run.id && Some(&saved.created_at) >= run.completed_at.as_ref() {
+            bail!("A newer verification already saved its verdicts");
+        }
+    }
+    let written = write_run_verdicts(er_dir, &run, unsaved.changes_only.as_ref());
+    run.unsaved_verdicts = written.as_ref().err().map(|e| UnsavedVerdicts {
+        error: format!("{e:#}"),
+        ..unsaved
+    });
+    let recorded = save_run(&paths, &run);
+    written.context("save the verdicts")?;
+    recorded?;
+    Ok(run)
 }
 
 pub(crate) fn verdict_origin_for_run(run: &ArenaRun) -> er_core::arbiter::VerdictOrigin {
@@ -1937,6 +1972,96 @@ mod tests {
                     );
                 }
             }
+        });
+    }
+
+    fn with_unsaved_run(test: impl FnOnce(&str, &ArenaPaths, ArenaRun)) {
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let bucket = dir.path().join("repos/r/prs/pr-1");
+            std::fs::create_dir_all(&bucket).unwrap();
+            let run: ArenaRun = serde_json::from_value(json!({
+                "id": "seeded",
+                "branch_ref": "feature",
+                "base_branch": "main",
+                "scope": "branch",
+                "diff_hash": "hash",
+                "created_at": "2026-10-23T09:00:00Z",
+                "completed_at": "2026-10-23T10:00:00Z",
+                "status": "complete",
+                "config": {
+                    "reviewers": [], "rounds": 1,
+                    "arbiter": {"provider_id": "fake", "model_id": "test"},
+                    "auto_accept_threshold": 0.0, "scope": "branch", "run_kind": "seeded"
+                },
+                "reviewers": [],
+                "findings": [
+                    {"id":"kept","file":"a.rs","line":2,"title":"Kept","body":"b","severity_by_round":{},"raised_by":[],"verdict":"kept","confidence":0.9,"rationale":"","rounds":[]}
+                ],
+                "cost_estimate": {"tokens_in":0,"tokens_out":0,"usd":0.0},
+                "unsaved_verdicts": {"error": "disk full"}
+            }))
+            .unwrap();
+            let paths = ArenaPaths::for_run(&bucket, "seeded");
+            save_run(&paths, &run).unwrap();
+            test(bucket.to_str().unwrap(), &paths, run);
+        });
+    }
+
+    fn saved_overlay(run_id: &str, created_at: &str) -> er_core::arbiter::ArbiterReview {
+        er_core::arbiter::ArbiterReview {
+            version: 1,
+            diff_hash: "hash".into(),
+            created_at: created_at.into(),
+            run_id: run_id.into(),
+            verdicts: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn saving_verdicts_again_writes_them_from_the_run_and_clears_the_error() {
+        with_unsaved_run(|er_dir, paths, _| {
+            let older = saved_overlay("older", "2026-10-22T10:00:00Z");
+            er_store::kinds::arbiter::write_arbiter_review(er_dir, &older).unwrap();
+
+            save_unsaved_verdicts(er_dir, "seeded").unwrap();
+
+            let saved = er_store::kinds::arbiter::load_arbiter_review(er_dir).unwrap();
+            assert_eq!(saved.run_id, "seeded");
+            assert_eq!(saved.verdicts.len(), 1);
+            assert_eq!(load_run(paths).unwrap().unsaved_verdicts, None);
+            assert!(save_unsaved_verdicts(er_dir, "seeded").is_err());
+        });
+    }
+
+    #[test]
+    fn saving_verdicts_again_never_replaces_a_newer_or_accepted_overlay() {
+        with_unsaved_run(|er_dir, paths, run| {
+            for newer in [
+                saved_overlay("newer", "2026-10-23T11:00:00Z"),
+                saved_overlay("", ""),
+            ] {
+                er_store::kinds::arbiter::write_arbiter_review(er_dir, &newer).unwrap();
+                assert!(save_unsaved_verdicts(er_dir, "seeded").is_err());
+                let kept = er_store::kinds::arbiter::load_arbiter_review(er_dir).unwrap();
+                assert_eq!(kept.run_id, newer.run_id);
+                assert_eq!(
+                    load_run(paths).unwrap().unsaved_verdicts,
+                    run.unsaved_verdicts
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn verdicts_that_fail_again_stay_unsaved_with_the_new_error() {
+        with_unsaved_run(|er_dir, paths, _| {
+            std::fs::create_dir(Path::new(er_dir).join("arbiter.json")).unwrap();
+
+            assert!(save_unsaved_verdicts(er_dir, "seeded").is_err());
+
+            let unsaved = load_run(paths).unwrap().unsaved_verdicts.unwrap();
+            assert_ne!(unsaved.error, "disk full");
         });
     }
 

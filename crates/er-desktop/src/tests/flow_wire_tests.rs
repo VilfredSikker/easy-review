@@ -180,6 +180,14 @@ fn each_flow_action_names_its_own_control() {
         (ReviewFlowAction::Rerun, Step::Control(Control::Rerun)),
         (ReviewFlowAction::Cancel, Step::Control(Control::Cancel)),
         (
+            ReviewFlowAction::SaveVerdicts {
+                run_id: "run-1".into(),
+            },
+            Step::Control(Control::SaveVerdicts {
+                run_id: "run-1".into(),
+            }),
+        ),
+        (
             ReviewFlowAction::RunStandard,
             Step::Control(Control::RunStandard),
         ),

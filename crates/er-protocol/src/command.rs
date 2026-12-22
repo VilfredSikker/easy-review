@@ -655,6 +655,9 @@ pub enum ReviewFlowAction {
         run_id: String,
         finding_ids: Vec<String>,
     },
+    SaveVerdicts {
+        run_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

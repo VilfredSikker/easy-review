@@ -262,6 +262,21 @@ jobs:
       # a bare container.
       - run: cargo check -p er-service --all-targets
 
+  # Windows ships no package yet, so these prove only that the service and the
+  # TUI compile there and that a command is found the way Windows finds it.
+  windows:
+    name: Windows build
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p er-service
+      - run: cargo test -p er-agent --lib env_path
+      - run: cargo build -p er-tui
+
   # er-desktop and er-tui each in its own graph, tests included. A workspace
   # build unifies er-service's features, so only this job fails when either
   # front end relies on a service feature (`watch`) that only another crate

@@ -171,6 +171,7 @@ pub enum OverlayAction {
     Close,
     ScrollDetail(isize),
     RerunReviewFlow,
+    SaveVerdicts,
     ToggleFlowFinding,
     AcceptFlowFindings,
     ToggleExportKind,
@@ -653,7 +654,8 @@ mod tests {
         let progress = "
             *PageDown => Overlay(ScrollDetail(8))
             *PageUp => Overlay(ScrollDetail(-8))
-            *r => Overlay(RerunReviewFlow)";
+            *r => Overlay(RerunReviewFlow)
+            *s => Overlay(SaveVerdicts)";
         assert_table("review progress", &screen, &[LIST, progress]);
 
         screen.chrome.overlay = Some(OverlayData::ReviewFlowResults {

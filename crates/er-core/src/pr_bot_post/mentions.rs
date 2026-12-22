@@ -197,5 +197,7 @@ fn neutralize_prose(text: &str) -> String {
 
 fn follows_word(before: &str) -> bool {
     let start = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric());
-    start.len() < before.len() && !start.trim_end_matches('#').ends_with('&')
+    let word = before.len() - start.len();
+    let in_reference = start.ends_with("&#") || (start.ends_with('&') && word > 1);
+    word > 0 && !in_reference
 }

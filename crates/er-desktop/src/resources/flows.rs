@@ -84,6 +84,7 @@ pub(crate) fn step(action: ReviewFlowAction) -> Step {
         ReviewFlowAction::Decline => Control::Decline,
         ReviewFlowAction::Rerun => Control::Rerun,
         ReviewFlowAction::Cancel => Control::Cancel,
+        ReviewFlowAction::SaveVerdicts { run_id } => Control::SaveVerdicts { run_id },
         ReviewFlowAction::RunStandard => Control::RunStandard,
     };
     Step::Control(control)

@@ -675,6 +675,29 @@ fn a_headless_run_writes_then_a_second_is_unchanged_and_writes_nothing() -> anyh
     Ok(())
 }
 
+#[test]
+fn an_instruction_file_past_the_size_cap_is_named_in_the_status_and_not_read() -> anyhow::Result<()>
+{
+    let fixture = fixture();
+    let text = "a".repeat(250 * 1024);
+    for n in 10..20 {
+        write(&fixture.repo, &format!("docs/adr/00{n}-big.md"), &text);
+    }
+    git(&fixture.repo, &["add", "docs/adr"]);
+    git(&fixture.repo, &["commit", "-q", "-m", "big"]);
+
+    let (_, lines) = headless(&fixture, &Agent::new(two_rules("")))?;
+
+    assert!(
+        lines.iter().any(|line| {
+            line.contains("instruction files are past the digest's size cap and not read: ")
+                && line.contains("docs/adr/0019-big.md")
+        }),
+        "{lines:?}"
+    );
+    Ok(())
+}
+
 fn resolved(fixture: &Fixture) -> anyhow::Result<String> {
     default_branch(&CliGit, fixture.repo.to_str().unwrap())
 }
