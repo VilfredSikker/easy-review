@@ -344,6 +344,7 @@ fn a_checked_row_is_read_at_its_new_line_with_no_diff_at_hand() {
     let row = &projected(&held, &stored.outcomes, "now")[0];
     assert_eq!(row.current_lines(), (Some(2), Some(4)));
     assert_eq!(row.current_hunk(), None);
+    assert_eq!(row.placed().and_then(|at| at.line_start), Some(2));
     assert_eq!(row.line_start, Some(40));
 }
 

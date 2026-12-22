@@ -321,6 +321,14 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     if raw.trim().is_empty() {
         return Err(refused("Nothing to validate"));
     }
+    let to_check = if to_check.is_empty() {
+        to_check
+    } else {
+        accepted_rows_placed_in(&content.ai.state, &raw)
+    };
+    if !has_review && comment_count == 0 && to_check.is_empty() {
+        return Err(refused("Nothing to validate"));
+    }
     let diff_hash =
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let ports = &run.hooks.ports;
@@ -364,6 +372,31 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
         agent(run, target, "validate-accepted", &prompt)?;
     }
     comments
+}
+
+// ADR 0142
+fn accepted_rows_placed_in(
+    ai: &er_core::ai_state::AiState,
+    raw: &str,
+) -> Vec<er_core::accepted_validation::RowToCheck> {
+    let mut ai = ai.clone();
+    if let Some(review) = ai.review.as_mut() {
+        let shown = review.clone();
+        er_core::attach::attach_findings(
+            review,
+            &er_core::diff::parse_diff(raw),
+            false,
+            &er_core::attach::FileFacts::default(),
+        );
+        for (path, file) in &mut review.files {
+            for (row, seen) in file.findings.iter_mut().zip(&shown.files[path].findings) {
+                if seen.place != er_core::attach::Place::Original {
+                    row.place = seen.place;
+                }
+            }
+        }
+    }
+    er_core::accepted_validation::rows_to_check(&ai)
 }
 
 pub fn selection(config: &ErConfig) -> AiSelection {
@@ -772,6 +805,28 @@ mod tests {
             );
             assert!(prompt.contains("t0"), "the review generation is named");
         });
+    }
+
+    #[test]
+    fn a_row_in_an_unparsed_file_is_placed_before_the_check() {
+        let mut ai = er_core::ai_state::AiState::default();
+        ai.review = serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "now", "created_at": "t0",
+            "files": {"src/a.rs": {"risk": "low", "findings": [{
+                "id": "f1", "severity": "low", "title": "Moved",
+                "hunk_index": 0, "line_start": 40, "line_content": "moved();"
+            }]}}
+        }))
+        .unwrap();
+        ai.unchecked_accepted.insert("f1".into(), "t0".into());
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            file.findings[0].earlier_review = true;
+        }
+        let raw = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
+                   @@ -80,1 +80,2 @@\n keep();\n+moved();\n";
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(rows[0].line, Some(81));
+        assert_eq!(rows[0].place, "moved to line 81");
     }
 
     #[test]

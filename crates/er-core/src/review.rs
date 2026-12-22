@@ -441,37 +441,38 @@ impl Finding {
     }
 
     pub fn placed(&self) -> Option<Placement> {
-        self.place.placement(Placement {
-            hunk_index: self.hunk_index,
-            line_start: self.line_start,
-            line_end: self.line_end,
-        })
-    }
-
-    pub fn current_hunk(&self) -> Option<usize> {
-        match self.placed().filter(|_| self.place != Place::Original) {
-            Some(placed) => placed.hunk_index,
-            None if self.checked_line.is_some() => None,
-            None => self.hunk_index,
-        }
+        self.place.placement(self.checked_placement())
     }
 
     // ADR 0142
-    pub fn current_lines(&self) -> (Option<usize>, Option<usize>) {
-        if let Some(placed) = self.placed().filter(|_| self.place != Place::Original) {
-            return (placed.line_start, placed.line_end);
-        }
-        let Some(checked) = self.checked_line else {
-            return (self.line_start, self.line_end);
+    fn checked_placement(&self) -> Placement {
+        let stored = Placement {
+            hunk_index: self.hunk_index,
+            line_start: self.line_start,
+            line_end: self.line_end,
         };
-        let length = self
-            .line_end
-            .zip(self.line_start)
-            .map(|(end, start)| end.saturating_sub(start));
-        (
-            Some(checked.line),
-            length.map(|length| checked.line + length),
-        )
+        match self.checked_line {
+            Some(checked) if self.line_start != Some(checked.line) => Placement {
+                hunk_index: None,
+                line_start: Some(checked.line),
+                line_end: self
+                    .line_end
+                    .zip(self.line_start)
+                    .map(|(end, start)| checked.line + end.saturating_sub(start)),
+            },
+            _ => stored,
+        }
+    }
+
+    pub fn current_hunk(&self) -> Option<usize> {
+        self.placed()
+            .unwrap_or_else(|| self.checked_placement())
+            .hunk_index
+    }
+
+    pub fn current_lines(&self) -> (Option<usize>, Option<usize>) {
+        let at = self.placed().unwrap_or_else(|| self.checked_placement());
+        (at.line_start, at.line_end)
     }
 
     pub fn raisers(&self) -> Vec<&str> {

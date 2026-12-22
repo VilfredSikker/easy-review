@@ -798,16 +798,19 @@ pub(crate) fn reply_to_finding(
     client_id: Option<String>,
 ) -> Written<(String, String)> {
     let mut state = finding_thread_state(ctx);
-    let was_checked = |state: &er_core::ai_state::AiState| {
+    let may_have_moved = |state: &er_core::ai_state::AiState| {
         state.review.as_ref().is_some_and(|review| {
             review
                 .files
                 .values()
                 .flat_map(|file| &file.findings)
-                .any(|finding| finding.id == finding_id && finding.checked_line.is_some())
+                .any(|finding| {
+                    finding.id == finding_id
+                        && (finding.earlier_review || finding.checked_line.is_some())
+                })
         })
     };
-    if was_checked(&state) {
+    if may_have_moved(&state) {
         let files = parse_diff(&fetch_raw(deps, ctx)?);
         if let Some(review) = state.review.as_mut() {
             er_core::attach::attach_findings(

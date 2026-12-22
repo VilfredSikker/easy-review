@@ -1285,8 +1285,25 @@ index 1111111..a2f0ef4 100644
 
     #[test]
     fn a_reply_to_a_moved_finding_goes_to_its_checked_line() -> anyhow::Result<()> {
+        reply_lands_on_the_moved_line(true)
+    }
+
+    #[test]
+    fn a_reply_to_a_moved_finding_finds_its_line_before_any_check() -> anyhow::Result<()> {
+        reply_lands_on_the_moved_line(false)
+    }
+
+    fn reply_lands_on_the_moved_line(checked: bool) -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
         let at = dir.path().join("bucket");
+        let files = er_core::diff::parse_diff(RAW);
+        let file = files.iter().find(|file| file.path == "src/b.rs").unwrap();
+        let line = file.hunks[0]
+            .lines
+            .iter()
+            .filter(|line| line.line_type == er_core::diff::LineType::Add)
+            .find_map(|line| line.new_num.map(|num| (num, line.content.clone())))
+            .unwrap();
         er_store::sidecar_fixtures::write_sidecar_json::<
             er_core::accepted_findings::AcceptedFindings,
         >(
@@ -1295,26 +1312,22 @@ index 1111111..a2f0ef4 100644
                 "file": "src/b.rs", "run_finding_id": "f1", "run_id": "r",
                 "run_diff_hash": "old", "accepted_at": "t0",
                 "finding": {"id": "f-1", "severity": "low", "title": "A defect",
-                    "hunk_index": 7, "line_start": 40}
+                    "hunk_index": 7, "line_start": 40,
+                    "line_content": if checked { "gone()" } else { line.1.as_str() }}
             }]}),
         );
-        let files = er_core::diff::parse_diff(RAW);
-        let file = files.iter().find(|file| file.path == "src/b.rs").unwrap();
-        let line = file.hunks[0]
-            .lines
-            .iter()
-            .find_map(|line| line.new_num.map(|num| (num, line.content.clone())))
-            .unwrap();
-        er_store::sidecar_fixtures::write_sidecar_json::<
-            er_core::accepted_validation::AcceptedValidation,
-        >(
-            &at,
-            serde_json::json!({"version": 1, "outcomes": [{
-                "id": "f-1", "accepted_at": "t0", "file": "src/b.rs", "diff_hash": "diff-hash",
-                "checked_at": "t1", "result": "shifted",
-                "anchor": {"line_start": line.0, "line_content": line.1}
-            }]}),
-        );
+        if checked {
+            er_store::sidecar_fixtures::write_sidecar_json::<
+                er_core::accepted_validation::AcceptedValidation,
+            >(
+                &at,
+                serde_json::json!({"version": 1, "outcomes": [{
+                    "id": "f-1", "accepted_at": "t0", "file": "src/b.rs", "diff_hash": "diff-hash",
+                    "checked_at": "t1", "result": "shifted",
+                    "anchor": {"line_start": line.0, "line_content": line.1}
+                }]}),
+            );
+        }
         er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
             actor(RAW).send_and_wait_with(
                 Command::ReplyToFinding {

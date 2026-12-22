@@ -320,7 +320,7 @@ pub fn rows_to_check(ai: &AiState) -> Vec<RowToCheck> {
                 id: finding.id.clone(),
                 accepted_at: ai.unchecked_accepted.get(&finding.id)?.clone(),
                 file: path.clone(),
-                line: finding.line_start,
+                line: finding.current_lines().0,
                 title: finding.title.clone(),
                 place: place_label(finding),
             })
