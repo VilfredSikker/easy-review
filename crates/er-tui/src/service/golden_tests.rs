@@ -393,6 +393,7 @@ fn history(scene: &mut Scene, age: &str) {
         dels: 1,
         is_merge: false,
         diffstat_known: true,
+        er_items: Vec::new(),
     };
     scene.content.tab.mode = DiffMode::History;
     scene.content.history = Some(Arc::new(er_service::HistorySection {

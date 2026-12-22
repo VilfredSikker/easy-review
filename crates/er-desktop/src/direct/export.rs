@@ -2,7 +2,7 @@
 //! or written to disk for an agent. Each command renders the tab its key names
 //! from that tab's published content.
 
-use er_protocol::{ErError, ExportOptions};
+use er_protocol::{ErError, ExportOptions, HandoffPacket};
 use tauri::State;
 
 use super::failed;
@@ -52,6 +52,33 @@ pub async fn export_to_agent(
         .map_err(failed)?
 }
 
+#[tauri::command]
+pub async fn handoff_packet(
+    tab: er_protocol::TabKey,
+    ids: Vec<String>,
+    desktop: State<'_, DesktopState>,
+) -> Result<HandoffPacket, ErError> {
+    let desktop = desktop.inner().clone();
+    run_blocking(move || Ok(packet_of_tab(&desktop, tab, &ids)))
+        .await
+        .map_err(failed)?
+}
+
+pub(crate) fn packet_of_tab(
+    desktop: &DesktopState,
+    wire: er_protocol::TabKey,
+    ids: &[String],
+) -> Result<HandoffPacket, ErError> {
+    let content = super::content_of(desktop, wire)?;
+    let packet =
+        er_service::front_end::handoff::build(&content.tab.current_branch, &content.ai.state, ids);
+    Ok(HandoffPacket {
+        text: packet.text,
+        included: u32::try_from(packet.included).unwrap_or(u32::MAX),
+        left_out: u32::try_from(packet.left_out).unwrap_or(u32::MAX),
+    })
+}
+
 /// The export of the tab `wire` names, rendered from its published content.
 pub(crate) fn render_tab(
     desktop: &DesktopState,
@@ -95,7 +122,12 @@ mod tests {
     #[test]
     fn the_export_commands_run_off_the_main_thread() {
         let src = include_str!("export.rs");
-        for name in ["export_review", "export_review_to_file", "export_to_agent"] {
+        for name in [
+            "export_review",
+            "export_review_to_file",
+            "export_to_agent",
+            "handoff_packet",
+        ] {
             let sig = format!("pub async fn {name}(");
             let bodies: Vec<&str> = src
                 .split("\n#[")

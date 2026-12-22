@@ -29,6 +29,7 @@ use super::config_hub::ConfigHub;
 use super::copy::CopyHub;
 use super::flows::{Progress, Results};
 use super::history::HistoryPos;
+use super::memory_page::MemoryPage;
 use super::modes::Follow;
 use super::open_hub::OpenHub;
 use super::review_hub::ReviewHub;
@@ -55,6 +56,7 @@ pub struct TuiView {
     pub base_input: String,
     pr_known: HashMap<TabKey, PrKnown>,
     pub review: Option<ReviewHub>,
+    pub memory: Option<MemoryPage>,
 }
 
 /// Whether a tab's branch has a pull request, as far as the TUI knows. Only
@@ -71,6 +73,7 @@ pub enum Overlay {
     Picker(Picker),
     GitHub(GitHub),
     Review,
+    Memory,
     Open(OpenHub),
     Worktrees(super::open::Worktrees),
     Directory(super::open::Directory),
@@ -101,6 +104,7 @@ impl Overlay {
             | Self::Help(_)
             | Self::GitHub(_)
             | Self::Review
+            | Self::Memory
             | Self::Open(_)
             | Self::Worktrees(_)
             | Self::Directory(_)
@@ -110,7 +114,11 @@ impl Overlay {
         }
     }
 
-    fn data<'a>(&'a self, review: Option<&'a ReviewHub>) -> OverlayData<'a> {
+    fn data<'a>(
+        &'a self,
+        review: Option<&'a ReviewHub>,
+        memory: Option<&'a MemoryPage>,
+    ) -> OverlayData<'a> {
         match *self {
             Self::ConfigHub(ref hub) => OverlayData::ConfigHub {
                 tab: hub.scope,
@@ -138,6 +146,12 @@ impl Overlay {
                 title: Some("REVIEW"),
                 items: review.map_or(&[], |hub| &hub.rows),
                 selected: review.map_or(0, |hub| hub.selected),
+            },
+            Self::Memory => OverlayData::ModalHub {
+                kind: HubKind::Memory,
+                title: None,
+                items: memory.map_or(&[], |page| &page.rows),
+                selected: memory.map_or(0, |page| page.selected),
             },
             Self::Open(ref hub) => OverlayData::ModalHub {
                 kind: HubKind::Open,
@@ -216,6 +230,8 @@ pub enum Mode {
     BaseBranch,
     RemoteUrl,
     DismissReason(DispositionKind),
+    RememberReason(DispositionKind),
+    MemoryText,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,6 +243,7 @@ pub enum Ask {
     DismissFinding,
     ApplyFix,
     RemoveReviewComment,
+    DeleteMemory,
     CleanupQuestions { count: usize },
     CleanupReviews { count: usize },
     Rerun(super::ai_runs::Rerun),
@@ -811,7 +828,14 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 Mode::RemoteUrl => InputMode::RemoteUrl,
                 Mode::DismissReason(kind) => InputMode::DismissReason {
                     kind_label: super::findings::disposition_label(kind),
+                    remember: false,
                 },
+                Mode::RememberReason(kind) => InputMode::DismissReason {
+                    kind_label: super::findings::disposition_label(kind),
+                    remember: true,
+                },
+                Mode::MemoryText => InputMode::MemoryText,
+                Mode::Confirm(Ask::DeleteMemory) => InputMode::Confirm(ConfirmAction::DeleteMemory),
                 Mode::Confirm(Ask::Push) => InputMode::Confirm(ConfirmAction::Push),
                 Mode::Confirm(Ask::ApprovePr) => InputMode::Confirm(ConfirmAction::ApprovePR),
                 Mode::Confirm(Ask::DeleteComment { delete, close }) => {
@@ -847,10 +871,11 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
             overlay: view
                 .overlay
                 .as_ref()
-                .map(|overlay| overlay.data(view.review.as_ref())),
+                .map(|overlay| overlay.data(view.review.as_ref(), view.memory.as_ref())),
             // The summary input and the base input share the one-line field.
             remote_url_input: match (view.input_mode, view.review.as_ref()) {
                 (Mode::ReviewSummary, Some(hub)) => &hub.summary,
+                (Mode::MemoryText, _) => view.memory.as_ref().map_or("", |page| &page.draft),
                 _ => &view.base_input,
             },
             ai_selection_label: frame.ai_selection_label,

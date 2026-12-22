@@ -86,6 +86,7 @@ fn a_third_dismissal_through_the_command_writes_the_rule_entry_and_one_notice() 
                 finding_id: "f-1".to_string(),
                 disposition: DispositionKind::Wrong,
                 reason: Some("it saturates".to_string()),
+                remember: false,
             },
             WAIT,
         )?;

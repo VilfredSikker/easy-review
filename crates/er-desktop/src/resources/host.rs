@@ -51,6 +51,10 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             let (version, analytics) = sidebar(desktop).analytics(remote);
             (version, Resource::Analytics(analytics))
         }
+        ResourceKey::Memory { remote } => {
+            let (version, memory) = sidebar(desktop).memory(remote);
+            (version, Resource::Memory(memory))
+        }
         ResourceKey::Inbox => {
             let (version, inbox) = sidebar(desktop).inbox();
             (version, Resource::Inbox(inbox))
@@ -157,6 +161,7 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
         ResourceKey::Analytics { remote } => sidebar(desktop).analytics(remote).0,
+        ResourceKey::Memory { remote } => sidebar(desktop).memory(remote).0,
         ResourceKey::Worktrees { root } => sidebar(desktop).worktrees(root).0,
         ResourceKey::Inbox => sidebar(desktop).inbox().0,
         ResourceKey::Settings => desktop.service.settings().view().revision,
@@ -336,6 +341,12 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         Command::PrefetchInboxItem { id } => {
             super::tab_open::prefetch_inbox_target(&id, desktop).map_err(refused)?;
         }
+        Command::EditMemory { remote, edit } => {
+            desktop
+                .app_owner
+                .edit_memory(&remote, edit)
+                .map_err(refused)?;
+        }
         // Other owners apply these; `send::apply` routes them there.
         other @ (Command::ReloadSettings
         | Command::ApplyConfigPatch { .. }
@@ -393,6 +404,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::PromoteFindingToComment { .. }
         | Command::ReplyToFinding { .. }
         | Command::DismissFinding { .. }
+        | Command::DismissFindingAndRemember { .. }
         | Command::SetFindingResolved { .. }
         | Command::ApplyFindingFix { .. }
         | Command::RemoveFindingThread { .. }

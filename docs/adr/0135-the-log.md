@@ -2,6 +2,8 @@
 
 _Area: front-ends._
 
+_Amended by ADR 0140: a link is dropped where the rule left room for a guess, and the git trailer field uses `unfold` and the unit separator._
+
 The Log shows a tab's review items and the commits between them in time order, each item with the code at the time and the events since. The words, where it is built, where it is shown, and how a commit names an item had to be settled before the code so later tasks are mechanical.
 
 ## Decision

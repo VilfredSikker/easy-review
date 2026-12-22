@@ -136,6 +136,7 @@ mod tests {
             dels: 0,
             is_merge: false,
             diffstat_known: false,
+            er_items: Vec::new(),
         }
     }
 

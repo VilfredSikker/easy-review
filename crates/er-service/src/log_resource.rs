@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use er_core::ai_state::AiState;
 use er_core::attach::Placement;
 use er_core::comments::CommentRef;
+use er_core::commit::full_sha;
 use er_core::dispositions::{DispositionKind, FindingDisposition};
 use er_core::file_rows::severity_str;
 use er_core::identity::finding_key;
@@ -59,6 +60,7 @@ impl LogCache {
 
 pub fn log_resource(content: &TabContent) -> wire::Log {
     let ai = &content.ai.state;
+    let mut commits = commits(content);
     let mut replies = replies_by_root(ai);
     let mut items: Vec<wire::LogItem> = roots(ai)
         .map(|root| {
@@ -70,13 +72,15 @@ pub fn log_resource(content: &TabContent) -> wire::Log {
         })
         .collect();
     items.extend(finding_items(content));
+    link_trailers(&mut items, &commits);
+    settle_links(&mut items, &mut commits);
     items.extend(dismissed_items(ai));
     for item in &mut items {
         in_time_order(&mut item.events, |event| &event.at);
     }
-    let mut entries: Vec<wire::LogEntry> = commits(content)
+    let mut entries: Vec<wire::LogEntry> = commits
         .into_iter()
-        .map(wire::LogEntry::Commit)
+        .map(|(commit, _)| wire::LogEntry::Commit(commit))
         .collect();
     entries.extend(items.into_iter().map(wire::LogEntry::Item));
     in_time_order(&mut entries, entry_at);
@@ -141,6 +145,14 @@ fn event(kind: wire::LogEventKind, at: &str) -> wire::LogEvent {
         body_markdown: String::new(),
         id: None,
         disposition: None,
+        commit: None,
+    }
+}
+
+fn linked(sha: String, at: &str) -> wire::LogEvent {
+    wire::LogEvent {
+        commit: Some(sha),
+        ..event(wire::LogEventKind::LinkedCommit, at)
     }
 }
 
@@ -210,6 +222,7 @@ struct ThreadRow<'a> {
     body: &'a str,
     resolved: bool,
     resolved_at: &'a str,
+    resolved_by_commit: Option<&'a str>,
     commit: Option<&'a String>,
     code: StoredCode<'a>,
 }
@@ -228,6 +241,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
             body: &row.text,
             resolved: row.resolved,
             resolved_at: row.resolved_at.as_deref().unwrap_or_default(),
+            resolved_by_commit: row.resolved_by_commit.as_deref(),
             commit: row.commit.as_ref(),
             code: StoredCode {
                 line_text: &row.line_text,
@@ -244,6 +258,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
             body: &row.comment,
             resolved: row.resolved,
             resolved_at: "",
+            resolved_by_commit: None,
             commit: row.commit.as_ref(),
             code: StoredCode {
                 line_text: &row.line_text,
@@ -269,6 +284,9 @@ fn thread_item(
     }
     if row.resolved {
         events.push(event(wire::LogEventKind::Resolved, row.resolved_at));
+        if let Some(sha) = row.resolved_by_commit.and_then(full_sha) {
+            events.push(linked(sha, row.resolved_at));
+        }
     }
     let at = ai.comment_placed(root).unwrap_or(Placement {
         hunk_index: root.hunk_index(),
@@ -456,18 +474,74 @@ fn dismissed_item(key: &str, record: &FindingDisposition) -> wire::LogItem {
     }
 }
 
-fn commits(content: &TabContent) -> Vec<wire::LogCommit> {
+type TabCommit = (wire::LogCommit, Vec<String>);
+
+fn link_trailers(items: &mut [wire::LogItem], commits: &[TabCommit]) {
+    let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
+    for (at, item) in items.iter().enumerate() {
+        by_id.entry(item.id.clone()).or_default().push(at);
+    }
+    for (commit, ids) in commits {
+        for id in ids {
+            let Some(&[at]) = by_id.get(id).map(Vec::as_slice) else {
+                continue;
+            };
+            let item = &mut items[at];
+            if item.kind == wire::LogItemKind::Finding && !made_after(&commit.at, &item.at) {
+                continue;
+            }
+            item.events
+                .push(linked(commit.sha.to_ascii_lowercase(), &commit.at));
+        }
+    }
+}
+
+fn made_after(commit_at: &str, item_at: &str) -> bool {
+    matches!((instant(commit_at), instant(item_at)), (Some(commit), Some(item)) if commit >= item)
+}
+
+fn settle_links(items: &mut [wire::LogItem], commits: &mut [TabCommit]) {
+    for item in items {
+        let mut seen: HashSet<String> = HashSet::new();
+        item.events.retain_mut(|event| {
+            let Some(sha) = event.commit.clone() else {
+                return true;
+            };
+            if !seen.insert(sha.clone()) {
+                return false;
+            }
+            if let Some((commit, _)) = commits
+                .iter_mut()
+                .find(|(commit, _)| commit.sha.eq_ignore_ascii_case(&sha))
+            {
+                event.at.clone_from(&commit.at);
+                if !commit.items.contains(&item.id) {
+                    commit.items.push(item.id.clone());
+                }
+            }
+            true
+        });
+    }
+}
+
+fn commits(content: &TabContent) -> Vec<TabCommit> {
     if !content.pr.commits.is_empty() {
         return content
             .pr
             .commits
             .iter()
-            .map(|commit| wire::LogCommit {
-                sha: commit.hash.clone(),
-                short_sha: commit.short_hash.clone(),
-                subject: commit.subject.clone(),
-                author: commit.author.clone(),
-                at: commit.date.clone(),
+            .map(|commit| {
+                (
+                    wire::LogCommit {
+                        sha: commit.hash.clone(),
+                        short_sha: commit.short_hash.clone(),
+                        subject: commit.subject.clone(),
+                        author: commit.author.clone(),
+                        at: commit.date.clone(),
+                        items: Vec::new(),
+                    },
+                    commit.er_items.clone(),
+                )
             })
             .collect();
     }
@@ -476,15 +550,24 @@ fn commits(content: &TabContent) -> Vec<wire::LogCommit> {
         .meta
         .commits
         .iter()
-        .map(|commit| wire::LogCommit {
-            sha: commit.sha.clone(),
-            short_sha: commit.sha.chars().take(7).collect(),
-            subject: commit.title.clone(),
-            author: commit.author.clone(),
-            at: commit.committed_at.clone(),
+        .map(|commit| {
+            (
+                wire::LogCommit {
+                    sha: commit.sha.clone(),
+                    short_sha: commit.sha.chars().take(7).collect(),
+                    subject: commit.title.clone(),
+                    author: commit.author.clone(),
+                    at: commit.committed_at.clone(),
+                    items: Vec::new(),
+                },
+                commit.er_items.clone(),
+            )
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod link_tests;

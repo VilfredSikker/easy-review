@@ -54,6 +54,7 @@ mod hunks;
 mod job_rows;
 mod jobs;
 mod log_resource;
+pub mod memory_page;
 mod memory_prompt;
 mod memory_rule;
 mod model_discovery;

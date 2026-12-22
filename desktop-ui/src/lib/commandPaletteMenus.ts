@@ -63,6 +63,11 @@ function openExportReviewView() {
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
 }
 
+function openLogView() {
+  app.setMainView("log");
+  if (browser.layout === "fullscreen") void browser.setLayout("hidden");
+}
+
 function exportItems(r: PaletteRunners): CommandItem[] {
   return [
     {
@@ -249,6 +254,13 @@ export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): Comm
       group: "Navigate",
       kbd: "i",
       run: () => r.dismissLocal(() => app.setMainView("inbox")),
+    },
+    {
+      id: "open-log",
+      label: "Open the Log",
+      description: "items and commits in time order",
+      group: "Navigate",
+      run: () => r.dismissLocal(openLogView),
     },
     {
       id: "refresh",

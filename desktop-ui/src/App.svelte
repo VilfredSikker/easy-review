@@ -8,6 +8,7 @@
   import "$lib/stores/reviewedResource.svelte";
   import "$lib/stores/prResource.svelte";
   import "$lib/stores/githubResource.svelte";
+  import "$lib/stores/memoryResource.svelte";
   import "$lib/stores/selectionResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { followRunProgress } from "$lib/stores/arenaResource.svelte";
@@ -50,6 +51,7 @@
   import BrowserView from "$lib/components/BrowserView.svelte";
   import AgentOutputView from "$lib/components/AgentOutputView.svelte";
   import ExportReviewView from "$lib/components/ExportReviewView.svelte";
+  import LogView from "$lib/components/LogView.svelte";
   import InboxView from "$lib/components/InboxView.svelte";
   import SettingsPage from "$lib/components/settings/SettingsPage.svelte";
   import { showFullWelcome as showFullWelcomeFor } from "$lib/welcomeVisibility";
@@ -417,6 +419,8 @@
                   <AgentOutputView />
                 {:else if app.mainView === "inbox"}
                   <InboxView />
+                {:else if app.mainView === "log"}
+                  <LogView />
                 {:else}
                   <ExportReviewView />
                 {/if}

@@ -304,7 +304,7 @@ impl ServiceHost {
             notify,
             finished: Arc::new(move |task| {
                 let importance = crate::tasks::committed_importance(task.row);
-                if !importance && !crate::setup::committed_setup(task.row) {
+                if !importance && !crate::setup::take_committed_setup(task.row) {
                     return;
                 }
                 let handle = |entry: &crate::TabEntry| {
