@@ -159,7 +159,7 @@ pub fn build_findings_projection(inputs: ProjectionInputs<'_>) -> FindingsProjec
             general,
             accepted_rows,
             accepted_outcomes,
-            arbiter.map_or("", |arbiter| arbiter.created_at.as_str()),
+            arbiter,
             &mut arbiter_verdicts,
         );
     }
@@ -196,34 +196,40 @@ fn keep_checked_confidence(
     review: &mut ErReview,
     accepted: &[AcceptedFinding],
     outcomes: &[AcceptedOutcome],
-    ruled_at: &str,
+    arbiter: Option<&ArbiterReview>,
     arbiter_verdicts: &mut HashMap<String, (ArbiterRuling, String)>,
 ) {
-    let checked: HashMap<&str, Confidence> = accepted
+    let checked: HashMap<&str, &AcceptedOutcome> = accepted
         .iter()
-        .filter_map(|row| {
-            let outcome = outcome_for(outcomes, row)?;
-            let confidence = if outcome.drops() {
-                Confidence::Dropped
-            } else {
-                outcome
-                    .patch
-                    .confidence
-                    .filter(|_| outcome.checked_at.as_str() > ruled_at)?
-            };
-            Some((row.finding.id.as_str(), confidence))
+        .filter_map(|row| Some((row.finding.id.as_str(), outcome_for(outcomes, row)?)))
+        .collect();
+    let ruled_at: HashMap<&str, &str> = arbiter
+        .into_iter()
+        .flat_map(|arbiter| {
+            arbiter
+                .verdicts
+                .iter()
+                .map(|verdict| (verdict.id.as_str(), arbiter.ruled_at(verdict)))
         })
         .collect();
     for (path, file) in &mut review.files {
         for finding in &mut file.findings {
-            if let Some(confidence) = checked.get(finding.id.as_str()) {
-                finding.confidence = *confidence;
-                arbiter_verdicts.remove(&finding_key(
-                    path,
-                    finding.line_start,
-                    finding.hunk_index,
-                    &finding.title,
-                ));
+            let Some(outcome) = checked.get(finding.id.as_str()) else {
+                continue;
+            };
+            let key = finding_key(path, finding.line_start, finding.hunk_index, &finding.title);
+            let confidence = if outcome.drops() {
+                Some(Confidence::Dropped)
+            } else {
+                outcome.patch.confidence.filter(|_| {
+                    ruled_at
+                        .get(key.as_str())
+                        .is_none_or(|ruled_at| outcome.checked_at.as_str() > *ruled_at)
+                })
+            };
+            if let Some(confidence) = confidence {
+                finding.confidence = confidence;
+                arbiter_verdicts.remove(&key);
             }
         }
     }

@@ -797,7 +797,27 @@ pub(crate) fn reply_to_finding(
     ai_assist: bool,
     client_id: Option<String>,
 ) -> Written<(String, String)> {
-    let state = finding_thread_state(ctx);
+    let mut state = finding_thread_state(ctx);
+    let was_checked = |state: &er_core::ai_state::AiState| {
+        state.review.as_ref().is_some_and(|review| {
+            review
+                .files
+                .values()
+                .flat_map(|file| &file.findings)
+                .any(|finding| finding.id == finding_id && finding.checked_line.is_some())
+        })
+    };
+    if was_checked(&state) {
+        let files = parse_diff(&fetch_raw(deps, ctx)?);
+        if let Some(review) = state.review.as_mut() {
+            er_core::attach::attach_findings(
+                review,
+                &files,
+                false,
+                &er_core::attach::FileFacts::default(),
+            );
+        }
+    }
     let mut placement: Option<(String, usize, Option<usize>)> = None;
     if let Some(review) = state.review.as_ref() {
         'outer: for (path, file) in review.files.iter() {
@@ -805,8 +825,8 @@ pub(crate) fn reply_to_finding(
                 if finding.id == finding_id {
                     placement = Some((
                         path.clone(),
-                        finding.hunk_index.unwrap_or(0),
-                        finding.line_start,
+                        finding.current_hunk().unwrap_or(0),
+                        finding.current_lines().0,
                     ));
                     break 'outer;
                 }

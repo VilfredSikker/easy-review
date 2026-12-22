@@ -1283,6 +1283,64 @@ index 1111111..a2f0ef4 100644
         })
     }
 
+    #[test]
+    fn a_reply_to_a_moved_finding_goes_to_its_checked_line() -> anyhow::Result<()> {
+        let (dir, bucket) = temp_bucket()?;
+        let at = dir.path().join("bucket");
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
+        >(
+            &at,
+            serde_json::json!({"version": 1, "findings": [{
+                "file": "src/b.rs", "run_finding_id": "f1", "run_id": "r",
+                "run_diff_hash": "old", "accepted_at": "t0",
+                "finding": {"id": "f-1", "severity": "low", "title": "A defect",
+                    "hunk_index": 7, "line_start": 40}
+            }]}),
+        );
+        let files = er_core::diff::parse_diff(RAW);
+        let file = files.iter().find(|file| file.path == "src/b.rs").unwrap();
+        let line = file.hunks[0]
+            .lines
+            .iter()
+            .find_map(|line| line.new_num.map(|num| (num, line.content.clone())))
+            .unwrap();
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_validation::AcceptedValidation,
+        >(
+            &at,
+            serde_json::json!({"version": 1, "outcomes": [{
+                "id": "f-1", "accepted_at": "t0", "file": "src/b.rs", "diff_hash": "diff-hash",
+                "checked_at": "t1", "result": "shifted",
+                "anchor": {"line_start": line.0, "line_content": line.1}
+            }]}),
+        );
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            actor(RAW).send_and_wait_with(
+                Command::ReplyToFinding {
+                    context: context(&bucket, "/repo"),
+                    finding_id: "f-1".to_string(),
+                    body: "agreed".to_string(),
+                    ai_assist: false,
+                    client_id: None,
+                },
+                Duration::from_secs(5),
+            )?;
+            let er_store::Loaded::Found(stored) =
+                er_store::kinds::annotation_store::load_github_comments(
+                    &er_store::layout::store(),
+                    &er_store::Scope::dir(&bucket)?,
+                )?
+            else {
+                anyhow::bail!("comments were not written");
+            };
+            let root = &stored.value.comments[0];
+            assert_eq!(root.line_start, Some(line.0));
+            assert_eq!(root.hunk_index, Some(0));
+            Ok(())
+        })
+    }
+
     fn pr_context(bucket: &str) -> TabContext {
         TabContext {
             is_remote: true,

@@ -240,7 +240,7 @@ impl ReviewFlows {
                 self.bump_review_flow_revision();
             }
         }
-        Self::rerecord_review_round(er_dir, &saved?.diff_hash);
+        Self::rerecord_review_round(er_dir, &saved?);
         host.notify("Verdicts saved");
         Ok(())
     }
@@ -340,7 +340,7 @@ impl ReviewFlows {
                 *awaiting_accept = acceptable(&run).count();
             }
         }
-        Self::rerecord_review_round(er_dir, &run.diff_hash);
+        Self::rerecord_review_round(er_dir, &run);
         self.bump_review_flow_revision();
         host.notify(&format!("Accepted {} finding(s) into Review", rows.len()));
         Ok(FlowAcceptance {

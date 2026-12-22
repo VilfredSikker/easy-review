@@ -343,7 +343,11 @@ fn a_checked_row_is_read_at_its_new_line_with_no_diff_at_hand() {
     assert_eq!(row.line_start, Some(40));
 }
 
-fn graded(checked_at: &str, second: Option<&str>) -> crate::projection::FindingsProjection {
+fn graded(
+    checked_at: &str,
+    second: Option<&str>,
+    (created_at, ruled_at): (&str, &str),
+) -> crate::projection::FindingsProjection {
     let mut held = accepted(&["f1"]);
     held.extend(second.map(|id| {
         let mut row = held.findings[0].clone();
@@ -361,8 +365,9 @@ fn graded(checked_at: &str, second: Option<&str>) -> crate::projection::Findings
     let (stored, _) = merge_draft(Vec::new(), draft(checked), &held, DIFF, checked_at);
     let key = crate::identity::finding_key("src/a.rs", Some(40), None, "Claim f1");
     let arbiter = serde_json::from_value(json!({
-        "version": 1, "diff_hash": "now", "created_at": "t3",
-        "verdicts": [{"id": key, "verdict": "kept", "confidence": "confirmed"}]
+        "version": 1, "diff_hash": "now", "created_at": created_at,
+        "verdicts": [{"id": key, "verdict": "kept", "confidence": "confirmed",
+            "origin": {"ruled_at": ruled_at}}]
     }))
     .unwrap();
     build_findings_projection(ProjectionInputs {
@@ -381,18 +386,20 @@ fn graded(checked_at: &str, second: Option<&str>) -> crate::projection::Findings
 
 #[test]
 fn the_newer_of_a_check_and_a_ruling_sets_the_confidence() {
-    for (checked_at, expected) in [
-        ("t4", Confidence::Informational),
-        ("t2", Confidence::Confirmed),
+    for (checked_at, ruling, expected) in [
+        ("t4", ("t3", ""), Confidence::Informational),
+        ("t2", ("t3", ""), Confidence::Confirmed),
+        ("t4", ("t5", "t3"), Confidence::Informational),
+        ("t2", ("", "t3"), Confidence::Confirmed),
     ] {
-        let review = graded(checked_at, None).review.unwrap();
+        let review = graded(checked_at, None, ruling).review.unwrap();
         assert_eq!(review.files["src/a.rs"].findings[0].confidence, expected);
     }
 }
 
 #[test]
 fn a_resolved_row_does_not_hide_the_same_claim_raised_again() {
-    let projection = graded("t4", Some("raised-again"));
+    let projection = graded("t4", Some("raised-again"), ("t3", ""));
     let review = projection.review.unwrap();
     let rows = review.files["src/a.rs"]
         .findings

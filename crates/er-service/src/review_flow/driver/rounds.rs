@@ -165,7 +165,15 @@ impl ReviewFlows {
         }
     }
 
-    pub(super) fn rerecord_review_round(er_dir: &str, diff_hash: &str) {
+    pub(super) fn rerecord_review_round(er_dir: &str, run: &er_core::arena::ArenaRun) {
+        let diff_hash = run.diff_hash.as_str();
+        let same_head = |row: &AcceptedFinding| {
+            row.raised_on(diff_hash)
+                || run
+                    .view_diff_hash
+                    .as_deref()
+                    .is_some_and(|view| row.raised_on(view))
+        };
         let (review, not_posted) = projected_review(er_dir, diff_hash);
         let now = er_core::clock::now_rfc3339();
         let written = update_review_rounds(er_dir, |rounds| {
@@ -182,7 +190,7 @@ impl ReviewFlows {
                 return;
             }
             let late = accepted_ids_where(er_dir, |row| {
-                row.run_diff_hash != diff_hash && row.accepted_at > start.started_at
+                !same_head(row) && row.accepted_at > start.started_at
             });
             record_round_without(
                 rounds,
