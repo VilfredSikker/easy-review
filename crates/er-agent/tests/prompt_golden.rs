@@ -372,6 +372,7 @@ fn cases() -> Vec<(&'static str, String)> {
                     file: "src/a|b.rs".to_string(),
                     diff_hash: "older".to_string(),
                     checked_at: String::new(),
+                    confidence_at: None,
                     result: er_core::validation::ValidationResult::Persists,
                     patch: er_core::accepted_validation::AcceptedPatch {
                         description: Some("Corrected".to_string()),

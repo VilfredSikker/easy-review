@@ -436,6 +436,20 @@ fn a_later_check_keeps_what_an_earlier_one_corrected() {
     assert_eq!(row.description, "corrected");
     assert_eq!(row.suggestion, "newer");
     assert_eq!(row.confidence, Confidence::Informational);
+
+    let (third, _) = merge_draft(
+        second.outcomes,
+        draft(json!([{"id": "f1", "accepted_at": "t0", "result": "persists"}])),
+        &accepted(&["f1", "f2"]),
+        DIFF,
+        "t9",
+    );
+    assert_eq!(third.outcomes[0].checked_at, "t9");
+    assert_eq!(
+        third.outcomes[0].graded_at(),
+        "t1",
+        "an inherited grade keeps its own date"
+    );
 }
 
 #[test]

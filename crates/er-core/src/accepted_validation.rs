@@ -42,6 +42,11 @@ pub struct AcceptedOutcome {
     pub result: ValidationResult,
     #[serde(default)]
     pub patch: AcceptedPatch,
+    #[schemars(
+        description = "When the patched confidence was set, if an earlier check than this one set it."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence_at: Option<String>,
     #[schemars(description = "The code the row is about now, stamped by the host.")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<AnchorText>,
@@ -76,6 +81,10 @@ impl AcceptedOutcome {
     pub fn drops(&self) -> bool {
         self.result == ValidationResult::Resolved
             || self.patch.confidence == Some(Confidence::Dropped)
+    }
+
+    pub fn graded_at(&self) -> &str {
+        self.confidence_at.as_deref().unwrap_or(&self.checked_at)
     }
 
     pub fn apply(&self, finding: &mut Finding, current_diff_hash: &str) {
@@ -244,7 +253,12 @@ pub fn merge_draft(
                 stamped
             }
         };
+        let confidence_at = earlier
+            .filter(|_| checked.patch.confidence.is_none())
+            .filter(|outcome| outcome.patch.confidence.is_some())
+            .map(|outcome| outcome.graded_at().to_string());
         let outcome = AcceptedOutcome {
+            confidence_at,
             id: checked.id,
             accepted_at: checked.accepted_at,
             file: row.file.clone(),

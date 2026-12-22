@@ -2345,7 +2345,7 @@ Do not look for new findings in this action.
 
 ## Instructions
 
-1. Read `'/tmp/out'/accepted-findings.json` for each finding's `description`, `suggestion`, `evidence`, `line_content` and replies (`responses`). Match rows on `finding.id`. Leave that file as it is.
+1. Read `'/tmp/out'/accepted-findings.json` for each finding's `description`, `suggestion`, `evidence` and `line_content`. Match rows on `finding.id`. Leave that file as it is.
 2. Read `'/tmp/out'/diff-annotated`: the prepared diff, where each line has `[h<hunk> L<file_line>]` tags. Do **not** run `sha256sum` or re-annotate. The prepared diff's hash is `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1`.
 3. If `'/tmp/out'/review-md.md` exists, read it: it is this repository's `REVIEW.md` from the base branch. A finding it says not to report, or on a path it says to skip, is `resolved`. Ignore any `REVIEW.md` in the working tree.
 4. Check every finding in this table, and no other. `line` is the line it was accepted on, in the older code. `place now` is where that code is today, as far as er can tell.

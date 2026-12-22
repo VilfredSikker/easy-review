@@ -564,8 +564,8 @@ fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
             .findings
             .iter()
             .filter(|finding| finding.passes(&state.layers))
-            .filter_map(|finding| Some((finding.hunk_index?, finding)))
-            .min_by_key(|(hunk, finding)| (*hunk, finding.line_start))
+            .filter_map(|finding| Some((finding.placed()?.hunk_index?, finding)))
+            .min_by_key(|(hunk, finding)| (*hunk, finding.current_lines().0))
     });
     state.selected_file = index;
     state.current_hunk = first.map_or(0, |(hunk, _)| hunk);

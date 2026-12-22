@@ -224,7 +224,7 @@ fn keep_checked_confidence(
                 outcome.patch.confidence.filter(|_| {
                     ruled_at
                         .get(key.as_str())
-                        .is_none_or(|ruled_at| outcome.checked_at.as_str() > *ruled_at)
+                        .is_none_or(|ruled_at| outcome.graded_at() > *ruled_at)
                 })
             });
             if let Some(confidence) = confidence {
