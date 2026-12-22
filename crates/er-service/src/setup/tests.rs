@@ -165,6 +165,10 @@ fn claude_config() -> ErConfig {
 }
 
 fn setup(fixture: &Fixture, agent: &Agent) -> anyhow::Result<SetupOutcome> {
+    setup_with(fixture, agent, &claude_config())
+}
+
+fn setup_with(fixture: &Fixture, agent: &Agent, config: &ErConfig) -> anyhow::Result<SetupOutcome> {
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let git: Arc<dyn Git> = Arc::new(CliGit);
         let github = er_github::ports::Ports::for_test().github;
@@ -174,7 +178,7 @@ fn setup(fixture: &Fixture, agent: &Agent) -> anyhow::Result<SetupOutcome> {
             git: &git,
             github: &github,
             store: &er_store::layout::store(),
-            config: &claude_config(),
+            config,
             selection: &AiSelection::default(),
             sink: agent,
             handle: AgentRunHandle::new(),
@@ -422,6 +426,111 @@ fn a_stored_profile_of_another_repo_fails_before_any_agent() -> anyhow::Result<(
 }
 
 #[test]
+fn deleted_risk_rules_make_the_next_run_redo_setup() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let rules = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("risk-rules.json"))
+        .expect("no risk rules were written");
+    std::fs::remove_file(&rules)?;
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert!(matches!(outcome, SetupOutcome::Written(_)), "{outcome:?}");
+    assert_eq!(agent.kinds().len(), 4);
+    assert!(rules.is_file(), "the risk rules were not written again");
+    Ok(())
+}
+
+#[test]
+fn deleted_memory_makes_the_next_run_redo_setup() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let path = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("memory.json"))
+        .expect("no memory was written");
+    std::fs::remove_file(&path)?;
+
+    let outcome = setup(&fixture, &agent)?;
+
+    assert!(matches!(outcome, SetupOutcome::Written(_)), "{outcome:?}");
+    assert_eq!(agent.kinds().len(), 4);
+    assert_eq!(memory(&fixture).len(), 2);
+    Ok(())
+}
+
+#[test]
+fn memory_of_another_repo_fails_the_run_before_any_agent() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let path = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("memory.json"))
+        .expect("no memory was written");
+    let foreign = std::fs::read_to_string(&path)?.replace("acme/widgets", "other/widgets");
+    std::fs::write(&path, &foreign)?;
+    write(&fixture.repo, "CLAUDE.md", "changed rules");
+    git(&fixture.repo, &["commit", "-q", "-am", "rules"]);
+
+    assert!(setup(&fixture, &agent).is_err());
+
+    assert_eq!(
+        agent.kinds().len(),
+        2,
+        "a run over foreign memory spent agents"
+    );
+    assert_eq!(std::fs::read_to_string(&path)?, foreign);
+    Ok(())
+}
+
+#[test]
+fn unreadable_memory_fails_the_run_before_any_agent_and_is_kept() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let path = mtimes(&fixture.storage)
+        .into_keys()
+        .find(|path| path.ends_with("memory.json"))
+        .expect("no memory was written");
+    std::fs::write(&path, b"{ not json")?;
+    write(&fixture.repo, "CLAUDE.md", "changed rules");
+    git(&fixture.repo, &["commit", "-q", "-am", "rules"]);
+    let before = mtimes(&fixture.storage);
+
+    assert!(setup(&fixture, &agent).is_err());
+
+    assert_eq!(
+        agent.kinds().len(),
+        2,
+        "a run over unreadable memory spent agents"
+    );
+    assert_eq!(std::fs::read(&path)?, b"{ not json");
+    assert_eq!(mtimes(&fixture.storage), before);
+    Ok(())
+}
+
+#[test]
+fn a_launch_the_read_only_checks_refuse_starts_no_agent() {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    let mut config = claude_config();
+    config.agent.command = "/bin/sh".into();
+
+    let error = setup_with(&fixture, &agent, &config).unwrap_err();
+
+    assert!(agent.kinds().is_empty(), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("Setup digest"),
+        "the refusal names the wrong job: {error:#}"
+    );
+}
+
+#[test]
 fn a_repo_with_no_instruction_files_runs_importance_alone() -> anyhow::Result<()> {
     let fixture = fixture();
     git(
@@ -486,7 +595,8 @@ fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
         assert_eq!(row.id, id);
         assert_eq!(row.kind, prompts::SETUP_TASK_KIND);
         assert_eq!(row.status, "done", "{:?}", row.error);
-        assert!(committed_setup(&row));
+        assert!(take_committed_setup(&row));
+        assert!(!take_committed_setup(&row), "one run reloads once");
         assert_eq!(memory(&fixture).len(), 2);
         assert!(host
             .log(&id)

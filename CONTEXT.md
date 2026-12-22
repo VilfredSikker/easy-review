@@ -185,6 +185,10 @@ _Avoid_: outdated, modified, stale
 The code an item was written against, saved with it: the text of every line the item covers, or its line text with the saved context when that is empty. Shown in the Log and the handoff; an older item with none says "no saved code". See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
 _Avoid_: snapshot
 
+**Handoff packet**:
+The prompt that Copy as prompt builds from the items a reviewer picked: each item's Ask, file and lines, its text quoted, and its code at the time. er copies it to the clipboard and never sends it anywhere itself. See [`docs/adr/0138`](./docs/adr/0138-the-handoff-packet-quotes-every-item-line.md).
+_Avoid_: export, send to agent
+
 **Linked commit**:
 A commit that names an item: the commit an MCP resolve recorded, or one whose `Er-Item:` trailer gives the item's id. Shown as an event on the item in the Log. The link itself never resolves an item or changes its status, and no commit is linked for touching an item's lines. See [`docs/adr/0140`](./docs/adr/0140-a-commit-links-an-item-only-when-nothing-else-is-meant.md).
 _Avoid_: fix commit, related commit
