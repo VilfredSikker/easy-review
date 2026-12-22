@@ -8,11 +8,14 @@ pub const REPO_SETUP: &str = "Repo setup";
 
 const PROGRESS_LINES: usize = 8;
 
+pub const GRACE: std::time::Duration = std::time::Duration::from_millis(700);
+
 pub struct SetupPanel {
     pub setup: RepoSetup,
     pub progress: Vec<String>,
     pub scroll: usize,
     pub auto: bool,
+    pub quiet_until: Option<std::time::Instant>,
     seen: u64,
     written: Option<u64>,
 }
@@ -33,6 +36,7 @@ impl SetupPanel {
             progress: Vec::new(),
             scroll: 0,
             auto,
+            quiet_until: None,
             seen: 0,
             written: None,
         }
@@ -76,6 +80,12 @@ pub fn pane(setup: &RepoSetup) -> SetupPane {
 
 pub fn key(panel: &mut SetupPanel, action: OverlayAction) -> SetupStep {
     use OverlayAction as O;
+    if panel
+        .quiet_until
+        .is_some_and(|until| std::time::Instant::now() < until)
+    {
+        return SetupStep::Stay;
+    }
     let pane = panel.pane();
     match action {
         O::StartSetup
@@ -179,6 +189,7 @@ pub fn offered(
     root: &str,
     asked: &mut std::collections::HashSet<String>,
     seen: &mut (String, u64),
+    now: std::time::Instant,
 ) -> Option<SetupPanel> {
     let setups = host.repo_setups();
     setups.check(root);
@@ -191,7 +202,9 @@ pub fn offered(
         return None;
     }
     asked.insert(root.to_owned());
-    Some(open(host, root, true))
+    let mut panel = open(host, root, true);
+    panel.quiet_until = Some(now + GRACE);
+    Some(panel)
 }
 
 pub enum Done {

@@ -548,7 +548,7 @@ impl Shell {
         flows::reconcile(&self.host, &mut self.reconciled);
         self.refresh_progress();
         self.sync_tasks();
-        self.sync_setup();
+        self.sync_setup(now);
         self.sync_watch(now);
         self.sync_probe();
         self.sync_watched(now);
@@ -755,7 +755,7 @@ impl Shell {
         }
     }
 
-    fn sync_setup(&mut self) {
+    fn sync_setup(&mut self, now: Instant) {
         if let Some(Overlay::Setup(panel)) = self.view.overlay.as_mut() {
             self.redraw |= repo_setup::refresh(&self.host, panel);
             return;
@@ -770,7 +770,7 @@ impl Shell {
             return;
         }
         let (asked, seen) = (&mut self.setup_asked, &mut self.setup_seen);
-        if let Some(panel) = repo_setup::offered(&self.host, root, asked, seen) {
+        if let Some(panel) = repo_setup::offered(&self.host, root, asked, seen, now) {
             self.view.overlay = Some(Overlay::Setup(Box::new(panel)));
             self.redraw = true;
         }

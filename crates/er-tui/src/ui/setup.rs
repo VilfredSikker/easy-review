@@ -269,11 +269,11 @@ fn hints(setup: &RepoSetup, pane: SetupPane, auto: bool) -> Line<'static> {
                     "run setup"
                 };
                 let start = if auto && pane == SetupPane::Offer {
-                    "s"
+                    crate::screen::setup::START_KEY.to_string()
                 } else {
-                    "Enter"
+                    "Enter".to_string()
                 };
-                spans.extend([key(start), dim(verb)]);
+                spans.extend([key(&start), dim(verb)]);
             }
             spans.extend([
                 key("Esc"),

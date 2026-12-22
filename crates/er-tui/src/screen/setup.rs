@@ -1,5 +1,7 @@
 use er_protocol::{RepoSetup, RepoSetupPlan, RepoSetupStatus};
 
+pub const START_KEY: char = 'Y';
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupPane {
     Offer,

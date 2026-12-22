@@ -161,12 +161,16 @@ the summary of what setup wrote. A repository with no GitHub repository is
 unavailable and is not offered. The offer appears by itself once, only for a
 repository never set up or with changed instruction files, and names the commit
 and the agent-call count before anything runs. Because it arrives unasked, no
-default key starts it: the desktop focuses "Not now", and the TUI starts it on
-`s`, not Enter, unless the person opened the panel from the hub, which checks
-the repository again. Closing the offer dismisses it; so does starting a run. The dismissal lives in the service process, not on disk: no
-stored place records "not now" per repository, and adding one is a store-format
-change the owner has not decided, so a dismissed offer comes back the next time
-er starts.
+default key starts it. The desktop focuses "Not now". The TUI ignores every key
+for 700 ms after the offer opens, so a key already on its way is not taken as a
+yes, and then starts it only on `Y`, which no normal-mode key uses; Enter starts
+a run only from a panel the person opened from the hub, which checks the
+repository again. Closing the offer dismisses it; so does starting a run. The
+dismissal lives in the service process, not on disk: no stored place records
+"not now" per repository, and adding one is a store-format change the owner has
+not decided, so a dismissed offer comes back the next time er starts. A desktop
+"Not now" also hides that repository's later offers in that window until er
+restarts.
 
 A run started in the app is the `setup` task (ADR 0074), started by the service
 from the plan it showed, so the front ends write nothing themselves (ADR 0073).

@@ -1,7 +1,7 @@
 use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_github::ports::Ports;
 use er_protocol::{
     RepoSetup, RepoSetupMemory, RepoSetupPlan, RepoSetupRiskRule, RepoSetupStatus,
@@ -14,6 +14,7 @@ use super::tests::{git, key, loaded, path_of, plan_on, rows, settle, shell_frame
 use super::threads_tests::args;
 use super::tui_view::Overlay;
 use crate::input::keys::OverlayAction;
+use crate::screen::setup::START_KEY;
 use crate::screen::view::SetupPane;
 use crate::ui::highlight::Highlighter;
 
@@ -62,6 +63,12 @@ fn offered(shell: &Shell) -> bool {
     panel(shell).is_some_and(|panel| panel.pane() == SetupPane::Offer)
 }
 
+fn expire(shell: &mut Shell) {
+    if let Some(Overlay::Setup(panel)) = shell.view_mut().overlay.as_mut() {
+        panel.quiet_until = Some(std::time::Instant::now());
+    }
+}
+
 fn screen(shell: &mut Shell) -> String {
     rows(&shell_frame(shell, &mut Highlighter::new())).join("\n")
 }
@@ -79,15 +86,40 @@ fn a_repo_never_set_up_offers_setup_once_naming_its_cost_and_starts_nothing() {
         assert!(drawn.contains("acme/widgets"), "{drawn}");
         assert!(drawn.contains("1 instruction file at main@"), "{drawn}");
         assert!(drawn.contains("agent call"), "{drawn}");
-        assert!(drawn.contains("s run setup"), "{drawn}");
+        assert!(drawn.contains("Y run setup"), "{drawn}");
         assert!(!drawn.contains("Enter run setup"), "{drawn}");
         assert!(drawn.contains("not now"), "{drawn}");
         assert!(shell.host().tasks().rows().is_empty());
 
-        shell.handle_key(key(KeyCode::Enter));
-        for _ in 0..5 {
-            shell.tick(std::time::Instant::now());
+        assert!(panel(&shell).is_some_and(|panel| panel.quiet_until.is_some()));
+        if let Some(Overlay::Setup(panel)) = shell.view_mut().overlay.as_mut() {
+            panel.quiet_until =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         }
+        let mut keys = vec![
+            key(KeyCode::Enter),
+            key(KeyCode::Char(' ')),
+            key(KeyCode::Char('s')),
+            key(KeyCode::Char(START_KEY)),
+            KeyEvent::new(KeyCode::Char(START_KEY), KeyModifiers::SHIFT),
+            key(KeyCode::Esc),
+        ];
+        keys.extend("jkqarvgo?".chars().map(|c| key(KeyCode::Char(c))));
+        for pressed in keys {
+            shell.handle_key(pressed);
+            shell.tick(std::time::Instant::now());
+            assert!(
+                offered(&shell),
+                "{pressed:?} in the grace period left the offer"
+            );
+            assert!(
+                shell.host().tasks().rows().is_empty(),
+                "{pressed:?} in the grace period started setup"
+            );
+        }
+        expire(&mut shell);
+        shell.handle_key(key(KeyCode::Enter));
+        shell.tick(std::time::Instant::now());
         assert!(
             offered(&shell),
             "Enter on an offer that opened by itself left it"
@@ -116,6 +148,7 @@ fn the_ai_hub_has_a_repo_setup_row_that_opens_the_panel() {
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = open_on(&repo, storage.path());
         settle(&mut shell, offered);
+        expire(&mut shell);
         shell.handle_key(key(KeyCode::Esc));
 
         shell.handle_key(key(KeyCode::Char('a')));
@@ -335,4 +368,88 @@ fn the_result_draws_the_profile_memory_and_risk_rules_read_only() {
         assert!(drawn.contains(wanted), "{wanted:?} not in\n{drawn}");
     }
     assert!(!drawn.contains("run again"), "{drawn}");
+}
+
+#[test]
+fn the_offer_start_key_is_no_normal_mode_key_in_any_mode_or_panel() {
+    use er_service::front_end::ai::PanelContent;
+    use er_service::front_end::tab_identity::DiffMode;
+    let mut scene = super::golden_tests::section_scene();
+    let modes = [
+        DiffMode::Branch,
+        DiffMode::Unstaged,
+        DiffMode::Staged,
+        DiffMode::History,
+        DiffMode::Conflicts,
+        DiffMode::Hidden,
+        DiffMode::PrDiff,
+        DiffMode::Tour,
+    ];
+    let panels = [
+        None,
+        Some(PanelContent::AiSummary),
+        Some(PanelContent::AgentLog),
+    ];
+    for panel in panels {
+        for focus in [false, true] {
+            scene.state.panel = panel;
+            scene.state.panel_focus = focus;
+            for mode in modes {
+                let mut screen = super::golden_tests::screen_of(&scene);
+                screen.tab.mode = mode;
+                for modifiers in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+                    let pressed = KeyEvent::new(KeyCode::Char(START_KEY), modifiers);
+                    let action = crate::input::keys::key_action(pressed, &screen);
+                    assert_eq!(
+                        action,
+                        crate::input::keys::TuiAction::Noop,
+                        "{START_KEY:?} is bound in {mode:?} with panel {panel:?} focus {focus}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_start_key_starts_an_offer_once_the_grace_period_is_over() {
+    let mut asked = SetupPanel::new(setup(RepoSetupStatus::NeverSetUp), true);
+    asked.quiet_until = Some(std::time::Instant::now() + super::repo_setup::GRACE);
+    for action in [
+        OverlayAction::StartSetup,
+        OverlayAction::SelectRow,
+        OverlayAction::Close,
+    ] {
+        assert_eq!(repo_setup::key(&mut asked, action), SetupStep::Stay);
+    }
+    asked.quiet_until = Some(std::time::Instant::now());
+    assert_eq!(
+        repo_setup::key(&mut asked, OverlayAction::SelectRow),
+        SetupStep::Stay
+    );
+    assert_eq!(
+        repo_setup::key(&mut asked, OverlayAction::StartSetup),
+        SetupStep::Start
+    );
+
+    let scene = super::golden_tests::section_scene();
+    let mut screen = super::golden_tests::screen_of(&scene);
+    screen.chrome.overlay = Some(crate::screen::view::OverlayData::RepoSetup {
+        setup: &asked.setup,
+        pane: SetupPane::Offer,
+        progress: &[],
+        scroll: 0,
+        auto: true,
+    });
+    for modifiers in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+        let pressed = KeyEvent::new(KeyCode::Char(START_KEY), modifiers);
+        assert_eq!(
+            crate::input::keys::key_action(pressed, &screen),
+            crate::input::keys::TuiAction::Overlay(OverlayAction::StartSetup)
+        );
+    }
+    assert_eq!(
+        crate::input::keys::key_action(key(KeyCode::Char('s')), &screen),
+        crate::input::keys::TuiAction::Noop
+    );
 }
