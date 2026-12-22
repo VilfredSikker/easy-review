@@ -125,10 +125,12 @@ impl WorkspaceView {
         self.review_flows.iter().find(|flow| flow.er_dir == er_dir)
     }
 
-    pub fn newest_earlier_deep_run(&self, er_dir: &str) -> Option<&EarlierDeepRun> {
+    pub fn earlier_deep_runs_in(&self, er_dir: &str) -> Vec<&EarlierDeepRun> {
         self.earlier_deep_runs
             .iter()
-            .rfind(|run| run.er_dir == er_dir)
+            .rev()
+            .filter(|run| run.er_dir == er_dir)
+            .collect()
     }
 }
 

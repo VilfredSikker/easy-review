@@ -41,7 +41,7 @@ pub struct FlowFacts {
     live: Option<Box<LiveReviewFlow>>,
     has_diff: bool,
     rounds_counted: bool,
-    earlier: Option<EarlierDeepRun>,
+    earlier: Vec<EarlierDeepRun>,
 }
 
 impl FlowFacts {
@@ -57,14 +57,14 @@ impl FlowFacts {
                 .rounds
                 .as_ref()
                 .is_some_and(|rounds| !rounds.rounds.is_empty()),
-            earlier: None,
+            earlier: Vec::new(),
         }
     }
 
     #[must_use]
-    pub fn with_earlier(self, earlier: Option<&EarlierDeepRun>) -> Self {
+    pub fn with_earlier(self, earlier: Vec<&EarlierDeepRun>) -> Self {
         Self {
-            earlier: earlier.cloned(),
+            earlier: earlier.into_iter().cloned().collect(),
             ..self
         }
     }
@@ -165,10 +165,12 @@ pub fn rows(facts: &FlowFacts) -> Vec<Row> {
         ));
     }
     let idle = !running && !awaiting && !draining;
-    if let Some(earlier) = facts.earlier.as_ref().filter(|_| idle) {
+    for earlier in facts.earlier.iter().filter(|_| idle) {
+        let started: String = earlier.created_at.chars().take(16).collect();
         let about = format!(
-            "{} findings from an earlier Deep review waiting to accept · open results",
-            earlier.awaiting_accept
+            "{} findings waiting to accept from the Deep review of {} UTC · open results",
+            earlier.awaiting_accept,
+            started.replace('T', " ")
         );
         let act = Act::Results {
             er_dir: earlier.er_dir.clone(),
@@ -457,7 +459,7 @@ mod tests {
             live: None,
             has_diff: true,
             rounds_counted,
-            earlier: None,
+            earlier: Vec::new(),
         }
     }
 
@@ -497,15 +499,27 @@ mod tests {
         let earlier = EarlierDeepRun {
             er_dir: "/bucket".into(),
             run_id: "deep-1".into(),
-            created_at: "t0".into(),
+            created_at: "2026-12-01T10:30:00Z".into(),
             awaiting_accept: 3,
         };
-        let shown = rows(&facts(false).with_earlier(Some(&earlier)));
-        let row = shown
+        let older = EarlierDeepRun {
+            run_id: "deep-0".into(),
+            awaiting_accept: 1,
+            ..earlier.clone()
+        };
+        let shown = rows(&facts(false).with_earlier(vec![&earlier, &older]));
+        let offered: Vec<_> = shown
             .iter()
-            .find(|row| row.0 == "Earlier Deep results")
-            .unwrap();
-        assert!(row.1.starts_with("3 findings"), "{}", row.1);
+            .filter(|row| row.0 == "Earlier Deep results")
+            .collect();
+        assert_eq!(offered.len(), 2);
+        assert!(offered[1].1.starts_with("1 findings"), "{}", offered[1].1);
+        let row = offered[0];
+        assert!(
+            row.1.starts_with("3 findings") && row.1.contains("2026-12-01 10:30 UTC"),
+            "{}",
+            row.1
+        );
         assert_eq!(
             row.3,
             Act::Results {
@@ -513,7 +527,7 @@ mod tests {
                 run_id: "deep-1".into()
             }
         );
-        let mut waiting = facts(false).with_earlier(Some(&earlier));
+        let mut waiting = facts(false).with_earlier(vec![&earlier]);
         let mut flow = ReviewFlow::new("a newer diff");
         flow.state = FlowState::AwaitingConfirmation;
         waiting.live = Some(Box::new(LiveReviewFlow {

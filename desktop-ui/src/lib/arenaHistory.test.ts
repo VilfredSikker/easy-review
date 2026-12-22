@@ -6,7 +6,7 @@ import type { ArenaRunView } from "./types/arena";
 
 function snapshot(kind: "models" | "review_flow" | "seeded"): ArenaRunView {
   return {
-    run: { id: "deep-a", config: { run_kind: kind }, reviewers: [{}, {}] },
+    run: { id: "deep-a", status: "complete", config: { run_kind: kind }, reviewers: [{}, {}] },
   } as ArenaRunView;
 }
 
@@ -74,6 +74,14 @@ describe("opening Arena history", () => {
       expect(opened.flowOrigin).toBeNull();
       expect(() => arenaAcceptanceRoute(opened.flowOrigin, "deep-a", ["f1"], opened.snapshot.run.config.run_kind)).toThrow("Start a new Review");
     }
+  });
+
+  it("does not call a Deep run unknown after a passing failure", async () => {
+    const opened = openArenaHistory("deep-a", null, "/a/branch", {
+      loadArena: async () => snapshot("review_flow"),
+      loadFlow: async () => { throw new Error("timed out"); },
+    });
+    await expect(opened).rejects.toThrow("timed out");
   });
 
   it("keeps manual history on the manual acceptance command", async () => {

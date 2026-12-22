@@ -377,7 +377,8 @@ fn earlier_run_after_a_restart(dir: &Path) -> EarlierRun {
         )
         .unwrap();
     events.until(&handle, "the earlier Deep run is published", |view| {
-        view.newest_earlier_deep_run(&run.bucket)
+        view.earlier_deep_runs_in(&run.bucket)
+            .first()
             .is_some_and(|earlier| earlier.run_id == run.run_id && earlier.awaiting_accept == 1)
     });
     EarlierRun {
@@ -433,7 +434,7 @@ fn a_deep_run_is_accepted_after_a_restart_and_a_new_head() {
         let bucket = run.bucket;
         run.events
             .until(&run.handle, "nothing is left to accept", |view| {
-                view.newest_earlier_deep_run(&bucket).is_none()
+                view.earlier_deep_runs_in(&bucket).is_empty()
             });
     });
 }
@@ -456,7 +457,7 @@ fn a_deleted_run_is_no_longer_offered_for_acceptance() {
         let bucket = run.bucket;
         run.events
             .until(&run.handle, "the deleted run is not offered", |view| {
-                view.newest_earlier_deep_run(&bucket).is_none()
+                view.earlier_deep_runs_in(&bucket).is_empty()
             });
     });
 }

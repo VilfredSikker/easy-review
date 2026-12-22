@@ -98,7 +98,9 @@ impl AcceptedOverlay {
             return Ok(None);
         }
         overlay.run_id.clear();
-        overlay.created_at.clear();
+        if same_diff {
+            overlay.created_at.clear();
+        }
         Ok(Some(Self {
             original: snapshot,
             replacement: overlay,

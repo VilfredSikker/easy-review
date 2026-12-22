@@ -1040,3 +1040,31 @@ fn a_failed_fetch_keeps_the_diff_only_guidance() {
     );
     assert_eq!(ask.system_prompt(), before);
 }
+
+#[test]
+fn a_finding_ask_without_a_hunk_finds_it_by_its_line() {
+    let raw = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,1 @@\n-x\n+first\n@@ -40,1 +40,1 @@\n-y\n+second\n";
+    let mut ai = er_core::ai_state::AiState::default();
+    ai.review = Some(
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h", "files": {"a.rs": {"risk": "low", "findings": [
+                {"id": "f-1", "severity": "high", "title": "t", "line_start": 40}
+            ]}}
+        }))
+        .unwrap(),
+    );
+    let tab = AskTab {
+        repo_root: "/repo",
+        base_branch: "main",
+        current_branch: "feature",
+        work_dir: "/repo".into(),
+        shown_root: "/repo".into(),
+        head: None,
+        pr_number: None,
+        files: er_core::diff::parse_diff(raw),
+        raw_diff: None,
+        ai: &ai,
+    };
+    let ask = finding_ask(tab, "f-1").unwrap();
+    assert_eq!(ask.line_content.as_deref(), Some("second"));
+}

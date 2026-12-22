@@ -469,19 +469,26 @@ pub fn finding_ask(tab: AskTab<'_>, finding_id: &str) -> Result<AskContext, Stri
     let ai = tab.ai;
     let FindingFields {
         file,
-        hunk: hunk_idx,
+        hunk,
         line: line_num,
         title,
         description,
     } = lookup_finding_fields(ai, finding_id)?;
-    let line_content = line_num.and_then(|ls| {
-        tab.files
+    let diff_file = tab.files.iter().find(|f| f.path == file);
+    let line_in = |hunk: &er_core::diff::DiffHunk| {
+        (hunk.lines.iter())
+            .find(|line| line_num.is_some() && line.new_num == line_num)
+            .map(|line| line.content.clone())
+    };
+    let hunk_idx = hunk.or_else(|| {
+        diff_file?
+            .hunks
             .iter()
-            .find(|f| f.path == file)
-            .and_then(|df| df.hunks.get(hunk_idx?))
-            .and_then(|h| h.lines.iter().find(|l| l.new_num == Some(ls)))
-            .map(|l| l.content.clone())
+            .position(|hunk| line_in(hunk).is_some())
     });
+    let line_content = diff_file
+        .and_then(|file| file.hunks.get(hunk_idx?))
+        .and_then(line_in);
     let mut thread_body = format!("**Finding:** {title}\n\n{description}");
     if let Some(review) = ai.review.as_ref() {
         if let Some(f) = review

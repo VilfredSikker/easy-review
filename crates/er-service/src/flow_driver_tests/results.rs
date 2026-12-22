@@ -1149,6 +1149,7 @@ fn accepting_after_the_head_moved_beats_only_a_ruling_that_hides_the_finding() {
             let overlay = er_store::kinds::arbiter::load_arbiter_review(&fixture.er_dir).unwrap();
             let verdict = &overlay.verdicts[0];
             assert_eq!(overlay.diff_hash, "a later head");
+            assert_eq!(overlay.created_at, "2099-01-01T00:00:00Z");
             assert_eq!(verdict.verdict, er_core::arbiter::ArbiterRuling::Kept);
             match run_after {
                 Some(run_id) => assert_eq!(overlay.run_id, run_id),

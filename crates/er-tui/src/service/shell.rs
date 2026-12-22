@@ -1581,7 +1581,8 @@ impl Shell {
                     .and_then(|view| view.review_flow(&content.context.er_dir));
                 let earlier = published
                     .as_ref()
-                    .and_then(|view| view.newest_earlier_deep_run(&content.context.er_dir));
+                    .map(|view| view.earlier_deep_runs_in(&content.context.er_dir))
+                    .unwrap_or_default();
                 let flow = flows::FlowFacts::of(content, live).with_earlier(earlier);
                 let root = &content.tab.repo_root;
                 self.host.repo_setups().check(root);

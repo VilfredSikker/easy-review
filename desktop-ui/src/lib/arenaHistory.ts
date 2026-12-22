@@ -12,6 +12,8 @@ export function captureHistoryFlowOrigin(
   return { erDir: snapshot.review_bucket_er_dir, runId: flow.arena_run_id };
 }
 
+const REFUSED = /review-flow run/i;
+
 // ADR 0141
 export async function openArenaHistory(
   runId: string,
@@ -31,7 +33,10 @@ export async function openArenaHistory(
     return { snapshot, flowOrigin };
   }
   const earlier = { erDir: bucketErDir, runId };
-  const owned = await readers.loadFlow(earlier).catch(() => null);
+  const owned = await readers.loadFlow(earlier).catch((error: unknown) => {
+    if (snapshot.run.status !== "complete" || REFUSED.test(String(error))) return null;
+    throw error;
+  });
   if (owned?.run.id !== runId) return { snapshot, flowOrigin: null };
   return { snapshot: owned, flowOrigin: earlier };
 }
