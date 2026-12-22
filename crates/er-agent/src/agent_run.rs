@@ -244,6 +244,24 @@ impl AgentRunHandle {
     }
 }
 
+impl AgentRunHandle {
+    #[cfg(unix)]
+    pub(crate) fn kill_leftover_group(&self) {
+        let pgid = *self.pgid.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(pgid) = pgid.filter(|_| self.is_finished()) else {
+            return;
+        };
+        let group = format!("-{pgid}");
+        if !signal(&pgid.to_string(), "0") && signal(&group, "0") {
+            signal(&group, "TERM");
+            signal(&group, "KILL");
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub(crate) fn kill_leftover_group(&self) {}
+}
+
 impl Drop for AgentRunHandle {
     fn drop(&mut self) {
         if !self.is_finished() {
@@ -268,18 +286,18 @@ fn signal_pid(pid: i32, sig: &str) {
 }
 
 #[cfg(unix)]
-fn signal(target: &str, sig: &str) {
+fn signal(target: &str, sig: &str) -> bool {
     for bin in ["/bin/kill", "/usr/bin/kill"] {
         let ran = Command::new(bin)
             .args(["-s", sig, "--", target])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
-            .is_ok();
-        if ran {
-            return;
+            .status();
+        if let Ok(status) = ran {
+            return status.success();
         }
     }
+    false
 }
 
 #[cfg(windows)]

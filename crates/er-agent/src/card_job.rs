@@ -262,9 +262,7 @@ pub fn run_card_ai_subprocess(
 
 fn finish_reply(mut s: String) -> String {
     const MAX: usize = 8 * 1024;
-    if s.len() > MAX {
-        s.truncate(MAX);
-    }
+    s.truncate(s.floor_char_boundary(MAX));
     let trimmed = s.trim().to_string();
     if trimmed.is_empty() {
         "Pending — invoke via CLI (empty response)".to_string()
@@ -457,13 +455,21 @@ mod tests {
     }
 
     #[test]
+    fn a_long_reply_is_cut_on_a_character_boundary() {
+        let reply = finish_reply("a".repeat(8191) + "\u{2014}tail");
+        assert_eq!(reply, "a".repeat(8191));
+        assert_eq!(finish_reply("b".repeat(9000)).len(), 8192);
+    }
+
+    #[test]
     fn plan_injects_read_tools_for_claude() {
         let mut config = ErConfig::default();
         config.agent.command = "claude".into();
         config.agent.args = vec!["--print".into(), "-p".into(), "{prompt}".into()];
         let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
         assert!(inv.args.iter().any(|a| a == "Read"));
-        assert!(inv.args.iter().any(|a| a.contains("grep")));
+        assert!(inv.args.iter().any(|a| a == "Grep"));
+        assert!(inv.args.iter().any(|a| a == "Glob"));
         assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));
     }
 

@@ -161,7 +161,6 @@ pub fn opencode_readonly_permission_env() -> (String, String) {
         "bash": {
             "*": "deny",
             "grep *": "allow",
-            "rg *": "allow",
             "git grep*": "allow",
             "git show*": "allow",
             "git log*": "allow",
@@ -207,7 +206,6 @@ pub fn opencode_readonly_storage_permission_env(
         "bash": {
             "*": "deny",
             "grep *": "allow",
-            "rg *": "allow",
             "git grep*": "allow",
             "git show*": "allow",
             "git log*": "allow",
@@ -250,6 +248,13 @@ pub fn apply_opencode_readonly_spawn(
     Some(opencode_readonly_permission_env())
 }
 
+const CODEX_WRITE_GRANTS: &[&str] = &[
+    "--full-auto",
+    "--approve-for-me",
+    "--yolo",
+    "--dangerously-bypass-approvals-and-sandbox",
+];
+
 /// Narrow an invocation so the agent cannot write anything.
 ///
 /// Claude is covered by the caller's `--allowedTools` allowlist and OpenCode by
@@ -270,17 +275,26 @@ pub fn apply_opencode_readonly_spawn(
 pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
     match family {
         CliFamily::Codex => {
-            if let Some(index) = args.iter().position(|arg| arg == "--sandbox") {
-                if let Some(value) = args.get_mut(index + 1) {
-                    *value = "read-only".to_string();
+            args.retain(|arg| !CODEX_WRITE_GRANTS.contains(&arg.as_str()));
+            let mut narrowed = false;
+            for index in 0..args.len() {
+                if args[index] == "--sandbox" || args[index] == "-s" {
+                    if let Some(value) = args.get_mut(index + 1) {
+                        *value = "read-only".to_string();
+                        narrowed = true;
+                    }
+                } else if args[index].starts_with("--sandbox=") {
+                    args[index] = "--sandbox=read-only".to_string();
+                    narrowed = true;
                 }
-            } else if !args.iter().any(|arg| arg.starts_with("--sandbox=")) {
+            }
+            if !narrowed {
                 args.push("--sandbox".to_string());
                 args.push("read-only".to_string());
             }
         }
         CliFamily::Cursor => {
-            args.retain(|arg| arg != "--force" && arg != "--yolo");
+            args.retain(|arg| arg != "--force" && arg != "-f" && arg != "--yolo");
             if !args
                 .iter()
                 .any(|arg| arg == "--mode" || arg.starts_with("--mode="))
@@ -398,6 +412,13 @@ pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
         if !args.iter().any(|arg| arg == flag) {
             args.insert(0, flag.to_string());
         }
+    }
+    // ADR 0141
+    if !args
+        .iter()
+        .any(|arg| arg == "--setting-sources" || arg.starts_with("--setting-sources="))
+    {
+        args.splice(0..0, ["--setting-sources".to_string(), "user".to_string()]);
     }
 }
 
@@ -753,7 +774,10 @@ mod tests {
         assert_eq!(parsed["external_directory"]["*"], "deny");
         assert_eq!(parsed["bash"]["*"], "deny");
         assert_eq!(parsed["bash"]["grep *"], "allow");
-        assert_eq!(parsed["bash"]["rg *"], "allow");
+        assert!(
+            parsed["bash"].get("rg *").is_none(),
+            "rg --pre runs a program"
+        );
         assert!(parsed.get("permission").is_none());
     }
 
@@ -802,6 +826,57 @@ mod tests {
     }
 
     #[test]
+    fn apply_readonly_spawn_narrows_every_way_codex_widens_its_sandbox() {
+        for widened in [
+            &["--sandbox=workspace-write"][..],
+            &["-s", "danger-full-access"],
+            &["--dangerously-bypass-approvals-and-sandbox"],
+            &["--full-auto"],
+        ] {
+            let mut args = vec!["exec".to_string()];
+            args.extend(widened.iter().map(|arg| (*arg).to_string()));
+            args.push("{prompt}".to_string());
+            apply_readonly_spawn(CliFamily::Codex, &mut args);
+            let joined = args.join(" ").replace('=', " ");
+            assert!(
+                joined.contains("--sandbox read-only") || joined.contains("-s read-only"),
+                "{widened:?} -> {args:?}"
+            );
+            for left in ["workspace-write", "danger", "--full-auto"] {
+                assert!(!joined.contains(left), "{widened:?} -> {args:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_claude_launch_loads_only_user_settings_unless_the_args_already_choose() {
+        let owned = |args: &[&str]| args.iter().map(|a| (*a).to_string()).collect::<Vec<_>>();
+        let mut args = owned(&["--print", "-p", "{prompt}"]);
+        inject_claude_startup_trim(CliFamily::Claude, &mut args);
+        inject_claude_startup_trim(CliFamily::Claude, &mut args);
+        let sources: Vec<_> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "--setting-sources")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(sources, ["user"], "{args:?}");
+
+        for chosen in [
+            &["--setting-sources", "user,project"][..],
+            &["--setting-sources=user,project"],
+        ] {
+            let mut args = owned(chosen);
+            inject_claude_startup_trim(CliFamily::Claude, &mut args);
+            assert!(args.join(" ").contains("user,project"), "{args:?}");
+            assert!(!args.iter().any(|arg| arg == "user"), "{args:?}");
+        }
+
+        let mut other = owned(&["exec", "{prompt}"]);
+        inject_claude_startup_trim(CliFamily::Codex, &mut other);
+        assert_eq!(other, ["exec", "{prompt}"]);
+    }
+
+    #[test]
     fn apply_readonly_spawn_adds_a_codex_sandbox_when_the_catalog_omits_one() {
         let mut args = vec!["exec".to_string(), "{prompt}".to_string()];
         apply_readonly_spawn(CliFamily::Codex, &mut args);
@@ -821,9 +896,12 @@ mod tests {
             "-p".to_string(),
             "{prompt}".to_string(),
         ];
+        args.push("-f".to_string());
         apply_readonly_spawn(CliFamily::Cursor, &mut args);
         assert!(
-            !args.iter().any(|a| a == "--force" || a == "--yolo"),
+            !args
+                .iter()
+                .any(|a| a == "--force" || a == "-f" || a == "--yolo"),
             "--force permits exactly what plan mode forbids"
         );
         assert!(args

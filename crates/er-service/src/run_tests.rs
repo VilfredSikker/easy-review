@@ -203,6 +203,68 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
 }
 
 #[test]
+fn a_local_questions_run_reads_ers_diff_and_its_answer_lands() -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let script = r#"cd "$ER_JOB_STAGING" && grep -q '^.h0 L2. +a-new' diff-annotated && h=$(cat .diff-tmp.sha256) && sed -e 's/"diff_hash": *"[^"]*"/"diff_hash": "'"$h"'"/' -e 's/why-a-new/why-a-new, answered/' questions.json > next && mv next questions.json && cp questions.json questions.prev.json"#;
+        let host = ServiceHost::new(
+            gated_ports(Arc::default()),
+            agent.write_script_config(script),
+        );
+        let (key, content) = loaded_in(&host, repo, Some(DiffMode::Unstaged))?;
+        let add = Command::AddQuestion {
+            context: content.context.clone(),
+            target: AnnotationTarget {
+                file: "src/a.rs".into(),
+                hunk_idx: 0,
+                line_num: Some(2),
+                line_num_end: None,
+            },
+            body: "why-a-new".into(),
+            side: None,
+            client_id: None,
+            reply_to: None,
+            finding_ref: None,
+        };
+        let workspace = content.context.workspace_key();
+        host.post(&workspace, add).recv_timeout(WAIT)??;
+        let bucket = std::path::PathBuf::from(&content.context.er_dir);
+
+        for command in [
+            crate::tab_commands::TabCommand::Questions,
+            crate::tab_commands::TabCommand::Notes,
+            crate::tab_commands::TabCommand::Summary,
+        ] {
+            let prompt = crate::tab_commands::tab_command_prompt(&content, command)
+                .map_err(|error| anyhow::anyhow!(error.message))?;
+            for shell in ["awk", "git diff", "mkdir"] {
+                anyhow::ensure!(!prompt.contains(shell), "{command:?} asks for {shell}");
+            }
+        }
+
+        host.run(key, RunRequest::Questions)
+            .recv_timeout(WAIT)?
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+        let deadline = Instant::now() + WAIT;
+        while !std::fs::read_to_string(bucket.join("questions.json"))?.contains("answered") {
+            let log: Vec<_> = (host.tasks().bucket_log(&content.context.er_dir).into_iter())
+                .map(|line| line.text)
+                .collect();
+            anyhow::ensure!(
+                Instant::now() < deadline,
+                "the answer never landed: {log:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !bucket.join("diff-tmp").exists(),
+            "a question run replaced the review's prepared diff"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn a_control_for_a_moved_bucket_is_refused() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
         let host = ServiceHost::new(gated_ports(Arc::default()), dir.join("config.toml"));

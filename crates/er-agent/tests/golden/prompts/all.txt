@@ -679,7 +679,7 @@ It uses the same payload shape this kind normally writes, with entries only for 
 Do not write `review.json`, `order.json`, `checklist.json`, `summary.md`, `professor.json` or `experts/<id>.json`; the full review's copies stay untouched.
 ===== reviewed_ref_section =====
 ### Reviewed code
-- This working tree is on another branch: its files are **not** the code under review. Read the reviewed code from `abc123` — `git show abc123:<path>`, `git grep <pattern> abc123`. If that ref is missing, fetch it once: `git fetch origin pull/42/head:abc123`. **Never** `git checkout` / `git switch`: the user is working in this tree.
+- This working tree is on another branch: its files are **not** the code under review. Read the reviewed code from `abc123` — `git show abc123:<path>`, `git grep <pattern> abc123`. If that ref is missing, run `git fetch origin pull/42/head:refs/er/pr-42` once and read from `refs/er/pr-42` instead. **Never** `git checkout` / `git switch`: the user is working in this tree.
 ===== reviewed_ref_section/no_pr =====
 ### Reviewed code
 - This working tree is on another branch: its files are **not** the code under review. Read the reviewed code from `abc123` — `git show abc123:<path>`, `git grep <pattern> abc123`. **Never** `git checkout` / `git switch`: the user is working in this tree.
@@ -2236,10 +2236,8 @@ You are answering code review questions. Read the questions file and the diff, t
 
 1. Read `'/tmp/out'/questions.json`
    - If it doesn't exist or has no unresolved questions: print "No questions to answer" and stop.
-2. Run: `mkdir -p '/tmp/out' && git diff 'main' --unified=3 --no-color --no-ext-diff > '/tmp/out'/diff-tmp`
-3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-4. Read `'/tmp/out'/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
-5. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
+2. Read `'/tmp/out'/diff-annotated` — the diff, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
+3. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
    a. Locate the relevant code in the diff (using `file`, `hunk_index`, `line_start`)
    b. Write a thoughtful answer as a NEW entry appended to the `questions` array:
       ```json
@@ -2257,8 +2255,8 @@ You are answering code review questions. Read the questions file and the diff, t
       }
       ```
    c. Set the original question's `resolved` field to `true`
-6. Write the updated `'/tmp/out'/questions.json`
-7. Back up: `cp '/tmp/out'/questions.json '/tmp/out'/questions.prev.json`
+4. Write the updated `'/tmp/out'/questions.json`, with its top-level `diff_hash` set to the hash in `'/tmp/out'/.diff-tmp.sha256`
+5. Back up: `cp '/tmp/out'/questions.json '/tmp/out'/questions.prev.json`
 
 ## Answer Quality
 
@@ -2367,22 +2365,19 @@ Do not add new review comments in this action.
 
 Target: complete in under 5 minutes.
 ===== build_summary_prompt_local_managed =====
-Summarize the current git diff and write the result to `'/tmp/out'/summary.md`.
+Summarize the current diff and write the result to `'/tmp/out'/summary.md`.
 
 ## Instructions
 
-1. Ensure the output dir exists: `mkdir -p '/tmp/out'`
-2. Run: `git diff 'main' --unified=3 --no-color --no-ext-diff > '/tmp/out'/diff-tmp`
-3. Read `'/tmp/out'/diff-tmp`
-4. Write `'/tmp/out'/summary.md` as 3-5 short markdown paragraphs covering:
+1. Read `'/tmp/out'/diff-tmp` — the diff, already prepared. Do not fetch it again.
+2. Write `'/tmp/out'/summary.md` as 3-5 short markdown paragraphs covering:
    - what changed
    - the most important files or subsystems touched
-   - the main implementation risks or things a reviewer should pay attention to
+   - the main implementation risks or review hotspots
 
 ## Guidelines
 
-- Be concrete and reference actual changes from the diff.
-- Focus on behavior and review relevance, not commit-style fluff.
+- Be concrete and grounded in the diff.
 - Do not write any other files.
 - Do NOT read individual source files — the diff contains everything needed.
 ===== build_summary_prompt_remote =====
@@ -2390,7 +2385,7 @@ Summarize the current GitHub PR diff and write the result to `'/tmp/out'/summary
 
 ## Instructions
 
-1. Read `'/tmp/out'/diff-tmp` — the PR diff, already prepared. Do not fetch it again.
+1. Read `'/tmp/out'/diff-tmp` — the GitHub PR diff, already prepared. Do not fetch it again.
 2. Write `'/tmp/out'/summary.md` as 3-5 short markdown paragraphs covering:
    - what changed
    - the most important files or subsystems touched
@@ -2427,7 +2422,7 @@ You are answering code review questions. Read the questions file and the PR diff
       }
       ```
    c. Set the original question's `resolved` field to `true`
-4. Write the updated `'/tmp/out'/questions.json`
+4. Write the updated `'/tmp/out'/questions.json`, with its top-level `diff_hash` set to the hash in `'/tmp/out'/.diff-tmp.sha256`
 5. Back up: `cp '/tmp/out'/questions.json '/tmp/out'/questions.prev.json`
 
 ## Answer Quality
@@ -2441,16 +2436,14 @@ You are answering code review questions. Read the questions file and the PR diff
 
 Target: complete in under 60 seconds. Read the diff once, answer all questions in-context.
 ===== build_notes_prompt_local_managed =====
-You are addressing code review notes. Read the notes file and diff, implement each unresolved note in the codebase, then update notes.json.
+You are addressing code review notes. Read the notes file and the diff, implement each unresolved note in the codebase, then update notes.json.
 
 ## Instructions
 
 1. Read `'/tmp/out'/notes.json`
    - If it doesn't exist or has no unresolved top-level notes: print "No notes to address" and stop.
-2. Run: `mkdir -p '/tmp/out' && git diff 'main' --unified=3 --no-color --no-ext-diff > '/tmp/out'/diff-tmp`
-3. Annotate with file line numbers: `awk 'BEGIN{h=-1} /^diff --git/{h=-1;hd=1;print;next} hd&&/^\+\+\+/{print;next} hd&&/^---/{print;next} /^@@ /{hd=0;h++;s=$0;sub(/^@@ -[0-9]+(,[0-9]+)? \+/,"",s);sub(/[, ].*/,"",s);n=s-1;t=$0;sub(/^@@ -/,"",t);sub(/[, ].*/,"",t);o=t-1;print "[h" h "] " $0;next} /^\+/{n++;printf "[h%d L%d] %s\n",h,n,$0;next} /^-/{o++;printf "[h%d L-%d] %s\n",h,o,$0;next} /^ /{o++;n++;printf "[h%d L%d] %s\n",h,n,$0;next} {print}' '/tmp/out/diff-tmp' > '/tmp/out/diff-annotated'`
-4. Read `'/tmp/out'/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
-5. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
+2. Read `'/tmp/out'/diff-annotated` — the diff, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
+3. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
    a. Treat `text` as an instruction to implement in the repo (not just a comment to answer)
    b. Locate the relevant code using `file`, `hunk_index`, `line_start`, and the annotated diff
    c. Make the requested code changes in the working tree
@@ -2470,8 +2463,8 @@ You are addressing code review notes. Read the notes file and diff, implement ea
       }
       ```
    e. Set the original note's `resolved` field to `true`
-6. Write the updated `'/tmp/out'/notes.json`
-7. Back up: `cp '/tmp/out'/notes.json '/tmp/out'/notes.prev.json`
+4. Write the updated `'/tmp/out'/notes.json`, with its top-level `diff_hash` set to the hash in `'/tmp/out'/.diff-tmp.sha256`
+5. Back up: `cp '/tmp/out'/notes.json '/tmp/out'/notes.prev.json`
 
 ## Quality
 
@@ -2483,7 +2476,7 @@ You are addressing code review notes. Read the notes file and diff, implement ea
 
 Target: complete in under 90 seconds. Read the diff once, address all notes in-context.
 ===== build_notes_prompt_remote =====
-You are addressing code review notes. Read the notes file and PR diff, implement each unresolved note in the codebase, then update notes.json.
+You are addressing code review notes. Read the notes file and the PR diff, implement each unresolved note in the codebase, then update notes.json.
 
 ## Instructions
 
@@ -2510,7 +2503,7 @@ You are addressing code review notes. Read the notes file and PR diff, implement
       }
       ```
    e. Set the original note's `resolved` field to `true`
-4. Write the updated `'/tmp/out'/notes.json`
+4. Write the updated `'/tmp/out'/notes.json`, with its top-level `diff_hash` set to the hash in `'/tmp/out'/.diff-tmp.sha256`
 5. Back up: `cp '/tmp/out'/notes.json '/tmp/out'/notes.prev.json`
 
 ## Quality

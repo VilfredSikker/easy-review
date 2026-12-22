@@ -3,7 +3,7 @@ use er_core::tab_identity::DiffMode;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
-use crate::runs::{agent, target, RunTab};
+use crate::runs::{agent_on_diff, target, RunTab};
 use crate::tasks::{self, refused};
 
 pub fn questions(run: &RunTab<'_>) -> Result<(), ErError> {
@@ -38,15 +38,20 @@ impl TabCommand {
 fn tab_command(run: &RunTab<'_>, command: TabCommand) -> Result<(), ErError> {
     let prompt = tab_command_prompt(run.content, command)?;
     let content = run.content;
-    if content.context.is_remote {
+    let inputs = if content.context.is_remote {
         prepare_remote_diff(run)?;
-    }
+        None
+    } else {
+        let scope = content.tab.mode.git_mode();
+        let raw = crate::runs::review_raw(&run.hooks.ports, content, scope)?;
+        Some(er_core::prepared_diff::ScopedInputs::new(&raw, &[]))
+    };
     let target = target(
         content,
         content.context.er_dir.clone(),
         content.context.scope.clone(),
     );
-    agent(run, target, command.name(), &prompt)
+    agent_on_diff(run, target, command.name(), &prompt, inputs)
 }
 
 fn prepare_remote_diff(run: &RunTab<'_>) -> Result<(), ErError> {
@@ -95,7 +100,7 @@ pub fn tab_command_prompt(content: &TabContent, command: TabCommand) -> Result<S
         TabCommand::Notes => prompts::build_notes_prompt_local_managed,
         TabCommand::Summary => prompts::build_summary_prompt_local_managed,
     };
-    Ok(local(&tab.base_branch, tab.mode.git_mode(), output_dir))
+    Ok(local(output_dir))
 }
 
 /// Held on the host, so it shows in the rows and the bucket's log.

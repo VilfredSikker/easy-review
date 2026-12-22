@@ -371,6 +371,16 @@ pub(crate) fn agent(
     name: &str,
     prompt: &str,
 ) -> Result<(), ErError> {
+    agent_on_diff(run, target, name, prompt, None)
+}
+
+pub(crate) fn agent_on_diff(
+    run: &RunTab<'_>,
+    target: BackgroundTaskTarget,
+    name: &str,
+    prompt: &str,
+    inputs: Option<er_core::prepared_diff::ScopedInputs>,
+) -> Result<(), ErError> {
     let content = run.content;
     let config = (run.hooks.config)();
     let (repo_root, er_dir) = (target.repo_root.clone(), target.er_dir.clone());
@@ -378,6 +388,7 @@ pub(crate) fn agent(
         agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
             name,
             prompt,
+            inputs,
             repo_root,
             er_dir,
             is_remote: content.context.is_remote,

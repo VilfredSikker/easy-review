@@ -343,7 +343,7 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_questions_prompt_local_managed",
-            p::build_questions_prompt_local_managed("main", "branch", "/tmp/out"),
+            p::build_questions_prompt_local_managed("/tmp/out"),
         ),
         (
             "build_validate_prompt_prepared_diff/seeded",
@@ -359,7 +359,7 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_summary_prompt_local_managed",
-            p::build_summary_prompt_local_managed("main", "branch", "/tmp/out"),
+            p::build_summary_prompt_local_managed("/tmp/out"),
         ),
         (
             "build_summary_prompt_remote",
@@ -371,7 +371,7 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "build_notes_prompt_local_managed",
-            p::build_notes_prompt_local_managed("main", "branch", "/tmp/out"),
+            p::build_notes_prompt_local_managed("/tmp/out"),
         ),
         (
             "build_notes_prompt_remote",

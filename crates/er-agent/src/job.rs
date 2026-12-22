@@ -1,9 +1,9 @@
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::process::ExitStatus;
-use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::agent_run::AgentRunHandle;
 use crate::agent_slots::{self, Workload};
@@ -226,15 +226,12 @@ impl JobRunner {
                 "provider stdout was not piped"
             )));
         };
-        let progress_out = progress.clone();
-        let handle_out = Arc::clone(&handle);
-        let stdout_reader = std::thread::spawn(move || {
-            read_progress_lines(stdout, progress_out, &handle_out, true)
-        });
-        let handle_err = Arc::clone(&handle);
-        let stderr_reader = std::thread::spawn(move || {
-            stderr.and_then(|pipe| read_progress_lines(pipe, progress, &handle_err, false))
-        });
+        let (events_tx, events) = std::sync::mpsc::sync_channel(PIPE_QUEUE);
+        let mut output = RunOutput::new(progress);
+        output.read(stdout, &events_tx, PipeEvent::Stdout);
+        if let Some(stderr) = stderr {
+            output.read(stderr, &events_tx, PipeEvent::Stderr);
+        }
 
         let Some(child) = handle.take_child(id) else {
             handle.kill();
@@ -242,11 +239,14 @@ impl JobRunner {
                 "provider: lost its own child"
             )));
         };
-        let status = handle
-            .wait_for(child)
+        let waiter = Arc::clone(&handle);
+        std::thread::spawn(move || {
+            let _ = events_tx.send(PipeEvent::Exited(waiter.wait_for(child)));
+        });
+        let status = output
+            .collect(&events, &handle)
             .map_err(|error| JobError::Spawn(error.into()))?;
-        let stdout = stdout_reader.join().ok().flatten();
-        let stderr = stderr_reader.join().ok().flatten();
+        let (stdout, stderr) = output.finish(&handle);
         if let Some(timer) = timer.as_mut() {
             timer.mark_finished();
         }
@@ -257,12 +257,11 @@ impl JobRunner {
         if handle.is_cancelled() {
             return Err(JobError::Cancelled);
         }
-        let stdout = stdout.unwrap_or_default();
         let text = decode_final_text(&stdout, provider.protocol);
         Ok(JobOutput {
             text,
             stdout,
-            stderr: stderr.unwrap_or_default(),
+            stderr,
             status,
         })
     }
@@ -476,33 +475,185 @@ fn send_progress(
     }
 }
 
-fn read_progress_lines(
-    pipe: impl Read,
-    progress: Option<SyncSender<JobProgress>>,
-    run: &AgentRunHandle,
-    stdout: bool,
-) -> Option<String> {
-    let mut reader = BufReader::new(pipe);
-    let mut seen = Vec::new();
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+const PIPE_QUEUE: usize = 64;
+const PIPE_POLL: Duration = Duration::from_millis(50);
+const LEFTOVER_QUIET: Duration = Duration::from_secs(2);
+const LEFTOVER_LIMIT: Duration = Duration::from_secs(10);
+const LEFTOVER_KILLED: Duration = Duration::from_secs(1);
+
+enum PipeEvent {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+    Closed,
+    Exited(std::io::Result<ExitStatus>),
+}
+
+#[derive(Default)]
+struct Lines {
+    seen: Vec<u8>,
+    sent: usize,
+}
+
+impl Lines {
+    fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+        let mut scanned = self.seen.len();
+        self.seen.extend_from_slice(chunk);
+        let mut lines = Vec::new();
+        while let Some(at) = self.seen[scanned..].iter().position(|byte| *byte == b'\n') {
+            scanned += at + 1;
+            lines.push(self.take_to(scanned));
         }
-        seen.extend_from_slice(&line);
-        let text = String::from_utf8_lossy(&line).to_string();
-        let event = if stdout {
-            JobProgress::StdoutLine(text)
-        } else {
-            JobProgress::StderrLine(text)
-        };
-        if !send_progress(progress.as_ref(), event, run) {
-            return None;
+        lines
+    }
+
+    fn take_to(&mut self, end: usize) -> String {
+        let line = String::from_utf8_lossy(&self.seen[self.sent..end]).into_owned();
+        self.sent = end;
+        line
+    }
+
+    fn unended(&mut self) -> Option<String> {
+        (self.sent < self.seen.len()).then(|| self.take_to(self.seen.len()))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.seen).into_owned()
+    }
+}
+
+struct RunOutput {
+    progress: Option<SyncSender<JobProgress>>,
+    open: usize,
+    stdout: Lines,
+    stderr: Lines,
+}
+
+impl RunOutput {
+    fn new(progress: Option<SyncSender<JobProgress>>) -> Self {
+        Self {
+            progress,
+            open: 0,
+            stdout: Lines::default(),
+            stderr: Lines::default(),
         }
     }
-    Some(String::from_utf8_lossy(&seen).to_string())
+
+    fn read(
+        &mut self,
+        pipe: impl Read + Send + 'static,
+        events: &SyncSender<PipeEvent>,
+        event: fn(Vec<u8>) -> PipeEvent,
+    ) {
+        self.open += 1;
+        let events = events.clone();
+        std::thread::spawn(move || forward_pipe(pipe, &events, event));
+    }
+
+    // ADR 0078
+    fn collect(
+        &mut self,
+        events: &Receiver<PipeEvent>,
+        run: &AgentRunHandle,
+    ) -> std::io::Result<ExitStatus> {
+        let status = loop {
+            match events.recv() {
+                Ok(PipeEvent::Exited(status)) => break status?,
+                Ok(event) => self.take(event, run),
+                Err(_) => return Err(std::io::Error::other("the run's waiter ended early")),
+            }
+        };
+        if !run.is_cancelled() {
+            self.drain(events, run, LEFTOVER_QUIET, LEFTOVER_LIMIT);
+        }
+        if self.open > 0 {
+            run.kill_leftover_group();
+            self.drain(events, run, LEFTOVER_KILLED, LEFTOVER_KILLED);
+        }
+        Ok(status)
+    }
+
+    fn drain(
+        &mut self,
+        events: &Receiver<PipeEvent>,
+        run: &AgentRunHandle,
+        quiet: Duration,
+        limit: Duration,
+    ) {
+        let cancelled = run.is_cancelled();
+        let started = Instant::now();
+        let mut last = started;
+        while self.open > 0 && last.elapsed() < quiet && started.elapsed() < limit {
+            match events.recv_timeout(PIPE_POLL) {
+                Ok(event) => {
+                    self.take(event, run);
+                    last = Instant::now();
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if run.is_cancelled() && !cancelled {
+                return;
+            }
+        }
+    }
+
+    fn take(&mut self, event: PipeEvent, run: &AgentRunHandle) {
+        match event {
+            PipeEvent::Stdout(chunk) => {
+                let lines = self.stdout.push(&chunk);
+                self.tell(lines, JobProgress::StdoutLine, run);
+            }
+            PipeEvent::Stderr(chunk) => {
+                let lines = self.stderr.push(&chunk);
+                self.tell(lines, JobProgress::StderrLine, run);
+            }
+            PipeEvent::Closed => self.open = self.open.saturating_sub(1),
+            PipeEvent::Exited(_) => {}
+        }
+    }
+
+    fn tell(
+        &mut self,
+        lines: impl IntoIterator<Item = String>,
+        event: fn(String) -> JobProgress,
+        run: &AgentRunHandle,
+    ) {
+        for line in lines {
+            if !send_progress(self.progress.as_ref(), event(line), run) {
+                self.progress = None;
+            }
+        }
+    }
+
+    fn finish(mut self, run: &AgentRunHandle) -> (String, String) {
+        let rest = self.stdout.unended();
+        self.tell(rest, JobProgress::StdoutLine, run);
+        let rest = self.stderr.unended();
+        self.tell(rest, JobProgress::StderrLine, run);
+        (self.stdout.text(), self.stderr.text())
+    }
+}
+
+fn forward_pipe(
+    mut pipe: impl Read,
+    events: &SyncSender<PipeEvent>,
+    event: fn(Vec<u8>) -> PipeEvent,
+) {
+    let mut buffer = [0; 8192];
+    loop {
+        match pipe.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if events.send(event(buffer[..read].to_vec())).is_err() {
+                    let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+                    return;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    let _ = events.send(PipeEvent::Closed);
 }
 
 fn substituted_args(args: &[String], prompt: &str) -> Vec<String> {
@@ -1126,6 +1277,144 @@ mod tests {
         let result = handle.join().expect("the waiter returns");
         assert!(matches!(result, Err(JobError::Cancelled)), "{result:?}");
         assert!(!marker.exists(), "a stopped waiter still ran its job");
+    }
+
+    #[cfg(unix)]
+    struct Leftover {
+        pid: String,
+        stop: Arc<AgentRunHandle>,
+        done: std::sync::mpsc::Receiver<Result<JobOutput, JobError>>,
+        progress: std::sync::mpsc::Receiver<JobProgress>,
+        _guard: GrandchildGuard,
+    }
+
+    #[cfg(unix)]
+    fn run_leaving_a_child(dir: &std::path::Path, setup: &str) -> Leftover {
+        let pid_file = dir.join("pid");
+        let script = format!(
+            "{setup} sleep 30 & echo $! > '{pid}.tmp'; mv '{pid}.tmp' '{pid}'; printf ready",
+            pid = pid_file.display()
+        );
+        let mut spec = prompt_spec("sh", vec!["-c".into(), script], dir);
+        spec.provider.timeout = Duration::from_secs(20);
+        let stop = AgentRunHandle::new();
+        let handle = Arc::clone(&stop);
+        let (progress_tx, progress) = std::sync::mpsc::sync_channel(16);
+        let (done_tx, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = JobRunner::new(1, 1).run_controlled(
+                &spec,
+                JobRun {
+                    handle,
+                    progress: Some(progress_tx),
+                    timer: None,
+                },
+            );
+            let _ = done_tx.send(result);
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !pid_file.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the child never started"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pid = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .to_string();
+        Leftover {
+            _guard: GrandchildGuard(pid.parse().ok()),
+            pid,
+            stop,
+            done,
+            progress,
+        }
+    }
+
+    #[cfg(unix)]
+    fn assert_progress_closed(progress: &std::sync::mpsc::Receiver<JobProgress>) {
+        let mut lines = Vec::new();
+        loop {
+            match progress.recv_timeout(Duration::from_secs(1)) {
+                Ok(line) => lines.push(line),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("a leftover reader still holds the progress sender")
+                }
+            }
+        }
+        assert_eq!(lines, [JobProgress::StdoutLine("ready".into())]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_ends_when_a_leftover_child_holds_its_stdout() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let run = run_leaving_a_child(dir.path(), "");
+
+        let output = run
+            .done
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the job waits for the leftover child")
+            .expect("the job succeeded");
+
+        assert_eq!(output.text, "ready");
+        assert_eq!(agent_slots::active_count(), 0, "the slot leaked");
+        assert_progress_closed(&run.progress);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while pid_alive(&run.pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!pid_alive(&run.pid), "the leftover child was not killed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_ends_when_the_leftover_child_left_its_group() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let run = run_leaving_a_child(dir.path(), "set -m;");
+
+        let output = run
+            .done
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the job waits for a child outside its group")
+            .expect("the job succeeded");
+
+        assert_eq!(output.text, "ready");
+        assert_eq!(agent_slots::active_count(), 0, "the slot leaked");
+        assert_progress_closed(&run.progress);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_reaches_a_job_whose_leader_already_exited() {
+        let _serial = agent_slots::test_serial();
+        let dir = tempfile::tempdir().unwrap();
+        let run = run_leaving_a_child(dir.path(), "");
+        std::thread::sleep(Duration::from_millis(400));
+
+        let stopped = std::time::Instant::now();
+        run.stop.kill();
+        let result = run
+            .done
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stop did nothing");
+
+        assert!(matches!(result, Err(JobError::Cancelled)), "{result:?}");
+        assert!(
+            stopped.elapsed() < Duration::from_secs(1),
+            "the stop waited out the grace: {:?}",
+            stopped.elapsed()
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while pid_alive(&run.pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!pid_alive(&run.pid), "the leftover child survived the stop");
     }
 
     #[cfg(unix)]

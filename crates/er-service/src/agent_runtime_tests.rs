@@ -111,6 +111,34 @@ fn what_the_runtime_resolves_versus_what_card_ai_resolves() {
     );
 }
 
+#[test]
+fn a_card_ask_on_the_stock_cursor_and_codex_providers_cannot_write() {
+    let mut config = ErConfig::default();
+    crate::config::supplement_ai_hub(&mut config.ai_hub);
+    let args = |provider: &str| {
+        er_agent::card_job::plan_card_ai_invocation(
+            &config,
+            Some(provider),
+            None,
+            None,
+            "/repo".into(),
+        )
+        .args
+    };
+    let cursor = args("cursor");
+    assert!(has_option_value(&cursor, "--mode", "plan"), "{cursor:?}");
+    assert!(!cursor.iter().any(|arg| arg == "--force"), "{cursor:?}");
+    let codex = args("codex");
+    assert!(
+        has_option_value(&codex, "--sandbox", "read-only"),
+        "{codex:?}"
+    );
+    assert!(
+        !codex.iter().any(|arg| arg == "workspace-write"),
+        "{codex:?}"
+    );
+}
+
 fn codex_config() -> ErConfig {
     let mut config = ErConfig::default();
     crate::config::supplement_ai_hub(&mut config.ai_hub);
