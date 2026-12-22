@@ -300,6 +300,7 @@ fn summarize(context: &TabContext, github: &Arc<FakeGitHub>) -> anyhow::Result<V
     let run = launch_agent_prompt(AgentPromptRequest {
         name: "summary",
         prompt: "summarize",
+        inputs: None,
         repo_root: context.repo_root.clone(),
         er_dir: context.er_dir.clone(),
         is_remote: context.is_remote,

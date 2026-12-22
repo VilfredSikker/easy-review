@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::LazyLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::ThemeSet;
 use syntect::parsing::{SyntaxDefinition, SyntaxSet};
@@ -41,8 +42,8 @@ const MAX_CACHE_SIZE: usize = 10_000;
 const EVICT_COUNT: usize = MAX_CACHE_SIZE / 4;
 
 pub struct Highlighter {
-    syntax_set: SyntaxSet,
-    theme_set: ThemeSet,
+    syntax_set: &'static SyntaxSet,
+    theme_set: &'static ThemeSet,
     cache: HashMap<u64, CachedLine>,
     gen: u64,
     file_sniff: HashMap<String, Option<String>>,
@@ -50,21 +51,27 @@ pub struct Highlighter {
     pub longest_parsed: usize,
 }
 
+static THEMES: LazyLock<ThemeSet> = LazyLock::new(|| {
+    let mut theme_set = ThemeSet::load_defaults();
+    let extra: ThemeSet = (&two_face::theme::extra()).into();
+    theme_set.themes.extend(extra.themes);
+    theme_set
+});
+
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(|| {
+    let mut builder = two_face::syntax::extra_newlines().into_builder();
+    const SVELTE_SYNTAX: &str = include_str!("syntaxes/Svelte.sublime-syntax");
+    if let Ok(def) = SyntaxDefinition::load_from_str(SVELTE_SYNTAX, true, None) {
+        builder.add(def);
+    }
+    builder.build()
+});
+
 impl Highlighter {
     pub fn new() -> Self {
-        let mut theme_set = ThemeSet::load_defaults();
-        let extra: ThemeSet = (&two_face::theme::extra()).into();
-        theme_set.themes.extend(extra.themes);
-
-        let mut builder = two_face::syntax::extra_newlines().into_builder();
-        const SVELTE_SYNTAX: &str = include_str!("syntaxes/Svelte.sublime-syntax");
-        if let Ok(def) = SyntaxDefinition::load_from_str(SVELTE_SYNTAX, true, None) {
-            builder.add(def);
-        }
-
         Self {
-            syntax_set: builder.build(),
-            theme_set,
+            syntax_set: &SYNTAXES,
+            theme_set: &THEMES,
             cache: HashMap::new(),
             gen: 0,
             file_sniff: HashMap::new(),
@@ -181,7 +188,7 @@ impl Highlighter {
         {
             self.longest_parsed = self.longest_parsed.max(input.len());
         }
-        match hl.highlight_line(&input, &self.syntax_set) {
+        match hl.highlight_line(&input, self.syntax_set) {
             Ok(ranges) => {
                 self.gen += 1;
                 let current_gen = self.gen;

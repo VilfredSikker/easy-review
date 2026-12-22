@@ -506,6 +506,13 @@ mod tests {
                 er_dir: tmp.path().join("bucket").to_string_lossy().into_owned(),
                 is_remote: false,
                 remote_repo: None,
+                post_context: CommentPostContext {
+                    repo_root: tmp.path().to_string_lossy().into_owned(),
+                    is_remote: false,
+                    remote_repo: None,
+                    pr_number: None,
+                    local_branch_view: None,
+                },
                 config: &config,
                 selection: er_core::config::AiSelection::default(),
                 git: ports.git.clone(),

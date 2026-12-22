@@ -780,7 +780,7 @@ fn rerun_reviews_its_view(
             let agent = Agent::in_dir(dir);
             let prompt = dir.join("prompt");
             let script = format!(
-                r#"printf '%s' "$1" > "{}"; n=0; while [ ! -e "{}" ] && [ -d "{}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done"#,
+                r#"printf '%s' "$1" > "{0}.part"; mv "{0}.part" "{0}"; n=0; while [ ! -e "{1}" ] && [ -d "{2}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done"#,
                 prompt.display(),
                 agent.first.display(),
                 agent.settings.display(),
