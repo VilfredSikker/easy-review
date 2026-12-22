@@ -62,7 +62,7 @@ enum Commands {
         /// Keep managed review storage (`…/easy-review`)
         #[arg(long)]
         keep_data: bool,
-        /// Keep `~/.config/er`
+        /// Keep `config.toml` and `agents.toml` (backups included), and `~/.config/er`
         #[arg(long)]
         keep_config: bool,
         /// Keep the `er` binary and desktop app bundle

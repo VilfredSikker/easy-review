@@ -943,6 +943,43 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
 }
 
 #[test]
+fn a_publish_reads_no_analytics_bucket_that_did_not_change() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let store = ArtifactStore::new(er_store::root::storage_root());
+        let repo = Slug::new(&er_core::slug::repo_storage_slug("acme", "widgets")).unwrap();
+        let mut paths = Vec::new();
+        for number in 1..=3 {
+            let scope = Scope::Pr {
+                repo: repo.clone(),
+                number,
+            };
+            let key = ArtifactKey::<ReviewRounds>::new(scope, ()).unwrap();
+            store.write(&key, &ReviewRounds::default()).unwrap();
+            paths.push(store.path(&key));
+        }
+        let (_, first) = owner.analytics(remote);
+        assert_eq!(first.unreadable_buckets, 0);
+        for path in &paths {
+            let before = std::fs::metadata(path).unwrap();
+            let len = usize::try_from(before.len()).unwrap();
+            std::fs::write(path, "x".repeat(len)).unwrap();
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(before.modified().unwrap()).unwrap();
+        }
+
+        assert!(owner.publish().is_empty(), "an unchanged bucket was read");
+
+        std::fs::write(&paths[0], "changed").unwrap();
+        assert_eq!(owner.publish().len(), 1);
+        let (_, second) = owner.analytics(remote);
+        assert_eq!(second.unreadable_buckets, 3);
+    });
+}
+
+#[test]
 fn an_edit_to_read_memory_moves_its_key_at_the_next_publish_and_only_then() {
     in_storage(|| {
         let owner = owner();

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use std::path::Path;
 
 pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
@@ -17,9 +17,25 @@ pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
         std::fs::set_permissions(staged.path(), std::fs::Permissions::from_mode(0o755))?;
     }
     staged.as_file().sync_all()?;
+    let staged = staged.into_temp_path();
+    runs_here(&staged)?;
     staged
         .persist(target)
         .map_err(|e| anyhow!("replace {}: {}", target.display(), e.error))?;
+    Ok(())
+}
+
+fn runs_here(bin: &Path) -> Result<()> {
+    let output = crate::os_launch::version_of(bin)
+        .context("the downloaded er does not start on this machine; the installed one is kept")?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        let said = said.lines().next().unwrap_or_default();
+        bail!(
+            "the downloaded er does not run on this machine ({}); the installed one is kept. {said}",
+            output.status
+        );
+    }
     Ok(())
 }
 
@@ -27,18 +43,42 @@ pub fn replace_executable(target: &Path, new_bin: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    const RUNS: &str = "#!/bin/sh\nexit 0\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_binary_that_cannot_run_leaves_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("er");
+        std::fs::write(&target, b"old").unwrap();
+        let new_bin = dir.path().join("downloaded");
+        for broken in [
+            "#!/bin/sh\necho 'GLIBC_2.99 not found' >&2\nexit 127\n",
+            "\u{7f}ELF not for this machine",
+        ] {
+            std::fs::write(&new_bin, broken).unwrap();
+
+            let error = replace_executable(&target, &new_bin).unwrap_err();
+
+            assert!(format!("{error:#}").contains("is kept"), "{error:#}");
+            assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn replace_swaps_contents_and_marks_executable() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("er");
         std::fs::write(&target, b"old").unwrap();
         let new_bin = dir.path().join("downloaded");
-        std::fs::write(&new_bin, b"new").unwrap();
+        std::fs::write(&new_bin, RUNS).unwrap();
 
         replace_executable(&target, &new_bin).unwrap();
 
-        assert_eq!(std::fs::read(&target).unwrap(), b"new");
-        #[cfg(unix)]
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), RUNS);
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(&target).unwrap().permissions().mode();

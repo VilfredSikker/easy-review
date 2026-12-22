@@ -6,9 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  # npm publish authenticates with OIDC trusted publishing (no token).
-  id-token: write
+  contents: read
 
 jobs:
   build:
@@ -22,7 +20,7 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-22.04
 
     steps:
       - uses: actions/checkout@v4
@@ -65,15 +63,8 @@ jobs:
     # A real signing failure (expired certificate, notary outage) must not take
     # the release down — the release job tolerates a missing DMG.
     continue-on-error: true
-    # Job-level so the step `if:` conditions can read them; a step's own `env`
-    # is not visible to its own `if`.
     env:
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      HAS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -88,8 +79,8 @@ jobs:
       - name: Install Tauri CLI
         # Gated with the rest: no certificate, no DMG, so don't spend minutes
         # building a CLI nothing will use.
-        if: env.APPLE_CERTIFICATE != ''
-        run: cargo install tauri-cli --locked --version "^2.0"
+        if: env.HAS_CERTIFICATE == 'true'
+        run: cargo install tauri-cli --locked --version 2.11.1
 
       - name: Import Developer ID certificate
         # `tauri-sign-release.sh` finds the identity with `security find-identity`,
@@ -99,7 +90,10 @@ jobs:
         #
         # APPLE_CERTIFICATE is the base64 of an exported Developer ID Application
         # .p12; APPLE_CERTIFICATE_PASSWORD is the password set during that export.
-        if: env.APPLE_CERTIFICATE != ''
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
           KEYCHAIN="$RUNNER_TEMP/er-signing.keychain-db"
@@ -127,11 +121,13 @@ jobs:
         # Gated on the certificate rather than left to fail: without it the build
         # burns ten minutes only to die at codesign. No certificate, no DMG, and
         # the upload below tolerates the absence.
-        if: env.APPLE_CERTIFICATE != ''
-        # Step-level, unlike the Apple secrets: no `if:` reads it, and this keeps
-        # the updater key away from the other steps and actions in the job.
-        # Without it the release has no latest.json (DEVELOPMENT.md).
+        if: env.HAS_CERTIFICATE == 'true'
+        # Without the updater key the release has no latest.json (DEVELOPMENT.md).
         env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ER_SKIP_DMG=0 ER_SKIP_INSTALL=1 ./scripts/tauri-sign-release.sh
@@ -158,6 +154,8 @@ jobs:
     name: Create Release
     needs: [build, build-desktop]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -241,6 +239,9 @@ jobs:
     name: Publish easy-review-mcp to npm
     needs: release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     # Opt-in: set repo variable PUBLISH_NPM=true. Publishing authenticates with
     # npm trusted publishing (OIDC), configured per package on npmjs.com for
     # this repo and release.yml. A token secret expired silently and every

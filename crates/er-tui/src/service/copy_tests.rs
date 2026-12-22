@@ -375,6 +375,46 @@ fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
     });
 }
 
+#[test]
+fn a_terminal_editor_leaves_a_whole_frame_behind_it() {
+    use ratatui::backend::{Backend, TestBackend};
+    use ratatui::buffer::Cell;
+    let repo = fixture(1);
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        let mut highlighter = crate::ui::highlight::Highlighter::new();
+        let mut terminal =
+            ratatui::Terminal::new(TestBackend::new(100, 20)).unwrap_or_else(|e| panic!("{e}"));
+        let mut paint = |shell: &mut Shell, scribble: bool| {
+            if scribble {
+                let mark = Cell::new("~");
+                let cells = (0..100).flat_map(|x| (0..20).map(move |y| (x, y)));
+                terminal
+                    .backend_mut()
+                    .draw(cells.map(|(x, y)| (x, y, &mark)))
+                    .unwrap_or_else(|e| panic!("{e}"));
+            }
+            shell
+                .paint(&mut terminal, &mut highlighter)
+                .unwrap_or_else(|e| panic!("{e}"));
+            terminal.backend().buffer().clone()
+        };
+        let before = paint(&mut shell, false);
+        shell
+            .recorder
+            .uses_the_screen
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        shell.take_redraw();
+
+        shell.handle_key(key(KeyCode::Char('e')));
+
+        assert!(shell.take_redraw(), "the editor's screen stayed up");
+        assert_eq!(paint(&mut shell, true), before);
+    });
+}
+
 fn seed_second(dir: &str, hash: &str) {
     let finding = serde_json::json!({
         "id": "f2", "severity": "medium", "title": "Second file",

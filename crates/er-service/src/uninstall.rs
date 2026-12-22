@@ -167,11 +167,9 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     if opts.remove_data {
         // The base holds both the old data and `v1/`, so one target removes
         // everything the product wrote.
-        push_unique(
-            &mut targets,
-            UninstallKind::Data,
-            er_store::root::storage_base(),
-        );
+        for path in storage_targets(!opts.remove_config) {
+            push_unique(&mut targets, UninstallKind::Data, path);
+        }
         for dir in bundle_data_dirs() {
             push_unique(&mut targets, UninstallKind::Data, dir);
         }
@@ -193,6 +191,58 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     }
 
     targets
+}
+
+fn storage_targets(keep_config: bool) -> Vec<PathBuf> {
+    let base = er_store::root::storage_base();
+    if !keep_config {
+        return vec![base];
+    }
+    let root = er_store::root::storage_root();
+    let config = er_store::config_home::managed_config_path();
+    storage_targets_around_config(&base, &root, &config)
+}
+
+fn storage_targets_around_config(base: &Path, root: &Path, config: &Path) -> Vec<PathBuf> {
+    let agents = er_store::config_home::agents_path(config);
+    let mut dirs = vec![base];
+    if root != base {
+        dirs.push(root);
+    }
+    let mut keeps_any = false;
+    let mut targets = Vec::new();
+    for dir in dirs {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                keeps_any |= error.kind() != std::io::ErrorKind::NotFound;
+                continue;
+            }
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path == config || path == agents || is_config_file(&path) {
+                keeps_any = true;
+            } else if path != root {
+                targets.push(path);
+            }
+        }
+    }
+    if !keeps_any {
+        return vec![base.to_path_buf()];
+    }
+    targets.sort();
+    targets
+}
+
+fn is_config_file(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    ["config.toml", er_store::config_home::AGENTS_FILE]
+        .iter()
+        .filter_map(|file| name.strip_prefix(file))
+        .any(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 pub fn existing_targets(opts: &UninstallOptions) -> Vec<UninstallTarget> {
@@ -693,6 +743,83 @@ mod tests {
         assert_eq!(
             er_store::root::storage_root_from(None, Some(data_dir.clone()), None),
             er_store::root::storage_base_from(None, Some(data_dir), None).join("v1")
+        );
+    }
+
+    fn storage_targets_under(root: &Path, opts: &UninstallOptions) -> Vec<UninstallTarget> {
+        let mut targets = existing_targets(opts);
+        targets.retain(|target| target.path.starts_with(root));
+        targets
+    }
+
+    #[test]
+    fn keeping_config_removes_the_review_data_around_it() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("store");
+        er_store::root::with_test_storage_root(&root, || {
+            let config = er_store::config_home::managed_config_path();
+            let agents = er_store::config_home::agents_path(&config);
+            fs::create_dir_all(root.join("repos/acme/prs/pr-7")).unwrap();
+            fs::write(root.join("repos/acme/prs/pr-7/notes.json"), "{}").unwrap();
+            fs::write(root.join(".legacy-root-noticed"), "").unwrap();
+            fs::write(&config, "theme = \"graphite\"").unwrap();
+            fs::write(&agents, "[ai_hub]").unwrap();
+            let backup = root.join("config.toml.invalid-17");
+            fs::write(&backup, "x").unwrap();
+            let keep = UninstallOptions {
+                remove_config: false,
+                remove_data: true,
+                remove_cache: false,
+                remove_binaries: false,
+                remove_desktop_app: false,
+            };
+
+            let report = execute(&storage_targets_under(&root, &keep));
+
+            assert!(report.failed.is_empty(), "{:?}", report.failed);
+            assert_eq!(
+                fs::read_to_string(&config).ok().as_deref(),
+                Some("theme = \"graphite\"")
+            );
+            assert!(agents.exists(), "agents.toml was removed");
+            assert!(backup.exists(), "the config backup was removed");
+            assert!(!root.join("repos").exists(), "review data survived");
+            assert!(!root.join(".legacy-root-noticed").exists());
+
+            let full = UninstallOptions {
+                remove_config: true,
+                ..keep
+            };
+            execute(&storage_targets_under(&root, &full));
+            assert!(!root.exists(), "a full uninstall left the storage root");
+        });
+    }
+
+    #[test]
+    fn keeping_config_covers_the_old_data_and_v1_apart() {
+        let tmp = TempDir::new().unwrap();
+        let base = tmp.path().join("easy-review");
+        let root = base.join("v1");
+        let config = root.join("config.toml");
+        fs::create_dir_all(root.join("repos")).unwrap();
+        fs::create_dir_all(base.join("repos")).unwrap();
+
+        assert_eq!(
+            storage_targets_around_config(&base, &root, &config),
+            std::slice::from_ref(&base),
+            "with no config to keep the whole base goes"
+        );
+
+        fs::write(&config, "").unwrap();
+        fs::write(base.join("config.toml"), "").unwrap();
+        fs::write(root.join("config.tomlish"), "").unwrap();
+        assert_eq!(
+            storage_targets_around_config(&base, &root, &config),
+            [
+                base.join("repos"),
+                root.join("config.tomlish"),
+                root.join("repos")
+            ]
         );
     }
 

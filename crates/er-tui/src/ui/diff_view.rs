@@ -7,6 +7,7 @@ use ratatui::{
 
 use super::highlight::Highlighter;
 use super::styles;
+use super::syntax::{clip_chars, MAX_HIGHLIGHT_CHARS};
 use super::utils::word_wrap;
 use crate::screen::view::SplitSide;
 use crate::screen::watched::{SnapshotDiff, WatchedContent, LARGE_FILE_BYTES};
@@ -39,6 +40,14 @@ fn expand_tabs(line: &str, tab_width: u8) -> String {
         }
     }
     result
+}
+
+fn unwrapped_content(line: &str, tab_width: u8, h_scroll: u16, width: u16) -> String {
+    let columns = usize::from(h_scroll) + usize::from(width);
+    expand_tabs(
+        clip_chars(line, columns.max(MAX_HIGHLIGHT_CHARS)),
+        tab_width,
+    )
 }
 
 const VIRTUALIZE_THRESHOLD: usize = 200;
@@ -167,6 +176,16 @@ fn line_comments_at<'a>(
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    static HUNK_LINES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_hunk_line() {
+    HUNK_LINES_READ.with(|read| read.set(read.get() + 1));
+}
+
 /// Matches desktop `findingRendersInline` / `skipDelDuplicate`: when a line was
 /// modified (delete + add at the same new-side number), render the comment once
 /// on the add/context row, not again on the delete row.
@@ -180,7 +199,11 @@ fn should_render_inline_line_comment(
     }
     if diff_line.old_num == Some(line_num)
         && matches!(diff_line.line_type, LineType::Delete)
-        && hunk.lines.iter().any(|l| l.new_num == Some(line_num))
+        && hunk.lines.iter().any(|l| {
+            #[cfg(test)]
+            count_hunk_line();
+            l.new_num == Some(line_num)
+        })
     {
         return false;
     }
@@ -566,7 +589,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
         .saturating_sub(1)
         .saturating_sub(unified_gutter_width)) as usize;
 
-    for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
+    'hunks: for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
         let is_current = hunk_idx == tab.current_hunk;
         let hunk_anchors = comments_for_hunk_resolved(ai, &file.path, hunk_idx, hunk);
 
@@ -607,6 +630,11 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
         }
 
         for (line_idx, diff_line) in hunk.lines.iter().enumerate() {
+            if logical_line >= render_end {
+                break 'hunks;
+            }
+            #[cfg(test)]
+            count_hunk_line();
             if let LineType::Fold(hidden) = diff_line.line_type {
                 if logical_line >= render_start && logical_line < render_end {
                     let fold_text = format!(" ··· {} lines ···", hidden);
@@ -705,8 +733,12 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
                     if diff_line.content.is_empty() {
                         spans.push(Span::styled("", base_style));
                     } else {
-                        let content =
-                            expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
+                        let content = unwrapped_content(
+                            &diff_line.content,
+                            screen.chrome.config.display.tab_width,
+                            tab.h_scroll,
+                            area.width,
+                        );
                         let highlighted: Vec<Span<'static>> = hl
                             .highlight_line(&content, &file.path, held_first_line(file), base_style)
                             .into_iter()
@@ -722,11 +754,10 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
             }
 
             if let Some(line_num) = diff_line.new_num.or(diff_line.old_num) {
-                if !should_render_inline_line_comment(diff_line, hunk, line_num) {
-                    continue;
-                }
                 for comment in line_comments_at(ai, &hunk_anchors, line_num) {
-                    if !comment_layer_visible(tab, comment) {
+                    if !comment_layer_visible(tab, comment)
+                        || !should_render_inline_line_comment(diff_line, hunk, line_num)
+                    {
                         continue;
                     }
                     blocks.comment_thread(&mut lines, &mut logical_line, comment, true);
@@ -1067,9 +1098,11 @@ fn render_split_side(
         wrap_lines,
         wrap_width: split_wrap_width,
         tab_width: screen.chrome.config.display.tab_width,
+        h_scroll,
+        width: inner.width,
     };
 
-    for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
+    'hunks: for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
         let is_current = hunk_idx == tab.current_hunk;
         let hunk_anchors = comments_for_hunk_resolved(ai, &file.path, hunk_idx, hunk);
 
@@ -1113,6 +1146,11 @@ fn render_split_side(
         // Hunk lines — build aligned split rows so both panes advance logical_line identically.
         let split_rows = build_split_rows(hunk);
         for row in &split_rows {
+            if logical_line >= render_end {
+                break 'hunks;
+            }
+            #[cfg(test)]
+            count_hunk_line();
             let cell = match side {
                 SplitSide::Old => row.left.as_ref(),
                 SplitSide::New => row.right.as_ref(),
@@ -1364,7 +1402,8 @@ fn held_first_line(file: &DiffFile) -> Option<&str> {
     if matches!(line.line_type, LineType::Fold(_)) {
         return None;
     }
-    (line.new_num == Some(1) || line.old_num == Some(1)).then_some(line.content.as_str())
+    (line.new_num == Some(1) || line.old_num == Some(1))
+        .then(|| clip_chars(&line.content, MAX_HIGHLIGHT_CHARS))
 }
 
 struct SplitPane<'p> {
@@ -1375,6 +1414,8 @@ struct SplitPane<'p> {
     wrap_lines: bool,
     wrap_width: usize,
     tab_width: u8,
+    h_scroll: u16,
+    width: u16,
 }
 
 fn push_split_cell(
@@ -1460,7 +1501,12 @@ fn push_split_cell(
         if diff_line.content.is_empty() {
             spans.push(Span::styled("", base_style));
         } else {
-            let content = expand_tabs(&diff_line.content, pane.tab_width);
+            let content = unwrapped_content(
+                &diff_line.content,
+                pane.tab_width,
+                pane.h_scroll,
+                pane.width,
+            );
             let highlighted: Vec<Span<'static>> = hl
                 .highlight_line(&content, pane.path, pane.first_line, base_style)
                 .into_iter()
@@ -1711,8 +1757,12 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
                 if diff_line.content.is_empty() {
                     spans.push(Span::styled("", base_style));
                 } else {
-                    let content =
-                        expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
+                    let content = unwrapped_content(
+                        &diff_line.content,
+                        screen.chrome.config.display.tab_width,
+                        history.h_scroll,
+                        area.width,
+                    );
                     let highlighted: Vec<Span<'static>> = hl
                         .highlight_line(&content, &file.path, held_first_line(file), base_style)
                         .into_iter()
@@ -2085,8 +2135,12 @@ fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlig
                 if diff_line.content.is_empty() {
                     spans.push(Span::styled("", base_style));
                 } else {
-                    let content =
-                        expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
+                    let content = unwrapped_content(
+                        &diff_line.content,
+                        screen.chrome.config.display.tab_width,
+                        tour.h_scroll,
+                        area.width,
+                    );
                     let highlighted: Vec<Span<'static>> = hl
                         .highlight_line(&content, &file.path, held_first_line(file), base_style)
                         .into_iter()
@@ -3595,5 +3649,145 @@ mod snapshot_diff_tests {
                 "",
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod bounded_draw_tests {
+    use super::*;
+    use crate::service::golden_tests::{screen_of, section_scene, Scene};
+    use er_core::diff::{DiffHunk, DiffLine};
+    use er_service::test_support::er_core;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::Terminal;
+
+    fn line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
+        DiffLine {
+            line_type: lt,
+            content: content.to_string(),
+            old_num: old,
+            new_num: new,
+        }
+    }
+
+    fn file(path: &str, lines: Vec<DiffLine>) -> er_core::diff::DiffFile {
+        let count = |lt| lines.iter().filter(|l| l.line_type == lt).count();
+        let (adds, dels) = (count(LineType::Add), count(LineType::Delete));
+        er_core::diff::DiffFile {
+            path: path.to_string(),
+            status: er_core::status::FileStatus::Modified,
+            adds,
+            dels,
+            compacted: false,
+            raw_hunk_count: 1,
+            similarity: None,
+            hunks: vec![DiffHunk {
+                header: format!("@@ -1,{dels} +1,{adds} @@"),
+                old_start: 1,
+                old_count: dels,
+                new_start: 1,
+                new_count: adds,
+                lines,
+            }],
+        }
+    }
+
+    fn draw(scene: &Scene, split: bool, hl: &mut Highlighter) -> Buffer {
+        let screen = screen_of(scene);
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal
+            .draw(|f| {
+                if split {
+                    render_split(f, f.area(), &screen, hl, &scene.config);
+                } else {
+                    render(f, f.area(), &screen, hl);
+                }
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn text(buffer: &Buffer) -> String {
+        buffer
+            .content
+            .chunks(usize::from(buffer.area.width))
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
+            .collect()
+    }
+
+    fn minified() -> Scene {
+        let content = "a.b(c,\"d\");".repeat(100_000);
+        let mut scene = section_scene();
+        scene.files(vec![file(
+            "x.js",
+            vec![
+                line(LineType::Delete, &content, Some(1), None),
+                line(LineType::Add, &content, None, Some(1)),
+            ],
+        )]);
+        scene
+    }
+
+    #[test]
+    fn a_minified_line_is_not_highlighted_whole() {
+        for split in [false, true] {
+            let scene = minified();
+            let mut hl = Highlighter::new();
+
+            let drawn = text(&draw(&scene, split, &mut hl));
+
+            assert!(drawn.contains("a.b(c,\"d\");a.b("), "{drawn}");
+            assert!(
+                hl.longest_parsed() < 10_000,
+                "split {split}: syntect read a line of {} bytes",
+                hl.longest_parsed()
+            );
+        }
+    }
+
+    #[test]
+    fn a_minified_line_still_scrolls_sideways() {
+        let mut scene = minified();
+        for (h_scroll, shown) in [(1100, "a.b(c,"), (22_001, ".b(c,\"d\");a.b(")] {
+            scene.state.h_scroll = h_scroll;
+            let drawn = text(&draw(&scene, false, &mut Highlighter::new()));
+            let row = drawn.lines().find(|row| row.contains(shown));
+            let row = row.unwrap_or_else(|| panic!("no code at {h_scroll}\n{drawn}"));
+            assert!(
+                row.trim_end().len() > 100,
+                "{h_scroll}: a short row {row:?}"
+            );
+        }
+    }
+
+    fn rewritten() -> Scene {
+        const LINES: usize = 3_000;
+        let deleted =
+            (1..=LINES).map(|n| line(LineType::Delete, &format!("old {n}"), Some(n), None));
+        let added = (1..=LINES).map(|n| line(LineType::Add, &format!("new {n}"), None, Some(n)));
+        let mut scene = section_scene();
+        scene.files(vec![file("list.lock", deleted.chain(added).collect())]);
+        scene
+    }
+
+    #[test]
+    fn a_rewritten_file_reads_no_hunk_line_past_the_viewport() {
+        let mut hl = Highlighter::new();
+        for (split, scroll, first, most) in [
+            (false, 0, "old 1 ", 200),
+            (false, 2_000, "old 2010 ", 3_000),
+            (true, 0, "old 1 ", 400),
+        ] {
+            let mut scene = rewritten();
+            scene.state.diff_scroll = scroll;
+            HUNK_LINES_READ.with(|read| read.set(0));
+
+            let drawn = text(&draw(&scene, split, &mut hl));
+
+            let read = HUNK_LINES_READ.with(std::cell::Cell::get);
+            assert!(drawn.contains(first), "{drawn}");
+            assert!(read < most, "split {split} at {scroll}: {read} lines read");
+        }
     }
 }

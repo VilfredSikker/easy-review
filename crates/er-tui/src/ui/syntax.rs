@@ -25,6 +25,18 @@ fn cache_key(line: &str, filename: &str, first_line: Option<&str>, theme_name: &
     hasher.finish()
 }
 
+pub const MAX_HIGHLIGHT_CHARS: usize = 2_000;
+
+pub fn clip_chars(line: &str, max: usize) -> &str {
+    if line.len() <= max {
+        return line;
+    }
+    line.char_indices()
+        .nth(max)
+        .and_then(|(end, _)| line.get(..end))
+        .unwrap_or(line)
+}
+
 const MAX_CACHE_SIZE: usize = 10_000;
 const EVICT_COUNT: usize = MAX_CACHE_SIZE / 4;
 
@@ -34,6 +46,8 @@ pub struct Highlighter {
     cache: HashMap<u64, CachedLine>,
     gen: u64,
     file_sniff: HashMap<String, Option<String>>,
+    #[cfg(test)]
+    pub longest_parsed: usize,
 }
 
 impl Highlighter {
@@ -54,6 +68,8 @@ impl Highlighter {
             cache: HashMap::new(),
             gen: 0,
             file_sniff: HashMap::new(),
+            #[cfg(test)]
+            longest_parsed: 0,
         }
     }
 
@@ -68,6 +84,12 @@ impl Highlighter {
         first_line: Option<&str>,
         theme_name: &str,
     ) -> Vec<HighlightSpan> {
+        if clip_chars(line, MAX_HIGHLIGHT_CHARS).len() < line.len() {
+            return vec![HighlightSpan {
+                text: line.to_string(),
+                color: String::new(),
+            }];
+        }
         let key = cache_key(line, filename, first_line, theme_name);
 
         if let Some(cached) = self.cache.get(&key) {
@@ -155,6 +177,10 @@ impl Highlighter {
             format!("{}\n", line)
         };
 
+        #[cfg(test)]
+        {
+            self.longest_parsed = self.longest_parsed.max(input.len());
+        }
         match hl.highlight_line(&input, &self.syntax_set) {
             Ok(ranges) => {
                 self.gen += 1;

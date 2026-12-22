@@ -1504,6 +1504,7 @@ dependencies = [
  "ratatui",
  "serde",
  "serde_json",
+ "signal-hook",
  "syntect",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",

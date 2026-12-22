@@ -140,6 +140,7 @@ pub struct Shell {
     load_errors: HashMap<TabKey, String>,
     start_notice: Option<String>,
     redraw: bool,
+    repaint: bool,
     notified_at: Option<Instant>,
     dwell: Duration,
     /// The shown message is a refusal or an error, which an ordinary notice
@@ -226,6 +227,7 @@ impl Shell {
             load_errors: HashMap::new(),
             start_notice: None,
             redraw: true,
+            repaint: false,
             notified_at: None,
             dwell: NOTIFICATION_DWELL,
             holding: None,
@@ -309,7 +311,7 @@ impl Shell {
     ) -> anyhow::Result<()> {
         loop {
             if self.take_redraw() {
-                terminal.draw(|f| self.draw(f, highlighter))?;
+                self.paint(terminal, highlighter)?;
             }
             if event::poll(POLL_INTERVAL)? {
                 match event::read()? {
@@ -323,6 +325,19 @@ impl Shell {
                 return Ok(());
             }
         }
+    }
+
+    pub fn paint<B: Backend<Error: Send + Sync + 'static>>(
+        &mut self,
+        terminal: &mut Terminal<B>,
+        highlighter: &mut Highlighter,
+    ) -> anyhow::Result<()> {
+        if std::mem::take(&mut self.repaint) {
+            terminal.backend_mut().clear()?;
+            terminal.swap_buffers();
+        }
+        terminal.draw(|f| self.draw(f, highlighter))?;
+        Ok(())
     }
 
     #[cfg(test)]
@@ -3035,7 +3050,12 @@ impl Shell {
         let line = file.hunks.get(hunk).map_or(1, |hunk| hunk.new_start);
         let root = &content.tab.repo_root;
         let path = std::path::Path::new(root).join(&file.path);
-        if let Err(error) = self.launch.editor(root, &path, line) {
+        let edited = self.launch.editor(root, &path, line);
+        if edited.used_the_screen {
+            self.repaint = true;
+            self.redraw = true;
+        }
+        if let Err(error) = edited.result {
             self.notify(format!("{error:#}"));
         }
     }
