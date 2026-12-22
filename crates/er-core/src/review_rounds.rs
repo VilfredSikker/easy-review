@@ -66,7 +66,7 @@ pub struct ReviewRound {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_posted: u32,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub late_blocking: BTreeSet<String>,
+    pub late_accepted: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub late_raised: BTreeSet<String>,
 }
@@ -522,7 +522,7 @@ pub fn record_round_without(
         blocking_open: u32::try_from(outcome.blocking_open).unwrap_or(u32::MAX),
         passed,
         not_posted: u32::try_from(not_posted).unwrap_or(u32::MAX),
-        late_blocking: BTreeSet::new(),
+        late_accepted: BTreeSet::new(),
         late_raised: BTreeSet::new(),
     };
     if replaces {
@@ -575,7 +575,7 @@ pub fn add_late_findings(
         if round.raised.insert(key.clone()) {
             round.late_raised.insert(key);
         }
-        if !is_blocking(row) || !round.late_blocking.insert(row.id.clone()) {
+        if !round.late_accepted.insert(row.id.clone()) || !is_blocking(row) {
             continue;
         }
         round.blocking_open = round.blocking_open.saturating_add(1);
@@ -1538,7 +1538,7 @@ mod tests {
     }
 
     #[test]
-    fn a_late_blocking_row_counts_beside_a_mild_one_with_its_title() {
+    fn a_late_accepted_row_counts_beside_a_mild_one_with_its_title() {
         let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
         held.rounds[0].passed = true;
         held.rounds[0]
@@ -1549,6 +1549,17 @@ mod tests {
         add_late_findings(&mut held, 1, Some(&shown), &ids);
         assert_eq!(held.rounds[0].blocking_open, 1);
         assert!(!held.rounds[0].passed);
+    }
+
+    #[test]
+    fn a_mild_late_finding_is_remembered_by_its_id() {
+        let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
+        let mut mild = finding("late claim", 3);
+        mild.severity = crate::review::RiskLevel::Low;
+        let ids = BTreeSet::from(["f-3".to_string()]);
+        add_late_findings(&mut held, 1, Some(&review(vec![mild])), &ids);
+        assert_eq!(held.rounds[0].late_accepted, ids);
+        assert_eq!(held.rounds[0].blocking_open, 0);
     }
 
     #[test]

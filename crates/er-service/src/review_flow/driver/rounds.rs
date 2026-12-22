@@ -225,7 +225,7 @@ fn accepted_for_earlier_rounds(
 ) -> std::collections::BTreeSet<String> {
     accepted_ids_where(er_dir, |row| {
         let counted =
-            (rounds.rounds.iter()).any(|round| round.late_blocking.contains(&row.finding.id));
+            (rounds.rounds.iter()).any(|round| round.late_accepted.contains(&row.finding.id));
         row.accepted_at > start.started_at && (counted || !same_head(row))
     })
 }

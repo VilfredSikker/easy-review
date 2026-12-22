@@ -1215,7 +1215,7 @@ fn a_round_keeps_counting_a_finding_accepted_before_it_started() {
                         n: 1,
                         diff_hash: "first".to_string(),
                         started_at: "2026-10-20T00:00:00Z".to_string(),
-                        late_blocking: ["arena-first-other".to_string()].into(),
+                        late_accepted: ["arena-first-other".to_string()].into(),
                         ..ReviewRound::default()
                     },
                     ReviewRound {

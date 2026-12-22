@@ -397,7 +397,26 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             Some(inputs),
         )
     };
-    review.and(comments).and(accepted)
+    let refusals: Vec<String> = [
+        ("review", review),
+        ("comments", comments),
+        ("accepted findings", accepted),
+    ]
+    .into_iter()
+    .filter_map(|(part, launched)| Some(format!("{part}: {}", launched.err()?.message)))
+    .collect();
+    if refusals.is_empty() {
+        return Ok(());
+    }
+    let rest = if refusals.len() < parts.len() {
+        ". The other checks are running"
+    } else {
+        ""
+    };
+    Err(refused(format!(
+        "Not started: {}{rest}",
+        refusals.join("; ")
+    )))
 }
 
 // ADR 0142

@@ -962,7 +962,12 @@ fn a_running_review_check_does_not_stop_the_accepted_one() -> anyhow::Result<()>
         crate::test_support::open_gate(&agent.first);
         crate::test_support::open_gate(&agent.second);
         assert_eq!(first, Ok(()));
-        assert!(second.is_err(), "the review check still runs");
+        let refused = second.unwrap_err();
+        assert!(refused.starts_with("Not started: review:"), "{refused}");
+        assert!(
+            refused.ends_with("The other checks are running"),
+            "{refused}"
+        );
         assert!(
             kinds.iter().any(|kind| kind == "validate-accepted"),
             "{kinds:?}"
