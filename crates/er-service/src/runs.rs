@@ -300,6 +300,13 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         content.ai.state.github_comments.as_ref(),
         &content.context.comments_dir,
     );
+    // ADR 0114
+    let owns_comments = er_dir == content.context.comments_dir;
+    if !has_review && comment_count > 0 && !owns_comments {
+        return Err(refused(
+            "GitHub comments are validated in PR Diff. Switch to PR Diff first.",
+        ));
+    }
     if !has_review && comment_count == 0 {
         return Err(refused(
             "Nothing to validate. Run AI review or add GitHub comments first.",
@@ -320,6 +327,9 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     // Told before the launch, so a validation that fails at once tells its
     // failure after it, never under it.
     let message = match (has_review, comment_count) {
+        (true, n) if n > 0 && !owns_comments => {
+            "Validation started (review). GitHub comments are validated in PR Diff.".to_string()
+        }
         (true, n) if n > 0 => format!("Validation started (review + {n} comments)"),
         (true, _) => "Validation started (review)".to_string(),
         (false, n) => format!("Validation started ({n} comments)"),
@@ -336,7 +346,7 @@ pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         );
         agent(run, target.clone(), "validate", &prompt)?;
     }
-    if comment_count > 0 {
+    if comment_count > 0 && owns_comments {
         let prompt =
             prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
         agent(run, target, "validate-comments", &prompt)?;
