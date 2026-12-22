@@ -20,9 +20,10 @@ function allowedCommands(): Set<string> {
 // list is what must be allowed.
 function registeredCommands(): string[] {
   const main = readFileSync(join(desktopCrate, "src/main.rs"), "utf8");
-  const block = main.match(/generate_handler!\[([\s\S]*?)\]/);
+  const block = main.match(/generate_handler!\[((?:#\[[^\]]*\]|[^\]])*)\]/);
   if (!block) throw new Error("generate_handler! not found in main.rs");
-  return [...block[1].matchAll(/(?:[a-z0-9_]+::)*([a-z0-9_]+)\s*,?/g)].map((m) => m[1]);
+  const handlers = block[1].replace(/#\[[^\]]*\]/g, "");
+  return [...handlers.matchAll(/(?:[a-z0-9_]+::)*([a-z0-9_]+)\s*,?/g)].map((m) => m[1]);
 }
 
 function invokedCommands(): Map<string, string> {
