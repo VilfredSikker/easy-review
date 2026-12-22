@@ -525,3 +525,21 @@ fn going_back_to_the_diff_a_row_was_raised_on_clears_its_mark() {
     assert!(!projected(&held, &stored.outcomes, "old")[0].earlier_review);
     assert!(projected(&held, &stored.outcomes, "third")[0].earlier_review);
 }
+
+#[test]
+fn a_malformed_patch_field_does_not_lose_the_result() {
+    for patch in [
+        json!({"evidence": ["checked src/a.rs"], "description": "kept"}),
+        json!(null),
+    ] {
+        let (stored, tally) = merged(
+            Vec::new(),
+            json!([{"id": "f1", "accepted_at": "t0", "result": "resolved", "patch": patch}]),
+        );
+        assert_eq!(tally.resolved, 1);
+        assert_eq!(
+            stored.outcomes[0].patch.description.as_deref(),
+            patch.get("description").and_then(|text| text.as_str())
+        );
+    }
+}

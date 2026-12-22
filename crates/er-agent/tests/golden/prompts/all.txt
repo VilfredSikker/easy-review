@@ -2364,7 +2364,7 @@ Do not look for new findings in this action.
    - If it still applies but no line in the diff holds it, answer `persists` and say where it is in `description`.
 6. Write `'/tmp/out'/accepted-validation.json`. Shape:
    {"version":1,"diff_hash":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","outcomes":[{"id":"<from the table>","accepted_at":"<from the table>","result":"resolved|persists|shifted","line_start":12,"patch":{}}]}
-   Write one outcome per table row. Copy `id` and `accepted_at` verbatim. `line_start` is only for `shifted`. `patch` carries only the fields to change: `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence`. A field you leave out keeps what an earlier check set, so when this check settles one differently, send it.
+   Write one outcome per table row. Copy `id` and `accepted_at` verbatim. `line_start` is only for `shifted`. `patch` carries only the fields to change: `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence` (a list of `{"file":"src/a.rs","line_start":12,"line_end":14,"note":"what it shows"}`). A field you leave out keeps what an earlier check set, so when this check settles one differently, send it.
 7. Write no other file.
 
 ## Budget

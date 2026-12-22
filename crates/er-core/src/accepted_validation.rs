@@ -156,8 +156,23 @@ pub struct DraftOutcome {
     pub result: ValidationResult,
     #[serde(default)]
     pub line_start: Option<usize>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_patch")]
     pub patch: AcceptedPatch,
+}
+
+fn lenient_patch<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<AcceptedPatch, D::Error> {
+    fn field<T: serde::de::DeserializeOwned>(patch: &serde_json::Value, name: &str) -> Option<T> {
+        serde_json::from_value(patch.get(name)?.clone()).ok()
+    }
+    let patch = serde_json::Value::deserialize(deserializer)?;
+    Ok(AcceptedPatch {
+        description: field(&patch, "description"),
+        suggestion: field(&patch, "suggestion"),
+        confidence: field(&patch, "confidence"),
+        evidence: field(&patch, "evidence"),
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -190,6 +205,10 @@ pub fn with_tally(summary: &str, tally: &str) -> String {
 }
 
 impl RecheckTally {
+    pub fn answered(self) -> usize {
+        self.resolved + self.persists + self.reanchored + self.unplaced
+    }
+
     pub fn line(self) -> String {
         let mut line = format!(
             "{TALLY_PREFIX} {} resolved, {} still apply, {} re-anchored",

@@ -320,6 +320,9 @@ fn commit_accepted_validation(
     let held = stored_or_none::<AcceptedValidation>(store, scope)?.unwrap_or_default();
     let now = er_core::clock::now_rfc3339();
     let (merged, tally) = merge_draft(held.outcomes, draft, &accepted, diff, &now);
+    if tally.answered() == 0 {
+        anyhow::bail!("the agent answered none of the accepted findings in {name}");
+    }
     let mut written = vec![write_artifact(store, guard, scope.clone(), (), &merged)?];
     match stored_summary(store, scope)? {
         er_store::Loaded::Unreadable(reason) => {
@@ -1011,6 +1014,25 @@ diff --git a/src/a.rs b/src/a.rs
             let summary = std::fs::read_to_string(bucket.join("summary.md")).unwrap();
             assert!(summary.starts_with("# Summary\n\n"), "{summary}");
             assert!(summary.contains("1 re-anchored"), "{summary}");
+        });
+    }
+
+    #[test]
+    fn a_recheck_that_answers_no_finding_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let (bucket, staging) = accepted_bucket(tmp.path());
+            let hash = er_core::hash::compute_diff_hash(PLACED_DIFF);
+            std::fs::write(
+                staging.join("accepted-validation.json"),
+                serde_json::json!({"version": 1, "diff_hash": hash, "outcomes": [
+                    {"id": "unknown", "accepted_at": "t0", "result": "persists"}
+                ]})
+                .to_string(),
+            )
+            .unwrap();
+            assert!(commit_recheck(&staging, &bucket).is_err());
+            assert!(!bucket.join("accepted-validation.json").exists());
         });
     }
 
