@@ -100,6 +100,7 @@ pub struct AppOwner {
     /// The fetches' bookkeeping, which `jobs` and `pr_status` read.
     fetches: fetches::Fetches,
     published: Mutex<Published>,
+    publishing: Mutex<()>,
     /// Wakes the resource relay after a publish that moved a version.
     wake: Mutex<Option<Sender<()>>>,
     /// Told after a publish that moved a version. The host that holds the
@@ -156,6 +157,7 @@ impl AppOwner {
             gh_status: GhStatusCache::default(),
             fetches: fetches::Fetches::default(),
             published: Mutex::default(),
+            publishing: Mutex::default(),
             wake: Mutex::default(),
             publish_hook: Mutex::default(),
             change_hook: OnceLock::new(),
@@ -321,12 +323,17 @@ impl AppOwner {
     }
 
     pub fn publish(&self) -> Vec<ResourceChanged> {
+        self.publish_reading(crate::memory_page::memory_resource)
+    }
+
+    fn publish_reading(&self, read_memory: impl Fn(&str) -> Memory) -> Vec<ResourceChanged> {
+        let turn = lock(&self.publishing);
         let held = lock(&self.published).analytics_read_at.clone();
         let analytics = rebuild_analytics(&held);
         let memories: Vec<String> = lock(&self.published).memory.keys().cloned().collect();
         let memory = memories
             .iter()
-            .map(|remote| (remote.clone(), crate::memory_page::memory_resource(remote)))
+            .map(|remote| (remote.clone(), read_memory(remote)))
             .collect();
         let changed = {
             // Held while building, so two publishes cannot stamp out of order.
@@ -365,6 +372,7 @@ impl AppOwner {
             published.replace_memory(memory, &mut changed);
             changed
         };
+        drop(turn);
         if !changed.is_empty() {
             if let Some(wake) = lock(&self.wake).as_ref() {
                 let _ = wake.send(());

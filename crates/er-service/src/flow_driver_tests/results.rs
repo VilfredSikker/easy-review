@@ -258,6 +258,88 @@ fn recovery_preserves_registered_running_and_terminal_writers() {
     }
 }
 
+fn lease_of_another_owner(er_dir: &str) -> er_store::LeaseGuard {
+    let store = er_store::layout::store();
+    let scope = er_store::Scope::dir(er_dir).unwrap();
+    std::thread::spawn(move || {
+        store
+            .lease(&scope, er_store::DEFAULT_LOCK_TIMEOUT, "arena-1")
+            .unwrap()
+    })
+    .join()
+    .unwrap()
+}
+
+fn leaves_a_leased_run_alone(recover: impl Fn(&Fixture)) {
+    for status in [RunStatus::Running { round: 1 }, RunStatus::Queued] {
+        with_fixture(|fixture| {
+            let paths = historical_run(fixture, "elsewhere", status.clone());
+            let before = std::fs::read(paths.run_json()).unwrap();
+            let lease = lease_of_another_owner(&fixture.er_dir);
+
+            recover(fixture);
+            assert_eq!(
+                load_run(&paths).unwrap().status,
+                status,
+                "a live owner holds the bucket"
+            );
+            assert_eq!(std::fs::read(paths.run_json()).unwrap(), before);
+
+            drop(lease);
+            recover(fixture);
+            assert_eq!(load_run(&paths).unwrap().status, RunStatus::Failed);
+            crate::review_flow::arena::check_bucket_admission(&fixture.er_dir).unwrap();
+        });
+    }
+}
+
+#[test]
+fn a_load_leaves_a_run_alone_while_another_owner_holds_the_bucket() {
+    leaves_a_leased_run_alone(|fixture| {
+        fixture
+            .harness
+            .reconcile(std::slice::from_ref(&fixture.er_dir));
+    });
+}
+
+#[test]
+fn a_flow_start_leaves_a_run_alone_while_another_owner_holds_the_bucket() {
+    leaves_a_leased_run_alone(|fixture| {
+        fixture
+            .harness
+            .flows()
+            .host
+            .recover_arena_bucket(&fixture.er_dir)
+            .unwrap();
+    });
+}
+
+#[test]
+fn recovery_keeps_a_run_that_finished_before_it_took_the_lease() {
+    with_fixture(|fixture| {
+        let running = RunStatus::Running { round: 1 };
+        let paths = historical_run(fixture, "a-finishing", running.clone());
+        historical_run(fixture, "b-stale", running);
+        let checked = std::cell::Cell::new(0);
+
+        crate::review_flow::arena::reconcile_stale_runs_excluding(
+            Path::new(&fixture.er_dir),
+            |_| {
+                checked.set(checked.get() + 1);
+                if checked.get() == 3 {
+                    historical_run(fixture, "a-finishing", RunStatus::Complete);
+                    historical_run(fixture, "b-stale", RunStatus::Complete);
+                }
+                false
+            },
+        )
+        .unwrap();
+
+        assert_eq!(checked.get(), 3);
+        assert_eq!(load_run(&paths).unwrap().status, RunStatus::Complete);
+    });
+}
+
 #[test]
 fn recovery_incomplete_historical_manifests_allow_guarded_acceptance() {
     for malformed in [false, true] {

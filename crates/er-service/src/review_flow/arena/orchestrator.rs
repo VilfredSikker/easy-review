@@ -360,20 +360,40 @@ pub fn reconcile_stale_runs_excluding(
     er_dir: &Path,
     is_registered: impl Fn(&str) -> bool,
 ) -> Result<()> {
+    let mut unfinished = Vec::new();
     for run_id in er_store::arena_runs::list_run_ids(er_dir)? {
         if is_registered(&run_id) {
             continue;
         }
         let paths = ArenaPaths::for_run(er_dir, &run_id);
-        let Some(mut run) = er_store::arena_runs::load_historical_run(&paths)? else {
-            continue;
-        };
-        if matches!(run.status, RunStatus::Running { .. } | RunStatus::Queued) {
+        if load_unfinished_run(&paths)?.is_some() {
+            unfinished.push(paths);
+        }
+    }
+    if unfinished.is_empty() {
+        return Ok(());
+    }
+    // ADR 0060
+    let Some(_lease) = er_store::kinds::workflow_record::try_lease(
+        &er_store::layout::store(),
+        &er_store::Scope::dir(er_dir)?,
+        "reconcile",
+    )?
+    else {
+        return Ok(());
+    };
+    for paths in unfinished {
+        if let Some(mut run) = load_unfinished_run(&paths)? {
             run.status = RunStatus::Failed;
             save_run(&paths, &run)?;
         }
     }
     Ok(())
+}
+
+fn load_unfinished_run(paths: &ArenaPaths) -> Result<Option<ArenaRun>> {
+    let run = er_store::arena_runs::load_historical_run(paths)?;
+    Ok(run.filter(|run| matches!(run.status, RunStatus::Running { .. } | RunStatus::Queued)))
 }
 
 #[derive(Debug, Clone)]
