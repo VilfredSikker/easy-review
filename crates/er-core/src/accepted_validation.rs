@@ -47,6 +47,20 @@ pub struct AcceptedOutcome {
     pub anchor: Option<AnchorText>,
 }
 
+impl AcceptedPatch {
+    fn over(self, earlier: Option<&Self>) -> Self {
+        let Some(earlier) = earlier.cloned() else {
+            return self;
+        };
+        Self {
+            description: self.description.or(earlier.description),
+            suggestion: self.suggestion.or(earlier.suggestion),
+            confidence: self.confidence.or(earlier.confidence),
+            evidence: self.evidence.or(earlier.evidence),
+        }
+    }
+}
+
 impl AcceptedOutcome {
     fn is_for(&self, row: &AcceptedFinding) -> bool {
         self.id == row.finding.id && self.accepted_at == row.accepted_at
@@ -230,7 +244,7 @@ pub fn merge_draft(
             diff_hash: draft.diff_hash.clone(),
             checked_at: now.to_string(),
             result: checked.result,
-            patch: checked.patch,
+            patch: checked.patch.over(earlier.map(|outcome| &outcome.patch)),
             anchor,
         };
         match outcomes.iter_mut().find(|held| held.is_for(row)) {

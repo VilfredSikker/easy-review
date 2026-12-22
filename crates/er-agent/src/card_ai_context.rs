@@ -64,7 +64,7 @@ pub struct CardAiContextParams<'a> {
     pub files: &'a [DiffFile],
     pub raw_diff: Option<&'a str>,
     pub file: &'a str,
-    pub hunk_index: usize,
+    pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
     pub line_content: Option<&'a str>,
     pub thread_body: &'a str,
@@ -219,7 +219,7 @@ fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>) -> String {
                 .map(DiffHunk::to_text)
                 .collect::<Vec<_>>()
                 .join("\n");
-            let text = match df.hunks.get(p.hunk_index) {
+            let text = match p.hunk_index.and_then(|hunk| df.hunks.get(hunk)) {
                 Some(hunk) if whole.len() > WHOLE_FILE_EXCERPT_BYTES => hunk.to_text(),
                 _ => whole,
             };
@@ -310,7 +310,7 @@ mod tests {
             files: std::slice::from_ref(&file),
             raw_diff: None,
             file: "src/lib.rs",
-            hunk_index: 0,
+            hunk_index: Some(0),
             line_start: Some(2),
             line_content: Some("+    println!(\"hi\");"),
             thread_body: "Please validate.",
@@ -350,7 +350,7 @@ mod tests {
             files: std::slice::from_ref(file),
             raw_diff: None,
             file: ".ci/deploy.yml",
-            hunk_index: 0,
+            hunk_index: Some(0),
             line_start: Some(2),
             line_content: None,
             thread_body: "Is this still read from a variable?",

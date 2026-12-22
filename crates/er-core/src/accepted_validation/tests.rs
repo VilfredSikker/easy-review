@@ -121,7 +121,10 @@ fn a_pass_replaces_the_same_acceptance_and_drops_rows_no_longer_accepted() {
         "    other();",
         "a row that stays put keeps the place an earlier pass gave it"
     );
-    assert_eq!(second.outcomes[0].patch.description, None);
+    assert_eq!(
+        second.outcomes[0].patch.description.as_deref(),
+        Some("patched")
+    );
     assert_eq!(second.outcomes[1].result, ValidationResult::Resolved);
 }
 
@@ -414,4 +417,37 @@ fn a_resolved_row_does_not_hide_the_same_claim_raised_again() {
         1,
         "the live row keeps the ruling"
     );
+}
+
+#[test]
+fn a_later_check_keeps_what_an_earlier_one_corrected() {
+    let (first, _) = merged(
+        Vec::new(),
+        json!([{"id": "f1", "accepted_at": "t0", "result": "persists",
+            "patch": {"description": "corrected", "confidence": "informational"}}]),
+    );
+    let (second, _) = merged(
+        first.outcomes,
+        json!([{"id": "f1", "accepted_at": "t0", "result": "persists",
+            "patch": {"suggestion": "newer"}}]),
+    );
+    let row = &projected(&accepted(&["f1"]), &second.outcomes, "now")[0];
+    assert_eq!(row.description, "corrected");
+    assert_eq!(row.suggestion, "newer");
+    assert_eq!(row.confidence, Confidence::Informational);
+}
+
+#[test]
+fn a_check_does_not_put_a_row_without_line_text_back_in_place() {
+    let mut held = accepted(&["f1"]);
+    held.findings[0].finding.line_content.clear();
+    let (stored, _) = merge_draft(
+        Vec::new(),
+        draft(json!([{"id": "f1", "accepted_at": "t0", "result": "persists"}])),
+        &held,
+        DIFF,
+        "t1",
+    );
+    assert!(projected(&held, &stored.outcomes, "now")[0].earlier_review);
+    assert!(unchecked_ids(&held.findings, &stored.outcomes, "now").is_empty());
 }

@@ -354,7 +354,7 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     let comments = if comment_count > 0 {
         let prompt =
             prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
-        agent(run, target.clone(), "validate-comments", &prompt).map(|_| ())
+        agent(run, target.clone(), "validate-comments", &prompt)
     } else {
         Ok(())
     };

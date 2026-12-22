@@ -283,7 +283,7 @@ pub struct AskContext {
     pub files: Vec<DiffFile>,
     pub raw_diff: Option<String>,
     pub file: String,
-    pub hunk_index: usize,
+    pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
     pub line_content: Option<String>,
     pub thread_body: String,
@@ -295,7 +295,7 @@ impl AskContext {
     pub(crate) fn new(
         tab: AskTab<'_>,
         file: String,
-        hunk_index: usize,
+        hunk_index: Option<usize>,
         line_start: Option<usize>,
     ) -> Self {
         Self {
@@ -426,7 +426,7 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
             },
         };
         let line_content = nonblank(&q.line_content);
-        let mut context = AskContext::new(tab, q.file.clone(), hunk_idx, q.line_start);
+        let mut context = AskContext::new(tab, q.file.clone(), Some(hunk_idx), q.line_start);
         context.thread_body = thread_body;
         context.line_content = line_content;
         context.finding_title = finding_title;
@@ -454,7 +454,7 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
         kind: CommentType::GitHubComment,
     };
     let line_content = nonblank(&c.line_content);
-    let mut context = AskContext::new(tab, c.file.clone(), hunk_idx, c.line_start);
+    let mut context = AskContext::new(tab, c.file.clone(), Some(hunk_idx), c.line_start);
     context.thread_body = thread_body;
     context.line_content = line_content;
     context.finding_title = finding_title;
@@ -467,12 +467,18 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
 /// `tab.files`, so that file must be parsed.
 pub fn finding_ask(tab: AskTab<'_>, finding_id: &str) -> Result<AskContext, String> {
     let ai = tab.ai;
-    let (file, hunk_idx, line_num, title, description) = lookup_finding_fields(ai, finding_id)?;
+    let FindingFields {
+        file,
+        hunk: hunk_idx,
+        line: line_num,
+        title,
+        description,
+    } = lookup_finding_fields(ai, finding_id)?;
     let line_content = line_num.and_then(|ls| {
         tab.files
             .iter()
             .find(|f| f.path == file)
-            .and_then(|df| df.hunks.get(hunk_idx))
+            .and_then(|df| df.hunks.get(hunk_idx?))
             .and_then(|h| h.lines.iter().find(|l| l.new_num == Some(ls)))
             .map(|l| l.content.clone())
     });
@@ -515,10 +521,15 @@ pub fn finding_id_for_thread(ai: &AiState, thread_id: &str) -> Option<String> {
     }
 }
 
-pub fn lookup_finding_fields(
-    ai: &AiState,
-    finding_id: &str,
-) -> Result<(String, usize, Option<usize>, String, String), String> {
+pub struct FindingFields {
+    pub file: String,
+    pub hunk: Option<usize>,
+    pub line: Option<usize>,
+    pub title: String,
+    pub description: String,
+}
+
+pub fn lookup_finding_fields(ai: &AiState, finding_id: &str) -> Result<FindingFields, String> {
     let review = ai
         .review
         .as_ref()
@@ -526,13 +537,13 @@ pub fn lookup_finding_fields(
     for (path, fr) in review.files.iter() {
         for f in fr.findings.iter() {
             if f.id == finding_id {
-                return Ok((
-                    path.clone(),
-                    f.current_hunk().unwrap_or(0),
-                    f.current_lines().0,
-                    f.title.clone(),
-                    f.description.clone(),
-                ));
+                return Ok(FindingFields {
+                    file: path.clone(),
+                    hunk: f.current_hunk(),
+                    line: f.current_lines().0,
+                    title: f.title.clone(),
+                    description: f.description.clone(),
+                });
             }
         }
     }

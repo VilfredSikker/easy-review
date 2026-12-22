@@ -238,6 +238,11 @@ fn keep_checked_confidence(
     arbiter_verdicts.retain(|key, _| !overruled.contains(key) || still_ruled.contains(key));
 }
 
+fn holds_its_place(finding: &crate::review::Finding) -> bool {
+    !finding.line_content.is_empty()
+        || (finding.line_start.is_none() && finding.hunk_index.is_none())
+}
+
 // ADR 0142
 fn append_accepted_findings(
     review: &mut ErReview,
@@ -253,7 +258,10 @@ fn append_accepted_findings(
         }
         let checked_here = outcome.map_or_else(
             || row.raised_on(current_diff_hash),
-            |outcome| outcome.diff_hash == current_diff_hash,
+            |outcome| {
+                outcome.diff_hash == current_diff_hash
+                    && (row.raised_on(current_diff_hash) || holds_its_place(&finding))
+            },
         );
         finding.earlier_review = !checked_here;
         finding.providers.clear();

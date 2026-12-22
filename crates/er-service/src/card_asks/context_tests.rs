@@ -211,7 +211,7 @@ fn a_history_ask_reads_the_selected_commits_diff() {
         let on = shown(&tab);
         assert_eq!(on.0, repo);
         assert_eq!(on.4.as_deref(), Some(content.diff.meta.raw.as_str()));
-        let prompt = AskContext::new(tab, "tracked.rs".into(), 0, None).system_prompt();
+        let prompt = AskContext::new(tab, "tracked.rs".into(), Some(0), None).system_prompt();
         assert!(
             prompt.contains("checked out at the selected commit"),
             "{prompt}"
@@ -484,7 +484,7 @@ fn ask_with(repo: &str, head: Option<AskHead>, raw_diff: String) -> AskContext {
         raw_diff: Some(raw_diff),
         ai: &ai,
     };
-    let mut ask = AskContext::new(tab, "deploy.yml".to_string(), 0, Some(1));
+    let mut ask = AskContext::new(tab, "deploy.yml".to_string(), Some(0), Some(1));
     ask.thread_body = "Is the key still read from a variable?".to_string();
     ask
 }
@@ -907,7 +907,7 @@ fn a_branch_checked_out_in_a_worktree_is_asked_there() {
         assert_eq!(tab.current_branch, "topic");
         assert_eq!(tab.shown_root, worktree);
         assert_eq!(tab.head, None);
-        let ask = AskContext::new(tab, "src/a.rs".to_string(), 0, Some(2));
+        let ask = AskContext::new(tab, "src/a.rs".to_string(), Some(0), Some(2));
         assert_eq!(ask.repo_root, repo);
         let system = ask.system_prompt();
         assert!(
