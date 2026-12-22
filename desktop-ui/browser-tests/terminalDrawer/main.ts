@@ -4,6 +4,9 @@ type Args = Record<string, unknown>;
 const callbacks = new Map<number, Handler>();
 const listeners = new Map<string, number[]>();
 const shells = new Map<string, { cwd: string; typed: string }>();
+const checkouts = new Map<string, string>();
+let spawnGate: Promise<void> | null = null;
+let openSpawnGate = () => {};
 const calls: { cmd: string; args: Args }[] = [];
 const row = (key: number, repo_root: string) => ({
   key, kind: "branch", label: "t", repo_root, branch: "b", pr_number: null, remote: null, live_branch: null, change_token: "x",
@@ -18,7 +21,12 @@ const emit = (event: string, payload: unknown) => {
 
 function shellCall(cmd: string, args: Args) {
   const id = args.sessionId as string;
-  if (cmd === "terminal_spawn" && !shells.has(id)) shells.set(id, { cwd: args.cwd as string, typed: "" });
+  if (cmd === "terminal_spawn") {
+    const checkout = checkouts.get(id) ?? tabs.tabs.find((tab) => `tab-${tab.key}` === id)?.repo_root ?? "";
+    const held = shells.get(id) ?? { cwd: (args.cwd as string | undefined) ?? checkout, typed: "" };
+    shells.set(id, held);
+    return { folder: held.cwd, checkout };
+  }
   const shell = shells.get(id);
   if (cmd === "terminal_write" && shell) shell.typed += new TextDecoder().decode(new Uint8Array(args.bytes as number[]));
   return null;
@@ -41,6 +49,7 @@ Object.assign(window, {
         return args.handler;
       }
       if (cmd.startsWith("terminal_")) {
+        if (cmd === "terminal_spawn") await spawnGate;
         calls.push({ cmd, args });
         return shellCall(cmd, args);
       }
@@ -59,14 +68,16 @@ Object.assign(window, {
   },
 });
 
-const [{ mount }, { default: Terminal }, { resources }, { tabsResource }, { pageView }] = await Promise.all([
+const [{ mount }, { default: Terminal }, { resources }, { tabsResource }, { pageView }, { resolveTabRoot }] = await Promise.all([
   import("svelte"),
   import("$lib/components/Terminal.svelte"),
   import("$lib/stores/resourceStore"),
   import("$lib/stores/tabsResource.svelte"),
   import("$lib/stores/pageView.svelte"),
+  import("$lib/resolveTabRoot"),
 ]);
-pageView.overlay((view) => ({ ...view, branch: "a;touch$IFS|x" }));
+let shownBranch = "a;touch$IFS|x";
+pageView.overlay((view) => ({ ...view, branch: shownBranch }));
 await resources.start();
 const target = document.getElementById("app");
 if (!target) throw new Error("no #app");
@@ -74,7 +85,7 @@ mount(Terminal, {
   target,
   props: {
     get cwd() {
-      return tabsResource.tabs[tabsResource.active]?.repo_root ?? "";
+      return resolveTabRoot(pageView.current, tabsResource.tabs[tabsResource.active]);
     },
     visible: true,
   },
@@ -84,6 +95,17 @@ Object.assign(window, {
   calls,
   shells: () => Object.fromEntries(shells),
   output: (session_id: string, bytes: number[]) => emit("terminal-output", { session_id, bytes }),
+  checkOut: (session_id: string, folder: string) => checkouts.set(session_id, folder),
+  showBranch(name: string) {
+    shownBranch = name;
+  },
+  holdSpawn() {
+    spawnGate = new Promise((resolve) => (openSpawnGate = resolve));
+  },
+  releaseSpawn() {
+    spawnGate = null;
+    openSpawnGate();
+  },
   setTabs(rows: [number, string][], active: number) {
     tabs = { kind: "tabs", tabs: rows.map(([key, root]) => row(key, root)), active };
     version += 1;

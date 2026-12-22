@@ -703,15 +703,16 @@ pub fn browser_send_to_page(
     payload: serde_json::Value,
     tab: er_protocol::TabKey,
     page: Option<String>,
-) -> Result<(), ErError> {
+) -> Result<bool, ErError> {
     let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
-        return Ok(());
+        return Ok(false);
     };
     let committed = committed_page(&app, wv.label());
     if !reaches_page(&payload, page.as_deref(), committed.as_ref()) {
-        return Ok(());
+        return Ok(false);
     }
-    post_message_to_webview(&wv, &payload).map_err(failed)
+    post_message_to_webview(&wv, &payload).map_err(failed)?;
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
   import { drawnText, isLongLine } from "$lib/lineWrap";
   import { mergeWordDiffWithSyntax, type RenderSegment } from "$lib/mergeWordDiffWithSyntax";
   import { splitSegmentsByIdentifier, type RefSegment } from "$lib/referenceHighlight";
+  import { expandedLines } from "$lib/stores/expandedLines.svelte";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { themeByName } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
@@ -12,20 +13,22 @@
 
   interface Props {
     text: string;
+    lineKey: string;
+    path: string;
     wordSpans: WordSpan[] | null;
     syntaxSpans: SpanView[] | undefined;
     changedBgClass: string;
     /** Diff background this line renders on — drives syntax contrast correction. */
     kind: DiffBgKind;
   }
-  const { text, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();
+  const { text, lineKey, path, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();
 
-  let expanded = $state(false);
   const long = $derived(isLongLine(text));
+  const expanded = $derived(long && expandedLines.has(lineKey, text));
 
   function showFullLine(e: MouseEvent) {
     e.stopPropagation();
-    expanded = true;
+    expandedLines.expand(lineKey, path, text);
   }
 
   const theme = $derived(themeByName(sessionResource.theme));

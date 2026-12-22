@@ -30,6 +30,8 @@
   let resizeObs: ResizeObserver | null = null;
   let disposed = false;
   let mountedSessionId = $state<string | null>(null);
+  let shell = $state<{ folder: string; checkout: string } | null>(null);
+  let endedSessionId: string | null = null;
   /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
 
@@ -66,7 +68,7 @@
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   }
 
-  async function mountTerminal(sid: string, root: string) {
+  async function mountTerminal(sid: string) {
     if (term || !containerEl) return;
 
     const mounted = new XTerm({
@@ -80,6 +82,7 @@
     const superseded = () => term !== mounted;
     term = mounted;
     mountedSessionId = sid;
+    if (endedSessionId === sid) endedSessionId = null;
 
     mounted.attachCustomKeyEventHandler((e) => !isMenuOwnedKey(e));
     fit = new FitAddon();
@@ -110,13 +113,19 @@
     if (superseded()) return offExit();
     unlistenExit = offExit;
 
+    let started: { folder: string; checkout: string };
     try {
-      await invoke("terminal_spawn", { sessionId: sid, cwd: root });
+      started = await invoke("terminal_spawn", { sessionId: sid });
     } catch (e) {
       mounted.write(`\r\n\x1b[31mfailed to spawn shell: ${asErError(e).message}\x1b[0m\r\n`);
       return;
     }
-    if (superseded()) return;
+    if (superseded()) {
+      if (mountedSessionId === sid) return;
+      const leave = endedSessionId === sid ? "terminal_close" : "terminal_detach";
+      return void invoke(leave, { sessionId: sid }).catch(() => {});
+    }
+    shell = started;
     ptySender.reset();
 
     const encoder = new TextEncoder();
@@ -171,11 +180,13 @@
     fit = null;
     ptySender.reset();
     mountedSessionId = null;
+    shell = null;
   }
 
   async function killSession() {
     sessionEnded = true;
     const sid = mountedSessionId ?? sessionId;
+    endedSessionId = sid;
     disposeXterm();
     try {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -198,7 +209,7 @@
       void disposeXterm();
     }
     if (sid && visible && containerEl && !term && !sessionEnded) {
-      void mountTerminal(sid, cwd);
+      void mountTerminal(sid);
     }
   });
 
@@ -233,8 +244,13 @@
       role="tab"
       aria-selected="true"
     >
-      zsh <span class="text-muted">· {terminalRepoName(cwd)}</span>
+      zsh <span class="text-muted">· {terminalRepoName(shell?.folder ?? cwd)}</span>
     </span>
+    {#if shell && shell.folder !== shell.checkout}
+      <span class="text-warning truncate px-2" role="status" title="{shell.folder} → {shell.checkout}">
+        Shell is in {shell.folder}, the branch is now in {shell.checkout}. End session to open one there.
+      </span>
+    {/if}
     <span class="mono text-[11px] text-fg-3 truncate px-2">{branch || "—"}</span>
     <button
       type="button"

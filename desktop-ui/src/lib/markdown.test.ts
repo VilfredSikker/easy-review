@@ -204,6 +204,10 @@ describe("parseMarkdown on hostile text", () => {
     expect(cells).toBeLessThanOrEqual(20_000);
   });
 
+  it("stays fast on tables over the limit between headings", () => {
+    expect(elapsed(() => parseMarkdown("a|b\n-|-\n# |\n".repeat(5_000)))).toBeLessThan(200);
+  });
+
   it("limits the cells of many tables together", () => {
     const table = ["a|".repeat(140), "-|".repeat(140), "|\n".repeat(139)].join("\n") + "\n";
     const nodes = parseMarkdown(table.repeat(70));

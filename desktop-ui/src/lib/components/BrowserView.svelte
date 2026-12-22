@@ -375,6 +375,7 @@
   };
 
   let composerOpenInPage = $state(false);
+  let pageDocument: string | null = null;
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
   /** Avoid re-arming the readiness timer on every snapshot poll. */
@@ -405,13 +406,14 @@
     }
   }
 
-  async function sendToPage(payload: Record<string, unknown>, page = browser.url): Promise<void> {
+  async function sendToPage(payload: Record<string, unknown>, page = browser.url): Promise<boolean> {
     const tab = activeTab;
-    if (tab === null) return;
+    if (tab === null) return false;
     try {
-      await browserSendToPage(payload, tab, page);
+      return await browserSendToPage(payload, tab, page);
     } catch (err) {
       console.warn("[er] browserSendToPage failed", err);
+      return false;
     }
   }
 
@@ -503,7 +505,17 @@
       element_context: p.element_context,
       label: p.element_context,
       dom_context: p.dom_context,
+    }).then((shown) => {
+      if (!shown) composerOpenInPage = false;
     });
+  }
+
+  function onPageDocument(id: string | null) {
+    if (id === null || id === pageDocument) return;
+    pageDocument = id;
+    if (!composerOpenInPage) return;
+    composerOpenInPage = false;
+    browser.pendingIframeClick = null;
   }
 
   function closePageComposer() {
@@ -712,6 +724,7 @@
     },
     (data) => {
       if (!data.__er_ready) return false;
+      onPageDocument(stringField(data, "__er_document"));
       const readyHref = stringField(data, "href");
       if (readyHref) applyPageLocation(readyHref);
       void syncAnnotateModeToPage();

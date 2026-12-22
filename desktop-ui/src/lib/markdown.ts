@@ -83,15 +83,12 @@ function parseTable(lines: string[], start: number, budget: TableBudget): BlockP
   const align = parseDelimiterRow(lines[start + 1]);
   const header = align ? splitRow(line) : [];
   if (!align || align.length !== header.length) return null;
-  let i = start + 2;
-  const rows: string[][] = [];
-  while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
-    rows.push(splitRow(lines[i]));
-    if (!budget.fits(header.length * (rows.length + 1))) return null;
-    i++;
+  let end = start + 2;
+  while (end < lines.length && lines[end].trim() && lines[end].includes("|")) end++;
+  if (!budget.take(header.length * (end - start - 1))) {
+    return { node: { t: "p", v: lines.slice(start, end).join("\n") }, next: end };
   }
-  if (!budget.take(header.length * (rows.length + 1))) return null;
-  return { node: { t: "table", align, header, rows }, next: i };
+  return { node: { t: "table", align, header, rows: lines.slice(start + 2, end).map(splitRow) }, next: end };
 }
 
 function parseQuote(lines: string[], start: number): BlockParse {

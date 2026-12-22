@@ -22,6 +22,7 @@ pub struct PtySession {
     input: Sender<Vec<u8>>,
     flow: Arc<Flow>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
+    folder: String,
 }
 
 impl PtySession {
@@ -32,6 +33,10 @@ impl PtySession {
             pixel_width: 0,
             pixel_height: 0,
         })?;
+        let folder = cmd
+            .get_cwd()
+            .map(|cwd| cwd.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let child = pair.slave.spawn_command(cmd)?;
         drop(pair.slave);
         let reader = pair.master.try_clone_reader()?;
@@ -55,6 +60,7 @@ impl PtySession {
             input,
             flow: Arc::default(),
             child,
+            folder,
         };
         Ok((session, reader))
     }
@@ -150,7 +156,7 @@ fn lock(terminals: &Terminals) -> MutexGuard<'_, HashMap<String, PtySession>> {
     terminals.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn tab_of(session_id: &str) -> Option<u64> {
+pub fn tab_of(session_id: &str) -> Option<u64> {
     session_id.strip_prefix("tab-")?.parse().ok()
 }
 
@@ -160,11 +166,11 @@ pub fn open(
     shell: impl FnOnce() -> CommandBuilder,
     listed: impl FnOnce(u64) -> bool,
     emit: impl Fn(Output<'_>) + Send + 'static,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<String> {
     let mut sessions = lock(terminals);
     if let Some(session) = sessions.get(session_id) {
         session.flow.set_attached(true);
-        return Ok(());
+        return Ok(session.folder.clone());
     }
     anyhow::ensure!(
         tab_of(session_id).is_some_and(listed),
@@ -183,8 +189,9 @@ pub fn open(
                 emit(Output::Exit);
             }
         })?;
+    let folder = session.folder.clone();
     sessions.insert(session_id.to_string(), session);
-    Ok(())
+    Ok(folder)
 }
 
 fn forget(terminals: &Terminals, session_id: &str, flow: &Arc<Flow>) -> bool {

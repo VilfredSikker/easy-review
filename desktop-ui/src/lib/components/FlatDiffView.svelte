@@ -59,11 +59,13 @@
     type CrossFileFlatRow,
   } from "$lib/diffRenderModel";
   import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
+  import { expandedRowHeights } from "$lib/expandedLines";
+  import { expandedLines } from "$lib/stores/expandedLines.svelte";
   import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
   import { filesByPath } from "$lib/fileLookup";
   import { SpanOverlay } from "$lib/spanOverlay";
   import { bindPanWheel } from "$lib/panWheel";
-  import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities } from "$lib/rowHeights";
+  import { ObservedRows, pruneHeights, RowHeightQueue, rowIdentities, withoutHeights } from "$lib/rowHeights";
   import { bindDragEnd } from "$lib/dragEnd";
   import { profileStart } from "$lib/perf/span";
   import { CELL_HPAD_PX, codeCellWidthPx as cellWidthPx, drawnText, wrapColsForWidth } from "$lib/lineWrap";
@@ -303,6 +305,7 @@
       sidePaths,
       sideWrapCols,
       pillarHeaders,
+      expandedLines: expandedLines.lines,
     }),
   );
   const crossFileModel = $derived.by(() => {
@@ -324,7 +327,10 @@
   // scroll-gutter marks carrying over when switching between PRs.
   $effect(() => {
     snapshotKey;
-    untrack(() => refHighlight.clear());
+    untrack(() => {
+      refHighlight.clear();
+      expandedLines.clear();
+    });
   });
 
   let overlayHeights = $state(new Map<string, number>());
@@ -355,6 +361,22 @@
       const end = profileStart("diff_heights_prune");
       const next = pruneHeights(overlayHeights, rows);
       end?.({ rows: rows.length, stored: overlayHeights.size, pruned: next ? overlayHeights.size - next.size : 0 });
+      if (!next) return;
+      overlayHeights = next;
+      overlaySerial++;
+    });
+  });
+
+  let _expandedHeights = new Map<string, number>();
+  $effect(() => {
+    const rows = crossFileModel.rows;
+    const now = expandedRowHeights(expandedLines.lines, rows);
+    const was = _expandedHeights;
+    _expandedHeights = now;
+    const moved = [...new Set([...was.keys(), ...now.keys()])].filter((identity) => was.get(identity) !== now.get(identity));
+    if (moved.length === 0) return;
+    untrack(() => {
+      const next = withoutHeights(overlayHeights, moved);
       if (!next) return;
       overlayHeights = next;
       overlaySerial++;
@@ -1625,13 +1647,15 @@
     void jumpToUsageLine(matches[next]);
   }
 
-  let _searchStops: UsageLine[] = [];
+  let _searchStops: { query: string; stops: UsageLine[] } = { query: "", stops: [] };
   $effect(() => {
-    const stops = searchMatches;
-    untrack(() => {
-      refHighlight.searchActiveIdx = keptStop(_searchStops, stops, refHighlight.searchActiveIdx);
-    });
-    _searchStops = stops;
+    const now = { query: `${refHighlight.mode}:${refHighlight.identifier}`, stops: searchMatches };
+    if (now.query === _searchStops.query) {
+      untrack(() => {
+        refHighlight.searchActiveIdx = keptStop(_searchStops.stops, now.stops, refHighlight.searchActiveIdx);
+      });
+    }
+    _searchStops = now;
   });
 
   $effect(() => {

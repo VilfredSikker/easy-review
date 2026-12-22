@@ -8,6 +8,7 @@
   import { wordDiff } from "$lib/wordDiff";
   import { hangingIndentStyle } from "$lib/lineWrap";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
+  import { splitLineKey } from "$lib/expandedLines";
   import DiffLineContent from "./DiffLineContent.svelte";
   import type { SplitRow } from "$lib/splitRows";
 
@@ -138,6 +139,8 @@
         {/if}
         <DiffLineContent
           text={left.text}
+          lineKey={splitLineKey(row.identity, "old")}
+          path={filePath}
           wordSpans={wd?.old ?? null}
           syntaxSpans={left.spans}
           changedBgClass="wd-change-del"
@@ -178,6 +181,8 @@
         {/if}
         <DiffLineContent
           text={right.text}
+          lineKey={splitLineKey(row.identity, "new")}
+          path={filePath}
           wordSpans={wd?.new ?? null}
           syntaxSpans={right.spans}
           changedBgClass="wd-change-add"

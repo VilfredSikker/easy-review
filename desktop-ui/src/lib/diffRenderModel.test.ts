@@ -1658,4 +1658,18 @@ describe("getFileBlock — a very long line", () => {
     const block = getFileBlock({ ...mkInputs(f, [f], emptyAi()), wrapCols: 100 });
     expect(block.rows[2].height).toBeLessThan(60 * LINE_HEIGHT);
   });
+
+  it("estimates the whole line once it is shown in full, only for the text that was expanded", () => {
+    const text = "x".repeat(300_000);
+    const f = file({ path: "dist/full.js", hunks: [hunk({ lines: [line({ kind: "add", new_num: 1, text })] })] });
+    const heights = (viewMode: "unified" | "split", key: string, held: string, id: number) =>
+      getFileBlock({
+        ...mkInputs(f, [f], emptyAi(), { viewMode }),
+        wrapCols: 100,
+        expandedLines: new Map([[key, { path: f.path, text: held, id }]]),
+      }).rows[2].height;
+    expect(heights("unified", "cu:dist/full.js:0:0", text, 1)).toBeGreaterThan(3_000 * LINE_HEIGHT);
+    expect(heights("split", "cs:dist/full.js:0:0:new", text, 2)).toBeGreaterThan(3_000 * LINE_HEIGHT);
+    expect(heights("unified", "cu:dist/full.js:0:0", "y".repeat(300_000), 3)).toBeLessThan(60 * LINE_HEIGHT);
+  });
 });

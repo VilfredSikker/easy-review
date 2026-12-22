@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 import { Marked, type Tokens } from "marked";
 import { langForPath } from "./extToLang";
-import { leadingTableCells, TableBudget } from "./tableLimit";
+import { leadingTableCells, TableBudget, untilBlankLine } from "./tableLimit";
 import { githubRefUrl, parseGithubRef, type GithubRef } from "./prLinks";
 
 /** The repo a bare `#12` in the body belongs to. */
@@ -89,7 +89,9 @@ interface AlertToken extends Tokens.Generic {
 
 const ALERT_RE = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)((?: {0,3}>[^\n]*(?:\n|$))*)/i;
 const MENTION_RE = /^@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})(?:\/([A-Za-z0-9][\w.-]*))?(?![\w@])/;
-const REF_RE = /^(?:([\w.-]+)\/([\w.-]+))?#(\d+)(?!\w)/;
+const REF_RE = /^(?:([\w.-]{1,39})\/([\w.-]{1,100}))?#(\d+)(?!\w)/;
+
+const LONG_RUN_RE = /^[\w.!#$%&'*+/=?`{|}~-]{1000}/;
 
 function startScanner(atStart: RegExp, inside: RegExp): (src: string) => number | undefined {
   let scanned = "";
@@ -113,7 +115,7 @@ const parser = new Marked({
       // GitHub's `> [!WARNING]` callouts; a plain blockquote otherwise.
       name: "alert",
       level: "block",
-      start: (src) => /^ {0,3}> ?\[!/m.exec(src)?.index,
+      start: startScanner(/^ {0,3}> ?\[!/, /\n {0,3}> ?\[!/),
       tokenizer(src) {
         const m = ALERT_RE.exec(src);
         if (!m) return undefined;
@@ -148,7 +150,7 @@ const parser = new Marked({
       // `#12` and `owner/repo#12`, linked the way GitHub links them.
       name: "ghref",
       level: "inline",
-      start: startScanner(/^(?:[\w.-]+\/[\w.-]+)?#\d/, /[\s(,;[](?:[\w.-]+\/[\w.-]+)?#\d/),
+      start: startScanner(/^(?:[\w.-]{1,39}\/[\w.-]{1,100})?#\d/, /[\s(,;[](?:[\w.-]{1,39}\/[\w.-]{1,100})?#\d/),
       tokenizer(src) {
         if (this.lexer.state.inLink) return undefined;
         const m = REF_RE.exec(src);
@@ -165,7 +167,19 @@ const parser = new Marked({
   ],
   tokenizer: {
     table(src) {
-      return tables.take(leadingTableCells(src)) ? false : undefined;
+      const cells = leadingTableCells(src, tables.remaining);
+      if (cells === 0) return undefined;
+      if (tables.take(cells)) return false;
+      const raw = untilBlankLine(src);
+      return { type: "code", raw, text: raw } as unknown as Tokens.Table;
+    },
+    url(src) {
+      return LONG_RUN_RE.test(src) && !/^www\./i.test(src) ? undefined : false;
+    },
+    inlineText(src) {
+      if (!LONG_RUN_RE.test(src)) return false;
+      const raw = src[0] + (/^[^\s\\<![`*~_]*/.exec(src.slice(1))?.[0] ?? "");
+      return { type: "text", raw, text: raw, escaped: false };
     },
   },
   renderer: {

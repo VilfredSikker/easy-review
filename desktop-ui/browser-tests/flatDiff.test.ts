@@ -141,6 +141,26 @@ describe("searching a diff whose files are not loaded yet", () => {
   }, 40_000);
 });
 
+describe("changing the query", () => {
+  it("counts from the first match of the new query when Enter comes before the debounce", async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `line ${i}`);
+    lines[10] = "handle();";
+    lines[50] = "handleSave();";
+    await open({ tabs: { 1: [file("app", lines)] } });
+    await shown("line 0");
+    await drive((h) => h.search("handleSave"));
+    await bar().getByText("1 / 1").waitFor({ timeout: 10_000 });
+    await bar().getByRole("textbox").press("Enter");
+    await bar().getByRole("textbox").fill("handle");
+    await bar().getByRole("textbox").press("Enter");
+    await page.waitForTimeout(400);
+    expect(await bar().innerText()).toContain("1 / 2");
+    await bar().getByRole("textbox").press("Enter");
+    await page.waitForTimeout(200);
+    expect(await bar().innerText()).toContain("2 / 2");
+  }, 40_000);
+});
+
 describe("loading files while the view moves", () => {
   it("requests the new tab's files while the old tab's are still out", async () => {
     await open({ tabs: { 1: numbered(8, "a"), 2: numbered(8, "b") } });
@@ -182,6 +202,70 @@ describe("a very long line", () => {
     await row().getByRole("button", { name: /show full line/i }).click();
     expect((await row().textContent())!.length).toBeGreaterThanOrEqual(long.length);
     expect(await row().locator("*").count()).toBeLessThan(30);
+  }, 60_000);
+});
+
+describe("a very long line shown in full", () => {
+  const long = "var a=1;".repeat(37_500);
+  const row = () => page.locator('[data-row-identity="cu:src/app.js:0:1"]');
+  const scrolled = () => page.evaluate(() => {
+    const view = document.querySelector(".vscroll")!;
+    return { top: Math.round(view.scrollTop), height: view.scrollHeight };
+  });
+
+  it("keeps its text and its height when it scrolls out of view and back", async () => {
+    const lines = ["const short = 1;", long, ...Array.from({ length: 200 }, (_, i) => `line ${i}`)];
+    await open({ tabs: { 1: [file("app", lines)] } });
+    await row().getByRole("button", { name: /show full line/i }).click();
+    await page.waitForTimeout(500);
+    const { height } = await scrolled();
+    expect(height).toBeGreaterThan(50_000);
+    await page.evaluate(() => (document.querySelector(".vscroll")!.scrollTop = 1e9));
+    await page.waitForTimeout(500);
+    expect(await row().count()).toBe(0);
+    await page.evaluate((top) => (document.querySelector(".vscroll")!.scrollTop = top), height - 7_000);
+    await page.waitForTimeout(800);
+    expect(await scrolled()).toEqual({ top: height - 7_000, height });
+    expect((await row().textContent())!.length).toBeGreaterThanOrEqual(long.length);
+  }, 60_000);
+
+  const rest = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  const wide = "变量".repeat(30_000);
+  const shrinks = async (change: () => Promise<void>, before: number) => {
+    await row().getByRole("button", { name: /show full line/i }).click();
+    await page.evaluate(() => (document.querySelector(".vscroll")!.scrollTop = 30_000));
+    await page.waitForTimeout(500);
+    expect((await scrolled()).height).toBeGreaterThan(before + 6_000);
+    await page.evaluate(() => (document.querySelector(".vscroll")!.scrollTop = 1_000));
+    await page.waitForTimeout(500);
+    expect((await scrolled()).height).toBeGreaterThan(before + 10_000);
+    await page.evaluate(() => (document.querySelector(".vscroll")!.scrollTop = 1e9));
+    await page.waitForTimeout(500);
+    expect(await row().count()).toBe(0);
+    await change();
+    await page.waitForTimeout(800);
+    expect(Math.abs((await scrolled()).height - before)).toBeLessThan(5_000);
+  };
+
+  it("leaves no tall gap in another tab with the same line", async () => {
+    const lines = ["const short = 1;", wide, ...rest];
+    await open({ tabs: { 1: [file("app", lines)], 2: [file("app", lines)] } });
+    await drive((h) => h.activate(2));
+    await page.waitForTimeout(800);
+    const { height } = await scrolled();
+    await drive((h) => h.activate(1));
+    await page.waitForTimeout(500);
+    await page.evaluate(() => (document.querySelector(".vscroll")!.scrollTop = 0));
+    await shrinks(() => drive((h) => h.activate(2)), height);
+  }, 60_000);
+
+  it("leaves no tall gap when the line's text changes out of view", async () => {
+    await open({ tabs: { 1: [file("app", ["const short = 1;", wide, ...rest])] } });
+    await row().waitFor();
+    await page.waitForTimeout(500);
+    const { height } = await scrolled();
+    const other = { ...file("app", ["const short = 1;", "数字".repeat(30_000), ...rest]), hash: "hash-next" };
+    await shrinks(() => setFiles([other]), height);
   }, 60_000);
 });
 

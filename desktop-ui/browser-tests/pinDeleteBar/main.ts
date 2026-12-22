@@ -23,6 +23,7 @@ const views: Record<string, unknown> = {
   },
 };
 let nextId = 1;
+const page = { delivers: true, sent: [] as Record<string, unknown>[] };
 
 Object.assign(window, {
   __TAURI_INTERNALS__: {
@@ -40,6 +41,10 @@ Object.assign(window, {
         const event = args.event as string;
         listeners.set(event, [...(listeners.get(event) ?? []), args.handler as number]);
         return args.handler;
+      }
+      if (cmd === "browser_send_to_page") {
+        if (page.delivers) page.sent.push(args.payload as Record<string, unknown>);
+        return page.delivers;
       }
       const keys = (args?.keys ?? []) as { kind: string }[];
       if (cmd === "er_fetch") {
@@ -71,6 +76,7 @@ Object.assign(window, {
   emitPage(payload: unknown) {
     for (const id of listeners.get("browser://message") ?? []) callbacks.get(id)?.({ event: "browser://message", id: 0, payload });
   },
+  page,
   push(kind: string, change: (value: { browser?: { url: string } }) => void = () => {}) {
     versions[kind] = (versions[kind] ?? 1) + 1;
     views[kind] = structuredClone(views[kind]);

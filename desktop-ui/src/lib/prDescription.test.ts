@@ -253,6 +253,39 @@ describe("prMarkdownHtml on hostile text", () => {
     expect(count(prMarkdownHtml(table))).toBeGreaterThan(0);
   });
 
+  for (const [name, body] of [
+    ["header and delimiter lines", "a|b\n-|-\n".repeat(7_500)],
+    ["setext underlines", "a\n-\n".repeat(16_000)],
+    ["delimiters wider than their header", "a\n-|-\n".repeat(9_000)],
+    ["underscores in one word", "a_".repeat(32_000)],
+    ["short paragraphs", "a\n\n".repeat(21_000)],
+  ]) {
+    it("stays fast on many " + name, () => {
+      const start = performance.now();
+      prMarkdownHtml(body);
+      expect(performance.now() - start).toBeLessThan(500);
+    });
+  }
+
+  it("shows the text of a table over the limit and draws what follows it", () => {
+    const html = prMarkdownHtml("a|b\n-|-\n" + "1|2\n".repeat(12_000) + "\n**after**\n\n|c|\n|-|\n|d|\n");
+    expect(html).toContain("a|b\n-|-\n1|2\n");
+    expect(html).toContain("<strong>after</strong>");
+    expect(html).toContain("<td>d</td>");
+  });
+
+  it("does not count a heading as a table", () => {
+    const html = prMarkdownHtml("a\n-\n".repeat(11_000) + "\n|c|\n|-|\n|d|\n");
+    expect(html).toContain("<h2>a</h2>");
+    expect(html).toContain("<td>d</td>");
+  });
+
+  it("keeps the text and markup around one very long word", () => {
+    expect(prMarkdownHtml("x_".repeat(700) + " <b>&amp; *hi*")).toBe(
+      "<p>" + "x_".repeat(700) + " <b>&amp; <em>hi</em></p>\n",
+    );
+  });
+
   for (const [name, tail] of [["no mention", ""], ["a mention at the end", " @a"], ["a ref at the end", " #1"]]) {
     it("stays fast on many at signs with " + name, () => {
       const start = performance.now();

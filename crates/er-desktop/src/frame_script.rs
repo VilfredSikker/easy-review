@@ -152,8 +152,9 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   function reportLocation(){
     reportToHost({__er_location:true,href:window.location.href});
   }
+  var documentId=String(Math.random());
   function reportReady(){
-    reportToHost({__er_ready:true,href:window.location.href});
+    reportToHost({__er_ready:true,__er_document:documentId,href:window.location.href});
   }
   reportLocation();
   reportReady();

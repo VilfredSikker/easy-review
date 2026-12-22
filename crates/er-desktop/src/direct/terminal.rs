@@ -2,10 +2,13 @@
 //! review browser opens first.
 
 use er_protocol::{ErError, ErErrorKind};
+use er_service::front_end::checkout::resolve_head_checkout;
+use er_service::front_end::tabs_record::TabKind;
+use portable_pty::CommandBuilder;
 use tauri::State;
 
 use super::failed;
-use crate::state::DesktopState;
+use crate::state::{run_blocking, DesktopState};
 use crate::terminal::{self, Output, PtySession};
 
 #[derive(serde::Serialize, Clone)]
@@ -19,15 +22,38 @@ struct TerminalExitPayload {
     session_id: String,
 }
 
-#[tauri::command]
-pub fn terminal_spawn(
-    session_id: String,
-    cwd: String,
-    app_handle: tauri::AppHandle,
-    state: State<DesktopState>,
-) -> Result<(), ErError> {
-    use tauri::Emitter;
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct TabShell {
+    pub folder: String,
+    pub checkout: String,
+}
 
+fn tab_checkout(state: &DesktopState, session_id: &str) -> Result<String, ErError> {
+    let wire = terminal::tab_of(session_id).ok_or_else(|| no_session(session_id))?;
+    let view = state.service.registry().tabs_view();
+    let key = er_service::resolve_tab_key(&view, er_protocol::TabKey(wire))?;
+    let entry = view.tabs.iter().find(|entry| entry.key == key);
+    let tab = &entry.ok_or_else(|| no_session(session_id))?.descriptor;
+    let branch = match (&tab.kind, tab.pr_number) {
+        (TabKind::LocalBranch, _) => tab.branch.clone(),
+        (TabKind::LocalPr, Some(number)) => {
+            Some(tab.branch.clone().unwrap_or_else(|| format!("pr/{number}")))
+        }
+        _ => None,
+    };
+    let checkout =
+        branch.and_then(|branch| resolve_head_checkout(&*state.ports.git, &tab.repo_root, &branch));
+    Ok(checkout.unwrap_or_else(|| tab.repo_root.clone()))
+}
+
+// ADR 0019
+pub(crate) fn open_tab_shell(
+    state: &DesktopState,
+    session_id: &str,
+    shell: impl FnOnce(&str) -> CommandBuilder,
+    emit: impl Fn(Output<'_>) + Send + 'static,
+) -> Result<TabShell, ErError> {
+    let checkout = tab_checkout(state, session_id)?;
     let listed = |key| {
         er_service::resolve_tab_key(
             &state.service.registry().tabs_view(),
@@ -35,6 +61,20 @@ pub fn terminal_spawn(
         )
         .is_ok()
     };
+    let shell = || shell(&checkout);
+    let folder =
+        terminal::open(&state.terminals, session_id, shell, listed, emit).map_err(failed)?;
+    Ok(TabShell { folder, checkout })
+}
+
+#[tauri::command]
+pub async fn terminal_spawn(
+    session_id: String,
+    app_handle: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+) -> Result<TabShell, ErError> {
+    use tauri::Emitter;
+
     let id = session_id.clone();
     let emit = move |output: Output<'_>| {
         let session_id = id.clone();
@@ -49,8 +89,11 @@ pub fn terminal_spawn(
             Output::Exit => app_handle.emit("terminal-exit", TerminalExitPayload { session_id }),
         };
     };
-    let shell = || crate::os_launch::shell_command(&cwd);
-    terminal::open(&state.terminals, &session_id, shell, listed, emit).map_err(failed)
+    let desktop = state.inner().clone();
+    let shell = crate::os_launch::shell_command;
+    run_blocking(move || Ok(open_tab_shell(&desktop, &session_id, shell, emit)))
+        .await
+        .map_err(failed)?
 }
 
 #[tauri::command]

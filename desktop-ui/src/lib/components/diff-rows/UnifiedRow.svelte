@@ -121,6 +121,8 @@
       {/if}
       <DiffLineContent
         text={line.text}
+        lineKey={row.identity}
+        path={filePath}
         wordSpans={wdSpans}
         syntaxSpans={line.spans}
         changedBgClass={wdBg}
