@@ -1026,6 +1026,54 @@ fn a_narrowed_run_on_the_same_head_keeps_its_findings_in_the_round() {
 }
 
 #[test]
+fn a_check_on_a_later_head_does_not_pass_the_older_round() {
+    use er_core::review_rounds::{ReviewRound, RoundKind};
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+    with_fixture(|fixture| {
+        let mut run = load_run(&fixture.paths()).unwrap();
+        run.view_diff_hash = Some("whole view".into());
+        er_store::arena_runs::save_run(&fixture.paths(), &run).unwrap();
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_findings::AcceptedFindings,
+        >(
+            Path::new(&fixture.er_dir),
+            json!({"version": 1, "findings": [{
+                "file": "file.txt", "run_finding_id": "other", "run_id": "manual",
+                "run_diff_hash": "whole view", "accepted_at": "2026-10-23T00:02:00Z",
+                "finding": {"id": "arena-manual-other", "severity": "high", "title": "Manual finding",
+                    "confidence": "confirmed"}
+            }]}),
+        );
+        er_store::sidecar_fixtures::write_sidecar_json::<
+            er_core::accepted_validation::AcceptedValidation,
+        >(
+            Path::new(&fixture.er_dir),
+            json!({"version": 1, "outcomes": [{
+                "id": "arena-manual-other", "accepted_at": "2026-10-23T00:02:00Z",
+                "file": "file.txt", "diff_hash": "a later head",
+                "checked_at": "2099-01-01T00:00:00Z", "result": "resolved"
+            }]}),
+        );
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds.push(ReviewRound {
+                n: 1,
+                kind: RoundKind::Full,
+                depth: er_core::review_flow::FlowDepth::Deep,
+                diff_hash: run.diff_hash.clone(),
+                started_at: "2026-10-23T00:00:00Z".to_string(),
+                ..ReviewRound::default()
+            });
+        })
+        .unwrap();
+
+        fixture.accept(&["kept"]).unwrap();
+
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds[0].blocking_open, 2);
+    });
+}
+
+#[test]
 fn a_late_acceptance_updates_the_round_the_run_started_in() {
     use er_core::review_rounds::{ReviewRound, RoundKind};
     use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};

@@ -366,6 +366,20 @@ fn cases() -> Vec<(&'static str, String)> {
                     title: "Kept | piped\nline".to_string(),
                     place: "lost: the line is gone".to_string(),
                 }],
+                &[er_core::accepted_validation::AcceptedOutcome {
+                    id: "arena-run-1-f1".to_string(),
+                    accepted_at: "t0".to_string(),
+                    file: "src/a|b.rs".to_string(),
+                    diff_hash: "older".to_string(),
+                    checked_at: String::new(),
+                    result: er_core::validation::ValidationResult::Persists,
+                    patch: er_core::accepted_validation::AcceptedPatch {
+                        description: Some("Corrected".to_string()),
+                        confidence: Some(er_core::review::Confidence::Tentative),
+                        ..Default::default()
+                    },
+                    anchor: None,
+                }],
             ),
         ),
         (

@@ -2354,6 +2354,9 @@ Do not look for new findings in this action.
 | --- | --- | --- | --- | --- | --- |
 | arena-run-1-f1 | t0 | src/a\|b.rs | 3 | lost: the line is gone | Kept \| piped line |
 
+   An earlier check already corrected these. The values below replace the ones in `accepted-findings.json`:
+- `arena-run-1-f1`: {"description":"Corrected","confidence":"tentative"}
+
 5. Read the code each finding is about, and choose exactly one result:
    - `resolved`: the concern no longer applies, or its code is gone.
    - `persists`: it still applies at `place now`.

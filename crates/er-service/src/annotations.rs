@@ -792,7 +792,7 @@ pub(crate) fn promote_to_note(
 pub(crate) fn reply_to_finding(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
-    finding_id: &str,
+    (finding_id, shown): (&str, Option<er_core::attach::Place>),
     body: &str,
     ai_assist: bool,
     client_id: Option<String>,
@@ -819,6 +819,17 @@ pub(crate) fn reply_to_finding(
                 false,
                 &er_core::attach::FileFacts::default(),
             );
+            for finding in review
+                .files
+                .values_mut()
+                .flat_map(|file| &mut file.findings)
+            {
+                if let Some(outside @ er_core::attach::Place::OutsideHunks { .. }) = shown {
+                    if finding.id == finding_id && finding.place.is_detached() {
+                        finding.place = outside;
+                    }
+                }
+            }
         }
     }
     let mut placement: Option<(String, usize, Option<usize>)> = None;

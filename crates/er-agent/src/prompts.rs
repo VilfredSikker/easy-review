@@ -1492,6 +1492,7 @@ pub fn build_validate_accepted_prompt_prepared_diff(
     output_dir: &str,
     diff_hash: &str,
     rows: &[er_core::accepted_validation::RowToCheck],
+    checked: &[er_core::accepted_validation::AcceptedOutcome],
 ) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
     let cell = |text: &str| text.replace('|', "\\|").replace('\n', " ");
@@ -1510,6 +1511,27 @@ pub fn build_validate_accepted_prompt_prepared_diff(
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let corrected: Vec<String> = checked
+        .iter()
+        .filter(|outcome| {
+            !outcome.patch.is_empty()
+                && rows
+                    .iter()
+                    .any(|row| row.id == outcome.id && row.accepted_at == outcome.accepted_at)
+        })
+        .filter_map(|outcome| {
+            let patch = serde_json::to_string(&outcome.patch).ok()?;
+            Some(format!("- `{}`: {patch}", outcome.id))
+        })
+        .collect();
+    let corrections = if corrected.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "   An earlier check already corrected these. The values below replace the ones in `accepted-findings.json`:\n{}\n\n",
+            corrected.join("\n")
+        )
+    };
 
     format!(
         r#"You are re-checking findings a person already accepted from an earlier review, against the code as it is now.
@@ -1526,7 +1548,7 @@ Do not look for new findings in this action.
 | --- | --- | --- | --- | --- | --- |
 {table}
 
-5. Read the code each finding is about, and choose exactly one result:
+{corrections}5. Read the code each finding is about, and choose exactly one result:
    - `resolved`: the concern no longer applies, or its code is gone.
    - `persists`: it still applies at `place now`.
    - `shifted`: it still applies, but `place now` is wrong, unverified or lost. Give `line_start`: the line in the new file that holds the problem. It must be an added or context line in `diff-annotated`.

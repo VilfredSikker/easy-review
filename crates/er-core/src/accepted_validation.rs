@@ -48,6 +48,13 @@ pub struct AcceptedOutcome {
 }
 
 impl AcceptedPatch {
+    pub fn is_empty(&self) -> bool {
+        self.description.is_none()
+            && self.suggestion.is_none()
+            && self.confidence.is_none()
+            && self.evidence.is_none()
+    }
+
     fn over(self, earlier: Option<&Self>) -> Self {
         let Some(earlier) = earlier.cloned() else {
             return self;
@@ -320,7 +327,7 @@ pub fn rows_to_check(ai: &AiState) -> Vec<RowToCheck> {
                 id: finding.id.clone(),
                 accepted_at: ai.unchecked_accepted.get(&finding.id)?.clone(),
                 file: path.clone(),
-                line: finding.current_lines().0,
+                line: finding.line_start,
                 title: finding.title.clone(),
                 place: place_label(finding),
             })

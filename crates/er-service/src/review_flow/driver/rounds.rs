@@ -174,7 +174,14 @@ impl ReviewFlows {
                     .as_deref()
                     .is_some_and(|view| row.raised_on(view))
         };
-        let (review, not_posted) = projected_review(er_dir, diff_hash);
+        let (mut review, not_posted) = projected_review(er_dir, diff_hash);
+        if let Some(review) = review.as_mut() {
+            undo_later_checks(er_dir, review, |outcome| {
+                outcome.checked_at > run.created_at
+                    && outcome.diff_hash != diff_hash
+                    && Some(&outcome.diff_hash) != run.view_diff_hash.as_ref()
+            });
+        }
         let now = er_core::clock::now_rfc3339();
         let written = update_review_rounds(er_dir, |rounds| {
             let Some((start, depth)) = last_round_start(rounds) else {
@@ -204,6 +211,34 @@ impl ReviewFlows {
         });
         if let Err(error) = written {
             log::warn!("review flow: could not record the accepted review round: {error}");
+        }
+    }
+}
+
+// ADR 0142
+fn undo_later_checks(
+    er_dir: &str,
+    review: &mut ErReview,
+    is_later: impl Fn(&er_core::accepted_validation::AcceptedOutcome) -> bool,
+) {
+    use er_core::accepted_validation::{outcome_for, AcceptedValidation};
+    let outcomes = er_store::layout::read_found::<AcceptedValidation>(er_dir, ())
+        .map(|held| held.outcomes)
+        .unwrap_or_default();
+    let as_accepted: HashMap<String, _> =
+        er_store::layout::read_found::<AcceptedFindings>(er_dir, ())
+            .into_iter()
+            .flat_map(|held| held.findings)
+            .filter(|row| outcome_for(&outcomes, row).is_some_and(&is_later))
+            .map(|row| (row.finding.id, row.finding.confidence))
+            .collect();
+    for finding in review
+        .files
+        .values_mut()
+        .flat_map(|file| &mut file.findings)
+    {
+        if let Some(confidence) = as_accepted.get(&finding.id) {
+            finding.confidence = *confidence;
         }
     }
 }

@@ -367,8 +367,17 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
         Ok(())
     };
     if !to_check.is_empty() {
-        let prompt =
-            prompts::build_validate_accepted_prompt_prepared_diff(&er_dir, &diff_hash, &to_check);
+        let prompt = prompts::build_validate_accepted_prompt_prepared_diff(
+            &er_dir,
+            &diff_hash,
+            &to_check,
+            &er_store::layout::read_found::<er_core::accepted_validation::AcceptedValidation>(
+                &er_dir,
+                (),
+            )
+            .map(|held| held.outcomes)
+            .unwrap_or_default(),
+        );
         agent(run, target, "validate-accepted", &prompt)?;
     }
     comments
@@ -390,7 +399,9 @@ fn accepted_rows_placed_in(
         );
         for (path, file) in &mut review.files {
             for (row, seen) in file.findings.iter_mut().zip(&shown.files[path].findings) {
-                if seen.place != er_core::attach::Place::Original {
+                if row.place.is_detached()
+                    && matches!(seen.place, er_core::attach::Place::OutsideHunks { .. })
+                {
                     row.place = seen.place;
                 }
             }
@@ -825,8 +836,21 @@ mod tests {
         let raw = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
                    @@ -80,1 +80,2 @@\n keep();\n+moved();\n";
         let rows = accepted_rows_placed_in(&ai, raw);
-        assert_eq!(rows[0].line, Some(81));
+        assert_eq!(rows[0].line, Some(40));
         assert_eq!(rows[0].place, "moved to line 81");
+
+        for file in ai.review.as_mut().unwrap().files.values_mut() {
+            file.findings[0].place = er_core::attach::Place::Moved {
+                hunk_index: Some(0),
+                line_start: 60,
+                line_end: None,
+            };
+        }
+        let rows = accepted_rows_placed_in(&ai, raw);
+        assert_eq!(
+            rows[0].place, "moved to line 81",
+            "the diff being checked wins"
+        );
     }
 
     #[test]

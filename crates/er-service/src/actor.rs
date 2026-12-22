@@ -407,6 +407,28 @@ fn context_matches(state: &WorkspaceState, context: &TabContext) -> bool {
     target.workspace_key() == context.workspace_key()
 }
 
+fn shown_place(
+    state: &WorkspaceState,
+    context: &TabContext,
+    finding_id: &str,
+) -> Option<er_core::attach::Place> {
+    let view = state.view();
+    let content = view
+        .tabs
+        .values()
+        .find(|content| content.context == *context)?;
+    content
+        .ai
+        .state
+        .review
+        .as_ref()?
+        .files
+        .values()
+        .flat_map(|file| &file.findings)
+        .find(|finding| finding.id == finding_id)
+        .map(|finding| finding.place)
+}
+
 /// Runs a finding, checklist or review write on an effect thread, then reads
 /// the AI state of every tab that reads a bucket it writes, so each holds the
 /// write under its own stamp and the next tick reads nothing back.
@@ -747,11 +769,12 @@ fn handle_command(
                 return refuse_stale(reply);
             }
             let deps = deps.clone();
+            let shown = shown_place(state, &context, &finding_id);
             spawn_effect(tx, reply, move || {
                 crate::annotations::reply_to_finding(
                     &deps,
                     &context,
-                    &finding_id,
+                    (&finding_id, shown),
                     &body,
                     ai_assist,
                     client_id,
