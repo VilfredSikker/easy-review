@@ -525,6 +525,112 @@ fn a_flow_acceptance_reaches_the_actor_holding_the_flow() -> anyhow::Result<()> 
     })
 }
 
+fn validate_until(
+    script: &str,
+    plant: &dyn Fn(&std::path::Path),
+    landed: &dyn Fn(&std::path::Path) -> bool,
+) -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(
+            gated_ports(Arc::default()),
+            agent.write_script_config(script),
+        );
+        let (key, content) = loaded(&host, repo)?;
+        let er_dir = &content.context.er_dir;
+        assert_eq!(er_dir, &content.context.comments_dir);
+        let bucket = std::path::Path::new(er_dir);
+        plant(bucket);
+        host.run(
+            key,
+            RunRequest::Validate {
+                scope: "current".into(),
+            },
+        )
+        .recv_timeout(WAIT)?
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+        let deadline = Instant::now() + WAIT;
+        while !landed(bucket) {
+            let log: Vec<_> = (host.tasks().bucket_log(er_dir).into_iter())
+                .map(|line| line.text)
+                .collect();
+            anyhow::ensure!(
+                Instant::now() < deadline,
+                "the validation never landed: {log:?}, {:?}",
+                host.tasks().rows()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_validation_reads_the_review_and_keeps_the_summary_and_the_earlier_outcomes(
+) -> anyhow::Result<()> {
+    let hash = er_core::hash::compute_diff_hash(RAW);
+    let plant = |bucket: &std::path::Path| {
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "created_at": "t0",
+                "files": { "src/a.rs": { "risk": "low", "findings": [
+                    { "id": "a1", "severity": "low", "title": "Old A", "line_start": 2 }
+                ] } }
+            }),
+        );
+        std::fs::create_dir_all(bucket.join("scoped")).unwrap_or_else(|e| panic!("{e}"));
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "created_at": "t1", "files": {},
+                "scope_paths": ["src/b.rs"], "base_diff_hash": hash,
+                "base_created_at": "t0", "host_stamped": true
+            }),
+        );
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::validation::ValidationReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "review_created_at": "t0",
+                "created_at": "first-pass",
+                "outcomes": [{ "key": "earlier", "file": "src/a.rs", "result": "persists" }]
+            }),
+        );
+        std::fs::write(bucket.join("summary.md"), "The earlier summary.\n")
+            .unwrap_or_else(|e| panic!("{e}"));
+    };
+    let script = r#"cd "$ER_JOB_STAGING" && for f in review.json scoped/general.json validation.json summary.md; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done; grep -q 'Review rules' review-md.md && sed 's/first-pass/second-pass/' validation.json > next && mv next validation.json && echo 'Refresh: 0 removed, 0 updated, 0 re-anchored.' >> summary.md"#;
+    validate_until(script, &plant, &|bucket| {
+        let read = |name: &str| std::fs::read_to_string(bucket.join(name)).unwrap_or_default();
+        let (summary, validation) = (read("summary.md"), read("validation.json"));
+        summary.starts_with("The earlier summary.\n")
+            && summary.contains("Refresh: 0 removed")
+            && validation.contains("second-pass")
+            && validation.contains("earlier")
+    })
+}
+
+#[test]
+fn a_comment_validation_that_follows_its_prompt_is_committed() -> anyhow::Result<()> {
+    let plant = |bucket: &std::path::Path| {
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": "older",
+                "comments": [{
+                    "id": "gh-1", "file": "src/a.rs", "hunk_index": 0, "line_start": 2,
+                    "line_end": null, "comment": "why", "source": "github"
+                }]
+            }),
+        );
+    };
+    let script = r#"cd "$ER_JOB_STAGING" && h=$(printf '%s' "$1" | sed -n 's/.*top-level .diff_hash. set to .\([0-9a-f]*\).*/\1/p') && sed -e 's/older/'"${h:-older}"'/' -e 's/"why"/"why, checked"/' github-comments.json > next && mv next github-comments.json"#;
+    validate_until(script, &plant, &|bucket| {
+        std::fs::read_to_string(bucket.join("github-comments.json"))
+            .is_ok_and(|text| text.contains("why, checked"))
+    })
+}
+
 /// Validate tells its start before it launches the agent, so a validation
 /// that fails at once tells its failure after the start, never under it.
 /// The only config read in `validate` is the launch's own.

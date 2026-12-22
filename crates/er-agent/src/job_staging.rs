@@ -7,6 +7,8 @@ const DIFF_INPUTS: &[&str] = &[
     "diff-annotated",
     "review-files.txt",
     ".diff-tmp.sha256",
+    er_core::review_md::REVIEW_MD_FILE,
+    er_core::triage::CHANGE_FACTS_FILE,
 ];
 
 const STALE_AFTER: Duration = Duration::from_hours(24);
@@ -94,12 +96,8 @@ impl JobStaging {
                 continue;
             };
             let payload = payload_only(&bytes);
-            std::fs::write(self.root.join(name), &payload)?;
-            let base = self.root.join(".base").join(name);
-            if let Some(parent) = base.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(base, &payload)?;
+            self.stage_file(name, &payload)?;
+            self.stage_file(&format!(".base/{name}"), &payload)?;
         }
         Ok(())
     }
@@ -318,6 +316,51 @@ mod tests {
             !staged.join("review.json").exists(),
             "an artifact the job does not read crossed into staging"
         );
+    }
+
+    #[test]
+    fn the_base_branch_rules_and_the_change_facts_are_staged_when_the_bucket_has_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = dir.path().join("bucket");
+        std::fs::create_dir_all(&bucket).unwrap();
+        let staged_after = |names: &[&str]| {
+            for name in names {
+                std::fs::write(bucket.join(name), name).unwrap();
+            }
+            let staging = JobStaging::create_in(&dir.path().join("staging")).unwrap();
+            staging.stage_inputs(bucket.to_str().unwrap()).unwrap();
+            ["review-md.md", "change-facts.md"]
+                .map(|name| std::fs::read_to_string(Path::new(&staging.path()).join(name)).ok())
+        };
+
+        assert_eq!(staged_after(&[]), [None, None]);
+        assert_eq!(
+            staged_after(&["review-md.md", "change-facts.md"]),
+            [
+                Some("review-md.md".to_string()),
+                Some("change-facts.md".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_update_input_in_a_subdirectory_is_staged_beside_its_base_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = dir.path().join("bucket");
+        std::fs::create_dir_all(bucket.join("scoped")).unwrap();
+        std::fs::write(bucket.join("scoped/general.json"), r#"{"version":1}"#).unwrap();
+        let staging = JobStaging::create_in(&dir.path().join("staging")).unwrap();
+
+        staging
+            .stage_update_inputs(bucket.to_str().unwrap(), &["scoped/general.json"])
+            .unwrap();
+
+        for name in ["scoped/general.json", ".base/scoped/general.json"] {
+            assert_eq!(
+                std::fs::read_to_string(Path::new(&staging.path()).join(name)).unwrap(),
+                r#"{"version":1}"#
+            );
+        }
     }
 
     #[test]

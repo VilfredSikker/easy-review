@@ -535,6 +535,11 @@ mod tests {
                 .any(|pair| pair[0] == "--setting-sources" && pair[1] == "user"),
             "{args:?}"
         );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("CLAUDE.md")),
+            "{args:?}"
+        );
         for rule in args.iter().filter(|arg| arg.starts_with("Bash(")) {
             assert!(
                 rule == CLONE_DENY_RULE

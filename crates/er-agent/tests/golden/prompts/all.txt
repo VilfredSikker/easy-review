@@ -2353,7 +2353,7 @@ Do not add new review comments in this action.
    - `LOST`: cannot anchor — set `anchor_status` to `lost` (leave `resolved` false unless the concern is clearly obsolete).
 5. Do **not** set `outdated` — that flag reflects GitHub thread state from sync.
 6. Preserve `version`, `github` sync metadata, `github_id`, `source`, and reply threads unless a parent is resolved.
-7. Write updated `'/tmp/out'/github-comments.json`.
+7. Write updated `'/tmp/out'/github-comments.json`, with its top-level `diff_hash` set to `abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1`.
 8. If `'/tmp/out'/summary.md` exists, append:
    `Comment refresh: N resolved, M re-anchored, K lost.`
 

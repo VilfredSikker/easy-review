@@ -42,14 +42,19 @@ pub fn update_inputs(contract: ArtifactContract) -> &'static [&'static str] {
         ArtifactContract::Questions => &["questions.json"],
         ArtifactContract::Notes => &["notes.json"],
         ArtifactContract::ValidateComments => &["github-comments.json", "summary.md"],
+        ArtifactContract::ValidateReview => &[
+            "review.json",
+            "scoped/general.json",
+            "validation.json",
+            "summary.md",
+        ],
         ArtifactContract::None
         | ArtifactContract::Review
         | ArtifactContract::Expert { .. }
         | ArtifactContract::Professor
         | ArtifactContract::Triage
         | ArtifactContract::Tour { .. }
-        | ArtifactContract::Summary
-        | ArtifactContract::ValidateReview => &[],
+        | ArtifactContract::Summary => &[],
     }
 }
 

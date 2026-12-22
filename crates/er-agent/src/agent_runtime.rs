@@ -1,8 +1,8 @@
 use crate::argv::{
-    apply_opencode_readonly_spawn, apply_opencode_readonly_storage_spawn, apply_opencode_spawn,
-    apply_readonly_spawn, extend_provider_model_args, inject_agent_storage_access,
-    inject_claude_startup_trim, inject_codex_ignore_user_config, inject_provider_effort,
-    ProviderFamily,
+    append_claude_system_prompt, apply_opencode_readonly_spawn,
+    apply_opencode_readonly_storage_spawn, apply_opencode_spawn, apply_readonly_spawn,
+    extend_provider_model_args, inject_agent_storage_access, inject_claude_startup_trim,
+    inject_codex_ignore_user_config, inject_provider_effort, ProviderFamily,
 };
 use anyhow::{Context, Result};
 use er_core::annotations::{ErGithubComments, ErNotes, ErQuestions};
@@ -435,16 +435,7 @@ pub fn build_argv(invocation: &AgentInvocation, prompt: AgentPrompt<'_>) -> Vec<
 
     if invocation.family == CliFamily::Claude {
         if let Some(system) = prompt.system {
-            if let Some(index) = args.iter().position(|arg| arg == "--append-system-prompt") {
-                if index + 1 < args.len() {
-                    args[index + 1] = system.to_string();
-                } else {
-                    args.push(system.to_string());
-                }
-            } else {
-                args.push("--append-system-prompt".to_string());
-                args.push(system.to_string());
-            }
+            append_claude_system_prompt(&mut args, system);
         }
     }
 
@@ -806,6 +797,74 @@ mod tests {
             "{:?}",
             arena.args
         );
+    }
+
+    fn conventions_in(args: &[String]) -> usize {
+        args.windows(2)
+            .filter(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("CLAUDE.md"))
+            .count()
+    }
+
+    #[test]
+    fn every_claude_launch_is_told_to_read_the_conventions_its_flags_leave_out() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        for access in every_access() {
+            let args = resolved(&config, access.clone()).args;
+            assert_eq!(conventions_in(&args), 1, "{access:?}: {args:?}");
+        }
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap();
+        assert_eq!(conventions_in(&arena.args), 1, "{:?}", arena.args);
+
+        let codex = hub_with("codex", "codex", &["exec", "{prompt}"]);
+        let args = resolved(&codex, AgentAccessProfile::ReadOnly).args;
+        assert_eq!(conventions_in(&args), 0, "{args:?}");
+    }
+
+    #[test]
+    fn a_system_prompt_joins_the_conventions_and_the_question_stays() {
+        for template in [&["--print", "-p", "{prompt}"][..], &["--print"]] {
+            let invocation = resolved(
+                &hub_with("claude", "claude", template),
+                AgentAccessProfile::ReadOnly,
+            );
+            let args = build_argv(
+                &invocation,
+                AgentPrompt {
+                    system: Some("system context"),
+                    user: "question",
+                },
+            );
+            assert_one_system_prompt(&args);
+        }
+    }
+
+    fn assert_one_system_prompt(args: &[String]) {
+        let system: Vec<&String> = args
+            .iter()
+            .enumerate()
+            .filter(|(_, arg)| *arg == "--append-system-prompt")
+            .filter_map(|(index, _)| args.get(index + 1))
+            .collect();
+        assert_eq!(system.len(), 1, "{args:?}");
+        assert!(system[0].contains("CLAUDE.md"), "{args:?}");
+        assert!(system[0].contains("system context"), "{args:?}");
+        assert_eq!(args.iter().filter(|arg| *arg == "question").count(), 1);
+    }
+
+    #[test]
+    fn a_claude_ask_carries_the_conventions_its_context_and_the_question() {
+        for template in [&["--print", "-p", "{prompt}"][..], &["--print"]] {
+            let config = hub_with("claude", "claude", template);
+            let plan = crate::card_job::plan_card_ai_invocation(
+                &config,
+                Some("probe"),
+                Some("m"),
+                None,
+                "/repo".into(),
+            );
+            let args = crate::card_job::build_card_ai_argv(&plan, "system context", "question");
+            assert_one_system_prompt(&args);
+        }
     }
 
     #[test]

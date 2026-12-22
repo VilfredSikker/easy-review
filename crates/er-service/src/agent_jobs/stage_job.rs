@@ -191,8 +191,12 @@ impl StageJob {
         if family == er_agent::argv::CliFamily::Codex {
             er_agent::argv::inject_codex_ignore_user_config(&mut config_args);
         }
-        er_agent::argv::inject_claude_startup_trim(family, &mut config_args);
         let readonly_run = background_run_is_read_only(kind, host_write_diagram.is_some());
+        if readonly_run {
+            er_agent::argv::inject_claude_isolation(family, &mut config_args);
+        } else {
+            er_agent::argv::inject_claude_startup_trim(family, &mut config_args);
+        }
         let storage_dir = staging
             .as_ref()
             .map_or_else(|| target.er_dir.clone(), |staging| staging.path());
@@ -1261,6 +1265,11 @@ mod tests {
                 .any(|pair| pair[0] == "--setting-sources" && pair[1] == "user"),
             "{args:?}"
         );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("CLAUDE.md")),
+            "{args:?}"
+        );
     }
 
     #[test]
@@ -1364,6 +1373,12 @@ mod tests {
             );
             assert!(
                 values("--disallowedTools").contains(&MCP_DENY_RULE),
+                "{args:?}"
+            );
+            assert!(
+                !args
+                    .iter()
+                    .any(|arg| arg.starts_with("--append-system-prompt")),
                 "{args:?}"
             );
             validate_claude_read_only_launch("Diagram", args).expect("the spawned diagram argv");

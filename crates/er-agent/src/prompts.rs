@@ -1518,7 +1518,7 @@ Do not add new review comments in this action.
    - `LOST`: cannot anchor — set `anchor_status` to `lost` (leave `resolved` false unless the concern is clearly obsolete).
 5. Do **not** set `outdated` — that flag reflects GitHub thread state from sync.
 6. Preserve `version`, `github` sync metadata, `github_id`, `source`, and reply threads unless a parent is resolved.
-7. Write updated `{safe_output_dir}/github-comments.json`.
+7. Write updated `{safe_output_dir}/github-comments.json`, with its top-level `diff_hash` set to `{diff_hash}`.
 8. If `{safe_output_dir}/summary.md` exists, append:
    `Comment refresh: N resolved, M re-anchored, K lost.`
 
@@ -2038,6 +2038,15 @@ mod tests {
                 prompt.contains("`diff_hash` set to the hash in `'/tmp/cache'/.diff-tmp.sha256`")
             );
         }
+    }
+
+    #[test]
+    fn a_comment_validation_stamps_the_hash_its_commit_checks() {
+        let prompt = build_validate_github_comments_prompt_prepared_diff("/tmp/cache", HASH);
+        assert!(
+            prompt.contains(&format!("top-level `diff_hash` set to `{HASH}`")),
+            "{prompt}"
+        );
     }
 
     #[test]

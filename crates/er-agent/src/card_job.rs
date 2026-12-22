@@ -138,22 +138,9 @@ pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> V
     }
 
     if inv.is_claude_compatible {
-        if args.iter().any(|a| a == "--append-system-prompt") {
-            if let Some(i) = args.iter().position(|a| a == "--append-system-prompt") {
-                if i + 1 < args.len() {
-                    args[i + 1] = system.to_string();
-                } else {
-                    args.push(system.to_string());
-                }
-            }
-        } else {
-            args.push("--append-system-prompt".to_string());
-            args.push(system.to_string());
-            if !has_placeholder {
-                args.push(user.to_string());
-            }
-        }
-    } else if !has_placeholder {
+        crate::argv::append_claude_system_prompt(&mut args, system);
+    }
+    if !has_placeholder {
         args.push(combined_prompt);
     }
 
