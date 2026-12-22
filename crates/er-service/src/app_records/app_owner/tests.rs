@@ -941,3 +941,53 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
         assert!(owner.publish().is_empty());
     });
 }
+
+#[test]
+fn an_edit_to_read_memory_moves_its_key_at_the_next_publish_and_only_then() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let key = ResourceKey::Memory {
+            remote: remote.to_string(),
+        };
+        let (before, first) = owner.memory(remote);
+        assert!(first.entries.is_empty());
+        assert_eq!(version(&owner, &key), before);
+        assert!(owner.publish().is_empty());
+
+        owner
+            .edit_memory(
+                remote,
+                er_protocol::MemoryEdit::Add {
+                    text: "Prefer early returns".into(),
+                },
+            )
+            .unwrap();
+        let changed = owner.publish();
+
+        let moved: Vec<_> = changed.iter().filter(|change| change.key == key).collect();
+        assert_eq!(moved.len(), 1);
+        let (after, second) = owner.memory(remote);
+        assert!(after > before);
+        assert_eq!(moved[0].version.0, after);
+        assert_eq!(second.entries.len(), 1);
+        assert_eq!(second.entries[0].text, "Prefer early returns");
+        assert!(owner.publish().is_empty());
+        assert_eq!(version(&owner, &key), after);
+    });
+}
+
+#[test]
+fn a_refused_memory_edit_moves_nothing() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let (before, _) = owner.memory(remote);
+        let refused = owner.edit_memory(remote, er_protocol::MemoryEdit::Add { text: "  ".into() });
+        assert!(refused.is_err());
+        assert!(owner.publish().is_empty());
+        assert_eq!(owner.memory(remote).0, before);
+    });
+}

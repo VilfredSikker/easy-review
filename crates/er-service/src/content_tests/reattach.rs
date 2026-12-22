@@ -955,6 +955,7 @@ fn dismissing_a_detached_finding_records_its_disposition_by_stored_key() -> anyh
             finding_id: "gone".to_string(),
             disposition: er_core::dispositions::DispositionKind::Wrong,
             reason: None,
+            remember: false,
         };
         handle.send_and_wait_with(dismiss, WAIT)?;
 

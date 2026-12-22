@@ -7,7 +7,7 @@
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
   import DispositionMenu from "$lib/components/DispositionMenu.svelte";
-  import { dismissArgs } from "$lib/dispositions";
+  import { dismissArgs, dismissCommand } from "$lib/dispositions";
   import type { Disposition } from "$lib/protocol/generated/Disposition";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
@@ -85,8 +85,8 @@
     if (replyOpen) queueMicrotask(() => replyInputEl?.focus());
   }
 
-  function dismiss(disposition: Disposition, reason: string) {
-    void app.cmd("dismiss_finding", dismissArgs(finding.id, disposition, reason));
+  function dismiss(disposition: Disposition, reason: string, remember: boolean) {
+    void app.cmd(dismissCommand(disposition, reason, remember), dismissArgs(finding.id, disposition, reason));
   }
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved() {

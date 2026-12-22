@@ -29,6 +29,7 @@ pub enum TuiAction {
     BaseBranch(Edit),
     DismissReason(Edit),
     ReviewSummary(Edit),
+    MemoryText(Edit),
     Comment(CommentAction),
     Confirm(ConfirmKey),
     Write(Write),
@@ -90,6 +91,7 @@ pub enum NormalAction {
     OpenGitHub,
     OpenVerifyHub,
     OpenHelpHub,
+    OpenMemory,
     ToggleCompacted,
     ExpandContext,
     CollapseContext,
@@ -184,6 +186,15 @@ pub enum OverlayAction {
     /// The selected row's second action; only a stacked-PR row has one.
     SecondaryRow,
     GoUp,
+    Memory(MemoryKey),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryKey {
+    Toggle,
+    Edit,
+    Add,
+    Delete,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,6 +219,7 @@ pub enum ConfirmKey {
     KeepAndRunQuestions,
     KeepAndRunNotes,
     DismissReason(DispositionKind),
+    RememberReason(DispositionKind),
 }
 
 /// Every domain write a y/n prompt confirms. The push, the watched-file
@@ -229,6 +241,7 @@ pub enum Write {
     ClearRepliesAndRunNotes,
     ApprovePr,
     RemoveReviewComment,
+    DeleteMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,6 +279,7 @@ pub fn key_action(key: KeyEvent, screen: &Screen) -> TuiAction {
         InputMode::ReviewSummary => {
             text::edit(key).map_or(TuiAction::Noop, TuiAction::ReviewSummary)
         }
+        InputMode::MemoryText => text::edit(key).map_or(TuiAction::Noop, TuiAction::MemoryText),
         InputMode::Comment => TuiAction::Comment(text::comment(key)),
         InputMode::Confirm(asked) => confirm::action(key, asked),
     }
@@ -431,6 +445,7 @@ mod tests {
         *g => Normal(OpenGitHub)
         *v => Normal(OpenVerifyHub)
         *? => Normal(OpenHelpHub)
+        *M => Normal(OpenMemory)
         *Enter *Esc => Noop
         *+ *= => Normal(ExpandContext)
         *- => Normal(CollapseContext)";
@@ -719,6 +734,19 @@ mod tests {
             *Enter => Overlay(SelectRow)
             *Backspace => Overlay(GoUp)";
         assert_table("hub", &screen, &[LIST, rows]);
+
+        screen.chrome.overlay = Some(OverlayData::ModalHub {
+            kind: view::HubKind::Memory,
+            title: None,
+            items: &[],
+            selected: 0,
+        });
+        let memory = "
+            *Space => Overlay(Memory(Toggle))
+            *e *Enter => Overlay(Memory(Edit))
+            *a => Overlay(Memory(Add))
+            *d => Overlay(Memory(Delete))";
+        assert_table("memory page", &screen, &[LIST, memory]);
     }
 
     #[test]
@@ -734,10 +762,12 @@ mod tests {
             (
                 InputMode::DismissReason {
                     kind_label: "wrong",
+                    remember: false,
                 },
                 "DismissReason",
             ),
             (InputMode::ReviewSummary, "ReviewSummary"),
+            (InputMode::MemoryText, "MemoryText"),
         ] {
             screen.chrome.input_mode = mode;
             assert_table(name, &screen, &[&typing(&|edit| format!("{name}({edit})"))]);
@@ -799,6 +829,7 @@ mod tests {
                 "RemoveReviewComment",
                 None,
             ),
+            (view::ConfirmAction::DeleteMemory, "DeleteMemory", None),
         ] {
             screen.chrome.input_mode = InputMode::Confirm(asked);
             let mut table = format!("*y => Write({write})\n*n *Esc => Confirm(Cancel)\n");
@@ -839,6 +870,9 @@ mod tests {
             *w => Confirm(DismissReason(Wrong))
             *i => Confirm(DismissReason(Intentional))
             *m => Confirm(DismissReason(DoesNotMatter))
+            *W => Confirm(RememberReason(Wrong))
+            *I => Confirm(RememberReason(Intentional))
+            *M => Confirm(RememberReason(DoesNotMatter))
             *n *Esc => Confirm(Cancel)"],
         );
 

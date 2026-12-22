@@ -28,8 +28,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use er_core::approval::approval_covers_older_commit;
 use er_core::config::InboxConfig;
 use er_protocol::{
-    Branch, Branches, CheckRun, FailedCheck, GithubStatus, Inbox, InboxItem, InboxTarget, PrRow,
-    PrStatus, Project, ProjectPrs, Projects, Prs, RepoAnalytics, RepoMerge, ResourceChanged,
+    Branch, Branches, CheckRun, FailedCheck, GithubStatus, Inbox, InboxItem, InboxTarget, Memory,
+    PrRow, PrStatus, Project, ProjectPrs, Projects, Prs, RepoAnalytics, RepoMerge, ResourceChanged,
     ResourceKey, ResourceVersion, StatusComment, StatusReview, StatusReviewer, Worktree, Worktrees,
 };
 
@@ -80,6 +80,7 @@ pub trait SidebarOwner: Send + Sync {
     /// PR the status cache holds nothing for reads none at version 0.
     fn pr_status(&self, remote: &str, number: u64) -> (u64, PrStatus);
     fn analytics(&self, remote: &str) -> (u64, RepoAnalytics);
+    fn memory(&self, remote: &str) -> (u64, Memory);
     fn versions(&self) -> Vec<(ResourceKey, u64)>;
 }
 
@@ -124,6 +125,7 @@ struct Published {
     inbox: Option<Stamped<Inbox>>,
     pr_status: BTreeMap<(String, u64), Stamped<PrStatus>>,
     analytics: BTreeMap<String, Stamped<RepoAnalytics>>,
+    memory: BTreeMap<String, Stamped<Memory>>,
 }
 
 type InboxPrefs = Box<dyn Fn() -> Option<InboxConfig> + Send + Sync>;
@@ -319,6 +321,11 @@ impl AppOwner {
     pub fn publish(&self) -> Vec<ResourceChanged> {
         let remotes: Vec<String> = lock(&self.published).analytics.keys().cloned().collect();
         let analytics = build_analytics(&remotes);
+        let memories: Vec<String> = lock(&self.published).memory.keys().cloned().collect();
+        let memory = memories
+            .iter()
+            .map(|remote| (remote.clone(), crate::memory_page::memory_resource(remote)))
+            .collect();
         let changed = {
             // Held while building, so two publishes cannot stamp out of order.
             let mut published = lock(&self.published);
@@ -353,6 +360,7 @@ impl AppOwner {
                 published.replace(build_projects(&file), branches, prs, worktrees, inbox);
             published.replace_statuses(statuses, &mut changed);
             published.replace_analytics(analytics, &mut changed);
+            published.replace_memory(memory, &mut changed);
             changed
         };
         if !changed.is_empty() {
@@ -454,6 +462,13 @@ impl AppOwner {
     }
 }
 
+impl AppOwner {
+    pub fn edit_memory(&self, remote: &str, edit: er_protocol::MemoryEdit) -> Result<(), String> {
+        SidebarOwner::memory(self, remote);
+        crate::memory_page::edit_memory(remote, edit)
+    }
+}
+
 impl SidebarOwner for AppOwner {
     fn projects(&self) -> (u64, Projects) {
         lock(&self.published)
@@ -528,6 +543,30 @@ impl SidebarOwner for AppOwner {
         (version, value)
     }
 
+    fn memory(&self, remote: &str) -> (u64, Memory) {
+        {
+            let published = lock(&self.published);
+            if let Some(stamped) = published.memory.get(remote) {
+                return (stamped.version, stamped.value.clone());
+            }
+        }
+        let value = crate::memory_page::memory_resource(remote);
+        let mut published = lock(&self.published);
+        if let Some(stamped) = published.memory.get(remote) {
+            return (stamped.version, stamped.value.clone());
+        }
+        published.stamp += 1;
+        let version = published.stamp;
+        published.memory.insert(
+            remote.to_string(),
+            Stamped {
+                version,
+                value: value.clone(),
+            },
+        );
+        (version, value)
+    }
+
     fn versions(&self) -> Vec<(ResourceKey, u64)> {
         let published = lock(&self.published);
         let statuses = published
@@ -572,6 +611,14 @@ impl SidebarOwner for AppOwner {
                 stamped.version,
             )
         });
+        let memory = published.memory.iter().map(|(remote, stamped)| {
+            (
+                ResourceKey::Memory {
+                    remote: remote.clone(),
+                },
+                stamped.version,
+            )
+        });
         projects
             .into_iter()
             .chain(branches)
@@ -580,6 +627,7 @@ impl SidebarOwner for AppOwner {
             .chain(inbox)
             .chain(statuses)
             .chain(analytics)
+            .chain(memory)
             .collect()
     }
 }
@@ -652,6 +700,23 @@ impl Published {
             self.analytics
                 .insert(remote.clone(), Stamped { version, value });
             changed.push(moved(ResourceKey::Analytics { remote }, version));
+        }
+    }
+
+    fn replace_memory(
+        &mut self,
+        built: BTreeMap<String, Memory>,
+        changed: &mut Vec<ResourceChanged>,
+    ) {
+        for (remote, value) in built {
+            if self.memory.get(&remote).map(|held| &held.value) == Some(&value) {
+                continue;
+            }
+            self.stamp += 1;
+            let version = self.stamp;
+            self.memory
+                .insert(remote.clone(), Stamped { version, value });
+            changed.push(moved(ResourceKey::Memory { remote }, version));
         }
     }
 

@@ -663,3 +663,75 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
         r#"{"kind":"analytics","reviews_by_flow":[{"depth":"standard","kind":"changes_only","reviews":2}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
     )
 }
+
+#[test]
+fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
+    use er_protocol::{Memory, MemoryRow, MemorySource};
+    assert_wire(
+        &ResourceKey::Memory {
+            remote: "acme/er".into(),
+        },
+        r#"{"kind":"memory","remote":"acme/er"}"#,
+    )?;
+    assert_wire(
+        &Resource::Memory(Memory {
+            repo: "acme/er".into(),
+            entries: vec![MemoryRow {
+                id: "m-1".into(),
+                text: "Prefer early returns".into(),
+                source: MemorySource::Learned,
+                enabled: false,
+                edited: true,
+                sent: false,
+                updated_at: "2026-12-19T10:00:00Z".into(),
+                evidence: 3,
+            }],
+            not_sent: 1,
+        }),
+        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3}],"notSent":1}"#,
+    )?;
+    let cfg = Config::new();
+    assert!(Memory::decl(&cfg).contains("notSent: number"));
+    assert!(MemoryRow::decl(&cfg).contains("evidence: number"));
+    Ok(())
+}
+
+#[test]
+fn the_memory_commands_are_tagged_and_camel_cased() -> serde_json::Result<()> {
+    use er_protocol::{Disposition, MemoryEdit, PaintedView};
+    assert_wire(
+        &Command::EditMemory {
+            remote: "acme/er".into(),
+            edit: MemoryEdit::SetEnabled {
+                id: "m-1".into(),
+                enabled: true,
+            },
+        },
+        r#"{"kind":"edit_memory","remote":"acme/er","edit":{"kind":"set_enabled","id":"m-1","enabled":true}}"#,
+    )?;
+    assert_wire(
+        &MemoryEdit::Add {
+            text: "Prefer early returns".into(),
+        },
+        r#"{"kind":"add","text":"Prefer early returns"}"#,
+    )?;
+    let view = PaintedView {
+        repo_root: "/r".into(),
+        pr_number: None,
+        branch: "main".into(),
+        mode: "branch".into(),
+    };
+    let command = Command::DismissFindingAndRemember {
+        tab: TabKey(2),
+        view,
+        finding_id: "f-1".into(),
+        disposition: Disposition::Intentional,
+        reason: "the ledger saturates".into(),
+    };
+    let json = serde_json::to_value(&command)?;
+    assert_eq!(json["kind"], "dismiss_finding_and_remember");
+    assert_eq!(json["findingId"], "f-1");
+    assert_eq!(json["disposition"], "intentional");
+    assert_eq!(json["reason"], "the ledger saturates");
+    Ok(())
+}

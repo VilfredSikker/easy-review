@@ -69,6 +69,7 @@ const ROUTED: ReadonlySet<string> = new Set([
   "promote_finding_to_comment",
   "reply_to_finding",
   "dismiss_finding",
+  "dismiss_finding_and_remember",
   "apply_finding_fix",
   "resolve_finding",
   "unresolve_finding",
@@ -263,16 +264,26 @@ export function annotationWrite(
   }
 }
 
+function dismissal(command: string, a: Args, tab: TabKey, view: PaintedView, findingId: string): Write | null {
+  const answer = disposition(a.disposition);
+  if (answer === null) return null;
+  if (command === "dismiss_finding") {
+    const reason = text(a.reason)?.trim() || null;
+    return { command: { kind: "dismiss_finding", tab, view, findingId, disposition: answer, reason } };
+  }
+  const reason = text(a.reason)?.trim() ?? "";
+  if (answer === "fixed" || reason === "") return null;
+  return { command: { kind: "dismiss_finding_and_remember", tab, view, findingId, disposition: answer, reason } };
+}
+
 /** A finding, checklist, triage or diagram write; none of them paints. */
 function findingWrite(command: string, a: Args, tab: TabKey, view: PaintedView): Write | null {
   const findingId = text(pick(a, "findingId", "finding_id")) ?? "";
   const responseId = text(pick(a, "responseId", "response_id")) ?? "";
+  if (command === "dismiss_finding" || command === "dismiss_finding_and_remember") {
+    return dismissal(command, a, tab, view, findingId);
+  }
   switch (command) {
-    case "dismiss_finding": {
-      const answer = disposition(a.disposition);
-      const reason = text(a.reason)?.trim() || null;
-      return answer === null ? null : { command: { kind: "dismiss_finding", tab, view, findingId, disposition: answer, reason } };
-    }
     case "apply_finding_fix":
       return { command: { kind: "apply_finding_fix", tab, view, findingId } };
     case "resolve_finding":

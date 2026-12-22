@@ -447,3 +447,101 @@ fn two_checklist_toggles_sent_together_flip_the_item_twice() {
         );
     });
 }
+
+fn memory_key() -> ResourceKey {
+    ResourceKey::Memory {
+        remote: "acme/widgets".into(),
+    }
+}
+
+fn memory(state: &DesktopState) -> (u64, er_protocol::Memory) {
+    let fetched = crate::resources::fetch(state, memory_key()).unwrap_or_else(|e| panic!("{e:?}"));
+    match fetched.value {
+        Resource::Memory(memory) => (fetched.version.0, memory),
+        other => panic!("not memory: {other:?}"),
+    }
+}
+
+fn moved(ack: &er_protocol::Ack, key: &ResourceKey) -> Option<u64> {
+    ack.changed
+        .iter()
+        .find(|change| &change.key == key)
+        .map(|change| change.version.0)
+}
+
+#[test]
+fn a_memory_edit_answers_with_the_memory_version_it_moved() {
+    with_tab(|state, _| {
+        let (before, held) = memory(state);
+        assert!(held.entries.is_empty());
+        let add = Command::EditMemory {
+            remote: "acme/widgets".into(),
+            edit: er_protocol::MemoryEdit::Add {
+                text: "Prefer early returns".into(),
+            },
+        };
+
+        let ack = send(state, "edit_memory", add).unwrap_or_else(|e| panic!("{e:?}"));
+
+        let version = moved(&ack, &memory_key()).unwrap_or_else(|| panic!("{ack:?}"));
+        assert!(version > before);
+        let (now, after) = memory(state);
+        assert_eq!(now, version);
+        assert_eq!(after.entries.len(), 1);
+        assert!(state.app_owner.publish().is_empty());
+        assert_eq!(memory(state).0, version);
+    });
+}
+
+#[test]
+fn a_refused_memory_edit_answers_with_the_refusal_and_moves_nothing() {
+    with_tab(|state, _| {
+        let (before, _) = memory(state);
+        let add = Command::EditMemory {
+            remote: "acme/widgets".into(),
+            edit: er_protocol::MemoryEdit::Add { text: " ".into() },
+        };
+
+        let refused = send(state, "edit_memory", add);
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(memory(state).0, before);
+    });
+}
+
+#[test]
+fn a_remembered_dismissal_answers_with_the_annotations_and_memory_it_moved() {
+    with_tab(|state, (key, tab)| {
+        seed(state, key, &tab);
+        let (memory_before, _) = memory(state);
+        let (annotations_before, _) = annotations(state, key);
+        let remember = Command::DismissFindingAndRemember {
+            tab: er_service::wire_tab_key(key),
+            view: view(state, key),
+            finding_id: "f-1".into(),
+            disposition: er_protocol::Disposition::Intentional,
+            reason: "The caller checks it".into(),
+        };
+
+        let ack = send(state, "dismiss_finding_and_remember", remember)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+
+        let annotations_key = ResourceKey::Annotations {
+            tab: er_service::wire_tab_key(key),
+        };
+        let annotated = moved(&ack, &annotations_key).unwrap_or_else(|| panic!("{ack:?}"));
+        assert!(annotated > annotations_before);
+        let remembered = moved(&ack, &memory_key()).unwrap_or_else(|| panic!("{ack:?}"));
+        assert!(remembered > memory_before);
+        let (_, held) = memory(state);
+        assert_eq!(held.entries.len(), 1);
+        assert!(held.entries[0].enabled);
+        assert!(held.entries[0]
+            .text
+            .ends_with("Reason given: The caller checks it"));
+        assert_eq!(
+            finding_ids(&annotations(state, key).1),
+            (Vec::new(), Vec::new())
+        );
+    });
+}

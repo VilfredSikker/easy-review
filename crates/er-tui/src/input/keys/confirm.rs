@@ -19,6 +19,7 @@ pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
         ConfirmAction::RunAgentNotes => Write::ClearRepliesAndRunNotes,
         ConfirmAction::ApprovePR => Write::ApprovePr,
         ConfirmAction::RemoveReviewComment => Write::RemoveReviewComment,
+        ConfirmAction::DeleteMemory => Write::DeleteMemory,
     };
     match key.code {
         KeyCode::Char('y') => TuiAction::Write(write),
@@ -50,8 +51,15 @@ fn dismissal(key: KeyEvent) -> TuiAction {
         KeyCode::Char('w') => DispositionKind::Wrong,
         KeyCode::Char('i') => DispositionKind::Intentional,
         KeyCode::Char('m') => DispositionKind::DoesNotMatter,
+        KeyCode::Char('W') => return remember(DispositionKind::Wrong),
+        KeyCode::Char('I') => return remember(DispositionKind::Intentional),
+        KeyCode::Char('M') => return remember(DispositionKind::DoesNotMatter),
         KeyCode::Char('n') | KeyCode::Esc => return TuiAction::Confirm(ConfirmKey::Cancel),
         _ => return TuiAction::Noop,
     };
     TuiAction::Confirm(ConfirmKey::DismissReason(answer))
+}
+
+const fn remember(answer: DispositionKind) -> TuiAction {
+    TuiAction::Confirm(ConfirmKey::RememberReason(answer))
 }

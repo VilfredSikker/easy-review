@@ -236,6 +236,8 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::PromoteFindingToComment { .. }
         | wire::Command::ReplyToFinding { .. }
         | wire::Command::DismissFinding { .. }
+        | wire::Command::DismissFindingAndRemember { .. }
+        | wire::Command::EditMemory { .. }
         | wire::Command::SetFindingResolved { .. }
         | wire::Command::ApplyFindingFix { .. }
         | wire::Command::RemoveFindingThread { .. }
