@@ -199,9 +199,9 @@ fn keep_checked_confidence(
     arbiter: Option<&ArbiterReview>,
     arbiter_verdicts: &mut HashMap<String, (ArbiterRuling, String)>,
 ) {
-    let checked: HashMap<&str, &AcceptedOutcome> = accepted
+    let checked: HashMap<&str, (&AcceptedFinding, &AcceptedOutcome)> = accepted
         .iter()
-        .filter_map(|row| Some((row.finding.id.as_str(), outcome_for(outcomes, row)?)))
+        .filter_map(|row| Some((row.finding.id.as_str(), (row, outcome_for(outcomes, row)?))))
         .collect();
     let ruled_at: HashMap<&str, &str> = arbiter
         .into_iter()
@@ -217,8 +217,9 @@ fn keep_checked_confidence(
     for (path, file) in &mut review.files {
         for finding in &mut file.findings {
             let key = finding_key(path, finding.line_start, finding.hunk_index, &finding.title);
-            let confidence = checked.get(finding.id.as_str()).and_then(|outcome| {
-                if outcome.drops() {
+            let check = checked.get(finding.id.as_str());
+            let confidence = check.and_then(|(_, outcome)| {
+                if outcome.is_resolved() {
                     return Some(Confidence::Dropped);
                 }
                 outcome.patch.confidence.filter(|_| {
@@ -231,6 +232,13 @@ fn keep_checked_confidence(
                 finding.confidence = confidence;
                 overruled.insert(key);
             } else {
+                let kept = matches!(
+                    arbiter_verdicts.get(&key),
+                    Some((ArbiterRuling::Kept | ArbiterRuling::Escalated, _))
+                );
+                if let Some((row, _)) = check.filter(|_| kept && !finding.is_active()) {
+                    finding.confidence = row.finding.confidence;
+                }
                 still_ruled.insert(key);
             }
         }

@@ -1157,3 +1157,35 @@ fn accepting_after_the_head_moved_beats_only_a_ruling_that_hides_the_finding() {
         });
     }
 }
+
+#[test]
+fn a_late_acceptance_finds_its_round_after_the_diff_came_back() {
+    use er_core::review_rounds::ReviewRound;
+    use er_store::kinds::review_rounds::{load_review_rounds, update_review_rounds};
+
+    with_fixture(|fixture| {
+        let run = load_run(&fixture.paths()).unwrap();
+        let round = |n: u32, diff_hash: &str, at: &str| ReviewRound {
+            n,
+            diff_hash: diff_hash.to_string(),
+            started_at: at.to_string(),
+            finished_at: at.to_string(),
+            passed: true,
+            ..ReviewRound::default()
+        };
+        let back = round(3, &run.diff_hash, "2026-11-03T00:00:00Z");
+        update_review_rounds(&fixture.er_dir, |rounds| {
+            rounds.rounds = vec![
+                round(1, &run.diff_hash, "2026-10-01T00:00:00Z"),
+                round(2, "between", "2026-11-02T00:00:00Z"),
+                back.clone(),
+            ];
+        })
+        .unwrap();
+        fixture.accept(&["kept"]).unwrap();
+        let rounds = load_review_rounds(&fixture.er_dir).unwrap();
+        assert_eq!(rounds.rounds[0].blocking_open, 1);
+        assert_eq!(rounds.rounds[2], back);
+        assert!(rounds.ledger.is_empty());
+    });
+}

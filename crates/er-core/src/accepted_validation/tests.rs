@@ -351,6 +351,22 @@ fn a_checked_row_is_read_at_its_new_line_with_no_diff_at_hand() {
 fn graded(
     checked_at: &str,
     second: Option<&str>,
+    ruling: (&str, &str),
+) -> crate::projection::FindingsProjection {
+    graded_as(
+        "informational",
+        Some("confirmed"),
+        checked_at,
+        second,
+        ruling,
+    )
+}
+
+fn graded_as(
+    grade: &str,
+    ruled: Option<&str>,
+    checked_at: &str,
+    second: Option<&str>,
     (created_at, ruled_at): (&str, &str),
 ) -> crate::projection::FindingsProjection {
     let mut held = accepted(&["f1"]);
@@ -366,12 +382,12 @@ fn graded(
         "persists"
     };
     let checked = json!([{"id": "f1", "accepted_at": "t0", "result": result,
-        "patch": {"confidence": "informational"}}]);
+        "patch": {"confidence": grade}}]);
     let (stored, _) = merge_draft(Vec::new(), draft(checked), &held, DIFF, checked_at);
     let key = crate::identity::finding_key("src/a.rs", Some(40), None, "Claim f1");
     let arbiter = serde_json::from_value(json!({
         "version": 1, "diff_hash": "now", "created_at": created_at,
-        "verdicts": [{"id": key, "verdict": "kept", "confidence": "confirmed",
+        "verdicts": [{"id": key, "verdict": "kept", "confidence": ruled,
             "origin": {"ruled_at": ruled_at}}]
     }))
     .unwrap();
@@ -399,6 +415,21 @@ fn the_newer_of_a_check_and_a_ruling_sets_the_confidence() {
     ] {
         let review = graded(checked_at, None, ruling).review.unwrap();
         assert_eq!(review.files["src/a.rs"].findings[0].confidence, expected);
+    }
+}
+
+#[test]
+fn a_newer_ruling_brings_back_a_row_a_check_graded_away() {
+    for ruled in [Some("confirmed"), None] {
+        for (checked_at, active) in [("t2", true), ("t4", false)] {
+            let projection = graded_as("dropped", ruled, checked_at, None, ("t3", ""));
+            let review = projection.review.unwrap();
+            assert_eq!(
+                review.files["src/a.rs"].findings[0].is_active(),
+                active,
+                "{ruled:?} {checked_at}"
+            );
+        }
     }
 }
 

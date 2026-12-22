@@ -78,9 +78,8 @@ impl AcceptedOutcome {
         self.id == row.finding.id && self.accepted_at == row.accepted_at
     }
 
-    pub fn drops(&self) -> bool {
+    pub fn is_resolved(&self) -> bool {
         self.result == ValidationResult::Resolved
-            || self.patch.confidence == Some(Confidence::Dropped)
     }
 
     pub fn graded_at(&self) -> &str {
@@ -88,13 +87,12 @@ impl AcceptedOutcome {
     }
 
     pub fn apply(&self, finding: &mut Finding, current_diff_hash: &str) {
-        if self.drops() {
+        if self.is_resolved() {
             finding.confidence = Confidence::Dropped;
-        } else if let Some(confidence) = self.patch.confidence {
-            finding.confidence = confidence;
-        }
-        if self.result == ValidationResult::Resolved {
             return;
+        }
+        if let Some(confidence) = self.patch.confidence {
+            finding.confidence = confidence;
         }
         if let Some(description) = &self.patch.description {
             finding.description.clone_from(description);

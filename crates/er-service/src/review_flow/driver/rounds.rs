@@ -6,8 +6,8 @@ use er_core::review::ErReview;
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{
     abandon_round, add_late_findings, changes_only_depth, last_round_start, plan_next_round,
-    record_round, record_round_without, start_round, PendingRound, ReviewRounds, RoundKind,
-    RoundPlan, StepBack,
+    record_round, record_round_without, round_of_run, start_round, PendingRound, ReviewRounds,
+    RoundKind, RoundPlan, StepBack,
 };
 use er_store::kinds::review_rounds::update_review_rounds;
 
@@ -184,17 +184,21 @@ impl ReviewFlows {
             let Some((start, depth)) = last_round_start(rounds) else {
                 return;
             };
-            if start.diff_hash != diff_hash {
-                add_late_findings(
-                    rounds,
-                    diff_hash,
-                    review.as_ref(),
-                    &accepted_ids_where(er_dir, |row| row.run_diff_hash == diff_hash),
-                );
+            let Some(round) = round_of_run(rounds, diff_hash, &run.created_at) else {
+                return;
+            };
+            let (n, recorded) = (round.n, round.finished_at.clone());
+            if rounds.last_round() != Some(round) {
+                let late = accepted_ids_where(er_dir, |row| {
+                    row.run_id == run.id && row.accepted_at > recorded
+                });
+                add_late_findings(rounds, n, review.as_ref(), &late);
                 return;
             }
             let late = accepted_ids_where(er_dir, |row| {
-                !same_head(row) && row.accepted_at > start.started_at
+                let counted_earlier = (rounds.rounds.iter())
+                    .any(|round| round.n != n && round.late_blocking.contains(&row.finding.id));
+                counted_earlier || (!same_head(row) && row.accepted_at > start.started_at)
             });
             record_round_without(
                 rounds,

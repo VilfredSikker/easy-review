@@ -65,6 +65,8 @@ pub struct ReviewRound {
     pub passed: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_posted: u32,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub late_blocking: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -518,6 +520,7 @@ pub fn record_round_without(
         blocking_open: u32::try_from(outcome.blocking_open).unwrap_or(u32::MAX),
         passed,
         not_posted: u32::try_from(not_posted).unwrap_or(u32::MAX),
+        late_blocking: BTreeSet::new(),
     };
     if replaces {
         rounds.rounds[index] = round;
@@ -532,20 +535,32 @@ pub fn record_round_without(
 }
 
 // ADR 0141
+pub fn round_of_run<'a>(
+    rounds: &'a ReviewRounds,
+    diff_hash: &str,
+    run_started_at: &str,
+) -> Option<&'a ReviewRound> {
+    let mut on_diff = rounds
+        .rounds
+        .iter()
+        .filter(|round| round.diff_hash == diff_hash);
+    let started = |round: &&ReviewRound| round.started_at.as_str() <= run_started_at;
+    on_diff
+        .clone()
+        .rev()
+        .find(started)
+        .or_else(|| on_diff.next())
+}
+
+// ADR 0141
 pub fn add_late_findings(
     rounds: &mut ReviewRounds,
-    diff_hash: &str,
+    n: u32,
     review: Option<&ErReview>,
     late: &BTreeSet<String>,
-) -> bool {
-    let Some(round) = rounds
-        .rounds
-        .iter_mut()
-        .rev()
-        .skip(1)
-        .find(|round| round.diff_hash == diff_hash)
-    else {
-        return false;
+) {
+    let Some(round) = rounds.rounds.iter_mut().find(|round| round.n == n) else {
+        return;
     };
     let rows = review
         .into_iter()
@@ -553,7 +568,8 @@ pub fn add_late_findings(
         .flat_map(|(path, file)| file.findings.iter().map(move |row| (path, row)))
         .filter(|(_, row)| row.is_active() && late.contains(&row.id));
     for (path, row) in rows {
-        if !round.raised.insert(no_repeat_key(path, &row.title)) || !is_blocking(row) {
+        round.raised.insert(no_repeat_key(path, &row.title));
+        if !is_blocking(row) || !round.late_blocking.insert(row.id.clone()) {
             continue;
         }
         round.blocking_open = round.blocking_open.saturating_add(1);
@@ -565,7 +581,6 @@ pub fn add_late_findings(
         }
     }
     rounds.rounds_to_pass = first_passing_round(rounds);
-    true
 }
 
 fn first_passing_round(rounds: &ReviewRounds) -> Option<u32> {
@@ -1506,7 +1521,7 @@ mod tests {
         let shown = review(vec![late, newer]);
         let ids = BTreeSet::from(["f-3".to_string()]);
         for _ in 0..2 {
-            assert!(add_late_findings(&mut held, "h1", Some(&shown), &ids));
+            add_late_findings(&mut held, 1, Some(&shown), &ids);
             assert_eq!(held.rounds[0].blocking_open, 1);
         }
         assert!(!held.rounds[0].passed);
@@ -1514,8 +1529,37 @@ mod tests {
         assert_eq!(held.rounds[1], last);
         assert_eq!(held.rounds_to_pass, Some(2));
         assert!(held.ledger.is_empty());
-        assert!(!add_late_findings(&mut held, "h2", Some(&shown), &ids));
-        assert!(!add_late_findings(&mut held, "unknown", Some(&shown), &ids));
+    }
+
+    #[test]
+    fn a_late_blocking_row_counts_beside_a_mild_one_with_its_title() {
+        let mut held = rounds(&["2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"]);
+        held.rounds[0].passed = true;
+        held.rounds[0]
+            .raised
+            .insert(no_repeat_key("src/a.rs", "late claim"));
+        let shown = review(vec![finding("late claim", 3)]);
+        let ids = BTreeSet::from(["f-3".to_string()]);
+        add_late_findings(&mut held, 1, Some(&shown), &ids);
+        assert_eq!(held.rounds[0].blocking_open, 1);
+        assert!(!held.rounds[0].passed);
+    }
+
+    #[test]
+    fn a_run_belongs_to_the_round_it_started_in_when_a_diff_comes_back() {
+        let mut held = rounds(&[
+            "2026-12-01T00:00:00Z",
+            "2026-12-03T00:00:00Z",
+            "2026-12-05T00:00:00Z",
+        ]);
+        for (round, hash) in held.rounds.iter_mut().zip(["h1", "h2", "h1"]) {
+            round.diff_hash = hash.to_string();
+        }
+        let round = |hash, at| round_of_run(&held, hash, at).map(|round| round.n);
+        assert_eq!(round("h1", "2026-12-01T00:00:05Z"), Some(1));
+        assert_eq!(round("h1", "2026-12-05T00:00:05Z"), Some(3));
+        assert_eq!(round("h1", "2026-11-30T00:00:00Z"), Some(1));
+        assert_eq!(round("gone", "2026-12-05T00:00:05Z"), None);
     }
 
     #[test]
