@@ -14,6 +14,11 @@ impl Highlighter {
         self.0.longest_parsed
     }
 
+    #[cfg(test)]
+    pub fn bytes_parsed(&self) -> usize {
+        self.0.bytes_parsed
+    }
+
     /// Highlight a single line of code, returning styled ratatui Spans.
     /// `base_style` carries the diff row background (add/del colors) which
     /// is preserved — only the foreground is overridden by syntax highlighting.

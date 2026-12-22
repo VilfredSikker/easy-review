@@ -49,6 +49,8 @@ pub struct Highlighter {
     file_sniff: HashMap<String, Option<String>>,
     #[cfg(test)]
     pub longest_parsed: usize,
+    #[cfg(test)]
+    pub bytes_parsed: usize,
 }
 
 static THEMES: LazyLock<ThemeSet> = LazyLock::new(|| {
@@ -77,6 +79,8 @@ impl Highlighter {
             file_sniff: HashMap::new(),
             #[cfg(test)]
             longest_parsed: 0,
+            #[cfg(test)]
+            bytes_parsed: 0,
         }
     }
 
@@ -187,6 +191,7 @@ impl Highlighter {
         #[cfg(test)]
         {
             self.longest_parsed = self.longest_parsed.max(input.len());
+            self.bytes_parsed += input.len();
         }
         match hl.highlight_line(&input, self.syntax_set) {
             Ok(ranges) => {

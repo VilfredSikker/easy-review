@@ -254,6 +254,10 @@ workflow["jobs"].each do |name, job|
     whole = value.to_s[/\A\$\{\{\s*secrets\.\w+\s*\}\}\z/]
     faults << "#{name} gives every step #{key}" if whole
   end
+  [job, *job.fetch("steps", [])].map { |each| each["uses"] }.compact.each do |action|
+    pinned = action.start_with?("./") || action.match?(/@\h{40}\z/)
+    faults << "#{name} uses #{action}, which is not a commit" unless pinned
+  end
   job.fetch("steps", []).each do |step|
     next unless step["uses"]
     faults << "#{name} gives #{step["uses"]} a secret" if step.to_s.include?("secrets.")
@@ -267,8 +271,36 @@ end
 puts faults
 exit faults.empty? ? 0 : 1
 RB
-  check "release.yml gives each job only the rights and secrets it uses" \
+  check "release.yml pins its actions and gives each job only the rights and secrets it uses" \
     ruby "$work/workflow.rb" "$root/.github/workflows/release.yml"
+
+  cat >"$work/ci.rb" <<'RB'
+require "yaml"
+jobs = YAML.load_file(ARGV[0])["jobs"]
+faults = []
+inputs = %w[install.sh scripts/release-tests.sh scripts/tauri-sign-release.sh .github/workflows/release.yml]
+steps = jobs["changes"]["steps"]
+filters = YAML.safe_load(steps.find { |step| step["id"] == "filter" }["with"]["filters"], aliases: true)
+name, job = jobs.find do |_, each|
+  each.fetch("steps", []).any? { |step| step["run"].to_s.include?("scripts/release-tests.sh") }
+end
+if job
+  output = job["if"].to_s[/\Aneeds\.changes\.outputs\.(\w+) == 'true'\z/, 1]
+  faults << "#{name} waits on no output of the changes job" unless jobs["changes"]["outputs"].key?(output)
+  unwatched = inputs - filters.fetch(output, []).flatten
+  faults << "a change to #{unwatched.join(", ")} does not start #{name}" unless unwatched.empty?
+  systems = job.dig("strategy", "matrix", "os") || [job["runs-on"]]
+  %w[ubuntu macos].each do |os|
+    faults << "#{name} does not run on #{os}" unless systems.any? { |each| each.start_with?(os) }
+  end
+else
+  faults << "no CI job runs scripts/release-tests.sh"
+end
+puts faults
+exit faults.empty? ? 0 : 1
+RB
+  check "CI runs these tests when a file they read changes" \
+    ruby "$work/ci.rb" "$root/.github/workflows/ci.yml"
 else
   echo "skip: no ruby for the workflow test"
 fi

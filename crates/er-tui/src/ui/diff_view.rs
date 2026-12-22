@@ -51,6 +51,14 @@ fn unwrapped_content(line: &str, tab_width: u8, h_scroll: u16, width: u16) -> St
 }
 
 const VIRTUALIZE_THRESHOLD: usize = 200;
+const VIRTUALIZE_WRAPPED_BYTES: usize = 20_000;
+
+fn needs_viewport(file: &DiffFile, wrap_lines: bool) -> bool {
+    let lines = || file.hunks.iter().flat_map(|hunk| &hunk.lines);
+    lines().count() > VIRTUALIZE_THRESHOLD
+        || (wrap_lines
+            && lines().map(|line| line.content.len()).sum::<usize>() > VIRTUALIZE_WRAPPED_BYTES)
+}
 
 const LARGE_FILE_WARNING_LINES: usize = 2000;
 
@@ -448,7 +456,8 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
     let total_hunks = file.hunks.len();
 
     let total_diff_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
-    let use_viewport = total_diff_lines > VIRTUALIZE_THRESHOLD;
+    let wrap_lines = screen.chrome.config.display.wrap_lines;
+    let use_viewport = needs_viewport(file, wrap_lines);
 
     let context_suffix = match tab.context_overrides.get(&file.path).copied() {
         Some(99999) => " [full context]".to_string(),
@@ -583,7 +592,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
 
     // Unified gutter: "{old_num} {new_num} │" = 4+1+4+1+1=11 chars, plus prefix char = 12 total
     let unified_gutter_width: u16 = 12;
-    let wrap_lines = screen.chrome.config.display.wrap_lines;
     let unified_wrap_width = (area
         .width
         .saturating_sub(1)
@@ -829,11 +837,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
 
     // Apply scroll: for virtualized rendering, adjust scroll to offset into the rendered window.
     // When wrap_lines is enabled, disable horizontal scroll (lines fit within the viewport).
-    let effective_h_scroll = if screen.chrome.config.display.wrap_lines {
-        0
-    } else {
-        tab.h_scroll
-    };
+    let effective_h_scroll = if wrap_lines { 0 } else { tab.h_scroll };
     let visible_scroll = if use_viewport {
         let scroll_into_rendered = scroll.saturating_sub(render_start) as u16;
         (scroll_into_rendered, effective_h_scroll)
@@ -996,7 +1000,8 @@ fn render_split_side(
 
     // Viewport parameters — shared vertical scroll between both sides
     let total_diff_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
-    let use_viewport = total_diff_lines > VIRTUALIZE_THRESHOLD;
+    let wrap_lines = screen.chrome.config.display.wrap_lines;
+    let use_viewport = needs_viewport(file, wrap_lines);
     let viewport_height = inner.height as usize;
     let buffer_lines = if use_viewport { 20 } else { 0 };
     let scroll = tab.diff_scroll as usize;
@@ -1088,7 +1093,6 @@ fn render_split_side(
 
     // Split gutter: "{num} │" = 4+1+1=6 chars, plus prefix char = 7 total
     let split_gutter_width: u16 = 7;
-    let wrap_lines = screen.chrome.config.display.wrap_lines;
     let split_wrap_width = (inner.width.saturating_sub(split_gutter_width)) as usize;
     let pane = SplitPane {
         path: &file.path,
@@ -1328,11 +1332,7 @@ fn render_split_side(
 
     // Apply scroll: adjust into the rendered viewport window.
     // When wrap_lines is enabled, disable horizontal scroll (lines fit within the viewport).
-    let effective_h_scroll = if screen.chrome.config.display.wrap_lines {
-        0
-    } else {
-        h_scroll
-    };
+    let effective_h_scroll = if wrap_lines { 0 } else { h_scroll };
     let visible_scroll = if use_viewport {
         let scroll_into_rendered = scroll.saturating_sub(render_start) as u16;
         (scroll_into_rendered, effective_h_scroll)
@@ -3744,6 +3744,49 @@ mod bounded_draw_tests {
                 hl.longest_parsed()
             );
         }
+    }
+
+    fn wrapped_bundle() -> (Scene, String) {
+        let content: String = (0..10_000).map(|n| format!("v{n}=f({n}); ")).collect();
+        let mut scene = section_scene();
+        scene.config.display.wrap_lines = true;
+        scene.files(vec![file(
+            "x.js",
+            vec![
+                line(LineType::Delete, &content, Some(1), None),
+                line(LineType::Add, &content, None, Some(1)),
+            ],
+        )]);
+        (scene, content)
+    }
+
+    fn check_wrapped_bundle(split: bool, wrap_width: usize) {
+        let (mut scene, content) = wrapped_bundle();
+        let rows = word_wrap(&content, wrap_width);
+        for scroll in [0_u16, 700] {
+            scene.state.diff_scroll = scroll;
+            let mut hl = Highlighter::new();
+
+            let drawn = text(&draw(&scene, split, &mut hl));
+
+            let shown = &rows[usize::from(scroll) + 10];
+            assert!(drawn.contains(shown.as_str()), "{scroll}: {shown}\n{drawn}");
+            assert!(
+                hl.bytes_parsed() < 20_000,
+                "split {split} at {scroll}: syntect read {} bytes",
+                hl.bytes_parsed()
+            );
+        }
+    }
+
+    #[test]
+    fn a_wrapped_minified_line_is_highlighted_only_where_it_shows() {
+        check_wrapped_bundle(false, 107);
+    }
+
+    #[test]
+    fn a_split_wrapped_minified_line_is_highlighted_only_where_it_shows() {
+        check_wrapped_bundle(true, 51);
     }
 
     #[test]

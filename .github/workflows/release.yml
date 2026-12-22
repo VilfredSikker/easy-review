@@ -23,11 +23,12 @@ jobs:
             os: ubuntu-22.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.98.0
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # 1.98.0
         with:
+          toolchain: 1.98.0
           targets: ${{ matrix.target }}
 
       - name: Build er (TUI)
@@ -43,7 +44,7 @@ jobs:
           cd ../../..
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bins-${{ matrix.target }}
           path: er-${{ matrix.target }}.tar.gz
@@ -51,7 +52,7 @@ jobs:
       # er-mcp ships only through npm (the platform packages below), so its
       # binary is an artifact for the npm job and never a release asset.
       - name: Upload er-mcp binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ermcp-bin-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/er-mcp
@@ -66,15 +67,17 @@ jobs:
     env:
       HAS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # 1.98.0
+        with:
+          toolchain: 1.98.0
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Install Tauri CLI
         # Gated with the rest: no certificate, no DMG, so don't spend minutes
@@ -133,14 +136,14 @@ jobs:
         run: ER_SKIP_DMG=0 ER_SKIP_INSTALL=1 ./scripts/tauri-sign-release.sh
 
       - name: Upload DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-dmg
           path: target/desktop/release/bundle/dmg/*.dmg
           if-no-files-found: ignore
 
       - name: Upload updater archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-updater
           path: target/desktop/release/bundle/updater/*
@@ -157,7 +160,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Both updaters compare the tag with the version compiled into the app. A
       # missed bump would install the update and then offer it again forever.
@@ -175,7 +178,7 @@ jobs:
           done
 
       - name: Download TUI artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: bins-*
           merge-multiple: true
@@ -184,14 +187,14 @@ jobs:
         # build-desktop is continue-on-error; the artifact may not exist if signing
         # failed or was skipped. Allow missing artifacts so the release still publishes
         # the TUI binaries.
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-dmg
           path: desktop
         continue-on-error: true
 
       - name: Download updater archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-updater
           path: updater
@@ -223,7 +226,7 @@ jobs:
           cat latest.json
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           generate_release_notes: true
           fail_on_unmatched_files: false
@@ -248,9 +251,9 @@ jobs:
     # publish from 0.5.10 to 0.6.1 failed with E404, so there is no token path.
     if: ${{ vars.PUBLISH_NPM == 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
@@ -260,7 +263,7 @@ jobs:
         run: npm install -g npm@^11.5.1
 
       - name: Download binary artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: ermcp-bin-*
           path: artifacts

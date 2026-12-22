@@ -178,6 +178,11 @@ test-ui-browser *ARGS:
 test-er-map *ARGS:
     scripts/er-map-tests.sh {{ARGS}}
 
+# Test install.sh, the release workflow's rights and pins, and the desktop signing script.
+[group('test')]
+test-release:
+    ./scripts/release-tests.sh
+
 # Test the entire workspace (slow — compiles Tauri into target/).
 [group('test')]
 test-all:
