@@ -449,7 +449,11 @@ impl Finding {
     }
 
     pub fn current_hunk(&self) -> Option<usize> {
-        self.placed().map_or(self.hunk_index, |at| at.hunk_index)
+        match self.placed().filter(|_| self.place != Place::Original) {
+            Some(placed) => placed.hunk_index,
+            None if self.checked_line.is_some() => None,
+            None => self.hunk_index,
+        }
     }
 
     // ADR 0142

@@ -606,19 +606,45 @@ fn an_accepted_check_leaves_the_review_alone() -> anyhow::Result<()> {
         host.post(&workspace, Command::ReloadSidecars { key })
             .recv_timeout(WAIT)??;
         let planned = validate();
-        let kinds: Vec<String> = host
-            .tasks()
-            .rows()
-            .into_iter()
-            .map(|row| row.kind)
-            .collect();
+        let kinds = || -> Vec<String> {
+            host.tasks()
+                .rows()
+                .into_iter()
+                .map(|row| row.kind)
+                .collect()
+        };
+        let alone = kinds();
+
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            std::path::Path::new(&content.context.comments_dir),
+            serde_json::json!({"version": 1, "diff_hash": "h", "comments": [{
+                "id": "gh-1", "timestamp": "t0", "file": "src/a.rs", "comment": "look",
+                "source": "github", "github_id": 1, "line_start": 2
+            }]}),
+        );
+        host.post(&workspace, Command::ReloadSidecars { key })
+            .recv_timeout(WAIT)??;
+        let hooks = host.task_hooks();
+        let reloaded = host.content(&workspace, key).unwrap();
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &reloaded,
+        };
+        let busy = crate::runs::validate(&run, "current").unwrap_err().message;
+        let all = kinds();
         for row in host.tasks().rows() {
             host.tasks().stop(&row.id);
         }
         crate::test_support::open_gate(&agent.first);
         crate::test_support::open_gate(&agent.second);
         planned?;
-        assert_eq!(kinds, ["validate-accepted"]);
+        assert_eq!(alone, ["validate-accepted"]);
+        assert!(busy.contains("validate-accepted"), "{busy}");
+        assert!(
+            all.iter().any(|kind| kind == "validate-comments"),
+            "{all:?}"
+        );
         Ok(())
     })
 }

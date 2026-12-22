@@ -212,27 +212,30 @@ fn keep_checked_confidence(
                 .map(|verdict| (verdict.id.as_str(), arbiter.ruled_at(verdict)))
         })
         .collect();
+    let mut overruled = HashSet::new();
+    let mut still_ruled = HashSet::new();
     for (path, file) in &mut review.files {
         for finding in &mut file.findings {
-            let Some(outcome) = checked.get(finding.id.as_str()) else {
-                continue;
-            };
             let key = finding_key(path, finding.line_start, finding.hunk_index, &finding.title);
-            let confidence = if outcome.drops() {
-                Some(Confidence::Dropped)
-            } else {
+            let confidence = checked.get(finding.id.as_str()).and_then(|outcome| {
+                if outcome.drops() {
+                    return Some(Confidence::Dropped);
+                }
                 outcome.patch.confidence.filter(|_| {
                     ruled_at
                         .get(key.as_str())
                         .is_none_or(|ruled_at| outcome.checked_at.as_str() > *ruled_at)
                 })
-            };
+            });
             if let Some(confidence) = confidence {
                 finding.confidence = confidence;
-                arbiter_verdicts.remove(&key);
+                overruled.insert(key);
+            } else {
+                still_ruled.insert(key);
             }
         }
     }
+    arbiter_verdicts.retain(|key, _| !overruled.contains(key) || still_ruled.contains(key));
 }
 
 // ADR 0142

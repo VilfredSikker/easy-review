@@ -340,6 +340,7 @@ fn a_checked_row_is_read_at_its_new_line_with_no_diff_at_hand() {
     );
     let row = &projected(&held, &stored.outcomes, "now")[0];
     assert_eq!(row.current_lines(), (Some(2), Some(4)));
+    assert_eq!(row.current_hunk(), None);
     assert_eq!(row.line_start, Some(40));
 }
 
@@ -408,4 +409,9 @@ fn a_resolved_row_does_not_hide_the_same_claim_raised_again() {
     let shown = crate::ai_state::project_visible_findings(rows, &projection.arbiter_graded_keys);
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].1.id, "raised-again");
+    assert_eq!(
+        projection.arbiter_verdicts.len(),
+        1,
+        "the live row keeps the ruling"
+    );
 }

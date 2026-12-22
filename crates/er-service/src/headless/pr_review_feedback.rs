@@ -172,7 +172,7 @@ fn finding_to_item(file: &str, f: &Finding) -> PrFindingItem {
         suggestion: f.suggestion.clone(),
         existing_code: f.existing_code.clone(),
         improved_code: f.improved_code.clone(),
-        hunk_index: f.hunk_index,
+        hunk_index: f.current_hunk(),
         line_start,
         line_end,
         confidence: format!("{:?}", f.confidence).to_ascii_lowercase(),

@@ -351,17 +351,19 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
         );
         agent(run, target.clone(), "validate", &prompt)?;
     }
+    let comments = if comment_count > 0 {
+        let prompt =
+            prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
+        agent(run, target.clone(), "validate-comments", &prompt).map(|_| ())
+    } else {
+        Ok(())
+    };
     if !to_check.is_empty() {
         let prompt =
             prompts::build_validate_accepted_prompt_prepared_diff(&er_dir, &diff_hash, &to_check);
-        agent(run, target.clone(), "validate-accepted", &prompt)?;
+        agent(run, target, "validate-accepted", &prompt)?;
     }
-    if comment_count > 0 {
-        let prompt =
-            prompts::build_validate_github_comments_prompt_prepared_diff(&er_dir, &diff_hash);
-        agent(run, target, "validate-comments", &prompt)?;
-    }
-    Ok(())
+    comments
 }
 
 pub fn selection(config: &ErConfig) -> AiSelection {
