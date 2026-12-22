@@ -780,6 +780,44 @@ fn tabs_json(dir: &ReviewFlowTestDir) -> Vec<u8> {
 }
 
 #[test]
+fn a_close_ends_only_its_terminal_and_a_reorder_ends_none() {
+    use crate::terminal::tests::{sh, wait_until};
+
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, closed) = two_tabs(&state, dir);
+        let id = |key: TabKey| format!("tab-{}", key.get());
+        for key in [first, closed] {
+            crate::terminal::open(
+                &state.terminals,
+                &id(key),
+                || sh(dir.path()),
+                |_| true,
+                |_| {},
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        }
+        crate::tabs::follow_terminals(&state.service, Arc::clone(&state.terminals));
+        let held = || -> Vec<String> {
+            let sessions = state.terminals.lock().unwrap_or_else(|e| panic!("{e}"));
+            sessions.keys().cloned().collect()
+        };
+
+        let reorder = Command::ReorderTabs {
+            key: wire(first),
+            to_idx: 1,
+        };
+        send_tab_command(&state, reorder);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(held().len(), 2, "a reorder ended a shell");
+
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        wait_until("the closed tab's shell to end", || held().len() == 1);
+        assert_eq!(held(), [id(first)]);
+    });
+}
+
+#[test]
 fn a_close_closes_only_its_browser_and_a_reorder_closes_none() {
     with_storage(|dir| {
         let state = state(dir);

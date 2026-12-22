@@ -9,4 +9,7 @@ Terminal sessions are not snapshot state and do not bump the desktop revision; t
 ## Consequences
 
 - A terminal's contents cannot be restored from a snapshot. Whatever the frontend did not buffer from the event stream is gone on reload.
+- The backend stops reading a PTY while too many bytes it sent are still undrawn. The page acknowledges bytes once xterm has drawn them, so a program that prints without pause slows down and the window stays usable.
+- A shell no terminal shows keeps running, and its output is read and dropped. Pausing it would stop a dev server the moment its reader switched tabs, and holding its output would grow without limit.
+- A session belongs to a tab by its key (ADR 0068), never by its position, and ends when the key leaves the tab list. Opening something else in place gives the tab a new key, so that ends the shell too.
 - Terminal activity never triggers a revision, so a poll-based refresh will not pick it up. Code that waits on the revision event to observe a terminal session is waiting on the wrong signal.

@@ -435,6 +435,33 @@ fn a_tick_bumps_no_desktop_revision() {
 }
 
 #[test]
+fn a_hidden_window_lists_no_worktrees_and_still_reloads_the_tabs() {
+    with_storage(|dir| {
+        let git = Arc::new(er_git::FakeGit::default());
+        let (mut state, tabs) = fixture(dir, None, &["one"]);
+        state.ports.git = Arc::clone(&git) as Arc<dyn er_git::Git>;
+        let loaded = content(&state, &tabs[0]);
+        write_review(&loaded.context.er_dir, &loaded.context.branch_diff_hash);
+        let listings = || {
+            let calls = git.calls();
+            calls
+                .iter()
+                .filter(|call| call.starts_with("list_worktrees("))
+                .count()
+        };
+
+        tick::run_for(&state, crate::cadence::Window::Hidden);
+        wait_until("the tab's reload", || {
+            content(&state, &tabs[0]).ai.revision > loaded.ai.revision
+        });
+        assert_eq!(listings(), 0);
+
+        tick::run_for(&state, crate::cadence::Window::Unfocused);
+        assert_eq!(listings(), 1);
+    });
+}
+
+#[test]
 fn a_wake_runs_the_tick_before_the_interval() {
     with_storage(|dir| {
         let (state, tabs) = fixture(dir, None, &["one"]);

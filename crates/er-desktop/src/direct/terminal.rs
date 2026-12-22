@@ -1,22 +1,12 @@
 //! The in-app shell drawer's PTY sessions, and the dev-server URL the
 //! review browser opens first.
 
-use std::sync::Arc;
-
 use er_protocol::{ErError, ErErrorKind};
 use tauri::State;
 
 use super::failed;
 use crate::state::DesktopState;
-
-// ── Terminal (in-app shell drawer) ───────────────────────────────────────────
-//
-// Each frontend `Terminal.svelte` instance owns a `session_id` (typically
-// `tab-<idx>`). On mount it calls `terminal_spawn`, then streams keystrokes via
-// `terminal_write` and resize events via `terminal_resize`. Output is pushed
-// back as a Tauri event (`terminal-output`) so we don't poll. On unmount,
-// `terminal_close` removes the session from the map — `PtySession::drop` then
-// kills the child shell.
+use crate::terminal::{self, Output, PtySession};
 
 #[derive(serde::Serialize, Clone)]
 struct TerminalOutputPayload {
@@ -36,68 +26,31 @@ pub fn terminal_spawn(
     app_handle: tauri::AppHandle,
     state: State<DesktopState>,
 ) -> Result<(), ErError> {
-    use std::io::Read;
     use tauri::Emitter;
 
-    // Idempotent spawn: keep an existing PTY alive (hide/show must not kill shells).
-    {
-        let map = state.terminals.lock().map_err(failed)?;
-        if map.contains_key(&session_id) {
-            return Ok(());
-        }
-    }
-
-    let (session, mut reader) = crate::terminal::PtySession::spawn(&cwd).map_err(failed)?;
-    {
-        let mut map = state.terminals.lock().map_err(failed)?;
-        map.insert(session_id.clone(), session);
-    }
-
-    let handle = app_handle;
-    let sid = session_id;
-    let terminals_for_thread = Arc::clone(&state.terminals);
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 8192];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => {
-                    let _ = handle.emit(
-                        "terminal-exit",
-                        TerminalExitPayload {
-                            session_id: sid.clone(),
-                        },
-                    );
-                    if let Ok(mut map) = terminals_for_thread.lock() {
-                        map.remove(&sid);
-                    }
-                    break;
-                }
-                Ok(n) => {
-                    let _ = handle.emit(
-                        "terminal-output",
-                        TerminalOutputPayload {
-                            session_id: sid.clone(),
-                            bytes: buf[..n].to_vec(),
-                        },
-                    );
-                }
-                Err(_) => {
-                    let _ = handle.emit(
-                        "terminal-exit",
-                        TerminalExitPayload {
-                            session_id: sid.clone(),
-                        },
-                    );
-                    if let Ok(mut map) = terminals_for_thread.lock() {
-                        map.remove(&sid);
-                    }
-                    break;
-                }
-            }
-        }
-    });
-
-    Ok(())
+    let listed = |key| {
+        er_service::resolve_tab_key(
+            &state.service.registry().tabs_view(),
+            er_protocol::TabKey(key),
+        )
+        .is_ok()
+    };
+    let id = session_id.clone();
+    let emit = move |output: Output<'_>| {
+        let session_id = id.clone();
+        let _ = match output {
+            Output::Bytes(bytes) => app_handle.emit(
+                "terminal-output",
+                TerminalOutputPayload {
+                    session_id,
+                    bytes: bytes.to_vec(),
+                },
+            ),
+            Output::Exit => app_handle.emit("terminal-exit", TerminalExitPayload { session_id }),
+        };
+    };
+    let shell = || crate::os_launch::shell_command(&cwd);
+    terminal::open(&state.terminals, &session_id, shell, listed, emit).map_err(failed)
 }
 
 #[tauri::command]
@@ -106,11 +59,7 @@ pub fn terminal_write(
     bytes: Vec<u8>,
     state: State<DesktopState>,
 ) -> Result<(), ErError> {
-    let mut map = state.terminals.lock().map_err(failed)?;
-    let session = map
-        .get_mut(&session_id)
-        .ok_or_else(|| no_session(&session_id))?;
-    session.write(&bytes).map_err(failed)
+    with_session(&state, &session_id, |session| session.write(bytes))
 }
 
 #[tauri::command]
@@ -120,18 +69,47 @@ pub fn terminal_resize(
     cols: u16,
     state: State<DesktopState>,
 ) -> Result<(), ErError> {
-    let mut map = state.terminals.lock().map_err(failed)?;
-    let session = map
-        .get_mut(&session_id)
-        .ok_or_else(|| no_session(&session_id))?;
-    session.resize(rows, cols).map_err(failed)
+    with_session(&state, &session_id, |session| session.resize(rows, cols))
+}
+
+// ADR 0019
+#[tauri::command]
+pub fn terminal_ack(
+    session_id: String,
+    bytes: usize,
+    state: State<DesktopState>,
+) -> Result<(), ErError> {
+    with_session(&state, &session_id, |session| {
+        session.acknowledge(bytes);
+        Ok(())
+    })
+}
+
+// ADR 0019
+#[tauri::command]
+pub fn terminal_detach(session_id: String, state: State<DesktopState>) -> Result<(), ErError> {
+    with_session(&state, &session_id, |session| {
+        session.detach();
+        Ok(())
+    })
 }
 
 #[tauri::command]
 pub fn terminal_close(session_id: String, state: State<DesktopState>) -> Result<(), ErError> {
-    let mut map = state.terminals.lock().map_err(failed)?;
-    map.remove(&session_id);
+    terminal::close(&state.terminals, &session_id);
     Ok(())
+}
+
+fn with_session(
+    state: &DesktopState,
+    session_id: &str,
+    act: impl FnOnce(&PtySession) -> anyhow::Result<()>,
+) -> Result<(), ErError> {
+    let sessions = state.terminals.lock().map_err(failed)?;
+    let session = sessions
+        .get(session_id)
+        .ok_or_else(|| no_session(session_id))?;
+    act(session).map_err(failed)
 }
 
 // ── Dev-URL detection ─────────────────────────────────────────────────────────

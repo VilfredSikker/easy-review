@@ -1,7 +1,6 @@
 //! The desktop's shared state. Every field is an `Arc`, so a clone shares
 //! the state.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -20,9 +19,7 @@ pub struct DesktopState {
     /// The sidebar's owner: the records, the caches, and the fetches that
     /// fill them with their bookkeeping.
     pub app_owner: Arc<er_service::app_records::AppOwner>,
-    /// Active PTY sessions keyed by frontend session_id (e.g. `tab-<idx>`).
-    /// Dropping an entry kills its child shell via `PtySession::drop`.
-    pub terminals: Arc<Mutex<HashMap<String, crate::terminal::PtySession>>>,
+    pub terminals: crate::terminal::Terminals,
     /// Threads with an in-flight `ask_ai` subprocess. Snapshot reads this
     /// to render a synthetic "…thinking" reply until the real reply lands.
     pub pending_ai_replies: er_service::card_asks::AiReplyJobs,

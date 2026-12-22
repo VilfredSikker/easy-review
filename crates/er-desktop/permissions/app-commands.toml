@@ -24,6 +24,8 @@ commands.allow = [
   "terminal_spawn",
   "terminal_write",
   "terminal_resize",
+  "terminal_ack",
+  "terminal_detach",
   "terminal_close",
   "detect_dev_url",
   "browser_ensure",

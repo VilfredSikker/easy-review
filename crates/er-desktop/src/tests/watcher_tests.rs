@@ -486,21 +486,67 @@ fn a_burst_of_refused_refreshes_posts_its_events_and_at_most_three_resends() {
     wait_until("the waiter to take the first reply", || {
         refreshes.awaiting(key)
     });
-    const BURST: usize = 10;
-    for _ in 1..BURST {
+    for _ in 1..10 {
         assert!(!refreshes.post(key, Arc::clone(&send)));
     }
-    for nth in 0..BURST {
+    answer(&sent, 0, moved());
+    for nth in 1..=4 {
+        wait_until("the pending refresh or a resend", || {
+            sent_count(&sent) == nth + 1
+        });
         answer(&sent, nth, moved());
-    }
-    for resend in 0..3 {
-        wait_until("a resend", || sent_count(&sent) == BURST + resend + 1);
-        answer(&sent, BURST + resend, moved());
     }
     let resent = waiter
         .recv_timeout(WAIT)
         .unwrap_or_else(|e| panic!("the waiter did not finish: {e}"));
-    assert_eq!((resent, sent_count(&sent)), (3, BURST + 3));
+    assert_eq!((resent, sent_count(&sent)), (3, 5));
+}
+
+#[test]
+fn changes_during_a_refresh_wait_for_it_and_send_one_more() {
+    let refreshes = Arc::new(watcher::Refreshes::default());
+    let (send, sent) = recorder();
+    let key = TabKey::next();
+    assert!(refreshes.post(key, Arc::clone(&send)));
+    for _ in 1..20 {
+        assert!(!refreshes.post(key, Arc::clone(&send)));
+    }
+    assert_eq!(sent_count(&sent), 1, "one refresh runs at a time");
+
+    let waiter = waiter(&refreshes, key);
+    answer(&sent, 0, landed());
+    wait_until("the pending refresh", || sent_count(&sent) == 2);
+    answer(&sent, 1, landed());
+    let resent = waiter
+        .recv_timeout(WAIT)
+        .unwrap_or_else(|e| panic!("the waiter did not finish: {e}"));
+    assert_eq!((resent, sent_count(&sent)), (0, 2));
+}
+
+#[test]
+fn a_tab_that_holds_still_is_not_resolved_on_every_turn() {
+    with_storage(|dir| {
+        let (ports, git) = held_ports(Arc::default(), mpsc::channel().0);
+        let state = state_over(dir, ports);
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
+        let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
+        let key = load(&state, &tab, DiffMode::Branch);
+        let lookups = || {
+            let calls = git.calls();
+            calls
+                .iter()
+                .filter(|call| call.starts_with("current_branch("))
+                .count()
+        };
+        let before = lookups();
+        let mut follower = watcher::Follower::default();
+        for _ in 0..10 {
+            let watched = follower.next(&state.service, &*git);
+            assert_eq!(watched.map(|w| w.key), Some(key));
+        }
+        assert_eq!(lookups() - before, 1);
+    });
 }
 
 #[test]
@@ -515,6 +561,7 @@ fn a_refresh_superseded_before_its_refusal_is_not_resent() {
     });
     assert!(!refreshes.post(key, Arc::clone(&send)));
     answer(&sent, 0, moved());
+    wait_until("the pending refresh", || sent_count(&sent) == 2);
     answer(&sent, 1, landed());
     let resent = waiter
         .recv_timeout(WAIT)

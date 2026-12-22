@@ -293,8 +293,7 @@ fn main() {
     }
 
     let view_arc: er_desktop::view_state::ViewStateHandle = Arc::default();
-    let terminals: Arc<Mutex<HashMap<String, terminal::PtySession>>> =
-        Arc::new(Mutex::new(HashMap::new()));
+    let terminals = terminal::Terminals::default();
     let terminals_for_exit = Arc::clone(&terminals);
     let desktop_revision: Arc<std::sync::atomic::AtomicU64> =
         Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -341,6 +340,7 @@ fn main() {
         browsers.clone(),
         browser_webview::child_closer(Arc::clone(&tauri_app_handle)),
     );
+    tabs::follow_terminals(&service, Arc::clone(&terminals));
     let launch_root =
         er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
     // Each listed tab's flow bucket, resolved from its descriptor: no tab has
@@ -942,6 +942,8 @@ fn main() {
             er_desktop::direct::terminal::terminal_spawn,
             er_desktop::direct::terminal::terminal_write,
             er_desktop::direct::terminal::terminal_resize,
+            er_desktop::direct::terminal::terminal_ack,
+            er_desktop::direct::terminal::terminal_detach,
             er_desktop::direct::terminal::terminal_close,
             er_desktop::direct::terminal::detect_dev_url,
             browser_webview::browser_ensure,
