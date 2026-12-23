@@ -748,16 +748,16 @@ fn scene_text(scene: &super::golden_tests::Scene, width: u16, height: u16) -> St
         .collect()
 }
 
-fn detach(ai: &mut er_core::ai_state::AiState, kind: er_core::attach::AnnotationKind, id: &str) {
-    let reason = er_core::attach::DetachReason::LineGone;
+fn detach(ai: &mut er_core::ai_state::AiState, kind: er_core::place::AnnotationKind, id: &str) {
+    let reason = er_core::place::DetachReason::LineGone;
     ai.comment_places.insert(
         (kind, id.to_string()),
-        er_core::attach::Place::detached(reason),
+        er_core::place::Place::detached(reason),
     );
 }
 
 fn every_kind_detached(ai: &mut er_core::ai_state::AiState) {
-    use er_core::attach::{AnnotationKind, DetachReason, Place};
+    use er_core::place::{AnnotationKind, DetachReason, Place};
     crate::golden::seed_review(ai);
     ai.questions = None;
     if let Some(review) = ai.review.as_mut() {
@@ -812,7 +812,7 @@ fn ai_panel_is_drawn_with_only_detached_items() {
             }))
             .unwrap_or_else(|e| panic!("{e}")),
         );
-        detach(ai, er_core::attach::AnnotationKind::Question, "q1");
+        detach(ai, er_core::place::AnnotationKind::Question, "q1");
     });
     assert!(!scene.content.ai.state.has_data());
     super::layers::cycle_panel(&mut scene.state, &scene.content, true);
@@ -1011,7 +1011,7 @@ fn enter_on_an_outside_hunk_finding_widens_the_context() {
         crate::golden::seed_review(ai);
         if let Some(review) = ai.review.as_mut() {
             for file in review.files.values_mut() {
-                file.findings[0].place = er_core::attach::Place::OutsideHunks { line_start: 30 };
+                file.findings[0].place = er_core::place::Place::OutsideHunks { line_start: 30 };
             }
         }
     });
@@ -1048,7 +1048,7 @@ fn moved_finding(ai: &mut er_core::ai_state::AiState) {
     if let Some(review) = ai.review.as_mut() {
         for file in review.files.values_mut() {
             file.findings[0].line_start = Some(40);
-            file.findings[0].place = er_core::attach::Place::Moved {
+            file.findings[0].place = er_core::place::Place::Moved {
                 hunk_index: Some(0),
                 line_start: 3,
                 line_end: None,
@@ -1084,7 +1084,7 @@ fn earlier_review_finding_shows_its_tag() {
         if let Some(review) = ai.review.as_mut() {
             for file in review.files.values_mut() {
                 file.findings[0].earlier_review = true;
-                file.findings[1].place = er_core::attach::Place::Unverified;
+                file.findings[1].place = er_core::place::Place::Unverified;
             }
         }
     });
@@ -1098,7 +1098,7 @@ fn earlier_review_finding_shows_its_tag() {
     assert_frame("panel", &scene_frame(&scene, 160, 30));
 }
 
-fn document_note(ai: &mut er_core::ai_state::AiState, place: er_core::attach::Place) {
+fn document_note(ai: &mut er_core::ai_state::AiState, place: er_core::place::Place) {
     ai.notes = Some(
         serde_json::from_value(serde_json::json!({
             "version": 1, "diff_hash": "hash", "notes": [{
@@ -1109,7 +1109,7 @@ fn document_note(ai: &mut er_core::ai_state::AiState, place: er_core::attach::Pl
         .unwrap_or_else(|e| panic!("{e}")),
     );
     ai.comment_places.insert(
-        (er_core::attach::AnnotationKind::Note, "d1".to_string()),
+        (er_core::place::AnnotationKind::Note, "d1".to_string()),
         place,
     );
 }
@@ -1130,7 +1130,7 @@ fn document_note_lists_its_reattached_line() {
     let mut scene = detached_scene(|ai| {
         document_note(
             ai,
-            er_core::attach::Place::Moved {
+            er_core::place::Place::Moved {
                 hunk_index: None,
                 line_start: 45,
                 line_end: None,
@@ -1149,7 +1149,7 @@ fn document_note_lists_its_reattached_line() {
 
 #[test]
 fn unverified_document_note_shows_may_have_moved() {
-    let mut scene = detached_scene(|ai| document_note(ai, er_core::attach::Place::Unverified));
+    let mut scene = detached_scene(|ai| document_note(ai, er_core::place::Place::Unverified));
     readme(&mut scene);
     let drawn = scene_text(&scene, 120, 20);
     let row = drawn
@@ -1164,9 +1164,9 @@ fn unverified_document_note_shows_may_have_moved() {
 
 #[test]
 fn detached_document_note_is_in_the_section() {
-    let reason = er_core::attach::DetachReason::LineGone;
+    let reason = er_core::place::DetachReason::LineGone;
     let mut scene = detached_scene(|ai| {
-        document_note(ai, er_core::attach::Place::detached(reason));
+        document_note(ai, er_core::place::Place::detached(reason));
     });
     readme(&mut scene);
     let drawn = scene_text(&scene, 120, 20);
@@ -1181,7 +1181,7 @@ fn outside_at(line: usize) -> impl FnOnce(&mut er_core::ai_state::AiState) {
         crate::golden::seed_review(ai);
         if let Some(review) = ai.review.as_mut() {
             for file in review.files.values_mut() {
-                file.findings[0].place = er_core::attach::Place::OutsideHunks { line_start: line };
+                file.findings[0].place = er_core::place::Place::OutsideHunks { line_start: line };
             }
         }
     }
@@ -1273,7 +1273,7 @@ fn resolved_detached_question(ai: &mut er_core::ai_state::AiState) {
         }))
         .unwrap_or_else(|e| panic!("{e}")),
     );
-    detach(ai, er_core::attach::AnnotationKind::Question, "q1");
+    detach(ai, er_core::place::AnnotationKind::Question, "q1");
 }
 
 #[test]

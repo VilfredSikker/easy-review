@@ -858,7 +858,7 @@ mod tests {
                 line_start: None,
                 line_end: None,
                 line_content: String::new(),
-                place: er_core::attach::Place::Original,
+                place: er_core::place::Place::Original,
                 suggestion: String::new(),
                 existing_code: None,
                 improved_code: None,

@@ -1,4 +1,4 @@
-use super::RunStatus;
+use super::model::RunStatus;
 use er_agent::jobs::{JobSink, LocalJobSink};
 use er_core::arena::progress::{ArenaNotify, ArenaProgress, ArenaProgressState, ProgressEvent};
 use er_store::arena_runs::{load_run, save_run, ArenaPaths};

@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::accepted_findings::{AcceptedFinding, AcceptedFindings};
 use crate::ai_state::AiState;
 use crate::artifact::Artifact;
-use crate::attach::{DetachReason, Place};
 use crate::diff::parse::parse_diff;
 use crate::finding_context::{anchor_at, AnchorText};
+use crate::place::{DetachReason, Place};
 use crate::review::{CheckedLine, Confidence, EvidenceItem, Finding};
 use crate::validation::ValidationResult;
 
@@ -214,13 +214,15 @@ pub fn tally_in(summary: &str) -> Option<&str> {
         .find(|line| line.starts_with(TALLY_PREFIX))
 }
 
-pub fn with_tally(summary: &str, tally: &str) -> String {
-    let kept: Vec<&str> = summary
-        .lines()
+pub fn without_tally(summary: &str) -> String {
+    summary
+        .split_inclusive('\n')
         .filter(|line| !line.starts_with(TALLY_PREFIX))
-        .collect();
-    let kept = kept.join("\n");
-    match kept.trim_end() {
+        .collect()
+}
+
+pub fn with_tally(summary: &str, tally: &str) -> String {
+    match without_tally(summary).trim_end() {
         "" => format!("{tally}\n"),
         kept => format!("{kept}\n\n{tally}\n"),
     }

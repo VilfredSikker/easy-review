@@ -4,10 +4,9 @@ use std::sync::Arc;
 
 use er_core::ai_state::AiState;
 use er_core::annotations::PrivateAnnotation;
-use er_core::attach::{
-    attach_findings, placed_path, renamed_from, AnchorPlan, DetachReason, FileFacts, Place,
-};
+use er_core::attach::{attach_findings, placed_path, renamed_from, AnchorPlan, FileFacts};
 use er_core::diff::DiffFile;
+use er_core::place::{DetachReason, Place};
 use er_core::preview_key::{file_text_key, supports_preview, PreviewKeyInputs};
 use er_core::tab_identity::ResolvedTab;
 use er_github::ports::Ports;

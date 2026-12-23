@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use crate::annotations::{ErGithubComments, ErNotes, ErQuestions};
-use crate::attach::{AnnotationKind, Place, Placement};
+use crate::annotations::{ErGithubComments, ErNotes, ErQuestions, WrittenPayload};
 use crate::checklist::{ErChecklist, ErOrder};
 use crate::comments::{CommentRef, HintType};
 use crate::diff::DiffHunk;
+use crate::place::{AnnotationKind, Place, Placement};
 use crate::review::{
     Confidence, ErFileReview, ErReview, Finding, InlineLayers, RiskLevel, GENERAL_LENS,
 };
@@ -143,7 +143,7 @@ pub struct AiState {
     pub tour_stale: bool,
     pub stale_files: HashSet<String>,
     pub renamed_from: HashMap<String, String>,
-    pub comment_places: crate::attach::CommentPlaces,
+    pub comment_places: crate::place::CommentPlaces,
     pub arbiter_effect: crate::arbiter::ArbiterEffect,
     pub arbiter_graded_keys: HashSet<String>,
     pub arbiter_verdicts: HashMap<String, (crate::arbiter::ArbiterRuling, String)>,
@@ -993,6 +993,15 @@ impl AiState {
         result
     }
 
+    pub fn adopt(&mut self, payload: WrittenPayload) {
+        match payload {
+            WrittenPayload::Questions(questions) => self.questions = Some(questions),
+            WrittenPayload::Notes(notes) => self.notes = Some(notes),
+            WrittenPayload::Comments(comments) => self.github_comments = Some(comments),
+        }
+        self.rebuild_comment_index();
+    }
+
     pub fn total_findings(&self) -> usize {
         match &self.review {
             Some(r) => r.files.values().map(|f| f.findings.len()).sum(),
@@ -1008,8 +1017,10 @@ impl AiState {
         self.checklist.as_ref().map(|c| c.items.len()).unwrap_or(0)
     }
 
-    pub fn review_file_at(&self, index: usize) -> Option<String> {
-        let review = self.review.as_ref()?;
+    pub fn review_files_by_risk(&self) -> Vec<(&String, &ErFileReview)> {
+        let Some(review) = self.review.as_ref() else {
+            return Vec::new();
+        };
         let mut entries: Vec<(&String, &ErFileReview)> = review.files.iter().collect();
         entries.sort_by(|a, b| {
             let risk_ord = |r: &RiskLevel| match r {
@@ -1022,7 +1033,13 @@ impl AiState {
                 .cmp(&risk_ord(&b.1.risk))
                 .then_with(|| a.0.cmp(b.0))
         });
-        entries.get(index).map(|(path, _)| (*path).clone())
+        entries
+    }
+
+    pub fn review_file_at(&self, index: usize) -> Option<String> {
+        self.review_files_by_risk()
+            .get(index)
+            .map(|(path, _)| (*path).clone())
     }
 
     pub fn toggle_checklist_item(&mut self, index: usize) {
@@ -1525,7 +1542,7 @@ mod tests {
             line_start: None,
             line_end: None,
             line_content: String::new(),
-            place: crate::attach::Place::Original,
+            place: crate::place::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,
@@ -1571,7 +1588,7 @@ mod tests {
             line_start,
             line_end,
             line_content: String::new(),
-            place: crate::attach::Place::Original,
+            place: crate::place::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,

@@ -18,24 +18,24 @@ use crate::tab_key::TabKey;
 use er_core::ai_state::AiState;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{DiffFile, DiffFileHeader};
+use er_core::freshness::Freshness;
 use er_core::preview_key::{file_preview_key, file_text_key, PreviewKeyInputs, PreviewStamps};
 use er_core::status::FileStatus;
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::history::ScrollerCommit;
 use er_git::CommitInfo;
-use er_github::gh_stack::{StackInfo, StackSource};
 use er_github::PrOverviewData;
 
 use crate::ai_extras::AiExtras;
 use crate::file_texts::{
     current_path, kept_bytes, KeptText, KeptTexts, TextSource, MAX_KEPT_BYTES,
 };
-use crate::freshness::Freshness;
+use crate::pr_stack::{still_reads, viewed_branch, StackRead};
 use crate::protocol::TabContext;
-use crate::tab_pr::still_reads;
 use crate::tab_refresh::{AnchorOwner, Attach, Reattachment};
-use crate::ui_annotations::{UiRows, UiSection};
 use er_github::ports::Ports;
+use er_store::kinds::ui_annotations::UiAnnotation;
+use er_store::mtime::modified;
 
 #[derive(Clone)]
 pub struct TabContent {
@@ -320,7 +320,7 @@ impl TabContent {
             return None;
         }
         let mut state = self.ai.state.clone();
-        payload.clone().adopt(&mut state);
+        state.adopt(payload.clone());
         er_core::attach::apply_anchor_plan(&mut state, &self.ai.reattachment.plan);
         let stamp = self
             .ai
@@ -569,15 +569,6 @@ pub struct PrSection {
     pub branch: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StackRead {
-    pub source: StackSource,
-    /// The viewed branch. `gh stack view` reads the checkout's branch, so a
-    /// lookup describes the branch it ran on, never one checked out after.
-    pub branch: String,
-    pub info: StackInfo,
-}
-
 impl PrSection {
     fn with_stack(&self, stack: StackRead, revision: u64) -> Self {
         Self {
@@ -590,6 +581,19 @@ impl PrSection {
             branch: self.branch.clone(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UiSection {
+    pub revision: u64,
+    pub seq: u64,
+    pub rows: Arc<Vec<UiAnnotation>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct UiRows {
+    pub rows: Vec<UiAnnotation>,
+    pub seq: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -621,7 +625,7 @@ impl SidecarStamp {
             files.extend(er_store::mtime::er_mtimes(dir));
             files.extend(STAMPED_BESIDE.iter().filter_map(|name| {
                 let path = Path::new(dir).join(name);
-                let mtime = std::fs::metadata(&path).ok()?.modified().ok()?;
+                let mtime = modified(&path)?;
                 Some((path, mtime))
             }));
         }
@@ -885,7 +889,7 @@ pub(crate) enum ContentPatch {
     /// before it, leaves the rows of a newer one.
     Ui {
         er_dir: String,
-        rows: Vec<er_store::kinds::ui_annotations::UiAnnotation>,
+        rows: Vec<UiAnnotation>,
         seq: u64,
     },
     Dropped {
@@ -914,9 +918,7 @@ impl ContentPatch {
     /// The patch for a sidecar just stored in `dir`, with the file's mtime
     /// as the store left it. Built on the effect thread that wrote it.
     pub(crate) fn stored_sidecar(dir: &str, payload: WrittenPayload) -> Self {
-        let written = std::fs::metadata(sidecar_path(dir, &payload))
-            .and_then(|meta| meta.modified())
-            .ok();
+        let written = modified(&sidecar_path(dir, &payload));
         Self::Sidecar {
             dir: dir.to_string(),
             payload,
@@ -1055,7 +1057,7 @@ pub(crate) fn apply(
             let mut loaded = loaded;
             // A working tab's branch PR is carried from the section held now,
             // so a load that began before `LoadBranchPr` landed keeps it.
-            let branch = crate::tab_pr::viewed_branch(&loaded.tab);
+            let branch = viewed_branch(&loaded.tab);
             let branch_pr = tabs.get(&key).map(|content| &content.pr).filter(|held| {
                 loaded.tab.pr_number.is_none() && held.branch.as_deref() == Some(branch.as_str())
             });
@@ -1191,8 +1193,7 @@ pub(crate) fn apply(
             // A tab that became a PR tab, or moved to another branch, since
             // the read began is no longer described by it.
             let holds = |content: &TabContent| {
-                content.tab.pr_number.is_none()
-                    && crate::tab_pr::viewed_branch(&content.tab) == branch
+                content.tab.pr_number.is_none() && viewed_branch(&content.tab) == branch
             };
             if let Some(content) = tabs.get_mut(&key).filter(|content| holds(content)) {
                 let mut next = TabContent::clone(content);

@@ -92,7 +92,9 @@ verbose    = <span class="tok-key">false</span>  <span class="cmt"># show all ke
     <h2 id="ai-hub"><code>[agent]</code> and <code>[ai_hub]</code> — AI providers</h2>
     <p>
       <code>[agent]</code> is the single-command fallback — the executable and args used when no <code>[ai_hub]</code>
-      provider resolves. <code>{prompt}</code> is replaced with the generated prompt.
+      provider resolves. <code>{prompt}</code> marks where the generated prompt goes.
+      Claude, Codex and OpenCode receive it on standard input, so other users of the machine cannot read it in the
+      process list; Cursor and custom commands receive it as an argument, which they can.
     </p>
     <pre><code>[agent]
 command = <span class="tok-str">"claude"</span>

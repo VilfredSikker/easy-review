@@ -1,8 +1,3 @@
-//! Annotation content script injected into the review browser (native child webview
-//! and/or proxied iframe subframes).
-
-/// Injected at document start. Communicates with the host via Tauri IPC when available,
-/// otherwise `window.parent.postMessage` (iframe + `erp://` proxy fallback).
 pub const FRAME_SCRIPT: &str = r#"(function(){
   if(window.__er_injected)return;
   window.__er_injected=true;
@@ -73,13 +68,6 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     ev.stopPropagation();
     reportToHost({__er_shortcut:'dismiss-overlay'});
   },true);
-
-  function useProxyScheme(){
-    try{
-      var p=window.location.protocol;
-      return p==='erp:'||p==='erps:';
-    }catch(_){return false;}
-  }
 
   function cssPath(el){
     if(!el||el.nodeType!==1)return null;
@@ -164,17 +152,9 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   function reportLocation(){
     reportToHost({__er_location:true,href:window.location.href});
   }
+  var documentId=String(Math.random());
   function reportReady(){
-    reportToHost({__er_ready:true,href:window.location.href});
-  }
-  function proxyUrl(raw){
-    if(!useProxyScheme())return raw;
-    try{
-      var u=new URL(raw,window.location.href);
-      if(u.protocol==='http:')return 'erp://'+u.host+u.pathname+u.search+u.hash;
-      if(u.protocol==='https:')return 'erps://'+u.host+u.pathname+u.search+u.hash;
-    }catch(_){}
-    return raw;
+    reportToHost({__er_ready:true,__er_document:documentId,href:window.location.href});
   }
   reportLocation();
   reportReady();
@@ -191,32 +171,6 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     var _replace=history.replaceState;
     history.replaceState=function(){_replace.apply(this,arguments);reportLocation();};
   })();
-  document.addEventListener('click',function(ev){
-    if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
-    var a=ev.target&&ev.target.closest?ev.target.closest('a[href]'):null;
-    if(!a)return;
-    var target=(a.getAttribute('target')||'').toLowerCase();
-    if(target&&target!=='_self')return;
-    var next=proxyUrl(a.href);
-    if(next!==a.href){ev.preventDefault();window.location.href=next;}
-  },true);
-  document.addEventListener('submit',function(ev){
-    if(ev.defaultPrevented)return;
-    var form=ev.target;
-    if(!form||!form.action)return;
-    var target=(form.getAttribute('target')||'').toLowerCase();
-    if(target&&target!=='_self')return;
-    var method=(form.getAttribute('method')||'get').toLowerCase();
-    if(method!=='get')return;
-    var next=proxyUrl(form.action);
-    if(next===form.action)return;
-    ev.preventDefault();
-    try{
-      var params=new URLSearchParams(new FormData(form));
-      var sep=next.indexOf('?')>=0?'&':'?';
-      window.location.href=params.toString()?next+sep+params.toString():next;
-    }catch(_){window.location.href=next;}
-  },true);
 
   function pierceShadowAtPoint(el,x,y){
     var cur=el;

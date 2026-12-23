@@ -4,14 +4,13 @@ use std::collections::HashMap;
 use er_core::ai_state::AiState;
 use er_core::attach::{plan_anchor_updates, AnchorPlan, FileFacts};
 use er_core::diff::DiffFile;
-use er_core::tab_identity::{DiffMode, ResolvedTab};
+use er_core::tab_identity::{own_diff, DiffMode, ResolvedTab};
 use er_core::tab_refresh::{reattach, reattach_planned, AnchorUpdates, Reattach};
 use er_store::kinds::tab_refresh::{
     write_comment_anchors, write_note_anchors, write_question_anchors,
 };
 
 use crate::file_texts::{facts_text_ids, facts_texts, KeptTexts, TextSource};
-use crate::history::own_diff;
 
 #[derive(Debug, Clone, Default)]
 pub struct Reattachment {

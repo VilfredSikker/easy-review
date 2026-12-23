@@ -2,37 +2,53 @@ import type { CrossFileModel } from "./diffRenderModel";
 import type { UsageSource } from "./referenceUsages";
 import type { FileView, Line } from "./pageTypes";
 
-function sourceKey(path: string, hunkIdx: number, line: Line): string {
-  return JSON.stringify([path, hunkIdx, line.kind, line.old_num, line.new_num]);
+function sourceKey(hunkIdx: number, line: Line): string {
+  return `${hunkIdx}|${line.kind}|${line.old_num}|${line.new_num}`;
+}
+
+interface RowsOfFile {
+  byLine: number[][];
+  byKey: Map<string, number>;
+}
+
+type RowModel = Pick<CrossFileModel, "rows" | "splitRowsByFile">;
+
+function rowsOfFiles(files: FileView[], model: RowModel): Map<string, RowsOfFile> {
+  const byPath = new Map<string, RowsOfFile>(files.map((f) => [f.path, { byLine: [], byKey: new Map() }]));
+  for (let i = 0; i < model.rows.length; i++) {
+    const row = model.rows[i];
+    const file = byPath.get(row.filePath);
+    if (!file) continue;
+    if (row.type === "content-unified") {
+      (file.byLine[row.hunkIdx] ??= [])[row.lineIdx] = i;
+    } else if (row.type === "content-split") {
+      const split = model.splitRowsByFile.get(row.filePath)?.[row.hunkIdx]?.[row.splitRowIdx];
+      if (split?.left) file.byKey.set(sourceKey(row.hunkIdx, split.left), i);
+      if (split?.right) file.byKey.set(sourceKey(row.hunkIdx, split.right), i);
+    }
+  }
+  return byPath;
+}
+
+function rowOfLine(rows: RowsOfFile | undefined, hunkIdx: number, lineIdx: number, line: Line): number {
+  if (!rows) return -1;
+  const direct = rows.byLine[hunkIdx]?.[lineIdx];
+  if (direct !== undefined) return direct;
+  return rows.byKey.size > 0 ? (rows.byKey.get(sourceKey(hunkIdx, line)) ?? -1) : -1;
 }
 
 /** Syntax highlighting can replace line objects while split rows retain their source anchors. */
-export function collectDiffUsageSources(
-  files: FileView[],
-  model: Pick<CrossFileModel, "rows" | "splitRowsByFile">,
-): UsageSource[] {
-  const lineToRow = new Map<string, number>();
-  const byPath = new Map(files.map((f) => [f.path, f]));
-  for (let i = 0; i < model.rows.length; i++) {
-    const row = model.rows[i];
-    if (row.type === "content-unified") {
-      const line = byPath.get(row.filePath)?.hunks[row.hunkIdx]?.lines[row.lineIdx];
-      if (line) lineToRow.set(sourceKey(row.filePath, row.hunkIdx, line), i);
-    } else if (row.type === "content-split") {
-      const split = model.splitRowsByFile.get(row.filePath)?.[row.hunkIdx]?.[row.splitRowIdx];
-      if (split?.left) lineToRow.set(sourceKey(row.filePath, row.hunkIdx, split.left), i);
-      if (split?.right) lineToRow.set(sourceKey(row.filePath, row.hunkIdx, split.right), i);
-    }
-  }
-
+export function collectDiffUsageSources(files: FileView[], model: RowModel): UsageSource[] {
+  const byPath = rowsOfFiles(files, model);
   const sources: UsageSource[] = [];
   for (const file of files) {
+    const rows = byPath.get(file.path);
     for (let h = 0; h < file.hunks.length; h++) {
       for (let l = 0; l < file.hunks[h].lines.length; l++) {
         const line = file.hunks[h].lines[l];
         if (line.kind === "fold") continue;
         sources.push({
-          rowIdx: lineToRow.get(sourceKey(file.path, h, line)) ?? -1,
+          rowIdx: rowOfLine(rows, h, l, line),
           filePath: file.path,
           lineNum: line.new_num ?? line.old_num,
           text: line.text,

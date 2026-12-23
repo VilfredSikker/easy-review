@@ -43,6 +43,12 @@ pub fn update_inputs(contract: ArtifactContract) -> &'static [&'static str] {
         ArtifactContract::Questions => &["questions.json"],
         ArtifactContract::Notes => &["notes.json"],
         ArtifactContract::ValidateComments => &["github-comments.json", "summary.md"],
+        ArtifactContract::ValidateReview => &[
+            "review.json",
+            "scoped/general.json",
+            "validation.json",
+            "summary.md",
+        ],
         ArtifactContract::ValidateAccepted => &["accepted-findings.json", "review-md.md"],
         ArtifactContract::None
         | ArtifactContract::Review
@@ -50,8 +56,7 @@ pub fn update_inputs(contract: ArtifactContract) -> &'static [&'static str] {
         | ArtifactContract::Professor
         | ArtifactContract::Triage
         | ArtifactContract::Tour { .. }
-        | ArtifactContract::Summary
-        | ArtifactContract::ValidateReview => &[],
+        | ArtifactContract::Summary => &[],
     }
 }
 
@@ -239,6 +244,7 @@ pub fn commit_contract(
                 |v| &v.diff_hash,
             )?;
             let summary = read_non_empty(staging, "summary.md")?;
+            let merged = merged_summary(staging, summary, &scope, store)?;
             written.push(write_artifact(
                 store,
                 &guard,
@@ -246,7 +252,10 @@ pub fn commit_contract(
                 (),
                 &validation,
             )?);
-            written.push(write_validated_summary(store, &guard, &scope, &summary)?);
+            match merged {
+                Some(summary) => written.push(write_summary(store, &guard, &summary)?),
+                None => dropped.push("summary.md".to_string()),
+            }
         }
         ArtifactContract::ValidateAccepted => {
             let diff = staged_diff.as_deref().unwrap_or_default();
@@ -279,6 +288,12 @@ pub fn commit_contract(
             dropped.extend(lost);
         }
         ArtifactContract::ValidateComments => {
+            let summary = if std::path::Path::new(staging).join("summary.md").is_file() {
+                let summary = read_text(staging, "summary.md")?;
+                Some(merged_summary(staging, summary, &scope, store)?)
+            } else {
+                None
+            };
             let (path, lost) = commit_merged::<er_core::annotations::ErGithubComments>(
                 staging,
                 "github-comments.json",
@@ -289,9 +304,10 @@ pub fn commit_contract(
             )?;
             written.push(path);
             dropped.extend(lost);
-            if std::path::Path::new(staging).join("summary.md").is_file() {
-                let summary = read_text(staging, "summary.md")?;
-                written.push(write_validated_summary(store, &guard, &scope, &summary)?);
+            match summary {
+                Some(Some(summary)) => written.push(write_summary(store, &guard, &summary)?),
+                Some(None) => dropped.push("summary.md".to_string()),
+                None => {}
             }
         }
     }
@@ -353,23 +369,6 @@ fn stored_summary(store: &ArtifactStore, scope: &Scope) -> Result<er_store::Load
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-fn write_validated_summary(
-    store: &ArtifactStore,
-    guard: &er_store::ScopeGuard,
-    scope: &Scope,
-    summary: &str,
-) -> Result<String> {
-    use er_core::accepted_validation::{tally_in, with_tally};
-    let held = match stored_summary(store, scope)? {
-        er_store::Loaded::Found(stored) => stored.value,
-        _ => String::new(),
-    };
-    match tally_in(&held) {
-        Some(tally) => write_summary(store, guard, &with_tally(summary, tally)),
-        None => write_summary(store, guard, summary),
-    }
-}
-
 fn stored_or_none<T: Artifact<Slot = ()>>(
     store: &ArtifactStore,
     scope: &Scope,
@@ -414,6 +413,59 @@ fn commit_merged<T: er_core::job_merge::MergeById<Slot = ()>>(
         .write_locked(guard, &key, &merged)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     Ok((store.path(&key).to_string_lossy().into_owned(), dropped))
+}
+
+// ADR 0112
+fn merged_summary(
+    staging: &str,
+    staged: String,
+    scope: &Scope,
+    store: &ArtifactStore,
+) -> Result<Option<String>> {
+    use er_core::accepted_validation::{tally_in, with_tally, without_tally};
+    let base = base_path(staging, "summary.md");
+    let base = if base.is_file() {
+        let text = std::fs::read_to_string(&base)
+            .with_context(|| format!("read the launch copy {}", base.display()))?;
+        Some(text)
+    } else {
+        None
+    };
+    let current = match (stored_summary(store, scope)?, &base) {
+        (er_store::Loaded::Found(stored), _) => stored.value,
+        (er_store::Loaded::Absent, _) | (er_store::Loaded::Unreadable(_), None) => {
+            return Ok(Some(staged));
+        }
+        (er_store::Loaded::Unreadable(reason), Some(_)) => anyhow::bail!(
+            "the stored summary.md is unreadable ({reason:?}); refusing to replace it"
+        ),
+    };
+    let merged = match &base {
+        None => Some(staged),
+        Some(base) => merged_body(
+            &without_tally(base),
+            without_tally(&staged),
+            &without_tally(&current),
+        ),
+    };
+    Ok(merged.map(|body| match tally_in(&current) {
+        Some(tally) => with_tally(&body, tally),
+        None => body,
+    }))
+}
+
+fn merged_body(base: &str, staged: String, current: &str) -> Option<String> {
+    let base = base.trim_end();
+    if current.trim_end() == base {
+        return Some(staged);
+    }
+    if base.is_empty() {
+        return Some(format!("{}\n{staged}", current.trim_end()));
+    }
+    staged
+        .strip_prefix(base)
+        .filter(|added| added.is_empty() || added.starts_with(['\r', '\n']))
+        .map(|added| format!("{}{added}", current.trim_end()))
 }
 
 fn base_path(staging: &str, name: &str) -> std::path::PathBuf {
@@ -911,6 +963,127 @@ diff --git a/src/a.rs b/src/a.rs
         });
     }
 
+    const STORED_SUMMARY: &str = "The review summary.\n";
+
+    fn with_summary_bucket(test: impl FnOnce(&std::path::Path)) {
+        let tmp = tempfile::tempdir().unwrap();
+        let bucket = tmp.path().join("bucket");
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::write(bucket.join("diff-tmp"), HUNK_DIFF).unwrap();
+        std::fs::write(bucket.join("summary.md"), STORED_SUMMARY).unwrap();
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            &bucket,
+            serde_json::json!({ "version": 1, "diff_hash": "older", "comments": [] }),
+        );
+        er_store::root::with_test_storage_root(tmp.path(), || test(&bucket));
+    }
+
+    struct Validation {
+        contract: ArtifactContract,
+        staging: super::super::job_staging::JobStaging,
+        baseline: Option<ArtifactBaseline>,
+    }
+
+    impl Validation {
+        fn launch(contract: ArtifactContract, bucket: &std::path::Path) -> Self {
+            let bucket = bucket.to_str().unwrap();
+            let staging = super::super::job_staging::create().unwrap();
+            staging.stage_inputs(bucket).unwrap();
+            staging
+                .stage_update_inputs(bucket, update_inputs(contract.clone()))
+                .unwrap();
+            let baseline = capture_contract(contract.clone(), &staging.path()).unwrap();
+            Self {
+                contract,
+                staging,
+                baseline,
+            }
+        }
+
+        fn answer(&self, summary: &str) {
+            let hash = er_core::hash::compute_diff_hash(HUNK_DIFF);
+            let (name, value) = if self.contract == ArtifactContract::ValidateReview {
+                (
+                    "validation.json",
+                    serde_json::json!({ "version": 1, "diff_hash": hash,
+                        "review_created_at": "t0", "created_at": "t1", "outcomes": [] }),
+                )
+            } else {
+                (
+                    "github-comments.json",
+                    serde_json::json!({ "version": 1, "diff_hash": hash, "comments": [] }),
+                )
+            };
+            let staging = std::path::PathBuf::from(self.staging.path());
+            std::fs::write(staging.join(name), value.to_string()).unwrap();
+            std::fs::write(staging.join("summary.md"), summary).unwrap();
+        }
+
+        fn commit(&self, bucket: &std::path::Path) -> CommitReport {
+            commit_contract(
+                self.contract.clone(),
+                &self.staging.path(),
+                bucket.to_str().unwrap(),
+                self.baseline.as_ref(),
+                &er_store::layout::store(),
+            )
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn two_validations_from_one_summary_both_keep_their_line() {
+        for comments_first in [false, true] {
+            with_summary_bucket(|bucket| {
+                let review = Validation::launch(ArtifactContract::ValidateReview, bucket);
+                let comments = Validation::launch(ArtifactContract::ValidateComments, bucket);
+                review.answer(&format!("{STORED_SUMMARY}\nRefresh: 1 removed.\n"));
+                comments.answer(&format!("{STORED_SUMMARY}Comment refresh: 2 resolved.\n"));
+                let (first, second, expected) = if comments_first {
+                    (
+                        &comments,
+                        &review,
+                        "The review summary.\nComment refresh: 2 resolved.\n\nRefresh: 1 removed.\n",
+                    )
+                } else {
+                    (
+                        &review,
+                        &comments,
+                        "The review summary.\n\nRefresh: 1 removed.\nComment refresh: 2 resolved.\n",
+                    )
+                };
+                first.commit(bucket);
+                second.commit(bucket);
+                assert_eq!(
+                    std::fs::read_to_string(bucket.join("summary.md")).unwrap(),
+                    expected
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_validation_that_rewrote_the_summary_does_not_replace_a_newer_one() {
+        for contract in [
+            ArtifactContract::ValidateReview,
+            ArtifactContract::ValidateComments,
+        ] {
+            for rewrite in ["Rewritten.\n", "The review summary.x\n"] {
+                with_summary_bucket(|bucket| {
+                    let validation = Validation::launch(contract.clone(), bucket);
+                    validation.answer(rewrite);
+                    std::fs::write(bucket.join("summary.md"), "A newer summary.\n").unwrap();
+                    let report = validation.commit(bucket);
+                    assert_eq!(
+                        std::fs::read_to_string(bucket.join("summary.md")).unwrap(),
+                        "A newer summary.\n"
+                    );
+                    assert_eq!(report.dropped, ["summary.md"]);
+                });
+            }
+        }
+    }
+
     #[test]
     fn validate_comments_replaces_the_summary_whole_because_it_is_regenerated_output() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1067,6 +1240,52 @@ diff --git a/src/a.rs b/src/a.rs
             assert!(commit_recheck(&staging, &bucket).is_err());
             assert!(!bucket.join("accepted-validation.json").exists());
         });
+    }
+
+    #[test]
+    fn a_validation_and_a_recheck_that_overlap_both_keep_their_line() {
+        const OLD: &str = "Accepted findings re-checked: 9 resolved.";
+        const NEW: &str = "Accepted findings re-checked: 1 resolved.";
+        let review = STORED_SUMMARY.trim_end();
+        for contract in [
+            ArtifactContract::ValidateReview,
+            ArtifactContract::ValidateComments,
+        ] {
+            for (launched, now, expected) in [
+                (
+                    STORED_SUMMARY.to_string(),
+                    format!("{review}\n\n{NEW}\n"),
+                    format!("{review}\n\nRefresh.\n\n{NEW}\n"),
+                ),
+                (
+                    format!("{review}\n\n{OLD}\n"),
+                    format!("{review}\n\n{NEW}\n"),
+                    format!("{review}\n\nRefresh.\n\n{NEW}\n"),
+                ),
+                (
+                    format!("{review}\n\n{OLD}\n"),
+                    "A newer review.\n".to_string(),
+                    "A newer review.\n\nRefresh.\n".to_string(),
+                ),
+                (
+                    format!("{OLD}\n"),
+                    "A newer review.\n".to_string(),
+                    "A newer review.\nRefresh.\n".to_string(),
+                ),
+            ] {
+                with_summary_bucket(|bucket| {
+                    let summary = bucket.join("summary.md");
+                    std::fs::write(&summary, &launched).unwrap();
+                    let validation = Validation::launch(contract.clone(), bucket);
+                    let gap = if launched.contains(OLD) { "" } else { "\n" };
+                    validation.answer(&format!("{launched}{gap}Refresh.\n"));
+                    std::fs::write(&summary, &now).unwrap();
+                    let report = validation.commit(bucket);
+                    assert_eq!(std::fs::read_to_string(&summary).unwrap(), expected);
+                    assert!(report.dropped.is_empty(), "{report:?}");
+                });
+            }
+        }
     }
 
     #[test]

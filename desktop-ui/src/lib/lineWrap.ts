@@ -87,6 +87,17 @@ export function wrapColsForWidth(cellWidthPx: number, charWPx: number): number |
   return Math.max(MIN_WRAP_COLS, Math.floor(cellWidthPx / charWPx));
 }
 
+// ADR 0029
+export const MAX_DRAWN_LINE_CHARS = 5_000;
+
+export function isLongLine(text: string): boolean {
+  return text.length > MAX_DRAWN_LINE_CHARS;
+}
+
+export function drawnText(text: string): string {
+  return isLongLine(text) ? text.slice(0, MAX_DRAWN_LINE_CHARS) : text;
+}
+
 export function wrappedLineCount(text: string, wrapCols: number): number {
   const total = lineTotalCols(text);
   if (total <= wrapCols) return 1;

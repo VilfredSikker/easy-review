@@ -8,19 +8,19 @@
 use er_core::annotations::PrivateAnnotation;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{parse_diff, DiffFile};
-use er_core::tab_identity::DiffMode;
+use er_core::tab_identity::{own_diff, DiffMode};
 use er_store::{Loaded, Scope};
 
-use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw, Written};
 use crate::content::{ContentPatch, TabContent};
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::github_posts::post::{
     execute_comment_post, new_client_id, resolve_post_target_with, GhCommentPoster,
     GitHubPostRequest,
 };
 use crate::github_posts::session::{NewGitHubComment, PostBegin};
 use crate::github_sync::post_context;
-use crate::handle::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, TabContext};
 
 pub(crate) struct PostedComment {
@@ -556,7 +556,7 @@ fn shows_the_pr_diff(tab: &er_core::tab_identity::ResolvedTab) -> bool {
     match tab.mode {
         DiffMode::PrDiff => true,
         DiffMode::Tour => false,
-        mode => tab.identity().is_remote() && !crate::history::own_diff(mode),
+        mode => tab.identity().is_remote() && !own_diff(mode),
     }
 }
 

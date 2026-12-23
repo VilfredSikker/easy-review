@@ -621,7 +621,7 @@ pub fn build_review_prompt_prepared_diff(
 pub fn reviewed_ref_section(head_ref: &str, pr_number: Option<u64>) -> String {
     let fetch = pr_number
         .map(|n| {
-            format!(" If that ref is missing, fetch it once: `git fetch origin pull/{n}/head:{head_ref}`.")
+            format!(" If that ref is missing, run `git fetch origin pull/{n}/head:refs/er/pr-{n}` once and read from `refs/er/pr-{n}` instead.")
         })
         .unwrap_or_default();
     format!(
@@ -1382,67 +1382,6 @@ pub fn build_triage_review_prompt_prepared_diff(
     )
 }
 
-pub fn build_questions_prompt_local_managed(
-    base_branch: &str,
-    scope: &str,
-    output_dir: &str,
-) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch);
-    let safe_output_dir = sanitize_for_shell(output_dir);
-    let diff_args = match scope {
-        "unstaged" => "--unified=3 --no-color --no-ext-diff".to_string(),
-        "staged" => "--staged --unified=3 --no-color --no-ext-diff".to_string(),
-        _ => format!("{safe_base_branch} --unified=3 --no-color --no-ext-diff"),
-    };
-    let annotate = annotate_diff_command(
-        &format!("{output_dir}/diff-tmp"),
-        &format!("{output_dir}/diff-annotated"),
-    );
-
-    format!(
-        r#"You are answering code review questions. Read the questions file and the diff, then provide answers.
-
-## Instructions
-
-1. Read `{safe_output_dir}/questions.json`
-   - If it doesn't exist or has no unresolved questions: print "No questions to answer" and stop.
-2. Run: `mkdir -p {safe_output_dir} && git diff {diff_args} > {safe_output_dir}/diff-tmp`
-3. Annotate with file line numbers: `{annotate}`
-4. Read `{safe_output_dir}/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
-5. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
-   a. Locate the relevant code in the diff (using `file`, `hunk_index`, `line_start`)
-   b. Write a thoughtful answer as a NEW entry appended to the `questions` array:
-      ```json
-      {{
-        "id": "a-<timestamp>-<seq>",
-        "timestamp": "<ISO 8601>",
-        "file": "<same as question>",
-        "hunk_index": <same as question>,
-        "line_start": <same as question>,
-        "line_content": "<same as question>",
-        "text": "<your answer referencing actual code from the diff>",
-        "resolved": false,
-        "in_reply_to": "<question.id>",
-        "author": "Claude"
-      }}
-      ```
-   c. Set the original question's `resolved` field to `true`
-6. Write the updated `{safe_output_dir}/questions.json`
-7. Back up: `cp {safe_output_dir}/questions.json {safe_output_dir}/questions.prev.json`
-
-## Answer Quality
-
-- Actually read the code the human is asking about. Don't give generic answers.
-- If they ask "why?", explain with specifics from the diff.
-- Keep responses concise — they render in a TUI with limited width.
-- Never be defensive. If the code is fine, say so.
-
-## Speed
-
-Target: complete in under 60 seconds. Read the diff once, answer all questions in-context."#
-    )
-}
-
 pub fn build_validate_prompt_prepared_diff(
     _scope: &str,
     output_dir: &str,
@@ -1660,7 +1599,7 @@ Do not add new review comments in this action.
    - `LOST`: cannot anchor — set `anchor_status` to `lost` (leave `resolved` false unless the concern is clearly obsolete).
 5. Do **not** set `outdated` — that flag reflects GitHub thread state from sync.
 6. Preserve `version`, `github` sync metadata, `github_id`, `source`, and reply threads unless a parent is resolved.
-7. Write updated `{safe_output_dir}/github-comments.json`.
+7. Write updated `{safe_output_dir}/github-comments.json`, with its top-level `diff_hash` set to `{diff_hash}`.
 8. If `{safe_output_dir}/summary.md` exists, append:
    `Comment refresh: N resolved, M re-anchored, K lost.`
 
@@ -1674,50 +1613,23 @@ Target: complete in under 5 minutes."#
     )
 }
 
-pub fn build_summary_prompt_local_managed(
-    base_branch: &str,
-    scope: &str,
-    output_dir: &str,
-) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch);
-    let safe_output_dir = sanitize_for_shell(output_dir);
-    let diff_args = match scope {
-        "unstaged" => "--unified=3 --no-color --no-ext-diff".to_string(),
-        "staged" => "--staged --unified=3 --no-color --no-ext-diff".to_string(),
-        _ => format!("{safe_base_branch} --unified=3 --no-color --no-ext-diff"),
-    };
-
-    format!(
-        r#"Summarize the current git diff and write the result to `{safe_output_dir}/summary.md`.
-
-## Instructions
-
-1. Ensure the output dir exists: `mkdir -p {safe_output_dir}`
-2. Run: `git diff {diff_args} > {safe_output_dir}/diff-tmp`
-3. Read `{safe_output_dir}/diff-tmp`
-4. Write `{safe_output_dir}/summary.md` as 3-5 short markdown paragraphs covering:
-   - what changed
-   - the most important files or subsystems touched
-   - the main implementation risks or things a reviewer should pay attention to
-
-## Guidelines
-
-- Be concrete and reference actual changes from the diff.
-- Focus on behavior and review relevance, not commit-style fluff.
-- Do not write any other files.
-- Do NOT read individual source files — the diff contains everything needed."#
-    )
+pub fn build_summary_prompt_local_managed(output_dir: &str) -> String {
+    summary_prompt(output_dir, "diff")
 }
 
 pub fn build_summary_prompt_remote(output_dir: &str) -> String {
+    summary_prompt(output_dir, "GitHub PR diff")
+}
+
+fn summary_prompt(output_dir: &str, diff: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
 
     format!(
-        r#"Summarize the current GitHub PR diff and write the result to `{safe_output_dir}/summary.md`.
+        r#"Summarize the current {diff} and write the result to `{safe_output_dir}/summary.md`.
 
 ## Instructions
 
-1. Read `{safe_output_dir}/diff-tmp` — the PR diff, already prepared. Do not fetch it again.
+1. Read `{safe_output_dir}/diff-tmp` — the {diff}, already prepared. Do not fetch it again.
 2. Write `{safe_output_dir}/summary.md` as 3-5 short markdown paragraphs covering:
    - what changed
    - the most important files or subsystems touched
@@ -1731,16 +1643,24 @@ pub fn build_summary_prompt_remote(output_dir: &str) -> String {
     )
 }
 
+pub fn build_questions_prompt_local_managed(output_dir: &str) -> String {
+    questions_prompt(output_dir, "the diff")
+}
+
 pub fn build_questions_prompt_remote(output_dir: &str) -> String {
+    questions_prompt(output_dir, "the PR diff")
+}
+
+fn questions_prompt(output_dir: &str, diff: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
-        r#"You are answering code review questions. Read the questions file and the PR diff, then provide answers.
+        r#"You are answering code review questions. Read the questions file and {diff}, then provide answers.
 
 ## Instructions
 
 1. Read `{safe_output_dir}/questions.json`
    - If it doesn't exist or has no unresolved questions: print "No questions to answer" and stop.
-2. Read `{safe_output_dir}/diff-annotated` — the PR diff, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
+2. Read `{safe_output_dir}/diff-annotated` — {diff}, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Question.hunk_index` and `Question.line_start`
 3. For each question where `resolved == false` and no existing reply (no entry with `in_reply_to` == that question's `id`):
    a. Locate the relevant code in the diff (using `file`, `hunk_index`, `line_start`)
    b. Write a thoughtful answer as a NEW entry appended to the `questions` array:
@@ -1759,7 +1679,7 @@ pub fn build_questions_prompt_remote(output_dir: &str) -> String {
       }}
       ```
    c. Set the original question's `resolved` field to `true`
-4. Write the updated `{safe_output_dir}/questions.json`
+4. Write the updated `{safe_output_dir}/questions.json`, with its top-level `diff_hash` set to the hash in `{safe_output_dir}/.diff-tmp.sha256`
 5. Back up: `cp {safe_output_dir}/questions.json {safe_output_dir}/questions.prev.json`
 
 ## Answer Quality
@@ -1775,78 +1695,24 @@ Target: complete in under 60 seconds. Read the diff once, answer all questions i
     )
 }
 
-pub fn build_notes_prompt_local_managed(
-    base_branch: &str,
-    scope: &str,
-    output_dir: &str,
-) -> String {
-    let safe_base_branch = sanitize_for_shell(base_branch);
-    let safe_output_dir = sanitize_for_shell(output_dir);
-    let diff_args = match scope {
-        "unstaged" => "--unified=3 --no-color --no-ext-diff".to_string(),
-        "staged" => "--staged --unified=3 --no-color --no-ext-diff".to_string(),
-        _ => format!("{safe_base_branch} --unified=3 --no-color --no-ext-diff"),
-    };
-    let annotate = annotate_diff_command(
-        &format!("{output_dir}/diff-tmp"),
-        &format!("{output_dir}/diff-annotated"),
-    );
-
-    format!(
-        r#"You are addressing code review notes. Read the notes file and diff, implement each unresolved note in the codebase, then update notes.json.
-
-## Instructions
-
-1. Read `{safe_output_dir}/notes.json`
-   - If it doesn't exist or has no unresolved top-level notes: print "No notes to address" and stop.
-2. Run: `mkdir -p {safe_output_dir} && git diff {diff_args} > {safe_output_dir}/diff-tmp`
-3. Annotate with file line numbers: `{annotate}`
-4. Read `{safe_output_dir}/diff-annotated` — each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
-5. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
-   a. Treat `text` as an instruction to implement in the repo (not just a comment to answer)
-   b. Locate the relevant code using `file`, `hunk_index`, `line_start`, and the annotated diff
-   c. Make the requested code changes in the working tree
-   d. Append a NEW entry to the `notes` array summarizing what you changed:
-      ```json
-      {{
-        "id": "r-<timestamp>-<seq>",
-        "timestamp": "<ISO 8601>",
-        "file": "<same as note>",
-        "hunk_index": <same as note>,
-        "line_start": <same as note>,
-        "line_content": "<same as note>",
-        "text": "<brief summary of the code change you made>",
-        "resolved": false,
-        "in_reply_to": "<note.id>",
-        "author": "Claude"
-      }}
-      ```
-   e. Set the original note's `resolved` field to `true`
-6. Write the updated `{safe_output_dir}/notes.json`
-7. Back up: `cp {safe_output_dir}/notes.json {safe_output_dir}/notes.prev.json`
-
-## Quality
-
-- Implement the note literally — don't argue with it unless the request is impossible.
-- Keep replies short; they render in a TUI with limited width.
-- If a note is already satisfied by the current diff, say so in the reply and mark it resolved without extra edits.
-
-## Speed
-
-Target: complete in under 90 seconds. Read the diff once, address all notes in-context."#
-    )
+pub fn build_notes_prompt_local_managed(output_dir: &str) -> String {
+    notes_prompt(output_dir, "the diff")
 }
 
 pub fn build_notes_prompt_remote(output_dir: &str) -> String {
+    notes_prompt(output_dir, "the PR diff")
+}
+
+fn notes_prompt(output_dir: &str, diff: &str) -> String {
     let safe_output_dir = sanitize_for_shell(output_dir);
     format!(
-        r#"You are addressing code review notes. Read the notes file and PR diff, implement each unresolved note in the codebase, then update notes.json.
+        r#"You are addressing code review notes. Read the notes file and {diff}, implement each unresolved note in the codebase, then update notes.json.
 
 ## Instructions
 
 1. Read `{safe_output_dir}/notes.json`
    - If it doesn't exist or has no unresolved top-level notes: print "No notes to address" and stop.
-2. Read `{safe_output_dir}/diff-annotated` — the PR diff, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
+2. Read `{safe_output_dir}/diff-annotated` — {diff}, already prepared and annotated; do not fetch it again. Each content line carries `[h<hunk> L<file_line>]` tags matching `Note.hunk_index` and `Note.line_start`
 3. For each note where `resolved == false`, `in_reply_to` is null, and no existing reply (no entry with `in_reply_to` == that note's `id`):
    a. Treat `text` as an instruction to implement in the repo (not just a comment to answer)
    b. Locate the relevant code using `file`, `hunk_index`, `line_start`, and the annotated diff
@@ -1867,7 +1733,7 @@ pub fn build_notes_prompt_remote(output_dir: &str) -> String {
       }}
       ```
    e. Set the original note's `resolved` field to `true`
-4. Write the updated `{safe_output_dir}/notes.json`
+4. Write the updated `{safe_output_dir}/notes.json`, with its top-level `diff_hash` set to the hash in `{safe_output_dir}/.diff-tmp.sha256`
 5. Back up: `cp {safe_output_dir}/notes.json {safe_output_dir}/notes.prev.json`
 
 ## Quality
@@ -2179,25 +2045,18 @@ mod tests {
     }
 
     #[test]
-    fn questions_prompt_branch_scope_includes_base() {
-        let prompt = build_questions_prompt_local_managed("develop", "branch", "/tmp/er-test");
-        assert!(prompt.contains("'develop'"));
-    }
-
-    #[test]
-    fn questions_prompt_staged_scope() {
-        let prompt = build_questions_prompt_local_managed("main", "staged", "/tmp/er-test");
-        assert!(prompt.contains("--staged"));
-    }
-
-    #[test]
-    fn remote_tab_command_prompts_read_the_prepared_diff_without_gh() {
+    fn tab_command_prompts_read_the_prepared_diff_and_run_no_git_gh_or_awk() {
         for prompt in [
+            build_questions_prompt_local_managed("/tmp/cache"),
+            build_notes_prompt_local_managed("/tmp/cache"),
+            build_summary_prompt_local_managed("/tmp/cache"),
             build_questions_prompt_remote("/tmp/cache"),
             build_notes_prompt_remote("/tmp/cache"),
             build_summary_prompt_remote("/tmp/cache"),
         ] {
-            assert!(!prompt.contains("gh "), "{prompt}");
+            for command in ["gh ", "git diff >", "git diff -", "awk ", "mkdir "] {
+                assert!(!prompt.contains(command), "{command}: {prompt}");
+            }
             assert!(prompt.contains("'/tmp/cache'/diff-"), "{prompt}");
         }
     }
@@ -2226,9 +2085,9 @@ mod tests {
     }
 
     #[test]
-    fn questions_prompt_includes_annotation_step() {
-        let prompt = build_questions_prompt_local_managed("main", "branch", "/tmp/er-test");
-        assert!(prompt.contains("'/tmp/er-test/diff-annotated'"));
+    fn questions_prompt_reads_the_annotated_diff() {
+        let prompt = build_questions_prompt_local_managed("/tmp/er-test");
+        assert!(prompt.contains("'/tmp/er-test'/diff-annotated"));
         assert!(prompt.contains("[h<hunk> L<file_line>]"));
     }
 
@@ -2239,28 +2098,42 @@ mod tests {
     }
 
     #[test]
-    fn notes_prompt_branch_scope_includes_base() {
-        let prompt = build_notes_prompt_local_managed("develop", "branch", "/tmp/er-test");
-        assert!(prompt.contains("'develop'"));
-        assert!(prompt.contains("notes.json"));
+    fn notes_prompts_name_the_notes_file() {
+        for prompt in [
+            build_notes_prompt_local_managed("/tmp/cache"),
+            build_notes_prompt_remote("/tmp/cache"),
+        ] {
+            assert!(prompt.contains("'/tmp/cache'/notes.json"));
+        }
     }
 
     #[test]
-    fn notes_prompt_staged_scope() {
-        let prompt = build_notes_prompt_local_managed("main", "staged", "/tmp/er-test");
-        assert!(prompt.contains("--staged"));
+    fn an_annotation_prompt_stamps_the_hash_of_the_diff_it_read() {
+        for prompt in [
+            build_questions_prompt_local_managed("/tmp/cache"),
+            build_questions_prompt_remote("/tmp/cache"),
+            build_notes_prompt_local_managed("/tmp/cache"),
+            build_notes_prompt_remote("/tmp/cache"),
+        ] {
+            assert!(
+                prompt.contains("`diff_hash` set to the hash in `'/tmp/cache'/.diff-tmp.sha256`")
+            );
+        }
     }
 
     #[test]
-    fn remote_notes_prompt_names_the_notes_file() {
-        let prompt = build_notes_prompt_remote("/tmp/cache");
-        assert!(prompt.contains("notes.json"));
+    fn a_comment_validation_stamps_the_hash_its_commit_checks() {
+        let prompt = build_validate_github_comments_prompt_prepared_diff("/tmp/cache", HASH);
+        assert!(
+            prompt.contains(&format!("top-level `diff_hash` set to `{HASH}`")),
+            "{prompt}"
+        );
     }
 
     #[test]
-    fn notes_prompt_includes_annotation_step() {
-        let prompt = build_notes_prompt_local_managed("main", "branch", "/tmp/er-test");
-        assert!(prompt.contains("'/tmp/er-test/diff-annotated'"));
+    fn notes_prompt_reads_the_annotated_diff() {
+        let prompt = build_notes_prompt_local_managed("/tmp/er-test");
+        assert!(prompt.contains("'/tmp/er-test'/diff-annotated"));
         assert!(prompt.contains("[h<hunk> L<file_line>]"));
     }
 
@@ -2511,10 +2384,9 @@ mod tests {
 
     #[test]
     fn local_managed_questions_prompt_targets_output_dir() {
-        let prompt = build_questions_prompt_local_managed("main", "branch", "/tmp/managed-er");
+        let prompt = build_questions_prompt_local_managed("/tmp/managed-er");
         assert!(prompt.contains("'/tmp/managed-er'/questions.json"));
-        assert!(prompt.contains("'/tmp/managed-er/diff-tmp'"));
-        assert!(prompt.contains("'/tmp/managed-er/diff-annotated'"));
+        assert!(prompt.contains("'/tmp/managed-er'/diff-annotated"));
         assert!(prompt.contains("cp '/tmp/managed-er'/questions.json"));
         assert!(!prompt.contains("Read `.er/questions.json`"));
         assert!(!prompt.contains("> .er/diff-tmp"));
@@ -2522,11 +2394,9 @@ mod tests {
 
     #[test]
     fn local_managed_summary_prompt_targets_output_dir() {
-        let prompt = build_summary_prompt_local_managed("main", "staged", "/tmp/managed-er");
+        let prompt = build_summary_prompt_local_managed("/tmp/managed-er");
         assert!(prompt.contains("'/tmp/managed-er'/summary.md"));
-        assert!(prompt.contains(
-            "git diff --staged --unified=3 --no-color --no-ext-diff > '/tmp/managed-er'/diff-tmp"
-        ));
+        assert!(prompt.contains("Read `'/tmp/managed-er'/diff-tmp`"));
         assert!(!prompt.contains("write the result to `.er/summary.md`"));
         assert!(!prompt.contains("> .er/diff-tmp"));
     }

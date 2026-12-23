@@ -401,7 +401,7 @@ mod tests {
             line_start: Some(1),
             line_end: None,
             line_content: String::new(),
-            place: crate::attach::Place::Original,
+            place: crate::place::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,
@@ -961,14 +961,14 @@ mod tests {
         let mut review = projected(None, &experts, None, "new");
         let finding = &mut review.files.get_mut("a.rs").unwrap().findings[0];
         assert!(finding.earlier_review);
-        finding.place = crate::attach::Place::detached(crate::attach::DetachReason::LineGone);
+        finding.place = crate::place::Place::detached(crate::place::DetachReason::LineGone);
         let json = serde_json::to_string(&review).unwrap();
         assert!(!json.contains("earlier_review"), "{json}");
         assert!(!json.contains("place"), "{json}");
         let back: ErReview = serde_json::from_str(&json).unwrap();
         let read = &back.files["a.rs"].findings[0];
         assert!(!read.earlier_review);
-        assert_eq!(read.place, crate::attach::Place::Original);
+        assert_eq!(read.place, crate::place::Place::Original);
         let schema = serde_json::to_string(&schemars::schema_for!(ErReview)).unwrap();
         assert!(!schema.contains("earlier_review"));
         assert!(!schema.contains("\"place\""));

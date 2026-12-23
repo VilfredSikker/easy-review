@@ -393,9 +393,9 @@ fn hidden_shows_the_watched_files_like_the_app() {
         let listed = settle_within(&mut shell, WAIT, |shell| {
             let key = shell.host().registry().tabs_view().active;
             let state = key.and_then(|key| shell.view().tab(key));
-            idle(shell) && state.is_some_and(|state| state.watched.selected.is_some())
+            idle(shell) && state.is_some_and(|state| state.watched.content().is_some())
         });
-        assert!(listed, "Hidden listed no watched file");
+        assert!(listed, "Hidden showed no watched file");
         assert_eq!(content(&shell).tab.mode, DiffMode::Hidden);
         let frame = shell_frame(&mut shell, &mut hl);
         assert_frame("hidden", &frame);

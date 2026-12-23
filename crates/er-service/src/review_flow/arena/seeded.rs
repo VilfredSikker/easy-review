@@ -2,7 +2,7 @@ use super::model::{
     ArenaConfig, ArenaFinding, ArenaRun, ArenaRunKind, ArenaScope, Ballot, CostEstimate,
     ReviewerRef, RoundLog, RunStatus, Verdict, Vote,
 };
-use super::orchestrator::resolve_reviewers;
+use super::reviewers::resolve_reviewers;
 use anyhow::Result;
 use er_core::arena::merge::{propose_merge_candidates, raise_severity, severity_rank};
 use er_core::config::ErConfig;

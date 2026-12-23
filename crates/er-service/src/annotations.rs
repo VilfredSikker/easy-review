@@ -17,9 +17,9 @@ use er_github::preview_read::diff_text_blob_id;
 use er_store::kinds::session;
 use er_store::{ArtifactStore, Loaded, Scope};
 
-use crate::actor::WorkspaceDeps;
 use crate::content::ContentPatch;
-use crate::handle::WorkspaceError;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::headless::pr_review_feedback::{
     resolve_thread_row, write_thread_reply, ReplyAnchor, ReplyPlace, ResolveOutcome, ThreadKind,
     ThreadReply,
@@ -792,7 +792,7 @@ pub(crate) fn promote_to_note(
 pub(crate) fn reply_to_finding(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
-    (finding_id, shown): (&str, Option<er_core::attach::Place>),
+    (finding_id, shown): (&str, Option<er_core::place::Place>),
     body: &str,
     ai_assist: bool,
     client_id: Option<String>,
@@ -824,7 +824,7 @@ pub(crate) fn reply_to_finding(
                 .values_mut()
                 .flat_map(|file| &mut file.findings)
             {
-                if let Some(outside @ er_core::attach::Place::OutsideHunks { .. }) = shown {
+                if let Some(outside @ er_core::place::Place::OutsideHunks { .. }) = shown {
                     if finding.id == finding_id && finding.place.is_detached() {
                         finding.place = outside;
                     }

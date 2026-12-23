@@ -10,7 +10,8 @@ use er_service::front_end::config::{AiModelConfig, AiProviderConfig};
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources;
-use crate::resources::send::{apply, Applied, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::{apply, Applied};
 use crate::state::DesktopState;
 use crate::watcher::WatchStatusRecord;
 

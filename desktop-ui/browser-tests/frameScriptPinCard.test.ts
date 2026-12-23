@@ -64,6 +64,18 @@ async function reported(): Promise<unknown[]> {
   return page.evaluate(() => Reflect.get(window, "sent") as unknown[]);
 }
 
+describe("frame script ready report", () => {
+  it("names its document, the same one each time", async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("load")));
+    const names = (await reported())
+      .filter((payload) => (payload as { __er_ready?: boolean }).__er_ready)
+      .map((payload) => (payload as { __er_document?: string }).__er_document);
+    expect(names.length).toBeGreaterThan(1);
+    expect(typeof names[0]).toBe("string");
+    expect(new Set(names).size).toBe(1);
+  });
+});
+
 describe("frame script pin card", () => {
   it("keeps the Delete click when pins sync between mousedown and mouseup", async () => {
     await pressAt("[data-er-pin-delete=\"ann-1\"]");

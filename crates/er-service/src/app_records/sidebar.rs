@@ -3,6 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+pub type ChangeHook = dyn Fn(&str, &[(&str, String)]) + Send + Sync;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct BranchInfo {
     pub name: String,

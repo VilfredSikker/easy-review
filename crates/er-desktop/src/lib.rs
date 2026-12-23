@@ -13,7 +13,6 @@ pub mod browser_menu;
 #[cfg(all(debug_assertions, target_os = "macos"))]
 pub mod browser_native;
 pub mod browser_nav;
-pub mod browser_proxy;
 pub mod browser_registry;
 pub mod browser_webview;
 pub mod cadence;

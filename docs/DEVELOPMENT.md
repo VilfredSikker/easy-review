@@ -24,7 +24,7 @@ just install-deps
 
 This fetches Rust workspace crates with `Cargo.lock` and installs the desktop
 frontend from `desktop-ui/bun.lock`. It requires Rust 1.88 or newer and Bun.
-When missing, it installs the Tauri CLI 2 with Cargo. It does not install Rust,
+When missing, it installs the Tauri CLI 2 and `cargo-nextest` with Cargo. It does not install Rust,
 Bun, or system packages. Tauri may also need platform build libraries described
 in the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
@@ -70,6 +70,15 @@ Extra args append: `cargo tui-build --release`, `cargo er-dev --logs arena`.
 ./scripts/er-tui.sh run -p er-tui -- --filter '*.rs'
 ./scripts/tauri-dev.sh --logs arena
 ./scripts/cargo-gc.sh              # manual reclaim; --force also drops target/desktop
+```
+
+## Rust tests
+
+`just test` runs the tests with [`cargo-nextest`](https://nexte.st) through [`scripts/rust-tests.sh`](../scripts/rust-tests.sh), then the doc tests, which nextest does not run. `just install-deps` installs nextest. Without it the script falls back to `cargo test`: the same tests, several times slower. ADR 0146 has the reasons.
+
+```bash
+just test                                          # every crate but er-desktop and er-lint-gate
+./scripts/er-tui.sh test -p er-tui findings_tests  # one crate, filtered by name
 ```
 
 ## Per-crate: local dev
@@ -148,9 +157,11 @@ cd desktop-ui
 bun install
 bun run dev          # http://localhost:5183
 bun run storybook    # http://localhost:6006
-bun run check        # svelte-check
+bun run check        # svelte-check on TypeScript 7
 bun test src         # unit tests
 ```
+
+The type check runs on TypeScript 7 (`@typescript/native`), which takes about a third of the time. The `typescript` package stays on 5 because typescript-eslint does not accept 7 yet. Move it, and drop the alias, once it does. `svelte-check` calls its TypeScript 7 support experimental: if a result looks wrong, compare it with `bunx svelte-check --tsconfig tsconfig.json`.
 
 CI installs the Bun version named in `.bun-version`. Bump it on purpose and run `bun run test` under the new version first: Bun 1.5 started setting `import.meta.env.DEV` in tests, which broke tests that passed under 1.4.
 
@@ -172,7 +183,7 @@ cargo build --release -p er-tui
 # Binary: target/release/er
 ```
 
-Release profile uses LTO + strip ([`Cargo.toml`](../Cargo.toml) `[profile.release]`). First release build is slow; incremental rebuilds are faster.
+Release profile uses LTO + strip ([`Cargo.toml`](../Cargo.toml) `[profile.release]`). `just install`, `just build-release` and `just install-desktop` use thin LTO instead, which builds in about half the time and makes `er` about 13% larger. Set `CARGO_PROFILE_RELEASE_LTO=fat` to build what a release ships. First release build is slow; incremental rebuilds are faster.
 
 ### `er-desktop` → desktop app bundle
 

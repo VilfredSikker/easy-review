@@ -1,7 +1,10 @@
+use er_core::dispositions::FindingDispositions;
 use er_core::review_flow::FlowDepth;
+use er_core::review_rounds::ReviewRounds;
 use er_core::review_rounds::RoundKind;
 use er_protocol as wire;
-use er_store::{ArtifactStore, Slug};
+use er_store::layout::{artifact_fingerprint, FileFingerprint};
+use er_store::{Artifact, ArtifactKey, ArtifactStore, Scope, Slug};
 
 use crate::analytics::RepoMetrics;
 
@@ -12,6 +15,31 @@ pub fn repo_analytics(store: &ArtifactStore, remote: &str) -> wire::RepoAnalytic
     let scopes = store.pr_scopes(&repo);
     let metrics = crate::analytics::repo_metrics(store, &scopes);
     wire_analytics(metrics)
+}
+
+pub type AnalyticsMark = Vec<(Scope, Option<FileFingerprint>, Option<FileFingerprint>)>;
+
+pub fn repo_mark(store: &ArtifactStore, remote: &str) -> AnalyticsMark {
+    let Some(repo) = repo_slug(remote) else {
+        return AnalyticsMark::new();
+    };
+    store
+        .pr_scopes(&repo)
+        .into_iter()
+        .map(|scope| {
+            let rounds = mark_of::<ReviewRounds>(store, &scope);
+            let dispositions = mark_of::<FindingDispositions>(store, &scope);
+            (scope, rounds, dispositions)
+        })
+        .collect()
+}
+
+fn mark_of<T: Artifact<Slot = ()>>(
+    store: &ArtifactStore,
+    scope: &Scope,
+) -> Option<FileFingerprint> {
+    let key = ArtifactKey::<T>::new(scope.clone(), ()).ok()?;
+    artifact_fingerprint(store, &key)
 }
 
 fn repo_slug(remote: &str) -> Option<Slug> {

@@ -4,7 +4,7 @@ use er_core::annotations::{ErGithubComments, GithubComment};
 use er_github::{FakeGitHub, GhError};
 
 use super::github_sync::{actor, pr_tab, WAIT};
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::{Command, Reply};
 
 fn seed(dir: &tempfile::TempDir, github_id: Option<u64>, resolved: bool) -> String {

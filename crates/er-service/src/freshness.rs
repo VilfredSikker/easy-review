@@ -3,36 +3,9 @@
 //! checkout ahead of its PR's head. Counting never fetches, so a commit not
 //! yet in the local object store leaves its count unknown.
 
+use er_core::freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::Git;
-
-/// What origin reported last, as the desktop's probes post it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RemoteTips {
-    pub base_tip: Option<String>,
-    pub pr_head: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BaseBehind {
-    pub built_from_oid: String,
-    pub latest_oid: String,
-    pub commits_behind: Option<usize>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Divergence {
-    pub pr_head_oid: String,
-    pub ahead: Option<usize>,
-    pub unstaged_files: usize,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Freshness {
-    pub tips: RemoteTips,
-    pub base: Option<BaseBehind>,
-    pub divergence: Option<Divergence>,
-}
 
 /// `tab` against `tips`, by the snapshot's rules. `unstaged_files` is the
 /// load's count at the repo root, which a checkout elsewhere counts again.
@@ -89,7 +62,7 @@ pub(crate) fn measure(
 
 /// `content` measured again against `tips`, off the actor.
 pub(crate) fn remeasure(
-    deps: &crate::actor::WorkspaceDeps,
+    deps: &crate::deps::WorkspaceDeps,
     content: &crate::content::TabContent,
     tips: RemoteTips,
 ) -> Freshness {

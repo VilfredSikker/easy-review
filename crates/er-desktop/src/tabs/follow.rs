@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use crate::browser_registry::BrowserRegistry;
+use crate::terminal::Terminals;
 use crate::view_state::ViewStateHandle;
 use er_service::front_end::Ports;
 use er_service::front_end::TabKey;
@@ -81,6 +82,15 @@ pub fn follow_browsers(
     let registry = Arc::clone(service.registry());
     follow_tabs(service.registry(), move || {
         close_browsers(&browsers, &live_keys(&registry), &close);
+    });
+}
+
+pub fn follow_terminals(service: &Arc<ServiceHost>, terminals: Terminals) {
+    let registry = Arc::clone(service.registry());
+    follow_tabs(service.registry(), move || {
+        crate::terminal::close_unlisted(&terminals, || {
+            live_keys(&registry).into_iter().map(TabKey::get).collect()
+        });
     });
 }
 

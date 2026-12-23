@@ -1,4 +1,6 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use crate::root::{storage_base, storage_root, storage_root_override, ROOT_VERSION_DIR};
 use crate::{Artifact, ArtifactKey, ArtifactStore, Loaded, Scope, StoreError};
@@ -34,6 +36,43 @@ impl ErRoot {
     }
 }
 
+fn private_storage_root() -> PathBuf {
+    static CLOSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let root = storage_root();
+    let mut closed = CLOSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !closed.contains(&root) {
+        if let Err(error) = close_to_others(&root) {
+            log::warn!("could not make {} private: {error}", root.display());
+        }
+        closed.insert(root.clone());
+    }
+    root
+}
+
+#[cfg(unix)]
+fn close_to_others(root: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    const OTHERS: u32 = 0o077;
+    const STICKY: u32 = 0o1000;
+    let _ = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root);
+    let Ok(metadata) = std::fs::metadata(root) else {
+        return Ok(());
+    };
+    let mode = metadata.permissions().mode();
+    if mode & OTHERS == 0 || mode & STICKY != 0 {
+        return Ok(());
+    }
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn close_to_others(_root: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 pub fn read_found<T: Artifact>(er_dir: &str, slot: T::Slot) -> Option<T> {
     if er_dir.is_empty() {
         return None;
@@ -47,7 +86,7 @@ pub fn read_found<T: Artifact>(er_dir: &str, slot: T::Slot) -> Option<T> {
 }
 
 pub fn store() -> ArtifactStore {
-    ArtifactStore::new(storage_root())
+    ArtifactStore::new(private_storage_root())
 }
 
 pub fn app_key<T: Artifact<Slot = ()>>() -> Result<ArtifactKey<T>, StoreError> {
@@ -84,6 +123,13 @@ pub fn app_fingerprint<T: Artifact<Slot = ()>>() -> Option<FileFingerprint> {
     FileFingerprint::of(&std::fs::metadata(path).ok()?)
 }
 
+pub fn artifact_fingerprint<T: Artifact>(
+    store: &ArtifactStore,
+    key: &ArtifactKey<T>,
+) -> Option<FileFingerprint> {
+    FileFingerprint::of(&std::fs::metadata(store.path(key)).ok()?)
+}
+
 pub fn legacy_root_entries() -> Vec<PathBuf> {
     let override_set = storage_root_override().is_some_and(|value| !value.is_empty());
     legacy_root_entries_in(&storage_base(), override_set)
@@ -106,6 +152,7 @@ pub fn legacy_root_entries_in(base: &Path, override_set: bool) -> Vec<PathBuf> {
 }
 
 fn ensure_dir(path: &Path) {
+    private_storage_root();
     if let Err(error) = std::fs::create_dir_all(path) {
         log::warn!("could not create {}: {error}", path.display());
     }
@@ -185,6 +232,65 @@ mod tests {
     use super::*;
     use crate::root::with_test_storage_root;
     use tempfile::TempDir;
+
+    #[cfg(unix)]
+    fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_storage_root_is_closed_to_other_users() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("data/easy-review/v1");
+        with_test_storage_root(&root, || {
+            let bucket = resolve_managed_root_for_pr_bucket("acme-widgets", 7).er_dir();
+            crate::atomic::write_atomic(&Path::new(&bucket).join("notes.json"), b"{}").unwrap();
+
+            assert_eq!(mode_of(&root) & 0o077, 0, "{:o}", mode_of(&root));
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_open_storage_root_is_closed_when_the_store_is_first_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("v1");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        with_test_storage_root(&root, || {
+            let _ = store();
+
+            assert_eq!(mode_of(&root) & 0o7777, 0o700, "{:o}", mode_of(&root));
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sticky_directory_given_as_the_root_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("shared");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        with_test_storage_root(&root, || {
+            let _ = store();
+
+            assert_eq!(mode_of(&root) & 0o7777, 0o1777);
+        });
+    }
+
+    #[test]
+    fn a_storage_root_that_cannot_be_made_does_not_stop_the_store() {
+        let tmp = TempDir::new().unwrap();
+        let blocker = tmp.path().join("file");
+        std::fs::write(&blocker, b"").unwrap();
+        with_test_storage_root(blocker.join("v1"), || {
+            assert_eq!(store().root(), blocker.join("v1"));
+        });
+    }
 
     #[test]
     fn legacy_entries_are_every_child_of_the_base_except_v1() {

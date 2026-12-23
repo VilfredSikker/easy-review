@@ -3,11 +3,11 @@ use std::fmt::Write as _;
 use er_core::review::{Finding, RiskLevel};
 use er_protocol::ErError;
 
-use super::tree::{checked_out, holding_checkout, tree_busy, tree_edit_blocked};
+use super::tree::{
+    checked_out, holding_checkout, tree_busy, tree_edit_blocked, FIX_FINDINGS_COMMAND,
+};
 use super::{agent, target, RunTab};
 use crate::tasks::refused;
-
-pub const FIX_FINDINGS_COMMAND: &str = "fix-findings";
 
 pub const FIX_CAP: usize = 20;
 
@@ -358,13 +358,13 @@ mod tests {
             .unwrap()
             .findings;
         rows[0].earlier_review = true;
-        rows[0].place = er_core::attach::Place::Moved {
+        rows[0].place = er_core::place::Place::Moved {
             hunk_index: Some(1),
             line_start: 80,
             line_end: None,
         };
-        rows[1].place = er_core::attach::Place::Detached {
-            reason: er_core::attach::DetachReason::LineGone,
+        rows[1].place = er_core::place::Place::Detached {
+            reason: er_core::place::DetachReason::LineGone,
         };
         let moved = finding_block(0, "src/a.rs", &rows[0]);
         assert!(

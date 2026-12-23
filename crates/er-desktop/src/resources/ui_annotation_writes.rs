@@ -8,11 +8,10 @@ use er_protocol::{
     Ack, Command, ErError, ErErrorKind, NewUiAnnotation, PaintedView, ResourceChanged, ResourceKey,
     ResourceVersion,
 };
-use er_service::ui_annotations::{self as service, UiAnnotationWrite};
-use er_service::Reply;
+use er_service::{Reply, UiAnnotationWrite};
 
 use super::content_routes;
-use super::send::Routed;
+use super::routed::Routed;
 use crate::state::DesktopState;
 
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
@@ -52,7 +51,7 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         Command::UpdateUiAnnotationAnchors { tab, view, updates } => {
             let updates = updates
                 .into_iter()
-                .map(|update| service::AnchorUpdate {
+                .map(|update| er_service::AnchorUpdate {
                     id: update.id,
                     fresh: update.fresh,
                     new_box: update.new_box,
@@ -103,17 +102,19 @@ fn added(annotation: NewUiAnnotation) -> Result<UiAnnotationWrite, String> {
         .map(serde_json::from_str)
         .transpose()
         .map_err(|e| format!("The DOM context is not JSON: {e}"))?;
-    Ok(UiAnnotationWrite::Add(Box::new(service::NewUiAnnotation {
-        url: annotation.url,
-        selector: annotation.selector,
-        bbox: annotation.bbox,
-        viewport: annotation.viewport,
-        text: annotation.text,
-        screenshot_data_url: annotation.screenshot_data_url,
-        element_context: annotation.element_context,
-        dom_context,
-        id: annotation.client_id,
-    })))
+    Ok(UiAnnotationWrite::Add(Box::new(
+        er_service::NewUiAnnotation {
+            url: annotation.url,
+            selector: annotation.selector,
+            bbox: annotation.bbox,
+            viewport: annotation.viewport,
+            text: annotation.text,
+            screenshot_data_url: annotation.screenshot_data_url,
+            element_context: annotation.element_context,
+            dom_context,
+            id: annotation.client_id,
+        },
+    )))
 }
 
 fn refused(message: String) -> ErError {

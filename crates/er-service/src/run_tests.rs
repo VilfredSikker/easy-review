@@ -77,6 +77,14 @@ fn loaded_in(
         base_ref: Some("main".to_string()),
         extra: serde_json::Map::new(),
     };
+    loaded_tab(host, tab, mode)
+}
+
+fn loaded_tab(
+    host: &ServiceHost,
+    tab: TabDescriptor,
+    mode: Option<DiffMode>,
+) -> anyhow::Result<(TabKey, Arc<TabContent>)> {
     let Reply::Tabs(view) = host
         .registry()
         .send(AppCommand::NewTab { tab: tab.clone() })?
@@ -198,6 +206,68 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_local_questions_run_reads_ers_diff_and_its_answer_lands() -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let script = r#"cd "$ER_JOB_STAGING" && grep -q '^.h0 L2. +a-new' diff-annotated && h=$(cat .diff-tmp.sha256) && sed -e 's/"diff_hash": *"[^"]*"/"diff_hash": "'"$h"'"/' -e 's/why-a-new/why-a-new, answered/' questions.json > next && mv next questions.json && cp questions.json questions.prev.json"#;
+        let host = ServiceHost::new(
+            gated_ports(Arc::default()),
+            agent.write_script_config(script),
+        );
+        let (key, content) = loaded_in(&host, repo, Some(DiffMode::Unstaged))?;
+        let add = Command::AddQuestion {
+            context: content.context.clone(),
+            target: AnnotationTarget {
+                file: "src/a.rs".into(),
+                hunk_idx: 0,
+                line_num: Some(2),
+                line_num_end: None,
+            },
+            body: "why-a-new".into(),
+            side: None,
+            client_id: None,
+            reply_to: None,
+            finding_ref: None,
+        };
+        let workspace = content.context.workspace_key();
+        host.post(&workspace, add).recv_timeout(WAIT)??;
+        let bucket = std::path::PathBuf::from(&content.context.er_dir);
+
+        for command in [
+            crate::tab_commands::TabCommand::Questions,
+            crate::tab_commands::TabCommand::Notes,
+            crate::tab_commands::TabCommand::Summary,
+        ] {
+            let prompt = crate::tab_commands::tab_command_prompt(&content, command)
+                .map_err(|error| anyhow::anyhow!(error.message))?;
+            for shell in ["awk", "git diff", "mkdir"] {
+                anyhow::ensure!(!prompt.contains(shell), "{command:?} asks for {shell}");
+            }
+        }
+
+        host.run(key, RunRequest::Questions)
+            .recv_timeout(WAIT)?
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+        let deadline = Instant::now() + WAIT;
+        while !std::fs::read_to_string(bucket.join("questions.json"))?.contains("answered") {
+            let log: Vec<_> = (host.tasks().bucket_log(&content.context.er_dir).into_iter())
+                .map(|line| line.text)
+                .collect();
+            anyhow::ensure!(
+                Instant::now() < deadline,
+                "the answer never landed: {log:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !bucket.join("diff-tmp").exists(),
+            "a question run replaced the review's prepared diff"
+        );
         Ok(())
     })
 }
@@ -461,6 +531,277 @@ fn a_flow_acceptance_reaches_the_actor_holding_the_flow() -> anyhow::Result<()> 
         );
         Ok(())
     })
+}
+
+fn validate_until(
+    script: &str,
+    plant: &dyn Fn(&std::path::Path),
+    landed: &dyn Fn(&std::path::Path) -> bool,
+) -> anyhow::Result<()> {
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(
+            gated_ports(Arc::default()),
+            agent.write_script_config(script),
+        );
+        let (key, content) = loaded(&host, repo)?;
+        let er_dir = &content.context.er_dir;
+        assert_eq!(er_dir, &content.context.comments_dir);
+        let bucket = std::path::Path::new(er_dir);
+        plant(bucket);
+        host.run(
+            key,
+            RunRequest::Validate {
+                scope: "current".into(),
+            },
+        )
+        .recv_timeout(WAIT)?
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+        let deadline = Instant::now() + WAIT;
+        while !landed(bucket) {
+            let log: Vec<_> = (host.tasks().bucket_log(er_dir).into_iter())
+                .map(|line| line.text)
+                .collect();
+            anyhow::ensure!(
+                Instant::now() < deadline,
+                "the validation never landed: {log:?}, {:?}",
+                host.tasks().rows()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_validation_reads_the_review_and_keeps_the_summary_and_the_earlier_outcomes(
+) -> anyhow::Result<()> {
+    let hash = er_core::hash::compute_diff_hash(RAW);
+    let plant = |bucket: &std::path::Path| {
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "created_at": "t0",
+                "files": { "src/a.rs": { "risk": "low", "findings": [
+                    { "id": "a1", "severity": "low", "title": "Old A", "line_start": 2 }
+                ] } }
+            }),
+        );
+        std::fs::create_dir_all(bucket.join("scoped")).unwrap_or_else(|e| panic!("{e}"));
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::scoped::ScopedReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "created_at": "t1", "files": {},
+                "scope_paths": ["src/b.rs"], "base_diff_hash": hash,
+                "base_created_at": "t0", "host_stamped": true
+            }),
+        );
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::validation::ValidationReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "review_created_at": "t0",
+                "created_at": "first-pass",
+                "outcomes": [{ "key": "earlier", "file": "src/a.rs", "result": "persists" }]
+            }),
+        );
+        std::fs::write(bucket.join("summary.md"), "The earlier summary.\n")
+            .unwrap_or_else(|e| panic!("{e}"));
+    };
+    let script = r#"cd "$ER_JOB_STAGING" && for f in review.json scoped/general.json validation.json summary.md; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done; grep -q 'Review rules' review-md.md && sed 's/first-pass/second-pass/' validation.json > next && mv next validation.json && echo 'Refresh: 0 removed, 0 updated, 0 re-anchored.' >> summary.md"#;
+    validate_until(script, &plant, &|bucket| {
+        let read = |name: &str| std::fs::read_to_string(bucket.join(name)).unwrap_or_default();
+        let (summary, validation) = (read("summary.md"), read("validation.json"));
+        summary.starts_with("The earlier summary.\n")
+            && summary.contains("Refresh: 0 removed")
+            && validation.contains("second-pass")
+            && validation.contains("earlier")
+    })
+}
+
+#[test]
+fn a_comment_validation_that_follows_its_prompt_is_committed() -> anyhow::Result<()> {
+    let plant = |bucket: &std::path::Path| {
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": "older",
+                "comments": [{
+                    "id": "gh-1", "file": "src/a.rs", "hunk_index": 0, "line_start": 2,
+                    "line_end": null, "comment": "why", "source": "github"
+                }]
+            }),
+        );
+    };
+    let script = r#"cd "$ER_JOB_STAGING" && h=$(printf '%s' "$1" | sed -n 's/.*top-level .diff_hash. set to .\([0-9a-f]*\).*/\1/p') && sed -e 's/older/'"${h:-older}"'/' -e 's/"why"/"why, checked"/' github-comments.json > next && mv next github-comments.json"#;
+    validate_until(script, &plant, &|bucket| {
+        std::fs::read_to_string(bucket.join("github-comments.json"))
+            .is_ok_and(|text| text.contains("why, checked"))
+    })
+}
+
+struct Validated {
+    answer: Result<(), String>,
+    queued: Vec<String>,
+    told: Vec<String>,
+    prepared: bool,
+}
+
+fn validate_a_local_pr_in_the_branch_view(
+    has_review: bool,
+    has_accepted: bool,
+) -> anyhow::Result<Validated> {
+    let mut seen = Validated {
+        answer: Ok(()),
+        queued: Vec::new(),
+        told: Vec::new(),
+        prepared: false,
+    };
+    with_repo(|dir, repo| {
+        let agent = Agent::in_dir(dir);
+        let git = FakeGit::default()
+            .with_is_merge_in_progress(false)
+            .with_current_branch(Ok("feature".to_string()))
+            .with_diff_shortstat((0, 0, 0))
+            .with_diff_raw(Ok(RAW.to_string()))
+            .with_diff_checkout_against_base(Ok(RAW.to_string()))
+            .with_diff_against_branch(Ok(RAW.to_string()))
+            .with_remote_url(Ok("git@github.com:acme/widgets.git".to_string()))
+            .with_fetch(Ok(()));
+        let github = FakeGitHub::default()
+            .with_pr_base_branch_and_commits(Ok(("main".to_string(), Vec::new())))
+            .with_fetch_pr_base_ref(Ok("origin/main".to_string()))
+            .with_pr_diff(Ok(RAW.to_string()));
+        let ports = Ports {
+            git: Arc::new(git),
+            github: Arc::new(github),
+        };
+        let pr_bucket = er_store::layout::pr_bucket_dir(
+            &er_core::slug::repo_storage_slug("acme", "widgets"),
+            9,
+        );
+        std::fs::create_dir_all(&pr_bucket)?;
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::annotations::ErGithubComments>(
+            &pr_bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": "older",
+                "comments": [{
+                    "id": "gh-1", "file": "src/a.rs", "hunk_index": 0, "line_start": 2,
+                    "line_end": null, "comment": "why", "source": "github"
+                }]
+            }),
+        );
+        let written = std::fs::read(pr_bucket.join("github-comments.json"))?;
+        let host = ServiceHost::new(ports, agent.write_config(50));
+        let tab = TabDescriptor {
+            kind: TabKind::LocalPr,
+            repo_root: repo.to_string(),
+            branch: None,
+            pr_owner: None,
+            pr_repo: None,
+            pr_number: Some(9),
+            pr_head_ref: None,
+            base_ref: Some("main".to_string()),
+            extra: serde_json::Map::new(),
+        };
+        let (key, mut content) = loaded_tab(&host, tab, Some(DiffMode::Branch))?;
+        let bucket = std::path::PathBuf::from(&content.context.er_dir);
+        assert_eq!(
+            std::path::Path::new(&content.context.comments_dir),
+            pr_bucket
+        );
+        assert_ne!(content.context.er_dir, content.context.comments_dir);
+        if has_review {
+            er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+                &bucket,
+                serde_json::json!({"version": 1, "diff_hash": "h", "files": {}}),
+            );
+        }
+        if has_accepted {
+            write_accepted(&content);
+            let workspace = content.context.workspace_key();
+            host.post(&workspace, Command::ReloadSidecars { key })
+                .recv_timeout(WAIT)??;
+            content = host
+                .content(&workspace, key)
+                .ok_or_else(|| anyhow::anyhow!("no content"))?;
+        }
+        let told = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let mut hooks = host.task_hooks();
+        let notices = Arc::clone(&told);
+        hooks.notify = Arc::new(move |message, _| {
+            let mut notices = notices.lock().unwrap_or_else(|e| e.into_inner());
+            notices.push(message);
+        });
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &content,
+        };
+        seen.answer = crate::runs::validate(&run, "current").map_err(|error| error.message);
+        seen.queued = (host.tasks().rows().into_iter())
+            .map(|row| row.kind)
+            .collect();
+        seen.told = told.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        seen.prepared = bucket.join("diff-tmp").exists();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        assert_eq!(
+            std::fs::read(pr_bucket.join("github-comments.json"))?,
+            written
+        );
+        Ok(())
+    })?;
+    Ok(seen)
+}
+
+#[test]
+fn a_branch_view_sends_a_pr_comment_validation_to_pr_diff() -> anyhow::Result<()> {
+    let Validated {
+        answer,
+        queued,
+        prepared,
+        ..
+    } = validate_a_local_pr_in_the_branch_view(false, false)?;
+    assert_eq!(
+        answer,
+        Err("GitHub comments are validated in PR Diff. Switch to PR Diff first.".to_string())
+    );
+    assert!(queued.is_empty(), "a refused validation queued {queued:?}");
+    assert!(!prepared, "a refused validation prepared its diff");
+    Ok(())
+}
+
+#[test]
+fn a_branch_view_validates_its_review_and_leaves_the_pr_comments() -> anyhow::Result<()> {
+    let Validated {
+        answer,
+        queued,
+        told,
+        ..
+    } = validate_a_local_pr_in_the_branch_view(true, false)?;
+    assert_eq!(answer, Ok(()));
+    assert_eq!(queued, ["validate"]);
+    let start = "Validation started (review). GitHub comments are validated in PR Diff.";
+    assert!(told.iter().any(|message| message == start), "{told:?}");
+    Ok(())
+}
+
+#[test]
+fn a_branch_view_checks_its_accepted_findings_and_leaves_the_pr_comments() -> anyhow::Result<()> {
+    let Validated {
+        answer,
+        queued,
+        told,
+        ..
+    } = validate_a_local_pr_in_the_branch_view(false, true)?;
+    assert_eq!(answer, Ok(()));
+    assert_eq!(queued, ["validate-accepted"]);
+    let start = "Validation started (1 accepted). GitHub comments are validated in PR Diff.";
+    assert!(told.iter().any(|message| message == start), "{told:?}");
+    Ok(())
 }
 
 /// Validate tells its start before it launches the agent, so a validation
@@ -862,7 +1203,7 @@ fn rerun_reviews_its_view(
             let agent = Agent::in_dir(dir);
             let prompt = dir.join("prompt");
             let script = format!(
-                r#"printf '%s' "$1" > "{}"; n=0; while [ ! -e "{}" ] && [ -d "{}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done"#,
+                r#"printf '%s' "$1" > "{0}.part"; mv "{0}.part" "{0}"; n=0; while [ ! -e "{1}" ] && [ -d "{2}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done"#,
                 prompt.display(),
                 agent.first.display(),
                 agent.settings.display(),

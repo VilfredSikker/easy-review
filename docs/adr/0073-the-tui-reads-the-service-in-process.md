@@ -81,8 +81,12 @@ actor and one app registry, each started on first use.
   not on this build, so no key, hub row or panel falls back to one.
 - The TUI takes a few effects that are neither a sidecar, git nor GitHub
   write, nor a watched read, and the guards above allow each:
-  - `os_launch::copy_to_clipboard` and `open_editor`: an OS hand-off at the
-    key press that touches no sidecar, git or GitHub state.
+  - `os_launch::copy_to_clipboard` and the editor launch: an OS hand-off at
+    the key press that touches no sidecar, git or GitHub state. An `$EDITOR`
+    that is not a known windowed one runs in er's own terminal, so the loop
+    leaves the alternate screen and raw mode and waits until it exits: two
+    programs cannot share one keyboard. er catches Ctrl-C meanwhile, since
+    the terminal sends it to both.
   - `os_launch::open_pr`: `gh pr view --web` through the GitHub port, on a
     thread er-service starts, so the key never waits on starting `gh`. The
     key notifies at once, and a failed start shows no error.

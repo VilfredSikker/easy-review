@@ -10,7 +10,8 @@ use er_protocol::{
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::resources::relay;
-use crate::resources::send::{apply, Applied, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::{apply, Applied};
 use crate::resources::{self, Watched};
 use crate::state::DesktopState;
 

@@ -943,6 +943,43 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
 }
 
 #[test]
+fn a_publish_reads_no_analytics_bucket_that_did_not_change() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "acme/widgets";
+        let store = ArtifactStore::new(er_store::root::storage_root());
+        let repo = Slug::new(&er_core::slug::repo_storage_slug("acme", "widgets")).unwrap();
+        let mut paths = Vec::new();
+        for number in 1..=3 {
+            let scope = Scope::Pr {
+                repo: repo.clone(),
+                number,
+            };
+            let key = ArtifactKey::<ReviewRounds>::new(scope, ()).unwrap();
+            store.write(&key, &ReviewRounds::default()).unwrap();
+            paths.push(store.path(&key));
+        }
+        let (_, first) = owner.analytics(remote);
+        assert_eq!(first.unreadable_buckets, 0);
+        for path in &paths {
+            let before = std::fs::metadata(path).unwrap();
+            let len = usize::try_from(before.len()).unwrap();
+            std::fs::write(path, "x".repeat(len)).unwrap();
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(before.modified().unwrap()).unwrap();
+        }
+
+        assert!(owner.publish().is_empty(), "an unchanged bucket was read");
+
+        std::fs::write(&paths[0], "changed").unwrap();
+        assert_eq!(owner.publish().len(), 1);
+        let (_, second) = owner.analytics(remote);
+        assert_eq!(second.unreadable_buckets, 3);
+    });
+}
+
+#[test]
 fn an_edit_to_read_memory_moves_its_key_at_the_next_publish_and_only_then() {
     in_storage(|| {
         let owner = owner();
@@ -989,5 +1026,74 @@ fn a_refused_memory_edit_moves_nothing() {
         assert!(refused.is_err());
         assert!(owner.publish().is_empty());
         assert_eq!(owner.memory(remote).0, before);
+    });
+}
+
+#[test]
+fn an_overlapping_publish_never_stores_an_older_read_as_the_newest() {
+    use std::sync::mpsc::channel;
+    let tmp = tempfile::tempdir().unwrap();
+    er_store::root::with_process_test_storage_root(tmp.path(), || {
+        let owner = Arc::new(owner());
+        owner.publish();
+        let remote = "acme/widgets";
+        owner.memory(remote);
+        owner.analytics(remote);
+        let store = ArtifactStore::new(er_store::root::storage_root());
+        let rounds = |flows: Vec<ReviewRound>| {
+            let scope = Scope::Pr {
+                repo: Slug::new(&er_core::slug::repo_storage_slug("acme", "widgets")).unwrap(),
+                number: 7,
+            };
+            let key = ArtifactKey::<ReviewRounds>::new(scope, ()).unwrap();
+            let value = ReviewRounds {
+                rounds: flows,
+                ..ReviewRounds::default()
+            };
+            store.write(&key, &value).unwrap();
+        };
+        rounds(Vec::new());
+
+        let (has_read, wait_for_read) = channel();
+        let (resume, wait_to_resume) = channel::<()>();
+        let slow = Arc::clone(&owner);
+        let slow = std::thread::spawn(move || {
+            slow.publish_reading(|remote| {
+                let older = crate::memory_page::memory_resource(remote);
+                has_read.send(()).unwrap();
+                wait_to_resume.recv().unwrap();
+                older
+            });
+        });
+        wait_for_read.recv().unwrap();
+
+        let add = er_protocol::MemoryEdit::Add {
+            text: "Prefer early returns".into(),
+        };
+        owner.edit_memory(remote, add).unwrap();
+        rounds(vec![ReviewRound {
+            n: 1,
+            diff_hash: "h".to_string(),
+            finished_at: "2026-01-01T00:00:00Z".to_string(),
+            ..ReviewRound::default()
+        }]);
+        let (done, wait_for_done) = channel();
+        let fast = Arc::clone(&owner);
+        let fast = std::thread::spawn(move || {
+            fast.publish();
+            let _ = done.send(());
+        });
+        let _ = wait_for_done.recv_timeout(std::time::Duration::from_secs(1));
+        resume.send(()).unwrap();
+        slow.join().unwrap();
+        fast.join().unwrap();
+
+        let entries = owner.memory(remote).1.entries.len();
+        let flows = owner.analytics(remote).1.reviews_by_flow.len();
+        assert_eq!(
+            (entries, flows),
+            (1, 1),
+            "(memory entries, analytics flows)"
+        );
     });
 }

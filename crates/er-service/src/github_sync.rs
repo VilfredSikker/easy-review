@@ -1,25 +1,17 @@
-//! GitHub reads the actor applies: the comment sync and the pending review.
-//!
-//! An effect here calls GitHub and returns a [`Fetched`] value; [`apply`] runs
-//! on the actor thread. A sync's sidecar write happens in `apply`, never in
-//! the effect, so the actor is the one writer of the pulled comments.
-
 use er_core::annotations::WrittenPayload;
 use er_core::diff::parse_diff;
-use er_store::{ArtifactStore, Scope};
+use er_store::Scope;
 
-use crate::actor::WorkspaceDeps;
 use crate::annotations::{failed, fetch_raw_with};
 use crate::content::ContentPatch;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
-use crate::github_posts::sync::{
-    apply_comment_sync, fetch_comment_sync, CommentSyncContext, FetchedCommentSync,
-};
-use crate::handle::WorkspaceError;
+use crate::github_posts::sync::{apply_comment_sync, fetch_comment_sync, CommentSyncContext};
 use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
 pub(crate) enum Fetched {
-    CommentSync(Box<FetchedSync>),
+    CommentSync(Box<WrittenSync>),
     /// The viewer's pending review. `changed` when the effect wrote to it
     /// before reading it back; a plain read publishes nothing.
     PendingReview {
@@ -40,12 +32,11 @@ pub(crate) enum Fetched {
     },
 }
 
-pub(crate) struct FetchedSync {
+pub(crate) struct WrittenSync {
     context: TabContext,
-    sync: CommentSyncContext,
-    fetched: FetchedCommentSync,
-    /// Resolved by the effect, so the actor's write needs no environment.
-    store: ArtifactStore,
+    github_count: usize,
+    local_count: usize,
+    patch: ContentPatch,
 }
 
 pub(crate) struct Applied {
@@ -54,31 +45,24 @@ pub(crate) struct Applied {
     pub(crate) patch: Option<ContentPatch>,
 }
 
-/// Applies a fetch on the actor thread. A sync writes the sidecar here.
 pub(crate) fn apply(fetched: Fetched) -> Result<Applied, WorkspaceError> {
     match fetched {
         Fetched::CommentSync(sync) => {
-            let FetchedSync {
+            let WrittenSync {
                 context,
-                sync,
-                fetched,
-                store,
+                github_count,
+                local_count,
+                patch,
             } = *sync;
-            let result = apply_comment_sync(&store, &sync, fetched)
-                .map_err(|error| failed("write the pulled comments", error))?;
-            let patch = ContentPatch::stored_sidecar(
-                &context.comments_dir,
-                WrittenPayload::Comments(result.gc),
-            );
             Ok(Applied {
                 reply: Reply::CommentsSynced {
-                    github_count: result.github_count,
-                    local_count: result.local_count,
+                    github_count,
+                    local_count,
                 },
                 event: Some(Event::CommentsSynced {
                     context,
-                    github_count: result.github_count,
-                    local_count: result.local_count,
+                    github_count,
+                    local_count,
                 }),
                 patch: Some(patch),
             })
@@ -120,6 +104,7 @@ pub(crate) fn post_context(ctx: &TabContext) -> CommentPostContext {
         is_remote: ctx.is_remote,
         remote_repo: ctx.remote_repo.clone(),
         pr_number: ctx.pr_number,
+        local_branch_view: ctx.local_branch_view.clone(),
     }
 }
 
@@ -255,7 +240,7 @@ pub(crate) fn fetch_sync(
         diff_hash,
         anchor_hash,
         files: parse_diff(&raw),
-        pr_number_for_overview: context.pr_number,
+        pr_number_for_overview: Some(pr.number),
         github: github.clone(),
     };
     let use_cache = match source {
@@ -273,11 +258,15 @@ pub(crate) fn fetch_sync(
         // bundle's lifetime cannot go back to an older one.
         github.invalidate_comments();
     }
-    Ok(Fetched::CommentSync(Box::new(FetchedSync {
+    let written = apply_comment_sync(&store, &sync, fetched)
+        .map_err(|error| failed("write the pulled comments", error))?;
+    let patch =
+        ContentPatch::stored_sidecar(&context.comments_dir, WrittenPayload::Comments(written.gc));
+    Ok(Fetched::CommentSync(Box::new(WrittenSync {
         context,
-        sync,
-        fetched,
-        store,
+        github_count: written.github_count,
+        local_count: written.local_count,
+        patch,
     })))
 }
 

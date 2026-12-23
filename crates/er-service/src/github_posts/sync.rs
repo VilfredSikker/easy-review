@@ -89,6 +89,17 @@ pub fn rebuild_comment_store(
         last_synced: er_core::clock::now_rfc3339(),
     });
 
+    let last_known: std::collections::HashMap<u64, ReviewThreadState> = gc
+        .comments
+        .iter()
+        .filter_map(|comment| {
+            let state = ReviewThreadState {
+                resolved: comment.resolved,
+                outdated: comment.outdated,
+            };
+            Some((comment.github_id?, state))
+        })
+        .collect();
     let mut at_the_time: std::collections::HashMap<String, (Option<String>, Vec<String>)> =
         std::collections::HashMap::new();
     let mut local_kept = Vec::new();
@@ -136,7 +147,11 @@ pub fn rebuild_comment_store(
         let id = format!("gh-{}", gh.id);
         let (commit, line_text) = at_the_time.remove(&id).unwrap_or_default();
         let in_reply_to = gh.in_reply_to_id.map(|pid| format!("gh-{}", pid));
-        let state = thread_state.get(&gh.id).copied().unwrap_or_default();
+        let state = thread_state
+            .get(&gh.id)
+            .or_else(|| last_known.get(&gh.id))
+            .copied()
+            .unwrap_or_default();
         let outdated = merged_outdated_state(state, gh.outdated);
         github_entries.push(er_core::annotations::GithubComment {
             id,
@@ -938,6 +953,34 @@ mod tests {
         let current = &gc.comments[1];
         assert!(!current.outdated && !current.stale);
         assert_eq!(current.relocated_at_hash, "hash");
+    }
+
+    #[test]
+    fn a_comment_with_no_thread_read_keeps_its_last_known_state() {
+        let ctx = comment_sync_context(std::sync::Arc::new(er_github::FakeGitHub::default()));
+        let listed: er_github::GitHubComment = serde_json::from_value(serde_json::json!({
+            "id": 1, "body": "text", "path": "src/a.rs", "line": 2,
+            "user": { "login": "viewer" },
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+        }))
+        .unwrap();
+        let stored = er_core::annotations::ErGithubComments {
+            version: 1,
+            diff_hash: "hash".to_string(),
+            github: None,
+            comments: vec![er_core::annotations::GithubComment {
+                resolved: true,
+                outdated: true,
+                ..stored_comment("gh-1", "github", Some(1))
+            }],
+        };
+        let unread = std::collections::HashMap::new();
+        let kept =
+            rebuild_comment_store(&ctx, stored.clone(), std::slice::from_ref(&listed), &unread);
+        assert!(kept.comments[0].resolved && kept.comments[0].outdated);
+        let open = std::collections::HashMap::from([(1, ReviewThreadState::default())]);
+        let read = rebuild_comment_store(&ctx, stored, &[listed], &open);
+        assert!(!read.comments[0].resolved && !read.comments[0].outdated);
     }
 
     fn comment_sync_context(github: std::sync::Arc<dyn er_github::GitHub>) -> CommentSyncContext {

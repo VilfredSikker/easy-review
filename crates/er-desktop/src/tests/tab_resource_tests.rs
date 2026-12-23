@@ -18,7 +18,8 @@ use crate::browser_children::{
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{BrowserWebviewState, TabWebviews};
 use crate::resources::content_routes;
-use crate::resources::send::{apply, Effects};
+use crate::resources::routed::Effects;
+use crate::resources::send::apply;
 use crate::state::DesktopState;
 use crate::view_state::ViewStateHandle;
 
@@ -777,6 +778,44 @@ fn tabs_json(dir: &ReviewFlowTestDir) -> Vec<u8> {
     }
     let path = find(&dir.path().join("storage")).unwrap_or_else(|| panic!("no tabs.json"));
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn a_close_ends_only_its_terminal_and_a_reorder_ends_none() {
+    use crate::terminal::tests::{sh, wait_until};
+
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, closed) = two_tabs(&state, dir);
+        let id = |key: TabKey| format!("tab-{}", key.get());
+        for key in [first, closed] {
+            crate::terminal::open(
+                &state.terminals,
+                &id(key),
+                || sh(dir.path()),
+                |_| true,
+                |_| {},
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        }
+        crate::tabs::follow_terminals(&state.service, Arc::clone(&state.terminals));
+        let held = || -> Vec<String> {
+            let sessions = state.terminals.lock().unwrap_or_else(|e| panic!("{e}"));
+            sessions.keys().cloned().collect()
+        };
+
+        let reorder = Command::ReorderTabs {
+            key: wire(first),
+            to_idx: 1,
+        };
+        send_tab_command(&state, reorder);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(held().len(), 2, "a reorder ended a shell");
+
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        wait_until("the closed tab's shell to end", || held().len() == 1);
+        assert_eq!(held(), [id(first)]);
+    });
 }
 
 #[test]

@@ -2,10 +2,8 @@
 //! module only diffs a file against one, so er-git owns nothing below a
 //! managed directory.
 
-use std::process::Command;
-
 use crate::error::{invalid, spawn_error, GitError};
-use crate::status::join_within;
+use crate::status::{join_within, patch_command};
 
 /// Diff a watched file against its snapshot using `git diff --no-index`.
 /// Writes nothing: with no snapshot yet it answers `None`.
@@ -24,17 +22,10 @@ pub fn read_watched_snapshot_diff(
     }
 
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = Command::new("git")
-        .args([
-            "diff",
-            "--no-index",
-            &unified_arg,
-            "--no-color",
-            "--no-ext-diff",
-        ])
+    let output = patch_command("diff", repo_root)
+        .args(["--no-index", &unified_arg])
         .arg(&snapshot_path)
         .arg(&current_path)
-        .current_dir(repo_root)
         .output()
         .map_err(|e| spawn_error("Failed to run git diff --no-index", e))?;
 

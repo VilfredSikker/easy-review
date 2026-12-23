@@ -97,6 +97,19 @@ describe("resolveTabRoot", () => {
     );
   });
 
+  it("uses the tab's own branch while the view has not loaded", () => {
+    const worktree = {
+      path: "/wt/feat",
+      branch: "feat",
+      is_current: false,
+      is_pr: false,
+      pr_number: null,
+      is_merged: false,
+      remote: null,
+    };
+    expect(resolveTabRoot(minimalSnapshot({ branch: "", worktrees: [worktree] }), tab())).toBe("/wt/feat");
+  });
+
   it("falls back to repo_root when no worktree matches", () => {
     const snapshot = minimalSnapshot({ branch: "feat", worktrees: [] });
     expect(resolveTabRoot(snapshot, tab())).toBe("/Users/me/Projects/discovery");

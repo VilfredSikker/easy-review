@@ -8,8 +8,8 @@ use er_github::FakeGitHub;
 use er_store::kinds::session::{self, ReviewedFiles};
 use er_store::{ArtifactKey, Scope};
 
-use crate::actor::WorkspaceDeps;
 use crate::annotations::toggle_reviewed;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::TabContext;
 
 const RAW: &str = "\

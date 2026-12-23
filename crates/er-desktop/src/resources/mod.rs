@@ -27,6 +27,7 @@ pub mod pr_open_freshness;
 pub mod preview;
 pub mod relay;
 pub mod reviewed;
+pub mod routed;
 pub mod runs;
 pub mod send;
 pub mod session;

@@ -510,7 +510,7 @@ fn er_send_routes_a_project_command_to_the_sidebar_owner() {
             Command::ReorderProjects {
                 ordered: vec!["b".into(), "a".into()],
             },
-            &resources::send::Effects {
+            &resources::routed::Effects {
                 notify: &|_, _| {},
                 check_update: || panic!("no update check in this test"),
                 webviews: &crate::browser_webview::NoWebviews,

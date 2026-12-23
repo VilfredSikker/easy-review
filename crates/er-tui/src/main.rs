@@ -4,6 +4,7 @@ mod golden;
 mod help;
 mod input;
 mod os_launch;
+mod quit;
 mod release_install;
 mod review_cli;
 mod screen;
@@ -62,7 +63,7 @@ enum Commands {
         /// Keep managed review storage (`…/easy-review`)
         #[arg(long)]
         keep_data: bool,
-        /// Keep `~/.config/er`
+        /// Keep `config.toml` and `agents.toml` (backups included), and `~/.config/er`
         #[arg(long)]
         keep_config: bool,
         /// Keep the `er` binary and desktop app bundle
@@ -92,10 +93,14 @@ fn install_panic_hook() {
         if !leaves_the_screen() {
             return;
         }
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
+        leave_the_screen();
         default_hook(info);
     }));
+}
+
+fn leave_the_screen() {
+    let _ = disable_raw_mode();
+    let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
 }
 
 fn leaves_the_screen() -> bool {
@@ -190,13 +195,13 @@ fn main() -> Result<()> {
         return run_uninstall(yes, dry_run, opts);
     }
     if let Some(Commands::Setup(args)) = &cli.command {
-        std::process::exit(i32::from(setup_cli::run(args)));
+        quit::headless(|| setup_cli::run(args));
     }
     if matches!(cli.command, Some(Commands::Update)) {
         return update::run();
     }
     if let Some(Commands::Review(args)) = &cli.command {
-        std::process::exit(i32::from(review_cli::run(args)));
+        quit::headless(|| review_cli::run(args));
     }
 
     if cli.pr.is_some() && cli.paths.iter().any(|p| github::is_github_pr_url(p)) {
@@ -231,6 +236,7 @@ fn main() -> Result<()> {
         remote: cli.remote,
         target: cli.target,
     };
+    let _stop = quit::with_the_screen();
     service::run(&args, update::spawn_background_check())
 }
 

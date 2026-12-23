@@ -92,7 +92,7 @@ fn panel(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
                     .data
                     .detached
                     .iter()
-                    .any(|item| crate::ui::panel::on_file(ai, item, &f.path))
+                    .any(|item| crate::screen::findings::on_file(ai, item, &f.path))
         });
     let action = match key.code {
         KeyCode::Char('j') | KeyCode::Down if has_findings => A::NavigatePanelFinding(true),

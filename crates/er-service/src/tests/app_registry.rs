@@ -580,7 +580,7 @@ fn the_tabs_resource_carries_labels_kinds_and_descriptor_fields() -> anyhow::Res
 
 #[test]
 fn a_workspace_error_maps_to_its_wire_kind() {
-    use crate::handle::WorkspaceError;
+    use crate::error::WorkspaceError;
     use er_protocol::{ErError, ErErrorKind};
 
     let cases = [

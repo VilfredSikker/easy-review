@@ -11,6 +11,15 @@ export function rowIdentities(rows: ReadonlyArray<{ identity: string }>): Readon
   return ids;
 }
 
+export function withoutHeights(
+  stored: ReadonlyMap<string, number>,
+  identities: readonly string[],
+): Map<string, number> | null {
+  if (!identities.some((identity) => stored.has(identity))) return null;
+  const gone = new Set(identities);
+  return new Map([...stored].filter(([identity]) => !gone.has(identity)));
+}
+
 export class RowHeightQueue {
   #pending = new Map<string, number>();
   #held = false;

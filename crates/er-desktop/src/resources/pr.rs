@@ -16,7 +16,7 @@ use er_service::{pr_resource, pr_version, resolve_tab_key, TabEntry};
 
 use super::content_routes;
 use super::diff::{listed, published, Published};
-use super::send::Routed;
+use super::routed::Routed;
 use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::app_records::SidebarOwner;
@@ -91,8 +91,7 @@ pub fn status_key(desktop: &DesktopState, key: TabKey) -> Option<(String, String
     let tabs = desktop.service.registry().tabs_view();
     let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
     let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
-    let cache = desktop.app_owner.pr_cache().lock().ok()?;
-    super::github_status_key::resolve_github_status_key_for(&content.tab.identity(), &cache)
+    super::github_status_key::status_key_of_tab(desktop, &content.tab.identity())
 }
 
 pub fn active_status_key(desktop: &DesktopState) -> Option<(String, String, u64)> {

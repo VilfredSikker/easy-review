@@ -6,7 +6,7 @@ use er_github::{CreatedComment, FakeGitHub, GhError, PendingReview};
 use super::github_sync::{
     acme_7, actor, calls_named, line_two, overview, pending, pr_tab, RAW, WAIT,
 };
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::{Command, Event, Reply, ReviewEvent};
 use crate::OWN_PR_APPROVAL_REFUSED;
 

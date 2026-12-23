@@ -6,7 +6,7 @@
   },
   "crates/er-agent/src/card_job.rs": {
     "comment": {
-      "count": 48
+      "count": 47
     }
   },
   "crates/er-agent/src/jobs.rs": {
@@ -119,11 +119,6 @@
       "count": 49
     }
   },
-  "crates/er-desktop/src/browser_proxy.rs": {
-    "comment": {
-      "count": 75
-    }
-  },
   "crates/er-desktop/src/browser_webview.rs": {
     "comment": {
       "count": 16
@@ -166,7 +161,7 @@
   },
   "crates/er-desktop/src/direct/terminal.rs": {
     "comment": {
-      "count": 23
+      "count": 14
     }
   },
   "crates/er-desktop/src/direct/window.rs": {
@@ -182,11 +177,6 @@
   "crates/er-desktop/src/flow_service.rs": {
     "comment": {
       "count": 37
-    }
-  },
-  "crates/er-desktop/src/frame_script.rs": {
-    "comment": {
-      "count": 4
     }
   },
   "crates/er-desktop/src/github_image.rs": {
@@ -206,7 +196,7 @@
   },
   "crates/er-desktop/src/main.rs": {
     "comment": {
-      "count": 113
+      "count": 111
     }
   },
   "crates/er-desktop/src/main_webview_policy.rs": {
@@ -256,7 +246,7 @@
   },
   "crates/er-desktop/src/resources/content_routes.rs": {
     "comment": {
-      "count": 44
+      "count": 41
     }
   },
   "crates/er-desktop/src/resources/diff.rs": {
@@ -271,7 +261,7 @@
   },
   "crates/er-desktop/src/resources/github_status_key.rs": {
     "comment": {
-      "count": 13
+      "count": 8
     }
   },
   "crates/er-desktop/src/resources/github_writes.rs": {
@@ -281,7 +271,7 @@
   },
   "crates/er-desktop/src/resources/host.rs": {
     "comment": {
-      "count": 53
+      "count": 49
     }
   },
   "crates/er-desktop/src/resources/hunks.rs": {
@@ -336,7 +326,7 @@
   },
   "crates/er-desktop/src/resources/send.rs": {
     "comment": {
-      "count": 23
+      "count": 18
     }
   },
   "crates/er-desktop/src/resources/session.rs": {
@@ -381,7 +371,7 @@
   },
   "crates/er-desktop/src/state.rs": {
     "comment": {
-      "count": 55
+      "count": 53
     }
   },
   "crates/er-desktop/src/status_loop.rs": {
@@ -416,7 +406,7 @@
   },
   "crates/er-desktop/src/terminal.rs": {
     "comment": {
-      "count": 14
+      "count": 1
     }
   },
   "crates/er-desktop/src/tests/ai_ask_tests.rs": {
@@ -576,7 +566,7 @@
   },
   "crates/er-service/src/actor.rs": {
     "comment": {
-      "count": 97
+      "count": 79
     }
   },
   "crates/er-service/src/ai_extras.rs": {
@@ -736,7 +726,7 @@
   },
   "crates/er-service/src/content.rs": {
     "comment": {
-      "count": 119
+      "count": 117
     }
   },
   "crates/er-service/src/content_tests.rs": {
@@ -841,7 +831,7 @@
   },
   "crates/er-service/src/freshness.rs": {
     "comment": {
-      "count": 8
+      "count": 7
     }
   },
   "crates/er-service/src/front_end.rs": {
@@ -861,7 +851,7 @@
   },
   "crates/er-service/src/github_sync.rs": {
     "comment": {
-      "count": 18
+      "count": 11
     }
   },
   "crates/er-service/src/guard.rs": {
@@ -871,7 +861,7 @@
   },
   "crates/er-service/src/handle.rs": {
     "comment": {
-      "count": 27
+      "count": 20
     }
   },
   "crates/er-service/src/headless.rs": {
@@ -951,7 +941,7 @@
   },
   "crates/er-service/src/pr_actions.rs": {
     "comment": {
-      "count": 27
+      "count": 22
     }
   },
   "crates/er-service/src/pr_actions/tests.rs": {
@@ -1006,7 +996,7 @@
   },
   "crates/er-service/src/runs/scoped.rs": {
     "comment": {
-      "count": 13
+      "count": 8
     }
   },
   "crates/er-service/src/settings.rs": {
@@ -1036,7 +1026,7 @@
   },
   "crates/er-service/src/tab_pr.rs": {
     "comment": {
-      "count": 21
+      "count": 16
     }
   },
   "crates/er-service/src/task_tests.rs": {
@@ -1046,7 +1036,7 @@
   },
   "crates/er-service/src/tasks.rs": {
     "comment": {
-      "count": 84
+      "count": 76
     }
   },
   "crates/er-service/src/test_support.rs": {
@@ -1071,7 +1061,7 @@
   },
   "crates/er-service/src/tests/github_sync.rs": {
     "comment": {
-      "count": 7
+      "count": 6
     }
   },
   "crates/er-service/src/tests/pr_posts.rs": {
@@ -1081,7 +1071,7 @@
   },
   "crates/er-service/src/ui_annotations.rs": {
     "comment": {
-      "count": 39
+      "count": 35
     }
   },
   "crates/er-service/src/ui_annotations/tests.rs": {
@@ -1096,12 +1086,12 @@
   },
   "crates/er-service/src/workspace.rs": {
     "comment": {
-      "count": 55
+      "count": 51
     }
   },
   "crates/er-service/src/worktree.rs": {
     "comment": {
-      "count": 28
+      "count": 27
     }
   },
   "crates/er-service/tests/headless.rs": {
@@ -1521,7 +1511,7 @@
   },
   "crates/er-tui/src/ui/panel.rs": {
     "comment": {
-      "count": 40
+      "count": 35
     }
   },
   "crates/er-tui/src/ui/settings.rs": {
@@ -1836,7 +1826,7 @@
   },
   "desktop-ui/src/lib/components/FlatDiffView.svelte": {
     "comment": {
-      "count": 235
+      "count": 233
     }
   },
   "desktop-ui/src/lib/components/InboxPanel.svelte": {
@@ -2606,7 +2596,7 @@
   },
   "desktop-ui/src/lib/markdown.ts": {
     "comment": {
-      "count": 17
+      "count": 6
     }
   },
   "desktop-ui/src/lib/mergeWordDiffWithSyntax.ts": {
@@ -2681,7 +2671,7 @@
   },
   "desktop-ui/src/lib/prLinks.ts": {
     "comment": {
-      "count": 42
+      "count": 41
     }
   },
   "desktop-ui/src/lib/prMergeBox.test.ts": {

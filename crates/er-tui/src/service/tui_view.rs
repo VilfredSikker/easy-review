@@ -27,6 +27,7 @@ use super::ai_runs::Rerun;
 use super::chrome::HelpHub;
 use super::config_hub::ConfigHub;
 use super::copy::CopyHub;
+use super::detached::DetachedRows;
 use super::flows::{Progress, Results};
 use super::history::HistoryPos;
 use super::memory_page::MemoryPage;
@@ -336,7 +337,7 @@ pub struct TabViewState {
     pub focused_finding_id: Option<String>,
     pub review_focus: ReviewFocus,
     pub review_cursor: usize,
-    pub detached: super::findings::DetachedRows,
+    pub detached: DetachedRows,
     pub findings_followed: Option<u64>,
     pub place_on_parse: Option<usize>,
     /// The AI revision the Gate last followed; a new one sets it again
@@ -392,7 +393,7 @@ impl Default for TabViewState {
             focused_finding_id: None,
             review_focus: ReviewFocus::Files,
             review_cursor: 0,
-            detached: super::findings::DetachedRows::default(),
+            detached: DetachedRows::default(),
             findings_followed: None,
             place_on_parse: None,
             gate_followed: None,
@@ -836,11 +837,11 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 Mode::BaseBranch => InputMode::BaseBranch,
                 Mode::RemoteUrl => InputMode::RemoteUrl,
                 Mode::DismissReason(kind) => InputMode::DismissReason {
-                    kind_label: super::findings::disposition_label(kind),
+                    kind_label: disposition_label(kind),
                     remember: false,
                 },
                 Mode::RememberReason(kind) => InputMode::DismissReason {
-                    kind_label: super::findings::disposition_label(kind),
+                    kind_label: disposition_label(kind),
                     remember: true,
                 },
                 Mode::MemoryText => InputMode::MemoryText,
@@ -1047,4 +1048,13 @@ fn modes(content: &TabContent, config: &ErConfig) -> Vec<DiffMode> {
         modes.push(DiffMode::Hidden);
     }
     modes
+}
+
+const fn disposition_label(kind: DispositionKind) -> &'static str {
+    match kind {
+        DispositionKind::Fixed => "fixed",
+        DispositionKind::Wrong => "wrong",
+        DispositionKind::Intentional => "intentional",
+        DispositionKind::DoesNotMatter => "doesn't matter",
+    }
 }

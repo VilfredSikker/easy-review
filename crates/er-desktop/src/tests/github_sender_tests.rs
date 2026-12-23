@@ -20,6 +20,8 @@ fn github() -> er_github::FakeGitHub {
     er_github::FakeGitHub::default()
         .with_pr_diff(Ok(raw_diff()))
         .with_pr_commits(Ok(Vec::new()))
+        .with_pr_base_branch(Ok("main".into()))
+        .with_fetch_pr_base_ref(Ok("origin/main".into()))
         .with_get_repo_info(Ok(("acme".into(), "widgets".into())))
         .with_run_pr_action(Ok(()))
         .with_post_general(Ok(er_github::CreatedComment {
@@ -27,6 +29,26 @@ fn github() -> er_github::FakeGitHub {
             created_at: "2026-01-01T00:00:00Z".into(),
             author: "you".into(),
         }))
+}
+
+fn listed_pr(head_ref: &str, head_oid: &str) -> PrInfo {
+    serde_json::from_value(serde_json::json!({
+        "number": 7, "title": "", "head_ref": head_ref, "state": "OPEN",
+        "is_draft": false, "author": "", "head_oid": head_oid
+    }))
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn list_only(state: &DesktopState, lists: Vec<(&str, PrInfo)>) {
+    let mut cache = state
+        .app_owner
+        .pr_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    cache.clear();
+    for (slug, pr) in lists {
+        cache.insert(slug.into(), vec![pr]);
+    }
 }
 
 fn with_pr_tab(test: impl FnOnce(&DesktopState, TabKey, &er_github::FakeGitHub)) {
@@ -39,8 +61,11 @@ fn with_pr_tab_over(
 ) {
     with_storage(|dir| {
         let fake = Arc::new(fake);
-        let git: Arc<dyn er_git::Git> =
-            Arc::new(fake_git().with_diff_against_branch(Ok(raw_diff())));
+        let git: Arc<dyn er_git::Git> = Arc::new(
+            fake_git()
+                .with_diff_against_branch(Ok(raw_diff()))
+                .with_fetch(Ok(())),
+        );
         let gh: Arc<dyn er_github::GitHub> = fake.clone();
         let state = state_over(dir, er_github::Ports { git, github: gh });
         let root = dir.path().join("repo");
@@ -57,17 +82,7 @@ fn with_pr_tab_over(
         assert!(opened.is_ok(), "{opened:?}");
         let key = state.service.registry().tabs_view().active;
         let key = key.unwrap_or_else(|| panic!("no active tab"));
-        let pr: PrInfo = serde_json::from_value(serde_json::json!({
-            "number": 7, "title": "", "head_ref": "topic", "state": "OPEN",
-            "is_draft": false, "author": "", "head_oid": "abc"
-        }))
-        .unwrap_or_else(|e| panic!("{e}"));
-        state
-            .app_owner
-            .pr_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert("acme/widgets".into(), vec![pr]);
+        list_only(&state, vec![("acme/widgets", listed_pr("topic", "abc"))]);
         test(&state, key, &fake);
     });
 }
@@ -191,6 +206,145 @@ fn a_pr_action_shows_its_result_before_it_answers() {
         assert_eq!(held.as_deref(), Some("CLOSED"));
         let named: Vec<u64> = ack.changed.iter().map(|c| c.version.0).collect();
         assert_eq!(named, vec![version]);
+    });
+}
+
+fn head(state: &DesktopState, key: TabKey) -> Option<String> {
+    let tabs = state.service.registry().tabs_view();
+    let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
+    let content = state.service.tab_content(key, &entry.descriptor)?;
+    content.pr.head_oid.clone()
+}
+
+fn close_7(
+    state: &DesktopState,
+    key: TabKey,
+    owner: &str,
+) -> Result<er_protocol::Ack, er_protocol::ErError> {
+    let tab = er_service::wire_tab_key(key);
+    let pr = er_protocol::PrTarget {
+        owner: owner.into(),
+        repo: "widgets".into(),
+        number: 7,
+    };
+    let action = er_protocol::PrAction::Close;
+    send(
+        state,
+        "close",
+        Command::RunGithubPrAction { tab, pr, action },
+    )
+}
+
+fn actions(github: &er_github::FakeGitHub) -> Vec<String> {
+    let mut calls = github.calls();
+    calls.retain(|call| call.starts_with("run_pr_action("));
+    calls
+}
+
+fn upstream() -> er_github::PrRepository {
+    er_github::PrRepository {
+        owner: "acme".into(),
+        repo: "widgets".into(),
+        is_origin: false,
+    }
+}
+
+#[test]
+fn a_pr_action_never_reaches_the_forks_pr_of_the_same_number() {
+    let unread = er_github::GhError::Timeout;
+    for (shown, said) in [
+        (Ok(upstream()), "acme/widgets#7"),
+        (Err(unread), "Could not read the repository"),
+    ] {
+        let fake = github()
+            .with_get_repo_info(Ok(("me".into(), "widgets".into())))
+            .with_pr_repository(shown);
+        with_pr_tab_over(fake, |state, key, github| {
+            list_only(state, vec![("me/widgets", listed_pr("topic", "fork"))]);
+            let synced = content_routes::sync_tab(state, key);
+            assert!(synced.is_ok(), "{synced:?}");
+            assert_ne!(head(state, key).as_deref(), Some("fork"));
+            let sent = close_7(state, key, "me");
+            assert_eq!(actions(github), Vec::<String>::new(), "{sent:?}");
+            let refused = sent.err().map(|e| (e.kind, e.message));
+            let (kind, message) = refused.unwrap_or_else(|| panic!("the close ran"));
+            assert_eq!(kind, ErErrorKind::Refused);
+            assert!(message.contains(said), "{message}");
+        });
+    }
+}
+
+#[test]
+fn a_working_tab_in_a_fork_acts_on_the_upstream_pr_it_shows() {
+    let fake = github()
+        .with_get_repo_info(Ok(("me".into(), "widgets".into())))
+        .with_pr_repository(Ok(upstream()));
+    with_pr_tab_over(fake, |state, key, github| {
+        let entry = state.service.registry().tabs_view();
+        let entry = entry.tabs.iter().find(|entry| entry.key == key);
+        let root = entry.map(|entry| entry.descriptor.repo_root.clone());
+        let root = root.unwrap_or_else(|| panic!("no tab"));
+        let opened = content_routes::open(state, content_routes::working_tab(root), false);
+        assert!(opened.is_ok(), "{opened:?}");
+        let key = super::active_key(state);
+        let shown = content_routes::set_tab_mode(state, key, "pr", DiffMode::PrDiff, Some(7));
+        assert!(shown.is_ok(), "{shown:?}");
+        state.app_owner.set_status_source(|_, _, _| None);
+        let sent = close_7(state, key, "acme");
+        assert!(sent.is_ok(), "{sent:?}");
+        assert_eq!(
+            actions(github),
+            [r#"run_pr_action(owner="acme", repo="widgets", number=7, action=Close)"#]
+        );
+    });
+}
+
+#[test]
+fn a_numbered_tab_never_takes_another_repositorys_pr() {
+    with_pr_tab(|state, key, _| {
+        let others = || {
+            vec![
+                ("other/things", listed_pr("topic", "other-head")),
+                ("another/thing", listed_pr("x", "another-head")),
+            ]
+        };
+        let status = || crate::resources::pr::status_key(state, key);
+        let own = Some(("acme".to_string(), "widgets".to_string(), 7));
+        let sync = || {
+            let synced = content_routes::sync_tab(state, key);
+            let synced = synced.unwrap_or_else(|e| panic!("sync: {e}"));
+            (synced.status_key, head(state, key))
+        };
+
+        list_only(state, others());
+        assert_eq!(status(), None);
+        let (named, head) = sync();
+        assert_eq!(named, None);
+        let foreign = ["other-head", "another-head"];
+        assert!(
+            !head.iter().any(|h| foreign.contains(&h.as_str())),
+            "{head:?}"
+        );
+
+        let mut lists = others();
+        lists.push(("Acme/Widgets", listed_pr("topic", "own-head")));
+        list_only(state, lists);
+        let cased = Some(("Acme".to_string(), "Widgets".to_string(), 7));
+        assert_eq!(status(), cased);
+        assert_eq!(sync(), (cased, Some("own-head".to_string())));
+
+        list_only(state, vec![("acme/widgets", listed_pr("topic", "abc"))]);
+        assert_eq!(status(), own);
+    });
+}
+
+#[test]
+fn a_numbered_tab_with_no_readable_origin_names_no_status() {
+    let unread = er_github::GhError::Local {
+        message: "no origin".into(),
+    };
+    with_pr_tab_over(github().with_get_repo_info(Err(unread)), |state, key, _| {
+        assert_eq!(crate::resources::pr::status_key(state, key), None);
     });
 }
 

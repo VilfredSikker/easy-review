@@ -17,9 +17,10 @@ use crate::review_flow::arena::ArenaRunControls;
 use er_agent::agent_run::AgentRunHandle;
 use er_agent::jobs::{JobId, JobResult, JobSink, JobSubmission, JobTicket};
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::guard;
-use crate::handle::{ActorMsg, ReplySender, WorkspaceError};
+use crate::handle::{ActorMsg, ReplySender};
 use crate::protocol::{Command, JobOutcome, Reply};
 use crate::workspace::LiveArenaRun;
 

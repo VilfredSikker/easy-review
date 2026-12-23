@@ -10,9 +10,10 @@ use er_git::FakeGit;
 use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
-use crate::actor::WorkspaceDeps;
 use crate::content::{ContentPatch, DiffMeta, LoadedDiff, LoadedTab, PatchRefused};
-use crate::handle::{ActorMsg, WorkspaceError};
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
+use crate::handle::ActorMsg;
 use crate::protocol::{AnnotationTarget, Command, Reply, TabContext};
 use crate::workspace::{WorkspaceState, WorkspaceView};
 use crate::{spawn, WorkspaceHandle};
@@ -589,7 +590,7 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
         history: None,
         cleared: 0,
         marks_seq: None,
-        ui: crate::ui_annotations::UiRows::default(),
+        ui: crate::content::UiRows::default(),
     })
 }
 

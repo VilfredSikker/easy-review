@@ -16,7 +16,7 @@ use er_core::review_md::ReviewMdSource;
 use er_core::task_target::BackgroundTaskTarget;
 use er_github::ports::Ports;
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{Command, FlowCommand, FlowContext};
 use crate::review_flow::arena::ArenaScope;
 use crate::review_flow::driver::{filtered_review_diff, ReviewFlowInputs};

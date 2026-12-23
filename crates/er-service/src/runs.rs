@@ -18,6 +18,7 @@ use er_core::tab_identity::DiffMode;
 use er_core::task_target::BackgroundTaskTarget;
 use er_github::ports::Ports;
 use er_protocol::ErError;
+use er_store::scratch::bucket_dir;
 
 use crate::content::TabContent;
 use crate::tab_identity::tour_bucket_er_dir;
@@ -304,7 +305,7 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
     let has_review = !accepted_only && er_store::kinds::review::review_file_exists(&er_dir);
-    let comment_count = if accepted_only {
+    let in_view = if accepted_only {
         0
     } else {
         github_comment_count(
@@ -312,9 +313,20 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             &content.context.comments_dir,
         )
     };
+    // ADR 0114
+    let owns_comments = er_dir == content.context.comments_dir;
+    let comments_elsewhere = in_view > 0 && !owns_comments;
+    let comment_count = if owns_comments { in_view } else { 0 };
+    let nothing_to_check = |otherwise: &str| {
+        refused(if comments_elsewhere {
+            "GitHub comments are validated in PR Diff. Switch to PR Diff first."
+        } else {
+            otherwise
+        })
+    };
     let to_check = er_core::accepted_validation::rows_to_check(&content.ai.state);
     if !has_review && comment_count == 0 && to_check.is_empty() {
-        return Err(refused(
+        return Err(nothing_to_check(
             "Nothing to validate. Run AI review or add GitHub comments first.",
         ));
     }
@@ -328,7 +340,7 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
         accepted_rows_placed_in(&content.ai.state, &raw)
     };
     if !has_review && comment_count == 0 && to_check.is_empty() {
-        return Err(refused("Nothing to validate"));
+        return Err(nothing_to_check("Nothing to validate"));
     }
     let diff_hash = er_core::hash::compute_diff_hash(&raw);
     if has_review || comment_count > 0 {
@@ -350,7 +362,15 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     .into_iter()
     .flatten()
     .collect();
-    (run.hooks.notify)(format!("Validation started ({})", parts.join(" + ")), false);
+    let elsewhere = if comments_elsewhere {
+        ". GitHub comments are validated in PR Diff."
+    } else {
+        ""
+    };
+    (run.hooks.notify)(
+        format!("Validation started ({}){elsewhere}", parts.join(" + ")),
+        false,
+    );
     let review = if has_review {
         let (review, validation) = validation_inputs(&er_dir);
         let prompt = prompts::build_validate_prompt_prepared_diff(
@@ -433,7 +453,7 @@ fn accepted_rows_placed_in(
     ai: &er_core::ai_state::AiState,
     raw: &str,
 ) -> Vec<er_core::accepted_validation::RowToCheck> {
-    use er_core::attach::Place;
+    use er_core::place::Place;
     let mut ai = ai.clone();
     let files = er_core::diff::parse_diff(raw);
     if let Some(review) = ai.review.as_mut() {
@@ -497,8 +517,18 @@ pub(crate) fn agent(
     name: &str,
     prompt: &str,
 ) -> Result<(), ErError> {
+    agent_on_diff(run, target, name, prompt, None)
+}
+
+pub(crate) fn agent_on_diff(
+    run: &RunTab<'_>,
+    target: BackgroundTaskTarget,
+    name: &str,
+    prompt: &str,
+    inputs: Option<er_core::prepared_diff::ScopedInputs>,
+) -> Result<(), ErError> {
     let root = target.repo_root.clone();
-    agent_in(run, target, root, name, prompt, None)
+    agent_in(run, target, root, name, prompt, inputs)
 }
 
 fn agent_in(
@@ -516,11 +546,12 @@ fn agent_in(
         agent_prompt::launch_agent_prompt(agent_prompt::AgentPromptRequest {
             name,
             prompt,
+            inputs,
             repo_root,
             er_dir,
-            inputs,
             is_remote: content.context.is_remote,
             remote_repo: content.tab.remote_repo.clone(),
+            post_context: crate::github_sync::post_context(&content.context),
             config: &config,
             selection: selection(&config),
             git: run.hooks.ports.git.clone(),
@@ -637,18 +668,6 @@ pub(crate) fn target(content: &TabContent, er_dir: String, scope: String) -> Bac
 
 pub(crate) fn review_scope(content: &TabContent, scope: &str) -> Result<String, ErError> {
     resolve_review_scope_in(scope, content.tab.mode).map_err(refused)
-}
-
-pub(crate) fn bucket_dir(er_dir: &str, below: Option<&std::path::Path>) -> std::io::Result<()> {
-    let store = er_store::layout::store();
-    let scope = er_store::Scope::dir(er_dir).map_err(std::io::Error::other)?;
-    match below {
-        None => store.create_bucket_dir(&scope),
-        Some(dir) => {
-            let dir = er_store::RelPath::new(dir).map_err(std::io::Error::other)?;
-            store.create_scratch_dir(&scope, &dir)
-        }
-    }
 }
 
 fn below_bucket<'a>(er_dir: &str, dir: &'a str) -> &'a std::path::Path {
@@ -912,7 +931,7 @@ mod tests {
         assert_eq!(rows[0].place, "moved to line 81");
 
         for file in ai.review.as_mut().unwrap().files.values_mut() {
-            file.findings[0].place = er_core::attach::Place::Moved {
+            file.findings[0].place = er_core::place::Place::Moved {
                 hunk_index: Some(0),
                 line_start: 60,
                 line_end: None,
@@ -928,7 +947,7 @@ mod tests {
             let row = &mut file.findings[0];
             row.line_content.clear();
             row.earlier_review = false;
-            row.place = er_core::attach::Place::Unverified;
+            row.place = er_core::place::Place::Unverified;
         }
         let rows = accepted_rows_placed_in(&ai, raw);
         assert_eq!(rows.len(), 1, "a row the view offered is not left out");

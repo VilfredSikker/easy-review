@@ -7,7 +7,7 @@ use er_github::ports::Ports;
 use er_github::{CreatedComment, FakeGitHub};
 
 use super::github_sync::{RAW, WAIT};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{AnnotationTarget, Command, SyncSource, TabContext};
 use crate::{spawn, TabContent, WorkspaceHandle};
 

@@ -107,22 +107,8 @@ impl CliGitHub {
     ) -> Result<(), GhError> {
         let payload =
             pr_review_payload_json(review.commit_id, review.event, review.body, review.comments);
-        let mut tmp = tempfile::NamedTempFile::new().map_err(|error| GhError::Local {
-            message: format!("Failed to create review payload file: {error}"),
-        })?;
-        serde_json::to_writer(&mut tmp, &payload).map_err(|error| GhError::Local {
-            message: format!("Failed to write review payload: {error}"),
-        })?;
-        let tmp_path = tmp.path().to_string_lossy().into_owned();
-        let args = vec![
-            "api".to_string(),
-            "-X".to_string(),
-            "POST".to_string(),
-            format!("repos/{owner}/{repo}/pulls/{pr}/reviews"),
-            "--input".to_string(),
-            tmp_path,
-        ];
-        self.run_gh(&args, dir, None).map(|_| ())
+        let path = format!("repos/{owner}/{repo}/pulls/{pr}/reviews");
+        self.send_json("POST", &path, &payload, dir).map(|_| ())
     }
 }
 

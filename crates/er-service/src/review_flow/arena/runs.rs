@@ -1,9 +1,10 @@
 use super::control::ArenaRunControls;
-use super::{
-    accepted_finding_rows, mark_accepted, ArenaFinding, ArenaRun, ArenaRunKind, ArenaRunSnapshot,
-    ArenaRunSummary, HumanOverride, PanelSummary, RunStatus, Verdict,
+use super::model::{
+    ArenaFinding, ArenaRun, ArenaRunKind, ArenaRunSummary, HumanOverride, RunStatus, Verdict,
 };
+use super::projections::{build_snapshot_with_panel, ArenaRunSnapshot, PanelSummary};
 use anyhow::{bail, Context, Result};
+use er_core::arena::accepted_rows::{accepted_finding_rows, mark_accepted};
 use er_core::config::ErConfig;
 use er_store::arena_runs::{list_run_ids, load_run, reviewed_diff, save_run, ArenaPaths};
 use er_store::StoreError;
@@ -193,5 +194,5 @@ pub fn run_snapshot_with_status(
         &er_store::Scope::dir(er_dir)?,
     )
     .and_then(|record| PanelSummary::for_run(&record, &run.id));
-    Ok(super::build_snapshot_with_panel(config, run, panel))
+    Ok(build_snapshot_with_panel(config, run, panel))
 }

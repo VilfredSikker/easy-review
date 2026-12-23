@@ -29,7 +29,7 @@ the same checks Importance runs. The ceiling carries no `Bash`: with `Bash` in t
 set, an inherited `Bash` allow would reopen arbitrary shell writes, so the
 diagram agent searches with `Glob` and `Grep` instead.
 
-`apply_readonly_spawn` in er-agent's `argv.rs` does the last two. Claude and OpenCode
+`apply_readonly_spawn` in er-agent's `argv.rs` does the last two, for diagrams and also for card asks and arena rounds, which only print a reply. Claude and OpenCode
 are deliberately untouched: each already carries its own mechanism, and a second
 one here would be a divergent source of truth.
 

@@ -153,9 +153,9 @@ patch_macos_bundle_plist() {
   if [[ ! -f "$plist" ]]; then
     return 1
   fi
-  if /usr/libexec/PlistBuddy -c "Print :NSRequiresCarbon" "$plist" >/dev/null 2>&1; then
-    /usr/libexec/PlistBuddy -c "Delete :NSRequiresCarbon" "$plist"
-    echo "Removed legacy NSRequiresCarbon from Info.plist (will re-sign)" >&2
+  if /usr/libexec/PlistBuddy -c "Print :LSRequiresCarbon" "$plist" >/dev/null 2>&1; then
+    /usr/libexec/PlistBuddy -c "Delete :LSRequiresCarbon" "$plist"
+    echo "Removed legacy LSRequiresCarbon from Info.plist (will re-sign)" >&2
     return 0
   fi
   return 1

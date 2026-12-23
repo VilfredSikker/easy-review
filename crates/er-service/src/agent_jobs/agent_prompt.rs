@@ -1,5 +1,6 @@
 use super::job_commit::commit_error;
-use super::stage_job::{debug_agent_log_enabled, CLONE_DENY_RULE, DEBUG_LOG_FILE};
+use super::stage_job::{debug_agent_log_enabled, pr_fetch_rule, CLONE_DENY_RULE, DEBUG_LOG_FILE};
+use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, PrPostTarget};
 use anyhow::{Context, Result};
 use er_agent::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
 use er_agent::argv::ProviderFamily;
@@ -7,6 +8,29 @@ use er_agent::job::{JobError, JobProgress, JobRun, JobRunner, JobSpec, OutputCon
 use er_agent::provider::ProviderSpec;
 
 pub(crate) const BACKGROUND_PROGRESS_CAPACITY: usize = 256;
+
+// ADR 0143
+const TAB_TOOLS: &[&str] = &[
+    "Read",
+    "Write",
+    "Edit",
+    "Grep",
+    "Glob",
+    "Bash(cp *)",
+    "Bash(shasum*)",
+    "Bash(sha256sum*)",
+    "Bash(mkdir*)",
+];
+
+fn tab_tools(name: &str, pr_number: Option<u64>) -> Vec<String> {
+    let fetch = match name {
+        "validate-accepted" => pr_fetch_rule(pr_number),
+        _ => None,
+    };
+    (TAB_TOOLS.iter().map(|rule| (*rule).to_string()))
+        .chain(fetch)
+        .collect()
+}
 
 fn log_dropped_edits(
     log_tx: &std::sync::mpsc::Sender<AgentLogEntry>,
@@ -34,7 +58,11 @@ pub fn stored_text(er_dir: &str, file: &str) -> Result<er_store::Loaded<String>>
     Ok(store.read_text(&scope, &file)?)
 }
 
-fn push_summary_to_pr(github: &dyn er_github::GitHub, er_dir: &str, repo_root: &str) -> Result<()> {
+fn push_summary_to_pr(
+    github: &dyn er_github::GitHub,
+    er_dir: &str,
+    pr: &PrPostTarget,
+) -> Result<()> {
     let summary = match stored_text(er_dir, "summary.md") {
         Ok(er_store::Loaded::Found(stored)) => stored.value,
         _ => String::new(),
@@ -43,7 +71,7 @@ fn push_summary_to_pr(github: &dyn er_github::GitHub, er_dir: &str, repo_root: &
         return Ok(());
     }
     github
-        .edit_body(repo_root, &summary)
+        .edit_body(&pr.owner, &pr.repo, pr.pr, &summary)
         .map_err(|error| anyhow::anyhow!("Failed to update PR body: {error}"))
 }
 
@@ -75,11 +103,12 @@ pub(crate) fn record_submitted_tab_job(kind: &er_agent::job::JobKind) {
 pub struct AgentPromptRequest<'a> {
     pub name: &'a str,
     pub prompt: &'a str,
+    pub inputs: Option<er_core::prepared_diff::ScopedInputs>,
     pub repo_root: String,
     pub er_dir: String,
-    pub inputs: Option<er_core::prepared_diff::ScopedInputs>,
     pub is_remote: bool,
     pub remote_repo: Option<String>,
+    pub post_context: CommentPostContext,
     pub config: &'a er_core::config::ErConfig,
     pub selection: er_core::config::AiSelection,
     pub git: std::sync::Arc<dyn er_git::Git>,
@@ -111,11 +140,12 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     let AgentPromptRequest {
         name,
         prompt,
+        inputs,
         repo_root,
         er_dir: er_dir_path,
-        inputs,
         is_remote,
         remote_repo,
+        post_context,
         config,
         selection,
         git,
@@ -127,7 +157,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         agent_cmd,
         mut config_args,
         is_claude_compatible,
-        is_codex,
         is_stream_json,
         resolved_provider_id,
         resolved_model_id,
@@ -152,12 +181,10 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             }
         }
         let is_claude = er_agent::argv::agent_command_is_claude(&provider.command);
-        let is_codex = er_agent::argv::agent_command_is_codex(&provider.command);
         (
             provider.command.clone(),
             args,
             is_claude,
-            is_codex,
             provider.uses_stream_json_log(),
             Some(provider_id),
             resolved_model_id,
@@ -166,13 +193,11 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     } else {
         let cmd = config.agent.command.clone();
         let is_claude = er_agent::argv::agent_command_is_claude(&cmd);
-        let is_codex = er_agent::argv::agent_command_is_codex(&cmd);
         let family = er_agent::argv::CliFamily::detect(&cmd);
         (
             cmd.clone(),
             config.agent.args.clone(),
             is_claude,
-            is_codex,
             er_agent::argv::agent_command_uses_stream_json(&cmd),
             None,
             (!config.agent.model.is_empty()).then(|| config.agent.model.clone()),
@@ -194,7 +219,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         resolved_model_id.as_deref(),
         effort.as_deref(),
     );
-    if is_codex {
+    if family == er_agent::argv::CliFamily::Codex {
         er_agent::argv::inject_codex_ignore_user_config(&mut config_args);
     }
     er_agent::argv::inject_claude_startup_trim(family, &mut config_args);
@@ -238,6 +263,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     let run_for_tab = std::sync::Arc::clone(&run);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let push_to = push_to_pr.then(|| resolve_post_target_with(&*github, &*git, &post_context));
         let mut timer = er_agent::agent_timing::AgentRunTimer::start();
         let result = (|| -> Result<()> {
             let debug_path = std::path::Path::new(&er_dir_path).join(DEBUG_LOG_FILE);
@@ -258,25 +284,11 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             }
 
             if is_claude_compatible {
-                let allowed: &[&str] = &[
-                    "Read",
-                    "Write",
-                    "Edit",
-                    "Bash(gh pr *)",
-                    "Bash(cp *)",
-                    "Bash(grep *)",
-                    "Bash(rg *)",
-                    "Bash(git grep*)",
-                    "Bash(git diff*)",
-                    "Bash(git show*)",
-                    "Bash(git fetch origin pull/*)",
-                    "Bash(shasum*)",
-                    "Bash(sha256sum*)",
-                    "Bash(mkdir*)",
-                    "Bash(awk*)",
-                ];
-                for rule in allowed.iter().rev() {
-                    agent_args.insert(0, rule.to_string());
+                for rule in tab_tools(&name_owned, post_context.pr_number)
+                    .into_iter()
+                    .rev()
+                {
+                    agent_args.insert(0, rule);
                     agent_args.insert(0, "--allowedTools".to_string());
                 }
                 agent_args.insert(0, CLONE_DENY_RULE.to_string());
@@ -329,7 +341,8 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                                 .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                         )
                         .collect(),
-                ),
+                )
+                .for_family(family),
                 prompt: prompt_owned,
                 work_dir: work_dir.clone(),
                 workload: er_agent::agent_slots::Workload::Background,
@@ -434,8 +447,17 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                 }
             }
 
-            if push_to_pr {
-                push_summary_to_pr(&*github, &er_dir_path, &repo_root)?;
+            match &push_to {
+                Some(Ok(pr)) => push_summary_to_pr(&*github, &er_dir_path, pr)?,
+                Some(Err(error)) => {
+                    let _ = log_tx.send(AgentLogEntry {
+                        timestamp: std::time::Instant::now(),
+                        command_name: std::sync::Arc::clone(&name_owned),
+                        source: AgentLogSource::Status,
+                        text: format!("{name_owned}: not pushed to a pull request: {error}"),
+                    });
+                }
+                None => {}
             }
 
             Ok(())
@@ -466,5 +488,93 @@ mod tests {
             vec![("ER_JOB_STAGING".into(), "/staging".into())],
         );
         assert!(spec.strips_github_token());
+    }
+
+    #[test]
+    fn only_a_recheck_of_accepted_findings_may_fetch_its_own_pr() {
+        let fetch = "Bash(git fetch origin pull/7/head:refs/er/pr-7)";
+        let recheck = tab_tools("validate-accepted", Some(7));
+        assert_eq!(recheck.last().map(String::as_str), Some(fetch));
+        assert_eq!(recheck.len(), TAB_TOOLS.len() + 1);
+        assert_eq!(tab_tools("validate-accepted", None), TAB_TOOLS);
+        assert_eq!(tab_tools("validate", Some(7)), TAB_TOOLS);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tab_command_on_claude_loads_no_checkout_settings_and_pre_approves_no_shell_escape() {
+        let tmp = tempfile::tempdir().unwrap();
+        let seen = tmp.path().join("args");
+        let claude = tmp.path().join("claude");
+        er_agent::test_support::write_executable_script(
+            &claude,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\necho done > \"$ER_JOB_STAGING/summary.md\"\n",
+                seen.display()
+            ),
+        )
+        .unwrap();
+        let mut config = er_core::config::ErConfig::default();
+        config.ai_hub.providers.clear();
+        config.summary.push_to_pr = false;
+        config.agent.command = claude.to_string_lossy().into_owned();
+        config.agent.args = vec!["--print".into(), "{prompt}".into()];
+        let ports = er_github::ports::Ports::for_test();
+        let (log_tx, _log) = std::sync::mpsc::channel();
+        let run = er_store::root::with_test_storage_root(tmp.path(), || {
+            launch_agent_prompt(AgentPromptRequest {
+                name: "summary",
+                prompt: "summarize",
+                inputs: None,
+                repo_root: tmp.path().to_string_lossy().into_owned(),
+                er_dir: tmp.path().join("bucket").to_string_lossy().into_owned(),
+                is_remote: false,
+                remote_repo: None,
+                post_context: CommentPostContext {
+                    repo_root: tmp.path().to_string_lossy().into_owned(),
+                    is_remote: false,
+                    remote_repo: None,
+                    pr_number: None,
+                    local_branch_view: None,
+                },
+                config: &config,
+                selection: er_core::config::AiSelection::default(),
+                git: ports.git.clone(),
+                github: ports.github.clone(),
+                log_tx,
+            })
+        })
+        .unwrap();
+        run.result
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the command never ended")
+            .expect("the command failed");
+        let args: Vec<String> = std::fs::read_to_string(&seen)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--setting-sources" && pair[1] == "user"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("CLAUDE.md")),
+            "{args:?}"
+        );
+        for rule in args.iter().filter(|arg| arg.starts_with("Bash(")) {
+            assert!(
+                rule == CLONE_DENY_RULE
+                    || !["awk", "gh", "rg", "grep", "git"]
+                        .iter()
+                        .any(|tool| rule.starts_with(&format!("Bash({tool}"))),
+                "pre-approved {rule}"
+            );
+        }
+        for tool in ["Read", "Write", "Edit", "Grep", "Glob", "Bash(cp *)"] {
+            assert!(args.iter().any(|arg| arg == tool), "{tool} is missing");
+        }
     }
 }

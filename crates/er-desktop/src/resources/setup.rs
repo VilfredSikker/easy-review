@@ -1,6 +1,6 @@
 use er_protocol::{Ack, Command, Resource, ResourceChanged, ResourceKey, ResourceVersion};
 
-use super::send::Routed;
+use super::routed::Routed;
 use crate::state::DesktopState;
 
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {

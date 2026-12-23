@@ -1,7 +1,6 @@
-use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::sidebar::{
-    CheckSummary, FailedCheckSummary, GhCommentSummary, GhReviewSummary, GhReviewerSummary,
-    GithubStatusRecord,
+    ChangeHook, CheckSummary, FailedCheckSummary, GhCommentSummary, GhReviewSummary,
+    GhReviewerSummary, GithubStatusRecord,
 };
 
 /// Fetch all GitHub status data for a PR. The status bundle, `gh pr checks` and

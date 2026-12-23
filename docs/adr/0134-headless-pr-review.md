@@ -109,7 +109,10 @@ review job to the post job.
 - **Line comments go out as one review.** New line comments are submitted
   together as one `COMMENT` review on the head commit, so a push notifies
   once. The post refuses before any write when the checkout's HEAD is not
-  the pull request's head.
+  the pull request's head. GitHub refuses a whole review over one bad range,
+  so a finding that spans two hunks is posted on its first line, and a refused
+  review still leaves the summary updated, with a line saying the comments are
+  missing, before the job fails.
 - **A second comment with a finding's key is deleted.** When the bot's own
   comments carry the same marker twice (two runs that raced, or an adopted
   create beside a retried one), the oldest is kept and edited and the others

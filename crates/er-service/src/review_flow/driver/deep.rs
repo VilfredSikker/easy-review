@@ -1,3 +1,4 @@
+use super::notices::flow_notification_message;
 use super::progress;
 use super::{ReviewFlowContext, ReviewFlowHost, ReviewFlows};
 use crate::review_flow::arena::{
@@ -103,8 +104,7 @@ impl ReviewFlows {
                 flow.apply(FlowEvent::DriverFailed {
                     reason: error.to_string(),
                 });
-                (flow.state != previous)
-                    .then(|| super::flow_notification_message(flow, &target, false))
+                (flow.state != previous).then(|| flow_notification_message(flow, &target, false))
             } else {
                 None
             };
@@ -137,13 +137,13 @@ impl ReviewFlows {
                     let previous = flow.state.clone();
                     flow.apply(FlowEvent::Confirmed);
                     let confirmed_notice = (flow.state != previous)
-                        .then(|| super::flow_notification_message(flow, &target, false));
+                        .then(|| flow_notification_message(flow, &target, false));
                     let previous = flow.state.clone();
                     flow.apply(FlowEvent::DriverFailed {
                         reason: error.to_string(),
                     });
                     let failed_notice = (flow.state != previous)
-                        .then(|| super::flow_notification_message(flow, &target, false));
+                        .then(|| flow_notification_message(flow, &target, false));
                     [confirmed_notice, failed_notice]
                         .into_iter()
                         .flatten()
@@ -169,14 +169,14 @@ impl ReviewFlows {
                 .context("review flow disappeared while starting Deep arena")?;
             let previous = flow.state.clone();
             flow.apply(FlowEvent::Confirmed);
-            let confirmed_notice = (flow.state != previous)
-                .then(|| super::flow_notification_message(flow, &target, false));
+            let confirmed_notice =
+                (flow.state != previous).then(|| flow_notification_message(flow, &target, false));
             let previous = flow.state.clone();
             flow.apply(FlowEvent::DeepStarted {
                 run_id: run_id.clone(),
             });
-            let verifying_notice = (flow.state != previous)
-                .then(|| super::flow_notification_message(flow, &target, false));
+            let verifying_notice =
+                (flow.state != previous).then(|| flow_notification_message(flow, &target, false));
             if flow.state != FlowState::Verifying {
                 bail!("Deep review could not enter verification");
             }
@@ -230,7 +230,7 @@ impl ReviewFlows {
         let notice = (flow.state != previous).then(|| {
             target.as_ref().map_or_else(
                 || "Deep review was declined.".to_owned(),
-                |target| super::flow_notification_message(flow, target, draining),
+                |target| flow_notification_message(flow, target, draining),
             )
         });
         if let Some(notice) = notice {

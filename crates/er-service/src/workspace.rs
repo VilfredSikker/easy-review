@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use crate::protocol::WorkspaceTarget;
 use crate::review_flow::arena::ArenaProgressState;
 use crate::review_flow::driver::EarlierDeepRun;
 use crate::tab_key::TabKey;
@@ -18,26 +19,6 @@ use er_core::review_flow::ReviewFlow;
 use er_core::task_target::BackgroundTaskTarget;
 
 use crate::content::{self, ContentPatch, PatchRefused, TabContent};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkspaceTarget {
-    pub repo_root: String,
-    pub remote: String,
-    pub pr_number: Option<u64>,
-    /// The head branch, when the caller knew it. The open commands do not.
-    pub branch: Option<String>,
-    /// Short label for the front end: `owner/repo#12`, or `pr-12`.
-    pub label: String,
-    /// The PR state fetched off-actor (`OPEN`, `MERGED`, …), when the remote
-    /// was known and the fetch succeeded.
-    pub pr_state: Option<String>,
-}
-
-impl WorkspaceTarget {
-    pub fn workspace_key(&self) -> String {
-        er_core::tab_identity::workspace_key(Some(&self.repo_root), &self.remote)
-    }
-}
 
 #[derive(Clone, Default)]
 pub struct WorkspaceView {

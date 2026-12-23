@@ -12,29 +12,13 @@ use er_protocol::{
 use er_service::front_end::uninstall::UninstallResult;
 use er_service::SettingsReply;
 
+use super::routed::{Effects, Routed};
 use crate::state::DesktopState;
 
 #[derive(Debug)]
 pub struct Applied {
     pub ack: Ack,
     pub uninstalled: Option<UninstallResult>,
-}
-
-pub enum Routed {
-    Applied(Result<Ack, ErError>),
-    Other(Command),
-}
-
-pub struct Effects<'a> {
-    /// What the person should read once (an editor's soft warning, a
-    /// provider whose model listing failed), since an `Ack` carries only
-    /// versions.
-    pub notify: &'a dyn Fn(NoticeLevel, String),
-    /// Compares the running build with the latest release. Blocking; runs
-    /// on a thread of its own.
-    pub check_update: fn() -> AppUpdate,
-    pub webviews: &'a dyn crate::browser_webview::TabWebviews,
-    pub pick_folder: &'a dyn Fn() -> Option<String>,
 }
 
 pub fn apply(

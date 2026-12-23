@@ -30,8 +30,9 @@ use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
 
-use crate::actor::WorkspaceDeps;
-use crate::handle::{ActorMsg, WorkspaceError};
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
+use crate::handle::ActorMsg;
 use crate::protocol::{AcceptanceDiff, FlowCommand, FlowContext, Reply};
 use crate::review_flow::arena::{
     self, ArenaRunControl, ArenaRunControls, ArenaRunInputs, ArenaStartParams, SeededStartParams,

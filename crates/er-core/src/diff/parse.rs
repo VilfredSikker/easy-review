@@ -23,6 +23,9 @@ pub struct DiffFileHeader {
 /// from a rename; a rename (or a split point inside a multi-byte char) falls
 /// back to the path after the last " b/".
 pub(crate) fn path_from_diff_git_line(line: &str) -> String {
+    if let Some(path) = quoted_new_path(line) {
+        return path;
+    }
     let Some(after_a) = line.strip_prefix("diff --git a/") else {
         return line.split(" b/").last().unwrap_or("").to_string();
     };
@@ -30,6 +33,82 @@ pub(crate) fn path_from_diff_git_line(line: &str) -> String {
     match (after_a.get(..path_len), after_a.get(path_len + 3..)) {
         (Some(old), Some(new)) if path_len > 0 && old == new => old.to_string(),
         _ => after_a.split(" b/").last().unwrap_or("").to_string(),
+    }
+}
+
+fn quoted_new_path(line: &str) -> Option<String> {
+    let names = line.strip_prefix("diff --git ")?;
+    let new_side = if names.starts_with('"') {
+        unquote_name(names)?.1.strip_prefix(' ')?
+    } else {
+        names.get(names.find(" \"")? + 1..)?
+    };
+    Some(plain_name(new_side).strip_prefix("b/")?.to_string())
+}
+
+fn plain_name(name: &str) -> String {
+    unquote_name(name).map_or_else(|| name.to_string(), |(plain, _)| plain)
+}
+
+fn unquote_name(quoted: &str) -> Option<(String, &str)> {
+    let body = quoted.strip_prefix('"')?;
+    let bytes = body.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    loop {
+        let byte = *bytes.get(at)?;
+        at += 1;
+        if byte == b'"' {
+            break;
+        }
+        if byte != b'\\' {
+            out.push(byte);
+            continue;
+        }
+        let escape = *bytes.get(at)?;
+        at += 1;
+        out.push(match escape {
+            b'a' => 0x07,
+            b'b' => 0x08,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 0x0b,
+            b'f' => 0x0c,
+            b'r' => b'\r',
+            b'0'..=b'3' => {
+                let octal = body.get(at - 1..at + 2)?;
+                at += 2;
+                u8::from_str_radix(octal, 8).ok()?
+            }
+            other => other,
+        });
+    }
+    Some((String::from_utf8_lossy(&out).into_owned(), body.get(at..)?))
+}
+
+#[derive(Default)]
+struct HunkBody {
+    old: usize,
+    new: usize,
+}
+
+impl HunkBody {
+    fn after(header: &str) -> Self {
+        hunk_ranges(header).map_or_else(Self::default, |((_, old), (_, new), _)| Self { old, new })
+    }
+
+    fn holds(&mut self, line: &str) -> bool {
+        if self.old == 0 && self.new == 0 {
+            return false;
+        }
+        let first = line.as_bytes().first();
+        if matches!(first, None | Some(b' ' | b'-')) {
+            self.old = self.old.saturating_sub(1);
+        }
+        if matches!(first, None | Some(b' ' | b'+')) {
+            self.new = self.new.saturating_sub(1);
+        }
+        true
     }
 }
 
@@ -48,6 +127,7 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
     let mut headers: Vec<DiffFileHeader> = Vec::new();
     let mut current_header: Option<DiffFileHeader> = None;
     let mut byte_pos: usize = 0;
+    let mut body = HunkBody::default();
 
     // Count each line's real length, terminator included: a fixed `+ 1` for the
     // newline undercounts every CRLF line, drifting the offsets that
@@ -64,6 +144,7 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
             }
 
             let path = path_from_diff_git_line(line);
+            body = HunkBody::default();
 
             current_header = Some(DiffFileHeader {
                 path,
@@ -76,17 +157,24 @@ pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
                 byte_length: 0,
             });
         } else if let Some(ref mut h) = current_header {
-            if line.starts_with("new file") {
+            let in_body = body.holds(line);
+            if line.starts_with("@@") {
+                h.hunk_count += 1;
+                body = HunkBody::after(line);
+            } else if in_body {
+                if line.starts_with('+') {
+                    h.adds += 1;
+                } else if line.starts_with('-') {
+                    h.dels += 1;
+                }
+            } else if line.starts_with("new file") {
                 h.status = FileStatus::Added;
             } else if line.starts_with("deleted file") {
                 h.status = FileStatus::Deleted;
-            } else if line.starts_with("rename from ") {
-                let old_path = line.strip_prefix("rename from ").unwrap_or("").to_string();
-                h.status = FileStatus::Renamed(old_path);
+            } else if let Some(old_path) = line.strip_prefix("rename from ") {
+                h.status = FileStatus::Renamed(plain_name(old_path));
             } else if let Some(pct) = parse_similarity(line) {
                 h.similarity = Some(pct);
-            } else if line.starts_with("@@") {
-                h.hunk_count += 1;
             } else if line.starts_with('+') && !line.starts_with("+++") {
                 h.adds += 1;
             } else if line.starts_with('-') && !line.starts_with("---") {
@@ -234,6 +322,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     let mut current_hunk: Option<DiffHunk> = None;
     let mut old_line: usize = 0;
     let mut new_line: usize = 0;
+    let mut body = HunkBody::default();
 
     for line in raw.lines() {
         if line.starts_with("diff --git") {
@@ -247,6 +336,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
             }
 
             let path = path_from_diff_git_line(line);
+            body = HunkBody::default();
 
             current_file = Some(DiffFile {
                 path,
@@ -261,7 +351,8 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
             continue;
         }
 
-        if let Some(ref mut file) = current_file {
+        let in_body = body.holds(line);
+        if let Some(file) = current_file.as_mut().filter(|_| !in_body) {
             if line.starts_with("new file") {
                 file.status = FileStatus::Added;
                 continue;
@@ -270,9 +361,8 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
                 file.status = FileStatus::Deleted;
                 continue;
             }
-            if line.starts_with("rename from ") {
-                let old_path = line.strip_prefix("rename from ").unwrap_or("").to_string();
-                file.status = FileStatus::Renamed(old_path);
+            if let Some(old_path) = line.strip_prefix("rename from ") {
+                file.status = FileStatus::Renamed(plain_name(old_path));
                 continue;
             }
             if let Some(pct) = parse_similarity(line) {
@@ -297,6 +387,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
                 }
             }
 
+            body = HunkBody::after(line);
             if let Some(parsed) = parse_hunk_header(line) {
                 old_line = parsed.old_start;
                 new_line = parsed.new_start;
@@ -363,18 +454,19 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
     files
 }
 
-fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
+type HunkRange = (usize, usize);
+
+fn hunk_ranges(line: &str) -> Option<(HunkRange, HunkRange, &str)> {
     let after_first = line.strip_prefix("@@ ")?;
     let (range_str, context) = after_first.split_once(" @@")?;
-    let context = context.trim().to_string();
+    let mut parts = range_str.split_whitespace();
+    let old = parse_range(parts.next()?.trim_start_matches('-'))?;
+    let new = parse_range(parts.next()?.trim_start_matches('+'))?;
+    Some((old, new, context.trim()))
+}
 
-    let parts: Vec<&str> = range_str.split_whitespace().collect();
-    if parts.len() < 2 {
-        return None;
-    }
-
-    let (old_start, old_count) = parse_range(parts[0].trim_start_matches('-'))?;
-    let (new_start, new_count) = parse_range(parts[1].trim_start_matches('+'))?;
+fn parse_hunk_header(line: &str) -> Option<DiffHunk> {
+    let ((old_start, old_count), (new_start, new_count), context) = hunk_ranges(line)?;
 
     let header = if context.is_empty() {
         format!(
@@ -551,6 +643,120 @@ mod tests {
         let raw = "diff --git a/€€€ b/a\n--- a/€€€\n+++ b/a\n@@ -1 +1 @@\n-x\n+y\n";
         assert_eq!(parse_diff_headers(raw)[0].path, "a");
         assert_eq!(parse_diff(raw)[0].path, "a");
+    }
+
+    fn agreed(raw: &str) -> DiffFile {
+        let headers = parse_diff_headers(raw);
+        let files = parse_diff(raw);
+        assert_eq!(headers.len(), files.len());
+        for (header, file) in headers.iter().zip(&files) {
+            let expanded = parse_file_at_offset(raw, header);
+            assert_eq!(header.path, file.path);
+            assert_eq!(header.status, file.status);
+            assert_eq!((header.adds, header.dels), (file.adds, file.dels));
+            assert_eq!(header.hunk_count, file.hunks.len());
+            assert_eq!(format!("{:?}", expanded.hunks), format!("{:?}", file.hunks));
+        }
+        files.into_iter().next().unwrap()
+    }
+
+    fn numbered(hunk: &DiffHunk) -> Vec<(LineType, &str, Option<usize>, Option<usize>)> {
+        hunk.lines
+            .iter()
+            .map(|l| (l.line_type, l.content.as_str(), l.old_num, l.new_num))
+            .collect()
+    }
+
+    #[test]
+    fn dash_dash_and_plus_plus_lines_inside_a_hunk_are_content() {
+        let raw = concat!(
+            "diff --git a/q.sql b/q.sql\n",
+            "--- a/q.sql\n",
+            "+++ b/q.sql\n",
+            "@@ -1,4 +1,3 @@\n",
+            " select 1;\n",
+            "--- x\n",
+            "+++ y\n",
+            " select 2;\n",
+            "-select 3;\n",
+            "diff --git a/r.sql b/r.sql\n",
+            "--- a/r.sql\n",
+            "+++ b/r.sql\n",
+            "@@ -1 +0,0 @@\n",
+            "--- gone\n",
+            "\\ No newline at end of file\n",
+        );
+        let file = agreed(raw);
+        assert_eq!((file.adds, file.dels), (1, 2));
+        assert_eq!(
+            numbered(&file.hunks[0]),
+            vec![
+                (LineType::Context, "select 1;", Some(1), Some(1)),
+                (LineType::Delete, "-- x", Some(2), None),
+                (LineType::Add, "++ y", None, Some(2)),
+                (LineType::Context, "select 2;", Some(3), Some(3)),
+                (LineType::Delete, "select 3;", Some(4), None),
+            ]
+        );
+        assert_eq!(parse_diff(raw)[1].hunks[0].lines[0].content, "-- gone");
+    }
+
+    #[test]
+    fn file_headers_after_a_finished_hunk_are_not_content() {
+        let raw = concat!(
+            "diff --git a/a.txt b/a.txt\n",
+            "--- a/a.txt\n",
+            "+++ b/a.txt\n",
+            "@@ -1 +1 @@\n",
+            "-a\n",
+            "+b\n",
+            "diff --cc b.txt\n",
+            "index 1111111,2222222..0000000\n",
+            "--- a/b.txt\n",
+            "+++ b/b.txt\n",
+        );
+        let file = agreed(raw);
+        assert_eq!((file.adds, file.dels), (1, 1));
+        assert_eq!(file.hunks[0].lines.len(), 2);
+    }
+
+    #[test]
+    fn quoted_names_are_unquoted_on_either_side() {
+        for (line, path) in [
+            (
+                r#"diff --git "a/docs/caf\303\251.md" "b/docs/caf\303\251.md""#,
+                "docs/café.md",
+            ),
+            (r#"diff --git "a/caf\303\251.md" b/plain.md"#, "plain.md"),
+            (r#"diff --git a/plain.md "b/caf\303\251.md""#, "café.md"),
+            (r#"diff --git "a/s\"q\\ b/t" "b/s\"q\\ b/t""#, r#"s"q\ b/t"#),
+            (r#"diff --git "a/x\ty\nz" "b/x\ty\nz""#, "x\ty\nz"),
+        ] {
+            let raw = format!("{line}\n--- x\n+++ y\n@@ -1 +1 @@\n-a\n+b\n");
+            assert_eq!(agreed(&raw).path, path, "{line}");
+        }
+        let raw = concat!(
+            "diff --git \"a/caf\\303\\251.md\" b/plain.md\n",
+            "similarity index 100%\n",
+            "rename from \"caf\\303\\251.md\"\n",
+            "rename to plain.md\n",
+        );
+        assert_eq!(
+            agreed(raw).status,
+            FileStatus::Renamed("café.md".to_string())
+        );
+    }
+
+    #[test]
+    fn a_quoted_file_has_its_own_hash_and_leaves_the_one_before_alone() {
+        let first = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n";
+        let raw = format!(
+            "{first}diff --git \"a/caf\\303\\251\" \"b/caf\\303\\251\"\n@@ -1 +1 @@\n-c\n+d\n"
+        );
+        let alone = crate::hash::compute_per_file_hashes(first);
+        let both = crate::hash::compute_per_file_hashes(&raw);
+        assert_eq!(both.get("a"), alone.get("a"));
+        assert!(both.contains_key("café"), "{both:?}");
     }
 
     #[test]

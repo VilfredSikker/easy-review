@@ -9,8 +9,9 @@ use er_core::prepared_diff::ScopedInputs;
 use er_core::review_flow::{FlowEvent, FlowState, ReviewFlow};
 use er_core::workflow::WorkflowHolder;
 
+use super::notices::flow_notification_message;
 use super::rounds::ChangesOnlyPlan;
-use super::{flow_notification_message, progress, ReviewFlowContext, ReviewFlowHost, ReviewFlows};
+use super::{progress, ReviewFlowContext, ReviewFlowHost, ReviewFlows};
 
 #[derive(Debug, Clone)]
 pub(super) struct ChangesOnlyRun {
@@ -100,7 +101,7 @@ impl ReviewFlows {
         let prepared = (|| -> Result<ChangesOnlyRun> {
             let filtered = er_core::diff::filter_raw_diff_by_paths(&context.raw_diff, &plan.paths);
             let inputs = Arc::new(ScopedInputs::new(&filtered, &plan.paths));
-            crate::runs::bucket_dir(&er_dir, Some(Path::new("scoped/experts")))?;
+            er_store::scratch::bucket_dir(&er_dir, Some(Path::new("scoped/experts")))?;
             let (open, dismissed) = prior_findings(&er_dir, &plan.prior_hash, &plan.paths);
             Self::plan_finders(&mut context, plan.depth, &plan.lenses)?;
             Self::create_workflow_record(&er_dir, None, diff_hash, &[], None, holder)?;

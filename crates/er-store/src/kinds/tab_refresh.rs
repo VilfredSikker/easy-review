@@ -6,7 +6,7 @@ use super::annotation_store;
 use crate::layout::store;
 use crate::Scope;
 
-pub use er_core::tab_refresh::AnchorUpdate;
+use er_core::attach::AnchorUpdate;
 
 fn apply_updates<T>(
     items: &mut [T],

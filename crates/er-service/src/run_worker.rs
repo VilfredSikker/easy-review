@@ -8,8 +8,9 @@ use er_github::ports::Ports;
 use er_protocol::ErError;
 
 use crate::content::TabContent;
+use crate::error::WorkspaceError;
 use crate::flow_view::{current_review_diff, flow_context};
-use crate::handle::{WorkspaceError, WorkspaceHandle};
+use crate::handle::WorkspaceHandle;
 use crate::protocol::{AcceptanceDiff, Command, FlowCommand, Reply};
 use crate::runs::{self, RunTab};
 use crate::tab_commands;

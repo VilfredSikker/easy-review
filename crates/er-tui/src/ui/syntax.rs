@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::LazyLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::ThemeSet;
 use syntect::parsing::{SyntaxDefinition, SyntaxSet};
@@ -25,35 +26,61 @@ fn cache_key(line: &str, filename: &str, first_line: Option<&str>, theme_name: &
     hasher.finish()
 }
 
+pub const MAX_HIGHLIGHT_CHARS: usize = 2_000;
+
+pub fn clip_chars(line: &str, max: usize) -> &str {
+    if line.len() <= max {
+        return line;
+    }
+    line.char_indices()
+        .nth(max)
+        .and_then(|(end, _)| line.get(..end))
+        .unwrap_or(line)
+}
+
 const MAX_CACHE_SIZE: usize = 10_000;
 const EVICT_COUNT: usize = MAX_CACHE_SIZE / 4;
 
 pub struct Highlighter {
-    syntax_set: SyntaxSet,
-    theme_set: ThemeSet,
+    syntax_set: &'static SyntaxSet,
+    theme_set: &'static ThemeSet,
     cache: HashMap<u64, CachedLine>,
     gen: u64,
     file_sniff: HashMap<String, Option<String>>,
+    #[cfg(test)]
+    pub longest_parsed: usize,
+    #[cfg(test)]
+    pub bytes_parsed: usize,
 }
+
+static THEMES: LazyLock<ThemeSet> = LazyLock::new(|| {
+    let mut theme_set = ThemeSet::load_defaults();
+    let extra: ThemeSet = (&two_face::theme::extra()).into();
+    theme_set.themes.extend(extra.themes);
+    theme_set
+});
+
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(|| {
+    let mut builder = two_face::syntax::extra_newlines().into_builder();
+    const SVELTE_SYNTAX: &str = include_str!("syntaxes/Svelte.sublime-syntax");
+    if let Ok(def) = SyntaxDefinition::load_from_str(SVELTE_SYNTAX, true, None) {
+        builder.add(def);
+    }
+    builder.build()
+});
 
 impl Highlighter {
     pub fn new() -> Self {
-        let mut theme_set = ThemeSet::load_defaults();
-        let extra: ThemeSet = (&two_face::theme::extra()).into();
-        theme_set.themes.extend(extra.themes);
-
-        let mut builder = two_face::syntax::extra_newlines().into_builder();
-        const SVELTE_SYNTAX: &str = include_str!("syntaxes/Svelte.sublime-syntax");
-        if let Ok(def) = SyntaxDefinition::load_from_str(SVELTE_SYNTAX, true, None) {
-            builder.add(def);
-        }
-
         Self {
-            syntax_set: builder.build(),
-            theme_set,
+            syntax_set: &SYNTAXES,
+            theme_set: &THEMES,
             cache: HashMap::new(),
             gen: 0,
             file_sniff: HashMap::new(),
+            #[cfg(test)]
+            longest_parsed: 0,
+            #[cfg(test)]
+            bytes_parsed: 0,
         }
     }
 
@@ -68,6 +95,12 @@ impl Highlighter {
         first_line: Option<&str>,
         theme_name: &str,
     ) -> Vec<HighlightSpan> {
+        if clip_chars(line, MAX_HIGHLIGHT_CHARS).len() < line.len() {
+            return vec![HighlightSpan {
+                text: line.to_string(),
+                color: String::new(),
+            }];
+        }
         let key = cache_key(line, filename, first_line, theme_name);
 
         if let Some(cached) = self.cache.get(&key) {
@@ -155,7 +188,12 @@ impl Highlighter {
             format!("{}\n", line)
         };
 
-        match hl.highlight_line(&input, &self.syntax_set) {
+        #[cfg(test)]
+        {
+            self.longest_parsed = self.longest_parsed.max(input.len());
+            self.bytes_parsed += input.len();
+        }
+        match hl.highlight_line(&input, self.syntax_set) {
             Ok(ranges) => {
                 self.gen += 1;
                 let current_gen = self.gen;

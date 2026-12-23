@@ -1473,6 +1473,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
 ]
@@ -1504,6 +1505,7 @@ dependencies = [
  "ratatui",
  "serde",
  "serde_json",
+ "signal-hook",
  "syntect",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",

@@ -1,7 +1,8 @@
 use crate::argv::{
-    agent_command_is_codex, apply_opencode_readonly_spawn, apply_opencode_spawn,
-    extend_provider_model_args, inject_agent_storage_access, inject_claude_startup_trim,
-    inject_codex_ignore_user_config, inject_provider_effort, ProviderFamily,
+    apply_opencode_readonly_spawn, apply_opencode_readonly_storage_spawn, apply_opencode_spawn,
+    apply_readonly_spawn, extend_provider_model_args, inject_agent_storage_access,
+    inject_claude_startup_trim, inject_codex_ignore_user_config, inject_provider_effort,
+    ProviderFamily,
 };
 use anyhow::{Context, Result};
 use er_core::accepted_validation::AcceptedValidationDraft;
@@ -52,13 +53,18 @@ pub fn provider_spec(
     }
     let effort = normalize_effort(hub, Some(provider_id), Some(model_id), effort);
     inject_provider_effort(family, &mut args, Some(model_id), effort.as_deref());
-    if agent_command_is_codex(&provider.command) {
+    if family == CliFamily::Codex {
         inject_codex_ignore_user_config(&mut args);
     }
     inject_claude_startup_trim(family, &mut args);
-    inject_agent_storage_access(family, &mut args, storage_dir);
+    let storage_access = match family {
+        CliFamily::Codex | CliFamily::Cursor => None,
+        _ => storage_dir,
+    };
+    inject_agent_storage_access(family, &mut args, storage_access);
+    apply_readonly_spawn(family, &mut args);
     let mut env = Vec::new();
-    if let Some(pair) = apply_opencode_spawn(family, &mut args, storage_dir) {
+    if let Some(pair) = apply_opencode_readonly_storage_spawn(family, &mut args, storage_dir) {
         env.push(pair);
     }
     Ok(ResolvedProvider {
@@ -168,61 +174,23 @@ impl AgentAccessProfile {
         }
     }
 
+    // ADR 0143
     const fn claude_tools(&self) -> &'static [&'static str] {
-        const READ_ONLY: &[&str] = &[
-            "Read",
-            "Bash(grep *)",
-            "Bash(rg *)",
-            "Bash(git grep*)",
-            "Bash(git show*)",
-            "Bash(git log*)",
-        ];
-        const PREPARED: &[&str] = &[
-            "Read",
-            "Write",
-            "Edit",
-            "Bash(grep *)",
-            "Bash(rg *)",
-            "Bash(git grep*)",
-            "Bash(cp *)",
-            "Bash(shasum*)",
-            "Bash(sha256sum*)",
-            "Bash(mkdir*)",
-            "Bash(awk*)",
-        ];
-        const LOCAL: &[&str] = &[
-            "Read",
-            "Write",
-            "Edit",
-            "Bash(grep *)",
-            "Bash(rg *)",
-            "Bash(git grep*)",
-            "Bash(git diff*)",
-            "Bash(cp *)",
-            "Bash(shasum*)",
-            "Bash(sha256sum*)",
-            "Bash(mkdir*)",
-            "Bash(awk*)",
-        ];
-        const REMOTE: &[&str] = &[
-            "Read",
-            "Write",
-            "Edit",
-            "Bash(gh pr *)",
-            "Bash(grep *)",
-            "Bash(rg *)",
-            "Bash(git grep*)",
-            "Bash(cp *)",
-            "Bash(shasum*)",
-            "Bash(sha256sum*)",
-            "Bash(mkdir*)",
-            "Bash(awk*)",
-        ];
         match self {
-            Self::ReadOnly => READ_ONLY,
-            Self::PreparedArtifacts { .. } => PREPARED,
-            Self::LocalArtifacts { .. } => LOCAL,
-            Self::RemoteArtifacts { .. } => REMOTE,
+            Self::ReadOnly => &["Read", "Grep", "Glob"],
+            Self::PreparedArtifacts { .. }
+            | Self::LocalArtifacts { .. }
+            | Self::RemoteArtifacts { .. } => &[
+                "Read",
+                "Write",
+                "Edit",
+                "Grep",
+                "Glob",
+                "Bash(cp *)",
+                "Bash(shasum*)",
+                "Bash(sha256sum*)",
+                "Bash(mkdir*)",
+            ],
         }
     }
 }
@@ -246,6 +214,7 @@ impl AgentInvocation {
             timeout,
         )
         .with_env(self.env.clone())
+        .for_family(self.family)
     }
 }
 
@@ -348,9 +317,13 @@ pub fn resolve_invocation(
     inject_claude_startup_trim(family, &mut args);
     inject_agent_storage_access(family, &mut args, request.access.output_dir());
     if family == CliFamily::Codex {
+        inject_codex_ignore_user_config(&mut args);
         if let Some(output_dir) = request.access.output_dir() {
             inject_codex_writable_dir(&mut args, output_dir);
         }
+    }
+    if request.access == AgentAccessProfile::ReadOnly {
+        apply_readonly_spawn(family, &mut args);
     }
     if matches!(
         family,
@@ -440,51 +413,6 @@ fn inject_stream_json(args: &mut Vec<String>, family: CliFamily) {
 fn has_option_value(args: &[String], option: &str, value: &str) -> bool {
     args.windows(2)
         .any(|pair| pair[0] == option && pair[1] == value)
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct AgentPrompt<'a> {
-    pub system: Option<&'a str>,
-    pub user: &'a str,
-}
-
-#[expect(
-    clippy::literal_string_with_formatting_args,
-    reason = "{prompt} is a deliberate template placeholder, substituted via .replace()"
-)]
-pub fn build_argv(invocation: &AgentInvocation, prompt: AgentPrompt<'_>) -> Vec<String> {
-    let mut args = invocation.args.clone();
-    let has_placeholder = args.iter().any(|arg| arg.contains("{prompt}"));
-    let combined = match (invocation.family, prompt.system) {
-        (CliFamily::Claude, _) | (_, None) => prompt.user.to_string(),
-        (_, Some(system)) => format!("{system}\n\nUser request:\n{}", prompt.user),
-    };
-
-    for arg in &mut args {
-        if arg.contains("{prompt}") {
-            *arg = arg.replace("{prompt}", &combined);
-        }
-    }
-
-    if invocation.family == CliFamily::Claude {
-        if let Some(system) = prompt.system {
-            if let Some(index) = args.iter().position(|arg| arg == "--append-system-prompt") {
-                if index + 1 < args.len() {
-                    args[index + 1] = system.to_string();
-                } else {
-                    args.push(system.to_string());
-                }
-            } else {
-                args.push("--append-system-prompt".to_string());
-                args.push(system.to_string());
-            }
-        }
-    }
-
-    if !has_placeholder {
-        args.push(combined);
-    }
-    args
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -778,6 +706,192 @@ mod tests {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    fn hub_with(family: &str, command: &str, args: &[&str]) -> ErConfig {
+        let mut config = ErConfig::default();
+        config.ai_hub.providers.insert(
+            "probe".into(),
+            er_core::config::AiProviderConfig {
+                command: command.into(),
+                family: Some(family.into()),
+                args: args.iter().map(|arg| (*arg).to_string()).collect(),
+                models: vec![er_core::config::AiModelConfig {
+                    id: "m".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        config
+    }
+
+    fn resolved(config: &ErConfig, access: AgentAccessProfile) -> AgentInvocation {
+        resolve_invocation(
+            config,
+            AgentInvocationRequest {
+                selection: AgentSelection::Exact {
+                    provider_id: "probe",
+                    model_id: "m",
+                },
+                task: &AgentTaskKind::CardReply,
+                effort: None,
+                effort_override: None,
+                work_dir: "/repo".into(),
+                access,
+                live_logs: false,
+            },
+        )
+        .unwrap()
+    }
+
+    fn every_access() -> [AgentAccessProfile; 4] {
+        let output_dir = "/managed/review".to_string();
+        [
+            AgentAccessProfile::ReadOnly,
+            AgentAccessProfile::PreparedArtifacts {
+                output_dir: output_dir.clone(),
+            },
+            AgentAccessProfile::LocalArtifacts {
+                output_dir: output_dir.clone(),
+            },
+            AgentAccessProfile::RemoteArtifacts { output_dir },
+        ]
+    }
+
+    #[test]
+    fn no_claude_launch_reads_the_checkouts_settings() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        for access in every_access() {
+            let args = resolved(&config, access.clone()).args;
+            assert!(
+                has_option_value(&args, "--setting-sources", "user"),
+                "{access:?}: {args:?}"
+            );
+        }
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap();
+        assert!(
+            has_option_value(&arena.args, "--setting-sources", "user"),
+            "{:?}",
+            arena.args
+        );
+    }
+
+    fn conventions_in(args: &[String]) -> usize {
+        args.windows(2)
+            .filter(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("CLAUDE.md"))
+            .count()
+    }
+
+    #[test]
+    fn every_claude_launch_is_told_to_read_the_conventions_its_flags_leave_out() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        for access in every_access() {
+            let args = resolved(&config, access.clone()).args;
+            assert_eq!(conventions_in(&args), 1, "{access:?}: {args:?}");
+        }
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap();
+        assert_eq!(conventions_in(&arena.args), 1, "{:?}", arena.args);
+
+        let codex = hub_with("codex", "codex", &["exec", "{prompt}"]);
+        let args = resolved(&codex, AgentAccessProfile::ReadOnly).args;
+        assert_eq!(conventions_in(&args), 0, "{args:?}");
+    }
+
+    #[test]
+    fn a_claude_ask_carries_the_conventions_its_context_and_the_question() {
+        for template in [&["--print", "-p", "{prompt}"][..], &["--print"]] {
+            let config = hub_with("claude", "claude", template);
+            let plan = crate::card_job::plan_card_ai_invocation(
+                &config,
+                Some("probe"),
+                Some("m"),
+                None,
+                "/repo".into(),
+            );
+            let spec = crate::card_job::card_job_spec(
+                &plan,
+                plan.args.clone(),
+                OutputProtocol::Plain,
+                crate::card_job::card_prompt("system context", "question"),
+            );
+            let launched = spec.provider.with_prompt(&spec.prompt);
+            let system: Vec<_> = launched
+                .args
+                .windows(2)
+                .filter(|pair| pair[0] == "--append-system-prompt")
+                .collect();
+            assert_eq!(system.len(), 1, "{:?}", launched.args);
+            assert!(system[0][1].contains("CLAUDE.md"), "{:?}", launched.args);
+            assert_eq!(
+                launched.input(),
+                Some("system context\n\nUser request:\nquestion")
+            );
+        }
+    }
+
+    #[test]
+    fn no_claude_profile_pre_approves_a_command_that_runs_another() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        for access in every_access() {
+            let args = resolved(&config, access.clone()).args;
+            for rule in args.iter().filter(|arg| arg.starts_with("Bash(")) {
+                assert!(
+                    !["awk", "gh", "rg", "grep", "git"]
+                        .iter()
+                        .any(|tool| rule.starts_with(&format!("Bash({tool}"))),
+                    "{access:?} pre-approves {rule}"
+                );
+            }
+            for tool in ["Read", "Grep", "Glob"] {
+                assert!(
+                    has_option_value(&args, "--allowedTools", tool),
+                    "{access:?} lost {tool}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_codex_launch_never_takes_the_saved_trust_of_the_checkout() {
+        let config = hub_with("codex", "codex", &["exec", "{prompt}"]);
+        for access in every_access() {
+            let args = resolved(&config, access.clone()).args;
+            assert!(
+                args.iter().any(|arg| arg == "--ignore-user-config"),
+                "{access:?}: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_arena_round_cannot_write() {
+        let args_of = |config: &ErConfig| {
+            provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap()
+        };
+        let cursor = args_of(&hub_with(
+            "cursor",
+            "agent",
+            &["--print", "--trust", "--force", "-p", "{prompt}"],
+        ));
+        assert!(has_option_value(&cursor.args, "--mode", "plan"));
+        assert!(!cursor.args.iter().any(|arg| arg == "--force"));
+        let codex = args_of(&hub_with(
+            "codex",
+            "codex",
+            &["exec", "--sandbox", "workspace-write", "{prompt}"],
+        ));
+        assert!(has_option_value(&codex.args, "--sandbox", "read-only"));
+        for args in [&cursor.args, &codex.args] {
+            assert!(
+                !args.iter().any(|arg| arg.starts_with("--add-dir")),
+                "a writable directory was granted: {args:?}"
+            );
+        }
+        let opencode = args_of(&hub_with("opencode", "opencode", &["run", "{prompt}"]));
+        let policy: serde_json::Value = serde_json::from_str(&opencode.env[0].1).unwrap();
+        assert_eq!(policy["edit"], "deny");
+        assert_eq!(policy["external_directory"]["/run/**"], "allow");
     }
 
     fn write_payload<T: er_core::artifact::Artifact<Slot = ()>>(

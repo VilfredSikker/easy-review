@@ -64,6 +64,12 @@ describe("pageKey / annotationMatchesPage", () => {
     expect(annotationMatchesPage("/dashboard", "http://localhost:5173/dashboard?x=1")).toBe(true);
   });
 
+  it("matches annotations saved under a proxy URL", () => {
+    expect(annotationMatchesPage("erp://localhost:6006/a", "http://localhost:6006/a?x=1")).toBe(true);
+    expect(annotationMatchesPage("erps://google.com/search", "https://google.com/search")).toBe(true);
+    expect(annotationMatchesPage("erp://localhost:6006/a", "https://localhost:6006/a")).toBe(false);
+  });
+
   it("includes hash-router paths in page keys", () => {
     expect(pageKey("http://localhost:5173/#/dashboard")).toBe(
       "http://localhost:5173//dashboard",

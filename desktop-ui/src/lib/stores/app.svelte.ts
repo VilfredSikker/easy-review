@@ -16,7 +16,7 @@ import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
 import { pageView } from "./pageView.svelte";
 import { rightRail } from "./rightRail.svelte";
-import { reviewPage } from "./reviewPage.svelte";
+import { reviewPageIsAvailable } from "./reviewPageAvailability.svelte";
 import { ReviewPageMemory, reviewPageTabKey } from "./reviewPageModel";
 import {
   HIDE_REVIEWED_KEY,
@@ -281,7 +281,7 @@ class AppStore {
 
   closeInbox() {
     if (this.mainView !== "inbox") return;
-    this.mainView = inboxReturnView(this.viewBeforeInbox, reviewPage.available("overview"));
+    this.mainView = inboxReturnView(this.viewBeforeInbox, reviewPageIsAvailable("overview"));
   }
 
   toggleInbox() {
@@ -295,7 +295,7 @@ class AppStore {
   }
 
   followView(view: PageView | null): void {
-    const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPage.available("overview"));
+    const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPageIsAvailable("overview"));
     if (next) this.mainView = next;
     const identity = view && viewIdentity(view);
     if (identity !== this.shownIdentity) {

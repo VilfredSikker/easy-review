@@ -33,6 +33,7 @@ use er_protocol::{
     ResourceKey, ResourceVersion, StatusComment, StatusReview, StatusReviewer, Worktree, Worktrees,
 };
 
+use crate::analytics_resource::AnalyticsMark;
 use crate::app_records::inbox::{InboxHandle, InboxState};
 use crate::app_records::meta_refresh;
 use crate::app_records::pr_cache::{self, PrCacheFetchedAtMap, PrCacheMap};
@@ -40,8 +41,8 @@ use crate::app_records::projects::{
     self, ProjectRecord, ProjectReviewSettingsPatch, ProjectsFile, TabProjectRef,
 };
 use crate::app_records::sidebar::{
-    self, BranchInfo, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo, ProjectMeta,
-    WorktreeRecord,
+    self, BranchInfo, ChangeHook, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo,
+    ProjectMeta, WorktreeRecord,
 };
 use er_git::Git;
 use er_github::GitHub;
@@ -99,6 +100,7 @@ pub struct AppOwner {
     /// The fetches' bookkeeping, which `jobs` and `pr_status` read.
     fetches: fetches::Fetches,
     published: Mutex<Published>,
+    publishing: Mutex<()>,
     /// Wakes the resource relay after a publish that moved a version.
     wake: Mutex<Option<Sender<()>>>,
     /// Told after a publish that moved a version. The host that holds the
@@ -109,8 +111,6 @@ pub struct AppOwner {
     change_hook: OnceLock<Box<ChangeHook>>,
     notifier: OnceLock<Box<Notifier>>,
 }
-
-pub type ChangeHook = dyn Fn(&str, &[(&str, String)]) + Send + Sync;
 
 #[derive(Default)]
 struct Published {
@@ -125,6 +125,7 @@ struct Published {
     inbox: Option<Stamped<Inbox>>,
     pr_status: BTreeMap<(String, u64), Stamped<PrStatus>>,
     analytics: BTreeMap<String, Stamped<RepoAnalytics>>,
+    analytics_read_at: BTreeMap<String, AnalyticsMark>,
     memory: BTreeMap<String, Stamped<Memory>>,
 }
 
@@ -154,6 +155,7 @@ impl AppOwner {
             gh_status: GhStatusCache::default(),
             fetches: fetches::Fetches::default(),
             published: Mutex::default(),
+            publishing: Mutex::default(),
             wake: Mutex::default(),
             publish_hook: Mutex::default(),
             change_hook: OnceLock::new(),
@@ -319,12 +321,17 @@ impl AppOwner {
     }
 
     pub fn publish(&self) -> Vec<ResourceChanged> {
-        let remotes: Vec<String> = lock(&self.published).analytics.keys().cloned().collect();
-        let analytics = build_analytics(&remotes);
+        self.publish_reading(crate::memory_page::memory_resource)
+    }
+
+    fn publish_reading(&self, read_memory: impl Fn(&str) -> Memory) -> Vec<ResourceChanged> {
+        let turn = lock(&self.publishing);
+        let held = lock(&self.published).analytics_read_at.clone();
+        let analytics = rebuild_analytics(&held);
         let memories: Vec<String> = lock(&self.published).memory.keys().cloned().collect();
         let memory = memories
             .iter()
-            .map(|remote| (remote.clone(), crate::memory_page::memory_resource(remote)))
+            .map(|remote| (remote.clone(), read_memory(remote)))
             .collect();
         let changed = {
             // Held while building, so two publishes cannot stamp out of order.
@@ -363,6 +370,7 @@ impl AppOwner {
             published.replace_memory(memory, &mut changed);
             changed
         };
+        drop(turn);
         if !changed.is_empty() {
             if let Some(wake) = lock(&self.wake).as_ref() {
                 let _ = wake.send(());
@@ -526,6 +534,7 @@ impl SidebarOwner for AppOwner {
             }
         }
         let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let mark = crate::analytics_resource::repo_mark(&store, remote);
         let value = crate::analytics_resource::repo_analytics(&store, remote);
         let mut published = lock(&self.published);
         if let Some(stamped) = published.analytics.get(remote) {
@@ -533,6 +542,7 @@ impl SidebarOwner for AppOwner {
         }
         published.stamp += 1;
         let version = published.stamp;
+        published.analytics_read_at.insert(remote.to_string(), mark);
         published.analytics.insert(
             remote.to_string(),
             Stamped {
@@ -688,10 +698,11 @@ impl Published {
 impl Published {
     fn replace_analytics(
         &mut self,
-        built: BTreeMap<String, RepoAnalytics>,
+        built: BTreeMap<String, (AnalyticsMark, RepoAnalytics)>,
         changed: &mut Vec<ResourceChanged>,
     ) {
-        for (remote, value) in built {
+        for (remote, (mark, value)) in built {
+            self.analytics_read_at.insert(remote.clone(), mark);
             if self.analytics.get(&remote).map(|held| &held.value) == Some(&value) {
                 continue;
             }
@@ -740,15 +751,21 @@ impl Published {
     }
 }
 
-fn build_analytics(remotes: &[String]) -> BTreeMap<String, RepoAnalytics> {
+fn rebuild_analytics(
+    held: &BTreeMap<String, AnalyticsMark>,
+) -> BTreeMap<String, (AnalyticsMark, RepoAnalytics)> {
+    if held.is_empty() {
+        return BTreeMap::new();
+    }
     let store = er_store::ArtifactStore::new(er_store::root::storage_root());
-    remotes
-        .iter()
-        .map(|remote| {
-            (
-                remote.clone(),
-                crate::analytics_resource::repo_analytics(&store, remote),
-            )
+    held.iter()
+        .filter_map(|(remote, read_at)| {
+            let mark = crate::analytics_resource::repo_mark(&store, remote);
+            if mark == *read_at {
+                return None;
+            }
+            let value = crate::analytics_resource::repo_analytics(&store, remote);
+            Some((remote.clone(), (mark, value)))
         })
         .collect()
 }

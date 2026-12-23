@@ -19,13 +19,14 @@ pub fn pr_resource(content: &TabContent) -> TabPr {
         url: pr.url.clone(),
         author: pr.author.clone(),
     });
-    let stack = crate::tab_pr::stack_source(&content.tab, content.pr.overview.as_ref()).map(|_| {
-        content
-            .pr
-            .stack
-            .as_ref()
-            .map_or_else(Stack::default, |read| stack(&read.info))
-    });
+    let stack =
+        crate::pr_stack::stack_source(&content.tab, content.pr.overview.as_ref()).map(|_| {
+            content
+                .pr
+                .stack
+                .as_ref()
+                .map_or_else(Stack::default, |read| stack(&read.info))
+        });
     TabPr { pr, stack }
 }
 

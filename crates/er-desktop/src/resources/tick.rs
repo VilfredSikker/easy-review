@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use er_service::Command;
 
+use crate::cadence::{self, Window};
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
@@ -68,10 +69,16 @@ pub fn follow_revisions(
 /// does bump it through the host's events, an actor's view or the owner's
 /// records, so such a tick wakes one more.
 pub fn run(desktop: &DesktopState) {
+    run_for(desktop, cadence::shared().window());
+}
+
+pub fn run_for(desktop: &DesktopState, window: Window) {
     reload_loaded_tabs(desktop);
     crate::task_hooks::poll(desktop);
-    if let Some((root, base)) = warm_target(desktop) {
-        hold_worktrees(desktop, &root, &base);
+    if window != Window::Hidden {
+        if let Some((root, base)) = warm_target(desktop) {
+            hold_worktrees(desktop, &root, &base);
+        }
     }
     desktop.app_owner.publish();
 }

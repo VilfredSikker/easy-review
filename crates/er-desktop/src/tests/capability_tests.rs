@@ -149,3 +149,23 @@ fn a_review_child_refuses_every_other_scheme() {
         assert!(!child_may_navigate(&parse(raw)), "{raw} was allowed");
     }
 }
+
+#[test]
+fn a_review_page_has_no_custom_scheme_to_fetch_through() {
+    let main = std::fs::read_to_string(crate_dir().join("src").join("main.rs"))
+        .unwrap_or_else(|e| panic!("read main.rs: {e}"));
+    assert!(
+        !main.contains("uri_scheme_protocol("),
+        "main.rs registers a scheme, which tauri installs on every review child"
+    );
+    let conf = read_json(&crate_dir().join("tauri.conf.json"));
+    let csp = conf
+        .pointer("/app/security/csp")
+        .and_then(Value::as_str)
+        .expect("tauri.conf.json carries a csp");
+    let proxied: Vec<&str> = csp
+        .split([' ', ';'])
+        .filter(|source| source.starts_with("erp"))
+        .collect();
+    assert_eq!(proxied, Vec::<&str>::new());
+}

@@ -11,9 +11,9 @@ use er_agent::job::{JobError, JobOutput};
 use er_agent::jobs::{JobId, JobSink, JobSubmission, JobTicket};
 use er_core::config::{AiModelConfig, AiProviderConfig, ErConfig};
 
-use super::orchestrator::{
-    resolve_reviewers, run_round1_parallel, run_round2_parallel, SupervisorCtx,
-};
+use super::orchestrator::{run_round1_parallel, run_round2_parallel};
+use super::reviewers::resolve_reviewers;
+use super::supervisor_ctx::SupervisorCtx;
 use super::{
     load_run, start_arena_run, ArenaPaths, ArenaRunControl, ArenaRunControls, ArenaRunInputs,
     ArenaScope, ArenaStartParams, ReviewerRef, RunStatus,

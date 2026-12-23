@@ -1,10 +1,9 @@
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
-import { sessionResource } from "./sessionResource.svelte";
+import { markOverviewRendered, reviewPageIsAvailable } from "./reviewPageAvailability.svelte";
 import {
   currentReviewPage,
   reviewLayers,
-  reviewPageAvailable,
   setModeArgsFor,
   type ReviewLayers,
   type ReviewPage,
@@ -12,7 +11,6 @@ import {
 
 export type { ReviewPage };
 
-let overviewRendered = $state(false);
 let overviewVisited = $state(false);
 
 /**
@@ -31,7 +29,7 @@ export const reviewPage = {
   },
 
   available(page: ReviewPage): boolean {
-    return reviewPageAvailable(page, sessionResource.features, overviewRendered);
+    return reviewPageIsAvailable(page);
   },
 
   /**
@@ -40,7 +38,7 @@ export const reviewPage = {
    * rather than land on a main view the shell cannot draw.
    */
   registerOverview(): void {
-    overviewRendered = true;
+    markOverviewRendered();
   },
 
   /** Called by the shell once the Overview has been on screen, so it stays mounted. */
@@ -50,7 +48,7 @@ export const reviewPage = {
 
   show(page: ReviewPage): void {
     const snap = pageView.current;
-    if (!reviewPageAvailable(page, sessionResource.features, overviewRendered)) return;
+    if (!reviewPageIsAvailable(page)) return;
     app.setMainView(page === "overview" ? "overview" : "diff");
     const args = snap ? setModeArgsFor(page, snap) : null;
     if (args) void app.cmd("set_mode", { ...args });

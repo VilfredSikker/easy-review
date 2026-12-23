@@ -36,6 +36,7 @@ jobs:
       archmap: ${{ github.event_name == 'push' || steps.filter.outputs.archmap == 'true' }}
       browser: ${{ github.event_name == 'push' || steps.filter.outputs.browser == 'true' }}
       prbot: ${{ github.event_name == 'push' || steps.filter.outputs.prbot == 'true' }}
+      release: ${{ github.event_name == 'push' || steps.filter.outputs.release == 'true' }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -56,6 +57,8 @@ jobs:
               - 'rust-toolchain.toml'
               - 'clippy.toml'
               - 'clippy-warning-budget.json'
+              - '.config/nextest.toml'
+              - 'scripts/rust-tests.sh'
             ui:
               - *ci
               - 'desktop-ui/**'
@@ -80,6 +83,12 @@ jobs:
               - 'scripts/pr-bot/**'
               - 'docs/examples/pr-bot.yml'
               - 'docs/guide/pr-bot.html'
+            release:
+              - *ci
+              - 'install.sh'
+              - 'scripts/release-tests.sh'
+              - 'scripts/tauri-sign-release.sh'
+              - '.github/workflows/release.yml'
 
   test:
     name: Test
@@ -93,7 +102,12 @@ jobs:
         timeout-minutes: 5
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9.154
+      - run: ./scripts/rust-tests.sh
       # A test that writes into the tree leaves it dirty. A stray ts-rs export
       # lands in an untracked bindings/ directory that no diff of the generated
       # TypeScript would see.
@@ -102,7 +116,7 @@ jobs:
           status="$(git status --porcelain)"
           if [ -n "$status" ]; then
             echo "$status"
-            echo "::error::cargo test changed or created files in the tree"
+            echo "::error::the tests changed or created files in the tree"
             exit 1
           fi
 
@@ -117,6 +131,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       - run: ./scripts/protocol-check.sh
 
   desktop-ui-lint:
@@ -133,11 +149,19 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      # ESLint keys a cached result on the file and the config, not on the code
+      # of a custom rule, so a change to either starts an empty cache.
+      - uses: actions/cache@v4
+        with:
+          path: desktop-ui/.tmp/.eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-
       # The ratchet gate (ADR 0038), the type check (bun's test runner does
       # not type-check, so a renamed field passes the tests), then the suite
       # they protect: scripts and the desktop unit tests (the IPC allowlist
       # test among them).
-      - run: bun run lint --no-cache
+      - run: bun run lint
       - run: bun run check
       - run: bun run test
 
@@ -216,6 +240,19 @@ jobs:
       - run: shellcheck scripts/pr-bot/*.sh
       - run: ./scripts/pr-bot/test.sh
 
+  release-scripts:
+    name: Install and release scripts (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/release-tests.sh
+
   # Also the type check: the gate runs clippy with --workspace --all-targets,
   # which covers everything `cargo check --all-targets` did.
   clippy:
@@ -232,6 +269,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       # The ratchet gate (ADR 0038). The budget is counted on macOS, where
       # platform-gated code differs, so the stale check stays local.
       - run: cargo run -q -p er-lint-gate -- --no-stale
@@ -258,6 +297,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       # No Tauri system deps on purpose: er-service's own graph must build in
       # a bare container.
       - run: cargo check -p er-service --all-targets
@@ -273,6 +314,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       - run: cargo check -p er-service
       - run: cargo test -p er-agent --lib env_path
       - run: cargo build -p er-tui
@@ -292,6 +335,8 @@ jobs:
         timeout-minutes: 5
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       - run: cargo check -p er-desktop --all-targets
       - run: cargo check -p er-tui --all-targets
 

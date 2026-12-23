@@ -27,7 +27,7 @@ use super::{
     DEFAULT_ASK_AI_PROMPT, VALIDATE_CARD_AI_PROMPT,
 };
 use crate::content::TabContent;
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::{AnnotationTarget, Command, Reply, TabContext};
 
 #[derive(Clone)]
@@ -281,17 +281,33 @@ fn start(
             prompt
         },
     };
-    let (hooks, replies) = (hooks.clone(), replies.clone());
+    let hooks = hooks.clone();
+    let pending = Pending {
+        replies: replies.clone(),
+        key: pending,
+    };
     std::thread::spawn(move || {
+        let pending = pending;
         let mut asked = asked;
         if asked.ask.fetch_missing_head(&*hooks.ports.git) {
             asked.system = asked.ask.system_prompt();
         }
         let body = answer_of(&invocation, &asked, model.as_deref());
         land(&hooks, &asked, body);
-        replies.remove([pending.as_str()]);
+        drop(pending);
         (hooks.landed)(&asked.ask.repo_root);
     });
+}
+
+struct Pending {
+    replies: AiReplyJobs,
+    key: String,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.replies.remove([self.key.as_str()]);
+    }
 }
 
 fn answer_of(invocation: &CardAiInvocation, asked: &Asked, model: Option<&str>) -> String {

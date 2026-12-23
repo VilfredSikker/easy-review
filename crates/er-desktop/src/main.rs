@@ -17,8 +17,8 @@ use er_desktop::watcher::{
     run_active_branch_watcher, spawn_base_probe, WatchStatusRecord, WatchStatusState,
 };
 use er_desktop::{
-    browser_proxy, browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs,
-    terminal, window_placement,
+    browser_webview, dev_log, main_webview_policy, native_notify, profile_log, tabs, terminal,
+    window_placement,
 };
 use er_service::app_records::app_owner::StatusFetched;
 use er_service::app_records::sidebar::{PrInfo, ProjectMeta};
@@ -293,8 +293,7 @@ fn main() {
     }
 
     let view_arc: er_desktop::view_state::ViewStateHandle = Arc::default();
-    let terminals: Arc<Mutex<HashMap<String, terminal::PtySession>>> =
-        Arc::new(Mutex::new(HashMap::new()));
+    let terminals = terminal::Terminals::default();
     let terminals_for_exit = Arc::clone(&terminals);
     let desktop_revision: Arc<std::sync::atomic::AtomicU64> =
         Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -341,6 +340,7 @@ fn main() {
         browsers.clone(),
         browser_webview::child_closer(Arc::clone(&tauri_app_handle)),
     );
+    tabs::follow_terminals(&service, Arc::clone(&terminals));
     let launch_root =
         er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
     // Each listed tab's flow bucket, resolved from its descriptor: no tab has
@@ -767,14 +767,6 @@ fn main() {
         .manage(BrowserWebviewState::default())
         .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
         .manage(browsers)
-        // `erp://host/path` proxies `http://host/path`; `erps://host/path`
-        // proxies `https://host/path`. HTML responses get the annotation script.
-        .register_uri_scheme_protocol("erp", |_app, request| {
-            browser_proxy::safe_proxied_response(&request, "http")
-        })
-        .register_uri_scheme_protocol("erps", |_app, request| {
-            browser_proxy::safe_proxied_response(&request, "https")
-        })
         .on_window_event(move |window, event| {
             if window.label() != "main" {
                 return;
@@ -950,6 +942,8 @@ fn main() {
             er_desktop::direct::terminal::terminal_spawn,
             er_desktop::direct::terminal::terminal_write,
             er_desktop::direct::terminal::terminal_resize,
+            er_desktop::direct::terminal::terminal_ack,
+            er_desktop::direct::terminal::terminal_detach,
             er_desktop::direct::terminal::terminal_close,
             er_desktop::direct::terminal::detect_dev_url,
             browser_webview::browser_ensure,
@@ -978,6 +972,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error building tauri application");
 
+    er_service::front_end::quit::stop_on_signal(
+        er_service::front_end::quit::EndSignals::Command,
+        || {},
+    );
     tauri_app.run(move |handle, event| {
         #[cfg(not(target_os = "macos"))]
         let _ = handle;
@@ -989,6 +987,8 @@ fn main() {
                     map.clear();
                 }
             }
+            // ADR 0145
+            tauri::RunEvent::Exit => er_service::front_end::quit::stop_all_for_quit(),
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
                 has_visible_windows,

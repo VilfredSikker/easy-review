@@ -6,7 +6,7 @@ use er_protocol as wire;
 use er_store::kinds::memory::{load_memory, update_memory};
 use er_store::ArtifactStore;
 
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::TabContext;
 
 fn store() -> ArtifactStore {

@@ -1,22 +1,11 @@
 use crate::ai_state::AiState;
 use crate::attach::{
     apply_anchor_plan, attach_findings, keep_unowned, plan_anchor_updates, renamed_from,
-    AnchorPlan, FileFacts, PlannedAnchor,
+    AnchorPlan, AnchorUpdate, FileFacts, PlannedAnchor,
 };
 use crate::diff::DiffFile;
 use std::borrow::Borrow;
 use std::collections::HashMap;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AnchorUpdate {
-    pub hunk_index: Option<usize>,
-    pub line_start: Option<usize>,
-    pub line_end: Option<usize>,
-    pub anchor_status: String,
-    pub relocated_at_hash: String,
-    pub stale: bool,
-    pub blob_id: Option<String>,
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Reattach<'a> {
@@ -378,10 +367,10 @@ diff --git a/src/b.rs b/src/b.rs
         );
 
         assert!(AnchorUpdates::of(&plan).questions.is_empty());
-        assert_eq!(plan.questions["q1"].place, crate::attach::Place::Unverified);
+        assert_eq!(plan.questions["q1"].place, crate::place::Place::Unverified);
         assert_eq!(
             plan.questions["q2"].place,
-            crate::attach::Place::detached(crate::attach::DetachReason::LineGone)
+            crate::place::Place::detached(crate::place::DetachReason::LineGone)
         );
         let rows = &state.questions.as_ref().unwrap().questions;
         assert!(rows.iter().all(|row| row.relocated_at_hash.is_empty()));
@@ -420,7 +409,7 @@ diff --git a/src/b.rs b/src/b.rs
         state
     }
 
-    fn finding_place(state: &AiState, path: &str) -> crate::attach::Place {
+    fn finding_place(state: &AiState, path: &str) -> crate::place::Place {
         state.review.as_ref().unwrap().files[path].findings[0].place
     }
 
@@ -430,7 +419,7 @@ diff --git a/src/b.rs b/src/b.rs
         refresh_finding_staleness(&mut state, &[stub("src/other.rs")], false);
         assert_eq!(
             finding_place(&state, "src/gone.rs"),
-            crate::attach::Place::detached(crate::attach::DetachReason::FileLeftDiff)
+            crate::place::Place::detached(crate::place::DetachReason::FileLeftDiff)
         );
     }
 
@@ -440,7 +429,7 @@ diff --git a/src/b.rs b/src/b.rs
         refresh_finding_staleness(&mut state, &[stub("src/stub.rs")], true);
         assert_eq!(
             finding_place(&state, "src/stub.rs"),
-            crate::attach::Place::Original
+            crate::place::Place::Original
         );
     }
 
@@ -452,7 +441,7 @@ diff --git a/src/b.rs b/src/b.rs
         refresh_finding_staleness(&mut state, &[renamed], true);
         assert_eq!(
             finding_place(&state, "src/old.rs"),
-            crate::attach::Place::Original
+            crate::place::Place::Original
         );
         assert_eq!(state.renamed_from["src/new.rs"], "src/old.rs");
     }

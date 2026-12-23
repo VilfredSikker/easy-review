@@ -22,7 +22,7 @@ use er_service::{
 
 use super::content_routes;
 use super::pr_open_freshness::freshness_from_pr_info;
-use super::send::{Effects, Routed};
+use super::routed::{Effects, Routed};
 use crate::service::actor_key;
 use crate::state::DesktopState;
 use crate::view_state::TabFilter;

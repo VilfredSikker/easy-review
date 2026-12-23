@@ -4,8 +4,7 @@
 use std::process::Stdio;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 #[derive(Debug)]
@@ -85,11 +84,45 @@ pub struct AgentRunHandle {
     launched: Mutex<bool>,
 }
 
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static SPAWNING: RwLock<()> = RwLock::new(());
+static RUNS: Mutex<Vec<Weak<AgentRunHandle>>> = Mutex::new(Vec::new());
+
+// ADR 0145
+pub fn stop_all_for_quit() {
+    QUITTING.store(true, Ordering::SeqCst);
+    drop(SPAWNING.write().unwrap_or_else(|e| e.into_inner()));
+    let runs: Vec<_> = RUNS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter_map(Weak::upgrade)
+        .collect();
+    for run in &runs {
+        if run.pid.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            run.kill();
+            run.kill_leftover_group();
+        }
+    }
+}
+
+// ADR 0145
+pub(crate) fn hold_while_quitting() {
+    while QUITTING.load(Ordering::SeqCst) {
+        std::thread::park();
+    }
+}
+
+fn refuse_while_quitting() -> anyhow::Result<()> {
+    anyhow::ensure!(!QUITTING.load(Ordering::SeqCst), "er is quitting");
+    Ok(())
+}
+
 const TIMEOUT_POLL: Duration = Duration::from_millis(100);
 
 impl AgentRunHandle {
     pub fn new() -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self {
+        let run = Arc::new(Self {
             cancel: AtomicBool::new(false),
             finished: AtomicBool::new(false),
             pgid: Mutex::new(None),
@@ -97,7 +130,12 @@ impl AgentRunHandle {
             pid: Mutex::new(None),
             timed_out: AtomicBool::new(false),
             launched: Mutex::new(false),
-        })
+        });
+        let mut runs = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        runs.retain(|run| run.strong_count() > 0);
+        runs.push(Arc::downgrade(&run));
+        drop(runs);
+        run
     }
 
     pub fn arm_timeout(self: &Arc<Self>, limit: Duration) {
@@ -164,6 +202,8 @@ impl AgentRunHandle {
         use std::os::unix::process::CommandExt;
         #[cfg(any(test, feature = "test-support"))]
         refuse_real_cli(cmd)?;
+        let _spawning = SPAWNING.read().unwrap_or_else(|e| e.into_inner());
+        refuse_while_quitting()?;
         cmd.process_group(0);
         let child = cmd.spawn()?;
         *self.pgid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id() as i32);
@@ -175,6 +215,8 @@ impl AgentRunHandle {
     pub fn spawn(&self, cmd: &mut Command) -> anyhow::Result<Child> {
         #[cfg(any(test, feature = "test-support"))]
         refuse_real_cli(cmd)?;
+        let _spawning = SPAWNING.read().unwrap_or_else(|e| e.into_inner());
+        refuse_while_quitting()?;
         let child = cmd.spawn()?;
         self.record_pid(&child);
         Ok(child)
@@ -244,6 +286,24 @@ impl AgentRunHandle {
     }
 }
 
+impl AgentRunHandle {
+    #[cfg(unix)]
+    pub(crate) fn kill_leftover_group(&self) {
+        let pgid = *self.pgid.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(pgid) = pgid.filter(|_| self.is_finished()) else {
+            return;
+        };
+        let group = format!("-{pgid}");
+        if !signal(&pgid.to_string(), "0") && signal(&group, "0") {
+            signal(&group, "TERM");
+            signal(&group, "KILL");
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub(crate) fn kill_leftover_group(&self) {}
+}
+
 impl Drop for AgentRunHandle {
     fn drop(&mut self) {
         if !self.is_finished() {
@@ -268,18 +328,18 @@ fn signal_pid(pid: i32, sig: &str) {
 }
 
 #[cfg(unix)]
-fn signal(target: &str, sig: &str) {
+fn signal(target: &str, sig: &str) -> bool {
     for bin in ["/bin/kill", "/usr/bin/kill"] {
         let ran = Command::new(bin)
             .args(["-s", sig, "--", target])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
-            .is_ok();
-        if ran {
-            return;
+            .status();
+        if let Ok(status) = ran {
+            return status.success();
         }
     }
+    false
 }
 
 #[cfg(windows)]

@@ -492,7 +492,6 @@
         aria-label="Resize terminal drawer"
       ></div>
       <Terminal
-        sessionId={`tab-${activeTabIdx}`}
         cwd={activeTabRoot}
         visible={terminal.open}
         refitToken={terminalRefitToken}

@@ -20,6 +20,8 @@ mod lookup;
 mod overview;
 pub mod pending_review;
 pub mod ports;
+#[cfg(test)]
+mod post_tests;
 pub mod preview_read;
 #[cfg(test)]
 mod query_cost;
@@ -188,6 +190,13 @@ pub trait GitHub: Send + Sync {
         repo_root: &str,
     ) -> Result<(String, String), GhError>;
 
+    fn pr_repository(
+        &self,
+        git: &dyn er_git::Git,
+        repo_root: &str,
+        number: u64,
+    ) -> Result<PrRepository, GhError>;
+
     fn local_checkout_for_repo(
         &self,
         git: &dyn er_git::Git,
@@ -333,7 +342,7 @@ pub trait GitHub: Send + Sync {
         comment_id: u64,
         resolved: bool,
     ) -> Result<(), GhError>;
-    fn edit_body(&self, repo_root: &str, body: &str) -> Result<(), GhError>;
+    fn edit_body(&self, owner: &str, repo: &str, number: u64, body: &str) -> Result<(), GhError>;
     fn fetch_pr_comment_bundle(
         &self,
         owner: &str,
@@ -443,6 +452,12 @@ pub trait GitHub: Send + Sync {
         &self,
         git: &dyn er_git::Git,
         repo_root: &str,
+    ) -> Result<PrLookup, GhError>;
+    fn lookup_pr_for_branch(
+        &self,
+        git: &dyn er_git::Git,
+        repo_root: &str,
+        branch: &str,
     ) -> Result<PrLookup, GhError>;
     fn open_pr_number_for_head(
         &self,

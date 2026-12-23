@@ -133,7 +133,7 @@ test:
 # Test the desktop (Tauri) backend.
 [group('test')]
 test-desktop:
-    cargo test -p er-desktop
+    ./scripts/rust-tests.sh -p er-desktop
 
 # Build the Easy Review MCP server (stdio).
 [group('dev/mcp')]
@@ -178,10 +178,15 @@ test-ui-browser *ARGS:
 test-er-map *ARGS:
     scripts/er-map-tests.sh {{ARGS}}
 
+# Test install.sh, the release workflow's rights and pins, and the desktop signing script.
+[group('test')]
+test-release:
+    ./scripts/release-tests.sh
+
 # Test the entire workspace (slow — compiles Tauri into target/).
 [group('test')]
 test-all:
-    cargo test --workspace
+    ./scripts/rust-tests.sh --workspace
 
 # ─────────────────────────────── format & lint ───────────────────────────────────
 

@@ -9,6 +9,16 @@ impl Highlighter {
         Self(SyntaxHighlighter::new())
     }
 
+    #[cfg(test)]
+    pub fn longest_parsed(&self) -> usize {
+        self.0.longest_parsed
+    }
+
+    #[cfg(test)]
+    pub fn bytes_parsed(&self) -> usize {
+        self.0.bytes_parsed
+    }
+
     /// Highlight a single line of code, returning styled ratatui Spans.
     /// `base_style` carries the diff row background (add/del colors) which
     /// is preserved — only the foreground is overridden by syntax highlighting.
@@ -24,6 +34,9 @@ impl Highlighter {
             .highlight_line(line, filename, first_line, &theme)
             .into_iter()
             .map(|span| {
+                if span.color.is_empty() {
+                    return Span::styled(span.text, base_style);
+                }
                 let color = parse_hex_color(&span.color);
                 Span::styled(span.text, base_style.fg(color))
             })
@@ -58,6 +71,20 @@ mod tests {
     fn parse_hex_color_survives_multibyte_input() {
         // 7 bytes, but byte 3 falls inside 'é': slicing [1..3] used to panic.
         assert_eq!(parse_hex_color("#aé123"), Color::Rgb(204, 204, 0x23));
+    }
+
+    #[test]
+    fn a_line_past_the_limit_is_plain_on_its_row_style() {
+        let line = "let x = 1; ".repeat(1_000);
+        let row = Style::default().fg(Color::Green).bg(Color::Black);
+        let mut highlighter = Highlighter::new();
+
+        let spans = highlighter.highlight_line(&line, "main.rs", None, row);
+
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].content, line);
+        assert_eq!(spans[0].style, row);
+        assert_eq!(highlighter.longest_parsed(), 0);
     }
 
     #[test]

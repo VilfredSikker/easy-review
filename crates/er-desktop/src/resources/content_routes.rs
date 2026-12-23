@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use er_service::front_end::tab_identity::DiffMode;
+use er_service::front_end::tab_identity::{DiffMode, TabIdentity};
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
 use er_service::front_end::TabKey;
 use er_service::{
@@ -260,6 +260,7 @@ pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Res
     cleared(send(state, &active.tab, command)?)
 }
 
+#[derive(Debug)]
 pub(crate) struct Synced {
     pub reviewed_cleared: usize,
     pub repo_root: String,
@@ -274,10 +275,7 @@ pub(crate) struct Synced {
 pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, String> {
     let active = listed(state, key)?;
     let content = content_of(state, &active)?;
-    let adopt_head_oid = content
-        .tab
-        .pr_number
-        .and_then(|number| pr_cache_head_oid_for_pr(state, number));
+    let adopt_head_oid = listed_head_oid(state, &content.tab.identity());
     let command = Command::RefreshDiff {
         key,
         force: true,
@@ -291,13 +289,7 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
         .tab_content(key, &active.tab)
         .unwrap_or(content);
     let tab = &synced.tab;
-    let id = tab.identity();
-    let status_key = state
-        .app_owner
-        .pr_cache()
-        .lock()
-        .ok()
-        .and_then(|cache| super::github_status_key::resolve_github_status_key_for(&id, &cache));
+    let status_key = super::github_status_key::status_key_of_tab(state, &tab.identity());
     Ok(Synced {
         reviewed_cleared,
         repo_root: tab.repo_root.clone(),
@@ -502,16 +494,26 @@ fn feature_allows_mode_str(
     }
 }
 
-/// Latest known PR `head_oid` for `pr_number` from the PR-list cache. This is
-/// the exact source the stale pill compares against, so
-/// callers can align a tab's `last_diff_head_oid` with it to clear the pill.
-fn pr_cache_head_oid_for_pr(state: &DesktopState, pr_number: u64) -> Option<String> {
-    state.app_owner.pr_cache().lock().ok().and_then(|cache| {
-        cache
-            .values()
-            .flat_map(|prs| prs.iter())
-            .find(|p| p.number == pr_number)
-            .map(|p| p.head_oid.clone())
-            .filter(|s| !s.is_empty())
-    })
+// ADR 0040
+fn listed_head_oid(state: &DesktopState, tab: &TabIdentity<'_>) -> Option<String> {
+    let number = tab.pr_number?;
+    let shown = match tab.remote_repo {
+        Some(slug) => slug.to_string(),
+        None => {
+            let ports = &state.ports;
+            let shown = ports
+                .github
+                .pr_repository(&*ports.git, tab.repo_root, number)
+                .ok()?;
+            format!("{}/{}", shown.owner, shown.repo)
+        }
+    };
+    let cache = state.app_owner.pr_cache().lock().ok()?;
+    cache
+        .iter()
+        .filter(|(slug, _)| slug.eq_ignore_ascii_case(&shown))
+        .flat_map(|(_, prs)| prs)
+        .find(|p| p.number == number)
+        .map(|p| p.head_oid.clone())
+        .filter(|oid| !oid.is_empty())
 }

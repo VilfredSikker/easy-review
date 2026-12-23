@@ -496,7 +496,7 @@ fn a_scoped_run_sends_one_notice() {
             focus_prompt: None,
         };
         let told = super::on_a_thread(&state, "the scoped run", move |state| {
-            let effects = crate::resources::send::Effects {
+            let effects = crate::resources::routed::Effects {
                 notify: &|_, _| {},
                 check_update: || panic!("no update check in this test"),
                 webviews: &crate::browser_webview::NoWebviews,
@@ -854,7 +854,7 @@ fn fix_findings_queues_a_run() {
         assert!(sent.is_ok(), "{sent:?}");
         let row = tasks(&state)
             .into_iter()
-            .find(|row| row.kind == er_service::runs::fix::FIX_FINDINGS_COMMAND)
+            .find(|row| row.kind == er_service::runs::tree::FIX_FINDINGS_COMMAND)
             .unwrap_or_else(|| panic!("no fix task: {:?}", tasks(&state)));
         assert_eq!(
             (row.er_dir.as_str(), row.status.as_str()),

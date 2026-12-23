@@ -8,7 +8,7 @@ use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use super::{actor_over, content_of, load, with_root, working_tab, RAW, WAIT};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::{Command, Reply};
 use crate::worktree::Write;
 use crate::{spawn, WorkspaceHandle};
@@ -257,6 +257,67 @@ fn a_commit_shows_the_last_commit_until_push() -> anyhow::Result<()> {
             paths(&handle, key).is_empty(),
             "Staged still shows the commit"
         );
+        Ok(())
+    })
+}
+
+#[cfg(unix)]
+fn wait_for(path: &Path) {
+    let deadline = std::time::Instant::now() + WAIT;
+    while !path.exists() {
+        assert!(std::time::Instant::now() < deadline, "no {path:?}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_commit_made_during_a_push_stays_unpushed() -> anyhow::Result<()> {
+    with_root(|repo| {
+        repo_at(repo);
+        let origin = format!("{repo}-origin");
+        run_git(repo, &["init", "-q", "--bare", &origin]);
+        run_git(repo, &["remote", "add", "origin", &origin]);
+        run_git(repo, &["push", "-q", "-u", "origin", "main"]);
+        let hook = Path::new(repo).join(".git/hooks/pre-push");
+        let wait = "touch .git/started\nn=0\nwhile [ ! -e .git/release ] && [ $n -lt 400 ]; do sleep 0.02; n=$((n+1)); done\n";
+        std::fs::write(&hook, format!("#!/bin/sh\n{wait}"))?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
+        let handle = cli_actor();
+        let key = TabKey::next();
+        load_in(&handle, key, repo, DiffMode::Staged);
+        let commit = |path: &str| {
+            write(repo, path, "new\n");
+            run_git(repo, &["add", "."]);
+            let message = path.to_string();
+            send(&handle, Command::Commit { key, message });
+        };
+        commit("src/first.rs");
+
+        let pushing = handle.send(Command::Push { key });
+        wait_for(&Path::new(repo).join(".git/started"));
+        commit("src/second.rs");
+        std::fs::write(Path::new(repo).join(".git/release"), "")?;
+        assert_eq!(pushing.recv_timeout(WAIT)?, Ok(written(key, "Pushed!")));
+
+        assert_eq!(
+            run_git(repo, &["log", "--format=%s", "origin/main..main"]),
+            "src/second.rs\n"
+        );
+        let content = content_of(&handle.view(), key)?;
+        assert!(
+            content.diff.meta.committed_unpushed,
+            "the push cleared a commit it did not send"
+        );
+        assert_eq!(paths(&handle, key), ["src/second.rs"]);
+
+        assert_eq!(
+            send(&handle, Command::Push { key }),
+            written(key, "Pushed!")
+        );
+        let content = content_of(&handle.view(), key)?;
+        assert!(!content.diff.meta.committed_unpushed, "the mark stayed");
         Ok(())
     })
 }

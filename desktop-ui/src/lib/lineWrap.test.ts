@@ -3,8 +3,10 @@ import {
   CELL_HPAD_PX,
   CODE_PREFIX_COLS,
   MIN_CONTINUATION_COLS,
+  MAX_DRAWN_LINE_CHARS,
   MIN_WRAP_COLS,
   codeCellWidthPx,
+  drawnText,
   hangIndentCols,
   hangingIndentStyle,
   leadingWhitespaceChars,
@@ -115,5 +117,13 @@ describe("wrapColsForWidth", () => {
   it("never drops below the minimum wrap", () => {
     expect(wrapColsForWidth(10, 8)).toBe(MIN_WRAP_COLS);
     expect(wrapColsForWidth(800, 8)).toBe(100);
+  });
+});
+
+describe("drawnText", () => {
+  it("cuts only a line past the limit", () => {
+    const longest = "x".repeat(MAX_DRAWN_LINE_CHARS);
+    expect(drawnText(longest)).toBe(longest);
+    expect(drawnText(`${longest}y`)).toBe(longest);
   });
 });

@@ -14,7 +14,7 @@ use super::context::{
     content_ask_tab, finding_ask, reviewed_head, AskContext, AskHead, AskRev, AskTab,
 };
 use super::run::{parsed_for_finding, AskHooks, AskedTab};
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
 use crate::protocol::Command;
 use crate::{TabContent, WorkspaceHandle};
 
@@ -293,6 +293,55 @@ fn a_finding_ask_on_a_stub_reads_its_line_content() {
             finding_ask(content_ask_tab(&ports, &content), "f-1").unwrap_or_else(|e| panic!("{e}"));
 
         assert!(on.line_content.is_some(), "the ask read no line content");
+    });
+}
+
+#[test]
+fn a_panic_while_an_answer_lands_clears_its_pending_entry() {
+    with_storage(|dir| {
+        let ports = ports(HEAD);
+        let repo = repo(dir);
+        let descriptor = tab_of(TabKind::Working, &repo);
+        let bucket =
+            crate::descriptor_bucket(&*ports.git, &descriptor).unwrap_or_else(|e| panic!("{e}"));
+        write_review(Path::new(&bucket), HEAD);
+        let (handle, key, content) = content_tab(&ports, &descriptor, None);
+        let mut config = er_core::config::ErConfig::default();
+        config.ai_hub.providers.clear();
+        config.agent.command = "sh".into();
+        config.agent.args = vec!["-c".into(), "echo answer".into(), "{prompt}".into()];
+        let (sent_tx, sent) = std::sync::mpsc::channel();
+        let sent_tx = std::sync::Mutex::new(sent_tx);
+        let hooks = AskHooks {
+            config: Arc::new(config),
+            send: Arc::new(move |_, _| {
+                if let Ok(sent) = sent_tx.lock() {
+                    let _ = sent.send(());
+                }
+                panic!("the actor's channel is gone")
+            }),
+            ..hooks(&handle, &ports)
+        };
+        let replies = super::AiReplyJobs::default();
+        let tab = AskedTab {
+            key,
+            workspace: String::new(),
+            descriptor,
+            content,
+        };
+        super::run::validate(&hooks, &replies, &tab, None, Some("f-1".into()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        sent.recv_timeout(Duration::from_secs(20))
+            .unwrap_or_else(|e| panic!("the answer never landed: {e}"));
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while replies.replies().lock().is_ok_and(|r| !r.is_empty()) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the card shows as thinking until restart"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     });
 }
 

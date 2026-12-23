@@ -14,8 +14,19 @@ pub struct ArbiterReview {
     /// The arena run these verdicts came from, when there was one.
     #[serde(default)]
     pub run_id: String,
-    #[serde(default, deserialize_with = "super::review::lenient_verdicts")]
+    #[serde(default, deserialize_with = "lenient_verdicts")]
     pub verdicts: Vec<ArbiterVerdict>,
+}
+
+fn lenient_verdicts<'de, D>(deserializer: D) -> Result<Vec<ArbiterVerdict>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
 }
 
 /// What the arbiter decided about one finding.

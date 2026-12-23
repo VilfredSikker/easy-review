@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { MAX_DRAWN_LINE_CHARS } from "./lineWrap";
 import {
+  buildHighlightSides,
   withHunkSpansIfChanged,
   cacheWouldImproveFile,
   fileHasColoredSpans,
@@ -202,5 +204,16 @@ describe("shouldSkipHighlightApply", () => {
     ]);
     expect(shouldSkipHighlightApply(f, true)).toBe(true);
     expect(shouldSkipHighlightApply(f, false)).toBe(false);
+  });
+});
+
+describe("buildHighlightSides", () => {
+  it("sends no text for a line too long to colour, and keeps its place", () => {
+    const long = "x".repeat(MAX_DRAWN_LINE_CHARS + 1);
+    const { newSide, oldSide } = buildHighlightSides(
+      file([{ header: "", old_start: 1, old_count: 1, new_start: 1, new_count: 2, threads: [], lines: [line("add", long), line("add", "ok"), line("del", long)] }]),
+    );
+    expect(newSide.texts).toEqual(["", "ok"]);
+    expect(oldSide.texts).toEqual([""]);
   });
 });

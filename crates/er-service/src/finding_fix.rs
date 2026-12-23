@@ -1,3 +1,4 @@
+use er_core::code_fix::FixEdit;
 use er_core::diff::LineType;
 use er_core::dispositions::DispositionKind;
 use er_core::review::{Finding, FixAnchor};
@@ -5,19 +6,9 @@ use er_core::tab_identity::DiffMode;
 use er_protocol::TaskJob;
 
 use crate::content::TabContent;
-use crate::handle::WorkspaceError;
+use crate::error::WorkspaceError;
 use crate::protocol::{Command, TabContext};
 use crate::runs::tree::{checked_out, holding_checkout, tree_busy, tree_edit_blocked};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FixEdit {
-    pub path: String,
-    pub line_start: usize,
-    pub before: Vec<String>,
-    pub expected: String,
-    pub after: Vec<String>,
-    pub replacement: String,
-}
 
 const NOT_THE_WORKING_TREE: &str =
     "Apply fix works on the unstaged view, whose new side is the working tree.";

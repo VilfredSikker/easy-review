@@ -12,7 +12,7 @@ use er_service::front_end::Git;
 use tauri::State;
 
 use super::failed;
-use crate::state::DesktopState;
+use crate::state::{run_blocking, DesktopState};
 
 /// What the open commands read of a tab: where a local edit can open, and
 /// what names the file on GitHub.
@@ -47,44 +47,36 @@ pub(crate) enum Target {
 const NO_FILE: &str = "No selected file";
 
 #[tauri::command]
-pub fn open_in_editor(
+pub async fn open_in_editor(
     tab: er_protocol::TabKey,
     path: Option<String>,
     line: Option<usize>,
-    desktop: State<DesktopState>,
+    desktop: State<'_, DesktopState>,
 ) -> Result<OpenSource, ErError> {
-    open_source(tab, path, line, desktop)
+    open_tab_file(desktop.inner().clone(), tab, path, line, Editor::Default).await
 }
 
 /// Open the file in VS Code (`code -g path:line`) when a local checkout exists.
 /// No GitHub/browser fallback — desktop `e` key uses this exclusively.
 #[tauri::command]
-pub fn open_in_vscode(
+pub async fn open_in_vscode(
     tab: er_protocol::TabKey,
     path: Option<String>,
     line: Option<usize>,
-    desktop: State<DesktopState>,
+    desktop: State<'_, DesktopState>,
 ) -> Result<OpenSource, ErError> {
-    let source = content_source(&desktop, tab)?;
-    launch(
-        target(&source, path.as_deref(), line, Editor::VsCode),
-        Editor::VsCode,
-    )
+    open_tab_file(desktop.inner().clone(), tab, path, line, Editor::VsCode).await
 }
 
 /// Open the file in the editor when a local checkout holds it, else on GitHub.
 #[tauri::command]
-pub fn open_source(
+pub async fn open_source(
     tab: er_protocol::TabKey,
     path: Option<String>,
     line: Option<usize>,
-    desktop: State<DesktopState>,
+    desktop: State<'_, DesktopState>,
 ) -> Result<OpenSource, ErError> {
-    let source = content_source(&desktop, tab)?;
-    launch(
-        target(&source, path.as_deref(), line, Editor::Default),
-        Editor::Default,
-    )
+    open_tab_file(desktop.inner().clone(), tab, path, line, Editor::Default).await
 }
 
 /// The tab `wire` names, as its published content shows it.
@@ -128,6 +120,24 @@ pub(crate) enum Editor {
     Default,
     /// VS Code, with no GitHub fallback.
     VsCode,
+}
+
+pub(crate) async fn open_tab_file(
+    desktop: DesktopState,
+    tab: er_protocol::TabKey,
+    path: Option<String>,
+    line: Option<usize>,
+    editor: Editor,
+) -> Result<OpenSource, ErError> {
+    let Some(path) = path else {
+        return launch(Target::NeedsCheckout(NO_FILE), editor);
+    };
+    run_blocking(move || {
+        Ok(content_source(&desktop, tab)
+            .and_then(|source| launch(target(&source, Some(&path), line, editor), editor)))
+    })
+    .await
+    .map_err(failed)?
 }
 
 /// Where `path` at `line` opens: the local checkout when it holds the file,
@@ -247,11 +257,14 @@ pub fn open_url_in_browser(url: String) -> Result<(), ErError> {
 }
 
 #[tauri::command]
-pub fn reveal_er_folder(
+pub async fn reveal_er_folder(
     tab: er_protocol::TabKey,
-    desktop: State<DesktopState>,
+    desktop: State<'_, DesktopState>,
 ) -> Result<(), ErError> {
-    reveal_folder(&view_bucket(&desktop, tab)?)
+    let desktop = desktop.inner().clone();
+    run_blocking(move || Ok(view_bucket(&desktop, tab).and_then(|dir| reveal_folder(&dir))))
+        .await
+        .map_err(failed)?
 }
 
 /// The view bucket of the tab `wire` names: its content's `context.er_dir`.
@@ -371,6 +384,25 @@ mod tests {
             github.calls(),
             ["pr_head_branch_name(number=7, root=\"/nowhere\")"]
         );
+    }
+
+    #[test]
+    fn the_commands_that_read_a_tab_run_off_the_main_thread() {
+        let src = include_str!("os.rs");
+        for (name, moves) in [
+            ("open_in_editor", "open_tab_file("),
+            ("open_in_vscode", "open_tab_file("),
+            ("open_source", "open_tab_file("),
+            ("reveal_er_folder", "run_blocking("),
+        ] {
+            let sig = format!("pub async fn {name}(");
+            let body = src.split("\n#[").find(|item| item.contains(&sig));
+            let body = body.unwrap_or_else(|| panic!("{name} must be `pub async fn`"));
+            assert!(
+                body.contains(moves),
+                "{name} must run its body with {moves}"
+            );
+        }
     }
 
     #[test]

@@ -648,7 +648,7 @@ mod tests {
             line_start: Some(line),
             line_end: None,
             line_content: String::new(),
-            place: crate::attach::Place::Original,
+            place: crate::place::Place::Original,
             suggestion: String::new(),
             existing_code: None,
             improved_code: None,

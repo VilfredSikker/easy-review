@@ -7,10 +7,11 @@ use er_protocol::ErError;
 use std::sync::Arc;
 
 use er_core::prepared_diff::ScopedInputs;
+use er_store::kinds::scoped_stamp::{advance_unmoved_overlays, scope_stamps};
+use er_store::scratch::bucket_dir;
 
 use super::{
-    admit, bucket_dir, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab,
-    ScopedLaunch,
+    admit, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab, ScopedLaunch,
 };
 use crate::tasks::refused;
 
@@ -148,155 +149,6 @@ fn scoped_message(started: &[String], skipped: &[String], file_count: Option<usi
             skipped.join(", ")
         )
     }
-}
-
-/// Per-lens stamps for a scoped run: the sorted selected paths, the base
-/// file's identity captured before the agent starts, and the overlay bytes.
-pub(crate) fn scope_stamps(
-    er_dir: &str,
-    scope_paths: &[String],
-    reviewer_kinds: &[String],
-    advances_to: Option<&str>,
-) -> std::collections::HashMap<String, er_core::scoped::ScopedRunStamp> {
-    use er_core::experts::ReviewerKind;
-
-    let er_path = std::path::Path::new(er_dir);
-    let store = er_store::layout::store();
-    let Ok(scope) = er_store::Scope::dir(er_dir) else {
-        return std::collections::HashMap::new();
-    };
-    let mut stamps = std::collections::HashMap::new();
-    for kind in reviewer_kinds {
-        let Some(parsed) = er_core::experts::parse_reviewer_kind(kind) else {
-            continue;
-        };
-        let (command_name, base) = match &parsed {
-            ReviewerKind::Triage => continue,
-            ReviewerKind::General => (
-                "review".to_string(),
-                base_identity(&store, &scope, (), |review: &er_core::review::ErReview| {
-                    (&review.diff_hash, &review.created_at)
-                }),
-            ),
-            ReviewerKind::Professor => (
-                "professor".to_string(),
-                base_identity(
-                    &store,
-                    &scope,
-                    (),
-                    |review: &er_core::professor::ProfessorReview| {
-                        (&review.diff_hash, &review.created_at)
-                    },
-                ),
-            ),
-            ReviewerKind::Expert(id) => {
-                let Ok(slot) = er_store::ExpertId::new(id) else {
-                    continue;
-                };
-                (
-                    format!("expert-{id}"),
-                    base_identity(
-                        &store,
-                        &scope,
-                        slot,
-                        |review: &er_core::experts::ExpertReview| {
-                            (&review.diff_hash, &review.created_at)
-                        },
-                    ),
-                )
-            }
-        };
-        let Some(overlay_path) = er_store::kinds::scoped_stamp::scoped_overlay_path(&command_name)
-        else {
-            continue;
-        };
-        stamps.insert(
-            kind.clone(),
-            er_core::scoped::ScopedRunStamp {
-                scope_paths: scope_paths.to_vec(),
-                base_diff_hash: base.0,
-                base_created_at: base.1,
-                previous_overlay: previous_overlay(&store, &scope, &er_path.join(&overlay_path)),
-                advances_to: advances_to.map(str::to_string),
-            },
-        );
-    }
-    stamps
-}
-
-// ADR 0107
-pub(crate) fn advance_unmoved_overlays(
-    er_dir: &str,
-    stamps: &mut std::collections::HashMap<String, er_core::scoped::ScopedRunStamp>,
-    full_hash: &str,
-) {
-    let store = er_store::layout::store();
-    let Ok(scope) = er_store::Scope::dir(er_dir) else {
-        return;
-    };
-    for (kind, stamp) in stamps.iter_mut() {
-        if overlay_diff_hash(&store, &scope, kind).as_deref() == Some(full_hash) {
-            stamp.advances_to = Some(full_hash.to_string());
-        }
-    }
-}
-
-fn overlay_diff_hash(
-    store: &er_store::ArtifactStore,
-    scope: &er_store::Scope,
-    kind: &str,
-) -> Option<String> {
-    use er_core::experts::ReviewerKind;
-    use er_core::scoped::{ScopedExpertReview, ScopedProfessorReview, ScopedReview};
-
-    let (hash, _) = match er_core::experts::parse_reviewer_kind(kind)? {
-        ReviewerKind::Triage => return None,
-        ReviewerKind::General => base_identity(store, scope, (), |overlay: &ScopedReview| {
-            (&overlay.diff_hash, &overlay.created_at)
-        }),
-        ReviewerKind::Professor => {
-            base_identity(store, scope, (), |overlay: &ScopedProfessorReview| {
-                (&overlay.diff_hash, &overlay.created_at)
-            })
-        }
-        ReviewerKind::Expert(id) => base_identity(
-            store,
-            scope,
-            er_store::ExpertId::new(&id).ok()?,
-            |overlay: &ScopedExpertReview| (&overlay.diff_hash, &overlay.created_at),
-        ),
-    };
-    (!hash.is_empty()).then_some(hash)
-}
-
-fn previous_overlay(
-    store: &er_store::ArtifactStore,
-    scope: &er_store::Scope,
-    path: &std::path::Path,
-) -> Option<Vec<u8>> {
-    match store.read_file_below(scope, path, u64::MAX) {
-        Ok(er_store::Loaded::Found(stored)) => Some(stored.value),
-        _ => None,
-    }
-}
-
-/// The `(diff_hash, created_at)` of a lens's full file, empty when absent.
-/// Read through the store so an old enveloped file resolves the same way the
-/// loader will read it.
-fn base_identity<T: er_store::Artifact>(
-    store: &er_store::ArtifactStore,
-    scope: &er_store::Scope,
-    slot: T::Slot,
-    pick: impl Fn(&T) -> (&str, &str),
-) -> (String, String) {
-    let Ok(key) = er_store::ArtifactKey::<T>::new(scope.clone(), slot) else {
-        return (String::new(), String::new());
-    };
-    let Ok(er_store::Loaded::Found(stored)) = store.read(&key) else {
-        return (String::new(), String::new());
-    };
-    let (diff_hash, created_at) = pick(&stored.value);
-    (diff_hash.to_string(), created_at.to_string())
 }
 
 type SpawnReviewer<'a> = dyn FnMut(

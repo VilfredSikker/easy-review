@@ -809,13 +809,17 @@ mod rounds {
             );
 
             let scope = vec!["src/b.rs".to_string()];
-            let mut stamps = crate::runs::scoped::scope_stamps(
+            let mut stamps = er_store::kinds::scoped_stamp::scope_stamps(
                 &dirs.bucket,
                 &scope,
                 &["general".to_string()],
                 None,
             );
-            crate::runs::scoped::advance_unmoved_overlays(&dirs.bucket, &mut stamps, &new_hash);
+            er_store::kinds::scoped_stamp::advance_unmoved_overlays(
+                &dirs.bucket,
+                &mut stamps,
+                &new_hash,
+            );
             let stamp = stamps.remove("general").expect("the general stamp");
             assert_eq!(stamp.advances_to.as_deref(), Some(new_hash.as_str()));
 

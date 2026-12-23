@@ -214,7 +214,7 @@ fn a_tab_change_reaches_the_wire_as_one_tabs_change() {
 
 #[test]
 fn the_tabs_read_comes_from_the_published_list() {
-    let source = include_str!("../resources/host.rs");
+    let source = include_str!("../resources/tabs.rs");
     let body = source
         .split_once("fn tabs(")
         .and_then(|(_, rest)| rest.split_once("\n}\n"))
@@ -431,6 +431,33 @@ fn a_tick_bumps_no_desktop_revision() {
             content(&state, &tabs[0]).ai.revision > loaded.ai.revision
         });
         assert_eq!(revision(), before, "the tick bumped the desktop revision");
+    });
+}
+
+#[test]
+fn a_hidden_window_lists_no_worktrees_and_still_reloads_the_tabs() {
+    with_storage(|dir| {
+        let git = Arc::new(er_git::FakeGit::default());
+        let (mut state, tabs) = fixture(dir, None, &["one"]);
+        state.ports.git = Arc::clone(&git) as Arc<dyn er_git::Git>;
+        let loaded = content(&state, &tabs[0]);
+        write_review(&loaded.context.er_dir, &loaded.context.branch_diff_hash);
+        let listings = || {
+            let calls = git.calls();
+            calls
+                .iter()
+                .filter(|call| call.starts_with("list_worktrees("))
+                .count()
+        };
+
+        tick::run_for(&state, crate::cadence::Window::Hidden);
+        wait_until("the tab's reload", || {
+            content(&state, &tabs[0]).ai.revision > loaded.ai.revision
+        });
+        assert_eq!(listings(), 0);
+
+        tick::run_for(&state, crate::cadence::Window::Unfocused);
+        assert_eq!(listings(), 1);
     });
 }
 

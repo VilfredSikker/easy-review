@@ -3,9 +3,9 @@
 //! GitHub holds the draft, so every command is a round trip. A write reads
 //! the review back, so the reply carries the view the popover renders.
 
-use crate::actor::WorkspaceDeps;
+use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::github_sync::{pr_target, pr_target_with, Fetched};
-use crate::handle::WorkspaceError;
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 
 /// The refusal for approving a PR the viewer opened, as GitHub words the rule.

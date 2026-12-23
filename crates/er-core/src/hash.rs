@@ -56,7 +56,7 @@ fn section_hashes(raw_diff: &str, wanted: Option<&HashSet<String>>) -> HashMap<S
     let mut current_wanted = false;
 
     for line in raw_diff.lines() {
-        if line.starts_with("diff --git a/") {
+        if line.starts_with("diff --git ") {
             if let Some(file) = current_file.take() {
                 if current_wanted {
                     hashes.insert(file, compute_diff_hash(&current_section));

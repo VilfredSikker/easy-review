@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -14,6 +15,7 @@ use er_service::front_end::Git;
 use er_service::front_end::TabKey;
 use er_service::{refused_as_moved, Command, RemoteTips, ReplyReceiver};
 
+use crate::cadence::{self, Window};
 use crate::profile_log;
 use crate::service::actor_key;
 use crate::state::SessionClock;
@@ -50,7 +52,10 @@ impl Watched {
 
 /// The registry's active tab once its content has loaded, with the checkout
 /// root the load's own rule finds now.
-pub fn watched(service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
+fn watched(
+    service: &ServiceHost,
+    checkout_of: impl FnOnce(TabKey, &str, &str) -> Option<String>,
+) -> Option<Watched> {
     let view = service.registry().tabs_view();
     let entry = view.active_entry()?;
     let content = service.tab_content(entry.key, &entry.descriptor)?;
@@ -62,7 +67,7 @@ pub fn watched(service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
     );
     let root = branch
         .as_deref()
-        .and_then(|branch| resolve_head_checkout(git, &tab.repo_root, branch));
+        .and_then(|branch| checkout_of(entry.key, &tab.repo_root, branch));
     Some(Watched {
         key: entry.key,
         tab: entry.descriptor.clone(),
@@ -79,12 +84,50 @@ pub fn watched(service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
 pub struct Follower {
     watched: Option<Watched>,
     reloaded_for: Option<(TabKey, Option<String>)>,
+    checkout: Option<Checkout>,
+    hidden: bool,
 }
 
+#[derive(Debug)]
+struct Checkout {
+    asked: (TabKey, String, String),
+    root: Option<String>,
+    at: Instant,
+}
+
+const RECHECK: Duration = Duration::from_secs(2);
+const RECHECK_HIDDEN: Duration = Duration::from_secs(10);
+
 impl Follower {
+    pub fn pace(&mut self, window: Window) {
+        self.hidden = window == Window::Hidden;
+    }
+
+    pub fn checkout_may_have_moved(&mut self) {
+        self.checkout = None;
+    }
+
+    fn checkout(&mut self, git: &dyn Git, asked: (TabKey, String, String)) -> Option<String> {
+        let recheck = if self.hidden { RECHECK_HIDDEN } else { RECHECK };
+        if let Some(held) = &self.checkout {
+            if held.asked == asked && held.at.elapsed() < recheck {
+                return held.root.clone();
+            }
+        }
+        let root = resolve_head_checkout(git, &asked.1, &asked.2);
+        self.checkout = Some(Checkout {
+            asked,
+            root: root.clone(),
+            at: Instant::now(),
+        });
+        root
+    }
+
     /// This turn's watched tab, with a reload posted when its checkout moved.
     pub fn next(&mut self, service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
-        self.watched = watched(service, git);
+        self.watched = watched(service, |key, repo_root, branch| {
+            self.checkout(git, (key, repo_root.to_string(), branch.to_string()))
+        });
         if let Some(moved) = self.watched.as_ref().filter(|w| w.root_moved()) {
             let asked = (moved.key, moved.root.clone());
             if self.reloaded_for.as_ref() != Some(&asked) {
@@ -144,6 +187,7 @@ pub struct Refreshes {
 struct Newest {
     send: SendRefresh,
     reply: Option<(ReplyReceiver, u8)>,
+    pending: bool,
 }
 
 impl Refreshes {
@@ -155,17 +199,19 @@ impl Refreshes {
 
     pub fn post(&self, key: TabKey, send: SendRefresh) -> bool {
         let mut keys = self.keys();
-        let reply = Some((send(), 0));
-        match keys.get_mut(&key) {
-            Some(newest) => {
-                *newest = Newest { send, reply };
-                false
-            }
-            None => {
-                keys.insert(key, Newest { send, reply });
-                true
-            }
+        if let Some(newest) = keys.get_mut(&key) {
+            newest.send = send;
+            newest.pending = true;
+            return false;
         }
+        let reply = Some((send(), 0));
+        let newest = Newest {
+            send,
+            reply,
+            pending: false,
+        };
+        keys.insert(key, newest);
+        true
     }
 
     #[cfg(test)]
@@ -178,27 +224,27 @@ impl Refreshes {
     pub fn wait(&self, key: TabKey) -> u8 {
         let mut resent = 0;
         loop {
-            let (send, (reply, tries)) = {
-                let mut keys = self.keys();
-                let Some(newest) = keys.get_mut(&key) else {
-                    return resent;
-                };
-                match newest.reply.take() {
-                    Some(reply) => (Arc::clone(&newest.send), reply),
-                    None => {
-                        keys.remove(&key);
-                        return resent;
-                    }
-                }
+            let taken = self
+                .keys()
+                .get_mut(&key)
+                .and_then(|newest| newest.reply.take());
+            let Some((reply, tries)) = taken else {
+                return resent;
             };
             let moved =
                 matches!(reply.recv(), Ok(Err(error)) if refused_as_moved(&error.to_string()));
             let mut keys = self.keys();
-            if let Some(newest) = keys.get_mut(&key) {
-                if moved && tries < REFRESH_TRIES && newest.reply.is_none() {
-                    newest.reply = Some((send(), tries + 1));
-                    resent += 1;
-                }
+            let Some(newest) = keys.get_mut(&key) else {
+                return resent;
+            };
+            if std::mem::take(&mut newest.pending) {
+                newest.reply = Some(((newest.send)(), 0));
+            } else if moved && tries < REFRESH_TRIES {
+                newest.reply = Some(((newest.send)(), tries + 1));
+                resent += 1;
+            } else {
+                keys.remove(&key);
+                return resent;
             }
         }
     }
@@ -335,10 +381,11 @@ pub fn run_active_branch_watcher(
     // Held only for its Drop side effect: dropping stops the watcher.
     let mut _watcher: Option<FileWatcher> = None;
     let mut current_key: Option<(String, String)> = None;
-    let poll_interval = std::time::Duration::from_millis(400);
     let mut follower = Follower::default();
 
     loop {
+        let window = cadence::shared().window();
+        follower.pace(window);
         let desired = follower
             .next(&watcher_service, &*watcher_git)
             .and_then(|w| w.target());
@@ -377,17 +424,25 @@ pub fn run_active_branch_watcher(
         // Drain any pending watch events. Coalesce — we only need to
         // know "something changed" to trigger one refresh.
         let mut got_event = false;
-        match rx.recv_timeout(poll_interval) {
-            Ok(WatchEvent::FilesChanged(_)) => {
-                got_event = true;
-                while let Ok(WatchEvent::FilesChanged(_)) = rx.try_recv() {}
+        let mut next = rx.recv_timeout(poll_interval(window)).ok();
+        while let Some(WatchEvent::FilesChanged(paths)) = next {
+            got_event = true;
+            if paths.iter().any(|path| path.contains("/.git/")) {
+                follower.checkout_may_have_moved();
             }
-            Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {}
+            next = rx.try_recv().ok();
         }
 
         if got_event && current_key.is_some() {
             follower.on_change(&watcher_service);
         }
+    }
+}
+
+fn poll_interval(window: Window) -> Duration {
+    match window {
+        Window::Hidden => Duration::from_secs(2),
+        Window::Focused | Window::Unfocused => Duration::from_millis(400),
     }
 }
 

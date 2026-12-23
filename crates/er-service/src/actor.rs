@@ -11,107 +11,24 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
-use er_agent::jobs::JobSink;
-use er_github::ports::Ports;
-
 use crate::tab_key::TabKey;
 use er_core::tab_identity::DiffMode;
 
 use crate::content::{ContentPatch, TabContent};
-use crate::effect::{resolve_target, LoadInput};
+use crate::deps::WorkspaceDeps;
+use crate::effect::{reload_input, resolve_target, LoadInput};
+use crate::error::WorkspaceError;
 use crate::flows::{FlowRunner, FlowsUpdate};
 use crate::github_sync::{Applied, Fetched};
-use crate::guard::{self, ActorThread};
-use crate::handle::{ActorMsg, Effected, ReplySender, WorkspaceError, WorkspaceHandle};
+use crate::guard::ActorThread;
+use crate::handle::{
+    broadcast, publish, refuse_unknown_tab, ActorMsg, Effected, ReplySender, WorkspaceHandle,
+};
 use crate::jobs::JobHost;
 use crate::protocol::{Command, Event, Reply, TabContext};
 use crate::sidecar_reload::SidecarReloads;
 use crate::workspace::{WorkspaceState, WorkspaceView};
 use crate::worktree::{Watched, Write};
-
-/// The actor's dependencies. This is the seam P45 extends: the actor takes
-/// this value rather than the ports directly, so a new dependency (the shared
-/// app registry) is added here without touching callers of [`spawn`].
-#[derive(Clone)]
-pub struct WorkspaceDeps {
-    ports: Ports,
-    jobs: Option<Arc<dyn JobSink>>,
-    post_session: Arc<Mutex<crate::github_posts::session::PostSession>>,
-    /// The process's app registry, shared by every workspace actor. Actors
-    /// read or request through it; it alone writes the app records.
-    app_registry: Option<Arc<crate::app_registry::AppRegistry>>,
-    /// The app's task host. A review flow reads it to see the host tasks
-    /// that write into its bucket (#764).
-    tasks: Option<crate::tasks::TaskHost>,
-    ui_locks: crate::ui_annotations::BucketLocks,
-}
-
-impl WorkspaceDeps {
-    pub fn new(ports: Ports) -> Self {
-        Self {
-            ports,
-            jobs: None,
-            post_session: Arc::new(Mutex::new(
-                crate::github_posts::session::PostSession::default(),
-            )),
-            app_registry: None,
-            tasks: None,
-            ui_locks: crate::ui_annotations::BucketLocks::default(),
-        }
-    }
-
-    #[must_use]
-    pub fn with_tasks(mut self, tasks: crate::tasks::TaskHost) -> Self {
-        self.tasks = Some(tasks);
-        self
-    }
-
-    pub fn tasks(&self) -> Option<&crate::tasks::TaskHost> {
-        self.tasks.as_ref()
-    }
-
-    #[must_use]
-    pub fn with_app_registry(mut self, registry: Arc<crate::app_registry::AppRegistry>) -> Self {
-        self.app_registry = Some(registry);
-        self
-    }
-
-    pub fn app_registry(&self) -> Option<&Arc<crate::app_registry::AppRegistry>> {
-        self.app_registry.as_ref()
-    }
-
-    #[must_use]
-    pub fn with_jobs(mut self, jobs: Arc<dyn JobSink>) -> Self {
-        self.jobs = Some(jobs);
-        self
-    }
-
-    pub(crate) fn jobs(&self) -> Option<Arc<dyn JobSink>> {
-        self.jobs.clone()
-    }
-
-    pub(crate) fn ui_locks(&self) -> &crate::ui_annotations::BucketLocks {
-        &self.ui_locks
-    }
-
-    /// The retry state a GitHub comment create keeps between attempts. Effects
-    /// lock it only around begin and finish; the post itself runs unlocked.
-    pub(crate) fn post_session(&self) -> &Arc<Mutex<crate::github_posts::session::PostSession>> {
-        &self.post_session
-    }
-
-    /// The ports, for use inside an off-actor effect. Every effect runs on its
-    /// own unmarked thread, so this is the path a port call must take.
-    ///
-    /// # Panics
-    ///
-    /// Panics on a workspace actor thread: a handler that reaches a port here
-    /// would block the actor on a subprocess and serialize the workspace.
-    pub fn ports(&self) -> &Ports {
-        guard::assert_off_actor();
-        &self.ports
-    }
-}
 
 /// Starts the actor for one workspace and returns its handle.
 ///
@@ -291,12 +208,6 @@ pub(crate) fn spawn_effect<R: Into<Effected>>(
     });
 }
 
-pub(crate) fn refuse_unknown_tab(reply: ReplySender) {
-    let _ = reply.send(Err(WorkspaceError::Failed(
-        "no loaded tab has that key".into(),
-    )));
-}
-
 /// Loads `key`'s content off the actor. A refresh or a mode switch starts
 /// from the content the key holds now, and is applied only over it.
 fn spawn_load(
@@ -333,32 +244,6 @@ fn spawn_load(
             ContentPatch::loaded(key, since, Box::new(loaded)),
         ))
     });
-}
-
-pub(crate) fn reload_input(content: &TabContent, mode: DiffMode) -> LoadInput {
-    let mut tab = content.tab.clone();
-    tab.mode = mode;
-    LoadInput {
-        tab,
-        auto_unmark: true,
-        recheck_branch: true,
-        fetch_pr_refs: false,
-        pr_refs_fetched: content.pr_refs_fetched,
-        prev_ai: Some(Arc::clone(&content.ai)),
-        prev_branch_diff_hash: content.diff.meta.branch_diff_hash.clone(),
-        expanded: content.diff.expanded.clone(),
-        context: content.diff.context.clone(),
-        prev_pr: Some(Arc::clone(&content.pr)),
-        refresh_pr: false,
-        adopt_head_oid: None,
-        tips: content.freshness.value.tips.clone(),
-        history: crate::history::HistoryInput::carried(content.history.clone()),
-        prev_meta: Some(Arc::clone(&content.diff.meta)),
-        committed_unpushed: content.diff.meta.committed_unpushed,
-        kept: None,
-        warmed: None,
-        background: false,
-    }
 }
 
 /// The input that shows loaded content in another view. Its reviewed marks
@@ -411,7 +296,7 @@ fn shown_place(
     state: &WorkspaceState,
     context: &TabContext,
     finding_id: &str,
-) -> Option<er_core::attach::Place> {
+) -> Option<er_core::place::Place> {
     let view = state.view();
     let content = view
         .tabs
@@ -1161,7 +1046,7 @@ fn handle_command(
                 return;
             }
             spawn_load(deps, state, tx, reply, key, move |deps, _| {
-                crate::recent_prs::opening_load(deps, key, &tab, mode)
+                crate::recent_prs::opening::opening_load(deps, key, &tab, mode)
             });
         }
         Command::RefreshDiff {
@@ -1176,7 +1061,7 @@ fn handle_command(
             spawn_load(deps, state, tx, reply, key, move |deps, content| {
                 let content = content
                     .ok_or_else(|| WorkspaceError::Failed("no loaded tab has that key".into()))?;
-                crate::recent_prs::refiling(deps, key, content);
+                crate::recent_prs::opening::refiling(deps, key, content);
                 let mut input = reload_input(content, content.tab.mode);
                 input.fetch_pr_refs = force;
                 input.refresh_pr = force;
@@ -1218,8 +1103,8 @@ fn handle_command(
             let deps = deps.clone();
             spawn_effect(tx, reply, move || {
                 let info = crate::tab_pr::read_stack(&deps, &source);
-                let branch = crate::tab_pr::viewed_branch(&content.tab);
-                let stack = Box::new(crate::content::StackRead {
+                let branch = crate::pr_stack::viewed_branch(&content.tab);
+                let stack = Box::new(crate::pr_stack::StackRead {
                     source,
                     branch,
                     info,
@@ -1261,7 +1146,7 @@ fn handle_command(
                 let patch = ContentPatch::BranchPr {
                     key,
                     number,
-                    branch: crate::tab_pr::viewed_branch(tab),
+                    branch: crate::pr_stack::viewed_branch(tab),
                     overview: Box::new(overview),
                 };
                 Ok(Effected::patched(loaded, patch))
@@ -1561,21 +1446,5 @@ fn apply(
             broadcast(subscribers, Event::CommandFailed { message });
             let _ = reply.send(Err(error));
         }
-    }
-}
-
-pub(crate) fn publish(view: &RwLock<Arc<WorkspaceView>>, state: &WorkspaceState) {
-    let next = Arc::new(state.view().clone());
-    match view.write() {
-        Ok(mut current) => *current = next,
-        // A poisoned lock still holds a complete view; refuse to blank the
-        // workspace over a writer panic.
-        Err(poisoned) => *poisoned.into_inner() = next,
-    }
-}
-
-pub(crate) fn broadcast(subscribers: &Mutex<Vec<Sender<Event>>>, event: Event) {
-    if let Ok(mut subscribers) = subscribers.lock() {
-        subscribers.retain(|sender| sender.send(event.clone()).is_ok());
     }
 }

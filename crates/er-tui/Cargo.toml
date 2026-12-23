@@ -39,6 +39,10 @@ anyhow.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
 
+[target.'cfg(unix)'.dependencies]
+# A terminal `$EDITOR` shares er's process group, and so its Ctrl-C (ADR 0073).
+signal-hook = "0.3"
+
 [dev-dependencies]
 # The gated fake agent, the adapter fixtures and the planning worker (ADR 0067).
 er-service = { path = "../er-service", features = ["test-support"] }

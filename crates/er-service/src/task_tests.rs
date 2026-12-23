@@ -363,7 +363,7 @@ fn a_fix_holds_the_tree_against_another_fix() -> anyhow::Result<()> {
                 })
             })
         };
-        let fix = crate::runs::fix::FIX_FINDINGS_COMMAND;
+        let fix = crate::runs::tree::FIX_FINDINGS_COMMAND;
         hold(fix).map_err(anyhow::Error::msg)?;
         let refused = hold(fix).err().unwrap_or_default();
         assert!(refused.contains("already"), "{refused}");

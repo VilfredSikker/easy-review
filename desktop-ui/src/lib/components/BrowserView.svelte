@@ -375,6 +375,7 @@
   };
 
   let composerOpenInPage = $state(false);
+  let pageDocument: string | null = null;
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
   /** Avoid re-arming the readiness timer on every snapshot poll. */
@@ -405,13 +406,14 @@
     }
   }
 
-  async function sendToPage(payload: Record<string, unknown>): Promise<void> {
+  async function sendToPage(payload: Record<string, unknown>, page = browser.url): Promise<boolean> {
     const tab = activeTab;
-    if (tab === null) return;
+    if (tab === null) return false;
     try {
-      await browserSendToPage(payload, tab);
+      return await browserSendToPage(payload, tab, page);
     } catch (err) {
       console.warn("[er] browserSendToPage failed", err);
+      return false;
     }
   }
 
@@ -469,9 +471,10 @@
     bbox: [number, number, number, number],
     text: string,
     elementContext: string | null,
-    selector: string | null = null,
+    selector: string | null,
+    page: string,
   ) {
-    void sendToPage({
+    const payload = {
       __er_show_popover: true,
       box: bbox,
       viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
@@ -479,7 +482,8 @@
       text,
       element_context: elementContext,
       label: elementContext,
-    });
+    };
+    void sendToPage(payload, page);
   }
 
 
@@ -501,7 +505,17 @@
       element_context: p.element_context,
       label: p.element_context,
       dom_context: p.dom_context,
+    }).then((shown) => {
+      if (!shown) composerOpenInPage = false;
     });
+  }
+
+  function onPageDocument(id: string | null) {
+    if (id === null || id === pageDocument) return;
+    pageDocument = id;
+    if (!composerOpenInPage) return;
+    composerOpenInPage = false;
+    browser.pendingIframeClick = null;
   }
 
   function closePageComposer() {
@@ -710,6 +724,7 @@
     },
     (data) => {
       if (!data.__er_ready) return false;
+      onPageDocument(stringField(data, "__er_document"));
       const readyHref = stringField(data, "href");
       if (readyHref) applyPageLocation(readyHref);
       void syncAnnotateModeToPage();
@@ -753,11 +768,12 @@
     elementContext,
     domContext,
   }: AnnotationSubmission) {
+    const page = browser.url;
     try {
       await app.cmd(
         "add_ui_annotation",
         {
-          url: pageKey(browser.url),
+          url: pageKey(page),
           selector,
           bbox,
           viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
@@ -772,7 +788,7 @@
       // `app.cmd` already reported the failure; nothing saved to show.
       return;
     }
-    showSavedPopover(bbox, text, elementContext, selector);
+    showSavedPopover(bbox, text, elementContext, selector, page);
     syncPinsToPage();
   }
 

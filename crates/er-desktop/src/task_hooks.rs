@@ -84,7 +84,7 @@ pub fn cancel_running(desktop: &DesktopState, id: &str) -> Result<(), ErError> {
 /// filed in the inbox.
 fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
     let row = task.row;
-    if er_service::tasks::committed_importance(row) {
+    if er_service::risk_reload::committed_importance(row) {
         reload_risk_rules(desktop, task.target);
         crate::resources::notice::tell(
             desktop,
@@ -111,7 +111,7 @@ fn on_finish(desktop: &DesktopState, task: &Finished<'_>) {
 /// er-service's step, as the TUI's host does.
 fn reload_risk_rules(desktop: &DesktopState, target: &BackgroundTaskTarget) {
     let service = &desktop.service;
-    let reloaded = er_service::tasks::reload_risk_rules(
+    let reloaded = er_service::risk_reload::reload_risk_rules(
         &service.registry().tabs_view(),
         target,
         &service.settings(),

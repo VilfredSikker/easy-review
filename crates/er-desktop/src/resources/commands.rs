@@ -62,7 +62,7 @@ pub fn apply_from_app(
     let notify = |level, message| {
         super::notice::emit(app, &super::notice::notice(level, message));
     };
-    let effects = super::send::Effects {
+    let effects = super::routed::Effects {
         notify: &notify,
         check_update: || super::session::app_update(super::session::app_update_cached()),
         webviews: app,

@@ -68,7 +68,7 @@ pub struct StageJob {
     remote_repo: Option<String>,
     managed_local: bool,
     prompt: String,
-    prepared_diff: bool,
+    fetch_rule: Option<String>,
     host_write_diagram: Option<HostWriteDiagram>,
     scoped_stamp: Option<ScopedRunStamp>,
     scoped_inputs: Option<Arc<ScopedInputs>>,
@@ -99,7 +99,7 @@ impl StageJob {
             target,
             execution_root,
             prompt,
-            prepared_diff,
+            prepared_diff: _,
             host_write_diagram,
             scoped_stamp,
             scoped_inputs,
@@ -115,7 +115,6 @@ impl StageJob {
             agent_cmd,
             mut config_args,
             is_claude_compatible,
-            is_codex,
             is_stream_json,
             resolved_provider_id,
             resolved_model_id,
@@ -140,12 +139,10 @@ impl StageJob {
                 }
             }
             let is_claude = er_agent::argv::agent_command_is_claude(&provider.command);
-            let is_codex = er_agent::argv::agent_command_is_codex(&provider.command);
             (
                 provider.command.clone(),
                 args,
                 is_claude,
-                is_codex,
                 provider.uses_stream_json_log(),
                 Some(provider_id),
                 resolved_model_id,
@@ -154,13 +151,11 @@ impl StageJob {
         } else {
             let cmd = config.agent.command.clone();
             let is_claude = er_agent::argv::agent_command_is_claude(&cmd);
-            let is_codex = er_agent::argv::agent_command_is_codex(&cmd);
             let family = CliFamily::detect(&cmd);
             (
                 cmd.clone(),
                 config.agent.args.clone(),
                 is_claude,
-                is_codex,
                 er_agent::argv::agent_command_uses_stream_json(&cmd),
                 None,
                 (!config.agent.model.is_empty()).then(|| config.agent.model.clone()),
@@ -193,11 +188,15 @@ impl StageJob {
             resolved_model_id.as_deref(),
             effort.as_deref(),
         );
-        if is_codex {
+        if family == er_agent::argv::CliFamily::Codex {
             er_agent::argv::inject_codex_ignore_user_config(&mut config_args);
         }
-        er_agent::argv::inject_claude_startup_trim(family, &mut config_args);
         let readonly_run = background_run_is_read_only(kind, host_write_diagram.is_some());
+        if readonly_run {
+            er_agent::argv::inject_claude_isolation(family, &mut config_args);
+        } else {
+            er_agent::argv::inject_claude_startup_trim(family, &mut config_args);
+        }
         let storage_dir = staging
             .as_ref()
             .map_or_else(|| target.er_dir.clone(), |staging| staging.path());
@@ -252,7 +251,7 @@ impl StageJob {
             remote_repo: target.remote_repo.clone(),
             managed_local: target.managed_local,
             prompt,
-            prepared_diff,
+            fetch_rule: pr_fetch_rule(target.pr_number),
             host_write_diagram,
             scoped_stamp,
             scoped_inputs,
@@ -306,7 +305,7 @@ impl StageJob {
             remote_repo,
             managed_local,
             prompt,
-            prepared_diff,
+            fetch_rule,
             host_write_diagram,
             scoped_stamp,
             scoped_inputs,
@@ -344,7 +343,11 @@ impl StageJob {
         }
 
         if is_claude_compatible {
-            let allowed = claude_allowed_tools(readonly_run, prepared_diff);
+            let allowed = claude_allowed_tools(readonly_run);
+            if let Some(rule) = fetch_rule.filter(|_| !readonly_run) {
+                agent_args.insert(0, rule);
+                agent_args.insert(0, "--allowedTools".to_string());
+            }
             for rule in allowed.iter().rev() {
                 agent_args.insert(0, rule.to_string());
                 agent_args.insert(0, "--allowedTools".to_string());
@@ -408,7 +411,8 @@ impl StageJob {
                             .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                     )
                     .collect(),
-            ),
+            )
+            .for_family(family),
             prompt,
             work_dir: work_dir.clone(),
             workload: er_agent::agent_slots::Workload::Background,
@@ -591,35 +595,25 @@ pub(crate) const CLONE_DENY_RULE: &str = "Bash(git clone*)";
 pub(crate) const READ_ONLY_TOOL_CEILING: &[&str] = &["Read", "Glob", "Grep"];
 pub(crate) const MCP_DENY_RULE: &str = "mcp__*";
 
-pub(crate) const WRITABLE_PREPARED_DIFF_TOOLS: &[&str] = &[
-    "Read",
-    "Write",
-    "Edit",
-    "Bash(grep *)",
-    "Bash(rg *)",
-    "Bash(git grep*)",
-    "Bash(git show*)",
-    "Bash(git fetch origin pull/*)",
-    "Bash(cp .er/*)",
-    "Bash(shasum*)",
-    "Bash(sha256sum*)",
-    "Bash(mkdir*)",
-    "Bash(awk*)",
-];
+// ADR 0143
 pub(crate) const WRITABLE_TOOLS: &[&str] = &[
     "Read",
     "Write",
     "Edit",
-    "Bash(gh pr *)",
+    "Grep",
+    "Glob",
     "Bash(cp .er/*)",
-    "Bash(git diff*)",
-    "Bash(git grep*)",
-    "Bash(git show*)",
-    "Bash(git fetch origin pull/*)",
     "Bash(shasum*)",
     "Bash(sha256sum*)",
     "Bash(mkdir*)",
 ];
+
+pub(crate) fn pr_fetch_rule(number: Option<u64>) -> Option<String> {
+    let number = number?;
+    Some(format!(
+        "Bash(git fetch origin pull/{number}/head:refs/er/pr-{number})"
+    ))
+}
 
 pub(crate) fn background_run_is_read_only(task_kind: &str, host_write_diagram: bool) -> bool {
     host_write_diagram || strict_read_only_label(task_kind).is_some()
@@ -665,14 +659,9 @@ pub(crate) fn inject_claude_read_only_ceiling(args: &mut Vec<String>) {
     );
 }
 
-pub(crate) fn claude_allowed_tools(
-    read_only: bool,
-    prepared_diff: bool,
-) -> &'static [&'static str] {
+pub(crate) const fn claude_allowed_tools(read_only: bool) -> &'static [&'static str] {
     if read_only {
         READ_ONLY_TOOL_CEILING
-    } else if prepared_diff {
-        WRITABLE_PREPARED_DIFF_TOOLS
     } else {
         WRITABLE_TOOLS
     }
@@ -915,9 +904,16 @@ pub(crate) fn validate_claude_read_only_launch(label: &str, args: &[String]) -> 
         "--dangerously-skip-permissions",
         "--allow-dangerously-skip-permissions",
         "--settings",
-        "--setting-sources",
         "--plugin-dir",
     ];
+    // ADR 0143
+    let sources = args
+        .iter()
+        .filter(|arg| *arg == "--setting-sources" || arg.starts_with("--setting-sources="))
+        .count();
+    if sources > 1 || (sources == 1 && values("--setting-sources") != ["user"]) {
+        anyhow::bail!("{label} rejects Claude permission and tool-list overrides");
+    }
     if overrides.iter().any(|flag| has(flag) || has_split(flag)) {
         anyhow::bail!("{label} rejects Claude permission and tool-list overrides");
     }
@@ -1200,6 +1196,129 @@ mod tests {
         });
     }
 
+    fn spawned_review_args(
+        tmp: &std::path::Path,
+        edit: fn(&mut BackgroundTaskTarget),
+    ) -> Vec<String> {
+        let (_bucket, mut target) = bucket(tmp);
+        edit(&mut target);
+        let bucket_path = target.er_dir.clone();
+        er_store::root::with_test_storage_root(tmp, || {
+            let config = claude_config();
+            let (staging, prompt) =
+                staging_for("review", "review it".to_string(), &bucket_path).unwrap();
+            let ports = er_github::ports::Ports::for_test();
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: "review",
+                    command_name: "review",
+                    target: &target,
+                    execution_root: Some(target.repo_root.clone()),
+                    prompt,
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    scoped_inputs: None,
+                    staging,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &ports.git,
+                &ports.github,
+            )
+            .unwrap();
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs: review_outputs(&er_core::hash::compute_diff_hash(DIFF)),
+                stdout: String::new(),
+            };
+            job.run(&sink, limits(), AgentRunHandle::new(), None)
+                .unwrap();
+            let specs = sink.specs.lock().unwrap();
+            specs[0].provider.args.clone()
+        })
+    }
+
+    fn allowed_rules(args: &[String]) -> Vec<&str> {
+        args.windows(2)
+            .filter(|pair| pair[0] == "--allowedTools")
+            .map(|pair| pair[1].as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_review_job_pre_approves_no_command_that_runs_another() {
+        let tmp = tempfile::tempdir().unwrap();
+        let args = spawned_review_args(tmp.path(), |_| {});
+        let rules = allowed_rules(&args);
+        for rule in &rules {
+            assert!(
+                !["awk", "gh", "rg", "grep", "git"]
+                    .iter()
+                    .any(|tool| rule.starts_with(&format!("Bash({tool}"))),
+                "pre-approved {rule}"
+            );
+        }
+        for tool in ["Read", "Write", "Edit", "Grep", "Glob"] {
+            assert!(rules.contains(&tool), "{tool} is missing from {rules:?}");
+        }
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--setting-sources" && pair[1] == "user"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--append-system-prompt" && pair[1].contains("CLAUDE.md")),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn a_review_job_may_fetch_only_its_own_pr_and_with_no_other_option() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fetches = |edit: fn(&mut BackgroundTaskTarget)| {
+            let args = spawned_review_args(tmp.path(), edit);
+            allowed_rules(&args)
+                .into_iter()
+                .filter(|rule| rule.contains("fetch"))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        let allowed = fetches(|target| {
+            target.pr_number = Some(7);
+            target.branch_label = "pr-7".into();
+        });
+        let note = er_agent::prompts::reviewed_ref_section("some-head", Some(7));
+        let asked: Vec<String> = note
+            .split('`')
+            .filter(|part| part.starts_with("git fetch"))
+            .map(|command| format!("Bash({command})"))
+            .collect();
+        assert_eq!(asked, allowed);
+        assert_eq!(allowed, ["Bash(git fetch origin pull/7/head:refs/er/pr-7)"]);
+        assert!(fetches(|_| {}).is_empty());
+    }
+
+    #[test]
+    fn a_read_only_launch_accepts_user_settings_and_nothing_wider() {
+        let launch = |extra: &[&str]| {
+            let mut args = strings(&["--print", "{prompt}"]);
+            inject_claude_read_only_ceiling(&mut args);
+            args.extend(strings(extra));
+            validate_claude_read_only_launch("Diagram", &args)
+        };
+        launch(&["--setting-sources", "user"]).expect("the engine's own source list");
+        for refused in [
+            &["--setting-sources", "user,project"][..],
+            &["--setting-sources=project"],
+            &["--setting-sources", "user", "--setting-sources", "local"],
+            &["--setting-sources"],
+        ] {
+            assert!(launch(refused).is_err(), "{refused:?} was accepted");
+        }
+    }
+
     #[test]
     fn a_host_written_diagram_reaches_the_sink_read_only() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1249,12 +1368,19 @@ mod tests {
             };
             assert_eq!(values("--allowedTools"), READ_ONLY_TOOL_CEILING, "{args:?}");
             assert_eq!(values("--tools"), ["Read,Glob,Grep"], "{args:?}");
+            assert_eq!(values("--setting-sources"), ["user"], "{args:?}");
             assert!(
                 !args.iter().any(|arg| arg.starts_with("--tools=")),
                 "{args:?}"
             );
             assert!(
                 values("--disallowedTools").contains(&MCP_DENY_RULE),
+                "{args:?}"
+            );
+            assert!(
+                !args
+                    .iter()
+                    .any(|arg| arg.starts_with("--append-system-prompt")),
                 "{args:?}"
             );
             validate_claude_read_only_launch("Diagram", args).expect("the spawned diagram argv");
@@ -1517,8 +1643,7 @@ mod tests {
 
     #[test]
     fn readonly_branches_share_the_ceiling() {
-        assert_eq!(claude_allowed_tools(true, false), READ_ONLY_TOOL_CEILING);
-        assert_eq!(claude_allowed_tools(true, true), READ_ONLY_TOOL_CEILING);
+        assert_eq!(claude_allowed_tools(true), READ_ONLY_TOOL_CEILING);
         for tool in READ_ONLY_TOOL_CEILING {
             assert!(
                 !["Write", "Edit", "NotebookEdit"].contains(tool) && !tool.starts_with("Bash"),
@@ -1618,7 +1743,7 @@ mod tests {
     fn diagram_claude_ceiling_passes_after_injection() {
         let mut args = strings(&["--print", "{prompt}"]);
         inject_claude_read_only_ceiling(&mut args);
-        for rule in claude_allowed_tools(true, true).iter().rev() {
+        for rule in claude_allowed_tools(true).iter().rev() {
             args.insert(0, rule.to_string());
             args.insert(0, "--allowedTools".to_string());
         }

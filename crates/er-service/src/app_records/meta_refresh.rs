@@ -7,9 +7,8 @@ use std::collections::HashMap;
 use std::hash::Hasher;
 use std::sync::Mutex;
 
-use crate::app_records::app_owner::ChangeHook;
 use crate::app_records::projects;
-use crate::app_records::sidebar::{BranchInfo, MetaCache, ProjectMeta, WorktreeRecord};
+use crate::app_records::sidebar::{BranchInfo, ChangeHook, MetaCache, ProjectMeta, WorktreeRecord};
 
 /// Refresh the per-project metadata cache by shelling out to git for each
 /// known project. MUST NOT hold `AppState.app` — runs on a background thread.

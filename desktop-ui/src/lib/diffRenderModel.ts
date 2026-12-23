@@ -1,5 +1,12 @@
 import { computeUnifiedPairs, splitRowsFor, unifiedPairsFor, type UnifiedPair } from "$lib/hunkPairing";
-import { lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
+import {
+  expandedLinesKey,
+  isLineExpanded,
+  NO_EXPANDED_LINES,
+  splitLineKey,
+  type ExpandedLineMap,
+} from "$lib/expandedLines";
+import { drawnText, isLongLine, lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
 import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadView } from "$lib/pageTypes";
 import { imagePreviewKey, isImagePreview } from "$lib/imagePreview";
 import type { PillarHeaderSpec } from "$lib/tourModel";
@@ -331,6 +338,7 @@ export interface RenderModelInputs {
   /** Document files shown side by side: raw unified rows in the left half. */
   sidePaths?: ReadonlySet<string>;
   sideWrapCols?: number | null;
+  expandedLines?: ExpandedLineMap;
 }
 
 export function estimateLazyStubHeight(file: FileView): number {
@@ -474,9 +482,10 @@ function computeMaxCols(file: FileView): MaxLineCols {
   return { all, left, right };
 }
 
-function contentRowHeight(text: string, wrapCols: number | null): number {
+function contentRowHeight(text: string, wrapCols: number | null, expanded: boolean): number {
   if (wrapCols === null) return LINE_HEIGHT;
-  return wrappedLineCount(text, wrapCols) * LINE_HEIGHT;
+  if (expanded) return wrappedLineCount(text, wrapCols) * LINE_HEIGHT;
+  return (wrappedLineCount(drawnText(text), wrapCols) + (isLongLine(text) ? 1 : 0)) * LINE_HEIGHT;
 }
 
 /** Fingerprint of inline threads + findings that belong to one file.
@@ -563,9 +572,11 @@ interface HunkBuild {
   side: "unified" | "split";
   bodyCols: number;
   wrapCols: number | null;
+  expandedLines: ExpandedLineMap;
   /** Shared across the file's hunks so a thread renders once per file. */
   placedThreadIds: Set<string>;
   renderedLineNums: Set<number>;
+  newNums: ReadonlySet<number | null>;
   q: HunkQuery;
 }
 
@@ -620,27 +631,27 @@ function pushUnifiedLine(b: HunkBuild, line: Line, lineIdx: number): void {
     });
     return;
   }
+  const identity = `cu:${b.filePath}:${b.hunkIdx}:${lineIdx}`;
   b.rows.push({
     type: "content-unified",
     filePath: b.filePath,
     hunkIdx: b.hunkIdx,
     lineIdx,
-    height: contentRowHeight(line.text, b.wrapCols),
-    identity: `cu:${b.filePath}:${b.hunkIdx}:${lineIdx}`,
+    height: contentRowHeight(line.text, b.wrapCols, isLineExpanded(b.expandedLines, identity, line.text)),
+    identity,
   });
   if (line.old_num !== null) b.renderedLineNums.add(line.old_num);
   if (line.new_num !== null) b.renderedLineNums.add(line.new_num);
   const ln = lineNumOf(line);
   if (ln === null) return;
 
-  const hunkLines = b.q.hunkLines;
-  const skipDel = line.kind === "del" && hunkLines.some((l) => l.new_num === ln);
+  const skipDel = line.kind === "del" && b.newNums.has(ln);
   for (const f of findingsForLine(b.q, ln, skipDel)) {
     pushFindingRow(b, f, "inline-finding", "if");
   }
   const threads = threadsForDiffLine(b.q, line).filter((t) => {
     if (threadReviewSide(t) === "old") return true;
-    return !(line.kind === "del" && hunkLines.some((l) => l.new_num === t.line));
+    return !(line.kind === "del" && b.newNums.has(t.line));
   });
   pushThreadRows(b, threads, "inline-thread", "it");
 }
@@ -668,18 +679,23 @@ function splitRowThreads(
   return collected;
 }
 
-function sideHeight(line: Line | null | undefined, wrapCols: number | null): number {
-  return line ? contentRowHeight(line.text, wrapCols) : LINE_HEIGHT;
+function sideHeight(b: HunkBuild, line: Line | null | undefined, lineKey: string): number {
+  if (!line) return LINE_HEIGHT;
+  return contentRowHeight(line.text, b.wrapCols, isLineExpanded(b.expandedLines, lineKey, line.text));
 }
 
 function pushSplitRow(b: HunkBuild, r: SplitRow, splitRowIdx: number): void {
+  const identity = `cs:${b.filePath}:${b.hunkIdx}:${splitRowIdx}`;
   b.rows.push({
     type: "content-split",
     filePath: b.filePath,
     hunkIdx: b.hunkIdx,
     splitRowIdx,
-    height: Math.max(sideHeight(r.left, b.wrapCols), sideHeight(r.right, b.wrapCols)),
-    identity: `cs:${b.filePath}:${b.hunkIdx}:${splitRowIdx}`,
+    height: Math.max(
+      sideHeight(b, r.left, splitLineKey(identity, "old")),
+      sideHeight(b, r.right, splitLineKey(identity, "new")),
+    ),
+    identity,
   });
   const leftOld = r.left?.old_num ?? null;
   const rightNew = r.right?.new_num ?? null;
@@ -793,14 +809,14 @@ function findingPlacement(file: FileView, annotationIndex: AnnotationIndex, mode
 }
 
 export function getFileBlock(input: RenderModelInputs): FileBlock {
-  const { file, mode, annotationIndex, commentVisibility } = input;
+  const { file, mode, annotationIndex, commentVisibility, expandedLines = NO_EXPANDED_LINES } = input;
   const { sideBySide, viewMode, wrapCols } = fileLayout(input);
   const bodyCols = annotationBodyCols(wrapCols, viewMode);
   const annFp = fileAnnotationFingerprint(file, annotationIndex);
   const previewKey = documentPreviewKey(file, input.previewPaths);
   const preview = previewKey !== null;
   const imageKey = imagePreviewKey(file);
-  const modelKey = `${viewMode}|${annFp}|${findingPlacement(file, annotationIndex, mode)}|${visBits(commentVisibility)}|${file.cache_key}|x${file.source_index}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}`;
+  const modelKey = `${viewMode}|${annFp}|${findingPlacement(file, annotationIndex, mode)}|${visBits(commentVisibility)}|${file.cache_key}|x${file.source_index}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}|e${expandedLinesKey(expandedLines, file.path)}`;
 
   let perFile = _blockCache.get(file.path);
   if (!perFile) {
@@ -849,8 +865,10 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
         side,
         bodyCols,
         wrapCols,
+        expandedLines,
         placedThreadIds,
         renderedLineNums: new Set<number>(),
+        newNums: new Set(hunk.lines.map((l) => l.new_num)),
         q: {
           idx: annotationIndex,
           filePath: file.path,
@@ -937,6 +955,7 @@ export interface CrossFileInputs {
   sideWrapCols?: number | null;
   /** Tour only: one header row per pillar, placed above its anchor file. */
   pillarHeaders?: readonly PillarHeaderSpec[];
+  expandedLines?: ExpandedLineMap;
 }
 
 const CROSS_FILE_LRU_LIMIT = 4;
@@ -987,7 +1006,7 @@ function crossFileIdentity(input: CrossFileInputs): string {
   const imageFingerprint = JSON.stringify(files.filter(isImagePreview).map((f) => [f.path, f.preview_key]));
   const pillarHeaders = input.pillarHeaders ?? [];
   const pillarFingerprint = pillarHeaders.length ? hashStr(JSON.stringify(pillarHeaders)) : 0;
-  return `${snapshotKey}|${viewMode}|${annotationIndex.version}|${annFp}|${visBits(commentVisibility)}|w${wrapCols ?? 0}|${filesRenderFingerprint(files)}|p${previewFingerprint}|i${imageFingerprint}|s${sideFingerprint}|sw${input.sideWrapCols ?? 0}|t${pillarFingerprint}`;
+  return `${snapshotKey}|${viewMode}|${annotationIndex.version}|${annFp}|${visBits(commentVisibility)}|w${wrapCols ?? 0}|${filesRenderFingerprint(files)}|p${previewFingerprint}|i${imageFingerprint}|s${sideFingerprint}|sw${input.sideWrapCols ?? 0}|t${pillarFingerprint}|e${expandedLinesKey(input.expandedLines ?? NO_EXPANDED_LINES)}`;
 }
 
 function buildCrossFileModel(input: CrossFileInputs, identity: string): CrossFileModel {
@@ -1015,6 +1034,7 @@ function buildCrossFileModel(input: CrossFileInputs, identity: string): CrossFil
       previewPaths: input.previewPaths,
       sidePaths: input.sidePaths,
       sideWrapCols: input.sideWrapCols,
+      expandedLines: input.expandedLines,
     });
     totalRowCount += blocks[i].rows.length;
   }

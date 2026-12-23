@@ -236,7 +236,7 @@ fn the_mark_reviewed_reports_its_median() {
             .tabs_view()
             .active
             .expect("the tab");
-        let effects = crate::resources::send::Effects {
+        let effects = crate::resources::routed::Effects {
             notify: &|_, _| {},
             check_update: || panic!("no update check in this test"),
             webviews: &crate::browser_webview::NoWebviews,

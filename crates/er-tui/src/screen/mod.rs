@@ -1,6 +1,7 @@
 //! The render seam: one read model each frame draws from, filled from the
 //! tab content the workspace publishes.
 
+pub mod findings;
 pub mod setup;
 pub mod view;
 pub mod watched;
