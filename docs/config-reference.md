@@ -83,7 +83,7 @@ The fallback used whenever `[ai_hub]` has no providers.
 | `args` | `["--print", "--output-format", "stream-json", "-p", "{prompt}"]` |
 | `model` | empty |
 
-`{prompt}` is how the prompt reaches the agent. An `args` override that omits it drops the prompt silently; nothing validates that.
+`{prompt}` marks where the prompt goes; when no argument holds it, the prompt goes last. For Claude, Codex and OpenCode, er takes that argument out and writes the prompt to the CLI's stdin, so other users of the machine cannot read it in the process list. Cursor and custom commands receive it as an argument, which any user of the machine can read; `family` on a provider makes er treat a custom command as one of the known CLIs (ADR 0144).
 
 ### `[summary]`
 

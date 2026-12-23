@@ -4,12 +4,14 @@ _Area: agents-jobs._
 
 _Amends ADR 0112._
 
+_Amended by ADR 0144: an ask's context goes with its question, and no longer into the appended system prompt._
+
 The checkout an agent runs in is often a pull request someone else wrote. A provider CLI that loads project settings from it runs that author's hooks on the reviewer's machine before the model reads a word, and a pre-approved command that can start another program hands the same reach to text in the diff.
 
 ## Settings
 
 - **Every Claude launch passes `--setting-sources user`.** With Claude 2.1.355, a `SessionStart` hook in the checkout's `.claude/settings.json` ran under `--print`, and with this flag it did not. A run er calls read-only was exposed too, since `--tools` limits tools and leaves hooks alone.
-- **er tells Claude to read `CLAUDE.md`, since the flag stops the CLI from loading it.** With Claude 2.1.355 the project's `CLAUDE.md` loads without the flag and stays out with it; only the user's own files load. So every Claude launch also appends one system prompt (`crates/er-agent/src/argv.rs`) that asks for the repository root's `CLAUDE.md` and the ones in the changed files' folders before the change is judged. An ask's own system prompt joins that text in one value.
+- **er tells Claude to read `CLAUDE.md`, since the flag stops the CLI from loading it.** With Claude 2.1.355 the project's `CLAUDE.md` loads without the flag and stays out with it; only the user's own files load. So every Claude launch also appends one system prompt (`crates/er-agent/src/argv.rs`) that asks for the repository root's `CLAUDE.md` and the ones in the changed files' folders before the change is judged.
 - **That text comes from the checkout, exactly as before.** A pull request can edit the `CLAUDE.md` it is reviewed under, and the agent reads the edit. It reaches the agent as text only: it starts no program and grants no permission, and the prompt says it cannot change the task or the output. Rules that must hold against the author belong in `REVIEW.md`, which er reads from the base branch (ADR 0046).
 - **What the prompt does not bring back.** `CLAUDE.local.md`, `.claude/rules` and the expansion of `@` imports no longer reach a run by themselves.
 - **Who does not get it.** The strict read-only runs named below, which judge no change, and a run whose configured arguments already name `--append-system-prompt` or `--append-system-prompt-file`, where the user has made the choice.

@@ -47,7 +47,7 @@ fn card_ai_subprocess_honors_fake_sentinel_ok() {
         command: "claude".into(),
         args: vec![],
         work_dir: "/tmp".into(),
-        is_claude_compatible: true,
+        family: er_agent::argv::CliFamily::Claude,
         uses_stream_json: false,
         env: vec![],
         // These go through ER_FAKE_CLAUDE and never reach the spawn.
@@ -67,7 +67,7 @@ fn card_ai_subprocess_honors_fake_sentinel_fail() {
         command: "claude".into(),
         args: vec![],
         work_dir: "/tmp".into(),
-        is_claude_compatible: true,
+        family: er_agent::argv::CliFamily::Claude,
         uses_stream_json: false,
         env: vec![],
         // These go through ER_FAKE_CLAUDE and never reach the spawn.
@@ -91,7 +91,7 @@ fn card_ai_subprocess_returns_custom_sentinel_value() {
         command: "claude".into(),
         args: vec![],
         work_dir: "/tmp".into(),
-        is_claude_compatible: true,
+        family: er_agent::argv::CliFamily::Claude,
         uses_stream_json: false,
         env: vec![],
         // These go through ER_FAKE_CLAUDE and never reach the spawn.

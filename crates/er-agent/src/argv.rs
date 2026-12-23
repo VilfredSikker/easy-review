@@ -32,6 +32,11 @@ impl CliFamily {
         }
     }
 
+    // ADR 0144
+    pub const fn reads_prompt_from_stdin(self) -> bool {
+        matches!(self, Self::Claude | Self::Codex | Self::OpenCode)
+    }
+
     pub const fn supports_claude_stream_json(self) -> bool {
         matches!(self, Self::Claude | Self::Cursor)
     }

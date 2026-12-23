@@ -214,6 +214,7 @@ impl AgentInvocation {
             timeout,
         )
         .with_env(self.env.clone())
+        .for_family(self.family)
     }
 }
 
@@ -875,8 +876,24 @@ mod tests {
                 None,
                 "/repo".into(),
             );
-            let args = crate::card_job::build_card_ai_argv(&plan, "system context", "question");
-            assert_one_system_prompt(&args);
+            let spec = crate::card_job::card_job_spec(
+                &plan,
+                plan.args.clone(),
+                OutputProtocol::Plain,
+                crate::card_job::card_prompt("system context", "question"),
+            );
+            let launched = spec.provider.with_prompt(&spec.prompt);
+            let system: Vec<_> = launched
+                .args
+                .windows(2)
+                .filter(|pair| pair[0] == "--append-system-prompt")
+                .collect();
+            assert_eq!(system.len(), 1, "{:?}", launched.args);
+            assert!(system[0][1].contains("CLAUDE.md"), "{:?}", launched.args);
+            assert_eq!(
+                launched.input(),
+                Some("system context\n\nUser request:\nquestion")
+            );
         }
     }
 

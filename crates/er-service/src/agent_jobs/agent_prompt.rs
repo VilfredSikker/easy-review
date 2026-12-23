@@ -341,7 +341,8 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                                 .map(|staging| ("ER_JOB_STAGING".to_string(), staging.path())),
                         )
                         .collect(),
-                ),
+                )
+                .for_family(family),
                 prompt: prompt_owned,
                 work_dir: work_dir.clone(),
                 workload: er_agent::agent_slots::Workload::Background,

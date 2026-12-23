@@ -355,9 +355,7 @@ impl JobRunner {
     }
 
     fn provider_for(spec: &JobSpec) -> ProviderSpec {
-        let mut provider = spec.provider.clone();
-        provider.args = substituted_args(&spec.provider.args, &spec.prompt);
-        provider
+        spec.provider.clone().with_prompt(&spec.prompt)
     }
 
     fn retryable(result: &Result<JobOutput, JobError>) -> bool {
@@ -657,18 +655,6 @@ fn forward_pipe(
     let _ = events.send(PipeEvent::Closed);
 }
 
-fn substituted_args(args: &[String], prompt: &str) -> Vec<String> {
-    let has_placeholder = args.iter().any(|arg| arg.contains("{prompt}"));
-    let mut out: Vec<String> = args
-        .iter()
-        .map(|arg| arg.replace("{prompt}", prompt))
-        .collect();
-    if !has_placeholder && !prompt.is_empty() {
-        out.push(prompt.to_string());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,16 +674,6 @@ mod tests {
             workload: Workload::Background,
             output: OutputContract::Stdout,
         }
-    }
-
-    #[test]
-    fn prompt_substitution_replaces_a_placeholder_or_appends() {
-        let replaced = substituted_args(&["run".into(), "{prompt}".into()], "hello");
-        assert_eq!(replaced, ["run", "hello"]);
-        let appended = substituted_args(&["run".into()], "hello");
-        assert_eq!(appended, ["run", "hello"]);
-        let empty = substituted_args(&["run".into()], "");
-        assert_eq!(empty, ["run"]);
     }
 
     #[cfg(unix)]

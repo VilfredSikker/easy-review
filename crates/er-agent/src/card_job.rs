@@ -1,5 +1,5 @@
 use crate::agent_slots::Workload;
-use crate::argv::agent_command_uses_stream_json;
+use crate::argv::{agent_command_uses_stream_json, CliFamily};
 use crate::decode::OutputProtocol;
 use crate::job::{JobError, JobKind, JobProgress, JobReply, JobRunner, JobSpec, OutputContract};
 use crate::provider::ProviderSpec;
@@ -31,7 +31,7 @@ pub struct CardAiInvocation {
     pub command: String,
     pub args: Vec<String>,
     pub work_dir: String,
-    pub is_claude_compatible: bool,
+    pub family: CliFamily,
     pub uses_stream_json: bool,
     pub env: Vec<(String, String)>,
     /// Wall-clock limit for this run, resolved from config when the invocation
@@ -92,7 +92,7 @@ pub fn plan_card_ai_invocation(
             config.agent.command.clone(),
             config.agent.args.clone(),
             work_dir,
-            crate::argv::CliFamily::detect(&config.agent.command),
+            CliFamily::detect(&config.agent.command),
             crate::agent_runtime::OutputProtocol::Plain,
             Vec::new(),
         ),
@@ -106,7 +106,7 @@ pub fn plan_card_ai_invocation(
 
     CardAiInvocation {
         command,
-        is_claude_compatible: family == crate::argv::CliFamily::Claude,
+        family,
         uses_stream_json,
         args,
         work_dir,
@@ -122,38 +122,27 @@ pub fn plan_card_ai_invocation(
 // read-only tool list, and the delegation above is pinned against this file's
 // former behaviour by the differential tests in that module.
 
-pub fn build_card_ai_argv(inv: &CardAiInvocation, system: &str, user: &str) -> Vec<String> {
-    let mut args = inv.args.clone();
-    let has_placeholder = args.iter().any(|a| a.contains("{prompt}"));
-    let combined_prompt = if inv.is_claude_compatible || system.is_empty() {
+// ADR 0144
+pub(crate) fn card_prompt(system: &str, user: &str) -> String {
+    if system.is_empty() {
         user.to_string()
     } else {
         format!("{system}\n\nUser request:\n{user}")
-    };
-
-    for a in args.iter_mut() {
-        if a.contains("{prompt}") {
-            *a = a.replace("{prompt}", &combined_prompt);
-        }
     }
-
-    if inv.is_claude_compatible {
-        crate::argv::append_claude_system_prompt(&mut args, system);
-    }
-    if !has_placeholder {
-        args.push(combined_prompt);
-    }
-
-    args
 }
 
-fn card_job_spec(inv: &CardAiInvocation, args: Vec<String>, protocol: OutputProtocol) -> JobSpec {
+pub(crate) fn card_job_spec(
+    inv: &CardAiInvocation,
+    args: Vec<String>,
+    protocol: OutputProtocol,
+    prompt: String,
+) -> JobSpec {
     JobSpec {
         kind: JobKind::CardReply,
         provider: ProviderSpec::new(inv.command.clone(), args, protocol, inv.timeout)
-            .with_env(inv.env.clone()),
-        // `build_card_ai_argv` already carries the system/user prompt.
-        prompt: String::new(),
+            .with_env(inv.env.clone())
+            .for_family(inv.family),
+        prompt,
         work_dir: inv.work_dir.clone(),
         // The card path has always drawn from the background workload.
         workload: Workload::Background,
@@ -183,14 +172,14 @@ pub fn run_card_ai_subprocess(
         });
     }
 
-    let mut args = build_card_ai_argv(inv, system, user);
+    let mut args = inv.args.clone();
     if let Some(model) = model_override.filter(|m| !m.trim().is_empty()) {
-        if inv.is_claude_compatible && !args.iter().any(|a| a == "--model") {
+        if inv.family == CliFamily::Claude && !args.iter().any(|a| a == "--model") {
             args.push("--model".to_string());
             args.push(model.to_string());
         }
     }
-    let stream_json = if inv.is_claude_compatible {
+    let stream_json = if inv.family == CliFamily::Claude {
         ensure_claude_stream_json(&mut args)
     } else {
         inv.uses_stream_json
@@ -201,7 +190,7 @@ pub fn run_card_ai_subprocess(
         OutputProtocol::Plain
     };
 
-    let spec = card_job_spec(inv, args, protocol);
+    let spec = card_job_spec(inv, args, protocol, card_prompt(system, user));
     let runner = JobRunner::new(inv.slot_cap, inv.slot_ceiling);
     let (tx, drain) = match progress {
         Some(sink) => {
@@ -290,44 +279,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn build_card_ai_argv_codex_combines_system_without_claude_flag() {
-        let inv = CardAiInvocation {
-            command: "codex".into(),
-            args: vec!["exec".into(), "{prompt}".into()],
-            work_dir: "/repo".into(),
-            is_claude_compatible: false,
-            uses_stream_json: false,
-            env: vec![],
-            timeout: std::time::Duration::from_mins(15),
-            slot_cap: 3,
-            slot_ceiling: 6,
-        };
-        let args = build_card_ai_argv(&inv, "system context", "how does this work?");
-        assert!(!args.iter().any(|a| a == "--append-system-prompt"));
-        assert!(args.iter().any(|a| {
-            a.contains("system context") && a.contains("User request:\nhow does this work?")
-        }));
-    }
-
-    #[test]
-    fn build_card_ai_argv_claude_uses_append_system_prompt() {
-        let inv = CardAiInvocation {
-            command: "claude".into(),
-            args: vec!["--print".into(), "-p".into(), "{prompt}".into()],
-            work_dir: "/repo".into(),
-            is_claude_compatible: true,
-            uses_stream_json: false,
-            env: vec![],
-            timeout: std::time::Duration::from_mins(15),
-            slot_cap: 3,
-            slot_ceiling: 6,
-        };
-        let args = build_card_ai_argv(&inv, "system context", "how does this work?");
-        assert!(args
-            .windows(2)
-            .any(|pair| { pair[0] == "--append-system-prompt" && pair[1] == "system context" }));
-        assert!(args.iter().any(|a| a == "how does this work?"));
-        assert!(!args.iter().any(|a| a.contains("User request:")));
+    fn an_ask_keeps_its_context_and_question_out_of_the_arguments() {
+        for (command, family, args) in [
+            (
+                "claude",
+                CliFamily::Claude,
+                &["--print", "-p", "{prompt}"][..],
+            ),
+            ("codex", CliFamily::Codex, &["exec", "{prompt}"]),
+            ("opencode", CliFamily::OpenCode, &["run", "{prompt}"]),
+        ] {
+            let inv = CardAiInvocation {
+                command: command.into(),
+                args: args.iter().map(ToString::to_string).collect(),
+                work_dir: "/repo".into(),
+                family,
+                uses_stream_json: false,
+                env: vec![],
+                timeout: std::time::Duration::from_mins(15),
+                slot_cap: 3,
+                slot_ceiling: 6,
+            };
+            let prompt = card_prompt("system context", "how does this work?");
+            let spec = card_job_spec(&inv, inv.args.clone(), OutputProtocol::Plain, prompt);
+            let launched = spec.provider.with_prompt(&spec.prompt);
+            assert!(
+                !launched
+                    .args
+                    .iter()
+                    .any(|arg| arg.contains("system context") || arg.contains("how does")),
+                "{command}: {:?}",
+                launched.args
+            );
+            assert_eq!(
+                launched.input(),
+                Some("system context\n\nUser request:\nhow does this work?"),
+                "{command}"
+            );
+        }
+        assert_eq!(card_prompt("", "only this"), "only this");
     }
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -371,9 +361,11 @@ mod tests {
     fn a_card_reply_strips_an_inherited_github_token() {
         let _serial = crate::agent_slots::test_serial();
         let inv = fake_claude(r#"printf '{"type":"result","result":"%s"}\n' "${GH_TOKEN-unset}""#);
-        assert!(card_job_spec(&inv, Vec::new(), OutputProtocol::Plain)
-            .provider
-            .strips_github_token());
+        assert!(
+            card_job_spec(&inv, Vec::new(), OutputProtocol::Plain, String::new())
+                .provider
+                .strips_github_token()
+        );
         let previous = std::env::var_os("GH_TOKEN");
         std::env::set_var("GH_TOKEN", "inherited");
         let reply = run_card_ai_subprocess(&inv, "", "", None, None, None);
@@ -390,7 +382,7 @@ mod tests {
             command: "sh".into(),
             args: vec!["-c".into(), script.into()],
             work_dir: std::env::temp_dir().display().to_string(),
-            is_claude_compatible: true,
+            family: CliFamily::Claude,
             uses_stream_json: false,
             env: vec![],
             // Short enough that the drain test's planted run times out

@@ -46,7 +46,8 @@ pub(crate) fn arena_job(
             command.protocol,
             command.timeout,
         )
-        .with_env(command.env),
+        .with_env(command.env)
+        .for_family(command.family),
         prompt: prompt.to_string(),
         work_dir: work_dir.to_string(),
         workload: Workload::Arena,
