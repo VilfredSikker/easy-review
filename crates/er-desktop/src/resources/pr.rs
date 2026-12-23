@@ -11,7 +11,6 @@ use er_protocol::{
     Ack, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
     TabPr,
 };
-use er_service::front_end::tab_identity::TabIdentity;
 use er_service::front_end::TabKey;
 use er_service::{pr_resource, pr_version, resolve_tab_key, TabEntry};
 
@@ -92,19 +91,7 @@ pub fn status_key(desktop: &DesktopState, key: TabKey) -> Option<(String, String
     let tabs = desktop.service.registry().tabs_view();
     let entry = tabs.tabs.iter().find(|entry| entry.key == key)?;
     let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
-    status_key_of_tab(desktop, &content.tab.identity())
-}
-
-pub fn status_key_of_tab(
-    desktop: &DesktopState,
-    tab: &TabIdentity<'_>,
-) -> Option<(String, String, u64)> {
-    let numbered_view = tab.pr_number.is_some() && tab.local_branch_view.is_some();
-    let origin = numbered_view
-        .then(|| super::tabs::repo_slug(desktop, tab.repo_root))
-        .flatten();
-    let cache = desktop.app_owner.pr_cache().lock().ok()?;
-    super::github_status_key::resolve_github_status_key_for(tab, origin.as_deref(), &cache)
+    super::github_status_key::status_key_of_tab(desktop, &content.tab.identity())
 }
 
 pub fn active_status_key(desktop: &DesktopState) -> Option<(String, String, u64)> {

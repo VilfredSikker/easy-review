@@ -143,7 +143,9 @@ pub(super) fn tabs(desktop: &DesktopState) -> (u64, Resource) {
         .iter()
         .map(|entry| {
             let content = desktop.service.tab_content(entry.key, &entry.descriptor);
-            er_service::live_tab_row(entry, content.as_deref(), |root| repo_slug(desktop, root))
+            er_service::live_tab_row(entry, content.as_deref(), |root| {
+                super::github_status_key::repo_slug(desktop, root)
+            })
         })
         .collect();
     let plain = er_service::tabs_resource(&view);
@@ -163,12 +165,6 @@ pub(super) fn tabs(desktop: &DesktopState) -> (u64, Resource) {
 
 pub(super) fn tabs_version(desktop: &DesktopState) -> u64 {
     tabs(desktop).0
-}
-
-pub(super) fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
-    let ports = &desktop.ports;
-    let (owner, repo) = ports.github.get_repo_info(&*ports.git, root).ok()?;
-    Some(format!("{owner}/{repo}"))
 }
 
 fn tabs_moved(desktop: &DesktopState, created: Option<String>) -> Ack {

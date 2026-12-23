@@ -4,9 +4,30 @@
 use std::collections::HashMap;
 
 use er_service::app_records::sidebar::PrInfo;
+use er_service::front_end::tab_identity::TabIdentity;
+
+use crate::state::DesktopState;
+
+pub(super) fn repo_slug(desktop: &DesktopState, root: &str) -> Option<String> {
+    let ports = &desktop.ports;
+    let (owner, repo) = ports.github.get_repo_info(&*ports.git, root).ok()?;
+    Some(format!("{owner}/{repo}"))
+}
+
+pub fn status_key_of_tab(
+    desktop: &DesktopState,
+    tab: &TabIdentity<'_>,
+) -> Option<(String, String, u64)> {
+    let numbered_view = tab.pr_number.is_some() && tab.local_branch_view.is_some();
+    let origin = numbered_view
+        .then(|| repo_slug(desktop, tab.repo_root))
+        .flatten();
+    let cache = desktop.app_owner.pr_cache().lock().ok()?;
+    resolve_github_status_key_for(tab, origin.as_deref(), &cache)
+}
 
 pub fn resolve_github_status_key_for(
-    tab: &er_service::front_end::tab_identity::TabIdentity<'_>,
+    tab: &TabIdentity<'_>,
     origin: Option<&str>,
     pr_cache: &HashMap<String, Vec<PrInfo>>,
 ) -> Option<(String, String, u64)> {

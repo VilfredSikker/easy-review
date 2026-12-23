@@ -289,7 +289,7 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
         .tab_content(key, &active.tab)
         .unwrap_or(content);
     let tab = &synced.tab;
-    let status_key = super::pr::status_key_of_tab(state, &tab.identity());
+    let status_key = super::github_status_key::status_key_of_tab(state, &tab.identity());
     Ok(Synced {
         reviewed_cleared,
         repo_root: tab.repo_root.clone(),
