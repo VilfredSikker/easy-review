@@ -12,6 +12,11 @@ DMG_DIR="$BUNDLE_ROOT/dmg"
 : "${ER_SKIP_DMG:=1}"
 : "${ER_SKIP_OPEN_APP:=1}"
 
+# ADR 0146
+if [[ "$ER_SKIP_DMG" == "1" ]]; then
+  export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-thin}"
+fi
+
 "$ROOT/scripts/cargo-gc.sh" --quiet
 cd "$ROOT/crates/er-desktop"
 

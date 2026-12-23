@@ -49,6 +49,11 @@ if ! tauri_version="$(cargo tauri --version 2>/dev/null)" \
   cargo install tauri-cli --version '^2' --locked
 fi
 
+if ! cargo nextest --version >/dev/null 2>&1; then
+  echo "install-deps: installing the test runner (cargo-nextest)…" >&2
+  cargo install cargo-nextest --locked
+fi
+
 echo "install-deps: fetching locked Rust workspace dependencies…" >&2
 (cd "$root" && cargo fetch --locked)
 

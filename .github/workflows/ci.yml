@@ -57,6 +57,8 @@ jobs:
               - 'rust-toolchain.toml'
               - 'clippy.toml'
               - 'clippy-warning-budget.json'
+              - '.config/nextest.toml'
+              - 'scripts/rust-tests.sh'
             ui:
               - *ci
               - 'desktop-ui/**'
@@ -100,7 +102,10 @@ jobs:
         timeout-minutes: 5
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9.154
+      - run: ./scripts/rust-tests.sh
       # A test that writes into the tree leaves it dirty. A stray ts-rs export
       # lands in an untracked bindings/ directory that no diff of the generated
       # TypeScript would see.
@@ -109,7 +114,7 @@ jobs:
           status="$(git status --porcelain)"
           if [ -n "$status" ]; then
             echo "$status"
-            echo "::error::cargo test changed or created files in the tree"
+            echo "::error::the tests changed or created files in the tree"
             exit 1
           fi
 
@@ -140,11 +145,19 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      # ESLint keys a cached result on the file and the config, not on the code
+      # of a custom rule, so a change to either starts an empty cache.
+      - uses: actions/cache@v4
+        with:
+          path: desktop-ui/.tmp/.eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-
       # The ratchet gate (ADR 0038), the type check (bun's test runner does
       # not type-check, so a renamed field passes the tests), then the suite
       # they protect: scripts and the desktop unit tests (the IPC allowlist
       # test among them).
-      - run: bun run lint --no-cache
+      - run: bun run lint
       - run: bun run check
       - run: bun run test
 
