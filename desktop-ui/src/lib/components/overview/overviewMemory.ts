@@ -19,6 +19,7 @@ export interface MemoryView {
 
 const SOURCES: Record<MemoryRow["source"], { label: string; title: string }> = {
   user: { label: "You", title: "Written by a person" },
+  agent: { label: "Agent", title: "Proposed by an agent; off until you turn it on" },
   setup: { label: "Setup", title: "Taken from the repo's instruction files by repo setup" },
   learned: { label: "Learned", title: "Condensed from repeated dismissals; off until you turn it on" },
   other: { label: "Other", title: "Written by a newer er; kept as it is" },

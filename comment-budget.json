@@ -246,7 +246,7 @@
   },
   "crates/er-desktop/src/resources/content_routes.rs": {
     "comment": {
-      "count": 44
+      "count": 41
     }
   },
   "crates/er-desktop/src/resources/diff.rs": {
@@ -261,7 +261,7 @@
   },
   "crates/er-desktop/src/resources/github_status_key.rs": {
     "comment": {
-      "count": 13
+      "count": 8
     }
   },
   "crates/er-desktop/src/resources/github_writes.rs": {

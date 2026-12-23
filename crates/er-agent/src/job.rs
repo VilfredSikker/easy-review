@@ -1295,7 +1295,7 @@ mod tests {
             "{setup} sleep 30 & echo $! > '{pid}.tmp'; mv '{pid}.tmp' '{pid}'; printf ready",
             pid = pid_file.display()
         );
-        let mut spec = prompt_spec("sh", vec!["-c".into(), script], dir);
+        let mut spec = prompt_spec("bash", vec!["-c".into(), script], dir);
         spec.provider.timeout = Duration::from_secs(20);
         let stop = AgentRunHandle::new();
         let handle = Arc::clone(&stop);
@@ -1387,6 +1387,7 @@ mod tests {
         assert_eq!(output.text, "ready");
         assert_eq!(agent_slots::active_count(), 0, "the slot leaked");
         assert_progress_closed(&run.progress);
+        assert!(pid_alive(&run.pid), "the child never left the group");
     }
 
     #[cfg(unix)]

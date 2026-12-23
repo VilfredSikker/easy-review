@@ -168,12 +168,20 @@ default key starts it. The desktop focuses "Not now". The TUI ignores every key
 for 700 ms after the offer opens, so a key already on its way is not taken as a
 yes, and then starts it only on `Y`, which no normal-mode key uses; Enter starts
 a run only from a panel the person opened from the hub, which checks the
-repository again. Closing the offer dismisses it; so does starting a run. The
-dismissal lives in the service process, not on disk: no stored place records
-"not now" per repository, and adding one is a store-format change the owner has
-not decided, so a dismissed offer comes back the next time er starts. A desktop
-"Not now" also hides that repository's later offers in that window until er
-restarts.
+repository again. Closing the offer dismisses it; so does starting a run. A
+desktop "Not now" also hides that repository's later offers in that window
+until er restarts.
+
+*2026-12-22:* "Not now" outlives a restart. The owner chose a small marker file
+per repository, so no existing file changes: a `setup-dismissal` artifact,
+version 1, in `setup-dismissal.json` beside the repo profile, under the same
+storage slug. It holds the repository and the time. While it is there er makes
+no offer for that repository, neither the first-open one nor the changed-file
+one; the "Repo setup" row in the hub still shows the state and still starts a
+run. A setup run that finishes, in the app or from `er setup`, removes the
+marker, so an instruction file changed after that is offered again. A run that
+fails leaves it. A marker er cannot read counts as absent: the cost is one
+repeated offer, not a lost one.
 
 A run started in the app is the `setup` task (ADR 0074), started by the service
 from the plan it showed, so the front ends write nothing themselves (ADR 0073).

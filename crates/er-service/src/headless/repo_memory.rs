@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use er_core::clock::now_rfc3339;
-use er_core::memory::{fresh_user_entry_id, MemoryEntry, MemoryOrigin, MemorySource};
+use er_core::memory::{fresh_agent_entry_id, MemoryEntry, MemoryOrigin, MemorySource};
 use er_store::kinds::memory::{read_memory, try_update_memory};
 use er_store::ArtifactStore;
 
@@ -53,7 +53,7 @@ pub fn propose_memory_entries(
     let proposed: Vec<MemoryEntry> = cleaned
         .into_iter()
         .map(|text| MemoryEntry {
-            id: fresh_user_entry_id(),
+            id: fresh_agent_entry_id(),
             text,
             source: MemorySource::User,
             origin: MemoryOrigin::User,

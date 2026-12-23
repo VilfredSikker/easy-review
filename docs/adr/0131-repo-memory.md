@@ -113,6 +113,14 @@ entry that is neither enabled nor edited, so a person turning off a user entry
 must also mark it `edited`, as rejecting a learned entry already does, or it
 counts toward the cap; the Memory page must keep to this rule.
 
+*2026-12-22:* The owner decided how a proposal is marked: its id starts with
+`agent-`, where a person's own entry starts with `user-`. The id is already
+free text, so no stored field holds a new kind of value and an older build
+reads the entry as before. The mark stays when a person enables the entry, so
+the Memory page keeps naming the agent as its source; after an edit the page
+shows "Edited", as for a learned entry. A proposal written before this has a
+`user-` id and still shows as a person's.
+
 ## The condense rule
 
 A learned entry comes from a deterministic host rule, with no agent job and no
