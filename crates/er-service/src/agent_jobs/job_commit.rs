@@ -415,7 +415,7 @@ fn commit_merged<T: er_core::job_merge::MergeById<Slot = ()>>(
     Ok((store.path(&key).to_string_lossy().into_owned(), dropped))
 }
 
-// ADR 0142
+// ADR 0112
 fn merged_summary(
     staging: &str,
     staged: String,
@@ -458,6 +458,9 @@ fn merged_body(base: &str, staged: String, current: &str) -> Option<String> {
     let base = base.trim_end();
     if current.trim_end() == base {
         return Some(staged);
+    }
+    if base.is_empty() {
+        return Some(format!("{}\n{staged}", current.trim_end()));
     }
     staged
         .strip_prefix(base)
@@ -1263,6 +1266,11 @@ diff --git a/src/a.rs b/src/a.rs
                     format!("{review}\n\n{OLD}\n"),
                     "A newer review.\n".to_string(),
                     "A newer review.\n\nRefresh.\n".to_string(),
+                ),
+                (
+                    format!("{OLD}\n"),
+                    "A newer review.\n".to_string(),
+                    "A newer review.\nRefresh.\n".to_string(),
                 ),
             ] {
                 with_summary_bucket(|bucket| {
