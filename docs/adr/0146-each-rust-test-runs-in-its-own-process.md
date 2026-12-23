@@ -17,4 +17,5 @@ The Rust suite took 148 s on four cores, and the TUI's 418 tests took 67 s of it
 ## Consequences
 
 - A test cannot rely on state another test left in the process. One that passes under nextest can still fail under `cargo test`, where the locks matter, so the locks stay.
+- CI's build cache is keyed on `Cargo.toml` as well. Its own key leaves out the profiles, so after a profile change it would restore a build cargo cannot use and never save the new one.
 - `cargo test` still works and runs the same tests.
