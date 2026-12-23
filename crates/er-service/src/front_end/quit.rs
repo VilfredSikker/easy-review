@@ -9,13 +9,20 @@ pub enum EndSignals {
 
 #[cfg(unix)]
 pub fn stop_on_signal(ends: EndSignals, leave: impl FnOnce() + Send + 'static) {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    use std::io::IsTerminal;
 
-    let signal = match ends {
-        EndSignals::Terminal => SIGHUP,
-        EndSignals::Command => SIGINT,
-    };
-    let Ok(mut signals) = signal_hook::iterator::Signals::new([signal, SIGTERM]) else {
+    let mut ending = vec![SIGTERM];
+    if ends == EndSignals::Command {
+        ending.extend([SIGINT, SIGQUIT]);
+    }
+    if ends == EndSignals::Terminal
+        || std::io::stdout().is_terminal()
+        || std::io::stderr().is_terminal()
+    {
+        ending.push(SIGHUP);
+    }
+    let Ok(mut signals) = signal_hook::iterator::Signals::new(ending) else {
         return;
     };
     std::thread::spawn(move || {

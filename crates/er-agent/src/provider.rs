@@ -74,9 +74,11 @@ impl ProviderSpec {
             .enumerate()
             .filter(|(_, arg)| arg.contains(PROMPT_SLOT));
         let slot = slots.next().map(|(at, arg)| (at, arg.clone()));
-        let one_word =
-            slots.next().is_none() && slot.as_ref().is_none_or(|(_, arg)| !arg.starts_with('-'));
-        if !self.prompt_on_stdin || !one_word {
+        let movable = slots.next().is_none()
+            && slot
+                .as_ref()
+                .is_none_or(|(at, arg)| arg == PROMPT_SLOT || self.is_free_text(*at));
+        if !self.prompt_on_stdin || !movable {
             self.args = substituted_args(&self.args, prompt);
             return self;
         }
@@ -88,6 +90,13 @@ impl ProviderSpec {
             None => prompt.to_string(),
         });
         self
+    }
+
+    fn is_free_text(&self, at: usize) -> bool {
+        let before = at.checked_sub(1).and_then(|at| self.args.get(at));
+        let after_a_flag = before
+            .is_some_and(|arg| arg.starts_with('-') && !["-p", "--print"].contains(&arg.as_str()));
+        !after_a_flag && self.args.get(at).is_some_and(|arg| !arg.starts_with('-'))
     }
 
     pub fn input(&self) -> Option<&str> {
@@ -251,9 +260,34 @@ mod tests {
             assert_eq!(given.args, ["-p", "hello"], "{program}");
             assert_eq!(given.input(), None, "{program}");
         }
-        let flagged = spec("claude", &["--print", "--task={prompt}"]).with_prompt("hello");
-        assert_eq!(flagged.args, ["--print", "--task=hello"]);
-        assert_eq!(flagged.input(), None);
+    }
+
+    #[test]
+    fn a_prompt_inside_a_flags_value_stays_where_the_user_put_it() {
+        for (program, args, given_args) in [
+            (
+                "claude",
+                &["--print", "--task={prompt}"][..],
+                &["--print", "--task=hello"][..],
+            ),
+            (
+                "codex",
+                &["exec", "-c", "note={prompt}"],
+                &["exec", "-c", "note=hello"],
+            ),
+            (
+                "claude",
+                &["-c", "claude -p '{prompt}'"],
+                &["-c", "claude -p 'hello'"],
+            ),
+        ] {
+            let given = spec(program, args).with_prompt("hello");
+            assert_eq!(given.args, given_args);
+            assert_eq!(given.input(), None);
+        }
+        let after_a_switch = spec("codex", &["exec", "--json", "{prompt}"]).with_prompt("hello");
+        assert_eq!(after_a_switch.args, ["exec", "--json"]);
+        assert_eq!(after_a_switch.input(), Some("hello"));
     }
 
     #[test]

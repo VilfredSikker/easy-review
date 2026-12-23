@@ -307,39 +307,6 @@ fn explicit_runtime_model_overrides_the_default_for_one_invocation() {
 }
 
 #[test]
-fn codex_card_prompt_combines_system_without_claude_flag() {
-    let config = codex_config();
-    let task = AgentTaskKind::CardReply;
-    let invocation = resolve_invocation(
-        &config,
-        AgentInvocationRequest {
-            selection: AgentSelection::Runtime {
-                provider_id: Some("codex"),
-                model_id: Some("gpt-5.6-terra"),
-            },
-            task: &task,
-            effort: None,
-            effort_override: None,
-            work_dir: "/repo".into(),
-            access: AgentAccessProfile::ReadOnly,
-            live_logs: false,
-        },
-    )
-    .unwrap();
-    let args = build_argv(
-        &invocation,
-        AgentPrompt {
-            system: Some("system context"),
-            user: "question",
-        },
-    );
-    assert!(!args.iter().any(|arg| arg == "--append-system-prompt"));
-    assert!(args
-        .iter()
-        .any(|arg| { arg.contains("system context") && arg.contains("User request:\nquestion") }));
-}
-
-#[test]
 fn claude_invocation_injects_tools_effort_and_live_protocol() {
     let mut config = ErConfig::default();
     crate::config::supplement_ai_hub(&mut config.ai_hub);

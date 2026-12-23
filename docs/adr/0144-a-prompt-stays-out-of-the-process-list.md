@@ -8,7 +8,7 @@ Any user of a machine can list another user's processes with their arguments. A 
 
 ## Decision
 
-- **er writes the prompt to the CLI's stdin when the CLI is known to read it there: Claude, Codex and OpenCode.** `ProviderSpec::with_prompt` is the one place that decides, and every agent job goes through it. The argument that holds `{prompt}` is removed from the list, with any words around it moved to stdin too. The configured `args` keep their meaning, so no saved config changes.
+- **er writes the prompt to the CLI's stdin when the CLI is known to read it there: Claude, Codex and OpenCode.** `ProviderSpec::with_prompt` is the one place that decides, and every agent job goes through it. The argument that holds `{prompt}` is removed from the list, with any words around it moved to stdin too. The configured `args` keep their meaning, so no saved config has to change.
 - **The provider's family decides, and a wrapper that names a family must pass stdin on.** `exec claude "$@"` does.
 - **An ask's context goes in front of its question for every CLI.** Claude used to get it through `--append-system-prompt`, which is an argument. A file would have kept the system role, at the cost of a second private file whose life has to outlast a CLI that er stops reading early. The other CLIs already took the context this way.
 
@@ -16,7 +16,7 @@ Any user of a machine can list another user's processes with their arguments. A 
 
 - **Cursor keeps its prompt as an argument.** Its documentation shows only that form, and er could not confirm that `agent --print` reads a prompt from stdin alone. If it does not, every Cursor review would fail. Once `echo "Reply with ok" | agent --print --trust` is seen to answer, adding Cursor to `CliFamily::reads_prompt_from_stdin` closes the gap.
 - **A custom command keeps its prompt as an argument**, because er cannot know what it reads. Setting `family` on the provider opts it in, along with the rest of that family's flags.
-- **An argument that starts with `-` and holds `{prompt}` stays as written**, since removing it would drop the flag.
+- **A `{prompt}` that is part of a flag's value, or that appears in two arguments, stays as written**, as in `-c note={prompt}`: removing it would break the flag. An argument that is only `{prompt}` always moves.
 - The other arguments (model, tools, folders) stay visible.
 
 ## Evidence

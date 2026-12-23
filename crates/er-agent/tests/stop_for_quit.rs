@@ -50,6 +50,14 @@ fn alive(pid: &str) -> bool {
     !stat.is_empty() && !stat.starts_with('Z')
 }
 
+fn ends_soon(pid: &str, what: &str) {
+    let started = Instant::now();
+    while alive(pid) {
+        assert!(started.elapsed() < Duration::from_secs(5), "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn quitting_kills_every_run_with_its_children_starts_no_more_and_records_no_outcome() {
     let dir = tempfile::tempdir().unwrap();
@@ -59,11 +67,21 @@ fn quitting_kills_every_run_with_its_children_starts_no_more_and_records_no_outc
         &format!("sleep 300 & echo $! > '{}'; wait", child.display()),
         dir.path(),
     );
+    let left = dir.path().join("left");
+    let leader = dir.path().join("leader");
+    let finished = job(
+        &format!(
+            "sleep 300 & echo $! > '{}'; echo $$ > '{}'",
+            left.display(),
+            leader.display()
+        ),
+        dir.path(),
+    );
     let waiting = job(&format!("touch '{}'", queued.display()), dir.path());
 
     let (outcomes, ended) = channel();
     let mut handles = Vec::new();
-    for spec in [running, waiting] {
+    for (spec, slots) in [(running, 1), (waiting, 1), (finished, 2)] {
         let handle = AgentRunHandle::new();
         handles.push(handle.clone());
         let outcomes = outcomes.clone();
@@ -73,7 +91,7 @@ fn quitting_kills_every_run_with_its_children_starts_no_more_and_records_no_outc
                 progress: None,
                 timer: None,
             };
-            let result = JobRunner::new(1, 1).run_controlled(&spec, run);
+            let result = JobRunner::new(slots, slots).run_controlled(&spec, run);
             let _ = outcomes.send(result.is_ok());
         });
         if handles.len() == 1 {
@@ -81,17 +99,14 @@ fn quitting_kills_every_run_with_its_children_starts_no_more_and_records_no_outc
         }
     }
 
+    let (left, leader) = (pid_in(&left), pid_in(&leader));
+    ends_soon(&leader, "the finished run's shell never ended");
+    assert!(alive(&left));
+
     stop_all_for_quit();
 
-    let pid = pid_in(&child);
-    let started = Instant::now();
-    while alive(&pid) {
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "the agent's child outlived the quit"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    ends_soon(&pid_in(&child), "the agent's child outlived the quit");
+    ends_soon(&left, "a finished run's leftover outlived the quit");
     assert!(
         ended.recv_timeout(Duration::from_secs(1)).is_err(),
         "a worker recorded an outcome while er was quitting"

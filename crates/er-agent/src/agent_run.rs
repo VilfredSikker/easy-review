@@ -4,7 +4,7 @@
 use std::process::Stdio;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 #[derive(Debug)]
@@ -85,11 +85,13 @@ pub struct AgentRunHandle {
 }
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
+static SPAWNING: RwLock<()> = RwLock::new(());
 static RUNS: Mutex<Vec<Weak<AgentRunHandle>>> = Mutex::new(Vec::new());
 
 // ADR 0145
 pub fn stop_all_for_quit() {
     QUITTING.store(true, Ordering::SeqCst);
+    drop(SPAWNING.write().unwrap_or_else(|e| e.into_inner()));
     let runs: Vec<_> = RUNS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -99,6 +101,7 @@ pub fn stop_all_for_quit() {
     for run in &runs {
         if run.pid.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
             run.kill();
+            run.kill_leftover_group();
         }
     }
 }
@@ -199,31 +202,23 @@ impl AgentRunHandle {
         use std::os::unix::process::CommandExt;
         #[cfg(any(test, feature = "test-support"))]
         refuse_real_cli(cmd)?;
+        let _spawning = SPAWNING.read().unwrap_or_else(|e| e.into_inner());
         refuse_while_quitting()?;
         cmd.process_group(0);
         let child = cmd.spawn()?;
         *self.pgid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id() as i32);
         self.record_pid(&child);
-        self.keep_unless_quitting(child)
+        Ok(child)
     }
 
     #[cfg(not(unix))]
     pub fn spawn(&self, cmd: &mut Command) -> anyhow::Result<Child> {
         #[cfg(any(test, feature = "test-support"))]
         refuse_real_cli(cmd)?;
+        let _spawning = SPAWNING.read().unwrap_or_else(|e| e.into_inner());
         refuse_while_quitting()?;
         let child = cmd.spawn()?;
         self.record_pid(&child);
-        self.keep_unless_quitting(child)
-    }
-
-    fn keep_unless_quitting(&self, mut child: Child) -> anyhow::Result<Child> {
-        if let Err(quitting) = refuse_while_quitting() {
-            self.kill();
-            let _ = child.kill();
-            let _ = self.wait_for(child);
-            return Err(quitting);
-        }
         Ok(child)
     }
 

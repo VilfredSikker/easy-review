@@ -1,8 +1,8 @@
 use crate::argv::{
-    append_claude_system_prompt, apply_opencode_readonly_spawn,
-    apply_opencode_readonly_storage_spawn, apply_opencode_spawn, apply_readonly_spawn,
-    extend_provider_model_args, inject_agent_storage_access, inject_claude_startup_trim,
-    inject_codex_ignore_user_config, inject_provider_effort, ProviderFamily,
+    apply_opencode_readonly_spawn, apply_opencode_readonly_storage_spawn, apply_opencode_spawn,
+    apply_readonly_spawn, extend_provider_model_args, inject_agent_storage_access,
+    inject_claude_startup_trim, inject_codex_ignore_user_config, inject_provider_effort,
+    ProviderFamily,
 };
 use anyhow::{Context, Result};
 use er_core::accepted_validation::AcceptedValidationDraft;
@@ -415,42 +415,6 @@ fn has_option_value(args: &[String], option: &str, value: &str) -> bool {
         .any(|pair| pair[0] == option && pair[1] == value)
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct AgentPrompt<'a> {
-    pub system: Option<&'a str>,
-    pub user: &'a str,
-}
-
-#[expect(
-    clippy::literal_string_with_formatting_args,
-    reason = "{prompt} is a deliberate template placeholder, substituted via .replace()"
-)]
-pub fn build_argv(invocation: &AgentInvocation, prompt: AgentPrompt<'_>) -> Vec<String> {
-    let mut args = invocation.args.clone();
-    let has_placeholder = args.iter().any(|arg| arg.contains("{prompt}"));
-    let combined = match (invocation.family, prompt.system) {
-        (CliFamily::Claude, _) | (_, None) => prompt.user.to_string(),
-        (_, Some(system)) => format!("{system}\n\nUser request:\n{}", prompt.user),
-    };
-
-    for arg in &mut args {
-        if arg.contains("{prompt}") {
-            *arg = arg.replace("{prompt}", &combined);
-        }
-    }
-
-    if invocation.family == CliFamily::Claude {
-        if let Some(system) = prompt.system {
-            append_claude_system_prompt(&mut args, system);
-        }
-    }
-
-    if !has_placeholder {
-        args.push(combined);
-    }
-    args
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArtifactContract {
     None,
@@ -832,37 +796,6 @@ mod tests {
         let codex = hub_with("codex", "codex", &["exec", "{prompt}"]);
         let args = resolved(&codex, AgentAccessProfile::ReadOnly).args;
         assert_eq!(conventions_in(&args), 0, "{args:?}");
-    }
-
-    #[test]
-    fn a_system_prompt_joins_the_conventions_and_the_question_stays() {
-        for template in [&["--print", "-p", "{prompt}"][..], &["--print"]] {
-            let invocation = resolved(
-                &hub_with("claude", "claude", template),
-                AgentAccessProfile::ReadOnly,
-            );
-            let args = build_argv(
-                &invocation,
-                AgentPrompt {
-                    system: Some("system context"),
-                    user: "question",
-                },
-            );
-            assert_one_system_prompt(&args);
-        }
-    }
-
-    fn assert_one_system_prompt(args: &[String]) {
-        let system: Vec<&String> = args
-            .iter()
-            .enumerate()
-            .filter(|(_, arg)| *arg == "--append-system-prompt")
-            .filter_map(|(index, _)| args.get(index + 1))
-            .collect();
-        assert_eq!(system.len(), 1, "{args:?}");
-        assert!(system[0].contains("CLAUDE.md"), "{args:?}");
-        assert!(system[0].contains("system context"), "{args:?}");
-        assert_eq!(args.iter().filter(|arg| *arg == "question").count(), 1);
     }
 
     #[test]
