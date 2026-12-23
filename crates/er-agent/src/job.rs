@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::agent_run::AgentRunHandle;
+use crate::agent_run::{self, AgentRunHandle};
 use crate::agent_slots::{self, Workload};
 use crate::agent_timing::AgentRunTimer;
 use crate::decode::{decode_final_text, is_final_result_line, OutputProtocol};
@@ -141,6 +141,12 @@ impl JobRunner {
     }
 
     pub fn run(&self, spec: &JobSpec) -> Result<JobOutput, JobError> {
+        let result = self.run_once(spec);
+        agent_run::hold_while_quitting();
+        result
+    }
+
+    fn run_once(&self, spec: &JobSpec) -> Result<JobOutput, JobError> {
         let _slot = agent_slots::acquire_blocking(spec.workload, self.slot_cap, self.ceiling);
         let provider = Self::provider_for(spec);
         let output = provider::run(&provider, &spec.work_dir)?;
@@ -154,6 +160,12 @@ impl JobRunner {
     }
 
     pub fn run_controlled(&self, spec: &JobSpec, run: JobRun<'_>) -> Result<JobOutput, JobError> {
+        let result = self.run_with_retries(spec, run);
+        agent_run::hold_while_quitting();
+        result
+    }
+
+    fn run_with_retries(&self, spec: &JobSpec, run: JobRun<'_>) -> Result<JobOutput, JobError> {
         let JobRun {
             handle,
             progress,
@@ -268,6 +280,16 @@ impl JobRunner {
     }
 
     pub fn run_until_result(
+        &self,
+        spec: &JobSpec,
+        progress: Option<SyncSender<JobProgress>>,
+    ) -> Result<JobReply, JobError> {
+        let result = self.read_until_result(spec, progress);
+        agent_run::hold_while_quitting();
+        result
+    }
+
+    fn read_until_result(
         &self,
         spec: &JobSpec,
         progress: Option<SyncSender<JobProgress>>,

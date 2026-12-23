@@ -10,6 +10,7 @@
 //! where a reviewer reads it. Each submodule is named after the engine module
 //! its items come from; none re-exports a whole module.
 
+pub mod quit;
 pub mod watched;
 
 pub use crate::store_registry::FrontEnd;

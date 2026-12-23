@@ -972,6 +972,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error building tauri application");
 
+    er_service::front_end::quit::stop_on_signal(
+        er_service::front_end::quit::EndSignals::Command,
+        || {},
+    );
     tauri_app.run(move |handle, event| {
         #[cfg(not(target_os = "macos"))]
         let _ = handle;
@@ -983,6 +987,8 @@ fn main() {
                     map.clear();
                 }
             }
+            // ADR 0145
+            tauri::RunEvent::Exit => er_service::front_end::quit::stop_all_for_quit(),
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
                 has_visible_windows,
