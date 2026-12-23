@@ -2,7 +2,7 @@
 
 _Area: agents-jobs._
 
-_Amended by ADR 0141: the fetch a review job may run is one exact command, and the tool list names no command that can run another._
+_Amended by ADR 0143: the fetch a review job may run is one exact command, and the tool list names no command that can run another._
 
 An agent CLI runs with the process's own permissions on a prompt that carries untrusted diff text, and the review bucket it would write is read live by both front ends and edited by the person while the job runs. So a job never writes the bucket. Each file-producing job gets its own staging directory (`crates/er-agent/src/job_staging.rs`); its prompt is re-pointed there, the inputs it reads are copied in, and after the run the host parses the staged files, applies the same version, diff-hash and required-file checks the upload path applies, and commits them through the store under one scope lock. A malformed or stale output fails the job with a reason that names the check, and the stored artifacts are left as they were. Diagram and importance runs write nothing at all: they print their result, and the host validates and commits it (ADR 0022).
 

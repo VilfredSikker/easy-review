@@ -552,6 +552,8 @@ pub enum Command {
     RunValidate {
         tab: TabKey,
         scope: String,
+        #[serde(default)]
+        accepted_only: bool,
     },
     FixFindings {
         tab: TabKey,

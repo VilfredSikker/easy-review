@@ -685,6 +685,7 @@ fn every_task_kind_maps_to_a_job_kind() {
         (AgentTaskKind::Questions, JobKind::Questions),
         (AgentTaskKind::Summary, JobKind::Summary),
         (AgentTaskKind::ValidateReview, JobKind::ValidateReview),
+        (AgentTaskKind::ValidateAccepted, JobKind::ValidateAccepted),
         (AgentTaskKind::ValidateComments, JobKind::ValidateComments),
         (AgentTaskKind::CardReply, JobKind::CardReply),
         (AgentTaskKind::ArenaRound, JobKind::ArenaRound),

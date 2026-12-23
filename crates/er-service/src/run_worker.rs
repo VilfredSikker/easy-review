@@ -281,18 +281,12 @@ fn flow_command(inputs: &FlowInputs, request: FlowRequest) -> Result<FlowCommand
             finding_ids,
         } => {
             let view = inputs.handle.view();
-            let current = view
-                .review_flow(&er_dir)
-                .and_then(|live| live.run_targets.iter().find(|(id, _)| *id == run_id))
-                .map(|(_, target)| AcceptanceDiff {
-                    target: target.clone(),
-                    diff: current_review_diff(
-                        ports,
-                        inputs.contents.iter().map(AsRef::as_ref),
-                        target,
-                    )
-                    .map_err(|error| format!("{error:#}")),
-                });
+            let current = crate::flows::acceptance_target(&view, &er_dir, &run_id).map(|target| {
+                let diff =
+                    current_review_diff(ports, inputs.contents.iter().map(AsRef::as_ref), &target)
+                        .map_err(|error| format!("{error:#}"));
+                AcceptanceDiff { target, diff }
+            });
             FlowCommand::AcceptFindings {
                 er_dir,
                 run_id,

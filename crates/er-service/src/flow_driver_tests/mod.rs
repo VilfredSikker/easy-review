@@ -10,7 +10,7 @@ use er_core::config::ErConfig;
 use er_core::review_flow::ReviewFlow;
 use er_github::ports::Ports;
 
-use super::{FlowRunner, Flows};
+use super::{FlowRunner, SharedFlows};
 use crate::deps::WorkspaceDeps;
 use crate::handle::ActorMsg;
 use crate::protocol::FlowContext;
@@ -47,7 +47,7 @@ impl Harness {
         self.actor.try_recv().ok()
     }
 
-    pub(super) fn flows(&self) -> MutexGuard<'_, Flows> {
+    pub(super) fn flows(&self) -> MutexGuard<'_, SharedFlows> {
         self.runner.lock()
     }
 
@@ -65,37 +65,37 @@ impl Harness {
 
     pub(super) fn start(&self, scope: &str) -> Result<()> {
         let mut guard = self.flows();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
         flows.start_review_flow(host, scope)
     }
 
     pub(super) fn start_full(&self, scope: &str) -> Result<()> {
         let mut guard = self.flows();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
         flows.start_full_review_flow(host, scope)
     }
 
     pub(super) fn confirm(&self, er_dir: &str) -> Result<()> {
         let mut guard = self.flows();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
         flows.confirm_review_flow(host, er_dir)
     }
 
     pub(super) fn rerun(&self, er_dir: &str) -> Result<()> {
         let mut guard = self.flows();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
         flows.rerun_review_flow(host, er_dir, "branch")
     }
 
     pub(super) fn cancel(&self, er_dir: &str) -> bool {
         let mut guard = self.flows();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
         flows.cancel_review_flow(host, er_dir)
     }
 
     pub(super) fn advance(&self) {
         let mut guard = self.flows();
-        let Flows { flows, host } = &mut *guard;
+        let SharedFlows { flows, host, .. } = &mut *guard;
         flows.advance_review_flows(host);
     }
 

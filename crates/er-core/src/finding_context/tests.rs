@@ -156,3 +156,21 @@ fn agent_written_context_is_dropped_on_every_path_that_stamps_none() {
     stamp_findings(files.iter_mut(), DIFF);
     assert_no_context(&files["src/absent.rs"][0], "file absent from the diff");
 }
+
+#[test]
+fn anchor_at_takes_new_side_lines_only() {
+    let file = parse_diff(
+        "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,3 +1,2 @@\n keep\n-gone\n-gone too\n+added\n",
+    )
+    .remove(0);
+    assert_eq!(anchor_at(&file, 1).unwrap().line_content, "keep");
+    let added = anchor_at(&file, 2).unwrap();
+    assert_eq!(added.line_content, "added");
+    assert_eq!(added.context_before, ["keep", "gone", "gone too"]);
+    assert_eq!(
+        anchor_at(&file, 3),
+        None,
+        "a deleted line is not on the new side"
+    );
+    assert_eq!(anchor_at(&file, 50), None);
+}

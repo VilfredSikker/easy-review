@@ -135,6 +135,7 @@ impl Sources<'_> {
         build_findings_projection(ProjectionInputs {
             general,
             accepted,
+            accepted_outcomes: &[],
             experts: self.experts,
             professor: self.professor,
             arbiter: None,

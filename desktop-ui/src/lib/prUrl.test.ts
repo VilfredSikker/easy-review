@@ -38,6 +38,7 @@ function minimalSnapshot(overrides: Partial<PageView>): PageView {
       file_risks: [],
       has_review_json: false,
       eligible_comment_count: 0,
+      accepted_to_validate: 0,
       triage: null,
     },
     pr: null,

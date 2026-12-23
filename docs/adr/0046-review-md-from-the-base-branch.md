@@ -24,4 +24,4 @@ ADR 0023 keeps prompts compiled in. The instructions that say how to use the fil
 - A `REVIEW.md` change takes effect only after it merges to the base branch.
 - Each review spawn costs one `git ls-tree` plus one `git cat-file` per file found.
 - Any read failure means no file, never a failed review.
-- `CLAUDE.md` is outside this rule: an agent reads it from the checkout, so the change under review can edit it. A Claude run reads it because er's launch asks it to (ADR 0141).
+- `CLAUDE.md` is outside this rule: an agent reads it from the checkout, so the change under review can edit it. A Claude run reads it because er's launch asks it to (ADR 0143).

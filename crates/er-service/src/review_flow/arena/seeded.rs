@@ -203,6 +203,7 @@ pub fn build_seeded_run(
         base_branch: params.base_branch,
         scope: params.scope,
         diff_hash: params.diff_hash,
+        view_diff_hash: None,
         created_at: er_core::clock::now_rfc3339(),
         completed_at: None,
         status: RunStatus::Queued,

@@ -8,6 +8,8 @@ _Amended by ADR 0066: providers come from the accepted-findings artifact alone, 
 
 _Amended by ADR 0105: a person's dismiss removes an accepted row and a resolve sets its flag, so acceptance is no longer the only writer._
 
+_Amended by ADR 0142: a later check of an accepted row is kept beside it, in its own record._
+
 ## Context
 
 ADR 0024 had acceptance merge a run's kept findings into `review.json` and

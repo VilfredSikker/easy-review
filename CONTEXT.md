@@ -293,7 +293,10 @@ _Avoid_: class, bug type
 **Review flow**:
 The default AI review whose triage picks a depth and lenses, whose finders run,
 and whose arbiter grades their findings. A run is bound to its starting diff
-hash. Deep requires cost confirmation and explicit result acceptance.
+hash. Deep requires cost confirmation and explicit result acceptance, which
+stays open after the head moves; findings accepted then are marked as from an
+earlier review until Validate checks them. See
+[`docs/adr/0141`](./docs/adr/0141-a-deep-result-is-accepted-after-the-head-moves.md).
 _Avoid_: pipeline, auto-review, full review
 
 **PR bot**:

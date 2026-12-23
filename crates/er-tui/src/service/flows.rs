@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use er_service::front_end::ai::review_flow::{FlowState, ReviewFlow};
-use er_service::front_end::review_flow_driver::ReviewFlowResults;
+use er_service::front_end::review_flow_driver::{EarlierDeepRun, ReviewFlowResults};
 use er_service::{FlowRequest, LiveReviewFlow, Reply, ServiceHost, TabContent, WorkspaceError};
 
 use crate::input::keys::OverlayAction;
@@ -41,6 +41,7 @@ pub struct FlowFacts {
     live: Option<Box<LiveReviewFlow>>,
     has_diff: bool,
     rounds_counted: bool,
+    earlier: Vec<EarlierDeepRun>,
 }
 
 impl FlowFacts {
@@ -56,6 +57,15 @@ impl FlowFacts {
                 .rounds
                 .as_ref()
                 .is_some_and(|rounds| !rounds.rounds.is_empty()),
+            earlier: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_earlier(self, earlier: Vec<&EarlierDeepRun>) -> Self {
+        Self {
+            earlier: earlier.into_iter().cloned().collect(),
+            ..self
         }
     }
 }
@@ -154,7 +164,21 @@ pub fn rows(facts: &FlowFacts) -> Vec<Row> {
             Act::Progress(er_dir.clone()),
         ));
     }
-    if facts.rounds_counted && !running && !awaiting && !draining {
+    let idle = !running && !awaiting && !draining;
+    for earlier in facts.earlier.iter().filter(|_| idle) {
+        let started: String = earlier.created_at.chars().take(16).collect();
+        let about = format!(
+            "{} findings waiting to accept from the Deep review of {} UTC · open results",
+            earlier.awaiting_accept,
+            started.replace('T', " ")
+        );
+        let act = Act::Results {
+            er_dir: earlier.er_dir.clone(),
+            run_id: earlier.run_id.clone(),
+        };
+        rows.push(("Earlier Deep results", about, true, act));
+    }
+    if facts.rounds_counted && idle {
         let about = format!(
             "Review every file of the active {} diff again, past the round cap",
             facts.scope
@@ -203,9 +227,23 @@ impl Ask {
         reply: Result<Reply, WorkspaceError>,
     ) -> (Option<String>, Option<(String, String)>) {
         let said = match (self, reply) {
-            (Self::Accept { er_dir, run_id }, Ok(Reply::FlowAccepted { accepted })) => {
+            (
+                Self::Accept { er_dir, run_id },
+                Ok(Reply::FlowAccepted {
+                    accepted,
+                    earlier_head,
+                }),
+            ) => {
                 let reread = Some((er_dir.clone(), run_id.clone()));
-                return (Some(format!("Accepted {accepted} finding(s)")), reread);
+                let from = if earlier_head {
+                    " from an earlier head; run Validate to check them"
+                } else {
+                    ""
+                };
+                return (
+                    Some(format!("Accepted {accepted} finding(s){from}")),
+                    reread,
+                );
             }
             (Self::Accept { .. }, Ok(_)) => return (None, None),
             (Self::Start | Self::Rerun, Err(WorkspaceError::RoundRefused(refused))) => {
@@ -421,6 +459,7 @@ mod tests {
             live: None,
             has_diff: true,
             rounds_counted,
+            earlier: Vec::new(),
         }
     }
 
@@ -452,6 +491,74 @@ mod tests {
                 scope: "branch".into(),
                 full: true
             })
+        );
+    }
+
+    #[test]
+    fn an_earlier_deep_run_gets_a_row_that_opens_its_results() {
+        let earlier = EarlierDeepRun {
+            er_dir: "/bucket".into(),
+            run_id: "deep-1".into(),
+            created_at: "2026-12-01T10:30:00Z".into(),
+            awaiting_accept: 3,
+        };
+        let older = EarlierDeepRun {
+            run_id: "deep-0".into(),
+            awaiting_accept: 1,
+            ..earlier.clone()
+        };
+        let shown = rows(&facts(false).with_earlier(vec![&earlier, &older]));
+        let offered: Vec<_> = shown
+            .iter()
+            .filter(|row| row.0 == "Earlier Deep results")
+            .collect();
+        assert_eq!(offered.len(), 2);
+        assert!(offered[1].1.starts_with("1 findings"), "{}", offered[1].1);
+        let row = offered[0];
+        assert!(
+            row.1.starts_with("3 findings") && row.1.contains("2026-12-01 10:30 UTC"),
+            "{}",
+            row.1
+        );
+        assert_eq!(
+            row.3,
+            Act::Results {
+                er_dir: "/bucket".into(),
+                run_id: "deep-1".into()
+            }
+        );
+        let mut waiting = facts(false).with_earlier(vec![&earlier]);
+        let mut flow = ReviewFlow::new("a newer diff");
+        flow.state = FlowState::AwaitingConfirmation;
+        waiting.live = Some(Box::new(LiveReviewFlow {
+            er_dir: "/bucket".into(),
+            flow,
+            draining: false,
+            run_targets: Vec::new(),
+            rerun_stages: Vec::new(),
+        }));
+        assert!(rows(&waiting)
+            .iter()
+            .all(|row| row.0 != "Earlier Deep results"));
+    }
+
+    #[test]
+    fn an_acceptance_from_an_earlier_head_points_at_validate() {
+        let said = |earlier_head| {
+            let ask = Ask::Accept {
+                er_dir: "/bucket".into(),
+                run_id: "deep-1".into(),
+            };
+            ask.landed(Ok(Reply::FlowAccepted {
+                accepted: 2,
+                earlier_head,
+            }))
+            .0
+        };
+        assert_eq!(said(false).as_deref(), Some("Accepted 2 finding(s)"));
+        assert_eq!(
+            said(true).as_deref(),
+            Some("Accepted 2 finding(s) from an earlier head; run Validate to check them")
         );
     }
 }

@@ -12,8 +12,12 @@ mod view;
 
 pub use host::{ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease, StageCompletion};
 pub use record::{flow_from_record, holder_of, rerun_plan, task_from_stage};
-pub use results::{flow_run_results, ReviewFlowResultFinding, ReviewFlowResults};
+pub use results::{
+    earlier_deep_runs, flow_run_results, run_target, EarlierDeepRun, FlowAcceptance,
+    ReviewFlowResultFinding, ReviewFlowResults,
+};
 pub use rounds::RoundRefused;
+pub(crate) use view::branch_execution_root;
 pub use view::{
     cached_diff_matches_scope, filtered_review_diff, review_flow_inputs, review_md_source,
     shows_target, ReviewedTab,
@@ -61,6 +65,7 @@ pub struct ReviewFlowContext {
     branch_ref: String,
     base_branch: String,
     raw_diff: String,
+    view_diff_hash: String,
     review_md: Option<String>,
     memory: Option<String>,
     config: ErConfig,
@@ -141,6 +146,7 @@ impl ReviewFlows {
             branch_ref,
             base_branch,
             raw_diff,
+            view_diff_hash,
             owned_rules,
             review_md_source,
         } = host.review_flow_inputs(scope)?;
@@ -254,6 +260,7 @@ impl ReviewFlows {
                 branch_ref,
                 base_branch,
                 raw_diff,
+                view_diff_hash,
                 review_md: review_md.clone(),
                 memory: memory.clone(),
                 config,
@@ -334,6 +341,7 @@ impl ReviewFlows {
                 branch_ref,
                 base_branch,
                 raw_diff,
+                view_diff_hash,
                 review_md: review_md.clone(),
                 memory: memory.clone(),
                 config,
@@ -442,6 +450,7 @@ impl ReviewFlows {
                 branch_ref,
                 base_branch,
                 raw_diff,
+                view_diff_hash,
                 review_md: review_md.clone(),
                 memory: memory.clone(),
                 config,
@@ -1087,6 +1096,7 @@ impl ReviewFlows {
             base_branch: context.base_branch.clone(),
             scope: context.arena_scope,
             diff_hash: flow.diff_hash.clone(),
+            view_diff_hash: Some(context.view_diff_hash.clone()),
             review_hash: String::new(),
             raw_diff: context.raw_diff.clone(),
             arbiter: Some(arbiter),
@@ -1466,6 +1476,7 @@ mod tests {
             branch_ref: "feature".into(),
             base_branch: "main".into(),
             raw_diff: String::new(),
+            view_diff_hash: String::new(),
             review_md: None,
             memory: None,
             model_pools: resolve_review_models(&config.ai_hub).unwrap(),

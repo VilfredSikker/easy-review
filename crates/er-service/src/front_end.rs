@@ -30,6 +30,7 @@ pub mod agent_prompt {
 }
 
 pub mod ai {
+    pub use er_core::accepted_validation::rows_to_check;
     pub use er_core::ai_state::{
         find_finding_thread_root, min_trust_for, project_visible_findings, strip_diff_links,
         AiState, PanelContent, ReviewFocus,
@@ -194,7 +195,7 @@ pub mod review_export {
 }
 
 pub mod review_flow_driver {
-    pub use crate::review_flow::driver::ReviewFlowResults;
+    pub use crate::review_flow::driver::{EarlierDeepRun, ReviewFlowResults};
 }
 
 /// The desktop audits its own composition: the shared kinds and its app

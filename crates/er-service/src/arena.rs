@@ -28,19 +28,26 @@ fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {
     WorkspaceError::Failed(format!("{context}: {error:#}"))
 }
 
+struct ArenaDiff {
+    raw: String,
+    view_hash: String,
+}
+
 fn raw_diff(
     ports: &Ports,
     arena: &ArenaContext,
     scope: ArenaScope,
     files: Option<&[String]>,
-) -> Result<String, WorkspaceError> {
+) -> Result<ArenaDiff, WorkspaceError> {
     let mut tab = arena.tab.clone();
     tab.scope = arena::scope_git_mode(scope).to_string();
     let raw = crate::annotations::fetch_raw_with(ports, &tab)?;
-    Ok(match files {
+    let view_hash = er_core::hash::compute_diff_hash(&raw);
+    let raw = match files {
         Some(paths) if !paths.is_empty() => er_core::diff::filter_raw_diff_by_paths(&raw, paths),
         _ => raw,
-    })
+    };
+    Ok(ArenaDiff { raw, view_hash })
 }
 
 /// The bucket lease a standalone arena action holds until its last run
@@ -86,14 +93,15 @@ fn review_md(ports: &Ports, arena: &ArenaContext, raw_diff: &str) -> Option<Stri
     er_github::review_md::collect(&*ports.git, &*ports.github, &source, raw_diff)
 }
 
-fn inputs(ports: &Ports, arena: &ArenaContext, raw_diff: String) -> ArenaRunInputs {
+fn inputs(ports: &Ports, arena: &ArenaContext, diff: ArenaDiff) -> ArenaRunInputs {
     ArenaRunInputs {
         repo_root: arena.tab.repo_root.clone(),
         er_dir: arena.tab.er_dir.clone(),
         branch_ref: arena.branch_ref.clone(),
         base_branch: arena.tab.base_branch.clone(),
-        review_md: review_md(ports, arena, &raw_diff),
-        raw_diff,
+        review_md: review_md(ports, arena, &diff.raw),
+        raw_diff: diff.raw,
+        view_diff_hash: diff.view_hash,
         reviewed_ref_note: None,
     }
 }
@@ -122,7 +130,7 @@ pub fn estimate(
     arena: &ArenaContext,
     plan: &Estimate<'_>,
 ) -> Result<ArenaDiffPreview, WorkspaceError> {
-    let raw = raw_diff(ports, arena, plan.scope, plan.files)?;
+    let raw = raw_diff(ports, arena, plan.scope, plan.files)?.raw;
     arena::build_arena_diff_preview(
         &arena.config,
         &raw,
@@ -138,7 +146,7 @@ pub fn estimate_batch(
     arena: &ArenaContext,
     params: &ArenaBatchStartParams,
 ) -> Result<ArenaDiffPreview, WorkspaceError> {
-    let raw = raw_diff(ports, arena, params.scope, params.files.as_deref())?;
+    let raw = raw_diff(ports, arena, params.scope, params.files.as_deref())?.raw;
     let hub = &arena.config.ai_hub;
     let models: Vec<_> = params
         .groups
@@ -223,13 +231,13 @@ pub(crate) fn run(
         ArenaCommand::StartRun { arena, params } => {
             arena::check_bucket_admission(&arena.tab.er_dir)
                 .map_err(|error| failed("admit the run", error))?;
-            let raw = raw_diff(deps.ports(), &arena, params.scope, params.files.as_deref())?;
-            let workflow = standalone_workflow(&arena.tab.er_dir, &raw)?;
+            let diff = raw_diff(deps.ports(), &arena, params.scope, params.files.as_deref())?;
+            let workflow = standalone_workflow(&arena.tab.er_dir, &diff.raw)?;
             let config = (*arena.config).clone();
             let run_id = arena::start_arena_run(
                 controls,
                 config,
-                inputs(deps.ports(), &arena, raw),
+                inputs(deps.ports(), &arena, diff),
                 params,
                 Some(workflow),
             )
@@ -241,13 +249,13 @@ pub(crate) fn run(
         ArenaCommand::StartBatch { arena, params } => {
             arena::check_bucket_admission(&arena.tab.er_dir)
                 .map_err(|error| failed("admit the runs", error))?;
-            let raw = raw_diff(deps.ports(), &arena, params.scope, params.files.as_deref())?;
-            let workflow = standalone_workflow(&arena.tab.er_dir, &raw)?;
+            let diff = raw_diff(deps.ports(), &arena, params.scope, params.files.as_deref())?;
+            let workflow = standalone_workflow(&arena.tab.er_dir, &diff.raw)?;
             let config = (*arena.config).clone();
             let run_ids = arena::start_arena_batch(
                 controls,
                 config,
-                inputs(deps.ports(), &arena, raw),
+                inputs(deps.ports(), &arena, diff),
                 params,
                 Some(workflow),
             )
@@ -358,6 +366,7 @@ fn validate_findings(
         base_branch: arena.tab.base_branch.clone(),
         scope: ArenaScope::Branch,
         review_hash: diff_hash.clone(),
+        view_diff_hash: None,
         diff_hash,
         raw_diff: raw,
         arbiter: None,

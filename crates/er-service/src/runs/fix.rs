@@ -91,11 +91,21 @@ struct FixPromptParams<'a> {
 }
 
 fn finding_block(index: usize, path: &str, f: &Finding) -> String {
-    let location = match (f.line_start, f.line_end) {
+    let lines = |start: Option<usize>, end: Option<usize>| match (start, end) {
         (Some(a), Some(b)) if b > a => format!("{path}, L{a}–{b}"),
         (Some(a), _) => format!("{path}, L{a}"),
         (None, _) => format!("{path} (the file as a whole)"),
     };
+    let mut location = match f.placed() {
+        Some(placed) => lines(placed.line_start, placed.line_end),
+        None => format!(
+            "{}, but that code has moved or is gone",
+            lines(f.line_start, f.line_end)
+        ),
+    };
+    if f.earlier_review {
+        location.push_str(" (from a review of an earlier version; check that it still applies)");
+    }
     let mut block = format!(
         "Finding {n} (id {id}, {severity})\nLocation: {location}\nTitle: {title}\n",
         n = index + 1,
@@ -331,5 +341,40 @@ mod tests {
         assert!(text.contains("Do not commit, push, stash, switch branches or reset"));
         assert!(text.contains("Do not write anything under the review tool's storage directory"));
         assert!(!text.contains("more open must-fix findings"));
+    }
+
+    #[test]
+    fn a_moved_or_lost_finding_points_the_agent_at_where_it_is_now() {
+        let mut ai = state(json!([
+            {"id": "f1", "severity": "high", "title": "moved", "line_start": 40},
+            {"id": "f2", "severity": "high", "title": "lost", "line_start": 41}
+        ]));
+        let rows = &mut ai
+            .review
+            .as_mut()
+            .unwrap()
+            .files
+            .get_mut("src/a.rs")
+            .unwrap()
+            .findings;
+        rows[0].earlier_review = true;
+        rows[0].place = er_core::place::Place::Moved {
+            hunk_index: Some(1),
+            line_start: 80,
+            line_end: None,
+        };
+        rows[1].place = er_core::place::Place::Detached {
+            reason: er_core::place::DetachReason::LineGone,
+        };
+        let moved = finding_block(0, "src/a.rs", &rows[0]);
+        assert!(
+            moved.contains("Location: src/a.rs, L80 (from a review"),
+            "{moved}"
+        );
+        let lost = finding_block(1, "src/a.rs", &rows[1]);
+        assert!(
+            lost.contains("L41, but that code has moved or is gone"),
+            "{lost}"
+        );
     }
 }

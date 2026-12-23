@@ -1,5 +1,5 @@
 use super::job_commit::commit_error;
-use super::stage_job::{debug_agent_log_enabled, CLONE_DENY_RULE, DEBUG_LOG_FILE};
+use super::stage_job::{debug_agent_log_enabled, pr_fetch_rule, CLONE_DENY_RULE, DEBUG_LOG_FILE};
 use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, PrPostTarget};
 use anyhow::{Context, Result};
 use er_agent::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
@@ -9,7 +9,7 @@ use er_agent::provider::ProviderSpec;
 
 pub(crate) const BACKGROUND_PROGRESS_CAPACITY: usize = 256;
 
-// ADR 0141
+// ADR 0143
 const TAB_TOOLS: &[&str] = &[
     "Read",
     "Write",
@@ -21,6 +21,16 @@ const TAB_TOOLS: &[&str] = &[
     "Bash(sha256sum*)",
     "Bash(mkdir*)",
 ];
+
+fn tab_tools(name: &str, pr_number: Option<u64>) -> Vec<String> {
+    let fetch = match name {
+        "validate-accepted" => pr_fetch_rule(pr_number),
+        _ => None,
+    };
+    (TAB_TOOLS.iter().map(|rule| (*rule).to_string()))
+        .chain(fetch)
+        .collect()
+}
 
 fn log_dropped_edits(
     log_tx: &std::sync::mpsc::Sender<AgentLogEntry>,
@@ -274,8 +284,11 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
             }
 
             if is_claude_compatible {
-                for rule in TAB_TOOLS.iter().rev() {
-                    agent_args.insert(0, rule.to_string());
+                for rule in tab_tools(&name_owned, post_context.pr_number)
+                    .into_iter()
+                    .rev()
+                {
+                    agent_args.insert(0, rule);
                     agent_args.insert(0, "--allowedTools".to_string());
                 }
                 agent_args.insert(0, CLONE_DENY_RULE.to_string());
@@ -474,6 +487,16 @@ mod tests {
             vec![("ER_JOB_STAGING".into(), "/staging".into())],
         );
         assert!(spec.strips_github_token());
+    }
+
+    #[test]
+    fn only_a_recheck_of_accepted_findings_may_fetch_its_own_pr() {
+        let fetch = "Bash(git fetch origin pull/7/head:refs/er/pr-7)";
+        let recheck = tab_tools("validate-accepted", Some(7));
+        assert_eq!(recheck.last().map(String::as_str), Some(fetch));
+        assert_eq!(recheck.len(), TAB_TOOLS.len() + 1);
+        assert_eq!(tab_tools("validate-accepted", None), TAB_TOOLS);
+        assert_eq!(tab_tools("validate", Some(7)), TAB_TOOLS);
     }
 
     #[cfg(unix)]

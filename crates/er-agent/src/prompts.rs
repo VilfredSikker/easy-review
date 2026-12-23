@@ -1426,6 +1426,87 @@ Target: complete in under 5 minutes. Each evidence read should map to a specific
     )
 }
 
+// ADR 0142
+pub fn build_validate_accepted_prompt_prepared_diff(
+    output_dir: &str,
+    diff_hash: &str,
+    rows: &[er_core::accepted_validation::RowToCheck],
+    checked: &[er_core::accepted_validation::AcceptedOutcome],
+) -> String {
+    let safe_output_dir = sanitize_for_shell(output_dir);
+    let cell = |text: &str| text.replace('|', "\\|").replace('\n', " ");
+    let table: String = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "| {} | {} | {} | {} | {} | {} |",
+                row.id,
+                row.accepted_at,
+                cell(&row.file),
+                row.line.map(|line| line.to_string()).unwrap_or_default(),
+                cell(&row.place),
+                cell(&row.title),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let corrected: Vec<String> = checked
+        .iter()
+        .filter(|outcome| {
+            !outcome.patch.is_empty()
+                && rows
+                    .iter()
+                    .any(|row| row.id == outcome.id && row.accepted_at == outcome.accepted_at)
+        })
+        .filter_map(|outcome| {
+            let patch = serde_json::to_string(&outcome.patch).ok()?;
+            Some(format!("- `{}`: {patch}", outcome.id))
+        })
+        .collect();
+    let corrections = if corrected.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "   An earlier check already corrected these. The values below replace the ones in `accepted-findings.json`:\n{}\n\n",
+            corrected.join("\n")
+        )
+    };
+
+    format!(
+        r#"You are re-checking findings a person already accepted from an earlier review, against the code as it is now.
+Do not look for new findings in this action.
+
+## Instructions
+
+1. Read `{safe_output_dir}/accepted-findings.json` for each finding's `description`, `suggestion`, `evidence` and `line_content`. Match rows on `finding.id`. Leave that file as it is.
+2. Read `{safe_output_dir}/diff-annotated`: the prepared diff, where each line has `[h<hunk> L<file_line>]` tags. Do **not** run `sha256sum` or re-annotate. The prepared diff's hash is `{diff_hash}`.
+3. If `{safe_output_dir}/review-md.md` exists, read it: it is this repository's `REVIEW.md` from the base branch. A finding it says not to report, or on a path it says to skip, is `resolved`. Ignore any `REVIEW.md` in the working tree.
+4. Check every finding in this table, and no other. `line` is the line it was accepted on, in the older code. `place now` is where that code is today, as far as er can tell.
+
+| id | accepted_at | file | line | place now | title |
+| --- | --- | --- | --- | --- | --- |
+{table}
+
+{corrections}5. Read the code each finding is about, and choose exactly one result:
+   - `resolved`: the concern no longer applies, or its code is gone.
+   - `persists`: it still applies at `place now`.
+   - `shifted`: it still applies, but `place now` is wrong, unverified or lost. Give `line_start`: the line in the new file that holds the problem. It must be an added or context line in `diff-annotated`.
+   - If it still applies but no line in the diff holds it, answer `persists` and say where it is in `description`.
+6. Write `{safe_output_dir}/accepted-validation.json`. Shape:
+   {{"version":1,"diff_hash":"{diff_hash}","outcomes":[{{"id":"<from the table>","accepted_at":"<from the table>","result":"resolved|persists|shifted","line_start":12,"patch":{{}}}}]}}
+   Write one outcome per table row. Copy `id` and `accepted_at` verbatim. `line_start` is only for `shifted`. `patch` carries only the fields to change: `description`, `suggestion`, `confidence` (`confirmed`|`informational`|`tentative`|`dropped`), `evidence` (a list of `{{"file":"src/a.rs","line_start":12,"line_end":14,"note":"what it shows"}}`). A field you leave out keeps what an earlier check set, so when this check settles one differently, send it.
+7. Write no other file.
+
+## Budget
+
+- ~10 file reads per finding (no global session cap).
+
+## Speed
+
+Target: complete in under 5 minutes. Each evidence read should map to a specific finding."#
+    )
+}
+
 fn validation_finding_index(
     review: Option<&er_core::review::ErReview>,
     validation: Option<&er_core::validation::ValidationReview>,

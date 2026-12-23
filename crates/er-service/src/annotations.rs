@@ -792,12 +792,46 @@ pub(crate) fn promote_to_note(
 pub(crate) fn reply_to_finding(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
-    finding_id: &str,
+    (finding_id, shown): (&str, Option<er_core::place::Place>),
     body: &str,
     ai_assist: bool,
     client_id: Option<String>,
 ) -> Written<(String, String)> {
-    let state = finding_thread_state(ctx);
+    let mut state = finding_thread_state(ctx);
+    let may_have_moved = |state: &er_core::ai_state::AiState| {
+        state.review.as_ref().is_some_and(|review| {
+            review
+                .files
+                .values()
+                .flat_map(|file| &file.findings)
+                .any(|finding| {
+                    finding.id == finding_id
+                        && (finding.earlier_review || finding.checked_line.is_some())
+                })
+        })
+    };
+    if may_have_moved(&state) {
+        let files = parse_diff(&fetch_raw(deps, ctx)?);
+        if let Some(review) = state.review.as_mut() {
+            er_core::attach::attach_findings(
+                review,
+                &files,
+                false,
+                &er_core::attach::FileFacts::default(),
+            );
+            for finding in review
+                .files
+                .values_mut()
+                .flat_map(|file| &mut file.findings)
+            {
+                if let Some(outside @ er_core::place::Place::OutsideHunks { .. }) = shown {
+                    if finding.id == finding_id && finding.place.is_detached() {
+                        finding.place = outside;
+                    }
+                }
+            }
+        }
+    }
     let mut placement: Option<(String, usize, Option<usize>)> = None;
     if let Some(review) = state.review.as_ref() {
         'outer: for (path, file) in review.files.iter() {
@@ -805,8 +839,8 @@ pub(crate) fn reply_to_finding(
                 if finding.id == finding_id {
                     placement = Some((
                         path.clone(),
-                        finding.hunk_index.unwrap_or(0),
-                        finding.line_start,
+                        finding.current_hunk().unwrap_or(0),
+                        finding.current_lines().0,
                     ));
                     break 'outer;
                 }

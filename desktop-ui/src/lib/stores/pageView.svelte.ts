@@ -31,6 +31,7 @@ const EMPTY_AI: Ai = {
   min_trust_default: "" as Ai["min_trust_default"],
   has_review_json: false,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
   checklist: null,
   diagrams: [],

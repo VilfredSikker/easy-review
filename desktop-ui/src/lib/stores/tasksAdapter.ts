@@ -67,7 +67,7 @@ export function runCommand(command: string, a: Args, tab: TabKey | null): Comman
     case "run_ai_review_files":
       return scoped(tab, a, list(a.paths), ["general"]);
     case "run_ai_validate":
-      return { kind: "run_validate", tab, scope: text(a.scope) };
+      return { kind: "run_validate", tab, scope: text(a.scope), acceptedOnly: a.acceptedOnly === true };
     case "fix_findings":
       return { kind: "fix_findings", tab, findingIds: Array.isArray(a.findingIds) ? list(a.findingIds) : null };
     case "run_ai_scoped_review":

@@ -135,7 +135,9 @@ pub fn ask_on_finding_thread(
 /// parse path, within its reply bound.
 pub fn parsed_for_finding(hooks: &AskHooks, tab: &AskedTab, finding_id: &str) -> Arc<TabContent> {
     let content = Arc::clone(&tab.content);
-    let Ok((file, ..)) = context::lookup_finding_fields(&content.ai.state, finding_id) else {
+    let Ok(context::FindingFields { file, .. }) =
+        context::lookup_finding_fields(&content.ai.state, finding_id)
+    else {
         return content;
     };
     let stub = content.diff.meta.lazy

@@ -5,6 +5,7 @@ use crate::argv::{
     inject_codex_ignore_user_config, inject_provider_effort, ProviderFamily,
 };
 use anyhow::{Context, Result};
+use er_core::accepted_validation::AcceptedValidationDraft;
 use er_core::annotations::{ErGithubComments, ErNotes, ErQuestions};
 use er_core::checklist::{ErChecklist, ErOrder};
 use er_core::config::{normalize_effort, resolve_effort_for_model, AiHubConfig, ErConfig};
@@ -91,6 +92,7 @@ pub enum AgentTaskKind {
     Questions,
     Summary,
     ValidateReview,
+    ValidateAccepted,
     ValidateComments,
     CardReply,
     ArenaRound,
@@ -109,6 +111,7 @@ impl AgentTaskKind {
             "questions" => Self::Questions,
             "summary" => Self::Summary,
             "validate" => Self::ValidateReview,
+            "validate-accepted" => Self::ValidateAccepted,
             "validate-comments" => Self::ValidateComments,
             other => Self::Other(other.to_string()),
         }
@@ -126,6 +129,7 @@ impl AgentTaskKind {
             Self::Questions => ArtifactContract::Questions,
             Self::Summary => ArtifactContract::Summary,
             Self::ValidateReview => ArtifactContract::ValidateReview,
+            Self::ValidateAccepted => ArtifactContract::ValidateAccepted,
             Self::ValidateComments => ArtifactContract::ValidateComments,
             Self::CardReply | Self::ArenaRound | Self::Other(_) => ArtifactContract::None,
         }
@@ -143,6 +147,7 @@ impl AgentTaskKind {
             Self::Questions => crate::job::JobKind::Questions,
             Self::Summary => crate::job::JobKind::Summary,
             Self::ValidateReview => crate::job::JobKind::ValidateReview,
+            Self::ValidateAccepted => crate::job::JobKind::ValidateAccepted,
             Self::ValidateComments => crate::job::JobKind::ValidateComments,
             Self::CardReply => crate::job::JobKind::CardReply,
             Self::ArenaRound => crate::job::JobKind::ArenaRound,
@@ -169,7 +174,7 @@ impl AgentAccessProfile {
         }
     }
 
-    // ADR 0141
+    // ADR 0143
     const fn claude_tools(&self) -> &'static [&'static str] {
         match self {
             Self::ReadOnly => &["Read", "Grep", "Glob"],
@@ -457,6 +462,7 @@ pub enum ArtifactContract {
     Notes,
     Summary,
     ValidateReview,
+    ValidateAccepted,
     ValidateComments,
 }
 
@@ -478,6 +484,7 @@ impl ArtifactContract {
             Self::Notes => vec!["notes.json".into(), "notes.prev.json".into()],
             Self::Summary => vec!["summary.md".into()],
             Self::ValidateReview => vec!["validation.json".into(), "summary.md".into()],
+            Self::ValidateAccepted => vec!["accepted-validation.json".into()],
             Self::ValidateComments => vec!["github-comments.json".into()],
         }
     }
@@ -642,6 +649,12 @@ impl ArtifactBaseline {
                 )?;
                 validate_non_empty(output_dir.join("summary.md"))?;
             }
+            ArtifactContract::ValidateAccepted => validate_json_hash::<AcceptedValidationDraft>(
+                output_dir,
+                "accepted-validation.json",
+                expected_hash.as_deref(),
+                |v| &v.diff_hash,
+            )?,
             ArtifactContract::ValidateComments => validate_json_hash::<ErGithubComments>(
                 output_dir,
                 "github-comments.json",

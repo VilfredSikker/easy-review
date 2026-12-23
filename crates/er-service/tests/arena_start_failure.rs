@@ -81,6 +81,7 @@ fn a_failed_supervisor_start_marks_the_run_failed() {
                 branch_ref: "feature/x".to_string(),
                 base_branch: "main".to_string(),
                 raw_diff: SAMPLE_DIFF.to_string(),
+                view_diff_hash: er_core::hash::compute_diff_hash(SAMPLE_DIFF),
                 reviewed_ref_note: None,
                 review_md: None,
             },

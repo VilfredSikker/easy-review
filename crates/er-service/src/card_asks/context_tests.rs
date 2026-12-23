@@ -211,7 +211,7 @@ fn a_history_ask_reads_the_selected_commits_diff() {
         let on = shown(&tab);
         assert_eq!(on.0, repo);
         assert_eq!(on.4.as_deref(), Some(content.diff.meta.raw.as_str()));
-        let prompt = AskContext::new(tab, "tracked.rs".into(), 0, None).system_prompt();
+        let prompt = AskContext::new(tab, "tracked.rs".into(), Some(0), None).system_prompt();
         assert!(
             prompt.contains("checked out at the selected commit"),
             "{prompt}"
@@ -533,7 +533,7 @@ fn ask_with(repo: &str, head: Option<AskHead>, raw_diff: String) -> AskContext {
         raw_diff: Some(raw_diff),
         ai: &ai,
     };
-    let mut ask = AskContext::new(tab, "deploy.yml".to_string(), 0, Some(1));
+    let mut ask = AskContext::new(tab, "deploy.yml".to_string(), Some(0), Some(1));
     ask.thread_body = "Is the key still read from a variable?".to_string();
     ask
 }
@@ -956,7 +956,7 @@ fn a_branch_checked_out_in_a_worktree_is_asked_there() {
         assert_eq!(tab.current_branch, "topic");
         assert_eq!(tab.shown_root, worktree);
         assert_eq!(tab.head, None);
-        let ask = AskContext::new(tab, "src/a.rs".to_string(), 0, Some(2));
+        let ask = AskContext::new(tab, "src/a.rs".to_string(), Some(0), Some(2));
         assert_eq!(ask.repo_root, repo);
         let system = ask.system_prompt();
         assert!(
@@ -1088,4 +1088,32 @@ fn a_failed_fetch_keeps_the_diff_only_guidance() {
         Some(HeadOnDisk::Missing)
     );
     assert_eq!(ask.system_prompt(), before);
+}
+
+#[test]
+fn a_finding_ask_without_a_hunk_finds_it_by_its_line() {
+    let raw = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,1 @@\n-x\n+first\n@@ -40,1 +40,1 @@\n-y\n+second\n";
+    let mut ai = er_core::ai_state::AiState::default();
+    ai.review = Some(
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h", "files": {"a.rs": {"risk": "low", "findings": [
+                {"id": "f-1", "severity": "high", "title": "t", "line_start": 40}
+            ]}}
+        }))
+        .unwrap(),
+    );
+    let tab = AskTab {
+        repo_root: "/repo",
+        base_branch: "main",
+        current_branch: "feature",
+        work_dir: "/repo".into(),
+        shown_root: "/repo".into(),
+        head: None,
+        pr_number: None,
+        files: er_core::diff::parse_diff(raw),
+        raw_diff: None,
+        ai: &ai,
+    };
+    let ask = finding_ask(tab, "f-1").unwrap();
+    assert_eq!(ask.line_content.as_deref(), Some("second"));
 }

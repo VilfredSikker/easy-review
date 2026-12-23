@@ -251,7 +251,7 @@ impl StageJob {
             remote_repo: target.remote_repo.clone(),
             managed_local: target.managed_local,
             prompt,
-            fetch_rule: pr_fetch_rule(target),
+            fetch_rule: pr_fetch_rule(target.pr_number),
             host_write_diagram,
             scoped_stamp,
             scoped_inputs,
@@ -581,6 +581,7 @@ pub(crate) fn background_job_kind(kind: &str) -> er_agent::job::JobKind {
         "questions" => er_agent::job::JobKind::Questions,
         "summary" => er_agent::job::JobKind::Summary,
         "validate" => er_agent::job::JobKind::ValidateReview,
+        "validate-accepted" => er_agent::job::JobKind::ValidateAccepted,
         "validate-comments" => er_agent::job::JobKind::ValidateComments,
         other => match other.strip_prefix("expert:") {
             Some(id) => er_agent::job::JobKind::Expert(id.to_string()),
@@ -593,7 +594,7 @@ pub(crate) const CLONE_DENY_RULE: &str = "Bash(git clone*)";
 pub(crate) const READ_ONLY_TOOL_CEILING: &[&str] = &["Read", "Glob", "Grep"];
 pub(crate) const MCP_DENY_RULE: &str = "mcp__*";
 
-// ADR 0141
+// ADR 0143
 pub(crate) const WRITABLE_TOOLS: &[&str] = &[
     "Read",
     "Write",
@@ -606,8 +607,8 @@ pub(crate) const WRITABLE_TOOLS: &[&str] = &[
     "Bash(mkdir*)",
 ];
 
-fn pr_fetch_rule(target: &BackgroundTaskTarget) -> Option<String> {
-    let number = target.pr_number?;
+pub(crate) fn pr_fetch_rule(number: Option<u64>) -> Option<String> {
+    let number = number?;
     Some(format!(
         "Bash(git fetch origin pull/{number}/head:refs/er/pr-{number})"
     ))
@@ -904,7 +905,7 @@ pub(crate) fn validate_claude_read_only_launch(label: &str, args: &[String]) -> 
         "--settings",
         "--plugin-dir",
     ];
-    // ADR 0141
+    // ADR 0143
     let sources = args
         .iter()
         .filter(|arg| *arg == "--setting-sources" || arg.starts_with("--setting-sources="))

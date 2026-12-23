@@ -210,7 +210,7 @@ impl JobSink for RecordingSink {
     }
 }
 
-fn arena_context(bucket: &str) -> ArenaContext {
+pub(crate) fn arena_context(bucket: &str) -> ArenaContext {
     let mut config = ErConfig::default();
     config.ai_hub.providers.insert(
         "fake".to_string(),

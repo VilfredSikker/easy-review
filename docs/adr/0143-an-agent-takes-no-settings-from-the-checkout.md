@@ -22,7 +22,7 @@ The checkout an agent runs in is often a pull request someone else wrote. A prov
 
 - **Claude gets `Read`, `Grep` and `Glob`, and no rule for `awk`, `rg`, `grep`, `gh`, or `git` with a wildcard.** Under such rules `git grep -O<command>` and `rg --pre <command>` started a program, and `git show --output` and `git diff --output` wrote outside the working directories. `gh pr` could comment or approve through the stored login, and no prompt asked for it.
 - **The plain forms still run.** Claude Code itself approves the read-only forms of `git show`, `git grep`, `git log`, `git diff`, `grep` and `rg`, and asks for approval, which a headless run cannot get, once an option can write or execute. A prompt may therefore still name `git show <commit>:<path>`.
-- **A review job may fetch its own pull request, into `refs/er/pr-<number>`, and nothing else.** The prompt asks for that exact command and the rule carries no wildcard, because `git fetch origin pull/* --upload-pack=<command>` runs a command when `origin` is a local path or missing. The target is never a branch, whose name the pull request's author chooses.
+- **A review job, or a re-check of accepted findings, may fetch its own pull request, into `refs/er/pr-<number>`, and nothing else.** The prompt asks for that exact command and the rule carries no wildcard, because `git fetch origin pull/* --upload-pack=<command>` runs a command when `origin` is a local path or missing. The target is never a branch, whose name the pull request's author chooses.
 - **er prepares the diff for Questions, Notes and Summary on a local tab** and stages it, so the agent needs no `git diff` or `awk`. The bucket's own prepared diff stays as the last review left it, since Validate compares against it.
 
 ## Consequences

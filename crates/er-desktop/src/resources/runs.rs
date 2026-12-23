@@ -33,7 +33,11 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             reviewers,
             focus_prompt,
         } => crate::runs::scoped(desktop, Some(tab), scope, paths, reviewers, focus_prompt),
-        Command::RunValidate { tab, scope } => crate::runs::validate(desktop, Some(tab), scope),
+        Command::RunValidate {
+            tab,
+            scope,
+            accepted_only,
+        } => crate::runs::validate(desktop, Some(tab), scope, accepted_only),
         Command::FixFindings { tab, finding_ids } => {
             crate::runs::fix_findings(desktop, Some(tab), finding_ids)
         }

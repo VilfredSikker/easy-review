@@ -562,9 +562,9 @@ pub enum FlowCommand {
     Cancel {
         er_dir: String,
     },
-    /// Import selected findings from a flow's run. The run's diff hash must
-    /// still match the diff `current` carries for the run's target; `None`
-    /// when the published flow names no target for the run.
+    /// Import selected findings from a Deep run (ADR 0141). `current` is the
+    /// diff the run's target has now, which may have moved on; `None` when no
+    /// target is known for the run.
     AcceptFindings {
         er_dir: String,
         run_id: String,
@@ -591,10 +591,9 @@ pub struct FlowContext {
     pub view: Result<ReviewFlowInputs, String>,
 }
 
-/// The diff acceptance checks a run against. The desktop finds the open tab
-/// that shows the run's captured target and fetches that tab's filtered diff
-/// fresh, so acceptance refuses a run whose code has
-/// moved on even before the tab's cached diff is refreshed.
+/// The diff the run's captured target has now. The front end finds the open
+/// tab that shows the target and fetches that tab's filtered diff fresh, so
+/// acceptance knows whether the head moved before the tab refreshes.
 #[derive(Clone, Debug)]
 pub struct AcceptanceDiff {
     pub target: BackgroundTaskTarget,
@@ -935,6 +934,7 @@ pub enum Reply {
     },
     FlowAccepted {
         accepted: usize,
+        earlier_head: bool,
     },
     Memory(er_protocol::Memory),
     #[cfg(test)]

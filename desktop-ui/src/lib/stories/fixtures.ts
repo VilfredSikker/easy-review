@@ -569,6 +569,7 @@ export const aiWithFindings: Ai = {
   review_diff_hash: "3c9a1f7e5b2d8c40a6e1f9b37d2c5a81e4f06b9d2a7c3e518f0b6d4a92c7e1f3",
   has_review_json: true,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
   checklist: checklistFixture,
   diagrams: [
@@ -622,6 +623,7 @@ export const aiEmpty: Ai = {
   min_trust_default: "informational",
   has_review_json: false,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
   checklist: null,
   diagrams: [],
@@ -741,6 +743,7 @@ export const aiProfessorOnly: Ai = {
   min_trust_default: "informational",
   has_review_json: true,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
   checklist: null,
   diagrams: [],

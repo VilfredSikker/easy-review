@@ -9,6 +9,7 @@ import {
 } from "$lib/arena/runKind";
 import { performUnlessSeeded } from "$lib/arena/runAction";
 import type { ArenaStartConfig } from "$lib/arena/types";
+import { asErError } from "$lib/protocol/client";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
@@ -592,13 +593,14 @@ class ArenaStore {
     const seq = ++this.overlaySeq;
     const tab = tabsResource.activeKey;
     const currentFlow = captureHistoryFlowOrigin(pageView.current);
+    const bucketErDir = pageView.current?.review_bucket_er_dir ?? null;
     if (!this.overlayOpen) {
       this.flowAcceptanceOrigin = null;
       this.overlayRunId = null;
       this.overlaySnapshot = null;
     }
     try {
-      const opened = await openArenaHistory(id, currentFlow, {
+      const opened = await openArenaHistory(id, currentFlow, bucketErDir, {
         loadArena: async (historyRunId) => normalizeArenaSnapshot(await arenaAdapter.get(historyRunId)),
         loadFlow: async (origin) => normalizeArenaSnapshot(
           await reviewFlowAdapter.getRun(origin.erDir, origin.runId),
@@ -615,7 +617,7 @@ class ArenaStore {
       }
     } catch (e) {
       arenaError("store: openOverlay failed", e);
-      app.showToast("error", String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -702,7 +704,7 @@ class ArenaStore {
       this.openArenaOverlayForRun(runId, snap, { erDir, runId });
     } catch (e) {
       arenaError("store: openFlowOverlay failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 

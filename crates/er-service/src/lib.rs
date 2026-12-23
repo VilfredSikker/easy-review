@@ -125,7 +125,7 @@ pub use error::{WorkspaceError, REPLY_TIMEOUT};
 pub use flow_view::{
     current_review_diff, flow_context, review_flow_inputs, review_raw_diff, review_rules,
 };
-pub use flows::read_flow_run;
+pub use flows::{acceptance_target, read_flow_run};
 pub use github_comments::{edit_message, EARLIER_VERSION_POSTED};
 pub use handle::WorkspaceHandle;
 pub use host::{ReplyReceiver, ServiceHost};

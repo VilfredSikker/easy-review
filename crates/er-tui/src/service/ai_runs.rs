@@ -189,20 +189,25 @@ pub fn hub_row(label: &str, facts: &HubFacts, via: &str) -> Option<(String, bool
         ),
         "Validate review" => {
             let comments = facts.comment_count;
-            let description = match (facts.has_review, comments) {
-                (true, n) if n > 0 => {
-                    format!("Re-verify review findings and {n} GitHub comment(s) via {via}")
-                }
-                (true, _) => format!("Re-verify findings against the codebase via {via}"),
-                (false, n) if n > 0 => {
-                    format!("Re-anchor {n} unresolved GitHub comment(s) via {via}")
-                }
-                _ => "Run review or add GitHub comments first".into(),
+            let accepted = facts.accepted_to_validate;
+            let parts: Vec<String> = [
+                facts.has_review_json.then(|| "review findings".to_string()),
+                (accepted > 0)
+                    .then(|| format!("{accepted} accepted finding(s) from an earlier head")),
+                (comments > 0).then(|| format!("{comments} GitHub comment(s)")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            let description = if parts.is_empty() {
+                "Run review or add GitHub comments first".into()
+            } else {
+                format!("Re-verify {} via {via}", parts.join(" and "))
             };
             let request = RunRequest::Validate {
                 scope: "current".into(),
             };
-            (description, facts.has_review || comments > 0, run(request))
+            (description, !parts.is_empty(), run(request))
         }
         "Answer questions" => (
             if facts.has_unanswered {

@@ -147,6 +147,7 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
         review_created_at: ai.review.as_ref().map(|r| r.created_at.clone()),
         review_diff_hash: ai.review.as_ref().map(|r| r.diff_hash.clone()),
         has_review_json: content.ai.extras.has_review_json,
+        accepted_to_validate: count(er_core::accepted_validation::rows_to_check(ai).len()),
         eligible_comment_count: count(
             ai.github_comments
                 .as_ref()

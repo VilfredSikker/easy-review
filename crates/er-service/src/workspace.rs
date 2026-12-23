@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 
 use crate::protocol::WorkspaceTarget;
 use crate::review_flow::arena::ArenaProgressState;
+use crate::review_flow::driver::EarlierDeepRun;
 use crate::tab_key::TabKey;
 use er_core::arena::model::RunStatus;
 use er_core::review_flow::ReviewFlow;
@@ -29,6 +30,8 @@ pub struct WorkspaceView {
     /// on disk; this section carries what only the live run knows.
     pub arena_runs: Vec<LiveArenaRun>,
     pub review_flows: Vec<LiveReviewFlow>,
+    // ADR 0141
+    pub earlier_deep_runs: Vec<EarlierDeepRun>,
     /// Each loaded tab's content, by the key its caller gave. A publish
     /// copies these pointers; the sections behind them are shared.
     pub tabs: BTreeMap<TabKey, Arc<TabContent>>,
@@ -68,6 +71,7 @@ impl PartialEq for WorkspaceView {
             && self.last_error == other.last_error
             && self.arena_runs == other.arena_runs
             && self.review_flows == other.review_flows
+            && self.earlier_deep_runs == other.earlier_deep_runs
             && self.load_errors == other.load_errors
             && revisions(self) == revisions(other)
     }
@@ -82,6 +86,7 @@ impl fmt::Debug for WorkspaceView {
             .field("last_error", &self.last_error)
             .field("arena_runs", &self.arena_runs)
             .field("review_flows", &self.review_flows)
+            .field("earlier_deep_runs", &self.earlier_deep_runs)
             .field("tabs", &self.tabs.values().collect::<Vec<_>>())
             .field("load_errors", &self.load_errors)
             .finish()
@@ -100,6 +105,14 @@ impl WorkspaceView {
     pub fn review_flow(&self, er_dir: &str) -> Option<&LiveReviewFlow> {
         self.review_flows.iter().find(|flow| flow.er_dir == er_dir)
     }
+
+    pub fn earlier_deep_runs_in(&self, er_dir: &str) -> Vec<&EarlierDeepRun> {
+        self.earlier_deep_runs
+            .iter()
+            .rev()
+            .filter(|run| run.er_dir == er_dir)
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -114,6 +127,15 @@ pub struct LiveReviewFlow {
     /// For an interrupted flow, the stages a re-run would run again; empty when
     /// it would start over.
     pub rerun_stages: Vec<String>,
+}
+
+impl LiveReviewFlow {
+    pub fn run_target(&self, run_id: &str) -> Option<&BackgroundTaskTarget> {
+        self.run_targets
+            .iter()
+            .find(|(id, _)| id == run_id)
+            .map(|(_, target)| target)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -225,6 +247,12 @@ impl WorkspaceState {
                 .map(|old| old.er_dir.clone()),
         );
         self.view.review_flows = flows;
+        changed
+    }
+
+    pub(crate) fn set_earlier_deep_runs(&mut self, runs: Vec<EarlierDeepRun>) -> bool {
+        let changed = self.view.earlier_deep_runs != runs;
+        self.view.earlier_deep_runs = runs;
         changed
     }
 

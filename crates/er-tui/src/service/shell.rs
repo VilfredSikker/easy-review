@@ -1599,12 +1599,17 @@ impl Shell {
                 let live = published
                     .as_ref()
                     .and_then(|view| view.review_flow(&content.context.er_dir));
-                let flow = flows::FlowFacts::of(content, live);
+                let earlier = published
+                    .as_ref()
+                    .map(|view| view.earlier_deep_runs_in(&content.context.er_dir))
+                    .unwrap_or_default();
+                let flow = flows::FlowFacts::of(content, live).with_earlier(earlier);
                 let root = &content.tab.repo_root;
                 self.host.repo_setups().check(root);
                 let setup = Some(self.host.repo_setups().view(root));
-                let facts =
-                    ai_picker::HubFacts::of(&content.ai.state, has_diff, flow).with_setup(setup);
+                let facts = ai_picker::HubFacts::of(&content.ai.state, has_diff, flow)
+                    .with_review_json(content.ai.extras.has_review_json)
+                    .with_setup(setup);
                 return self.run_step(ai_picker::open_ai_hub(&view, &label, facts));
             }
             A::OpenVerifyHub => {

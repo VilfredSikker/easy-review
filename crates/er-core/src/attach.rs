@@ -5,13 +5,14 @@ use std::sync::Arc;
 use crate::ai_state::AiState;
 use crate::annotations::{GithubComment, PrivateAnnotation};
 use crate::diff::{DiffFile, LineType};
+use crate::finding_context::hunk_holding;
 use crate::place::{AnnotationKind, CommentPlaces, DetachReason, Place, LOST};
 use crate::preview_key::same_blob;
 use crate::relocate::{
     relocate_comment, relocate_in_text, shifted_end, CommentAnchor, RelocationResult, Side,
     TextMatch,
 };
-use crate::review::{ErReview, Finding};
+use crate::review::{CheckedLine, ErReview, Finding};
 use crate::status::FileStatus;
 
 const ORIGINAL: &str = "original";
@@ -278,6 +279,44 @@ fn new_side_line_in(file: &DiffFile, line: usize) -> bool {
     })
 }
 
+// ADR 0142
+fn place_checked_line(
+    finding: &Finding,
+    checked: CheckedLine,
+    file: &DiffFile,
+    text: Option<Vec<&str>>,
+) -> Place {
+    let hunk_index = hunk_holding(file, checked.line);
+    let length = finding
+        .line_end
+        .zip(finding.line_start)
+        .map(|(end, start)| end.saturating_sub(start));
+    let anchor = CommentAnchor {
+        hunk_index: hunk_index.or(finding.hunk_index),
+        line_start: Some(checked.line),
+        line_end: length.map(|length| checked.line + length),
+        ..finding_anchor(finding)
+    };
+    let held = hunk_index
+        .is_some_and(|hunk| holds_content(file, hunk, checked.line, &anchor.line_content));
+    let place = if checked.exact && held {
+        Place::Original
+    } else {
+        place_finding_line(&anchor, file, text)
+    };
+    if place != Place::Original {
+        return place;
+    }
+    if finding.line_start == Some(checked.line) && finding.hunk_index == anchor.hunk_index {
+        return Place::Original;
+    }
+    Place::Moved {
+        hunk_index: anchor.hunk_index,
+        line_start: checked.line,
+        line_end: anchor.line_end,
+    }
+}
+
 fn finding_anchor(finding: &Finding) -> CommentAnchor {
     CommentAnchor {
         hunk_index: finding.hunk_index,
@@ -298,6 +337,9 @@ fn place_finding_in(
     text: Option<Vec<&str>>,
     unchanged: bool,
 ) -> Place {
+    if let Some(checked) = finding.checked_line {
+        return place_checked_line(finding, checked, file, text);
+    }
     match (finding.hunk_index, finding.line_start) {
         (_, Some(_)) if !finding.line_content.is_empty() => {
             place_finding_line(&finding_anchor(finding), file, text)

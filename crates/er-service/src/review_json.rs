@@ -3,7 +3,7 @@
 //! front end reads the bucket itself.
 
 use er_core::ai_state::project_visible_findings;
-use er_core::review::ErFileReview;
+use er_core::review::{ErFileReview, Finding};
 
 use crate::content::TabContent;
 
@@ -28,7 +28,10 @@ pub fn review_json_resource(content: &TabContent) -> Result<Option<String>, Stri
                 risk: file.risk,
                 risk_reason: file.risk_reason.clone(),
                 summary: file.summary.clone(),
-                findings: rows.into_iter().map(|(_, row)| row.clone()).collect(),
+                findings: rows
+                    .into_iter()
+                    .map(|(_, row)| at_checked_line(row))
+                    .collect(),
             };
             (path.clone(), file)
         })
@@ -36,4 +39,15 @@ pub fn review_json_resource(content: &TabContent) -> Result<Option<String>, Stri
     serde_json::to_string_pretty(&visible)
         .map(Some)
         .map_err(|e| e.to_string())
+}
+
+// ADR 0142
+fn at_checked_line(row: &Finding) -> Finding {
+    let mut row = row.clone();
+    if row.checked_line.is_some() {
+        let hunk_index = row.current_hunk();
+        (row.line_start, row.line_end) = row.current_lines();
+        row.hunk_index = hunk_index;
+    }
+    row
 }
