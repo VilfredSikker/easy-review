@@ -105,7 +105,7 @@ fn an_accepted_message_names_its_tab_generation_and_document() {
 }
 
 #[test]
-fn an_unknown_label_is_dropped_before_its_body_is_read() {
+fn a_message_from_a_label_that_is_not_a_current_child_is_dropped() {
     let body = Ok(Inbound::Frame {
         doc: Some(token()),
         message: FrameMessage::AnnotateOff,
@@ -677,4 +677,20 @@ fn the_frame_script_stamps_the_token_it_was_answered_with() {
     let script = crate::frame_script::FRAME_SCRIPT;
     assert!(script.contains("payload.__er_doc=docToken"));
     assert!(script.contains("d.v===1&&d.kind==='document'&&typeof d.doc==='string'"));
+}
+
+#[test]
+fn the_frame_script_keeps_a_note_within_the_reviewer_text_bound() {
+    let script = crate::frame_script::FRAME_SCRIPT;
+    assert!(script.contains(&format!("var MAX_NOTE_BYTES={MAX_REVIEWER_TEXT_BYTES};")));
+    assert!(script.contains("ta.maxLength=MAX_NOTE_BYTES;"));
+    assert!(script.contains("new TextEncoder().encode(text).length>MAX_NOTE_BYTES"));
+}
+
+#[test]
+fn the_frame_script_reports_no_location_before_its_first_ready() {
+    let script = crate::frame_script::FRAME_SCRIPT;
+    let ready = script.find("  reportReady();\n");
+    let early = script.find("  reportLocation();\n");
+    assert!(ready.is_some() && early.is_none(), "{early:?}");
 }

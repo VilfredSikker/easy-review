@@ -5,6 +5,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   try{if(window.location.protocol==='tauri:')return;}catch(_){}
 
   var docToken=null;
+  var MAX_NOTE_BYTES=8192;
   function reportToHost(payload){
     if(docToken!==null)payload.__er_doc=docToken;
     function send(){
@@ -158,14 +159,13 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
   function reportReady(){
     reportToHost({__er_ready:true,__er_document:documentId,href:window.location.href});
   }
-  reportLocation();
   reportReady();
   if(document.readyState==='loading'){
     document.addEventListener('DOMContentLoaded',reportReady,{once:true});
   }
   window.addEventListener('load',reportReady,{once:true});
   window.addEventListener('popstate',reportLocation);
-  window.addEventListener('pageshow',function(ev){if(ev.persisted){reportLocation();reportReady();}});
+  window.addEventListener('pageshow',function(ev){if(ev.persisted)reportReady();});
   window.addEventListener('hashchange',reportLocation);
   (function(){
     var _push=history.pushState;
@@ -712,6 +712,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     var ta=composerEl.querySelector('textarea');
     var text=ta?ta.value.trim():'';
     if(!text){hideComposer(true);return;}
+    if(new TextEncoder().encode(text).length>MAX_NOTE_BYTES){ta.focus();return;}
     reportToHost({
       __er_composer_submit:true,
       box:composerState.box,
@@ -749,6 +750,7 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     var ta=document.createElement('textarea');
     ta.setAttribute('style','width:100%;min-height:4.5rem;resize:vertical;background:rgba(0,0,0,0.35);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:4px;padding:6px;font-size:12px;outline:none;box-sizing:border-box;');
     ta.placeholder="What's wrong here?";
+    ta.maxLength=MAX_NOTE_BYTES;
     ta.addEventListener('keydown',function(ev){
       if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();hideComposer(true);return;}
       if(ev.key==='Enter'&&(ev.metaKey||ev.ctrlKey)){ev.preventDefault();ev.stopPropagation();submitComposer();}
