@@ -52,6 +52,20 @@ fn a_remote_capability_grants_only_the_host_message() {
 }
 
 #[test]
+fn a_macos_page_holds_no_capability() {
+    for (name, cap) in capabilities() {
+        if cap.get("remote").is_none() {
+            continue;
+        }
+        assert_eq!(
+            cap.get("platforms"),
+            Some(&serde_json::json!(["windows", "linux"])),
+            "{name} reaches macOS pages, whose runtime posts only from its content world"
+        );
+    }
+}
+
+#[test]
 fn the_host_message_permission_allows_only_browser_host_message() {
     let path = crate_dir().join("permissions").join("browser-host.toml");
     let text =

@@ -121,7 +121,7 @@
   },
   "crates/er-desktop/src/browser_webview.rs": {
     "comment": {
-      "count": 10
+      "count": 7
     }
   },
   "crates/er-desktop/src/comment_tick.rs": {

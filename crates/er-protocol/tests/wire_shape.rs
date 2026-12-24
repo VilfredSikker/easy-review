@@ -132,9 +132,10 @@ fn the_tab_commands_and_the_view_key_are_tagged() -> serde_json::Result<()> {
                 annotate_mode: false,
                 show_tooltips: true,
                 nav: BrowserNav::default(),
+                annotation_input_isolated: true,
             },
         }),
-        r#"{"kind":"view","browser":{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0}}}"#,
+        r#"{"kind":"view","browser":{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0},"annotation_input_isolated":true}}"#,
     )
 }
 
@@ -832,4 +833,12 @@ fn the_memory_commands_are_tagged_and_camel_cased() -> serde_json::Result<()> {
     assert_eq!(json["disposition"], "intentional");
     assert_eq!(json["reason"], "the ledger saturates");
     Ok(())
+}
+
+#[test]
+fn a_browser_view_without_the_isolation_flag_reads_as_not_isolated() {
+    let view: Result<BrowserView, _> = serde_json::from_str(
+        r#"{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0}}"#,
+    );
+    assert!(view.is_ok_and(|view| !view.annotation_input_isolated));
 }

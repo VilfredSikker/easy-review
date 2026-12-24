@@ -3,6 +3,7 @@
   "identifier": "browser-remote",
   "description": "Review browser child webviews — dev servers and arbitrary http(s) pages for annotation IPC",
   "webviews": ["review-browser-*"],
+  "platforms": ["windows", "linux"],
   "remote": {
     "urls": [
       "http://localhost:*",

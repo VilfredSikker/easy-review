@@ -1,6 +1,7 @@
 # Review pages hold only the host message
 
 _Area: front-ends._
+_Amended by ADR 0151: macOS pages hold no capability; their runtime posts from a content world._
 
 A review browser child loads any http or https page, and Tauri checks the capability ACL for every remote origin. The `browser-remote` capability granted those pages `core:default` next to `allow-browser-host-message`, so any page could listen to app events (the terminal's output among them), emit `browser://message` itself (the gap ADRs 0125 and 0128 name), and build native menus. The `default` capability was scoped to the `main` window, which also covers every child webview in it. Tauri counts a page on a registered scheme, or on the dev URL, as local, so a child that navigated there would have held the main UI's commands, `terminal_spawn` among them. A remote page now holds `allow-browser-host-message` and nothing else, `default` is scoped to the `main` webview, and a child refuses to navigate to any scheme but http and https. The frame script calls only `browser_host_message`, so the review flow needs nothing more. A test in `crates/er-desktop/src/tests/capability_tests.rs` reads the capability files, so a grant added back fails it.
 
