@@ -1,6 +1,6 @@
 use er_protocol::{
-    Ack, BrowserLayout as WireLayout, BrowserView, Command, ErError, ErErrorKind, Resource,
-    ResourceChanged, ResourceKey, ResourceVersion, TabView,
+    Ack, BrowserLayout as WireLayout, BrowserNav, BrowserNavFailure, BrowserView, Command, ErError,
+    ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion, TabView,
 };
 use er_service::front_end::TabKey;
 use er_service::{resolve_tab_key, wire_tab_key, AppCommand};
@@ -9,7 +9,8 @@ use super::content_routes;
 use super::pr_open_freshness::PrOpenHint;
 use super::routed::{Effects, Routed};
 use super::tab_open;
-use crate::browser_nav::normalize_address;
+use crate::browser_children::PageStep;
+use crate::browser_nav::{normalize_address, same_navigation_target, NavState};
 use crate::browser_webview::{invalid_address, webview_step, TabWebviews, WebviewStep};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, BrowserUpdate, TabBrowserState};
@@ -114,6 +115,21 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
         }
         Command::CycleTabBrowserLayout { tab } => {
             cycle_browser_layout(desktop, effects.webviews, tab)
+        }
+        Command::BrowserNavigate { tab, input } => {
+            navigate_browser(desktop, effects.webviews, tab, &input)
+        }
+        Command::BrowserBack { tab } => {
+            step_browser(desktop, effects.webviews, tab, PageStep::Back)
+        }
+        Command::BrowserForward { tab } => {
+            step_browser(desktop, effects.webviews, tab, PageStep::Forward)
+        }
+        Command::BrowserStop { tab } => {
+            step_browser(desktop, effects.webviews, tab, PageStep::Stop)
+        }
+        Command::BrowserReload { tab } => {
+            step_browser(desktop, effects.webviews, tab, PageStep::Reload)
         }
         other => return Routed::Other(other),
     };
@@ -244,6 +260,56 @@ fn drive(
     }
 }
 
+pub fn navigate_browser(
+    desktop: &DesktopState,
+    webviews: &dyn TabWebviews,
+    tab: er_protocol::TabKey,
+    input: &str,
+) -> Result<Ack, ErError> {
+    let key = resolve(desktop, tab)?;
+    let target = normalize_address(input).map_err(|e| invalid_address(&e))?;
+    let committed = {
+        let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
+        view.nav(key).committed_url
+    };
+    let reloads = committed
+        .and_then(|url| url::Url::parse(&url).ok())
+        .is_some_and(|url| same_navigation_target(&url, &target));
+    if reloads && webviews.step(desktop, key, PageStep::Reload)? {
+        return Ok(view_moved(key, current_version(desktop, key)?));
+    }
+    let update = BrowserUpdate {
+        url: Some(target.into()),
+        ..BrowserUpdate::default()
+    };
+    update_browser(desktop, webviews, tab, update, true)
+}
+
+pub fn step_browser(
+    desktop: &DesktopState,
+    webviews: &dyn TabWebviews,
+    tab: er_protocol::TabKey,
+    step: PageStep,
+) -> Result<Ack, ErError> {
+    let key = resolve(desktop, tab)?;
+    if !webviews.step(desktop, key, step)? && step == PageStep::Reload && has_page(desktop, key)? {
+        return update_browser(desktop, webviews, tab, BrowserUpdate::default(), true);
+    }
+    Ok(view_moved(key, current_version(desktop, key)?))
+}
+
+fn has_page(desktop: &DesktopState, key: TabKey) -> Result<bool, ErError> {
+    let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
+    let url = view.browser(key).url;
+    let url = url.trim();
+    Ok(!url.is_empty() && url != crate::browser_nav::BLANK_ADDRESS)
+}
+
+fn current_version(desktop: &DesktopState, key: TabKey) -> Result<u64, ErError> {
+    let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
+    Ok(view.browser_revision(key))
+}
+
 pub fn cycle_browser_layout(
     desktop: &DesktopState,
     webviews: &dyn TabWebviews,
@@ -291,6 +357,7 @@ pub fn view(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, R
     let key = resolve(desktop, wire)?;
     let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
     let browser = view.browser(key);
+    let nav = wire_nav(view.nav(key));
     let value = TabView {
         browser: BrowserView {
             url: browser.url,
@@ -302,6 +369,7 @@ pub fn view(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, R
             split_ratio: browser.split_ratio,
             annotate_mode: browser.annotate_mode,
             show_tooltips: browser.show_tooltips,
+            nav,
         },
     };
     Ok((view.browser_revision(key), Resource::View(value)))
@@ -312,6 +380,26 @@ pub fn view_version(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result
     let key = resolve(desktop, wire)?;
     let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;
     Ok(view.browser_revision(key))
+}
+
+fn wire_nav(nav: NavState) -> BrowserNav {
+    BrowserNav {
+        generation: nav.generation,
+        navigation: nav.navigation,
+        document: nav.document,
+        requested_url: nav.requested_url,
+        committed_url: nav.committed_url,
+        title: nav.title,
+        loading: nav.loading,
+        can_go_back: nav.can_go_back,
+        can_go_forward: nav.can_go_forward,
+        failure: nav.failure.map(|failure| BrowserNavFailure {
+            url: failure.url,
+            message: failure.message,
+        }),
+        opened_externally: nav.opened_externally,
+        popups_opened: nav.popups_opened,
+    }
 }
 
 fn wire_layout_label(layout: WireLayout) -> &'static str {

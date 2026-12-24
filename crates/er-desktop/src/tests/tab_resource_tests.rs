@@ -13,7 +13,7 @@ use url::Url;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
 use crate::browser_children::{
-    speaks_for_active_tab, ChildSurfaces, ChildWebviews, HistoryStep, PaneBounds, TabChildren,
+    speaks_for_active_tab, ChildSurfaces, ChildWebviews, PageStep, PaneBounds, TabChildren,
 };
 use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::BrowserRegistry;
@@ -144,6 +144,22 @@ impl TabWebviews for Webviews {
         _: bool,
     ) -> Result<(), er_protocol::ErError> {
         self.record("sync", key)
+    }
+
+    fn step(
+        &self,
+        _: &DesktopState,
+        key: TabKey,
+        step: PageStep,
+    ) -> Result<bool, er_protocol::ErError> {
+        let name = match step {
+            PageStep::Back => "back",
+            PageStep::Forward => "forward",
+            PageStep::Stop => "stop",
+            PageStep::Reload => "reload",
+        };
+        self.record(name, key)?;
+        Ok(true)
     }
 }
 
@@ -896,7 +912,7 @@ struct Children {
     fail_create: Mutex<bool>,
     during_create: Mutex<Option<DuringCreate>>,
     announced: Mutex<Vec<(String, Option<Url>)>>,
-    stepped: Mutex<Vec<(String, HistoryStep)>>,
+    stepped: Mutex<Vec<(String, PageStep)>>,
 }
 
 impl Children {
@@ -992,7 +1008,7 @@ impl ChildWebviews for Children {
 
     fn refocus(&self) {}
 
-    fn step_history(&self, label: &str, step: HistoryStep) -> Result<(), String> {
+    fn step(&self, label: &str, step: PageStep) -> Result<(), String> {
         let mut stepped = self.stepped.lock().map_err(|e| e.to_string())?;
         stepped.push((label.to_string(), step));
         Ok(())
@@ -1284,11 +1300,11 @@ fn a_history_step_reaches_only_the_active_tabs_child() {
         open_in_split(&state, &panes, second, "localhost:5173/b");
 
         let background =
-            panes.run(|children| children.step_history(&state, wire(first), HistoryStep::Back));
+            panes.run(|children| children.step_history(&state, wire(first), PageStep::Back));
         assert!(background.is_ok(), "{background:?}");
         assert!(panes.children.stepped.lock().is_ok_and(|s| s.is_empty()));
 
-        for step in [HistoryStep::Back, HistoryStep::Forward] {
+        for step in [PageStep::Back, PageStep::Forward] {
             let stepped = panes.run(|children| children.step_history(&state, wire(second), step));
             assert!(stepped.is_ok(), "{stepped:?}");
         }
@@ -1297,8 +1313,8 @@ fn a_history_step_reaches_only_the_active_tabs_child() {
         assert_eq!(
             seen.ok(),
             Some(vec![
-                (label.clone(), HistoryStep::Back),
-                (label, HistoryStep::Forward)
+                (label.clone(), PageStep::Back),
+                (label, PageStep::Forward)
             ])
         );
     });
@@ -1312,7 +1328,7 @@ fn a_history_step_for_a_closed_tab_is_refused() {
         send_tab_command(&state, Command::CloseTab { key: wire(closed) });
         let panes = Panes::placed();
         let refused =
-            panes.run(|children| children.step_history(&state, wire(closed), HistoryStep::Back));
+            panes.run(|children| children.step_history(&state, wire(closed), PageStep::Back));
         assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
     });
 }
@@ -1602,6 +1618,179 @@ fn a_backend_reveal_never_brings_back_a_page_the_pane_hid() {
         let toggled = panes.apply(&state, chrome_update(active, Some(true), None));
         assert!(toggled.is_ok(), "{toggled:?}");
         assert_eq!(panes.children.on_screen(&label), None);
+    });
+}
+
+fn view_ack(state: &DesktopState, tab: TabKey) -> Vec<ResourceChanged> {
+    let fetched = crate::resources::fetch(state, ResourceKey::View { tab: wire(tab) })
+        .unwrap_or_else(|e| panic!("view fetch: {e:?}"));
+    vec![ResourceChanged {
+        key: ResourceKey::View { tab: wire(tab) },
+        version: fetched.version,
+    }]
+}
+
+#[test]
+fn each_page_step_reaches_the_tab_it_names() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+        let commands = [
+            (Command::BrowserBack { tab: wire(active) }, "back"),
+            (Command::BrowserForward { tab: wire(first) }, "forward"),
+            (Command::BrowserStop { tab: wire(active) }, "stop"),
+            (Command::BrowserReload { tab: wire(first) }, "reload"),
+        ];
+        let mut expected = Vec::new();
+        for (command, step) in commands {
+            let tab = match command {
+                Command::BrowserBack { .. } | Command::BrowserStop { .. } => active,
+                _ => first,
+            };
+            let ack =
+                apply_with(&state, &webviews, command).unwrap_or_else(|e| panic!("{step}: {e:?}"));
+            assert_eq!(ack.changed, view_ack(&state, tab), "{step}");
+            expected.push((step, tab));
+        }
+        assert_eq!(steps(&webviews), expected);
+    });
+}
+
+#[test]
+fn a_page_step_for_a_closed_tab_is_refused() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, closed) = two_tabs(&state, dir);
+        send_tab_command(&state, Command::CloseTab { key: wire(closed) });
+        let webviews = Arc::new(Webviews::default());
+        let refused = apply_with(
+            &state,
+            &webviews,
+            Command::BrowserBack { tab: wire(closed) },
+        );
+        assert_eq!(refused.map_err(|e| e.kind), Err(ErErrorKind::NotFound));
+        assert!(steps(&webviews).is_empty());
+    });
+}
+
+#[test]
+fn browser_navigate_goes_to_a_new_address_and_reloads_the_committed_one() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let webviews = Arc::new(Webviews::default());
+        let navigate = |input: &str| Command::BrowserNavigate {
+            tab: wire(active),
+            input: input.into(),
+        };
+
+        let ack = apply_with(&state, &webviews, navigate("localhost:5173/x"));
+        let ack = ack.unwrap_or_else(|e| panic!("navigate: {e:?}"));
+        assert_eq!(ack.changed, view_ack(&state, active));
+        assert_eq!(browser_of(&state, active).url, "http://localhost:5173/x");
+        assert_eq!(steps(&webviews), vec![("navigate", active)]);
+
+        if let Ok(mut view) = state.view.lock() {
+            let url = "http://localhost:5173/x".to_string();
+            view.apply_nav(active, 1, crate::browser_nav::NavEvent::Committed { url });
+        }
+        let reloaded = apply_with(&state, &webviews, navigate("http://LOCALHOST:5173/x"));
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let moved = apply_with(&state, &webviews, navigate("localhost:3000/x"));
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(browser_of(&state, active).url, "http://localhost:3000/x");
+        assert_eq!(
+            steps(&webviews),
+            vec![
+                ("navigate", active),
+                ("reload", active),
+                ("navigate", active)
+            ]
+        );
+
+        for bad in ["javascript:alert(1)", "ftp://x", "how do I center a div"] {
+            let refused = apply_with(&state, &webviews, navigate(bad));
+            assert_eq!(
+                refused.map_err(|e| e.kind),
+                Err(ErErrorKind::Invalid),
+                "{bad}"
+            );
+        }
+        assert_eq!(browser_of(&state, active).url, "http://localhost:3000/x");
+    });
+}
+
+#[test]
+fn the_view_carries_the_tabs_navigation_state() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (first, active) = two_tabs(&state, dir);
+        let before = view_ack(&state, active);
+        if let Ok(mut view) = state.view.lock() {
+            for event in [
+                crate::browser_nav::NavEvent::Requested {
+                    url: "http://localhost:5173/redirect/chain".into(),
+                },
+                crate::browser_nav::NavEvent::CanGoBack { can: true },
+            ] {
+                view.apply_nav(active, 4, event);
+            }
+        }
+        let after = view_ack(&state, active);
+        assert!(after[0].version.0 > before[0].version.0);
+        let nav = |tab| match crate::resources::fetch(&state, ResourceKey::View { tab: wire(tab) })
+        {
+            Ok(fetched) => match fetched.value {
+                Resource::View(view) => view.browser.nav,
+                other => panic!("not a view: {other:?}"),
+            },
+            Err(e) => panic!("view fetch: {e:?}"),
+        };
+        let shown = nav(active);
+        assert_eq!(shown.generation, 4);
+        assert!(shown.loading && shown.can_go_back);
+        assert_eq!(
+            shown.requested_url.as_deref(),
+            Some("http://localhost:5173/redirect/chain")
+        );
+        assert_eq!(shown.committed_url, None);
+        assert_eq!(nav(first), er_protocol::BrowserNav::default());
+    });
+}
+
+#[test]
+fn a_reload_with_no_page_shown_opens_the_saved_page() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::placed();
+        let quiet = panes.apply(&state, Command::BrowserReload { tab: wire(active) });
+        assert!(quiet.is_ok(), "{quiet:?}");
+        assert!(
+            panes.children.created().is_empty(),
+            "no saved page, nothing to open"
+        );
+
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let label = panes.label(active);
+        panes.run(|children| children.forget(active));
+        let reopened = panes.apply(&state, Command::BrowserReload { tab: wire(active) });
+        assert!(reopened.is_ok(), "{reopened:?}");
+        let created = panes.children.created();
+        assert_eq!(created.len(), 2, "{created:?}");
+        assert_ne!(panes.label(active), label);
+        assert_eq!(created[1].2, at("localhost:5173/a"));
+
+        let stopped = panes.apply(&state, Command::BrowserStop { tab: wire(active) });
+        assert!(stopped.is_ok(), "{stopped:?}");
+        let seen = panes
+            .children
+            .stepped
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        assert_eq!(seen, vec![(panes.label(active), PageStep::Stop)]);
     });
 }
 

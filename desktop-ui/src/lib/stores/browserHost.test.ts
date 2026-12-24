@@ -22,26 +22,18 @@ describe("the browser commands", () => {
 
   it("each names its tab by key", async () => {
     await host.browserAttach("http://localhost:5173/", 1017);
-    await host.browserNavigate("http://localhost:5173/a", 1017);
     await host.browserSendToPage({ ping: true }, 1017);
     await host.browserSendToPage({ __er_sync_pins: true, items: [] }, 1017, "http://localhost:5173/a");
     await host.browserSetAnnotateMode(true, 1017);
-    await host.browserReload(1017);
-    await host.browserBack(1017);
-    await host.browserForward(1017);
     await host.browserClose(1017);
     expect(calls).toEqual([
       ["browser_attach", { url: "http://localhost:5173/", tab: 1017 }],
-      ["browser_navigate", { url: "http://localhost:5173/a", tab: 1017 }],
       ["browser_send_to_page", { payload: { ping: true }, tab: 1017 }],
       [
         "browser_send_to_page",
         { payload: { __er_sync_pins: true, items: [] }, tab: 1017, page: "http://localhost:5173/a" },
       ],
       ["browser_set_annotate_mode", { active: true, tab: 1017 }],
-      ["browser_reload", { tab: 1017 }],
-      ["browser_back", { tab: 1017 }],
-      ["browser_forward", { tab: 1017 }],
       ["browser_close", { tab: 1017 }],
     ]);
   });

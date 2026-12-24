@@ -11,13 +11,15 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
-use crate::browser_children::{ChildSurfaces, ChildWebviews, HistoryStep, PaneBounds, TabChildren};
-use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
+use crate::browser_children::{ChildSurfaces, ChildWebviews, PageStep, PaneBounds, TabChildren};
+use crate::browser_nav::{
+    normalize_address, popup_opens, same_navigation_target, AddressError, NavEvent,
+};
 use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::BrowserRegistry;
 use crate::state::DesktopState;
 use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
-use tauri::webview::{PageLoadEvent, WebviewBuilder};
+use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
 use url::Url;
 
@@ -27,6 +29,7 @@ use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 pub struct BrowserWebviewState {
     annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
     committed: Mutex<HashMap<TabKey, (String, Url)>>,
+    popups: Mutex<HashMap<TabKey, std::time::Instant>>,
 }
 
 impl BrowserWebviewState {
@@ -56,9 +59,24 @@ impl BrowserWebviewState {
         (child == label).then(|| url.clone())
     }
 
+    pub fn popup_opens(&self, key: TabKey, url: &Url) -> bool {
+        let Ok(mut popups) = self.popups.lock() else {
+            return false;
+        };
+        let now = std::time::Instant::now();
+        if !popup_opens(url, popups.get(&key).copied(), now) {
+            return false;
+        }
+        popups.insert(key, now);
+        true
+    }
+
     pub fn forget(&self, key: TabKey) {
         if let Ok(mut committed) = self.committed.lock() {
             committed.remove(&key);
+        }
+        if let Ok(mut popups) = self.popups.lock() {
+            popups.remove(&key);
         }
         if let Ok(mut m) = self.annotate_by_tab.lock() {
             m.remove(&key);
@@ -132,6 +150,120 @@ fn committed_page(app: &AppHandle, label: &str) -> Option<Url> {
 fn is_current_child(app: &AppHandle, label: &str) -> bool {
     app.try_state::<BrowserRegistry>()
         .is_some_and(|browsers| browsers.tab_for_label(label).is_some())
+}
+
+fn record_nav(app: &AppHandle, label: &str, event: NavEvent) {
+    let Some((key, generation)) = app
+        .try_state::<BrowserRegistry>()
+        .and_then(|browsers| browsers.tab_for_label(label))
+    else {
+        return;
+    };
+    let Some(desktop) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    let moved = desktop
+        .view
+        .lock()
+        .ok()
+        .and_then(|mut view| view.apply_nav(key, generation, event));
+    if moved.is_some() {
+        desktop.session.wake();
+    }
+}
+
+fn open_popup(app: &AppHandle, key: TabKey, label: &str, url: &Url) {
+    let opens = app
+        .try_state::<BrowserWebviewState>()
+        .is_some_and(|state| state.popup_opens(key, url));
+    if !opens {
+        return;
+    }
+    if crate::os_launch::open_external_url(url.as_str()).is_ok() {
+        record_nav(
+            app,
+            label,
+            NavEvent::OpenedExternally {
+                url: url.to_string(),
+            },
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn watch_child(app: &AppHandle, wv: &tauri::Webview) {
+    let observer = app.clone();
+    let label = wv.label().to_string();
+    let watched = crate::browser_native::watch(wv, move |key, value| {
+        if let Some(event) = crate::browser_nav::observed_event(key, &value) {
+            record_nav(&observer, &label, event);
+        }
+    });
+    if let Err(error) = watched {
+        log::warn!(target: "er.browser", "er-desktop browser_watch_failed error={}", error.message);
+    }
+    if let Err(error) = crate::browser_native::refuse_script_popups(wv) {
+        log::warn!(target: "er.browser", "er-desktop browser_popup_policy_failed error={}", error.message);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn watch_child(_: &AppHandle, _: &tauri::Webview) {}
+
+#[cfg(target_os = "macos")]
+fn unwatch_child(wv: &tauri::Webview) {
+    crate::browser_native::unwatch(wv);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unwatch_child(_: &tauri::Webview) {}
+
+#[cfg(target_os = "macos")]
+fn step_child(wv: &tauri::Webview, step: PageStep) -> Result<(), String> {
+    let stepped = match step {
+        PageStep::Back => crate::browser_native::go_back_now(wv),
+        PageStep::Forward => crate::browser_native::go_forward_now(wv),
+        PageStep::Stop => crate::browser_native::stop_now(wv),
+        PageStep::Reload => return wv.reload().map_err(|e| e.to_string()),
+    };
+    stepped.map_err(|e| e.message)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn step_child(wv: &tauri::Webview, step: PageStep) -> Result<(), String> {
+    let script = match step {
+        PageStep::Back => "history.back()",
+        PageStep::Forward => "history.forward()",
+        PageStep::Stop => "window.stop()",
+        PageStep::Reload => return wv.reload().map_err(|e| e.to_string()),
+    };
+    wv.eval(script).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn history_unobserved(_: &AppHandle, _: &str) {}
+
+#[cfg(not(target_os = "macos"))]
+fn history_unobserved(app: &AppHandle, label: &str) {
+    record_nav(app, label, NavEvent::CanGoBack { can: true });
+}
+
+#[cfg(target_os = "macos")]
+fn stepped_unobserved(_: &AppHandle, _: &str, _: PageStep) {}
+
+#[cfg(not(target_os = "macos"))]
+fn stepped_unobserved(app: &AppHandle, label: &str, step: PageStep) {
+    if step == PageStep::Back {
+        record_nav(app, label, NavEvent::CanGoForward { can: true });
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn navigated_unobserved(_: &AppHandle, _: &str) {}
+
+#[cfg(not(target_os = "macos"))]
+fn navigated_unobserved(app: &AppHandle, label: &str) {
+    record_nav(app, label, NavEvent::CanGoForward { can: false });
 }
 
 fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
@@ -242,6 +374,16 @@ impl ChildWebviews for AppChildren<'_> {
     fn create(&self, key: TabKey, label: &str, target: Url) -> Result<(), String> {
         let window = main_tauri_window(self.0)?;
         let app_for_load = self.0.clone();
+        let app_for_title = self.0.clone();
+        let app_for_popup = self.0.clone();
+        let popup_label = label.to_string();
+        record_nav(
+            self.0,
+            label,
+            NavEvent::Requested {
+                url: target.to_string(),
+            },
+        );
         let mut builder = WebviewBuilder::new(label, WebviewUrl::External(target))
             .initialization_script(FRAME_SCRIPT)
             .devtools(cfg!(debug_assertions))
@@ -253,26 +395,42 @@ impl ChildWebviews for AppChildren<'_> {
                 let Some(state) = app_for_load.try_state::<BrowserWebviewState>() else {
                     return;
                 };
+                let url = payload.url().to_string();
                 match payload.event() {
                     PageLoadEvent::Started => {
                         state.page_committed(key, wv.label(), payload.url().clone());
+                        record_nav(&app_for_load, wv.label(), NavEvent::Committed { url });
+                        history_unobserved(&app_for_load, wv.label());
                     }
                     PageLoadEvent::Finished => {
+                        record_nav(&app_for_load, wv.label(), NavEvent::Finished { url });
                         on_review_page_loaded(&app_for_load, &wv, &state, key, payload.url());
                     }
                 }
+            })
+            .on_document_title_changed(move |wv, title| {
+                record_nav(
+                    &app_for_title,
+                    wv.label(),
+                    NavEvent::Title { title: Some(title) },
+                );
+            })
+            .on_new_window(move |url, _| {
+                open_popup(&app_for_popup, key, &popup_label, &url);
+                NewWindowResponse::Deny
             });
         if let Some(agent) = host_user_agent() {
             builder = builder.user_agent(&agent);
         }
-        window
+        let wv = window
             .add_child(
                 builder,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(800.0, 600.0),
             )
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        watch_child(self.0, &wv);
+        Ok(())
     }
 
     fn load(&self, label: &str, target: Url) -> Result<(), String> {
@@ -280,6 +438,14 @@ impl ChildWebviews for AppChildren<'_> {
             .0
             .get_webview(label)
             .ok_or_else(|| "the review browser closed".to_string())?;
+        record_nav(
+            self.0,
+            label,
+            NavEvent::Requested {
+                url: target.to_string(),
+            },
+        );
+        navigated_unobserved(self.0, label);
         wv.navigate(target).map_err(|e| e.to_string())
     }
 
@@ -312,6 +478,7 @@ impl ChildWebviews for AppChildren<'_> {
 
     fn close(&self, label: &str) {
         if let Some(wv) = self.0.get_webview(label) {
+            unwatch_child(&wv);
             let _ = wv.close();
         }
     }
@@ -320,15 +487,23 @@ impl ChildWebviews for AppChildren<'_> {
         refocus_main_window(self.0);
     }
 
-    fn step_history(&self, label: &str, step: HistoryStep) -> Result<(), String> {
+    fn step(&self, label: &str, step: PageStep) -> Result<(), String> {
         let Some(wv) = self.0.get_webview(label) else {
             return Ok(());
         };
-        let script = match step {
-            HistoryStep::Back => "history.back()",
-            HistoryStep::Forward => "history.forward()",
-        };
-        wv.eval(script).map_err(|e| e.to_string())
+        match step {
+            PageStep::Stop => record_nav(self.0, label, NavEvent::Stopped),
+            PageStep::Reload => {
+                if let Ok(url) = wv.url() {
+                    let url = url.to_string();
+                    record_nav(self.0, label, NavEvent::Requested { url });
+                }
+            }
+            PageStep::Back | PageStep::Forward => {}
+        }
+        step_child(&wv, step)?;
+        stepped_unobserved(self.0, label, step);
+        Ok(())
     }
 
     fn announce(&self, label: &str) {
@@ -454,6 +629,7 @@ pub trait TabWebviews {
         key: TabKey,
         sync_annotate: bool,
     ) -> Result<(), ErError>;
+    fn step(&self, desktop: &DesktopState, key: TabKey, step: PageStep) -> Result<bool, ErError>;
 }
 
 impl TabWebviews for AppHandle {
@@ -479,6 +655,10 @@ impl TabWebviews for AppHandle {
             TabWebviews::sync_chrome(children, view, key, sync_annotate)
         })
     }
+
+    fn step(&self, desktop: &DesktopState, key: TabKey, step: PageStep) -> Result<bool, ErError> {
+        with_children(self, |children| children.step(desktop, key, step))
+    }
 }
 
 #[cfg(test)]
@@ -500,6 +680,10 @@ impl TabWebviews for NoWebviews {
 
     fn sync_chrome(&self, _: &ViewStateHandle, _: TabKey, _: bool) -> Result<(), ErError> {
         Ok(())
+    }
+
+    fn step(&self, _: &DesktopState, _: TabKey, _: PageStep) -> Result<bool, ErError> {
+        Ok(false)
     }
 }
 
@@ -551,6 +735,7 @@ pub fn child_closer(app: Arc<Mutex<Option<AppHandle>>>) -> impl Fn(TabKey, &str)
         if known {
             schedule_apply(&app);
         } else if let Some(wv) = app.get_webview(label) {
+            unwatch_child(&wv);
             let _ = wv.close();
         }
     }
@@ -576,18 +761,6 @@ pub fn browser_attach(
 ) -> Result<(), ErError> {
     with_children(&app, |children| {
         children.open_page(&desktop, &url, tab, false)
-    })
-}
-
-#[tauri::command]
-pub fn browser_navigate(
-    app: AppHandle,
-    desktop: State<'_, DesktopState>,
-    url: String,
-    tab: er_protocol::TabKey,
-) -> Result<(), ErError> {
-    with_children(&app, |children| {
-        children.open_page(&desktop, &url, tab, true)
     })
 }
 
@@ -670,40 +843,6 @@ pub fn browser_host_message(
         return Ok(());
     };
     app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
-}
-
-#[tauri::command]
-pub fn browser_reload(
-    app: AppHandle,
-    desktop: State<'_, DesktopState>,
-    tab: er_protocol::TabKey,
-) -> Result<(), ErError> {
-    let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
-        return Ok(());
-    };
-    wv.reload().map_err(failed)
-}
-
-#[tauri::command]
-pub fn browser_back(
-    app: AppHandle,
-    desktop: State<'_, DesktopState>,
-    tab: er_protocol::TabKey,
-) -> Result<(), ErError> {
-    with_children(&app, |children| {
-        children.step_history(&desktop, tab, HistoryStep::Back)
-    })
-}
-
-#[tauri::command]
-pub fn browser_forward(
-    app: AppHandle,
-    desktop: State<'_, DesktopState>,
-    tab: er_protocol::TabKey,
-) -> Result<(), ErError> {
-    with_children(&app, |children| {
-        children.step_history(&desktop, tab, HistoryStep::Forward)
-    })
 }
 
 #[tauri::command]

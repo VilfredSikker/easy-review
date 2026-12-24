@@ -4,13 +4,17 @@
 
 import { app } from "./app.svelte";
 import { browserView } from "./tabsResource.svelte";
+import { navAddress } from "./browserView";
 import { browserPresent } from "./browserHost";
 import { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath } from "./browserUrl";
 import type { UiDomContext } from "$lib/pageTypes";
+import type { BrowserNav } from "$lib/protocol/generated/BrowserNav";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 export { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath };
 
 export type BrowserLayout = "hidden" | "split" | "fullscreen";
+
+export type PageStep = "back" | "forward" | "stop" | "reload";
 
 class BrowserStore {
   get open(): boolean {
@@ -19,6 +23,14 @@ class BrowserStore {
 
   get url(): string {
     return browserView.read().url;
+  }
+
+  get nav(): BrowserNav {
+    return browserView.read().nav;
+  }
+
+  get address(): string {
+    return navAddress(browserView.read());
   }
 
   get layout(): BrowserLayout {
@@ -86,6 +98,20 @@ class BrowserStore {
 
   async openUrl(url: string, layout: BrowserLayout = "split", tab: TabKey | null = browserView.tab) {
     await this.update(tab, { layout, url, navigate: true });
+  }
+
+  async navigate(input: string, tab: TabKey | null = browserView.tab) {
+    if (tab === null) return;
+    try {
+      await app.cmd("browser_navigate", { tab, input }, { throwOnError: true });
+    } catch (e) {
+      throw (e as { cause?: unknown }).cause ?? e;
+    }
+  }
+
+  async step(step: PageStep, tab: TabKey | null = browserView.tab) {
+    if (tab === null) return;
+    await app.cmd(`browser_${step}`, { tab });
   }
 
   async setAnnotateMode(v: boolean, tab: TabKey | null = browserView.tab) {

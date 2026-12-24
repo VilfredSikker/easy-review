@@ -31,6 +31,8 @@ export type { BrowserAnchorState } from "./protocol/generated/BrowserAnchorState
 export type { BrowserLayout } from "./protocol/generated/BrowserLayout";
 export type { BrowserLimitation } from "./protocol/generated/BrowserLimitation";
 export type { BrowserLocator } from "./protocol/generated/BrowserLocator";
+export type { BrowserNav } from "./protocol/generated/BrowserNav";
+export type { BrowserNavFailure } from "./protocol/generated/BrowserNavFailure";
 export type { BrowserPoint } from "./protocol/generated/BrowserPoint";
 export type { BrowserRect } from "./protocol/generated/BrowserRect";
 export type { BrowserSize } from "./protocol/generated/BrowserSize";

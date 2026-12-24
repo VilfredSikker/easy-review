@@ -75,10 +75,6 @@ export async function browserClose(tab: TabKey): Promise<void> {
   await invoke("browser_close", { tab });
 }
 
-export async function browserNavigate(url: string, tab: TabKey): Promise<void> {
-  await invoke("browser_navigate", { url, tab });
-}
-
 export async function browserSendToPage(
   payload: Record<string, unknown>,
   tab: TabKey,
@@ -89,16 +85,4 @@ export async function browserSendToPage(
 
 export async function browserSetAnnotateMode(active: boolean, tab: TabKey): Promise<void> {
   await invoke("browser_set_annotate_mode", { active, tab });
-}
-
-export async function browserReload(tab: TabKey): Promise<void> {
-  await invoke("browser_reload", { tab });
-}
-
-export async function browserBack(tab: TabKey): Promise<void> {
-  await invoke("browser_back", { tab });
-}
-
-export async function browserForward(tab: TabKey): Promise<void> {
-  await invoke("browser_forward", { tab });
 }

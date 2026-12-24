@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import BrowserView from "$lib/components/BrowserView.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
+import { NO_NAV } from "$lib/stores/browserView";
 import type { UiAnnotation } from "$lib/pageTypes";
 import { diagramPresetsFixture } from "./fixtures";
 
@@ -97,6 +98,7 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
       split_ratio: 0.45,
       annotate_mode: annotateMode,
       show_tooltips: false,
+      nav: NO_NAV,
     },
   };
 }

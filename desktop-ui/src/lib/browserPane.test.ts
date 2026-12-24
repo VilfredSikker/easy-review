@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { failureFor, paneOutcome, paneStep } from "./browserPane";
+import { failureFor, paneOutcome, paneStep, popupNoticeKey } from "./browserPane";
+import { NO_NAV } from "$lib/stores/browserView";
 
 describe("paneStep", () => {
   it("hides whenever the pane is not visible", () => {
@@ -52,5 +53,22 @@ describe("failureFor", () => {
     expect(failureFor(failure, 1)).toBe(failure);
     expect(failureFor(failure, 2)).toBeNull();
     expect(failureFor(null, 1)).toBeNull();
+  });
+});
+
+describe("popupNoticeKey", () => {
+  const opened = { ...NO_NAV, navigation: 2, opened_externally: "https://example.com/", popups_opened: 1 };
+
+  it("names a popup the tab opened outside, and nothing when there is none", () => {
+    expect(popupNoticeKey(12, true, opened)).toBe("12|0|1");
+    expect(popupNoticeKey(12, true, NO_NAV)).toBeNull();
+    expect(popupNoticeKey(null, true, opened)).toBeNull();
+    expect(popupNoticeKey(12, false, opened)).toBeNull();
+  });
+
+  it("changes with each popup, so a repeat popup to the same address shows again", () => {
+    const again = { ...opened, popups_opened: 2 };
+    expect(popupNoticeKey(12, true, again)).not.toBe(popupNoticeKey(12, true, opened));
+    expect(popupNoticeKey(11, true, opened)).not.toBe(popupNoticeKey(12, true, opened));
   });
 });

@@ -20,9 +20,11 @@ pub struct PaneBounds {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HistoryStep {
+pub enum PageStep {
     Back,
     Forward,
+    Stop,
+    Reload,
 }
 
 pub trait ChildWebviews {
@@ -35,7 +37,7 @@ pub trait ChildWebviews {
     fn close(&self, label: &str);
     fn refocus(&self);
     fn announce(&self, label: &str);
-    fn step_history(&self, label: &str, step: HistoryStep) -> Result<(), String>;
+    fn step(&self, label: &str, step: PageStep) -> Result<(), String>;
 }
 
 struct Opened {
@@ -331,16 +333,25 @@ impl TabChildren<'_> {
         &self,
         desktop: &DesktopState,
         tab: er_protocol::TabKey,
-        step: HistoryStep,
+        step: PageStep,
     ) -> Result<(), ErError> {
-        let key = tab_key(desktop, tab)?;
+        self.step(desktop, tab_key(desktop, tab)?, step).map(|_| ())
+    }
+
+    pub fn step(
+        &self,
+        desktop: &DesktopState,
+        key: TabKey,
+        step: PageStep,
+    ) -> Result<bool, ErError> {
         if !is_active(desktop, key) {
-            return Ok(());
+            return Ok(false);
         }
-        let Some(label) = self.browsers.label(key) else {
-            return Ok(());
+        let Some((label, _)) = self.child(key) else {
+            return Ok(false);
         };
-        self.children.step_history(&label, step).map_err(failed)
+        self.children.step(&label, step).map_err(failed)?;
+        Ok(true)
     }
 
     pub fn forget(&self, key: TabKey) {
@@ -373,5 +384,9 @@ impl TabWebviews for TabChildren<'_> {
 
     fn sync_chrome(&self, view: &ViewStateHandle, key: TabKey, _: bool) -> Result<(), ErError> {
         TabChildren::sync_chrome(self, view, key)
+    }
+
+    fn step(&self, desktop: &DesktopState, key: TabKey, step: PageStep) -> Result<bool, ErError> {
+        TabChildren::step(self, desktop, key, step)
     }
 }
