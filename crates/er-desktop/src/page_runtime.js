@@ -56,6 +56,9 @@
   const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster", "data", "xlink:href", "srcset", "ping"]);
   const RESTORE_LIMIT = 20;
   const RESTORE_WINDOW_MS = 1000;
+  const MARKER_LIMIT = 256;
+  const RESOLVE_MS = 100;
+  const MATCH_LIMIT = 64;
   const encoder = new TextEncoder();
 
   const state = {
@@ -68,6 +71,10 @@
     selection: null,
     point: null,
     frame: 0,
+    markers: [],
+    resolveDue: false,
+    resolvedAt: 0,
+    resolveTimer: 0,
     pending: [],
     retries: 0,
     retryTimer: 0,
@@ -84,6 +91,7 @@
         state.retries += 1;
         if (state.retries > RETRY_LIMIT) {
           state.pending.length = 0;
+          forgetSent();
           return;
         }
         state.retryTimer = setTimeout(flush, RETRY_MS);
@@ -95,10 +103,17 @@
   }
 
   function post(kind, payload) {
-    if (kind !== "hello" && state.doc === "") return;
-    if (state.pending.length >= PENDING_LIMIT) state.pending.shift();
+    if (kind !== "hello" && state.doc === "") return false;
+    if (state.pending.length >= PENDING_LIMIT && state.pending.shift().includes('"kind":"anchor_update"')) {
+      forgetSent();
+    }
     state.pending.push(JSON.stringify({ v: VERSION, kind, doc: state.doc, payload }));
     if (state.retryTimer === 0) flush();
+    return true;
+  }
+
+  function forgetSent() {
+    for (const marker of state.markers) marker.sent = null;
   }
 
   function coordinate(value) {
@@ -607,12 +622,191 @@
     place(hoverBox, state.hover ? wireRect(topRect(state.hover.element, state.hover.frames)) : null);
     const rect = state.selection ? selectionRect(state.selection) : null;
     place(selectionBox, rect);
-    placeMarker(rect);
+    placeMarker(state.selection && state.selection.saved ? null : rect);
+    if (state.resolveDue) resolveMarkers();
+    drawMarkers();
   }
 
   function schedule() {
     if (state.frame === 0) state.frame = requestAnimationFrame(draw);
   }
+
+  function sameLocator(a, b) {
+    return (
+      Boolean(a) &&
+      Boolean(b) &&
+      a.selector === b.selector &&
+      a.frame_chain.length === b.frame_chain.length &&
+      a.shadow_chain.length === b.shadow_chain.length &&
+      a.frame_chain.every((part, i) => part === b.frame_chain[i]) &&
+      a.shadow_chain.every((part, i) => part === b.shadow_chain[i])
+    );
+  }
+
+  function matches(scope, selector) {
+    try {
+      return Array.from(scope.querySelectorAll(selector));
+    } catch {
+      return [];
+    }
+  }
+
+  function single(candidates) {
+    if (candidates.length === 0) return { state: "missing" };
+    if (candidates.length > 1) return { state: "ambiguous" };
+    return { state: "resolved", element: candidates[0] };
+  }
+
+  function resolve(locator) {
+    const frames = [];
+    let scope = document;
+    for (const selector of locator.frame_chain) {
+      const found = single(matches(scope, selector).filter(isFrame));
+      if (found.state !== "resolved") return found;
+      const inner = frameDocument(found.element);
+      if (!inner) return { state: "missing" };
+      frames.push(found.element);
+      scope = inner;
+    }
+    for (const selector of locator.shadow_chain) {
+      const found = single(matches(scope, selector));
+      if (found.state !== "resolved") return found;
+      if (!found.element.shadowRoot) return { state: "missing" };
+      scope = found.element.shadowRoot;
+    }
+    let candidates = matches(scope, locator.selector);
+    if (candidates.length > MATCH_LIMIT) return { state: "ambiguous" };
+    if (candidates.length > 1 && locator.fingerprint) {
+      candidates = candidates.filter((element) => cleanText(fingerprint(element), 1024) === locator.fingerprint);
+    }
+    const found = single(candidates);
+    return found.state === "resolved" ? { state: "resolved", element: found.element, frames } : found;
+  }
+
+  function markerPart() {
+    return part({
+      "min-width": "18px",
+      height: "18px",
+      padding: "0 5px",
+      "border-radius": "9px",
+      background: "#63b3ed",
+      color: "#04101c",
+      font: "600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif",
+      "text-align": "center",
+      "white-space": "nowrap",
+    });
+  }
+
+  function resolveMarkers() {
+    state.resolveDue = false;
+    state.resolvedAt = Date.now();
+    for (const marker of state.markers) {
+      const found = resolve(marker.locator);
+      marker.state = found.state;
+      marker.element = found.element || null;
+      marker.frames = found.frames || [];
+    }
+  }
+
+  function requestResolve(now) {
+    if (now) {
+      state.resolveDue = true;
+      schedule();
+      return;
+    }
+    if (state.resolveTimer) return;
+    const wait = Math.max(0, state.resolvedAt + RESOLVE_MS - Date.now());
+    state.resolveTimer = setTimeout(() => {
+      state.resolveTimer = 0;
+      state.resolveDue = true;
+      schedule();
+    }, wait);
+  }
+
+  function drawMarkers() {
+    const updates = [];
+    const keys = [];
+    for (const marker of state.markers) {
+      if (marker.element && !marker.element.isConnected) {
+        marker.part.style.setProperty("display", "none", "important");
+        requestResolve(false);
+        continue;
+      }
+      const rect = marker.state === "resolved" && marker.element ? wireRect(topRect(marker.element, marker.frames)) : null;
+      if (rect) {
+        paint(marker.part, {
+          display: "block",
+          left: `${Math.max(0, rect.left + rect.width - 9)}px`,
+          top: `${Math.max(0, rect.top - 9)}px`,
+        });
+      } else {
+        marker.part.style.setProperty("display", "none", "important");
+      }
+      const key = JSON.stringify([marker.state, rect]);
+      if (key !== marker.sent) {
+        keys.push([marker, key]);
+        updates.push({ id: marker.id, state: marker.state, rect });
+      }
+    }
+    if (updates.length > 0 && post("anchor_update", { updates })) {
+      for (const [marker, key] of keys) marker.sent = key;
+    }
+  }
+
+  function matchSelection() {
+    const selection = state.selection;
+    if (!selection || !selection.locator) return;
+    selection.saved = state.markers.some((marker) => sameLocator(marker.locator, selection.locator));
+  }
+
+  function validLocator(locator) {
+    return (
+      locator &&
+      typeof locator.selector === "string" &&
+      typeof locator.fingerprint === "string" &&
+      Array.isArray(locator.frame_chain) &&
+      Array.isArray(locator.shadow_chain) &&
+      locator.frame_chain.length <= MAX_CHAIN &&
+      locator.shadow_chain.length <= MAX_CHAIN &&
+      [...locator.frame_chain, ...locator.shadow_chain].every((part) => typeof part === "string")
+    );
+  }
+
+  function setMarkers(items) {
+    for (const marker of state.markers) marker.part.remove();
+    state.markers = [];
+    if (!Array.isArray(items)) items = [];
+    for (const item of items.slice(0, MARKER_LIMIT)) {
+      if (!item || typeof item.id !== "string" || !Number.isInteger(item.number) || item.number < 1) continue;
+      if (!validLocator(item.locator)) continue;
+      const marker = {
+        id: item.id,
+        number: item.number,
+        locator: item.locator,
+        state: "missing",
+        element: null,
+        frames: [],
+        sent: null,
+        part: markerPart(),
+      };
+      marker.part.textContent = String(item.number);
+      state.markers.push(marker);
+    }
+    matchSelection();
+    requestResolve(true);
+  }
+
+  function reanchor() {
+    for (const marker of state.markers) marker.sent = null;
+    requestResolve(true);
+  }
+
+  const anchorWatcher = new MutationObserver((records) => {
+    if (state.markers.length === 0) return;
+    if (records.every((record) => record.target === host || host.contains(record.target))) return;
+    requestResolve(false);
+  });
+  anchorWatcher.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["id", "class"] });
 
   function hoverAt(x, y) {
     const hit = pick(x, y);
@@ -663,7 +857,8 @@
       regionSelect(topRect(hit.element, hit.frames), null, hit.element, hit.frames);
       return;
     }
-    state.selection = { element: hit.element, frames: hit.frames };
+    state.selection = { element: hit.element, frames: hit.frames, locator: target.locator, saved: false };
+    matchSelection();
     post("select", { target });
     schedule();
   }
@@ -871,6 +1066,12 @@
         break;
       case "selection_cleared":
         clearSelection();
+        break;
+      case "markers":
+        if (state.doc !== "" && message.doc === state.doc) setMarkers(payload.items);
+        break;
+      case "reanchor":
+        reanchor();
         break;
       default:
         break;

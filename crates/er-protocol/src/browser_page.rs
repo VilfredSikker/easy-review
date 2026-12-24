@@ -1,6 +1,6 @@
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub const ENVELOPE_VERSION: u8 = 1;
@@ -31,7 +31,7 @@ pub struct BrowserSize {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct BrowserLocator {
     pub selector: String,
     pub frame_chain: Vec<String>,

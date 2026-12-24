@@ -6,9 +6,9 @@ use std::process::ExitCode;
 
 use er_protocol::{
     Ack, AvailableBranches, Branch, Branches, BrowserRuntimeMessage, Command, ErError,
-    ExportOptions, HandoffPacket, LineCommits, Notice, OpenSource, PageMessage, Project,
-    ProjectReviewSettingsPatch, Projects, Resource, ResourceChanged, ResourceKey, ResourceVersion,
-    TabKey, Tabs, Versioned,
+    ExportOptions, HandoffPacket, HostMessage, LineCommits, Notice, OpenSource, PageMessage,
+    Project, ProjectReviewSettingsPatch, Projects, Resource, ResourceChanged, ResourceKey,
+    ResourceVersion, TabKey, Tabs, Versioned,
 };
 use ts_rs::{Config, TS};
 
@@ -63,6 +63,7 @@ fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
     ExportOptions::export_all(&cfg)?;
     PageMessage::export_all(&cfg)?;
     BrowserRuntimeMessage::export_all(&cfg)?;
+    HostMessage::export_all(&cfg)?;
     Ok(())
 }
 

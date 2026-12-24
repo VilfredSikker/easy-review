@@ -4,6 +4,7 @@ mod analytics;
 mod annotations;
 mod arena;
 mod browser_annotations;
+mod browser_host;
 mod browser_page;
 mod browser_runtime;
 mod command;
@@ -47,6 +48,9 @@ pub use browser_annotations::{
     BrowserAnnotationPage, BrowserAnnotationRect, BrowserAnnotationResolution,
     BrowserAnnotationRow, BrowserAnnotationStatus, BrowserAnnotationTarget,
     BrowserAnnotationTargetKind, BrowserAsset,
+};
+pub use browser_host::{
+    BrowserMarker, EmptyPayload, HostMessage, HostMessageError, MarkersPayload, MAX_LOCATOR_CHAIN,
 };
 pub use browser_page::{
     decode_page_message, AnchorUpdatePayload, BrowserAnchor, BrowserAnchorState, BrowserLimitation,

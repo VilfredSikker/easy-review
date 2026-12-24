@@ -3,12 +3,14 @@ import { chromium, type Browser, type Page } from "playwright";
 import { handle } from "../../tests/fixtures/browser/serve";
 
 const runtime = await Bun.file(new URL("../../crates/er-desktop/src/page_runtime.js", import.meta.url).pathname).text();
-const source = `window.__erSent = []; (${runtime.trimEnd()})((message) => { window.__erSent.push(JSON.parse(message)); return true; });`;
+const source = `window.__erSent = []; window.__erFrames = []; window.__erFrame = 0; (function tick() { window.__erFrame += 1; requestAnimationFrame(tick); })(); (${runtime.trimEnd()})((message) => { window.__erSent.push(JSON.parse(message)); window.__erFrames.push(window.__erFrame); return true; });`;
+const openShadows = `{ const attach = Element.prototype.attachShadow; Element.prototype.attachShadow = function (init) { const root = attach.call(this, { ...init, mode: "open" }); if (this.parentNode === null && !window.__erRoot) window.__erRoot = root; return root; }; }`;
 
 const extra: Record<string, string> = {
   "/link.html": `<!doctype html><body style="margin:0"><p><a id="docs" href="/landing.html"><span class="label">Read the ledger docs</span></a></p></body>`,
   "/big.html": `<!doctype html><body style="margin:0"><article id="big" style="height:300px">${"Northwind ledger entry. ".repeat(4000)}</article></body>`,
   "/leaky.html": `<!doctype html><body style="margin:0"><form id="leaky"><a id="next" href="/reset?email=ada%40northwind.test&amp;sig=f00d#access_token=zzz9">Reset</a><img id="pic" alt="avatar" src="/avatar.png?expires=1&amp;signature=c0ffee" srcset="/a.png?t=5eed 1x, /b.png?ab12cd 2x"><a id="bare" href="/share?9f8e7d6c" ping="/track?u=b1ab">Share</a><button id="key" aria-label="Copy deploy key d3adbeef" role="button">Copy</button><textarea id="note">hunter2-northwind</textarea></form></body>`,
+  "/later.html": `<!doctype html><body style="margin:0"><main id="app"></main></body>`,
   "/layer.html": `<!doctype html><body style="margin:0"><div id="pop" popover="manual" style="inset:0;width:100vw;height:100vh;margin:0">Page popover</div><button id="under">Under</button></body>`,
 };
 
@@ -68,7 +70,11 @@ const sent = () => page.evaluate(() => Reflect.get(window, "__erSent") as Sent[]
 const kinds = async (kind: string) => (await sent()).filter((message) => message.kind === kind);
 const receive = (message: Record<string, unknown>) =>
   page.evaluate((m) => (Reflect.get(window, "__erRuntime") as { receive(m: unknown): void }).receive(m), message);
-const clear = () => page.evaluate(() => void (Reflect.get(window, "__erSent") as Sent[]).splice(0));
+const clear = () =>
+  page.evaluate(() => {
+    (Reflect.get(window, "__erSent") as Sent[]).splice(0);
+    (Reflect.get(window, "__erFrames") as number[]).splice(0);
+  });
 
 async function open(path: string, annotate = true) {
   await page.goto(url(path));
@@ -488,5 +494,217 @@ describe("the overlay", () => {
   it("is in the top layer from the start", async () => {
     await open("/landing.html");
     expect(await overlay()).toEqual({ connected: true, open: true, shadow: null });
+  });
+});
+
+interface Anchor {
+  id: string;
+  state: "resolved" | "missing" | "ambiguous";
+  rect: Target["rect"] | null;
+}
+
+const anchors = async () => (await kinds("anchor_update")).flatMap((message) => message.payload.updates as Anchor[]);
+
+async function latest(id: string) {
+  const found = (await anchors()).filter((anchor) => anchor.id === id);
+  return found[found.length - 1];
+}
+
+const markers = (items: { id: string; number: number; locator: Locator }[]) =>
+  receive({ v: 1, kind: "markers", doc: "4.2", payload: { items } });
+
+async function selectedLocator(selector: string, frame?: string): Promise<Locator> {
+  await clickAt(selector, frame);
+  const locator = (await selected()).locator;
+  await clear();
+  return locator;
+}
+
+const locatorOf = (selector: string, fingerprint = ""): Locator => ({ selector, frame_chain: [], shadow_chain: [], fingerprint });
+
+async function until(check: () => Promise<boolean>, ms = 2000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return true;
+    await page.waitForTimeout(25);
+  }
+  return check();
+}
+
+describe("markers", () => {
+  it("find each saved locator again in its own frame after a reload", async () => {
+    await open("/frames.html");
+    await page.frameLocator('iframe[title="Frame B"]').locator("button.save").waitFor();
+    const a = await selectedLocator("button.save", 'iframe[title="Frame A"]');
+    const b = await selectedLocator("button.save", 'iframe[title="Frame B"]');
+    await open("/frames.html", false);
+    await page.frameLocator('iframe[title="Frame B"]').locator("button.save").waitFor();
+    await markers([
+      { id: "ann-a", number: 1, locator: a },
+      { id: "ann-b", number: 2, locator: b },
+    ]);
+    await settle();
+    const boxA = await page.frameLocator('iframe[title="Frame A"]').locator("button.save").boundingBox();
+    const boxB = await page.frameLocator('iframe[title="Frame B"]').locator("button.save").boundingBox();
+    const first = await latest("ann-a");
+    const second = await latest("ann-b");
+    expect(first?.state).toBe("resolved");
+    expect(second?.state).toBe("resolved");
+    near(first?.rect ?? undefined, boxA);
+    near(second?.rect ?? undefined, boxB);
+  });
+
+  it("find an open shadow root's target again after a reload", async () => {
+    await open("/shadow.html");
+    const inner = await selectedLocator("open-example >> button.inner");
+    await open("/shadow.html", false);
+    await markers([{ id: "ann-inner", number: 4, locator: inner }]);
+    await settle();
+    const box = await page.locator("open-example >> button.inner").boundingBox();
+    const anchor = await latest("ann-inner");
+    expect(anchor?.state).toBe("resolved");
+    near(anchor?.rect ?? undefined, box);
+  });
+
+  it("say missing or ambiguous and never take the first match", async () => {
+    await open("/nested-scroll.html", false);
+    await markers([
+      { id: "gone", number: 1, locator: locatorOf("#nowhere") },
+      { id: "many", number: 2, locator: locatorOf("button.item") },
+      { id: "seventh", number: 3, locator: locatorOf("button.item", "button||Item 7") },
+      { id: "framed", number: 4, locator: { ...locatorOf("button"), frame_chain: ["#scroller"] } },
+      { id: "bad", number: 5, locator: locatorOf("[[") },
+    ]);
+    await settle();
+    expect((await latest("gone"))?.state).toBe("missing");
+    expect((await latest("gone"))?.rect).toBeNull();
+    expect((await latest("many"))?.state).toBe("ambiguous");
+    expect((await latest("seventh"))?.state).toBe("resolved");
+    expect((await latest("framed"))?.state).toBe("missing");
+    expect((await latest("bad"))?.state).toBe("missing");
+  });
+
+  it("say ambiguous past 64 matches, even with a fingerprint that would pick one", async () => {
+    await open("/nested-scroll.html", false);
+    await page.evaluate(() => {
+      const list = document.createElement("div");
+      for (let i = 1; i <= 65; i += 1) {
+        const cell = document.createElement("span");
+        cell.className = "cell";
+        cell.textContent = i === 33 ? "Balance" : `Row ${i}`;
+        list.append(cell);
+      }
+      document.body.append(list);
+    });
+    await markers([{ id: "crowded", number: 1, locator: locatorOf("span.cell", "span||Balance") }]);
+    await settle();
+    expect((await latest("crowded"))?.state).toBe("ambiguous");
+    await page.evaluate(() => document.querySelector("span.cell")?.remove());
+    expect(await until(async () => (await latest("crowded"))?.state === "resolved")).toBe(true);
+  });
+
+  it("drop markers sent for another document", async () => {
+    await open("/nested-scroll.html", false);
+    await receive({ v: 1, kind: "markers", doc: "4.1", payload: { items: [{ id: "old", number: 1, locator: locatorOf("#scroller") }] } });
+    await receive({ v: 1, kind: "markers", payload: { items: [{ id: "none", number: 1, locator: locatorOf("#scroller") }] } });
+    await settle();
+    expect(await kinds("anchor_update")).toEqual([]);
+  });
+
+  it("follow a target in a nested scroller with at most one update a frame", async () => {
+    await open("/nested-scroll.html", false);
+    await markers([{ id: "seventh", number: 1, locator: locatorOf("button.item", "button||Item 7") }]);
+    await settle();
+    const before = (await latest("seventh"))?.rect?.top ?? 0;
+    const box = await page.locator("#scroller").boundingBox();
+    if (!box) throw new Error("no scroller");
+    await page.mouse.move(box.x + 50, box.y + 50);
+    for (let i = 0; i < 8; i += 1) await page.mouse.wheel(0, 40);
+    await page.waitForTimeout(200);
+    await settle();
+    const item = await page.locator("button.item").nth(6).boundingBox();
+    const after = await latest("seventh");
+    expect(after?.rect?.top).toBeLessThan(before);
+    near(after?.rect ?? undefined, item);
+    const frames = await page.evaluate(() => {
+      const messages = Reflect.get(window, "__erSent") as Sent[];
+      const at = Reflect.get(window, "__erFrames") as number[];
+      return messages.flatMap((message, i) => (message.kind === "anchor_update" ? [at[i]] : []));
+    });
+    expect(frames.length).toBeGreaterThan(1);
+    expect(new Set(frames).size).toBe(frames.length);
+  });
+
+  it("find a target the page renders later", async () => {
+    await open("/later.html", false);
+    await markers([{ id: "late", number: 1, locator: locatorOf("#total") }]);
+    await settle();
+    expect((await latest("late"))?.state).toBe("missing");
+    await page.evaluate(() => {
+      (document.querySelector("#app") as HTMLElement).innerHTML = '<p id="total">Total: 42</p>';
+    });
+    expect(await until(async () => (await latest("late"))?.state === "resolved")).toBe(true);
+    await page.evaluate(() => document.querySelector("#total")?.remove());
+    expect(await until(async () => (await latest("late"))?.state === "missing")).toBe(true);
+  });
+
+  it("send every anchor again on reanchor, and nothing for markers cleared", async () => {
+    await open("/nested-scroll.html", false);
+    await markers([{ id: "seventh", number: 1, locator: locatorOf("button.item", "button||Item 7") }]);
+    await settle();
+    await clear();
+    await settle();
+    expect(await kinds("anchor_update")).toEqual([]);
+    await receive({ v: 1, kind: "reanchor", payload: {} });
+    await settle();
+    expect((await anchors()).map((anchor) => anchor.id)).toEqual(["seventh"]);
+    await markers([]);
+    await clear();
+    await page.mouse.wheel(0, 200);
+    await settle();
+    expect(await kinds("anchor_update")).toEqual([]);
+  });
+
+  it("ignore an item that is not a marker", async () => {
+    await open("/nested-scroll.html", false);
+    await receive({
+      v: 1,
+      kind: "markers",
+      doc: "4.2",
+      payload: {
+        items: [
+          { id: "zero", number: 0, locator: locatorOf("#scroller") },
+          { id: "nolocator", number: 1 },
+          { id: 7, number: 1, locator: locatorOf("#scroller") },
+          { id: "ok", number: 2, locator: locatorOf("#scroller") },
+        ],
+      },
+    });
+    await settle();
+    expect((await anchors()).map((anchor) => anchor.id)).toEqual(["ok"]);
+  });
+
+  it("draw the saved number, and the selection gives up its new marker for it", async () => {
+    await page.close();
+    page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await page.addInitScript({ content: openShadows });
+    await page.addInitScript({ content: source });
+    await open("/link.html");
+    const locator = await selectedLocator("span.label");
+    const shown = () =>
+      page.evaluate(() => {
+        const root = Reflect.get(window, "__erRoot") as ShadowRoot;
+        return Array.from(root.children)
+          .filter((child) => getComputedStyle(child).display !== "none" && child.textContent !== "")
+          .map((child) => child.textContent);
+      });
+    await settle();
+    expect(await shown()).toEqual(["new"]);
+    await markers([{ id: "ann-docs", number: 3, locator }]);
+    await settle();
+    expect(await shown()).toEqual(["3"]);
+    await markers([]);
+    await settle();
+    expect(await shown()).toEqual(["new"]);
   });
 });
