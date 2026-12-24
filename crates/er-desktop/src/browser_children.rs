@@ -3,6 +3,7 @@ use er_service::front_end::TabKey;
 use url::Url;
 
 use crate::browser_nav::normalize_address;
+use crate::browser_presentation::{Present, Presentation, Surfaces};
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{
     invalid_address, open_step, tab_browser, tab_key, BrowserWebviewState, OpenStep, TabWebviews,
@@ -10,7 +11,7 @@ use crate::browser_webview::{
 use crate::state::DesktopState;
 use crate::view_state::{BrowserLayout, TabBrowserState, ViewStateHandle};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 pub struct PaneBounds {
     pub x: f64,
     pub y: f64,
@@ -46,6 +47,82 @@ pub struct TabChildren<'a> {
     pub children: &'a dyn ChildWebviews,
     pub browsers: &'a BrowserRegistry,
     pub state: &'a BrowserWebviewState,
+    pub presenter: &'a dyn Present,
+}
+
+pub struct ChildSurfaces<'a> {
+    pub children: &'a dyn ChildWebviews,
+    pub browsers: &'a BrowserRegistry,
+    pub state: &'a BrowserWebviewState,
+    pub view: Option<&'a ViewStateHandle>,
+}
+
+impl ChildSurfaces<'_> {
+    fn exists(&self, label: &str) -> Result<(), String> {
+        match self.children.url(label) {
+            Some(_) => Ok(()),
+            None => Err(format!("the review browser {label} is gone")),
+        }
+    }
+
+    fn annotate(&self, label: &str) -> bool {
+        self.browsers
+            .tab_for_label(label)
+            .is_some_and(|(key, _)| self.state.tab_annotate_mode(key))
+    }
+}
+
+impl Surfaces for ChildSurfaces<'_> {
+    fn park(&self, label: &str) -> Result<(), String> {
+        self.exists(label)?;
+        self.children.park(label);
+        Ok(())
+    }
+
+    fn unpark(&self, label: &str, bounds: PaneBounds) -> Result<(), String> {
+        self.exists(label)?;
+        self.children.place(label, bounds)?;
+        self.children.show(label, self.annotate(label))
+    }
+
+    fn set_bounds(&self, label: &str, bounds: PaneBounds) -> Result<(), String> {
+        self.exists(label)?;
+        self.children.place(label, bounds)
+    }
+
+    fn close(&self, label: &str) {
+        if let (Some((key, _)), Some(Some(url))) =
+            (self.browsers.tab_for_label(label), self.children.url(label))
+        {
+            self.state.page_committed(key, label, url);
+        }
+        self.children.close(label);
+    }
+
+    fn recreate(&self, key: TabKey, label: &str, bounds: PaneBounds) -> Result<String, String> {
+        if self.browsers.label(key).as_deref() != Some(label) {
+            return Err(format!("the review browser {label} is gone"));
+        }
+        let saved = || {
+            let browser = tab_browser(self.view?, key).ok()?;
+            normalize_address(browser.url.trim()).ok()
+        };
+        let url = self
+            .state
+            .committed_page(key, label)
+            .or_else(saved)
+            .ok_or_else(|| format!("no page to reopen for {label}"))?;
+        let entry = self.browsers.bump(key);
+        self.children.create(key, &entry.label, url)?;
+        self.children.place(&entry.label, bounds)?;
+        self.children
+            .show(&entry.label, self.state.tab_annotate_mode(key))?;
+        Ok(entry.label)
+    }
+
+    fn refocus(&self) {
+        self.children.refocus();
+    }
 }
 
 fn failed(message: impl std::fmt::Display) -> ErError {
@@ -84,82 +161,42 @@ impl TabChildren<'_> {
         Some((label, url))
     }
 
-    pub fn hide_all(&self) {
-        self.state.clear_awaiting();
-        for label in self.browsers.labels() {
-            self.children.park(&label);
-        }
-        self.children.refocus();
+    fn present_change(&self, change: impl FnOnce(&mut Presentation)) {
+        let mut change = Some(change);
+        self.presenter.change(&mut |presentation| {
+            if let Some(change) = change.take() {
+                change(presentation);
+            }
+        });
     }
 
-    pub fn park(&self, key: TabKey) {
-        self.state.clear_awaiting();
-        if let Some(label) = self.browsers.label(key) {
-            self.children.park(&label);
-        }
-        self.children.refocus();
-    }
-
-    pub fn place(
+    pub fn present(
         &self,
         desktop: &DesktopState,
         key: TabKey,
-        bounds: PaneBounds,
+        bounds: Option<PaneBounds>,
+        seq: u64,
     ) -> Result<(), ErError> {
-        self.state.set_pane_bounds(bounds);
-        if !is_active(desktop, key) {
-            return Ok(());
-        }
+        let active = is_active(desktop, key);
         let browser = saved(&desktop.view, key)?;
-        if browser.layout == BrowserLayout::Hidden || blank(browser.url.trim()) {
-            return Ok(());
-        }
-        let Some((label, _)) = self.child(key) else {
-            return Ok(());
-        };
-        self.children.place(&label, bounds).map_err(failed)?;
-        self.show_awaiting(key, &label)
+        let bounds = bounds.filter(|_| {
+            active && browser.layout != BrowserLayout::Hidden && !blank(browser.url.trim())
+        });
+        self.present_change(|presentation| {
+            if active {
+                presentation.select(key);
+            }
+            presentation.present(key, bounds, seq);
+        });
+        Ok(())
     }
 
-    fn show_awaiting(&self, key: TabKey, label: &str) -> Result<(), ErError> {
-        if !self.state.take_awaiting(label) {
-            return Ok(());
-        }
-        let annotate = self.state.tab_annotate_mode(key);
-        self.children.show(label, annotate).map_err(failed)
+    pub fn conceal(&self, key: TabKey) {
+        self.present_change(|presentation| presentation.conceal(key));
     }
 
-    fn reveal(&self, key: TabKey) -> Result<(), ErError> {
-        let shown = self.browsers.label(key);
-        for label in self.browsers.labels() {
-            if shown.as_ref() != Some(&label) {
-                self.children.park(&label);
-            }
-        }
-        self.children.refocus();
-        let Some(label) = shown else {
-            return Ok(());
-        };
-        self.state.clear_awaiting();
-        let placed = self.state.pane_bounds();
-        match placed {
-            Some(bounds) => {
-                self.children.place(&label, bounds).map_err(failed)?;
-                let annotate = self.state.tab_annotate_mode(key);
-                self.children.show(&label, annotate).map_err(failed)?;
-            }
-            None => {
-                self.children.park(&label);
-                self.state.await_bounds(&label);
-            }
-        }
-        match self.state.pane_bounds() {
-            Some(latest) if placed != Some(latest) => {
-                self.children.place(&label, latest).map_err(failed)?;
-                self.show_awaiting(key, &label)
-            }
-            _ => Ok(()),
-        }
+    fn reveal(&self, key: TabKey) {
+        self.present_change(|presentation| presentation.select(key));
     }
 
     fn open(&self, key: TabKey, url: &str, navigate: bool) -> Result<Opened, ErError> {
@@ -180,6 +217,14 @@ impl TabChildren<'_> {
                 self.children
                     .create(key, &entry.label, target)
                     .map_err(failed)?;
+                let mut leased = false;
+                self.present_change(|presentation| {
+                    leased = presentation.leased();
+                    presentation.attach(key, &entry.label);
+                });
+                if leased {
+                    self.children.park(&entry.label);
+                }
                 Ok(Opened {
                     label: entry.label,
                     shown: false,
@@ -206,21 +251,24 @@ impl TabChildren<'_> {
         key: TabKey,
         navigate: bool,
     ) -> Result<(), ErError> {
-        self.hide_all();
         let browser = saved(view, key)?;
-        if browser.layout == BrowserLayout::Hidden && navigate {
-            return self.navigate_hidden(view, key);
-        }
         if browser.layout == BrowserLayout::Hidden {
-            return Ok(());
+            self.conceal(key);
+            return if navigate {
+                self.navigate_hidden(view, key)
+            } else {
+                Ok(())
+            };
         }
         let url = browser.url.trim();
         if blank(url) {
+            self.conceal(key);
             return Ok(());
         }
         self.state.set_tab_annotate_mode(key, browser.annotate_mode);
         self.open(key, url, navigate)?;
-        self.reveal(key)
+        self.reveal(key);
+        Ok(())
     }
 
     pub fn navigate_hidden(&self, view: &ViewStateHandle, key: TabKey) -> Result<(), ErError> {
@@ -241,7 +289,8 @@ impl TabChildren<'_> {
         if blank(browser.url.trim()) {
             return Ok(());
         }
-        self.reveal(key)
+        self.reveal(key);
+        Ok(())
     }
 
     pub fn open_page(
@@ -262,24 +311,20 @@ impl TabChildren<'_> {
                 Ok(())
             };
         }
+        self.reveal(key);
         let opened = self
             .open(key, url, navigate)
-            .inspect_err(|_| self.hide_all())?;
-        tab_key(desktop, tab).inspect_err(|_| {
-            self.children.park(&opened.label);
-            self.children.close(&opened.label);
-            self.forget(key);
-        })?;
+            .inspect_err(|_| self.conceal(key))?;
+        tab_key(desktop, tab).inspect_err(|_| self.forget(key))?;
         if is_active(desktop, key) {
-            self.reveal(key)?;
+            self.reveal(key);
             if opened.shown {
                 self.children.announce(&opened.label);
             }
-            Ok(())
         } else {
-            self.park(key);
-            Ok(())
+            self.conceal(key);
         }
+        Ok(())
     }
 
     pub fn step_history(
@@ -299,24 +344,13 @@ impl TabChildren<'_> {
     }
 
     pub fn forget(&self, key: TabKey) {
-        self.state.clear_awaiting();
-        if let Some(entry) = self.browsers.remove(key) {
-            self.children.park(&entry.label);
+        let entry = self.browsers.remove(key);
+        let mut known = false;
+        self.present_change(|presentation| known = presentation.close(key));
+        if let (Some(entry), false) = (entry, known) {
             self.children.close(&entry.label);
         }
         self.state.forget(key);
-    }
-
-    pub fn suspend(&self) {
-        self.state.clear_awaiting();
-        for key in self.browsers.keys() {
-            if let Some(label) = self.browsers.label(key) {
-                self.children.park(&label);
-                self.children.close(&label);
-            }
-            self.browsers.bump(key);
-        }
-        self.children.refocus();
     }
 
     pub fn current(&self, label: &str) -> Option<TabKey> {

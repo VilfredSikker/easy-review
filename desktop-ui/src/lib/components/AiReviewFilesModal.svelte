@@ -267,6 +267,7 @@
   onClose={close}
   onKeydown={handleKeydown}
   closeOnEscape={false}
+  focusSelector='[role="tree"]'
   panelClass="fixed left-1/2 -translate-x-1/2 top-[6vh] z-[252] bg-ink-800 border border-ink-500 rounded-lg shadow-2xl w-[min(920px,calc(100vw-2rem))] h-[min(80vh,880px)] max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden outline-none"
 >
   <div class="px-4 pt-3 pb-2 border-b border-ink-600 flex items-center gap-2 shrink-0">

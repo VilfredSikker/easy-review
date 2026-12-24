@@ -16,17 +16,17 @@
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
   import {
+    browserAttach,
     browserBack,
-    browserEnsure,
     browserForward,
-    browserHide,
     browserMenu,
     browserNavigate,
+    browserPresent,
     browserReload,
     browserSendToPage,
     browserSetAnnotateMode,
-    browserSetBounds,
     listenBrowserMessages,
+    type PaneRect,
   } from "$lib/stores/browserHost";
   import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
@@ -48,7 +48,6 @@
     dismissBrowserAnnotationComposerNow,
     registerBrowserAnnotationComposerDismiss,
   } from "$lib/stores/keyboard";
-  import { overlay } from "$lib/stores/overlay.svelte";
 
   let clearPageArmed = $state(false);
   let clearAllArmed = $state(false);
@@ -78,7 +77,7 @@
   );
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
-  const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
+  const nativeWebviewVisible = $derived(showBrowserPane);
 
   let urlInput = $state(browser.url);
   /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
@@ -254,18 +253,76 @@
   let failure = $state<PaneFailure | null>(null);
   const shownFailure = $derived(failureFor(failure, activeTab));
 
-  async function syncPaneBounds() {
-    const tab = activeTab;
-    if (!browserPaneEl || !nativeWebviewVisible || tab === null) return;
+  const presentVisible = $derived(nativeWebviewVisible && hasPage && shownFailure === null);
+  let pagesPreserved = $state(true);
+  let presentFrame: number | null = null;
+  let presented: { tab: TabKey; bounds: PaneRect | null } | null = null;
+  let moving: Element[] = [];
+  let movingFrames = 0;
+  const MOVING_FRAME_CAP = 120;
+
+  function measurePane(): PaneRect | null {
+    if (!browserPaneEl || !presentVisible) return null;
     const rect = browserPaneEl.getBoundingClientRect();
     paneWidth = rect.width;
     paneHeight = rect.height;
-    if (rect.width < 1 || rect.height < 1) return;
-    try {
-      await browserSetBounds(rect.left, rect.top, rect.width, rect.height, tab);
-    } catch {
-      // Native webview not available in web preview / tests.
+    if (rect.width < 1 || rect.height < 1) return null;
+    return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+  }
+
+  function samePresent(tab: TabKey, bounds: PaneRect | null): boolean {
+    if (presented === null || presented.tab !== tab) return false;
+    const last = presented.bounds;
+    if (last === null || bounds === null) return last === bounds;
+    return (
+      last.x === bounds.x &&
+      last.y === bounds.y &&
+      last.width === bounds.width &&
+      last.height === bounds.height
+    );
+  }
+
+  function presentPane() {
+    presentFrame = null;
+    const tab = activeTab;
+    if (tab === null) return;
+    const bounds = measurePane();
+    if (!samePresent(tab, bounds)) {
+      presented = { tab, bounds };
+      browserPresent(tab, bounds).then(
+        (answer) => {
+          pagesPreserved = answer.pagesPreserved;
+        },
+        () => {
+          presented = null;
+        },
+      );
     }
+    moving = moving.filter((el) => el.isConnected);
+    movingFrames += 1;
+    if (movingFrames > MOVING_FRAME_CAP) moving = [];
+    if (moving.length > 0) schedulePresent();
+  }
+
+  function schedulePresent() {
+    if (presentFrame !== null || typeof requestAnimationFrame === "undefined") return;
+    presentFrame = requestAnimationFrame(presentPane);
+  }
+
+  function syncPaneBounds(): Promise<void> {
+    schedulePresent();
+    return Promise.resolve();
+  }
+
+  function onTransitionStart(e: TransitionEvent) {
+    if (e.target instanceof Element && !moving.includes(e.target)) moving.push(e.target);
+    movingFrames = 0;
+    schedulePresent();
+  }
+
+  function onTransitionEnd(e: TransitionEvent) {
+    moving = moving.filter((el) => el !== e.target);
+    schedulePresent();
   }
 
   function settle(tab: TabKey, err: unknown, url: string, navigate: boolean) {
@@ -276,7 +333,6 @@
     } else if (outcome.kind === "failed") {
       console.warn("[er] review browser failed", err);
       failure = outcome.failure;
-      browserHide().catch(() => {});
     }
   }
 
@@ -288,7 +344,7 @@
     paneLoading = true;
     markWaitingForReadiness();
     try {
-      await browserEnsure(url, tab);
+      await browserAttach(url, tab);
       cleared(tab);
       await syncPaneBounds();
     } catch (err) {
@@ -332,7 +388,6 @@
     const step = paneStep(nativeWebviewVisible, tab, openedTab, url);
     if (step === "hide") {
       openedTab = null;
-      browserHide(tab ?? undefined).catch(() => {});
       return;
     }
     if (step === "none" || tab === null) return;
@@ -341,7 +396,6 @@
       void openNativeBrowser(url.trim(), tab);
     } else {
       urlInput = "";
-      browserHide().catch(() => {});
     }
   });
 
@@ -820,12 +874,14 @@
       unlistenBrowser = fn;
     });
     if (browserPaneEl && typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(() => {
-        void syncPaneBounds();
-      });
+      resizeObserver = new ResizeObserver(schedulePresent);
       resizeObserver.observe(browserPaneEl);
     }
-    void syncPaneBounds();
+    window.addEventListener("resize", schedulePresent);
+    document.addEventListener("transitionrun", onTransitionStart, true);
+    document.addEventListener("transitionend", onTransitionEnd, true);
+    document.addEventListener("transitioncancel", onTransitionEnd, true);
+    schedulePresent();
   });
 
   onDestroy(() => {
@@ -833,10 +889,15 @@
     resetPendingClear();
     if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
     resizeObserver?.disconnect();
+    window.removeEventListener("resize", schedulePresent);
+    document.removeEventListener("transitionrun", onTransitionStart, true);
+    document.removeEventListener("transitionend", onTransitionEnd, true);
+    document.removeEventListener("transitioncancel", onTransitionEnd, true);
+    if (presentFrame !== null) cancelAnimationFrame(presentFrame);
+    moving = [];
     if (readinessTimer !== null) clearTimeout(readinessTimer);
     if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
     void sendToPage({ __er_clear_pins: true });
-    void browserHide();
   });
 
   // Sync URL bar from tab state when switching tabs or when committed URL changes
@@ -946,9 +1007,9 @@
   });
 
   $effect(() => {
-    void nativeWebviewVisible;
+    void presentVisible;
     void activeTab;
-    void syncPaneBounds();
+    schedulePresent();
   });
 
   $effect(() => {
@@ -1151,7 +1212,16 @@
           </div>
         </div>
       </div>
-    {:else if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
+    {:else if !pagesPreserved && hasPage}
+      <div
+        class="absolute inset-x-0 top-0 z-0 px-3 py-2 text-xs text-muted pointer-events-none"
+        data-testid="browser-pages-not-preserved"
+      >
+        On this platform the page is not kept while a dialog is open; it reloads when the dialog closes.
+      </div>
+    {/if}
+
+    {#if paneLoading && !shownFailure && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
       <div
         class="absolute inset-0 z-10 flex items-center justify-center bg-surface/80 text-sm text-muted pointer-events-none"
         aria-live="polite"

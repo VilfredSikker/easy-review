@@ -4,6 +4,7 @@
 
 import { app } from "./app.svelte";
 import { browserView } from "./tabsResource.svelte";
+import { browserPresent } from "./browserHost";
 import { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath } from "./browserUrl";
 import type { UiDomContext } from "$lib/pageTypes";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -56,6 +57,10 @@ class BrowserStore {
   private async update(tab: TabKey | null, args: Record<string, unknown>) {
     if (tab === null) return;
     await app.cmd("update_tab_browser", { tab, ...args });
+  }
+
+  concealPane(tab: TabKey | null = browserView.tab) {
+    if (tab !== null) browserPresent(tab, null).catch(() => {});
   }
 
   async setLayout(layout: BrowserLayout, tab: TabKey | null = browserView.tab) {
