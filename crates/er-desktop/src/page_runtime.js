@@ -53,7 +53,7 @@
   ];
   const SECRET = /pass|secret|token|auth|session|csrf|xsrf|nonce|credential|api[-_]?key|private|otp|cookie|jwt|bearer/i;
   const SECRET_WORD = /(?:^|[^a-z])(?:key|sig|signature|code|access)(?:[^a-z]|$)/i;
-  const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster", "data"]);
+  const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster", "data", "xlink:href", "srcset", "ping"]);
   const RESTORE_LIMIT = 20;
   const RESTORE_WINDOW_MS = 1000;
   const encoder = new TextEncoder();
@@ -303,7 +303,7 @@
   function withoutValues(part) {
     return part
       .split("&")
-      .map((pair) => (pair.includes("=") ? `${pair.slice(0, pair.indexOf("="))}=` : pair))
+      .map((pair) => (pair.includes("=") ? `${pair.slice(0, pair.indexOf("="))}=` : ""))
       .join("&");
   }
 
@@ -318,11 +318,18 @@
   }
 
   function cleanAttribute(name, value) {
+    if (name === "srcset") {
+      return value
+        .split(",")
+        .map((candidate) => candidate.trim().replace(/^\S+/, (url) => scrubUrl(url)))
+        .join(", ");
+    }
+    if (name === "ping") return value.split(/\s+/).map(scrubUrl).join(" ");
     return URL_ATTRIBUTES.has(name) ? scrubUrl(value) : value;
   }
 
   function secretAttribute(name, value) {
-    return secret(URL_ATTRIBUTES.has(name) ? value.split(/[?#]/)[0] : value);
+    return secret(URL_ATTRIBUTES.has(name) ? value.replace(/[?#][^\s,]*/g, "") : value);
   }
 
   function keptAttributes(element) {

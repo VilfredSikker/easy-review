@@ -8,7 +8,7 @@ const source = `window.__erSent = []; (${runtime.trimEnd()})((message) => { wind
 const extra: Record<string, string> = {
   "/link.html": `<!doctype html><body style="margin:0"><p><a id="docs" href="/landing.html"><span class="label">Read the ledger docs</span></a></p></body>`,
   "/big.html": `<!doctype html><body style="margin:0"><article id="big" style="height:300px">${"Northwind ledger entry. ".repeat(4000)}</article></body>`,
-  "/leaky.html": `<!doctype html><body style="margin:0"><form id="leaky"><a id="next" href="/reset?email=ada%40northwind.test&amp;sig=f00d#access_token=zzz9">Reset</a><img id="pic" alt="avatar" src="/avatar.png?expires=1&amp;signature=c0ffee"><button id="key" aria-label="Copy deploy key d3adbeef" role="button">Copy</button><textarea id="note">hunter2-northwind</textarea></form></body>`,
+  "/leaky.html": `<!doctype html><body style="margin:0"><form id="leaky"><a id="next" href="/reset?email=ada%40northwind.test&amp;sig=f00d#access_token=zzz9">Reset</a><img id="pic" alt="avatar" src="/avatar.png?expires=1&amp;signature=c0ffee" srcset="/a.png?t=5eed 1x, /b.png?ab12cd 2x"><a id="bare" href="/share?9f8e7d6c" ping="/track?u=b1ab">Share</a><button id="key" aria-label="Copy deploy key d3adbeef" role="button">Copy</button><textarea id="note">hunter2-northwind</textarea></form></body>`,
   "/layer.html": `<!doctype html><body style="margin:0"><div id="pop" popover="manual" style="inset:0;width:100vw;height:100vh;margin:0">Page popover</div><button id="under">Under</button></body>`,
 };
 
@@ -323,11 +323,12 @@ describe("the DOM context", () => {
     const select = await kinds("select");
     const all = select.map((message) => JSON.stringify(message.payload)).join("");
     expect(select.length).toBe(3);
-    for (const leak of ["ada%40northwind", "f00d", "zzz9", "c0ffee", "d3adbeef", "hunter2"]) {
+    for (const leak of ["ada%40northwind", "f00d", "zzz9", "c0ffee", "d3adbeef", "hunter2", "5eed", "ab12cd", "9f8e7d6c", "b1ab"]) {
       expect(all).not.toContain(leak);
     }
     expect(all).toContain("/reset?email=");
     expect(all).toContain("textarea");
+    expect(all).toContain("/a.png?t= 1x, /b.png? 2x");
   });
 
   it("stays within 24 KiB", async () => {

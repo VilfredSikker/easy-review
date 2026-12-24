@@ -236,9 +236,14 @@ fn with_runtime(
         |work| handle.run_on_main_thread(work).map_err(|e| e.to_string()),
         move || crate::browser_native::runtime_configuration(&source, receiver),
     )
-    .and_then(|built| built);
+    .and_then(|built| built)
+    .and_then(|built| {
+        built
+            .into_configuration()
+            .ok_or_else(|| "the configuration was already taken".to_string())
+    });
     match built {
-        Ok(configuration) => (builder.with_webview_configuration(configuration.0), true),
+        Ok(configuration) => (builder.with_webview_configuration(configuration), true),
         Err(error) => {
             log::warn!(target: "er.browser", "er-desktop browser_runtime_configuration_failed label={label} error={error}");
             (builder, false)

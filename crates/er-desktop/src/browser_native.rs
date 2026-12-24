@@ -258,10 +258,29 @@ fn product_deliver(deliver: impl Fn(Option<String>, bool) + 'static) -> mac::Del
     Box::new(move |post: mac::Post| deliver(post.body, post.is_main_frame))
 }
 
-pub struct MainBuilt<T>(pub T);
+type Configuration = objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>;
 
-// SAFETY: a configuration is built on the main thread and only moved to the creating thread, which hands it to Tauri unread; wry reads it on the main thread, and retain and release are thread-safe.
-unsafe impl<T> Send for MainBuilt<T> {}
+pub struct MainBuilt(Option<Configuration>);
+
+// SAFETY: the configuration is built on the main thread and only moved to the creating thread, which reads nothing of it and either hands it to Tauri's builder, whose own Send makes Tauri create the webview with it and drop it on the main thread, or drops this wrapper, whose Drop releases it only on the main thread and otherwise leaks it.
+unsafe impl Send for MainBuilt {}
+
+impl MainBuilt {
+    pub fn into_configuration(mut self) -> Option<Configuration> {
+        self.0.take()
+    }
+}
+
+impl Drop for MainBuilt {
+    fn drop(&mut self) {
+        if let Some(configuration) = self.0.take() {
+            if !on_main_thread_now() {
+                // ADR 0151
+                std::mem::forget(configuration);
+            }
+        }
+    }
+}
 
 pub fn on_main_thread_now() -> bool {
     objc2::MainThreadMarker::new().is_some()
@@ -270,8 +289,9 @@ pub fn on_main_thread_now() -> bool {
 pub fn runtime_configuration(
     script: &str,
     deliver: impl Fn(Option<String>, bool) + 'static,
-) -> Result<MainBuilt<objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>>, String> {
-    mac::configuration(script, product_deliver(deliver)).map(MainBuilt)
+) -> Result<MainBuilt, String> {
+    mac::configuration(script, product_deliver(deliver))
+        .map(|configuration| MainBuilt(Some(configuration)))
 }
 
 pub fn attach_runtime(
