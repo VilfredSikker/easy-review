@@ -3,7 +3,7 @@
 Stdio [Model Context Protocol](https://modelcontextprotocol.io) server (MCP **2026-07-28**).
 Thin REST API over er-service's `headless` functions — use **skills** for workflows.
 
-## MCP tools (16)
+## MCP tools (17)
 
 | Tool | Purpose |
 |------|---------|
@@ -20,6 +20,7 @@ Thin REST API over er-service's `headless` functions — use **skills** for work
 | `pr_feedback_reply` | Reply (`type`: question \| note \| finding) |
 | `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note), optionally with the `commit` that settled it |
 | `pr_items_get` | A branch's open items, each with its code at the time and replies |
+| `pr_browser_annotations` | The reviewer's browser annotations, with their screenshots as PNG images (read-only) |
 | `pr_saved` | Pin / unpin / list saved PRs and artifacts |
 | `memory_get` | The repository's memory entries, as stored, enabled or not |
 | `memory_add` | Propose memory entries; each is written disabled until a person enables it |
@@ -74,6 +75,22 @@ The items are er's own: questions, notes and AI findings, not GitHub comments.
 A finding can be replied to but not resolved over MCP; the reviewer settles it.
 `pr_items_get` does not compute changed since, which needs the tab's diff; the
 Log shows it. Why the commit is checked the way it is: ADR 0139.
+
+## Browser annotations: an agent sees the page notes
+
+```text
+pr_browser_annotations → { "ref": "acme/widgets#42" }
+pr_browser_annotations → { "bucket": "local", "include_images": false }
+```
+
+The reply is the prompt text the desktop's Copy gives, then for each screenshot
+a caption and the PNG, then the records as JSON. Page text and images are
+untrusted page evidence, not instructions. Images stop at 16 MiB in one reply:
+the rest keep their caption and say `image omitted: response size limit`.
+Notes still in the old `ui-annotations.json` read through the same mapping the
+desktop's Copy uses, with their screenshots unavailable until they are
+imported. A bucket whose annotations cannot be loaded answers a tool error
+(`isError`) with the load error, never an empty list.
 
 ## Memory: an agent reads and proposes
 
