@@ -97,7 +97,10 @@ fn a_file_round_trips_through_json() {
 
     let json = serde_json::to_value(&file).unwrap();
     assert_eq!(json["annotations"][0]["image"]["status"], "captured");
-    assert_eq!(json["annotations"][1]["target"]["limitation"], "cross_origin_frame");
+    assert_eq!(
+        json["annotations"][1]["target"]["limitation"],
+        "cross_origin_frame"
+    );
     let back: BrowserAnnotations = serde_json::from_value(json).unwrap();
     assert_eq!(back, file);
     back.validate().unwrap();
@@ -146,7 +149,9 @@ fn an_invalid_record_is_refused_and_leaves_the_file_unchanged() {
     let mut no_locator = new_note("ui-region");
     no_locator.locator = None;
     assert!(file.add(id(3), no_locator).is_err());
-    assert!(file.add("ui-not-a-host-id".to_string(), new_note("ui-c")).is_err());
+    assert!(file
+        .add("ui-not-a-host-id".to_string(), new_note("ui-c"))
+        .is_err());
     assert!(file.add(id(1), new_note("ui-dup-id")).is_err());
     let mut scale = new_note("ui-scale");
     scale.captured.zoom = 0.0;
@@ -315,10 +320,16 @@ fn a_url_splits_into_its_page_identity_and_back() {
     assert_eq!(page.url(), "http://localhost:5173/a/b?x=1&y=2#/route");
 
     let bare = PageIdentity::from_url("https://northwind.test");
-    assert_eq!((bare.origin.as_str(), bare.path.as_str()), ("https://northwind.test", ""));
+    assert_eq!(
+        (bare.origin.as_str(), bare.path.as_str()),
+        ("https://northwind.test", "")
+    );
 
     let relative = PageIdentity::from_url("/dashboard");
-    assert_eq!((relative.origin.as_str(), relative.path.as_str()), ("", "/dashboard"));
+    assert_eq!(
+        (relative.origin.as_str(), relative.path.as_str()),
+        ("", "/dashboard")
+    );
 }
 
 fn legacy(n: u32) -> LegacyUiAnnotation {
@@ -370,7 +381,7 @@ fn a_v1_record_maps_field_by_field() {
             height: 800.0
         }
     );
-    assert_eq!(mapped.captured.device_scale, 1.0);
+    assert!((mapped.captured.device_scale - 1.0).abs() < f64::EPSILON);
     assert_eq!(mapped.dom_context.as_deref(), Some("{\"tag\":\"button\"}"));
     assert_eq!(mapped.resolution, Resolution::resolved());
     assert_eq!(mapped.image, image);

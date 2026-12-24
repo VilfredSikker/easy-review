@@ -26,6 +26,7 @@ mod app_registry;
 pub mod arena;
 mod ask_context;
 pub mod backoff;
+pub mod browser_annotations;
 pub mod card_asks;
 mod changed_since;
 pub mod config;
@@ -110,6 +111,9 @@ pub use app_registry::{
     CachedPr, TabEntry, TabsView,
 };
 pub use ask_context::{ask_raw_diff, ask_scope};
+pub use browser_annotations::{
+    browser_annotations_version, BrowserAnnotationWrite, BrowserSection, BrowserState,
+};
 pub use content::{
     refused_as_moved, AiSection, DiffMeta, DiffOids, DiffSection, FreshnessSection, HistorySection,
     PrSection, ReviewedSection, ScopeStats, SidecarStamp, TabContent,

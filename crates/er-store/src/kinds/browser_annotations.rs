@@ -1,20 +1,19 @@
 use std::path::{Path, PathBuf};
 
 use er_core::browser_annotations::{
-    import_legacy, Added, AnchorUpdate, AssetError, AssetId, BrowserAnnotation,
-    BrowserAnnotations, ImageEvidence, NewBrowserAnnotation, PageIdentity, PngAsset, Resolution,
-    RuleError, ASSETS_DIR, MAX_PNG_BYTES,
+    import_legacy, Added, AnchorUpdate, AssetError, AssetId, BrowserAnnotation, BrowserAnnotations,
+    ImageEvidence, NewBrowserAnnotation, PageIdentity, PngAsset, Resolution, RuleError, ASSETS_DIR,
+    MAX_PNG_BYTES,
 };
 
 use crate::kinds::ui_annotations::{
-    is_v1_id, load_ui_annotations_strict, ui_annotations_present, UiAnnotation,
-    UI_SCREENSHOTS_DIR,
+    is_v1_id, load_ui_annotations_strict, ui_annotations_present, UiAnnotation, UI_SCREENSHOTS_DIR,
 };
 use crate::recovery::checked_below;
 use crate::store::{file_state, FileState};
 use crate::{
-    Artifact, ArtifactKey, ArtifactStore, Loaded, Registry, RelPath, Scope, ScopeGuard,
-    StoreError, Unreadable, DEFAULT_LOCK_TIMEOUT,
+    Artifact, ArtifactKey, ArtifactStore, Loaded, Registry, RelPath, Scope, ScopeGuard, StoreError,
+    Unreadable, DEFAULT_LOCK_TIMEOUT,
 };
 
 #[derive(Debug)]
@@ -111,11 +110,9 @@ fn checked(loaded: Loaded<BrowserAnnotations>) -> Result<Option<BrowserAnnotatio
             .checked()
             .map(Some)
             .map_err(|error| match error {
-                RuleError::InvalidRecord { id, reason } => {
-                    BrowserAnnotationsError::Unreadable(Unreadable::Malformed(format!(
-                        "record `{id}`: {reason}"
-                    )))
-                }
+                RuleError::InvalidRecord { id, reason } => BrowserAnnotationsError::Unreadable(
+                    Unreadable::Malformed(format!("record `{id}`: {reason}")),
+                ),
                 RuleError::InvalidFile { reason } => {
                     BrowserAnnotationsError::Unreadable(Unreadable::Malformed(reason))
                 }
@@ -151,10 +148,11 @@ pub fn load_or_import(
         return Ok(BrowserAnnotations::default());
     };
     let mut written = Vec::new();
-    let imported = import_records(store, &guard, records, next_hex, &mut written).and_then(|file| {
-        store.write_durable_locked(&guard, &key, &file)?;
-        Ok(file)
-    });
+    let imported =
+        import_records(store, &guard, records, next_hex, &mut written).and_then(|file| {
+            store.write_durable_locked(&guard, &key, &file)?;
+            Ok(file)
+        });
     if imported.is_err() {
         for id in &written {
             let _ = delete_asset_locked(store, &guard, id);

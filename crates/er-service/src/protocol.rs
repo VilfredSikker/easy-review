@@ -116,6 +116,10 @@ pub enum Command {
         context: TabContext,
         write: UiAnnotationWrite,
     },
+    WriteBrowserAnnotations {
+        context: TabContext,
+        write: crate::browser_annotations::BrowserAnnotationWrite,
+    },
     ResolveThread {
         context: TabContext,
         id: String,
@@ -875,6 +879,9 @@ pub enum Reply {
     },
     UiAnnotationsWritten {
         created: Option<String>,
+    },
+    BrowserAnnotationsWritten {
+        row: Option<Box<er_core::browser_annotations::BrowserAnnotation>>,
     },
     NotePromoted {
         id: String,

@@ -53,6 +53,7 @@ pub struct TabContent {
     /// loads in the other views.
     pub history: Option<Arc<HistorySection>>,
     pub ui: Arc<UiSection>,
+    pub browser: Arc<crate::browser_annotations::BrowserSection>,
 }
 
 /// How far origin has moved past what the tab shows. A probe's post moves
@@ -129,6 +130,11 @@ impl TabContent {
                 revision,
                 seq: loaded.ui.seq,
                 rows: Arc::new(loaded.ui.rows),
+            }),
+            browser: Arc::new(crate::browser_annotations::BrowserSection {
+                revision,
+                seq: loaded.browser.seq,
+                state: loaded.browser.state,
             }),
         }
     }
@@ -463,6 +469,7 @@ impl fmt::Debug for TabContent {
             .field("pr", &self.pr.revision)
             .field("freshness", &self.freshness.revision)
             .field("ui", &self.ui.revision)
+            .field("browser", &self.browser.revision)
             .finish_non_exhaustive()
     }
 }
@@ -698,6 +705,7 @@ pub(crate) struct LoadedTab {
     pub cleared: usize,
     pub marks_seq: Option<u64>,
     pub ui: UiRows,
+    pub browser: crate::browser_annotations::BrowserRows,
 }
 
 pub(crate) enum LoadedDiff {
@@ -892,6 +900,11 @@ pub(crate) enum ContentPatch {
         rows: Vec<UiAnnotation>,
         seq: u64,
     },
+    Browser {
+        er_dir: String,
+        state: crate::browser_annotations::BrowserState,
+        seq: u64,
+    },
     Dropped {
         key: TabKey,
     },
@@ -967,7 +980,8 @@ pub(crate) fn lifecycle_keys(
         | ContentPatch::History { .. }
         | ContentPatch::Sidecar { .. }
         | ContentPatch::Reviewed { .. }
-        | ContentPatch::Ui { .. } => {}
+        | ContentPatch::Ui { .. }
+        | ContentPatch::Browser { .. } => {}
     }
 }
 
@@ -1009,6 +1023,7 @@ pub(crate) fn check(
         | ContentPatch::Sidecar { .. }
         | ContentPatch::Reviewed { .. }
         | ContentPatch::Ui { .. }
+        | ContentPatch::Browser { .. }
         | ContentPatch::Dropped { .. } => Ok(()),
     }
 }
@@ -1074,6 +1089,14 @@ pub(crate) fn apply(
                 held.seq > loaded.ui.seq && tabs[&key].context.er_dir == loaded.context.er_dir
             });
             let newer_rows = newer_rows.cloned();
+            let newer_browser = tabs
+                .get(&key)
+                .map(|content| &content.browser)
+                .filter(|held| {
+                    held.seq > loaded.browser.seq
+                        && tabs[&key].context.er_dir == loaded.context.er_dir
+                })
+                .cloned();
             let carried = tabs
                 .get(&key)
                 .map(|content| loaded.diff.carry_parses(&content.diff))
@@ -1084,6 +1107,9 @@ pub(crate) fn apply(
             }
             if let Some(held) = newer_rows {
                 content.ui = held;
+            }
+            if let Some(held) = newer_browser {
+                content.browser = held;
             }
             tabs.insert(key, Arc::new(content));
             cleared
@@ -1238,6 +1264,20 @@ pub(crate) fn apply(
                         revision,
                         seq,
                         rows: Arc::clone(&rows),
+                    });
+                    *content = Arc::new(next);
+                }
+            }
+            0
+        }
+        ContentPatch::Browser { er_dir, state, seq } => {
+            for content in tabs.values_mut() {
+                if content.context.er_dir == er_dir && content.browser.seq < seq {
+                    let mut next = TabContent::clone(content);
+                    next.browser = Arc::new(crate::browser_annotations::BrowserSection {
+                        revision,
+                        seq,
+                        state: state.clone(),
                     });
                     *content = Arc::new(next);
                 }

@@ -130,7 +130,9 @@ impl PageIdentity {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Locator {
     pub selector: String,
-    #[schemars(description = "Selectors of the frames from the top document down to the target's.")]
+    #[schemars(
+        description = "Selectors of the frames from the top document down to the target's."
+    )]
     pub frame_chain: Vec<String>,
     #[schemars(description = "Selectors of the open shadow hosts on the way to the target.")]
     pub shadow_chain: Vec<String>,
@@ -229,9 +231,7 @@ pub struct ImageCapture {
 pub enum ImageEvidence {
     None,
     Captured {
-        #[schemars(
-            description = "The PNG at `browser-assets/<asset_id>.png` in the same bucket."
-        )]
+        #[schemars(description = "The PNG at `browser-assets/<asset_id>.png` in the same bucket.")]
         asset_id: AssetId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(description = "Absent for a screenshot imported from `ui-annotations.json`.")]
@@ -251,7 +251,9 @@ impl ImageEvidence {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(try_from = "String", into = "String")]
 #[schemars(description = "`ba-asset-` and 16 to 32 lowercase hex digits.")]
 pub struct AssetId(String);
@@ -388,9 +390,14 @@ pub enum AssetError {
 impl std::fmt::Display for AssetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidId => f.write_str("the asset id is not `ba-asset-` and 16 to 32 hex digits"),
+            Self::InvalidId => {
+                f.write_str("the asset id is not `ba-asset-` and 16 to 32 hex digits")
+            }
             Self::TooLarge { bytes } => {
-                write!(f, "the image is {bytes} bytes, over the {MAX_PNG_BYTES} byte limit")
+                write!(
+                    f,
+                    "the image is {bytes} bytes, over the {MAX_PNG_BYTES} byte limit"
+                )
             }
             Self::NotPng => f.write_str("the image is not a PNG"),
             Self::BadHeader => f.write_str("the PNG header is damaged"),
@@ -474,7 +481,9 @@ impl BrowserAnnotations {
     }
 
     pub fn by_id(&self, id: &str) -> Option<&BrowserAnnotation> {
-        self.annotations.iter().find(|annotation| annotation.id == id)
+        self.annotations
+            .iter()
+            .find(|annotation| annotation.id == id)
     }
 
     pub fn asset_ids(&self) -> Vec<&AssetId> {
@@ -700,7 +709,10 @@ fn valid_image(image: &ImageEvidence) -> bool {
 
 fn record_problem(annotation: &BrowserAnnotation) -> Option<&'static str> {
     let checks: [(bool, &'static str); 12] = [
-        (is_annotation_id(&annotation.id), "its id is not `ba-` and 16 to 32 hex digits"),
+        (
+            is_annotation_id(&annotation.id),
+            "its id is not `ba-` and 16 to 32 hex digits",
+        ),
         (annotation.number > 0, "its number is 0"),
         (
             !annotation.client_id.is_empty() && bounded(&annotation.client_id, 256),
@@ -736,7 +748,10 @@ fn record_problem(annotation: &BrowserAnnotation) -> Option<&'static str> {
                 && valid_resolution(&annotation.resolution),
             "its DOM context is over 24 KiB, or its resolution is out of bounds",
         ),
-        (valid_image(&annotation.image), "its image evidence is out of bounds"),
+        (
+            valid_image(&annotation.image),
+            "its image evidence is out of bounds",
+        ),
     ];
     checks
         .into_iter()

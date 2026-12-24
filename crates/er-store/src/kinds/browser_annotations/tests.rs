@@ -158,7 +158,14 @@ fn a_damaged_file_is_an_error_and_refuses_every_write() {
             capture: None,
         };
         let id = "ba-00000000000000a1".to_string();
-        assert!(add(&bucket.store, &bucket.scope, id, note("ui-1", image), Some(&asset)).is_err());
+        assert!(add(
+            &bucket.store,
+            &bucket.scope,
+            id,
+            note("ui-1", image),
+            Some(&asset)
+        )
+        .is_err());
         assert!(delete(&bucket.store, &bucket.scope, "ba-00000000000000a1").is_err());
         assert!(clear(&bucket.store, &bucket.scope, None).is_err());
         assert!(update_anchors(&bucket.store, &bucket.scope, &[]).is_err());
@@ -190,7 +197,14 @@ fn a_newer_version_is_refused() {
     ));
     assert!(error.to_string().contains("newer"), "{error}");
     let id = "ba-00000000000000a1".to_string();
-    assert!(add(&bucket.store, &bucket.scope, id, note("ui-1", ImageEvidence::None), None).is_err());
+    assert!(add(
+        &bucket.store,
+        &bucket.scope,
+        id,
+        note("ui-1", ImageEvidence::None),
+        None
+    )
+    .is_err());
     assert_eq!(std::fs::read_to_string(file_path(&bucket)).unwrap(), newer);
 }
 
@@ -211,7 +225,10 @@ fn an_add_writes_the_asset_and_the_record_and_a_retry_returns_the_stored_row() {
     )
     .unwrap();
     assert!(matches!(first, Added::New(_)));
-    assert_eq!(std::fs::read(asset_path(&bucket, &asset_id(1))).unwrap(), asset.bytes());
+    assert_eq!(
+        std::fs::read(asset_path(&bucket, &asset_id(1))).unwrap(),
+        asset.bytes()
+    );
 
     let (file, again) = add(
         &bucket.store,
@@ -262,7 +279,13 @@ fn an_image_that_names_another_asset_is_refused() {
     };
     let id = "ba-00000000000000a1".to_string();
     assert!(matches!(
-        add(&bucket.store, &bucket.scope, id, note("ui-1", image), Some(&asset)),
+        add(
+            &bucket.store,
+            &bucket.scope,
+            id,
+            note("ui-1", image),
+            Some(&asset)
+        ),
         Err(BrowserAnnotationsError::ImageMismatch)
     ));
     assert!(!asset_path(&bucket, &asset_id(1)).exists());
@@ -350,14 +373,18 @@ fn delete_and_clear_remove_rows_and_their_assets() {
 #[test]
 fn an_asset_is_read_by_id_and_checked_again() {
     let bucket = bucket();
-    assert!(read_asset(&bucket.store, &bucket.scope, &asset_id(1)).unwrap().is_none());
+    assert!(read_asset(&bucket.store, &bucket.scope, &asset_id(1))
+        .unwrap()
+        .is_none());
     let asset = PngAsset::validate(asset_id(1), png(4, 4)).unwrap();
     write_asset(&bucket.store, &bucket.scope, &asset).unwrap();
     assert!(matches!(
         write_asset(&bucket.store, &bucket.scope, &asset),
         Err(BrowserAnnotationsError::AssetExists(_))
     ));
-    let read = read_asset(&bucket.store, &bucket.scope, &asset_id(1)).unwrap().unwrap();
+    let read = read_asset(&bucket.store, &bucket.scope, &asset_id(1))
+        .unwrap()
+        .unwrap();
     assert_eq!(read, asset);
 
     std::fs::write(asset_path(&bucket, &asset_id(2)), b"not a png").unwrap();
@@ -370,7 +397,9 @@ fn an_asset_is_read_by_id_and_checked_again() {
         Err(BrowserAnnotationsError::Asset(AssetError::TooLarge { .. }))
     ));
     delete_asset(&bucket.store, &bucket.scope, &asset_id(1)).unwrap();
-    assert!(read_asset(&bucket.store, &bucket.scope, &asset_id(1)).unwrap().is_none());
+    assert!(read_asset(&bucket.store, &bucket.scope, &asset_id(1))
+        .unwrap()
+        .is_none());
 }
 
 #[cfg(unix)]
@@ -461,7 +490,10 @@ fn a_v1_file_imports_once_with_its_screenshots_and_stays_on_disk() {
         .iter()
         .map(|row| (row.number, row.client_id.as_str()))
         .collect();
-    assert_eq!(numbers, [(1, "ui-1"), (2, "ui-2"), (3, "ui-3"), (4, "ui-4")]);
+    assert_eq!(
+        numbers,
+        [(1, "ui-1"), (2, "ui-2"), (3, "ui-3"), (4, "ui-4")]
+    );
     let first = file.annotations[0].image.asset_id().unwrap();
     assert_eq!(
         std::fs::read(asset_path(&bucket, first)).unwrap(),
@@ -480,11 +512,17 @@ fn a_v1_file_imports_once_with_its_screenshots_and_stays_on_disk() {
         file.annotations[3].image,
         ImageEvidence::Unavailable { .. }
     ));
-    assert_eq!(load(&bucket.store, &bucket.scope).unwrap(), Some(file.clone()));
+    assert_eq!(
+        load(&bucket.store, &bucket.scope).unwrap(),
+        Some(file.clone())
+    );
 
     let after = bytes_under(&bucket.root);
     for (path, bytes) in &before {
-        assert!(after.contains(&(path.clone(), bytes.clone())), "{path:?} changed");
+        assert!(
+            after.contains(&(path.clone(), bytes.clone())),
+            "{path:?} changed"
+        );
     }
 
     let assets = walk(&bucket.root.join(ASSETS_DIR)).len();
@@ -506,7 +544,14 @@ fn a_damaged_v1_file_blocks_the_load_and_writes_nothing() {
     assert!(!file_path(&bucket).exists());
     assert!(!bucket.root.join(ASSETS_DIR).exists());
     let id = "ba-00000000000000a1".to_string();
-    assert!(add(&bucket.store, &bucket.scope, id, note("ui-9", ImageEvidence::None), None).is_err());
+    assert!(add(
+        &bucket.store,
+        &bucket.scope,
+        id,
+        note("ui-9", ImageEvidence::None),
+        None
+    )
+    .is_err());
     assert!(clear(&bucket.store, &bucket.scope, None).is_err());
     assert!(!file_path(&bucket).exists());
 }

@@ -601,6 +601,7 @@ pub(crate) fn load_tab(
     };
     let freshness = crate::freshness::measure(git, &tab, input.tips, unstaged);
     let ui = crate::ui_annotations::read(deps, &er_dir);
+    let browser = crate::browser_annotations::read(deps, &er_dir);
     let diff = match body {
         Shown::Kept(diff) => LoadedDiff::Kept(diff),
         Shown::Fresh(fresh) => {
@@ -705,6 +706,7 @@ pub(crate) fn load_tab(
         cleared,
         marks_seq,
         ui,
+        browser,
     })
 }
 
