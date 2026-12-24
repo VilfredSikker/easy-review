@@ -80,7 +80,7 @@ pub struct PageState {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Routed {
     Deliver {
-        message: BrowserRuntimeMessage,
+        message: Box<BrowserRuntimeMessage>,
         answer: Option<String>,
     },
     Drop {
@@ -155,12 +155,12 @@ pub fn route(
         }
     }
     Routed::Deliver {
-        message: BrowserRuntimeMessage {
+        message: Box::new(BrowserRuntimeMessage {
             tab: er_protocol::TabKey(tab.get()),
             generation,
             document: page.document,
             message: inbound.into_runtime(),
-        },
+        }),
         answer: opens.then_some(token),
     }
 }
@@ -209,7 +209,9 @@ pub fn decode_frame_message(value: &Value) -> Result<Inbound, &'static str> {
     if bytes > MAX_ENVELOPE_BYTES {
         return Err("envelope_too_large");
     }
-    let mut markers = FRAME_MARKERS.iter().filter(|key| fields.contains_key(**key));
+    let mut markers = FRAME_MARKERS
+        .iter()
+        .filter(|key| fields.contains_key(**key));
     let marker = markers.next().ok_or("unknown_kind")?;
     if markers.next().is_some() {
         return Err("two_kinds");
@@ -434,5 +436,8 @@ fn optional_string(fields: &Map<String, Value>, name: &str, max: usize) -> Decod
 }
 
 fn boolean(fields: &Map<String, Value>, name: &str) -> Decoded<bool> {
-    fields.get(name).and_then(Value::as_bool).ok_or("wrong_type")
+    fields
+        .get(name)
+        .and_then(Value::as_bool)
+        .ok_or("wrong_type")
 }

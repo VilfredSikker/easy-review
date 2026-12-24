@@ -89,7 +89,10 @@ fn every_frame_variant_has_a_wire_literal() -> Result<(), String> {
         FrameMessage::Click { target: target() },
         &format!(r#"{{"kind":"click","target":{TARGET}}}"#),
     )?;
-    frame_wire(FrameMessage::ComposerCancel, r#"{"kind":"composer_cancel"}"#)?;
+    frame_wire(
+        FrameMessage::ComposerCancel,
+        r#"{"kind":"composer_cancel"}"#,
+    )?;
     frame_wire(
         FrameMessage::ComposerSubmit {
             text: "Rename to Save draft".into(),

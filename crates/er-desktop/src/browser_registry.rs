@@ -24,7 +24,9 @@ pub enum Sender {
 }
 
 fn label_parts(label: &str) -> Option<(u64, u64)> {
-    let rest = label.strip_prefix(REVIEW_BROWSER_LABEL_PREFIX)?.strip_prefix('-')?;
+    let rest = label
+        .strip_prefix(REVIEW_BROWSER_LABEL_PREFIX)?
+        .strip_prefix('-')?;
     let (key, generation) = rest.split_once('-')?;
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     if !digits(key) || !digits(generation) {

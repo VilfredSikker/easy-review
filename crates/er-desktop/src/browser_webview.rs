@@ -11,14 +11,14 @@ use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
 use crate::browser_children::{ChildSurfaces, ChildWebviews, PageStep, PaneBounds, TabChildren};
-use crate::browser_nav::{
-    normalize_address, popup_opens, same_navigation_target, AddressError, NavEvent,
-};
-use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_messages::{
     current_document, decode_inbound, document_answer, route, Inbound, PageState, Routed,
     BROWSER_RUNTIME_EVENT,
 };
+use crate::browser_nav::{
+    normalize_address, popup_opens, same_navigation_target, AddressError, NavEvent,
+};
+use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::{BrowserRegistry, Sender};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};

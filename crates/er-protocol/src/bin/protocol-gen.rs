@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use er_protocol::{
-    Ack, AvailableBranches, Branch, Branches, BrowserRuntimeMessage, Command, ErError, ExportOptions, HandoffPacket,
-    LineCommits, Notice, OpenSource, PageMessage, Project, ProjectReviewSettingsPatch, Projects,
-    Resource, ResourceChanged, ResourceKey, ResourceVersion, TabKey, Tabs, Versioned,
+    Ack, AvailableBranches, Branch, Branches, BrowserRuntimeMessage, Command, ErError,
+    ExportOptions, HandoffPacket, LineCommits, Notice, OpenSource, PageMessage, Project,
+    ProjectReviewSettingsPatch, Projects, Resource, ResourceChanged, ResourceKey, ResourceVersion,
+    TabKey, Tabs, Versioned,
 };
 use ts_rs::{Config, TS};
 

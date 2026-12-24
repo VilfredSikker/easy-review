@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use url::Url;
 
 use crate::browser_messages::{
-    current_document, decode_frame_message, decode_inbound, document_answer, document_token,
-    route, Inbound, PageState, Routed, FRAME_DOC_FIELD,
+    current_document, decode_frame_message, decode_inbound, document_answer, document_token, route,
+    Inbound, PageState, Routed, FRAME_DOC_FIELD,
 };
 use crate::browser_registry::{BrowserRegistry, Sender};
 
@@ -93,8 +93,14 @@ fn an_accepted_message_names_its_tab_generation_and_document() {
         panic!("dropped: {routed:?}");
     };
     assert_eq!(message.tab, er_protocol::TabKey(tab.get()));
-    assert_eq!((message.generation, message.document), (GENERATION, DOCUMENT));
-    assert_eq!(message.message, RuntimeMessage::Frame(FrameMessage::AnnotateOff));
+    assert_eq!(
+        (message.generation, message.document),
+        (GENERATION, DOCUMENT)
+    );
+    assert_eq!(
+        message.message,
+        RuntimeMessage::Frame(FrameMessage::AnnotateOff)
+    );
     assert_eq!(answer, None);
 }
 
@@ -181,7 +187,8 @@ fn a_hello_from_a_new_document_is_answered_with_the_current_token() {
             },
         })
     );
-    let ready = json!({ "__er_ready": true, "__er_document": "0.37", "href": "http://localhost:5173/" });
+    let ready =
+        json!({ "__er_ready": true, "__er_document": "0.37", "href": "http://localhost:5173/" });
     let (_, answer) = delivered(route_frame(tab, &ready)).unwrap_or_else(|| panic!("dropped"));
     assert_eq!(answer, Some(token()));
     let after = envelope(
@@ -297,8 +304,10 @@ fn a_page_cannot_claim_another_sites_address() {
     let tab = TabKey::next();
     let evil = page("https://evil.test/a");
     let href_of = |routed: Routed| match delivered(routed) {
-        Some((RuntimeMessage::Frame(FrameMessage::Ready { href }), _))
-        | Some((RuntimeMessage::Frame(FrameMessage::Location { href }), _)) => href,
+        Some((
+            RuntimeMessage::Frame(FrameMessage::Ready { href } | FrameMessage::Location { href }),
+            _,
+        )) => href,
         Some((RuntimeMessage::Page(PageMessage::Location { payload, .. }), _)) => payload.href,
         other => panic!("{other:?}"),
     };
@@ -311,7 +320,11 @@ fn a_page_cannot_claim_another_sites_address() {
         ] {
             let mut forged = frame(json!({ "href": href }));
             forged[key] = Value::Bool(true);
-            let routed = route(current(tab), Some(&evil), decode_inbound(None, Some(&forged)));
+            let routed = route(
+                current(tab),
+                Some(&evil),
+                decode_inbound(None, Some(&forged)),
+            );
             assert_eq!(href_of(routed), "https://evil.test/a", "{key} {href}");
         }
     }
@@ -323,7 +336,11 @@ fn a_page_cannot_claim_another_sites_address() {
         committed: None,
         ..page("http://localhost:5173/")
     };
-    let routed = route(current(tab), Some(&unloaded), decode_inbound(None, Some(&early)));
+    let routed = route(
+        current(tab),
+        Some(&unloaded),
+        decode_inbound(None, Some(&early)),
+    );
     assert_eq!(reason(&routed), Some("no_committed_page"));
 }
 
@@ -414,7 +431,10 @@ fn reviewer_text_and_dom_context_have_their_own_bounds() {
         }))
     };
     let tab = TabKey::next();
-    let fits = submit("a".repeat(MAX_REVIEWER_TEXT_BYTES), json!({ "summary": "button: Save" }));
+    let fits = submit(
+        "a".repeat(MAX_REVIEWER_TEXT_BYTES),
+        json!({ "summary": "button: Save" }),
+    );
     assert!(delivered(route_frame(tab, &fits)).is_some());
     let long = submit("a".repeat(MAX_REVIEWER_TEXT_BYTES + 1), Value::Null);
     assert_eq!(reason(&route_frame(tab, &long)), Some("string_too_long"));
@@ -456,10 +476,14 @@ fn hostile_bodies_are_dropped_without_panicking() {
         frame(json!({ "__er_shortcut": true })),
         frame(json!({ "__er_annotate_mode_ack": true, "active": "yes" })),
         frame(json!({ "__er_pin_delete": true, "id": 7 })),
-        frame(json!({ "__er_composer_submit": true, "box": [1, 2, 3], "viewport": [1, 1], "text": "x" })),
+        frame(
+            json!({ "__er_composer_submit": true, "box": [1, 2, 3], "viewport": [1, 1], "text": "x" }),
+        ),
         frame(json!({ "__er_composer_submit": true, "box": [1, 2, 3, 4], "viewport": [1, 1] })),
         frame(json!({ "__er_reanchor_result": true, "results": "all" })),
-        frame(json!({ "__er_reanchor_result": true, "results": [{ "id": "a", "fresh": true, "new_box": [0, 0, -1, 1] }] })),
+        frame(
+            json!({ "__er_reanchor_result": true, "results": [{ "id": "a", "fresh": true, "new_box": [0, 0, -1, 1] }] }),
+        ),
         frame(json!({ "__er_hover_result": true, "rect": { "left": 0 }, "dom_context": nested })),
         json!({ "__er_annotate_off": true, "__er_doc": 3 }),
     ] {
@@ -508,7 +532,10 @@ fn every_frame_script_report_decodes() {
                 href: "http://localhost:5173/a".into(),
             },
         ),
-        (json!({ "__er_annotate_off": true }), FrameMessage::AnnotateOff),
+        (
+            json!({ "__er_annotate_off": true }),
+            FrameMessage::AnnotateOff,
+        ),
         (
             json!({ "__er_annotate_mode_ack": true, "active": false }),
             FrameMessage::AnnotateModeAck { active: false },
