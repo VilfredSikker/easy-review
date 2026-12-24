@@ -121,7 +121,7 @@
   },
   "crates/er-desktop/src/browser_webview.rs": {
     "comment": {
-      "count": 16
+      "count": 12
     }
   },
   "crates/er-desktop/src/comment_tick.rs": {
@@ -1551,7 +1551,7 @@
   },
   "desktop-ui/src/App.svelte": {
     "comment": {
-      "count": 37
+      "count": 34
     }
   },
   "desktop-ui/src/app.css": {
@@ -1711,7 +1711,7 @@
   },
   "desktop-ui/src/lib/components/BrowserView.svelte": {
     "comment": {
-      "count": 13
+      "count": 12
     }
   },
   "desktop-ui/src/lib/components/ChecklistCard.svelte": {
@@ -2359,11 +2359,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/components/ui/ModalShell.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/composerPlacement.ts": {
     "comment": {
       "count": 33
@@ -3004,11 +2999,6 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/stores/browserHost.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
   "desktop-ui/src/lib/stores/browserUrl.ts": {
     "comment": {
       "count": 20
@@ -3142,11 +3132,6 @@
   "desktop-ui/src/lib/stores/lineCommits.svelte.ts": {
     "comment": {
       "count": 17
-    }
-  },
-  "desktop-ui/src/lib/stores/overlay.svelte.ts": {
-    "comment": {
-      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/overviewCollapse.svelte.ts": {

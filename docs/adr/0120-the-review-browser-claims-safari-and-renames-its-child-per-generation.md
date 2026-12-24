@@ -1,6 +1,7 @@
 # The review browser claims Safari, and renames its child per generation
 
 _Area: front-ends._
+_Amended by ADR 0147: a modal parks the children on macOS instead of closing them._
 
 The review browser's native child webview on macOS sends WKWebView's default user agent, which has no `Version/` or `Safari/` token, so sites such as Google served it their basic pages. The child now sends a Safari-on-macOS user agent. Its `Version/` follows the Mac's own macOS release, read from `SystemVersion.plist` once per run: Safari's version matches macOS from 26 on and is three ahead from 11 to 15. On macOS 10 the child keeps its own agent, since no current Safari claim fits that WebKit. An unreadable answer falls back to a fixed Safari 26. The OS and WebKit tokens stay at `Intel Mac OS X 10_15_7` and `605.1.15`, which Safari itself freezes. Other platforms keep their engine's own agent, since a Safari claim from Chromium or WebKitGTK would make sites send code that engine lacks.
 

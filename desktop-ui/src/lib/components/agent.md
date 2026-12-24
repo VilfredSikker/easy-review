@@ -8,14 +8,16 @@ Thin views over the page view (`pageView`) and the resource stores, plus `app.cm
 
 ## Modals
 
-Route every modal through [`ui/ModalShell.svelte`](ui/ModalShell.svelte). It owns escape/backdrop close, focus restore, and `overlay.acquire()` — acquiring is what hides the native review-browser webview, which no z-index can cover. A hand-rolled modal leaves a panel the webview can sit over and steal clicks from.
+Route every modal through [`ui/ModalShell.svelte`](ui/ModalShell.svelte). It owns escape/backdrop close, focus restore, and `overlay.acquire()`. Acquiring takes a browser lease, which parks the native review-browser pages (no z-index can cover them), and the shell renders the modal's content only once the lease resolves (ADR 0147). A hand-rolled modal leaves a panel the page can sit over and steal clicks from.
+
+The browser pane never creates, hides or destroys a page for a modal. [`BrowserView.svelte`](BrowserView.svelte) attaches its tab's page once and presents the pane's bounds, at most once per frame; the desktop decides what is shown.
 
 ## `$effect`
 
 - Track **one dependency** per effect (`open`, `visible`). Read unstable prop callbacks outside the body: `onClose={close}` is fine, `onClose={() => …}` read in the body is not.
-- Wrap writes to external stores and overlay depth in **`untrack()`**. An effect that reads the state it writes depends on its own side effect and reschedules itself: for `overlay` that is an infinite loop with depth runaway, and for [`diffFileCollapse.svelte.ts`](../stores/diffFileCollapse.svelte.ts) it wedges Svelte's reactive flush, so chevrons, checkboxes and sticky headers stop updating until remount. The collapse mutators untrack internally so callers need not; `ModalShell` untracks acquire/register for the same reason.
+- Wrap writes to external stores and overlay acquires in **`untrack()`**. An effect that reads the state it writes depends on its own side effect and reschedules itself: for [`diffFileCollapse.svelte.ts`](../stores/diffFileCollapse.svelte.ts) it wedges Svelte's reactive flush, so chevrons, checkboxes and sticky headers stop updating until remount. The collapse mutators untrack internally so callers need not; `ModalShell` untracks acquire/register for the same reason.
 - `onMount`/`onDestroy` for one-time global listeners, `$effect` when dependencies change. Always clean up: `removeEventListener`, `clearInterval`, `clearTimeout`, abort flags, `ResizeObserver.disconnect`.
-- Keep non-reactive stacks/maps for modal ids and dismiss callbacks; `$state` only what renders (overlay `#depth`, which hides the webview).
+- Keep non-reactive stacks/maps for modal ids and dismiss callbacks; `$state` only what renders.
 
 ## State traps
 
