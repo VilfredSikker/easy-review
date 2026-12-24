@@ -380,6 +380,11 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::PrefetchRemotePrOpen { .. }
         | Command::UpdateTabBrowser { .. }
         | Command::CycleTabBrowserLayout { .. }
+        | Command::BrowserNavigate { .. }
+        | Command::BrowserBack { .. }
+        | Command::BrowserForward { .. }
+        | Command::BrowserStop { .. }
+        | Command::BrowserReload { .. }
         | Command::SetDiffMode { .. }
         | Command::ChangeBase { .. }
         | Command::SetFilter { .. }

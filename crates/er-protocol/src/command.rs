@@ -140,6 +140,22 @@ pub enum Command {
     CycleTabBrowserLayout {
         tab: TabKey,
     },
+    BrowserNavigate {
+        tab: TabKey,
+        input: String,
+    },
+    BrowserBack {
+        tab: TabKey,
+    },
+    BrowserForward {
+        tab: TabKey,
+    },
+    BrowserStop {
+        tab: TabKey,
+    },
+    BrowserReload {
+        tab: TabKey,
+    },
     ReorderProjects {
         ordered: Vec<String>,
     },

@@ -105,6 +105,201 @@ fn is_local_host(host: Host<&str>) -> bool {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NavEvent {
+    Requested { url: String },
+    Committed { url: String },
+    Finished { url: String },
+    Url { url: Option<String> },
+    Title { title: Option<String> },
+    Loading { loading: bool },
+    CanGoBack { can: bool },
+    CanGoForward { can: bool },
+    Stopped,
+    OpenedExternally { url: String },
+}
+
+pub const LOAD_FAILED: &str = "The page did not load.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NavFailure {
+    pub url: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Idle,
+    Provisional,
+    Committed,
+    Stopping,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NavState {
+    pub generation: u64,
+    pub navigation: u64,
+    pub document: u64,
+    pub requested_url: Option<String>,
+    pub committed_url: Option<String>,
+    pub title: Option<String>,
+    pub loading: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub failure: Option<NavFailure>,
+    pub opened_externally: Option<String>,
+    phase: Phase,
+}
+
+impl NavState {
+    pub fn address(&self) -> Option<&str> {
+        self.committed_url
+            .as_deref()
+            .or(self.requested_url.as_deref())
+    }
+
+    pub fn apply(&mut self, generation: u64, event: NavEvent) -> bool {
+        if generation < self.generation {
+            return false;
+        }
+        let before = self.clone();
+        if generation > self.generation {
+            *self = Self {
+                generation,
+                ..Self::default()
+            };
+        }
+        match event {
+            NavEvent::Requested { url } => self.begin(Some(url)),
+            NavEvent::Committed { url } => self.commit(url),
+            NavEvent::Finished { url } => self.finish(url),
+            NavEvent::Url { url: Some(url) } => self.moved(url),
+            NavEvent::Url { url: None } => {}
+            NavEvent::Title { title } => self.title = title,
+            NavEvent::Loading { loading: true } => self.started(),
+            NavEvent::Loading { loading: false } => self.settled(),
+            NavEvent::CanGoBack { can } => self.can_go_back = can,
+            NavEvent::CanGoForward { can } => self.can_go_forward = can,
+            NavEvent::Stopped => self.stop(),
+            NavEvent::OpenedExternally { url } => self.opened_externally = Some(url),
+        }
+        *self != before
+    }
+
+    fn begin(&mut self, url: Option<String>) {
+        self.navigation += 1;
+        self.requested_url = url;
+        self.loading = true;
+        self.failure = None;
+        self.opened_externally = None;
+        self.phase = Phase::Provisional;
+    }
+
+    fn started(&mut self) {
+        match self.phase {
+            Phase::Idle | Phase::Stopping => self.begin(None),
+            Phase::Provisional | Phase::Committed => self.loading = true,
+        }
+    }
+
+    fn commit(&mut self, url: String) {
+        if self.phase != Phase::Provisional {
+            self.begin(None);
+        }
+        self.document += 1;
+        self.committed_url = Some(url);
+        self.requested_url = None;
+        self.failure = None;
+        self.loading = true;
+        self.phase = Phase::Committed;
+    }
+
+    fn moved(&mut self, url: String) {
+        match self.phase {
+            Phase::Provisional => {
+                if self.committed_url.as_deref() != Some(url.as_str()) {
+                    self.requested_url = Some(url);
+                }
+            }
+            Phase::Idle | Phase::Committed => self.committed_url = Some(url),
+            Phase::Stopping => {}
+        }
+    }
+
+    fn finish(&mut self, url: String) {
+        match self.phase {
+            Phase::Provisional => {
+                if self.requested(&url) {
+                    self.fail();
+                }
+            }
+            Phase::Committed => {
+                self.committed_url = Some(url);
+                self.idle();
+            }
+            Phase::Stopping => self.idle(),
+            Phase::Idle => {}
+        }
+    }
+
+    fn settled(&mut self) {
+        match self.phase {
+            Phase::Provisional if self.requested_url.is_some() => self.fail(),
+            Phase::Provisional | Phase::Committed | Phase::Stopping | Phase::Idle => self.idle(),
+        }
+    }
+
+    fn stop(&mut self) {
+        let provisional = self.phase == Phase::Provisional;
+        self.idle();
+        if provisional {
+            self.phase = Phase::Stopping;
+        }
+    }
+
+    fn requested(&self, url: &str) -> bool {
+        let (Some(requested), Ok(url)) = (self.requested_url.as_deref(), Url::parse(url)) else {
+            return false;
+        };
+        Url::parse(requested).is_ok_and(|requested| same_navigation_target(&requested, &url))
+    }
+
+    fn fail(&mut self) {
+        let url = self.requested_url.take().unwrap_or_default();
+        self.idle();
+        self.failure = Some(NavFailure {
+            url,
+            message: LOAD_FAILED.to_string(),
+        });
+    }
+
+    fn idle(&mut self) {
+        self.loading = false;
+        self.requested_url = None;
+        self.phase = Phase::Idle;
+    }
+}
+
+pub fn observed_event(key: &str, value: &serde_json::Value) -> Option<NavEvent> {
+    let text = || value.as_str().map(str::to_string);
+    match key {
+        "URL" => Some(NavEvent::Url { url: text() }),
+        "title" => Some(NavEvent::Title { title: text() }),
+        "loading" => value.as_bool().map(|loading| NavEvent::Loading { loading }),
+        "canGoBack" => value.as_bool().map(|can| NavEvent::CanGoBack { can }),
+        "canGoForward" => value.as_bool().map(|can| NavEvent::CanGoForward { can }),
+        _ => None,
+    }
+}
+
+pub const POPUP_SPACING: std::time::Duration = std::time::Duration::from_secs(1);
+
+pub fn popup_opens(url: &Url, last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && last.is_none_or(|last| now.saturating_duration_since(last) >= POPUP_SPACING)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +385,308 @@ mod tests {
         for (a, b, expected) in table {
             assert_eq!(same(a, b), expected, "{a} vs {b}");
         }
+    }
+
+    fn drive(state: &mut NavState, generation: u64, events: Vec<NavEvent>) {
+        for event in events {
+            state.apply(generation, event);
+        }
+    }
+
+    fn requested(url: &str) -> NavEvent {
+        NavEvent::Requested { url: url.into() }
+    }
+
+    fn url(url: &str) -> NavEvent {
+        NavEvent::Url {
+            url: Some(url.into()),
+        }
+    }
+
+    fn committed(url: &str) -> NavEvent {
+        NavEvent::Committed { url: url.into() }
+    }
+
+    fn finished(url: &str) -> NavEvent {
+        NavEvent::Finished { url: url.into() }
+    }
+
+    const fn loading(loading: bool) -> NavEvent {
+        NavEvent::Loading { loading }
+    }
+
+    fn loaded(at: &str) -> NavState {
+        let mut state = NavState::default();
+        drive(
+            &mut state,
+            1,
+            vec![
+                requested(at),
+                loading(true),
+                url(at),
+                committed(at),
+                loading(false),
+                finished(at),
+            ],
+        );
+        state
+    }
+
+    #[test]
+    fn browser_nav_a_redirect_chain_ends_on_the_final_url_with_loading_off() {
+        let mut state = loaded("http://localhost:5173/start.html");
+        let landing = "http://localhost:5173/landing.html";
+        drive(
+            &mut state,
+            1,
+            vec![
+                requested("http://localhost:5173/redirect/chain"),
+                loading(true),
+                url("http://localhost:5173/redirect/chain"),
+                url("http://localhost:5173/redirect/path"),
+            ],
+        );
+        assert!(state.loading);
+        assert_eq!(
+            state.address(),
+            Some("http://localhost:5173/start.html"),
+            "while loading the address shows the committed URL"
+        );
+        drive(
+            &mut state,
+            1,
+            vec![
+                url(landing),
+                committed(landing),
+                NavEvent::Title {
+                    title: Some("Landing".into()),
+                },
+                loading(false),
+                finished(landing),
+            ],
+        );
+        assert_eq!(state.committed_url.as_deref(), Some(landing));
+        assert_eq!(state.requested_url, None);
+        assert!(!state.loading);
+        assert_eq!(state.failure, None);
+        assert_eq!((state.navigation, state.document), (2, 2));
+        assert_eq!(state.title.as_deref(), Some("Landing"));
+    }
+
+    #[test]
+    fn browser_nav_a_same_document_change_moves_the_address_but_not_the_document() {
+        let page = "http://localhost:5173/spa.html";
+        let mut state = loaded(page);
+        let document = state.document;
+        for next in [
+            "http://localhost:5173/spa.html?route=a",
+            "http://localhost:5173/spa.html?route=b",
+            "http://localhost:5173/spa.html?route=b#/route-b",
+        ] {
+            assert!(state.apply(1, url(next)), "{next}");
+            assert_eq!(state.address(), Some(next));
+        }
+        assert_eq!(state.document, document);
+        assert_eq!(state.navigation, 1);
+        assert!(!state.loading);
+    }
+
+    #[test]
+    fn browser_nav_an_older_navigations_result_is_ignored() {
+        let mut state = loaded("http://localhost:5173/a");
+        drive(
+            &mut state,
+            1,
+            vec![
+                requested("http://localhost:5173/slow"),
+                loading(true),
+                requested("http://localhost:3000/b"),
+            ],
+        );
+        assert!(!state.apply(1, finished("http://localhost:5173/slow")));
+        assert!(state.loading);
+        assert_eq!(state.failure, None);
+        assert_eq!(
+            state.requested_url.as_deref(),
+            Some("http://localhost:3000/b")
+        );
+    }
+
+    #[test]
+    fn browser_nav_an_older_child_is_ignored_and_a_newer_one_starts_fresh() {
+        let mut state = loaded("http://localhost:5173/a");
+        state.apply(1, NavEvent::CanGoBack { can: true });
+        assert!(state.apply(2, requested("http://localhost:3000/x")));
+        assert_eq!(state.generation, 2);
+        assert_eq!(state.committed_url, None);
+        assert!(!state.can_go_back);
+        assert_eq!(state.navigation, 1);
+        for stale in [
+            committed("http://localhost:5173/old"),
+            loading(false),
+            url("http://localhost:5173/old"),
+        ] {
+            assert!(!state.apply(1, stale.clone()), "{stale:?}");
+        }
+        assert!(state.loading);
+    }
+
+    #[test]
+    fn browser_nav_a_failure_then_a_retry() {
+        let page = "http://localhost:5173/a";
+        let refused = "http://localhost:9/";
+        let mut state = loaded(page);
+        drive(
+            &mut state,
+            1,
+            vec![
+                requested(refused),
+                loading(true),
+                url(refused),
+                url(page),
+                loading(false),
+            ],
+        );
+        assert_eq!(
+            state.failure,
+            Some(NavFailure {
+                url: refused.into(),
+                message: LOAD_FAILED.into()
+            })
+        );
+        assert!(!state.loading);
+        assert_eq!(state.committed_url.as_deref(), Some(page));
+        drive(&mut state, 1, vec![requested(refused), loading(true)]);
+        assert_eq!(state.failure, None);
+        assert!(state.loading);
+        drive(
+            &mut state,
+            1,
+            vec![committed(refused), loading(false), finished(refused)],
+        );
+        assert_eq!(state.failure, None);
+        assert_eq!(state.committed_url.as_deref(), Some(refused));
+    }
+
+    #[test]
+    fn browser_nav_a_load_that_finishes_without_a_commit_failed() {
+        let mut state = NavState::default();
+        drive(
+            &mut state,
+            3,
+            vec![
+                requested("http://localhost:9/"),
+                finished("http://localhost:9/"),
+            ],
+        );
+        assert_eq!(
+            state.failure.map(|failure| failure.url),
+            Some("http://localhost:9/".to_string())
+        );
+        assert!(!state.loading);
+    }
+
+    #[test]
+    fn browser_nav_a_stop_is_not_a_failure() {
+        let mut state = loaded("http://localhost:5173/landing.html");
+        drive(
+            &mut state,
+            1,
+            vec![
+                requested("http://localhost:5173/slow?ms=5000"),
+                loading(true),
+                NavEvent::Stopped,
+            ],
+        );
+        assert!(!state.loading);
+        drive(
+            &mut state,
+            1,
+            vec![
+                url("http://localhost:5173/landing.html"),
+                loading(false),
+                finished("http://localhost:5173/slow?ms=5000"),
+            ],
+        );
+        assert_eq!(state.failure, None);
+        assert!(!state.loading);
+        assert_eq!(state.address(), Some("http://localhost:5173/landing.html"));
+    }
+
+    #[test]
+    fn browser_nav_a_page_started_navigation_counts_as_a_new_navigation() {
+        let mut state = loaded("http://localhost:5173/a");
+        state.apply(
+            1,
+            NavEvent::OpenedExternally {
+                url: "https://example.com/".into(),
+            },
+        );
+        drive(
+            &mut state,
+            1,
+            vec![
+                loading(true),
+                url("http://localhost:5173/b"),
+                committed("http://localhost:5173/b"),
+                loading(false),
+            ],
+        );
+        assert_eq!((state.navigation, state.document), (2, 2));
+        assert_eq!(state.opened_externally, None);
+        let mut unobserved = loaded("http://localhost:5173/a");
+        drive(
+            &mut unobserved,
+            1,
+            vec![
+                committed("http://localhost:5173/c"),
+                finished("http://localhost:5173/c"),
+            ],
+        );
+        assert_eq!((unobserved.navigation, unobserved.document), (2, 2));
+        assert!(!unobserved.loading);
+    }
+
+    #[test]
+    fn browser_nav_a_repeated_value_changes_nothing() {
+        let mut state = loaded("http://localhost:5173/a");
+        assert!(state.apply(1, NavEvent::CanGoBack { can: true }));
+        assert!(!state.apply(1, NavEvent::CanGoBack { can: true }));
+        assert!(!state.apply(1, url("http://localhost:5173/a")));
+    }
+
+    #[test]
+    fn browser_nav_observed_values_become_events() {
+        use serde_json::json;
+        assert_eq!(
+            observed_event("URL", &json!("http://localhost:5173/")),
+            Some(url("http://localhost:5173/"))
+        );
+        assert_eq!(
+            observed_event("URL", &json!(null)),
+            Some(NavEvent::Url { url: None })
+        );
+        assert_eq!(observed_event("loading", &json!(true)), Some(loading(true)));
+        assert_eq!(
+            observed_event("canGoForward", &json!(false)),
+            Some(NavEvent::CanGoForward { can: false })
+        );
+        assert_eq!(observed_event("estimatedProgress", &json!(0.5)), None);
+        assert_eq!(observed_event("loading", &json!("yes")), None);
+    }
+
+    #[test]
+    fn browser_nav_popups_open_http_only_and_not_in_a_burst() {
+        let now = std::time::Instant::now();
+        let page = |raw: &str| Url::parse(raw).unwrap_or_else(|e| panic!("{raw}: {e}"));
+        assert!(popup_opens(&page("https://example.com/"), None, now));
+        assert!(!popup_opens(&page("javascript:alert(1)"), None, now));
+        assert!(!popup_opens(&page("file:///etc/passwd"), None, now));
+        assert!(!popup_opens(&page("https://example.com/"), Some(now), now));
+        assert!(popup_opens(
+            &page("https://example.com/"),
+            Some(now),
+            now + POPUP_SPACING
+        ));
     }
 }

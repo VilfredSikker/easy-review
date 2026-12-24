@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
-  import { browser, pageKey } from "$lib/stores/browser.svelte";
+  import { browser, pageKey, type PageStep } from "$lib/stores/browser.svelte";
   import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
   import { ConfirmGate } from "$lib/confirmGate";
@@ -16,13 +16,9 @@
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
   import {
-    browserBack,
     browserEnsure,
-    browserForward,
     browserHide,
     browserMenu,
-    browserNavigate,
-    browserReload,
     browserSendToPage,
     browserSetAnnotateMode,
     browserSetBounds,
@@ -80,7 +76,7 @@
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);
 
-  let urlInput = $state(browser.url);
+  let urlInput = $state(browser.address);
   /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
   let urlBarFocused = $state(false);
   let urlEl = $state<HTMLInputElement | null>(null);
@@ -109,6 +105,10 @@
   const canReload = $derived(
     activeTab !== null && reloadUrl !== "" && reloadUrl !== BLANK_BROWSER_URL,
   );
+  const nav = $derived(browser.nav);
+  const canGoBack = $derived(hasPage && nav.can_go_back);
+  const canGoForward = $derived(hasPage && nav.can_go_forward);
+  const pageLoading = $derived(hasPage && nav.loading);
 
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -243,7 +243,7 @@
     }
   }
   let lastUrlSyncTab = $state<TabKey | null | undefined>(undefined);
-  let lastSnapUrl = $state(browser.url);
+  let lastSnapUrl = $state(browser.address);
   /** Native child webview pane (transparent hole in the main UI). */
   let browserPaneEl = $state<HTMLDivElement | null>(null);
   let paneWidth = $state(0);
@@ -268,11 +268,11 @@
     }
   }
 
-  function settle(tab: TabKey, err: unknown, url: string, navigate: boolean) {
+  function settle(tab: TabKey, err: unknown, url: string, navigate: boolean, toasted = false) {
     paneLoading = false;
     const outcome = paneOutcome(err, tab, url, navigate);
     if (outcome.kind === "invalid") {
-      app.showToast("error", outcome.message);
+      if (!toasted) app.showToast("error", outcome.message);
     } else if (outcome.kind === "failed") {
       console.warn("[er] review browser failed", err);
       failure = outcome.failure;
@@ -301,12 +301,12 @@
     paneLoading = true;
     markWaitingForReadiness();
     try {
-      await browserNavigate(url, tab);
+      await browser.navigate(url, tab);
       cleared(tab);
       await syncPaneBounds();
       return true;
     } catch (err) {
-      settle(tab, err, url, true);
+      settle(tab, err, url, true, true);
       return false;
     }
   }
@@ -322,8 +322,18 @@
     }
   }
 
+  const paneFailure = $derived(
+    shownFailure ?? (hasPage && nav.failure ? { url: nav.failure.url, message: nav.failure.message } : null),
+  );
+
+  async function retryFailure() {
+    if (shownFailure) return retry();
+    const failed = nav.failure;
+    if (failed) await navigateBrowser(failed.url, activeTab);
+  }
+
   function openShownFailureExternally() {
-    if (shownFailure) void openExternalUrl(shownFailure.url);
+    if (paneFailure && isExternalHttpUrl(paneFailure.url)) void openExternalUrl(paneFailure.url);
   }
 
   $effect(() => {
@@ -538,38 +548,25 @@
     const tab = browserView.tab;
     const target = urlInput.trim();
     if (!target || target === BLANK_BROWSER_URL || tab === null) return;
-    if (!(await navigateBrowser(target, tab))) return;
-    await browser.setUrl(target, {}, tab);
+    if (await navigateBrowser(target, tab)) urlEl?.blur();
   }
 
-  async function refresh() {
+  function refresh() {
     const url = browser.url.trim() || urlInput.trim();
     if (!url || url === BLANK_BROWSER_URL) return;
-    paneLoading = true;
     markWaitingForReadiness();
-    const tab = activeTab;
-    if (tab === null) return;
-    try {
-      await browserReload(tab);
-    } catch (err) {
-      console.warn("[er] browser reload failed, re-navigating", err);
-      await navigateBrowser(url, tab);
-    }
+    void stepPage("reload");
   }
 
-  async function stepHistory(step: typeof browserBack) {
+  async function stepPage(step: PageStep) {
     const tab = activeTab;
-    if (tab === null || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) return;
-    try {
-      await step(tab);
-    } catch (err) {
-      console.warn("[er] browser history step failed", err);
-    }
+    if (tab === null || !hasPage) return;
+    await browser.step(step, tab);
   }
 
   function applyPageLocation(href: string) {
     if (href === BLANK_BROWSER_URL) return;
-    urlInput = href;
+    if (!urlBarFocused) urlInput = href;
     if (href !== browser.url) {
       void browser.setUrl(href);
     }
@@ -843,7 +840,7 @@
   // (Go, in-page navigation) — never while the user is typing (snapshot polls).
   $effect(() => {
     const tab = activeTab;
-    const snapUrl = browser.url;
+    const snapUrl = browser.address;
     if (tab !== lastUrlSyncTab) {
       lastUrlSyncTab = tab;
       lastSnapUrl = snapUrl;
@@ -969,8 +966,8 @@
     <button
       type="button"
       class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
-      onclick={() => void stepHistory(browserBack)}
-      disabled={!hasPage}
+      onclick={() => void stepPage("back")}
+      disabled={!canGoBack}
       title="Back"
       aria-label="Back"
       data-testid="browser-back"
@@ -982,8 +979,8 @@
     <button
       type="button"
       class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
-      onclick={() => void stepHistory(browserForward)}
-      disabled={!hasPage}
+      onclick={() => void stepPage("forward")}
+      disabled={!canGoForward}
       title="Forward"
       aria-label="Forward"
       data-testid="browser-forward"
@@ -992,19 +989,34 @@
         <path d="M3 8h10M9 4l4 4-4 4" />
       </svg>
     </button>
-    <button
-      type="button"
-      class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
-      onclick={() => void refresh()}
-      disabled={!canReload}
-      title="Reload page"
-      aria-label="Reload page"
-      data-testid="browser-reload"
-    >
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.06M13.5 2.5v3h-3" />
-      </svg>
-    </button>
+    {#if pageLoading}
+      <button
+        type="button"
+        class="{iconBtn} text-fg-3"
+        onclick={() => void stepPage("stop")}
+        title="Stop loading"
+        aria-label="Stop loading"
+        data-testid="browser-stop"
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="{iconBtn} text-fg-3 disabled:opacity-40 disabled:hover:bg-transparent"
+        onclick={() => void refresh()}
+        disabled={!canReload}
+        title="Reload page"
+        aria-label="Reload page"
+        data-testid="browser-reload"
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.06M13.5 2.5v3h-3" />
+        </svg>
+      </button>
+    {/if}
     <div
       class="relative flex-1 min-w-0 h-[26px] bg-surface rounded-full focus-within:ring-1 focus-within:ring-accent/50"
       data-testid="browser-address"
@@ -1124,20 +1136,20 @@
     bind:this={browserPaneEl}
     class="relative flex-1 overflow-hidden bg-transparent pointer-events-none"
   >
-    {#if shownFailure}
+    {#if paneFailure}
       <div
         class="absolute inset-0 z-20 flex items-center justify-center bg-bg pointer-events-auto"
         role="alert"
       >
         <div class="flex max-w-[28rem] flex-col gap-2 px-4 text-xs">
           <span class="text-error">This page could not open in the review browser.</span>
-          <span class="mono break-all text-fg-2">{shownFailure.url}</span>
-          <span class="text-muted break-words">{shownFailure.message}</span>
+          <span class="mono break-all text-fg-2">{paneFailure.url}</span>
+          <span class="text-muted break-words">{paneFailure.message}</span>
           <div class="flex gap-1.5 pt-1">
             <button
               type="button"
               class="px-2 py-1 rounded bg-hover hover:opacity-80"
-              onclick={() => void retry()}
+              onclick={() => void retryFailure()}
             >
               Retry
             </button>
@@ -1157,6 +1169,16 @@
         aria-live="polite"
       >
         Loading…
+      </div>
+    {/if}
+
+    {#if hasPage && nav.opened_externally}
+      <div
+        class="absolute top-2 left-2 right-2 z-20 truncate rounded border border-hairline bg-surface px-3 py-1.5 text-xs text-muted pointer-events-auto"
+        role="status"
+        data-testid="browser-opened-externally"
+      >
+        Opened in your browser: <span class="mono text-fg-2">{nav.opened_externally}</span>
       </div>
     {/if}
 

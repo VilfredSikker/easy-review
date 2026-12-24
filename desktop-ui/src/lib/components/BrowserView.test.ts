@@ -39,23 +39,57 @@ describe("BrowserView toolbar", () => {
     expect(src).toContain("void go();");
   });
 
-  it("sends back and forward to the active tab's browser", () => {
-    expect(button("browser-back")).toContain("stepHistory(browserBack)");
-    expect(button("browser-forward")).toContain("stepHistory(browserForward)");
-    expect(src).toContain("const tab = activeTab;");
-    expect(src).toContain("await step(tab);");
+  it("sends back, forward, stop and reload to the active tab's browser as commands", () => {
+    expect(button("browser-back")).toContain('stepPage("back")');
+    expect(button("browser-forward")).toContain('stepPage("forward")');
+    expect(button("browser-stop")).toContain('stepPage("stop")');
+    expect(src).toContain('void stepPage("reload");');
+    const body = src.slice(src.indexOf("async function stepPage"), src.indexOf("function applyPageLocation"));
+    expect(body).toContain("const tab = activeTab;");
+    expect(body).toContain("await browser.step(step, tab);");
+    expect(src).not.toMatch(/browserBack|browserForward|browserReload|browserNavigate/);
   });
 
-  it("leaves the address bar to the page's own location report", () => {
-    const body = src.slice(src.indexOf("async function stepHistory"), src.indexOf("function applyPageLocation"));
+  it("leaves the address bar to the navigation state", () => {
+    const body = src.slice(src.indexOf("async function stepPage"), src.indexOf("function applyPageLocation"));
     expect(body).not.toContain("urlInput");
     expect(body).not.toContain("paneLoading");
+    expect(src).toContain("const snapUrl = browser.address;");
+    expect(src).toContain("if (!urlBarFocused) urlInput = href;");
+  });
+
+  it("disables back and forward when the page has no history that way", () => {
+    expect(button("browser-back")).toContain("disabled={!canGoBack}");
+    expect(button("browser-forward")).toContain("disabled={!canGoForward}");
+    expect(src).toContain("const canGoBack = $derived(hasPage && nav.can_go_back);");
+    expect(src).toContain("const canGoForward = $derived(hasPage && nav.can_go_forward);");
+  });
+
+  it("shows stop while the page loads and reload otherwise", () => {
+    const at = src.indexOf("{#if pageLoading}");
+    const stop = src.indexOf('data-testid="browser-stop"');
+    const otherwise = src.indexOf("{:else}", at);
+    const reload = src.indexOf('data-testid="browser-reload"');
+    expect(at).toBeGreaterThan(0);
+    expect(at < stop && stop < otherwise && otherwise < reload).toBe(true);
+    expect(src).toContain("const pageLoading = $derived(hasPage && nav.loading);");
+  });
+
+  it("shows a failed load with retry and open in browser, and a popup it opened outside", () => {
+    expect(src).toContain("nav.failure ? { url: nav.failure.url, message: nav.failure.message } : null");
+    expect(src).toContain("{#if paneFailure}");
+    expect(src).toContain("onclick={() => void retryFailure()}");
+    expect(src).toContain("if (failed) await navigateBrowser(failed.url, activeTab);");
+    expect(src).toContain('data-testid="browser-opened-externally"');
+    expect(src).toContain("Opened in your browser");
+  });
+
+  it("has no proxy fallback or iframe page", () => {
+    expect(src).not.toContain("useProxyFallback");
+    expect(src).not.toMatch(/<iframe/);
   });
 
   it("dims history, reload, open and copy when there is nothing to act on", () => {
-    for (const id of ["browser-back", "browser-forward"]) {
-      expect(button(id)).toContain("disabled={!hasPage}");
-    }
     expect(button("browser-copy-annotations")).toContain("disabled={copyablePageCount === 0}");
   });
 

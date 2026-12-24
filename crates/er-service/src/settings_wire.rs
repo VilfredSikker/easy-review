@@ -210,6 +210,11 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::PrefetchRemotePrOpen { .. }
         | wire::Command::UpdateTabBrowser { .. }
         | wire::Command::CycleTabBrowserLayout { .. }
+        | wire::Command::BrowserNavigate { .. }
+        | wire::Command::BrowserBack { .. }
+        | wire::Command::BrowserForward { .. }
+        | wire::Command::BrowserStop { .. }
+        | wire::Command::BrowserReload { .. }
         | wire::Command::SetDiffMode { .. }
         | wire::Command::ChangeBase { .. }
         | wire::Command::SetFilter { .. }

@@ -5,6 +5,7 @@ import type { ResourceChanged } from "$lib/protocol/generated/ResourceChanged";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { ResourceStore } from "./resourceStore";
+import { NO_BROWSER, NO_NAV } from "./browserView";
 
 const TABS: ResourceKey = { kind: "tabs" };
 
@@ -199,5 +200,59 @@ describe("ResourceStore", () => {
     expect(heldTabs(store)).toBeDefined();
     second();
     expect(heldTabs(store)).toBeUndefined();
+  });
+
+  it("keeps each tab's newest view while a fetch for an older one is in flight", async () => {
+    const versions = new Map<number, number>([
+      [1, 1],
+      [2, 1],
+    ]);
+    const gates: (() => void)[] = [];
+    let hold = false;
+    let pushed: ((changed: ResourceChanged[]) => void) | null = null;
+    const tabOf = (key: ResourceKey) => (key.kind === "view" ? key.tab : 0);
+    const run: Invoke = async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {
+      const keys = (args.keys ?? []) as ResourceKey[];
+      if (command === "er_versions") return keys.map((key) => versions.get(tabOf(key)) ?? 0) as T;
+      if (command !== "er_fetch") throw new Error(`${command} is not used here`);
+      const reply = keys.map((key) => {
+        const version = versions.get(tabOf(key)) ?? 0;
+        const nav = { ...NO_NAV, document: version };
+        return { key, version, value: { kind: "view", browser: { ...NO_BROWSER, nav } } };
+      });
+      if (!hold) return reply as T;
+      return new Promise<T>((resolve) => gates.push(() => resolve(reply as T)));
+    };
+    const client = resourceClient(run, async (_event, h) => {
+      pushed = (changed) => h({ payload: changed });
+      return () => (pushed = null);
+    });
+    const store = new ResourceStore(client, 60_000);
+    const view = (tab: number): ResourceKey => ({ kind: "view", tab });
+    store.show(view(1));
+    store.show(view(2));
+    await store.start();
+    await settle();
+    const document = (tab: number) => {
+      const held = store.get(view(tab))?.value;
+      return held?.kind === "view" ? held.browser.nav.document : null;
+    };
+    expect([document(1), document(2)]).toEqual([1, 1]);
+
+    hold = true;
+    versions.set(1, 2);
+    pushed?.([{ key: view(1), version: 2 }]);
+    await settle();
+    versions.set(1, 3);
+    pushed?.([{ key: view(1), version: 3 }]);
+    pushed?.([{ key: view(1), version: 2 }]);
+    await settle();
+    while (gates.length > 0) {
+      gates.shift()?.();
+      await settle();
+    }
+    expect([document(1), document(2)]).toEqual([3, 1]);
+    expect(store.get(view(1))?.version).toBe(3);
+    store.stop();
   });
 });

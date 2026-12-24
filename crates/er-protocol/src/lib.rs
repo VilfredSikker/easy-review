@@ -90,4 +90,6 @@ pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,
     Project, ProjectPrs, Projects, Prs, Worktree, Worktrees,
 };
-pub use tabs::{BrowserLayout, BrowserView, PrOpenHint, TabKind, TabRow, TabView};
+pub use tabs::{
+    BrowserLayout, BrowserNav, BrowserNavFailure, BrowserView, PrOpenHint, TabKind, TabRow, TabView,
+};

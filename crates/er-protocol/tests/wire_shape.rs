@@ -1,9 +1,10 @@
 use er_protocol::{
-    Ack, AvailableBranches, AvailablePrs, Branch, Branches, BrowserLayout, BrowserView, Command,
-    ConfigFieldValue, ErError, ErErrorKind, Inbox, InboxItem, InboxTarget, ModelUpsert, Notice,
-    NoticeLevel, Panel, Panels, PrRow, Project, ProjectPrs, ProjectReviewSettingsPatch, Projects,
-    Prs, Resource, ResourceChanged, ResourceKey, ResourceVersion, ScopeStat, TabDiff, TabKey,
-    TabKind, TabRow, TabView, Tabs, UninstallOptions, Versioned, Worktree, Worktrees,
+    Ack, AvailableBranches, AvailablePrs, Branch, Branches, BrowserLayout, BrowserNav,
+    BrowserNavFailure, BrowserView, Command, ConfigFieldValue, ErError, ErErrorKind, Inbox,
+    InboxItem, InboxTarget, ModelUpsert, Notice, NoticeLevel, Panel, Panels, PrRow, Project,
+    ProjectPrs, ProjectReviewSettingsPatch, Projects, Prs, Resource, ResourceChanged, ResourceKey,
+    ResourceVersion, ScopeStat, TabDiff, TabKey, TabKind, TabRow, TabView, Tabs, UninstallOptions,
+    Versioned, Worktree, Worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -130,10 +131,53 @@ fn the_tab_commands_and_the_view_key_are_tagged() -> serde_json::Result<()> {
                 split_ratio: 0.5,
                 annotate_mode: false,
                 show_tooltips: true,
+                nav: BrowserNav::default(),
             },
         }),
-        r#"{"kind":"view","browser":{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true}}"#,
+        r#"{"kind":"view","browser":{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null}}}"#,
     )
+}
+
+#[test]
+fn the_navigation_state_and_its_commands_are_on_the_wire() -> serde_json::Result<()> {
+    assert_wire(
+        &BrowserNav {
+            generation: 3,
+            navigation: 7,
+            document: 5,
+            requested_url: None,
+            committed_url: Some("http://localhost:5173/spa.html#doc-id".into()),
+            title: Some("Ledger".into()),
+            loading: false,
+            can_go_back: true,
+            can_go_forward: false,
+            failure: Some(BrowserNavFailure {
+                url: "http://localhost:9/".into(),
+                message: "The page did not load.".into(),
+            }),
+            opened_externally: Some("https://example.com/".into()),
+        },
+        r#"{"generation":3,"navigation":7,"document":5,"requested_url":null,"committed_url":"http://localhost:5173/spa.html#doc-id","title":"Ledger","loading":false,"can_go_back":true,"can_go_forward":false,"failure":{"url":"http://localhost:9/","message":"The page did not load."},"opened_externally":"https://example.com/"}"#,
+    )?;
+    assert_wire(
+        &Command::BrowserNavigate {
+            tab: TabKey(4),
+            input: "localhost:3000/x".into(),
+        },
+        r#"{"kind":"browser_navigate","tab":4,"input":"localhost:3000/x"}"#,
+    )?;
+    for (command, kind) in [
+        (Command::BrowserBack { tab: TabKey(4) }, "browser_back"),
+        (
+            Command::BrowserForward { tab: TabKey(4) },
+            "browser_forward",
+        ),
+        (Command::BrowserStop { tab: TabKey(4) }, "browser_stop"),
+        (Command::BrowserReload { tab: TabKey(4) }, "browser_reload"),
+    ] {
+        assert_wire(&command, &format!(r#"{{"kind":"{kind}","tab":4}}"#))?;
+    }
+    Ok(())
 }
 
 #[test]

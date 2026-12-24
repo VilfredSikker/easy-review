@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 
+use crate::browser_nav::{NavEvent, NavState};
+
 /// Shared handle in `DesktopState`.
 pub type ViewStateHandle = Arc<Mutex<DesktopViewState>>;
 
@@ -26,6 +28,7 @@ pub struct DesktopViewState {
     /// written at, so `view(tab)` has a version per tab that never repeats.
     browser_clock: u64,
     browser_revisions: HashMap<TabKey, u64>,
+    navs: HashMap<TabKey, NavState>,
     /// Each tab's file filter on the service path, and the clock its writes
     /// move, which `diff(tab)`'s version adds so a filter change moves it.
     filters: HashMap<TabKey, TabFilter>,
@@ -64,6 +67,26 @@ impl DesktopViewState {
         self.tabs.entry(key).or_default()
     }
 
+    pub fn nav(&self, key: TabKey) -> NavState {
+        self.navs.get(&key).cloned().unwrap_or_default()
+    }
+
+    pub fn apply_nav(&mut self, key: TabKey, generation: u64, event: NavEvent) -> Option<u64> {
+        let nav = self.navs.entry(key).or_default();
+        if !nav.apply(generation, event) {
+            return None;
+        }
+        let page = nav
+            .committed_url
+            .clone()
+            .filter(|url| url.starts_with("http://") || url.starts_with("https://"));
+        let browser = self.browser_mut(key);
+        if let Some(page) = page {
+            browser.url = page;
+        }
+        Some(self.browser_revision(key))
+    }
+
     /// The tick `key`'s browser state was last written at; 0 when never.
     pub fn browser_revision(&self, key: TabKey) -> u64 {
         self.browser_revisions.get(&key).copied().unwrap_or(0)
@@ -81,6 +104,7 @@ impl DesktopViewState {
     pub fn retain_tabs(&mut self, live: &[TabKey]) {
         self.tabs.retain(|key, _| live.contains(key));
         self.browser_revisions.retain(|key, _| live.contains(key));
+        self.navs.retain(|key, _| live.contains(key));
         self.filters.retain(|key, _| live.contains(key));
         self.modes_asked.retain(|key, _| live.contains(key));
     }
@@ -393,6 +417,39 @@ mod tests {
         });
         assert!(browser.annotate_mode && browser.show_tooltips);
         assert_eq!(browser.url, "http://localhost:5173/", "untouched");
+    }
+
+    #[test]
+    fn a_navigation_change_moves_the_tabs_view_version_and_its_saved_page() {
+        let (a, b) = (TabKey::next(), TabKey::next());
+        let mut view = DesktopViewState::default();
+        let page = "http://localhost:5173/landing.html";
+        let before = view.browser_revision(a);
+        let moved = view.apply_nav(
+            a,
+            1,
+            NavEvent::Requested {
+                url: "http://localhost:5173/redirect/chain".into(),
+            },
+        );
+        assert!(moved.is_some_and(|tick| tick > before), "{moved:?}");
+        assert_eq!(view.browser(a).url, "", "a request is not a page");
+        let committed = view.apply_nav(a, 1, NavEvent::Committed { url: page.into() });
+        assert_eq!(committed, Some(view.browser_revision(a)));
+        assert_eq!(view.browser(a).url, page);
+        assert_eq!(view.nav(a).committed_url.as_deref(), Some(page));
+        assert_eq!(
+            view.apply_nav(a, 1, NavEvent::Committed { url: page.into() })
+                .map(|_| ()),
+            Some(()),
+            "a second commit is a new document"
+        );
+        let tick = view.browser_revision(a);
+        assert_eq!(view.apply_nav(a, 1, NavEvent::Title { title: None }), None);
+        assert_eq!(view.browser_revision(a), tick, "no change, no new version");
+        assert_eq!(view.nav(b), NavState::default());
+        view.retain_tabs(&[b]);
+        assert_eq!(view.nav(a), NavState::default());
     }
 
     #[test]

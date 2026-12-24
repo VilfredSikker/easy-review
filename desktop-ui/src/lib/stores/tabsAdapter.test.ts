@@ -170,6 +170,11 @@ describe("TabsAdapter.route", () => {
       },
     ],
     ["cycle_tab_browser_layout", { tab: 12 }, { kind: "cycle_tab_browser_layout", tab: 12 }],
+    ["browser_navigate", { tab: 12, input: "localhost:3000/x" }, { kind: "browser_navigate", tab: 12, input: "localhost:3000/x" }],
+    ["browser_back", { tab: 12 }, { kind: "browser_back", tab: 12 }],
+    ["browser_forward", { tab: 11 }, { kind: "browser_forward", tab: 11 }],
+    ["browser_stop", { tab: 12 }, { kind: "browser_stop", tab: 12 }],
+    ["browser_reload", { tab: 11 }, { kind: "browser_reload", tab: 11 }],
     ["open_pr_review", { projectId: "p", prNumber: 7 }, { kind: "open_pr_review", projectId: "p", prNumber: 7, replace: false }],
     [
       "open_pr_branch",
@@ -258,7 +263,15 @@ describe("TabsAdapter.route", () => {
   it("refuses a browser command that names no painted tab", async () => {
     const { sent, store } = sender();
     const tabs = new TabsAdapter({ store });
-    for (const command of ["update_tab_browser", "cycle_tab_browser_layout"]) {
+    for (const command of [
+      "update_tab_browser",
+      "cycle_tab_browser_layout",
+      "browser_navigate",
+      "browser_back",
+      "browser_forward",
+      "browser_stop",
+      "browser_reload",
+    ]) {
       await expect(tabs.route(command, { tab: null }) ?? Promise.resolve()).rejects.toThrow(`${command}: no tab painted`);
     }
     expect(sent).toEqual([]);

@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(all(debug_assertions, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 use er_desktop::browser_native;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -772,7 +772,7 @@ fn main() {
                 return;
             }
             match event {
-                #[cfg(all(debug_assertions, target_os = "macos"))]
+                #[cfg(target_os = "macos")]
                 tauri::WindowEvent::Destroyed => browser_native::clear(),
                 tauri::WindowEvent::Focused(true) => {
                     er_desktop::cadence::shared().set_window(er_desktop::cadence::Window::Focused);
@@ -960,14 +960,10 @@ fn main() {
             browser_webview::browser_hide,
             browser_webview::browser_suspend_for_overlay,
             browser_webview::browser_set_bounds,
-            browser_webview::browser_navigate,
             browser_webview::browser_host_message,
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
-            browser_webview::browser_reload,
             er_desktop::browser_menu::browser_menu,
-            browser_webview::browser_back,
-            browser_webview::browser_forward,
         ])
         .build(tauri::generate_context!())
         .expect("error building tauri application");

@@ -1,4 +1,4 @@
-import type { DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
+import type { BrowserNav, DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
 
 export interface SpanView {
   text: string;
@@ -1018,6 +1018,7 @@ export interface Browser {
   split_ratio: number;
   annotate_mode: boolean;
   show_tooltips: boolean;
+  nav: BrowserNav;
 }
 
 export interface UiAnnotation {
