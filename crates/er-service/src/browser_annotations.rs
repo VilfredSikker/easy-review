@@ -2,10 +2,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use er_core::browser_annotations::{
-    AnchorUpdate, AssetId, BrowserAnnotation, BrowserAnnotations, NewBrowserAnnotation,
-    PageIdentity, PngAsset, Resolution,
+    import_legacy, AnchorUpdate, AssetId, BrowserAnnotation, BrowserAnnotations, ImageEvidence,
+    NewBrowserAnnotation, PageIdentity, PngAsset, Resolution,
 };
 use er_store::kinds::browser_annotations as store;
+use er_store::kinds::ui_annotations::{load_ui_annotations_strict, UiAnnotation};
 use er_store::Scope;
 
 use crate::annotations::Written;
@@ -152,6 +153,106 @@ fn written(
         }
     };
     result.map_err(|error| error.to_string())
+}
+
+pub(crate) fn stored_rows(er_dir: &str) -> Result<Vec<BrowserAnnotation>, String> {
+    if er_dir.is_empty() {
+        return Ok(Vec::new());
+    }
+    let store = er_store::ArtifactStore::new(er_dir);
+    let scope = Scope::dir(er_dir).map_err(|_| load_reason(None))?;
+    if let Some(file) = store::load(&store, &scope).map_err(|error| load_reason(Some(&error)))? {
+        return Ok(file.annotations);
+    }
+    match load_ui_annotations_strict(std::path::Path::new(er_dir))? {
+        Some(records) => from_v1(records),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn from_v1(records: Vec<UiAnnotation>) -> Result<Vec<BrowserAnnotation>, String> {
+    let rows = records
+        .into_iter()
+        .map(|record| {
+            let image = if record.screenshot_path.is_some() {
+                ImageEvidence::Unavailable {
+                    reason: "the screenshot is not imported yet".to_string(),
+                }
+            } else {
+                ImageEvidence::None
+            };
+            (record.into(), image)
+        })
+        .collect();
+    let mut next = 0_u64;
+    import_legacy(rows, || {
+        next += 1;
+        format!("ba-{next:016x}")
+    })
+    .map(|file| file.annotations)
+    .map_err(|error| error.to_string())
+}
+
+fn load_reason(error: Option<&store::BrowserAnnotationsError>) -> String {
+    use er_store::{StoreError, Unreadable};
+    use store::BrowserAnnotationsError as Error;
+    let file = <BrowserAnnotations as er_core::artifact::Artifact>::FILE;
+    let version = <BrowserAnnotations as er_core::artifact::Artifact>::VERSION;
+    match error {
+        Some(Error::Unreadable(Unreadable::Malformed(_))) => {
+            format!("{file} is damaged; nothing is written over it until it is fixed")
+        }
+        Some(Error::Unreadable(Unreadable::NewerVersion { found })) => format!(
+            "{file} is version {found}, newer than this build reads ({version}); nothing is written over it"
+        ),
+        Some(Error::Unreadable(Unreadable::UnknownVersion { found })) => {
+            format!("{file} is version {found}, which this build does not know")
+        }
+        Some(Error::Unreadable(Unreadable::WrongKind { .. })) => {
+            format!("{file} holds another kind of record")
+        }
+        Some(Error::Unreadable(Unreadable::TooLarge { bytes })) => {
+            format!("{file} is {bytes} bytes, over the store's limit")
+        }
+        Some(Error::Invalid(_)) => format!("{file} holds an invalid record"),
+        Some(Error::Store(StoreError::SymlinkedPath { .. })) => {
+            format!("{file} is reached through a symlink")
+        }
+        Some(Error::Store(StoreError::NotARegularFile { .. })) => {
+            format!("{file} is not a regular file")
+        }
+        Some(Error::Store(StoreError::TooLarge { bytes })) => {
+            format!("{file} is {bytes} bytes, over the store's limit")
+        }
+        Some(Error::Store(StoreError::Locked { .. } | StoreError::AlreadyLocked { .. })) => {
+            format!("{file} is locked")
+        }
+        _ => format!("{file} cannot be read"),
+    }
+}
+
+fn png_reason(error: &store::BrowserAnnotationsError) -> String {
+    use er_core::browser_annotations::{AssetError, MAX_PNG_BYTES};
+    use store::BrowserAnnotationsError as Error;
+    match error {
+        Error::Asset(AssetError::TooLarge { .. }) => format!(
+            "the screenshot is over {} MiB",
+            MAX_PNG_BYTES / (1024 * 1024)
+        ),
+        Error::Asset(_) => "the screenshot is not a valid PNG".to_string(),
+        Error::Store(er_store::StoreError::SymlinkedPath { .. }) => {
+            "the screenshot path is a symlink".to_string()
+        }
+        _ => "the screenshot cannot be read".to_string(),
+    }
+}
+
+pub(crate) fn read_png(er_dir: &str, id: &AssetId) -> Result<Option<Vec<u8>>, String> {
+    let store = er_store::ArtifactStore::new(er_dir);
+    let scope = Scope::dir(er_dir).map_err(|_| "the screenshot cannot be read".to_string())?;
+    store::read_asset(&store, &scope, id)
+        .map(|asset| asset.map(PngAsset::into_bytes))
+        .map_err(|error| png_reason(&error))
 }
 
 pub fn read_asset_data_url(er_dir: &str, asset_id: &str) -> Result<String, String> {
