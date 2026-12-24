@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::review_flow::driver::ReviewFlowInputs;
 use er_core::arena::model::{ArenaScope, RunStatus};
@@ -382,13 +382,15 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
     let dir = tempfile::tempdir().unwrap();
     let gate = dir.path().join("gate");
     let _open_on_exit = OpenGate(gate.clone());
+    let started = dir.path().join("started");
     let config = fake_config_with(
         &dirs(dir.path()).bucket,
         "general",
         &[],
         "{\"reasons\":[]}",
         &format!(
-            "{}; {}",
+            ": > '{}'; {}; {}",
+            started.display(),
             wait_for_gate(&gate),
             er_agent::test_support::WRITE_REVIEW_SIDECARS
         ),
@@ -402,6 +404,14 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
             "finder did not start",
             |flow| flow.state == FlowState::Finding,
         );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !started.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the finder process did not start"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(harness.cancel(&dirs.bucket));
         let held = |when: &str| {
             assert!(harness.is_draining(&dirs.bucket), "draining {when}");
