@@ -410,12 +410,13 @@ pub(super) fn settle_within(
 ) -> bool {
     let deadline = Instant::now() + wait;
     loop {
+        let seen = ready(shell);
         shell.tick(Instant::now());
-        if ready(shell) {
+        if seen && ready(shell) {
             return true;
         }
         if Instant::now() >= deadline {
-            return false;
+            return ready(shell);
         }
         std::thread::sleep(Duration::from_millis(10));
     }
