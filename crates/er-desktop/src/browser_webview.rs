@@ -928,6 +928,17 @@ pub fn reaches_page(
     }
 }
 
+pub fn addressed_to(message: &HostMessage, current: Option<&str>) -> bool {
+    message
+        .document()
+        .is_none_or(|doc| current.is_some_and(|current| current == doc))
+}
+
+fn current_document_token(app: &AppHandle, label: &str) -> Option<String> {
+    page_state(app, sender_of(app, label), label)
+        .map(|page| document_token(page.generation, page.document))
+}
+
 // ADR 0149
 #[tauri::command]
 pub fn browser_host_message(
@@ -955,7 +966,12 @@ pub fn browser_send_to_page(
         return Ok(false);
     };
     let committed = committed_page(&app, wv.label());
-    if !reaches_page(&message, page.as_deref(), committed.as_ref()) {
+    if !reaches_page(&message, page.as_deref(), committed.as_ref())
+        || !addressed_to(
+            &message,
+            current_document_token(&app, wv.label()).as_deref(),
+        )
+    {
         return Ok(false);
     }
     let payload = serde_json::to_value(&message).map_err(failed)?;
@@ -970,7 +986,7 @@ mod tests {
 
     #[test]
     fn markers_reach_only_the_site_they_were_saved_for() {
-        let markers = HostMessage::markers(Vec::new());
+        let markers = HostMessage::markers("4.2", Vec::new());
         let evil = at("https://evil.test/");
         let local = at("http://localhost:5173/other");
         assert!(!reaches_page(
@@ -999,7 +1015,7 @@ mod tests {
             serde_json::json!({ "__er_show_popover": true, "text": "private" }),
             serde_json::json!({ "__er_show_composer": true }),
             serde_json::json!({ "__er_clear_pins": true }),
-            serde_json::json!({ "v": 1, "kind": "markers", "payload": { "items": [{ "id": "a", "number": 0, "locator": { "selector": "a", "frame_chain": [], "shadow_chain": [], "fingerprint": "" } }] } }),
+            serde_json::json!({ "v": 1, "kind": "markers", "doc": "4.2", "payload": { "items": [{ "id": "a", "number": 0, "locator": { "selector": "a", "frame_chain": [], "shadow_chain": [], "fingerprint": "" } }] } }),
         ] {
             assert_eq!(host_message(&legacy), None, "{legacy}");
         }
@@ -1009,6 +1025,15 @@ mod tests {
             ),
             Some(HostMessage::selection_cleared())
         );
+    }
+
+    #[test]
+    fn markers_reach_only_the_document_they_were_sent_for() {
+        let markers = HostMessage::markers("4.2", Vec::new());
+        assert!(addressed_to(&markers, Some("4.2")));
+        assert!(!addressed_to(&markers, Some("4.3")));
+        assert!(!addressed_to(&markers, None));
+        assert!(addressed_to(&HostMessage::reanchor(), None));
     }
 
     #[test]

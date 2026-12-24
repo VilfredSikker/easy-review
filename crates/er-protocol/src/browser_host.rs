@@ -25,9 +25,19 @@ pub struct EmptyPayload {}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HostMessage {
-    Markers { v: u8, payload: MarkersPayload },
-    Reanchor { v: u8, payload: EmptyPayload },
-    SelectionCleared { v: u8, payload: EmptyPayload },
+    Markers {
+        v: u8,
+        doc: String,
+        payload: MarkersPayload,
+    },
+    Reanchor {
+        v: u8,
+        payload: EmptyPayload,
+    },
+    SelectionCleared {
+        v: u8,
+        payload: EmptyPayload,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,9 +51,10 @@ pub enum HostMessageError {
 }
 
 impl HostMessage {
-    pub fn markers(items: Vec<BrowserMarker>) -> Self {
+    pub fn markers(doc: impl Into<String>, items: Vec<BrowserMarker>) -> Self {
         Self::Markers {
             v: ENVELOPE_VERSION,
+            doc: doc.into(),
             payload: MarkersPayload { items },
         }
     }
@@ -66,15 +77,25 @@ impl HostMessage {
         matches!(self, Self::Markers { .. })
     }
 
+    pub fn document(&self) -> Option<&str> {
+        match self {
+            Self::Markers { doc, .. } => Some(doc),
+            Self::Reanchor { .. } | Self::SelectionCleared { .. } => None,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), HostMessageError> {
         let (Self::Markers { v, .. } | Self::Reanchor { v, .. } | Self::SelectionCleared { v, .. }) =
             self;
         if *v != ENVELOPE_VERSION {
             return Err(HostMessageError::UnsupportedVersion);
         }
-        let Self::Markers { payload, .. } = self else {
+        let Self::Markers { doc, payload, .. } = self else {
             return Ok(());
         };
+        if doc.len() > MAX_STRING_BYTES {
+            return Err(HostMessageError::StringTooLong);
+        }
         if payload.items.len() > MAX_COLLECTION_ITEMS {
             return Err(HostMessageError::TooManyItems);
         }

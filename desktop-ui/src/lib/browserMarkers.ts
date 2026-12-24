@@ -21,8 +21,16 @@ export function markerItems(all: readonly Omit<Saved, "stale">[], url: string): 
   );
 }
 
-export function markersMessage(items: BrowserMarker[]): HostMessage {
-  return { kind: "markers", v: 1, payload: { items } };
+export function markersMessage(doc: string, items: BrowserMarker[]): HostMessage {
+  return { kind: "markers", v: 1, doc, payload: { items } };
+}
+
+export function documentToken(message: Pick<BrowserRuntimeMessage, "generation" | "document">): string {
+  return `${message.generation}.${message.document}`;
+}
+
+export function runtimeDocument(message: Pick<BrowserRuntimeMessage, "tab" | "generation" | "document">): string {
+  return `${message.tab}.${documentToken(message)}`;
 }
 
 export const REANCHOR: HostMessage = { kind: "reanchor", v: 1, payload: {} };
@@ -34,12 +42,56 @@ export function anchorUpdates(message: BrowserRuntimeMessage): BrowserAnchor[] |
   return body.kind === "anchor_update" ? body.payload.updates : null;
 }
 
-export function staleChanges(all: readonly Pick<Saved, "id" | "stale">[], anchors: readonly BrowserAnchor[]): AnchorUpdate[] {
-  const byId = new Map(all.map((a) => [a.id, a]));
+export function staleChanges(
+  all: readonly Pick<Saved, "id" | "stale">[],
+  anchors: readonly Pick<BrowserAnchor, "id" | "state">[],
+  marked: ReadonlySet<string>,
+): AnchorUpdate[] {
+  const byId = new Map(all.filter((a) => marked.has(a.id)).map((a) => [a.id, a]));
   return anchors.flatMap((anchor) => {
     const saved = byId.get(anchor.id);
     if (!saved) return [];
     const fresh = anchor.state === "resolved";
     return saved.stale === !fresh ? [] : [{ id: anchor.id, fresh, newBox: null }];
   });
+}
+
+export const STALE_WRITE_MS = 500;
+
+type StaleWriterOptions = {
+  annotations: () => readonly Pick<Saved, "id" | "stale">[];
+  write: (updates: AnchorUpdate[]) => void;
+  delayMs?: number;
+  now?: () => number;
+};
+
+export function staleWriter({ annotations, write, delayMs = STALE_WRITE_MS, now = Date.now }: StaleWriterOptions) {
+  let pending = new Map<string, BrowserAnchor["state"]>();
+  let marked: ReadonlySet<string> = new Set();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let last = -Infinity;
+
+  function flush() {
+    timer = null;
+    const anchors = [...pending].map(([id, state]) => ({ id, state }));
+    pending = new Map();
+    const changes = staleChanges(annotations(), anchors, marked);
+    if (changes.length === 0) return;
+    last = now();
+    write(changes);
+  }
+
+  return {
+    offer(anchors: readonly Pick<BrowserAnchor, "id" | "state">[], ids: ReadonlySet<string>) {
+      marked = ids;
+      for (const anchor of anchors) if (ids.has(anchor.id)) pending.set(anchor.id, anchor.state);
+      if (pending.size === 0 || timer !== null) return;
+      timer = setTimeout(flush, Math.max(0, last + delayMs - now()));
+    },
+    cancel() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      pending = new Map();
+    },
+  };
 }

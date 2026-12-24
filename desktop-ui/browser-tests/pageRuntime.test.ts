@@ -511,7 +511,7 @@ async function latest(id: string) {
 }
 
 const markers = (items: { id: string; number: number; locator: Locator }[]) =>
-  receive({ v: 1, kind: "markers", payload: { items } });
+  receive({ v: 1, kind: "markers", doc: "4.2", payload: { items } });
 
 async function selectedLocator(selector: string, frame?: string): Promise<Locator> {
   await clickAt(selector, frame);
@@ -584,6 +584,33 @@ describe("markers", () => {
     expect((await latest("bad"))?.state).toBe("missing");
   });
 
+  it("say ambiguous past 64 matches, even with a fingerprint that would pick one", async () => {
+    await open("/nested-scroll.html", false);
+    await page.evaluate(() => {
+      const list = document.createElement("div");
+      for (let i = 1; i <= 65; i += 1) {
+        const cell = document.createElement("span");
+        cell.className = "cell";
+        cell.textContent = i === 33 ? "Balance" : `Row ${i}`;
+        list.append(cell);
+      }
+      document.body.append(list);
+    });
+    await markers([{ id: "crowded", number: 1, locator: locatorOf("span.cell", "span||Balance") }]);
+    await settle();
+    expect((await latest("crowded"))?.state).toBe("ambiguous");
+    await page.evaluate(() => document.querySelector("span.cell")?.remove());
+    expect(await until(async () => (await latest("crowded"))?.state === "resolved")).toBe(true);
+  });
+
+  it("drop markers sent for another document", async () => {
+    await open("/nested-scroll.html", false);
+    await receive({ v: 1, kind: "markers", doc: "4.1", payload: { items: [{ id: "old", number: 1, locator: locatorOf("#scroller") }] } });
+    await receive({ v: 1, kind: "markers", payload: { items: [{ id: "none", number: 1, locator: locatorOf("#scroller") }] } });
+    await settle();
+    expect(await kinds("anchor_update")).toEqual([]);
+  });
+
   it("follow a target in a nested scroller with at most one update a frame", async () => {
     await open("/nested-scroll.html", false);
     await markers([{ id: "seventh", number: 1, locator: locatorOf("button.item", "button||Item 7") }]);
@@ -643,6 +670,7 @@ describe("markers", () => {
     await receive({
       v: 1,
       kind: "markers",
+      doc: "4.2",
       payload: {
         items: [
           { id: "zero", number: 0, locator: locatorOf("#scroller") },

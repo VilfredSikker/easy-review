@@ -2,4 +2,4 @@
 import type { EmptyPayload } from "./EmptyPayload";
 import type { MarkersPayload } from "./MarkersPayload";
 
-export type HostMessage = { "kind": "markers", v: number, payload: MarkersPayload, } | { "kind": "reanchor", v: number, payload: EmptyPayload, } | { "kind": "selection_cleared", v: number, payload: EmptyPayload, };
+export type HostMessage = { "kind": "markers", v: number, doc: string, payload: MarkersPayload, } | { "kind": "reanchor", v: number, payload: EmptyPayload, } | { "kind": "selection_cleared", v: number, payload: EmptyPayload, };

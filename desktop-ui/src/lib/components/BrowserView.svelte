@@ -47,11 +47,13 @@
   } from "$lib/browserPayload";
   import {
     anchorUpdates,
+    documentToken,
     markerItems,
     markersMessage,
     pageAnnotations,
+    runtimeDocument,
     SELECTION_CLEARED,
-    staleChanges,
+    staleWriter,
   } from "$lib/browserMarkers";
   import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
   import {
@@ -520,17 +522,23 @@
     await sendMarkers([]);
   }
 
-  function queryHoverAt(x: number, y: number) {
-    void sendToPage({ __er_hover: true, x, y });
-  }
-
   let sentMarkers: string | null = null;
   let hoveredPinSelector: string | null = null;
   let pageAnchors: Record<string, BrowserAnchor> = {};
+  let readiedToken = "";
+  let markedFor: string | null = null;
+  let markedIds: ReadonlySet<string> = new Set();
+  const staleWrites = staleWriter({
+    annotations: () => pageView.current?.ui_annotations ?? [],
+    write: (updates) => void app.cmd("update_ui_annotation_anchors", { updates }),
+  });
 
   async function sendMarkers(items: ReturnType<typeof markerItems>, key: string | null = null) {
     sentMarkers = key;
-    const sent = await sendToPage(markersMessage(items));
+    if (markedFor !== readiedDocument) staleWrites.cancel();
+    markedFor = readiedDocument;
+    markedIds = new Set(items.map((item) => item.id));
+    const sent = await sendToPage(markersMessage(readiedToken, items));
     if (!sent && sentMarkers === key) sentMarkers = null;
   }
 
@@ -543,11 +551,11 @@
     void sendMarkers(items, key);
   }
 
-  function onAnchors(updates: BrowserAnchor[]) {
-    for (const update of updates) pageAnchors[update.id] = update;
+  function onAnchors(from: string, updates: BrowserAnchor[]) {
+    if (from !== markedFor) return;
+    for (const update of updates) if (markedIds.has(update.id)) pageAnchors[update.id] = update;
     if (hoveredPinSelector !== null) livePinRect = pinRect(hoveredPinSelector);
-    const changes = staleChanges(pageView.current?.ui_annotations ?? [], updates);
-    if (changes.length > 0) void app.cmd("update_ui_annotation_anchors", { updates: changes });
+    staleWrites.offer(updates, markedIds);
   }
 
   const SYNC_MARKERS_DEBOUNCE_MS = 120;
@@ -862,13 +870,14 @@
       if (!acceptsRuntimeMessage(message, activeTab, nav.generation)) return;
       const anchors = anchorUpdates(message);
       if (anchors !== null) {
-        onAnchors(anchors);
+        onAnchors(runtimeDocument(message), anchors);
         return;
       }
       const ready = readyDocument(message);
       if (ready !== null) {
         if (ready === readiedDocument) return;
         readiedDocument = ready;
+        readiedToken = documentToken(message);
       }
       const payload = runtimeRecord(message);
       if (payload === null) return;
@@ -906,6 +915,7 @@
     moving = [];
     if (readinessTimer !== null) clearTimeout(readinessTimer);
     if (syncMarkersTimer !== null) clearTimeout(syncMarkersTimer);
+    staleWrites.cancel();
     void sendMarkers([]);
   });
 
@@ -1277,7 +1287,6 @@
         {hoveredEl}
         {livePinRect}
         {onHoverPin}
-        {queryHoverAt}
         onPointerLeave={clearHoverState}
         onDeletePin={requestPinDelete}
         getIframeRect={() => browserPaneEl?.getBoundingClientRect() ?? null}

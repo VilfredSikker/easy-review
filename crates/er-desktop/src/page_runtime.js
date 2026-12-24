@@ -58,6 +58,7 @@
   const RESTORE_WINDOW_MS = 1000;
   const MARKER_LIMIT = 256;
   const RESOLVE_MS = 100;
+  const MATCH_LIMIT = 64;
   const encoder = new TextEncoder();
 
   const state = {
@@ -90,6 +91,7 @@
         state.retries += 1;
         if (state.retries > RETRY_LIMIT) {
           state.pending.length = 0;
+          forgetSent();
           return;
         }
         state.retryTimer = setTimeout(flush, RETRY_MS);
@@ -101,10 +103,17 @@
   }
 
   function post(kind, payload) {
-    if (kind !== "hello" && state.doc === "") return;
-    if (state.pending.length >= PENDING_LIMIT) state.pending.shift();
+    if (kind !== "hello" && state.doc === "") return false;
+    if (state.pending.length >= PENDING_LIMIT && state.pending.shift().includes('"kind":"anchor_update"')) {
+      forgetSent();
+    }
     state.pending.push(JSON.stringify({ v: VERSION, kind, doc: state.doc, payload }));
     if (state.retryTimer === 0) flush();
+    return true;
+  }
+
+  function forgetSent() {
+    for (const marker of state.markers) marker.sent = null;
   }
 
   function coordinate(value) {
@@ -666,6 +675,7 @@
       scope = found.element.shadowRoot;
     }
     let candidates = matches(scope, locator.selector);
+    if (candidates.length > MATCH_LIMIT) return { state: "ambiguous" };
     if (candidates.length > 1 && locator.fingerprint) {
       candidates = candidates.filter((element) => cleanText(fingerprint(element), 1024) === locator.fingerprint);
     }
@@ -715,6 +725,7 @@
 
   function drawMarkers() {
     const updates = [];
+    const keys = [];
     for (const marker of state.markers) {
       if (marker.element && !marker.element.isConnected) {
         marker.part.style.setProperty("display", "none", "important");
@@ -733,11 +744,13 @@
       }
       const key = JSON.stringify([marker.state, rect]);
       if (key !== marker.sent) {
-        marker.sent = key;
+        keys.push([marker, key]);
         updates.push({ id: marker.id, state: marker.state, rect });
       }
     }
-    if (updates.length > 0) post("anchor_update", { updates });
+    if (updates.length > 0 && post("anchor_update", { updates })) {
+      for (const [marker, key] of keys) marker.sent = key;
+    }
   }
 
   function matchSelection() {
@@ -1055,7 +1068,7 @@
         clearSelection();
         break;
       case "markers":
-        setMarkers(payload.items);
+        if (state.doc !== "" && message.doc === state.doc) setMarkers(payload.items);
         break;
       case "reanchor":
         reanchor();
