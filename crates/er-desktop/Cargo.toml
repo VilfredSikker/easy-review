@@ -55,6 +55,7 @@ objc2-web-kit = { version = "0.3", default-features = false, features = [
     "WKBackForwardListItem",
     "WKSnapshotConfiguration",
     "WKWebsiteDataStore",
+    "WKPreferences",
 ] }
 objc2-foundation = { version = "0.3", features = ["NSString", "NSBundle", "NSError", "NSURL", "NSArray", "NSData", "NSDictionary", "NSKeyValueObserving"] }
 objc2-user-notifications = { version = "0.3", features = [

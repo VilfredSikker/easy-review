@@ -1,4 +1,5 @@
 import { asErError, isInvalid, isNotFound } from "$lib/protocol/client";
+import type { BrowserNav } from "$lib/protocol/generated/BrowserNav";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { BLANK_BROWSER_URL } from "$lib/stores/browserUrl";
 
@@ -37,4 +38,11 @@ export function paneOutcome(err: unknown, tab: TabKey, url: string, navigate: bo
 
 export function failureFor(failure: PaneFailure | null, tab: TabKey | null): PaneFailure | null {
   return failure !== null && failure.tab === tab ? failure : null;
+}
+
+export const POPUP_NOTICE_MS = 4000;
+
+export function popupNoticeKey(tab: TabKey | null, hasPage: boolean, nav: BrowserNav): string | null {
+  if (tab === null || !hasPage || nav.opened_externally === null) return null;
+  return `${tab}|${nav.generation}|${nav.navigation}|${nav.opened_externally}`;
 }

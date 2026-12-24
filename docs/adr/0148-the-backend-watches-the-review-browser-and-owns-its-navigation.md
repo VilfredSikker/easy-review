@@ -6,7 +6,9 @@ The address bar and spinner used to follow what the app asked to load and what t
 
 On macOS the state is fed by key-value observation of the `WKWebView` (`URL`, `title`, `loading`, `canGoBack`, `canGoForward`) next to Tauri's page-load and title hooks. Wry owns the navigation delegate, so replacing it to hear `didFailProvisionalNavigation` would break Wry's own hooks. Without that callback, a load that ends without a commit is the failure signal: `loading` turning false, or a page-load finish, before the requested page committed. A Stop the user asked for is not a failure. A result for a URL other than the one last requested is from an older navigation and is ignored, and events from a child of an older generation never apply.
 
-Popups never open a window in the app. A `window.open` or `target=_blank` the engine lets through opens the default browser, and the pane says so; the hook cannot see user activation, so the app relies on WebKit's default of not letting script open windows without a gesture, and opens at most one URL per tab a second.
+Three of these rest on the ER-25 proofs, which are still pending their Mac run: that KVO runs beside Wry's delegates, that `loading` turning false before a commit is the failure signal, and the popup behaviour below.
+
+Popups never open a window in the app. A `window.open` or `target=_blank` the engine lets through opens the default browser, and the toolbar says so. The hook cannot see user activation. WebKit on macOS lets script open windows without a gesture by default, and neither Wry nor Tauri changes that, so each child turns `javaScriptCanOpenWindowsAutomatically` off when it is created. A timer popup is then stopped by WebKit before it reaches the hook. The app also opens at most one URL per tab a second.
 
 ## Considered Options
 
@@ -17,5 +19,5 @@ Popups never open a window in the app. A `window.open` or `target=_blank` the en
 ## Consequences
 
 - The tab's saved URL follows the committed page, so a tab reopens where its page went, not where it was first pointed.
-- Windows and Linux have no observer. There a load is seen at commit and finish only, Back and Forward stay enabled once a page has committed and step the page's own history, and Stop asks the page to stop. A failure there shows only when the engine reports a finish without a commit.
-- On Windows the engine may not block popups without a gesture, so a timer popup can still open the default browser there, once a second at most.
+- Windows and Linux have no observer. There a load is seen at commit and finish only, Back is enabled once a page has committed and Forward once Back was used, and both step the page's own history, and Stop asks the page to stop. A failure there shows only when the engine reports a finish without a commit.
+- Windows and Linux keep their engine's own popup setting, and the app cannot tell a gesture from a timer there. A timer popup that the engine lets through opens the default browser, once a second at most.

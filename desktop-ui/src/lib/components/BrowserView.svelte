@@ -24,7 +24,14 @@
     browserSetBounds,
     listenBrowserMessages,
   } from "$lib/stores/browserHost";
-  import { failureFor, paneOutcome, paneStep, type PaneFailure } from "$lib/browserPane";
+  import {
+    failureFor,
+    paneOutcome,
+    paneStep,
+    POPUP_NOTICE_MS,
+    popupNoticeKey,
+    type PaneFailure,
+  } from "$lib/browserPane";
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -325,6 +332,18 @@
   const paneFailure = $derived(
     shownFailure ?? (hasPage && nav.failure ? { url: nav.failure.url, message: nav.failure.message } : null),
   );
+
+  const popupKey = $derived(popupNoticeKey(activeTab, hasPage, nav));
+  let dismissedPopup = $state<string | null>(null);
+  const popupNotice = $derived(popupKey !== null && popupKey !== dismissedPopup ? nav.opened_externally : null);
+  $effect(() => {
+    const key = popupKey;
+    if (key === null) return;
+    const timer = setTimeout(() => {
+      dismissedPopup = key;
+    }, POPUP_NOTICE_MS);
+    return () => clearTimeout(timer);
+  });
 
   async function retryFailure() {
     if (shownFailure) return retry();
@@ -1122,6 +1141,43 @@
     </button>
   </div>
 
+  {#if paneFailure}
+    <div
+      class="flex items-center gap-2 px-2 py-1 border-b border-hairline shrink-0 text-xs"
+      role="alert"
+      data-testid="browser-failure"
+    >
+      <span class="text-error shrink-0">Could not open</span>
+      <span class="mono truncate min-w-0 text-fg-2" title={paneFailure.message}>{paneFailure.url}</span>
+      <span class="truncate min-w-0 text-muted">{paneFailure.message}</span>
+      <span class="flex-1"></span>
+      <button
+        type="button"
+        class="px-2 py-0.5 rounded bg-hover hover:opacity-80 shrink-0"
+        onclick={() => void retryFailure()}
+        data-testid="browser-failure-retry"
+      >
+        Retry
+      </button>
+      <button
+        type="button"
+        class="px-2 py-0.5 rounded hover:bg-hover text-muted hover:text-fg shrink-0"
+        onclick={openShownFailureExternally}
+        data-testid="browser-failure-open"
+      >
+        Open in browser
+      </button>
+    </div>
+  {:else if popupNotice}
+    <div
+      class="flex items-center gap-1 px-2 py-1 border-b border-hairline shrink-0 text-xs text-muted truncate"
+      role="status"
+      data-testid="browser-opened-externally"
+    >
+      Opened in your browser: <span class="mono truncate min-w-0 text-fg-2">{popupNotice}</span>
+    </div>
+  {/if}
+
   {#if pinDeleteTarget}
     <PinDeleteConfirmBar
       target={pinDeleteTarget}
@@ -1136,49 +1192,12 @@
     bind:this={browserPaneEl}
     class="relative flex-1 overflow-hidden bg-transparent pointer-events-none"
   >
-    {#if paneFailure}
-      <div
-        class="absolute inset-0 z-20 flex items-center justify-center bg-bg pointer-events-auto"
-        role="alert"
-      >
-        <div class="flex max-w-[28rem] flex-col gap-2 px-4 text-xs">
-          <span class="text-error">This page could not open in the review browser.</span>
-          <span class="mono break-all text-fg-2">{paneFailure.url}</span>
-          <span class="text-muted break-words">{paneFailure.message}</span>
-          <div class="flex gap-1.5 pt-1">
-            <button
-              type="button"
-              class="px-2 py-1 rounded bg-hover hover:opacity-80"
-              onclick={() => void retryFailure()}
-            >
-              Retry
-            </button>
-            <button
-              type="button"
-              class="px-2 py-1 rounded hover:bg-hover text-muted hover:text-fg"
-              onclick={openShownFailureExternally}
-            >
-              Open in browser
-            </button>
-          </div>
-        </div>
-      </div>
-    {:else if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
+    {#if paneLoading && browser.url.trim() && browser.url !== BLANK_BROWSER_URL}
       <div
         class="absolute inset-0 z-10 flex items-center justify-center bg-surface/80 text-sm text-muted pointer-events-none"
         aria-live="polite"
       >
         Loading…
-      </div>
-    {/if}
-
-    {#if hasPage && nav.opened_externally}
-      <div
-        class="absolute top-2 left-2 right-2 z-20 truncate rounded border border-hairline bg-surface px-3 py-1.5 text-xs text-muted pointer-events-auto"
-        role="status"
-        data-testid="browser-opened-externally"
-      >
-        Opened in your browser: <span class="mono text-fg-2">{nav.opened_externally}</span>
       </div>
     {/if}
 

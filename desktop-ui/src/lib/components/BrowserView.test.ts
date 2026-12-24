@@ -75,13 +75,27 @@ describe("BrowserView toolbar", () => {
     expect(src).toContain("const pageLoading = $derived(hasPage && nav.loading);");
   });
 
-  it("shows a failed load with retry and open in browser, and a popup it opened outside", () => {
+  it("shows a failed load and a popup it opened outside in the strip, above the native page", () => {
+    const strip = src.slice(src.indexOf("{#if paneFailure}"), src.indexOf("{#if pinDeleteTarget}"));
+    const pane = src.slice(src.indexOf("bind:this={browserPaneEl}"));
     expect(src).toContain("nav.failure ? { url: nav.failure.url, message: nav.failure.message } : null");
-    expect(src).toContain("{#if paneFailure}");
-    expect(src).toContain("onclick={() => void retryFailure()}");
+    expect(strip).toContain('data-testid="browser-failure-retry"');
+    expect(strip).toContain("onclick={() => void retryFailure()}");
+    expect(strip).toContain('data-testid="browser-failure-open"');
+    expect(strip).toContain("onclick={openShownFailureExternally}");
+    expect(strip).toContain('data-testid="browser-opened-externally"');
+    expect(strip).toContain("Opened in your browser");
+    expect(src.indexOf("{#if paneFailure}")).toBeLessThan(src.indexOf("bind:this={browserPaneEl}"));
+    expect(pane).not.toContain("paneFailure");
+    expect(pane).not.toContain("opened_externally");
     expect(src).toContain("if (failed) await navigateBrowser(failed.url, activeTab);");
-    expect(src).toContain('data-testid="browser-opened-externally"');
-    expect(src).toContain("Opened in your browser");
+  });
+
+  it("clears the popup notice after a few seconds or on the next navigation", () => {
+    expect(src).toContain("const popupKey = $derived(popupNoticeKey(activeTab, hasPage, nav));");
+    expect(src).toContain("popupKey !== null && popupKey !== dismissedPopup ? nav.opened_externally : null");
+    expect(src).toMatch(/setTimeout\(\(\) => \{\s*dismissedPopup = key;\s*\}, POPUP_NOTICE_MS\);/);
+    expect(src).toContain("return () => clearTimeout(timer);");
   });
 
   it("has no proxy fallback or iframe page", () => {

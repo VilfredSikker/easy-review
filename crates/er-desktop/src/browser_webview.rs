@@ -236,6 +236,9 @@ fn watch_child(app: &AppHandle, wv: &tauri::Webview) {
     if let Err(error) = watched {
         log::warn!(target: "er.browser", "er-desktop browser_watch_failed error={}", error.message);
     }
+    if let Err(error) = crate::browser_native::refuse_script_popups(wv) {
+        log::warn!(target: "er.browser", "er-desktop browser_popup_policy_failed error={}", error.message);
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -277,7 +280,16 @@ fn history_unobserved(_: &AppHandle, _: &str) {}
 #[cfg(not(target_os = "macos"))]
 fn history_unobserved(app: &AppHandle, label: &str) {
     record_nav(app, label, NavEvent::CanGoBack { can: true });
-    record_nav(app, label, NavEvent::CanGoForward { can: true });
+}
+
+#[cfg(target_os = "macos")]
+fn stepped_unobserved(_: &AppHandle, _: &str, _: PageStep) {}
+
+#[cfg(not(target_os = "macos"))]
+fn stepped_unobserved(app: &AppHandle, label: &str, step: PageStep) {
+    if step == PageStep::Back {
+        record_nav(app, label, NavEvent::CanGoForward { can: true });
+    }
 }
 
 fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
@@ -514,7 +526,9 @@ impl ChildWebviews for AppChildren<'_> {
             }
             PageStep::Back | PageStep::Forward => {}
         }
-        step_child(&wv, step)
+        step_child(&wv, step)?;
+        stepped_unobserved(self.0, label, step);
+        Ok(())
     }
 
     fn announce(&self, label: &str) {

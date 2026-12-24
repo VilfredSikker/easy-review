@@ -209,6 +209,7 @@ impl NavState {
         }
         self.document += 1;
         self.committed_url = Some(url);
+        self.title = None;
         self.requested_url = None;
         self.failure = None;
         self.loading = true;
@@ -471,6 +472,14 @@ mod tests {
         assert_eq!(state.failure, None);
         assert_eq!((state.navigation, state.document), (2, 2));
         assert_eq!(state.title.as_deref(), Some("Landing"));
+        state.apply(1, requested("http://localhost:3000/next"));
+        assert_eq!(
+            state.title.as_deref(),
+            Some("Landing"),
+            "kept while loading"
+        );
+        state.apply(1, committed("http://localhost:3000/next"));
+        assert_eq!(state.title, None, "a new document has no title yet");
     }
 
     #[test]

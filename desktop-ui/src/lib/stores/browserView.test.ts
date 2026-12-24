@@ -73,6 +73,14 @@ describe("the address", () => {
     expect(navAddress(split)).toBe("http://localhost:5173/");
   });
 
+  it("follows the page's own same-origin location once loaded, where no observer reports it", () => {
+    const committed = "http://localhost:5173/spa.html";
+    const pushed = { ...split, url: "http://localhost:5173/spa.html?route=b", nav: { ...NO_NAV, committed_url: committed } };
+    expect(navAddress(pushed)).toBe("http://localhost:5173/spa.html?route=b");
+    expect(navAddress({ ...pushed, url: "http://localhost:3000/x" })).toBe(committed);
+    expect(navAddress({ ...pushed, nav: { ...pushed.nav, loading: true } })).toBe(committed);
+  });
+
   it("reads the newest version the store holds for the tab", () => {
     let held = { key: { kind: "view" as const, tab: 12 }, version: 2, value: { kind: "view" as const, browser: split } };
     const view = new BrowserViewAdapter({

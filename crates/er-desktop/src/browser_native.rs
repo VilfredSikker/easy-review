@@ -597,6 +597,16 @@ pub fn watch(
     .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
+pub fn refuse_script_popups(view: &tauri::Webview) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::refuse_script_popups(&platform) {
+            log::warn!(target: "er.browser", "er-desktop browser_popup_policy_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
 pub fn unwatch(view: &tauri::Webview) {
     let label = view.label().to_string();
     let _ = view.with_webview(move |_| mac::forget_observer(&label));
@@ -1063,6 +1073,20 @@ mod mac {
             });
         });
         Ok(true)
+    }
+
+    pub(super) fn refuse_script_popups(
+        platform: &tauri::webview::PlatformWebview,
+    ) -> Result<(), String> {
+        let _main = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(platform)?;
+        // SAFETY: view is live on the main thread; the configuration's preferences object is shared with the view.
+        unsafe {
+            view.configuration()
+                .preferences()
+                .setJavaScriptCanOpenWindowsAutomatically(false);
+        }
+        Ok(())
     }
 
     pub(super) fn forget_observer(label: &str) {

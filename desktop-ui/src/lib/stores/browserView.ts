@@ -27,8 +27,20 @@ export const NO_BROWSER: Browser = {
   nav: NO_NAV,
 };
 
+function origin(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 export function navAddress(browser: Browser): string {
-  return browser.nav.committed_url ?? browser.nav.requested_url ?? browser.url;
+  const { committed_url: committed, requested_url: requested, loading } = browser.nav;
+  if (committed !== null && !loading && origin(browser.url) !== null && origin(browser.url) === origin(committed)) {
+    return browser.url;
+  }
+  return committed ?? requested ?? browser.url;
 }
 
 export function viewKey(tab: TabKey): ResourceKey {
