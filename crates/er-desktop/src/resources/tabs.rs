@@ -370,6 +370,7 @@ pub fn view(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, R
             annotate_mode: browser.annotate_mode,
             show_tooltips: browser.show_tooltips,
             nav,
+            annotation_input_isolated: crate::browser_messages::ANNOTATION_INPUT_ISOLATED,
         },
     };
     Ok((view.browser_revision(key), Resource::View(value)))

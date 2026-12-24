@@ -12,8 +12,8 @@ use er_service::resolve_tab_key;
 
 use crate::browser_children::{ChildSurfaces, ChildWebviews, PageStep, PaneBounds, TabChildren};
 use crate::browser_messages::{
-    current_document, decode_inbound, document_answer, route, Inbound, PageState, Routed,
-    BROWSER_RUNTIME_EVENT,
+    annotate_message, current_document, decode_page_world, document_answer, document_token, route,
+    PageState, Routed, ANNOTATION_INPUT_ISOLATED, BROWSER_RUNTIME_EVENT,
 };
 use crate::browser_nav::{
     normalize_address, popup_opens, same_navigation_target, AddressError, NavEvent,
@@ -22,11 +22,10 @@ use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::{BrowserRegistry, Sender};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
+use er_protocol::{PageMessage, ReadyPayload, ENVELOPE_VERSION};
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
 use url::Url;
-
-use crate::frame_script::FRAME_SCRIPT;
 
 #[derive(Default)]
 pub struct BrowserWebviewState {
@@ -97,26 +96,22 @@ fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
     app.get_webview(&label)
 }
 
-/// Push a host payload into a review page (direct API with MessageEvent fallback).
-pub fn post_message_to_webview(
-    wv: &tauri::Webview,
-    payload: &serde_json::Value,
-) -> Result<(), String> {
-    let json = serde_json::to_string(payload).map_err(|e| e.to_string())?;
-    let js = format!(
-        "(function(){{var d={json};try{{if(typeof window.__er_receiveHostMessage==='function'){{window.__er_receiveHostMessage(d);}}else{{window.dispatchEvent(new MessageEvent('message',{{data:d}}));}}}}catch(e){{console.error('[er] host message failed',e);}}}})();"
-    );
-    wv.eval(js).map_err(|e| e.to_string())
+#[cfg(target_os = "macos")]
+fn deliver_call(wv: &tauri::Webview, call: String) -> Result<(), String> {
+    crate::browser_native::deliver_to_runtime(wv, call).map_err(|e| e.message)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn deliver_call(wv: &tauri::Webview, call: String) -> Result<(), String> {
+    wv.eval(call).map_err(|e| e.to_string())
+}
+
+pub fn post_to_runtime(wv: &tauri::Webview, payload: &serde_json::Value) -> Result<(), String> {
+    deliver_call(wv, crate::page_runtime::runtime_call(payload))
 }
 
 fn sync_annotate_mode_to_page(wv: &tauri::Webview, active: bool) -> Result<(), String> {
-    post_message_to_webview(wv, &serde_json::json!({ "__er_set_annotate_mode": active }))
-}
-
-/// (Re)inject the annotation frame script. `initialization_script` only runs when the
-/// child webview is first created — not on later `navigate()` — so we eval on each load.
-fn inject_frame_script(wv: &tauri::Webview) -> Result<(), String> {
-    wv.eval(FRAME_SCRIPT).map_err(|e| e.to_string())
+    post_to_runtime(wv, &annotate_message(active))
 }
 
 fn on_review_page_loaded(
@@ -126,22 +121,37 @@ fn on_review_page_loaded(
     key: TabKey,
     url: &Url,
 ) {
-    if inject_frame_script(wv).is_err() {
-        return;
-    }
     announce_ready(app, wv.label(), url.as_str());
     let active = browser_state.tab_annotate_mode(key);
     let _ = sync_annotate_mode_to_page(wv, active);
 }
 
+fn sender_of(app: &AppHandle, label: &str) -> Sender {
+    app.try_state::<BrowserRegistry>()
+        .map_or(Sender::Unknown, |browsers| browsers.sender(label))
+}
+
 fn announce_ready(app: &AppHandle, label: &str, href: &str) {
-    let ready = Inbound::Frame {
-        doc: None,
-        message: er_protocol::FrameMessage::Ready {
+    let sender = sender_of(app, label);
+    let page = page_state(app, sender, label);
+    let doc = page
+        .as_ref()
+        .map(|page| document_token(page.generation, page.document))
+        .unwrap_or_default();
+    if page.is_some() {
+        if let Some(wv) = app.get_webview(label) {
+            let _ = post_to_runtime(&wv, &document_answer(&doc));
+        }
+    }
+    let ready = PageMessage::Ready {
+        version: ENVELOPE_VERSION,
+        doc,
+        req: None,
+        payload: ReadyPayload {
             href: href.to_string(),
         },
     };
-    receive(app, label, Ok(ready));
+    deliver(app, label, sender, page.as_ref(), Ok(ready));
 }
 
 fn page_state(app: &AppHandle, sender: Sender, label: &str) -> Option<PageState> {
@@ -160,12 +170,20 @@ fn page_state(app: &AppHandle, sender: Sender, label: &str) -> Option<PageState>
     })
 }
 
-pub fn receive(app: &AppHandle, label: &str, inbound: Result<Inbound, &'static str>) {
-    let sender = app
-        .try_state::<BrowserRegistry>()
-        .map_or(Sender::Unknown, |browsers| browsers.sender(label));
+pub fn receive(app: &AppHandle, label: &str, inbound: Result<PageMessage, &'static str>) {
+    let sender = sender_of(app, label);
     let page = page_state(app, sender, label);
-    match route(sender, page.as_ref(), inbound) {
+    deliver(app, label, sender, page.as_ref(), inbound);
+}
+
+fn deliver(
+    app: &AppHandle,
+    label: &str,
+    sender: Sender,
+    page: Option<&PageState>,
+    inbound: Result<PageMessage, &'static str>,
+) {
+    match route(sender, page, inbound) {
         Routed::Drop { reason, tab, kind } => {
             log::info!(
                 target: "er.browser",
@@ -175,9 +193,13 @@ pub fn receive(app: &AppHandle, label: &str, inbound: Result<Inbound, &'static s
             );
         }
         Routed::Deliver { message, answer } => {
-            if let Some(token) = answer {
-                if let Some(wv) = app.get_webview(label) {
-                    let _ = post_message_to_webview(&wv, &document_answer(&token));
+            if let (Some(token), Some(wv)) = (answer, app.get_webview(label)) {
+                let _ = post_to_runtime(&wv, &document_answer(&token));
+                if let Sender::Current { tab, .. } = sender {
+                    let active = app
+                        .try_state::<BrowserWebviewState>()
+                        .is_some_and(|state| state.tab_annotate_mode(tab));
+                    let _ = sync_annotate_mode_to_page(&wv, active);
                 }
             }
             if let Err(error) = app.emit(BROWSER_RUNTIME_EVENT, &message) {
@@ -186,6 +208,57 @@ pub fn receive(app: &AppHandle, label: &str, inbound: Result<Inbound, &'static s
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+fn runtime_receiver(
+    app: &AppHandle,
+    label: &str,
+) -> impl Fn(Option<String>, bool) + Send + 'static {
+    let app = app.clone();
+    let label = label.to_string();
+    move |body, is_main_frame| {
+        let inbound = crate::browser_messages::decode_runtime_post(body.as_deref(), is_main_frame);
+        receive(&app, &label, inbound);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn with_runtime(
+    app: &AppHandle,
+    builder: WebviewBuilder<tauri::Wry>,
+    label: &str,
+) -> (WebviewBuilder<tauri::Wry>, bool) {
+    let source = crate::page_runtime::runtime_source(crate::page_runtime::WEBKIT_TRANSPORT);
+    match crate::browser_native::runtime_configuration(&source, runtime_receiver(app, label)) {
+        Ok(configuration) => (builder.with_webview_configuration(configuration), true),
+        Err(error) => {
+            log::warn!(target: "er.browser", "er-desktop browser_runtime_configuration_failed label={label} error={}", error.message);
+            (builder, false)
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_runtime(
+    _: &AppHandle,
+    builder: WebviewBuilder<tauri::Wry>,
+    _: &str,
+) -> (WebviewBuilder<tauri::Wry>, bool) {
+    let source = crate::page_runtime::runtime_source(crate::page_runtime::TAURI_TRANSPORT);
+    (builder.initialization_script(source), true)
+}
+
+#[cfg(target_os = "macos")]
+fn attach_runtime_late(app: &AppHandle, wv: &tauri::Webview) {
+    let source = crate::page_runtime::runtime_source(crate::page_runtime::WEBKIT_TRANSPORT);
+    let receiver = runtime_receiver(app, wv.label());
+    if let Err(error) = crate::browser_native::attach_runtime(wv, source, receiver) {
+        log::warn!(target: "er.browser", "er-desktop browser_runtime_attach_failed label={} error={}", wv.label(), error.message);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn attach_runtime_late(_: &AppHandle, _: &tauri::Webview) {}
 
 fn committed_page(app: &AppHandle, label: &str) -> Option<Url> {
     let (key, _) = app.try_state::<BrowserRegistry>()?.tab_for_label(label)?;
@@ -420,8 +493,7 @@ impl ChildWebviews for AppChildren<'_> {
                 url: target.to_string(),
             },
         );
-        let mut builder = WebviewBuilder::new(label, WebviewUrl::External(target))
-            .initialization_script(FRAME_SCRIPT)
+        let builder = WebviewBuilder::new(label, WebviewUrl::External(target))
             .devtools(cfg!(debug_assertions))
             .on_navigation(child_may_navigate)
             .on_page_load(move |wv, payload| {
@@ -455,6 +527,7 @@ impl ChildWebviews for AppChildren<'_> {
                 open_popup(&app_for_popup, key, &popup_label, &url);
                 NewWindowResponse::Deny
             });
+        let (mut builder, installed) = with_runtime(self.0, builder, label);
         if let Some(agent) = host_user_agent() {
             builder = builder.user_agent(&agent);
         }
@@ -465,6 +538,9 @@ impl ChildWebviews for AppChildren<'_> {
                 LogicalSize::new(800.0, 600.0),
             )
             .map_err(|e| e.to_string())?;
+        if !installed {
+            attach_runtime_late(self.0, &wv);
+        }
         watch_child(self.0, &wv);
         Ok(())
     }
@@ -849,9 +925,8 @@ pub fn browser_host_message(
     app: AppHandle,
     webview: tauri::Webview,
     message: Option<String>,
-    payload: Option<serde_json::Value>,
 ) -> Result<(), ErError> {
-    let inbound = decode_inbound(message.as_deref(), payload.as_ref());
+    let inbound = decode_page_world(message.as_deref(), ANNOTATION_INPUT_ISOLATED);
     receive(&app, webview.label(), inbound);
     Ok(())
 }
@@ -871,7 +946,7 @@ pub fn browser_send_to_page(
     if !reaches_page(&payload, page.as_deref(), committed.as_ref()) {
         return Ok(false);
     }
-    post_message_to_webview(&wv, &payload).map_err(failed)?;
+    post_to_runtime(&wv, &payload).map_err(failed)?;
     Ok(true)
 }
 
@@ -921,13 +996,6 @@ mod tests {
         assert_eq!(state.committed_page(key, "new"), None);
         state.forget(key);
         assert_eq!(state.committed_page(key, "old"), None);
-    }
-
-    #[test]
-    fn a_page_can_only_ask_for_a_pin_delete() {
-        assert!(FRAME_SCRIPT.contains("reportToHost({__er_pin_delete:true,id:id})"));
-        assert!(!FRAME_SCRIPT.contains("delete_ui_annotation"));
-        assert!(!FRAME_SCRIPT.contains("er_send"));
     }
 
     #[test]

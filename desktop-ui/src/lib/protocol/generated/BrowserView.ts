@@ -2,4 +2,4 @@
 import type { BrowserLayout } from "./BrowserLayout";
 import type { BrowserNav } from "./BrowserNav";
 
-export type BrowserView = { url: string, layout: BrowserLayout, split_ratio: number, annotate_mode: boolean, show_tooltips: boolean, nav: BrowserNav, };
+export type BrowserView = { url: string, layout: BrowserLayout, split_ratio: number, annotate_mode: boolean, show_tooltips: boolean, nav: BrowserNav, annotation_input_isolated: boolean, };

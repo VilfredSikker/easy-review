@@ -66,7 +66,8 @@ jobs:
             browser:
               - *ci
               - 'desktop-ui/**'
-              - 'crates/er-desktop/src/frame_script.rs'
+              - 'crates/er-desktop/src/page_runtime.js'
+              - 'tests/fixtures/browser/**'
               - 'scripts/browser-tests.sh'
             herdr:
               - *ci
@@ -172,9 +173,9 @@ jobs:
       - run: bun run check
       - run: bun run test
 
-  # The browser tests load frame_script.rs from the desktop crate, so a change
-  # there runs them too. The headless shell is cached by Playwright version; only a
-  # miss downloads it.
+  # The browser tests load page_runtime.js from the desktop crate and the fixture
+  # pages, so a change there runs them too. The headless shell is cached by
+  # Playwright version; only a miss downloads it.
   desktop-ui-browser:
     name: Desktop UI browser tests
     needs: changes

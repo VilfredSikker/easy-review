@@ -1019,6 +1019,7 @@ export interface Browser {
   annotate_mode: boolean;
   show_tooltips: boolean;
   nav: BrowserNav;
+  annotation_input_isolated: boolean;
 }
 
 export interface UiAnnotation {

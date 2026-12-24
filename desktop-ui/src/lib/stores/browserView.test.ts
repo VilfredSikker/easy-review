@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import { BrowserViewAdapter, NO_BROWSER, NO_NAV, navAddress } from "./browserView";
 
-const split = { url: "http://localhost:5173/", layout: "split" as const, split_ratio: 0.6, annotate_mode: true, show_tooltips: false, nav: NO_NAV };
+const split = { url: "http://localhost:5173/", layout: "split" as const, split_ratio: 0.6, annotate_mode: true, show_tooltips: false, nav: NO_NAV, annotation_input_isolated: true };
 
 function store() {
   const shown: string[] = [];

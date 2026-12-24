@@ -11,7 +11,6 @@ use er_desktop::browser_registry::BrowserRegistry;
 use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
-use er_desktop::frame_script::FRAME_SCRIPT;
 use er_desktop::tab_menu::{self, TabMenuAction};
 use er_desktop::watcher::{
     run_active_branch_watcher, spawn_base_probe, WatchStatusRecord, WatchStatusState,
@@ -903,7 +902,6 @@ fn main() {
                 .disable_drag_drop_handler()
                 .visible(false)
                 .transparent(true)
-                .initialization_script_for_all_frames(FRAME_SCRIPT)
                 .on_navigation(main_webview_policy::handle_main_webview_navigation)
                 .on_new_window(|url, _features| {
                     main_webview_policy::handle_main_webview_new_window(&url)

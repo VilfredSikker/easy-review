@@ -99,6 +99,7 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
       annotate_mode: annotateMode,
       show_tooltips: false,
       nav: NO_NAV,
+      annotation_input_isolated: true,
     },
   };
 }

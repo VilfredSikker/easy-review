@@ -2,6 +2,7 @@
 
 _Area: front-ends._
 _Amends ADRs 0072 and 0128._
+_Amended by ADR 0151: the frame script and its `FrameMessage` bridge are gone; on macOS only the content world's handler is trusted._
 
 A review page's message used to reach the app as a raw `browser://message` broadcast with no record of which page sent it, and the UI applied it to whichever tab was visible, so a hidden or old page could change the visible one. Every page message now goes through `browser_host_message`, which takes the sender from the invoking webview's label and never from the message. The label must name a tab's current child. The message must carry the current document token, must be a known kind, and must stay within the string, collection and coordinate bounds. The envelope's 256 KiB limit is checked before the envelope parser reads it, and the frame script's payload is measured by serialising it again. Neither bounds what a hostile page can send: Tauri parses the whole IPC body into JSON before the command runs. A valid message is emitted once on `er://browser-runtime`, naming its tab, generation and document. Anything else is dropped and logged with a reason, its tab and its kind, never its body.
 

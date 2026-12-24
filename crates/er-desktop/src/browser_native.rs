@@ -254,6 +254,42 @@ pub async fn post_to_runtime(view: &tauri::Webview, json: &str) -> Result<(), Er
     native(view, move |platform| mac::post(platform, &call)).await
 }
 
+fn product_deliver(deliver: impl Fn(Option<String>, bool) + 'static) -> mac::Deliver {
+    Box::new(move |post: mac::Post| deliver(post.body, post.is_main_frame))
+}
+
+pub fn runtime_configuration(
+    script: &str,
+    deliver: impl Fn(Option<String>, bool) + 'static,
+) -> Result<objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>, ErError> {
+    mac::configuration(script, product_deliver(deliver))
+        .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub fn attach_runtime(
+    view: &tauri::Webview,
+    script: String,
+    deliver: impl Fn(Option<String>, bool) + Send + 'static,
+) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::attach(platform, &script, product_deliver(deliver)) {
+            log::warn!(target: "er.browser", "er-desktop browser_runtime_attach_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub fn deliver_to_runtime(view: &tauri::Webview, call: String) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::deliver_to_runtime(platform, &call) {
+            log::warn!(target: "er.browser", "er-desktop browser_runtime_post_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
 fn world_child(
     app: &AppHandle,
     create: bool,
@@ -799,7 +835,7 @@ mod mac {
     use objc2_web_kit::{
         WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKSnapshotConfiguration,
         WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView,
-        WKWebsiteDataStore,
+        WKWebViewConfiguration, WKWebsiteDataStore,
     };
 
     use super::{NavAction, NavState, HANDLER_NAME, OBSERVED_KEYS, WORLD_NAME};
@@ -1074,8 +1110,17 @@ mod mac {
         Ok(png.to_vec())
     }
 
+    pub(super) struct Post {
+        pub(super) body: Option<String>,
+        pub(super) is_main_frame: bool,
+        pub(super) frame_url: Option<String>,
+        pub(super) world_name: Option<String>,
+    }
+
+    pub(super) type Deliver = Box<dyn Fn(Post)>;
+
     struct HandlerIvars {
-        label: String,
+        deliver: Deliver,
     }
 
     define_class!(
@@ -1096,16 +1141,14 @@ mod mac {
                 _controller: &WKUserContentController,
                 message: &WKScriptMessage,
             ) {
-                receive(&self.ivars().label, message);
+                (self.ivars().deliver)(read(message));
             }
         }
     );
 
     impl RuntimeHandler {
-        fn new(mtm: MainThreadMarker, label: &str) -> Retained<Self> {
-            let this = Self::alloc(mtm).set_ivars(HandlerIvars {
-                label: label.into(),
-            });
+        fn new(mtm: MainThreadMarker, deliver: Deliver) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(HandlerIvars { deliver });
             // SAFETY: NSObject's init takes no arguments and returns the initialized receiver.
             unsafe { msg_send![super(this), init] }
         }
@@ -1122,7 +1165,7 @@ mod mac {
         static RUNTIMES: RefCell<Vec<Runtime>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn receive(label: &str, message: &WKScriptMessage) {
+    fn read(message: &WKScriptMessage) -> Post {
         // SAFETY: WebKit passes a live message to this main-thread delegate call; these getters only read it.
         let (body, frame, world) =
             unsafe { (message.body(), message.frameInfo(), message.world()) };
@@ -1134,17 +1177,60 @@ mod mac {
             .map(|url| url.to_string());
         // SAFETY: world is retained above and read on the main thread.
         let world_name = unsafe { world.name() }.map(|name| name.to_string());
-        let body_json = body
+        let body = body
             .downcast::<NSString>()
             .ok()
             .map(|text| text.to_string());
-        super::on_runtime_message(
-            label,
-            body_json.as_deref(),
+        Post {
+            body,
             is_main_frame,
-            frame_url.as_deref(),
-            world_name.as_deref(),
-        );
+            frame_url,
+            world_name,
+        }
+    }
+
+    fn probe_deliver(label: &str) -> Deliver {
+        let label = label.to_string();
+        Box::new(move |post: Post| {
+            super::on_runtime_message(
+                &label,
+                post.body.as_deref(),
+                post.is_main_frame,
+                post.frame_url.as_deref(),
+                post.world_name.as_deref(),
+            );
+        })
+    }
+
+    fn add_runtime(
+        mtm: MainThreadMarker,
+        controller: &WKUserContentController,
+        script: &str,
+        deliver: Deliver,
+    ) -> (Retained<WKContentWorld>, Retained<RuntimeHandler>) {
+        // SAFETY: called on the main thread with a valid name.
+        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
+        // SAFETY: a fresh allocation is initialized once with valid arguments on the main thread.
+        let user_script = unsafe {
+            WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(script),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+                &world,
+            )
+        };
+        let handler = RuntimeHandler::new(mtm, deliver);
+        // SAFETY: every caller checked that this controller has no erAnnotation handler yet, so adding one cannot raise.
+        unsafe {
+            controller.addUserScript(&user_script);
+            controller.addScriptMessageHandler_contentWorld_name(
+                ProtocolObject::from_ref(&*handler),
+                &world,
+                &NSString::from_str(HANDLER_NAME),
+            );
+        }
+        (world, handler)
     }
 
     fn webview(platform: &tauri::webview::PlatformWebview) -> Result<&WKWebView, String> {
@@ -1177,28 +1263,7 @@ mod mac {
         if installed(&controller) {
             return Ok(false);
         }
-        // SAFETY: called on the main thread with a valid name.
-        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
-        // SAFETY: a fresh allocation is initialized once with valid arguments on the main thread.
-        let user_script = unsafe {
-            WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                WKUserScript::alloc(mtm),
-                &NSString::from_str(script),
-                WKUserScriptInjectionTime::AtDocumentStart,
-                true,
-                &world,
-            )
-        };
-        let handler = RuntimeHandler::new(mtm, label);
-        // SAFETY: installed() showed this controller has no erAnnotation handler yet, so adding one cannot raise.
-        unsafe {
-            controller.addUserScript(&user_script);
-            controller.addScriptMessageHandler_contentWorld_name(
-                ProtocolObject::from_ref(&*handler),
-                &world,
-                &NSString::from_str(HANDLER_NAME),
-            );
-        }
+        let (world, handler) = add_runtime(mtm, &controller, script, probe_deliver(label));
         RUNTIMES.with_borrow_mut(|runtimes| {
             runtimes.retain(|runtime| runtime.label != label);
             runtimes.push(Runtime {
@@ -1220,6 +1285,51 @@ mod mac {
         if !installed(&controller_of(view)) {
             return Err("runtime is not installed in this webview".into());
         }
+        // SAFETY: called on the main thread with a valid name.
+        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
+        // SAFETY: view is live on the main thread; a nil frame targets the main frame and no completion block is passed.
+        unsafe {
+            view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(call),
+                None,
+                &world,
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn configuration(
+        script: &str,
+        deliver: Deliver,
+    ) -> Result<Retained<WKWebViewConfiguration>, String> {
+        let mtm = MainThreadMarker::new()
+            .ok_or("the review browser is not created on the main thread")?;
+        // SAFETY: a new configuration is created on the main thread; WebKit gives it its own content controller.
+        let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
+        // SAFETY: configuration is live on the main thread; the getter returns a retained object.
+        let controller = unsafe { configuration.userContentController() };
+        drop(add_runtime(mtm, &controller, script, deliver));
+        Ok(configuration)
+    }
+
+    pub(super) fn attach(
+        platform: tauri::webview::PlatformWebview,
+        script: &str,
+        deliver: Deliver,
+    ) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(&platform)?;
+        drop(add_runtime(mtm, &controller_of(view), script, deliver));
+        Ok(())
+    }
+
+    pub(super) fn deliver_to_runtime(
+        platform: tauri::webview::PlatformWebview,
+        call: &str,
+    ) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(&platform)?;
         // SAFETY: called on the main thread with a valid name.
         let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
         // SAFETY: view is live on the main thread; a nil frame targets the main frame and no completion block is passed.

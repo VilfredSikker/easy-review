@@ -132,9 +132,10 @@ fn the_tab_commands_and_the_view_key_are_tagged() -> serde_json::Result<()> {
                 annotate_mode: false,
                 show_tooltips: true,
                 nav: BrowserNav::default(),
+                annotation_input_isolated: true,
             },
         }),
-        r#"{"kind":"view","browser":{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0}}}"#,
+        r#"{"kind":"view","browser":{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0},"annotation_input_isolated":true}}"#,
     )
 }
 
