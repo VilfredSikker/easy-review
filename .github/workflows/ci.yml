@@ -37,6 +37,7 @@ jobs:
       browser: ${{ github.event_name == 'push' || steps.filter.outputs.browser == 'true' }}
       prbot: ${{ github.event_name == 'push' || steps.filter.outputs.prbot == 'true' }}
       release: ${{ github.event_name == 'push' || steps.filter.outputs.release == 'true' }}
+      desktop: ${{ github.event_name == 'push' || steps.filter.outputs.desktop == 'true' }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -83,6 +84,12 @@ jobs:
               - 'scripts/pr-bot/**'
               - 'docs/examples/pr-bot.yml'
               - 'docs/guide/pr-bot.html'
+            desktop:
+              - *ci
+              - 'crates/er-desktop/**'
+              - 'crates/er-protocol/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
             release:
               - *ci
               - 'install.sh'
@@ -339,6 +346,20 @@ jobs:
           key: ${{ hashFiles('Cargo.toml') }}
       - run: cargo check -p er-desktop --all-targets
       - run: cargo check -p er-tui --all-targets
+
+  check-desktop-macos:
+    name: Desktop (macOS)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - run: cargo check -p er-desktop --all-targets
+      - run: cargo test -p er-desktop --lib browser
 
   # The docs' citations and the ADR supersession marks. A code rename breaks a
   # citation as surely as a doc edit does, so this runs on every PR.
