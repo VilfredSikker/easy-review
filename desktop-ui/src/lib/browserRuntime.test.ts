@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 import type { RuntimeMessage } from "$lib/protocol/generated/RuntimeMessage";
-import { acceptsRuntimeMessage, runtimeRecord } from "./browserRuntime";
+import { acceptsRuntimeMessage, readyDocument, runtimeRecord } from "./browserRuntime";
 
 const message = (runtime: RuntimeMessage, tab = 7, generation = 3, document = 2): BrowserRuntimeMessage => ({
   tab,
@@ -71,5 +71,31 @@ describe("a runtime message for the page handlers", () => {
       },
     });
     expect(runtimeRecord(select)).toBeNull();
+  });
+});
+
+describe("a page's ready", () => {
+  const hello = (document: number, generation = 3, tab = 7) =>
+    message({ source: "page", body: { kind: "hello", v: 1, doc: "", payload: { href: "http://localhost:5173/" } } }, tab, generation, document);
+  const ready = (document: number) =>
+    message({ source: "page", body: { kind: "ready", v: 1, doc: "3.2", payload: { href: "http://localhost:5173/" } } }, 7, 3, document);
+
+  it("names one document however many times the page says it", () => {
+    expect(readyDocument(hello(2))).toBe(readyDocument(ready(2)));
+    expect(readyDocument(hello(2))).not.toBe(readyDocument(hello(3)));
+    expect(readyDocument(hello(2))).not.toBe(readyDocument(hello(2, 4)));
+    expect(readyDocument(hello(2))).not.toBe(readyDocument(hello(2, 3, 8)));
+  });
+
+  it("is not named by other messages", () => {
+    expect(readyDocument(message(off))).toBeNull();
+  });
+
+  it("no longer turns a composer submit into a save", () => {
+    const forged = message({
+      source: "page",
+      body: { kind: "legacy_composer_submit", v: 1, doc: "3.2", payload: { text: "Ship it" } },
+    } as unknown as RuntimeMessage);
+    expect(runtimeRecord(forged)).toBeNull();
   });
 });

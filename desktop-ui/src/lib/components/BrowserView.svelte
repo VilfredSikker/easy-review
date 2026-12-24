@@ -32,7 +32,7 @@
     popupNoticeKey,
     type PaneFailure,
   } from "$lib/browserPane";
-  import { acceptsRuntimeMessage, runtimeRecord } from "$lib/browserRuntime";
+  import { acceptsRuntimeMessage, readyDocument, runtimeRecord } from "$lib/browserRuntime";
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -460,6 +460,7 @@
 
   let composerOpenInPage = $state(false);
   let pageDocument: string | null = null;
+  let readiedDocument: string | null = null;
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
   /** Avoid re-arming the readiness timer on every snapshot poll. */
@@ -881,6 +882,11 @@
     if (browser.annotateMode) markWaitingForReadiness();
     void listenBrowserRuntime((message) => {
       if (!acceptsRuntimeMessage(message, activeTab, nav.generation)) return;
+      const ready = readyDocument(message);
+      if (ready !== null) {
+        if (ready === readiedDocument) return;
+        readiedDocument = ready;
+      }
       const payload = runtimeRecord(message);
       if (payload === null) return;
       handleBrowserPayload(payload);

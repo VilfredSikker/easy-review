@@ -83,7 +83,6 @@ export type { Inbox } from "./protocol/generated/Inbox";
 export type { InboxItem } from "./protocol/generated/InboxItem";
 export type { InboxTarget } from "./protocol/generated/InboxTarget";
 export type { Jobs } from "./protocol/generated/Jobs";
-export type { LegacyComposerSubmitPayload } from "./protocol/generated/LegacyComposerSubmitPayload";
 export type { LineCommits } from "./protocol/generated/LineCommits";
 export type { LineTarget } from "./protocol/generated/LineTarget";
 export type { LocationPayload } from "./protocol/generated/LocationPayload";

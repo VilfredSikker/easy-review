@@ -106,12 +106,12 @@ fn deliver_call(wv: &tauri::Webview, call: String) -> Result<(), String> {
     wv.eval(call).map_err(|e| e.to_string())
 }
 
-pub fn post_to_runtime(wv: &tauri::Webview, payload: &serde_json::Value) -> Result<(), String> {
+pub fn send_to_runtime(wv: &tauri::Webview, payload: &serde_json::Value) -> Result<(), String> {
     deliver_call(wv, crate::page_runtime::runtime_call(payload))
 }
 
 fn sync_annotate_mode_to_page(wv: &tauri::Webview, active: bool) -> Result<(), String> {
-    post_to_runtime(wv, &annotate_message(active))
+    send_to_runtime(wv, &annotate_message(active))
 }
 
 fn on_review_page_loaded(
@@ -140,7 +140,7 @@ fn announce_ready(app: &AppHandle, label: &str, href: &str) {
         .unwrap_or_default();
     if page.is_some() {
         if let Some(wv) = app.get_webview(label) {
-            let _ = post_to_runtime(&wv, &document_answer(&doc));
+            let _ = send_to_runtime(&wv, &document_answer(&doc));
         }
     }
     let ready = PageMessage::Ready {
@@ -194,7 +194,7 @@ fn deliver(
         }
         Routed::Deliver { message, answer } => {
             if let (Some(token), Some(wv)) = (answer, app.get_webview(label)) {
-                let _ = post_to_runtime(&wv, &document_answer(&token));
+                let _ = send_to_runtime(&wv, &document_answer(&token));
                 if let Sender::Current { tab, .. } = sender {
                     let active = app
                         .try_state::<BrowserWebviewState>()
@@ -229,10 +229,18 @@ fn with_runtime(
     label: &str,
 ) -> (WebviewBuilder<tauri::Wry>, bool) {
     let source = crate::page_runtime::runtime_source(crate::page_runtime::WEBKIT_TRANSPORT);
-    match crate::browser_native::runtime_configuration(&source, runtime_receiver(app, label)) {
-        Ok(configuration) => (builder.with_webview_configuration(configuration), true),
+    let receiver = runtime_receiver(app, label);
+    let handle = app.clone();
+    let built = crate::main_thread::on_main_thread(
+        crate::browser_native::on_main_thread_now(),
+        |work| handle.run_on_main_thread(work).map_err(|e| e.to_string()),
+        move || crate::browser_native::runtime_configuration(&source, receiver),
+    )
+    .and_then(|built| built);
+    match built {
+        Ok(configuration) => (builder.with_webview_configuration(configuration.0), true),
         Err(error) => {
-            log::warn!(target: "er.browser", "er-desktop browser_runtime_configuration_failed label={label} error={}", error.message);
+            log::warn!(target: "er.browser", "er-desktop browser_runtime_configuration_failed label={label} error={error}");
             (builder, false)
         }
     }
@@ -946,7 +954,7 @@ pub fn browser_send_to_page(
     if !reaches_page(&payload, page.as_deref(), committed.as_ref()) {
         return Ok(false);
     }
-    post_to_runtime(&wv, &payload).map_err(failed)?;
+    send_to_runtime(&wv, &payload).map_err(failed)?;
     Ok(true)
 }
 

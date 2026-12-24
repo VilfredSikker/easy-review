@@ -51,7 +51,11 @@
     "data-test",
     "data-cy",
   ];
-  const SECRET = /pass|secret|token|auth|session|csrf|xsrf|nonce|credential|api[-_]?key|private|otp|cookie/i;
+  const SECRET = /pass|secret|token|auth|session|csrf|xsrf|nonce|credential|api[-_]?key|private|otp|cookie|jwt|bearer/i;
+  const SECRET_WORD = /(?:^|[^a-z])(?:key|sig|signature|code|access)(?:[^a-z]|$)/i;
+  const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster", "data"]);
+  const RESTORE_LIMIT = 20;
+  const RESTORE_WINDOW_MS = 1000;
   const encoder = new TextEncoder();
 
   const state = {
@@ -269,22 +273,56 @@
     return parts.join(" > ");
   }
 
+  function ownText(element, max) {
+    if (element.localName === "input" || element.localName === "textarea") return "";
+    return cleanText(element.innerText || element.textContent || "", max);
+  }
+
   function visibleText(element) {
-    return cleanText(element.innerText || element.textContent || "", 180);
+    return ownText(element, 180);
   }
 
   function summary(element) {
     const tag = element.localName;
     const label =
-      element.getAttribute("aria-label") ||
-      element.getAttribute("title") ||
-      element.getAttribute("placeholder") ||
-      cleanText(element.innerText || element.textContent || "", 80);
+      safeText(element.getAttribute("aria-label")) ||
+      safeText(element.getAttribute("title")) ||
+      safeText(element.getAttribute("placeholder")) ||
+      ownText(element, 80);
     return label ? `${tag}: ${cleanText(label, 160)}` : tag;
   }
 
   function fingerprint(element) {
-    return [element.localName, element.getAttribute("role") || "", cleanText(element.innerText ?? element.textContent ?? "", 64)].join("|");
+    return [element.localName, element.getAttribute("role") || "", ownText(element, 64)].join("|");
+  }
+
+  function secret(text) {
+    return SECRET.test(text) || SECRET_WORD.test(text.replace(/([a-z])([A-Z])/g, "$1 $2"));
+  }
+
+  function withoutValues(part) {
+    return part
+      .split("&")
+      .map((pair) => (pair.includes("=") ? `${pair.slice(0, pair.indexOf("="))}=` : pair))
+      .join("&");
+  }
+
+  function scrubUrl(value) {
+    const hashAt = value.indexOf("#");
+    let rest = hashAt < 0 ? value : value.slice(0, hashAt);
+    let hash = hashAt < 0 ? null : value.slice(hashAt + 1);
+    const queryAt = rest.indexOf("?");
+    if (queryAt >= 0) rest = `${rest.slice(0, queryAt)}?${withoutValues(rest.slice(queryAt + 1))}`;
+    if (hash !== null && hash.includes("=")) hash = withoutValues(hash);
+    return hash === null ? rest : `${rest}#${hash}`;
+  }
+
+  function cleanAttribute(name, value) {
+    return URL_ATTRIBUTES.has(name) ? scrubUrl(value) : value;
+  }
+
+  function secretAttribute(name, value) {
+    return secret(URL_ATTRIBUTES.has(name) ? value.split(/[?#]/)[0] : value);
   }
 
   function keptAttributes(element) {
@@ -292,10 +330,16 @@
     for (const name of KEPT_ATTRIBUTES) {
       const value = element.getAttribute(name);
       if (value === null || value === "") continue;
-      if (SECRET.test(value) && name !== "class" && name !== "type") continue;
-      out[name] = cleanText(value, 240);
+      const kept = cleanAttribute(name, value);
+      if (secretAttribute(name, kept) && name !== "class" && name !== "type") continue;
+      out[name] = cleanText(kept, 240);
     }
     return out;
+  }
+
+  function safeText(value) {
+    if (value === null || value === "" || secret(value)) return null;
+    return cleanText(value, 240);
   }
 
   function shortNode(element) {
@@ -303,9 +347,9 @@
       tag: element.localName,
       id: element.getAttribute("id") || null,
       classes: Array.from(element.classList).slice(0, 8),
-      role: element.getAttribute("role"),
-      aria_label: element.getAttribute("aria-label"),
-      text: element.localName === "input" ? "" : visibleText(element),
+      role: safeText(element.getAttribute("role")),
+      aria_label: safeText(element.getAttribute("aria-label")),
+      text: visibleText(element),
       attrs: keptAttributes(element),
     };
   }
@@ -324,13 +368,16 @@
     const copy = element.cloneNode(true);
     const nodes = [copy, ...copy.querySelectorAll("*")];
     for (const node of nodes) {
-      if (node.localName === "script" || node.localName === "style") {
+      if (node.localName === "script" || node.localName === "style" || node.localName === "textarea") {
         node.textContent = "";
       }
       for (const attribute of Array.from(node.attributes)) {
         const name = attribute.name;
-        if (name === "value" || name.startsWith("on") || SECRET.test(name) || SECRET.test(attribute.value)) {
+        const value = cleanAttribute(name, attribute.value);
+        if (name === "value" || name.startsWith("on") || secret(name) || secretAttribute(name, value)) {
           node.removeAttribute(name);
+        } else if (value !== attribute.value) {
+          node.setAttribute(name, value);
         }
       }
     }
@@ -409,6 +456,7 @@
     "z-index": "2147483647",
     display: "block",
   });
+  const HOST_STYLE = host.style.cssText;
   const layer = part({ inset: "0", display: "block", cursor: "crosshair" });
   const hoverBox = part({ border: "2px solid rgba(99,179,237,0.9)", background: "rgba(99,179,237,0.08)", "border-radius": "2px" });
   const selectionBox = part({ border: "2px solid #f2843c", "border-radius": "2px" });
@@ -469,15 +517,50 @@
   }
 
   let observed = null;
-  const watcher = new MutationObserver(mount);
+  let restores = { since: 0, count: 0, timer: 0 };
+  const watcher = new MutationObserver(restore);
+
+  function intact() {
+    const html = document.documentElement;
+    return (
+      host.parentNode === html &&
+      isOpen() &&
+      host.getAttribute("popover") === "manual" &&
+      !host.hasAttribute("inert") &&
+      !host.hasAttribute("hidden") &&
+      host.style.cssText === HOST_STYLE
+    );
+  }
+
+  function restore() {
+    if (intact()) return;
+    const now = Date.now();
+    if (now - restores.since > RESTORE_WINDOW_MS) restores = { since: now, count: 0, timer: restores.timer };
+    if (restores.count >= RESTORE_LIMIT) {
+      if (!restores.timer) {
+        restores.timer = setTimeout(() => {
+          restores.timer = 0;
+          restore();
+        }, RESTORE_WINDOW_MS);
+      }
+      return;
+    }
+    restores.count += 1;
+    mount();
+  }
 
   function mount() {
     const html = document.documentElement;
     if (!html) return;
+    if (host.getAttribute("popover") !== "manual") host.setAttribute("popover", "manual");
+    host.removeAttribute("inert");
+    host.removeAttribute("hidden");
+    if (host.style.cssText !== HOST_STYLE) host.style.cssText = HOST_STYLE;
     if (host.parentNode !== html) html.appendChild(host);
     show();
     if (observed !== html) {
       watcher.observe(html, { childList: true });
+      watcher.observe(host, { attributes: true, attributeFilter: ["style", "popover", "inert", "hidden"] });
       observed = html;
     }
   }
@@ -720,6 +803,10 @@
     cancelPress();
   });
 
+  host.addEventListener("toggle", (event) => {
+    if (event.newState === "closed") restore();
+  });
+
   function onTopLayerChange(event) {
     if (!event.isTrusted || event.target === host) return;
     if (event.type === "toggle" && event.newState !== "open") return;
@@ -757,9 +844,6 @@
     if (event.persisted) hello();
   });
   setInterval(reportLocation, LOCATION_POLL_MS);
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", hello, { once: true });
-  }
 
   function adopt(doc) {
     if (typeof doc !== "string" || doc === "" || doc === state.doc) return;

@@ -39,6 +39,7 @@ pub struct BrowserView {
     pub annotate_mode: bool,
     pub show_tooltips: bool,
     pub nav: BrowserNav,
+    #[serde(default)]
     pub annotation_input_isolated: bool,
 }
 

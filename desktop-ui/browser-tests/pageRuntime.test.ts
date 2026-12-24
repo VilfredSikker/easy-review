@@ -8,6 +8,7 @@ const source = `window.__erSent = []; (${runtime.trimEnd()})((message) => { wind
 const extra: Record<string, string> = {
   "/link.html": `<!doctype html><body style="margin:0"><p><a id="docs" href="/landing.html"><span class="label">Read the ledger docs</span></a></p></body>`,
   "/big.html": `<!doctype html><body style="margin:0"><article id="big" style="height:300px">${"Northwind ledger entry. ".repeat(4000)}</article></body>`,
+  "/leaky.html": `<!doctype html><body style="margin:0"><form id="leaky"><a id="next" href="/reset?email=ada%40northwind.test&amp;sig=f00d#access_token=zzz9">Reset</a><img id="pic" alt="avatar" src="/avatar.png?expires=1&amp;signature=c0ffee"><button id="key" aria-label="Copy deploy key d3adbeef" role="button">Copy</button><textarea id="note">hunter2-northwind</textarea></form></body>`,
   "/layer.html": `<!doctype html><body style="margin:0"><div id="pop" popover="manual" style="inset:0;width:100vw;height:100vh;margin:0">Page popover</div><button id="under">Under</button></body>`,
 };
 
@@ -139,6 +140,13 @@ describe("the page runtime handshake", () => {
     expect(await kinds("ready")).toEqual([{ v: 1, kind: "ready", doc: "4.2", payload: { href: url("/landing.html") } }]);
     await receive({ v: 1, kind: "document", doc: "4.2" });
     expect((await kinds("ready")).length).toBe(1);
+  });
+
+  it("says hello once per document", async () => {
+    await page.goto(url("/landing.html"));
+    await page.waitForLoadState("load");
+    await settle();
+    expect((await kinds("hello")).length).toBe(1);
   });
 
   it("sends nothing but hello before it has a document", async () => {
@@ -303,6 +311,25 @@ describe("the DOM context", () => {
     expect(contexts.join("")).toContain("Sensitive attribute fixture");
   });
 
+  it("keeps no query value, secret label or typed note", async () => {
+    await open("/leaky.html");
+    await clickAt("#key");
+    await clickAt("#note");
+    await page.evaluate(() => {
+      (document.querySelector("#leaky") as HTMLElement).style.padding = "40px";
+    });
+    await page.mouse.click(10, 10);
+    await settle();
+    const select = await kinds("select");
+    const all = select.map((message) => JSON.stringify(message.payload)).join("");
+    expect(select.length).toBe(3);
+    for (const leak of ["ada%40northwind", "f00d", "zzz9", "c0ffee", "d3adbeef", "hunter2"]) {
+      expect(all).not.toContain(leak);
+    }
+    expect(all).toContain("/reset?email=");
+    expect(all).toContain("textarea");
+  });
+
   it("stays within 24 KiB", async () => {
     await open("/big.html");
     await clickAt("#big");
@@ -328,8 +355,9 @@ describe("hostile.html", () => {
       }
     });
     await settle();
-    const messages = await sent();
-    expect(messages.filter((message) => message.kind !== "hover")).toEqual([]);
+    expect(await sent()).toEqual([]);
+    const log = await page.locator("#log").textContent();
+    expect(log).toContain("Runtime handler unavailable");
     expect(await topIsOverlay(10, 10)).toBe(true);
   });
 
@@ -398,6 +426,62 @@ describe("the overlay", () => {
     await page.evaluate(() => (document.querySelector("#pop") as HTMLElement).showPopover());
     await settle();
     expect(await topIsOverlay(500, 400)).toBe(true);
+  });
+
+  it("undoes what the page does to its host", async () => {
+    await open("/landing.html");
+    const restored = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const host = Array.from(document.documentElement.children).find((child) => child.hasAttribute("popover")) as HTMLElement;
+          host.setAttribute("inert", "");
+          host.setAttribute("hidden", "");
+          host.style.setProperty("display", "none", "important");
+          host.setAttribute("popover", "auto");
+          host.hidePopover();
+          requestAnimationFrame(() =>
+            resolve(
+              host.matches(":popover-open") &&
+                !host.hasAttribute("inert") &&
+                !host.hasAttribute("hidden") &&
+                host.getAttribute("popover") === "manual" &&
+                getComputedStyle(host).display === "block",
+            ),
+          );
+        }),
+    );
+    expect(restored).toBe(true);
+    expect(await topIsOverlay(10, 10)).toBe(true);
+  });
+
+  it("stops fighting a page that removes it in a loop, then comes back", async () => {
+    await open("/landing.html");
+    const removals = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const host = Array.from(document.documentElement.children).find((child) => child.hasAttribute("popover"));
+          let count = 0;
+          const fight = new MutationObserver(() => {
+            if (host?.isConnected) {
+              count += 1;
+              host.remove();
+            }
+          });
+          fight.observe(document.documentElement, { childList: true });
+          host?.remove();
+          setTimeout(() => {
+            fight.disconnect();
+            resolve(count);
+          }, 300);
+        }),
+    );
+    expect(removals).toBeGreaterThan(0);
+    expect(removals).toBeLessThanOrEqual(20);
+    await page.waitForFunction(
+      () => Array.from(document.documentElement.children).some((child) => child.matches(":popover-open")),
+      undefined,
+      { timeout: 3000 },
+    );
   });
 
   it("is in the top layer from the start", async () => {

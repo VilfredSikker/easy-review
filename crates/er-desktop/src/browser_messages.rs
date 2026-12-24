@@ -142,6 +142,7 @@ pub fn page_error_reason(error: &PageDecodeError) -> &'static str {
         PageDecodeError::UnexpectedField(_) => "unexpected_field",
         PageDecodeError::UnsupportedVersion { .. } => "unsupported_version",
         PageDecodeError::UnknownKind(_) => "unknown_kind",
+        PageDecodeError::RetiredKind(_) => "retired",
         PageDecodeError::MissingField(_) => "missing_field",
         PageDecodeError::WrongType(_) => "wrong_type",
         PageDecodeError::StringTooLong { .. } => "string_too_long",

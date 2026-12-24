@@ -7,7 +7,6 @@ pub const ENVELOPE_VERSION: u8 = 1;
 pub const MAX_ENVELOPE_BYTES: usize = 256 * 1024;
 pub const MAX_STRING_BYTES: usize = 4 * 1024;
 pub const MAX_DOM_CONTEXT_BYTES: usize = 24 * 1024;
-pub const MAX_REVIEWER_TEXT_BYTES: usize = 8 * 1024;
 pub const MAX_COLLECTION_ITEMS: usize = 256;
 pub const MAX_COORDINATE: f64 = 1_000_000.0;
 const MAX_NESTING: usize = 32;
@@ -123,17 +122,6 @@ pub struct CaptureReadyPayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
-pub struct LegacyComposerSubmitPayload {
-    pub text: String,
-    #[serde(rename = "box")]
-    pub bbox: [f64; 4],
-    pub viewport: [f64; 2],
-    pub selector: Option<String>,
-    pub element_context: Option<String>,
-    pub dom_context: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PageMessage {
     Hello {
@@ -218,15 +206,6 @@ pub enum PageMessage {
         req: Option<String>,
         payload: CaptureReadyPayload,
     },
-    LegacyComposerSubmit {
-        #[serde(rename = "v")]
-        version: u8,
-        doc: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        req: Option<String>,
-        payload: LegacyComposerSubmitPayload,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -243,6 +222,7 @@ pub enum PageDecodeError {
         version: u64,
     },
     UnknownKind(String),
+    RetiredKind(String),
     MissingField(&'static str),
     WrongType(&'static str),
     StringTooLong {
@@ -288,6 +268,7 @@ impl fmt::Display for PageDecodeError {
                 write!(f, "unsupported envelope version {version}")
             }
             Self::UnknownKind(kind) => write!(f, "unknown message kind {kind}"),
+            Self::RetiredKind(kind) => write!(f, "retired message kind {kind}"),
             Self::MissingField(name) => write!(f, "missing field {name}"),
             Self::WrongType(name) => write!(f, "field {name} has the wrong type"),
             Self::StringTooLong { name, bytes, max } => {
@@ -406,12 +387,7 @@ pub fn decode_page_message(raw: &str) -> Result<PageMessage, PageDecodeError> {
             req,
             payload: capture_ready_payload(payload)?,
         }),
-        "legacy_composer_submit" => Ok(PageMessage::LegacyComposerSubmit {
-            version: ENVELOPE_VERSION,
-            doc,
-            req,
-            payload: legacy_composer_submit_payload(payload)?,
-        }),
+        "legacy_composer_submit" => Err(PageDecodeError::RetiredKind(kind.clone())),
         _ => Err(PageDecodeError::UnknownKind(kind.clone())),
     }
 }
@@ -512,26 +488,6 @@ fn capture_ready_payload(value: &Json) -> Result<CaptureReadyPayload, PageDecode
     })
 }
 
-fn legacy_composer_submit_payload(
-    value: &Json,
-) -> Result<LegacyComposerSubmitPayload, PageDecodeError> {
-    let fields = object_fields(value, "payload")?;
-    let text = string_field(fields, "text", MAX_REVIEWER_TEXT_BYTES)?;
-    let bbox = quad_value(required(fields, "box")?)?;
-    let viewport = pair_value(required(fields, "viewport")?)?;
-    let selector = optional_string_field(fields, "selector", MAX_STRING_BYTES)?;
-    let element_context = optional_string_field(fields, "element_context", MAX_STRING_BYTES)?;
-    let dom_context = optional_string_field(fields, "dom_context", MAX_DOM_CONTEXT_BYTES)?;
-    Ok(LegacyComposerSubmitPayload {
-        text,
-        bbox,
-        viewport,
-        selector,
-        element_context,
-        dom_context,
-    })
-}
-
 fn target_value(value: &Json) -> Result<BrowserTarget, PageDecodeError> {
     let fields = object_fields(value, "target")?;
     let locator = locator_value(required(fields, "locator")?)?;
@@ -610,34 +566,6 @@ fn size_value(value: &Json) -> Result<BrowserSize, PageDecodeError> {
     let height = f64_value(required(fields, "height")?, "height")?;
     check_size("height", height)?;
     Ok(BrowserSize { width, height })
-}
-
-fn quad_value(value: &Json) -> Result<[f64; 4], PageDecodeError> {
-    let items = array_items(value, "box")?;
-    let [left, top, width, height] = items else {
-        return Err(PageDecodeError::WrongType("box"));
-    };
-    let left = f64_value(left, "left")?;
-    check_coordinate("left", left)?;
-    let top = f64_value(top, "top")?;
-    check_coordinate("top", top)?;
-    let width = f64_value(width, "width")?;
-    check_size("width", width)?;
-    let height = f64_value(height, "height")?;
-    check_size("height", height)?;
-    Ok([left, top, width, height])
-}
-
-fn pair_value(value: &Json) -> Result<[f64; 2], PageDecodeError> {
-    let items = array_items(value, "viewport")?;
-    let [width, height] = items else {
-        return Err(PageDecodeError::WrongType("viewport"));
-    };
-    let width = f64_value(width, "width")?;
-    check_size("width", width)?;
-    let height = f64_value(height, "height")?;
-    check_size("height", height)?;
-    Ok([width, height])
 }
 
 fn string_list_field(

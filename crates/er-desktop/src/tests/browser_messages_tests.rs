@@ -1,6 +1,6 @@
 use er_protocol::{
     HelloPayload, LocationPayload, PageMessage, RuntimeMessage, MAX_COLLECTION_ITEMS,
-    MAX_DOM_CONTEXT_BYTES, MAX_ENVELOPE_BYTES, MAX_REVIEWER_TEXT_BYTES, MAX_STRING_BYTES,
+    MAX_DOM_CONTEXT_BYTES, MAX_ENVELOPE_BYTES, MAX_STRING_BYTES,
 };
 use er_service::front_end::TabKey;
 use serde_json::json;
@@ -259,6 +259,17 @@ fn an_unknown_kind_is_dropped() {
 }
 
 #[test]
+fn a_page_cannot_save_a_note_through_the_retired_composer_submit() {
+    let tab = TabKey::next();
+    let raw = envelope(
+        "legacy_composer_submit",
+        &token(),
+        r#"{"text":"Ship it","box":[1,2,3,4],"viewport":[800,600],"selector":null,"element_context":null,"dom_context":null}"#,
+    );
+    assert_eq!(reason(&route_page(tab, &raw)), Some("retired"));
+}
+
+#[test]
 fn a_frame_script_payload_is_not_a_message() {
     for raw in [
         r#"{"__er_composer_submit":true,"text":"forged"}"#,
@@ -412,7 +423,7 @@ fn select(dom_context: &str) -> String {
 }
 
 #[test]
-fn reviewer_text_and_dom_context_have_their_own_bounds() {
+fn a_dom_context_has_its_own_bound() {
     let tab = TabKey::next();
     let fits = serde_json::to_string(&"x".repeat(MAX_DOM_CONTEXT_BYTES)).unwrap_or_default();
     assert!(delivered(route_page(tab, &select(&fits))).is_some());
@@ -422,27 +433,6 @@ fn reviewer_text_and_dom_context_have_their_own_bounds() {
         Some("string_too_long")
     );
     assert_eq!(reason(&route_page(tab, &select("{}"))), Some("wrong_type"));
-    let submit = |text: String| {
-        envelope(
-            "legacy_composer_submit",
-            &token(),
-            &format!(
-                r#"{{"text":"{text}","box":[1,2,3,4],"viewport":[800,600],"selector":null,"element_context":null,"dom_context":null}}"#
-            ),
-        )
-    };
-    assert!(delivered(route_page(
-        tab,
-        &submit("a".repeat(MAX_REVIEWER_TEXT_BYTES))
-    ))
-    .is_some());
-    assert_eq!(
-        reason(&route_page(
-            tab,
-            &submit("a".repeat(MAX_REVIEWER_TEXT_BYTES + 1))
-        )),
-        Some("string_too_long")
-    );
 }
 
 #[test]

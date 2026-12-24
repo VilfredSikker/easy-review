@@ -258,12 +258,20 @@ fn product_deliver(deliver: impl Fn(Option<String>, bool) + 'static) -> mac::Del
     Box::new(move |post: mac::Post| deliver(post.body, post.is_main_frame))
 }
 
+pub struct MainBuilt<T>(pub T);
+
+// SAFETY: a configuration is built on the main thread and only moved to the creating thread, which hands it to Tauri unread; wry reads it on the main thread, and retain and release are thread-safe.
+unsafe impl<T> Send for MainBuilt<T> {}
+
+pub fn on_main_thread_now() -> bool {
+    objc2::MainThreadMarker::new().is_some()
+}
+
 pub fn runtime_configuration(
     script: &str,
     deliver: impl Fn(Option<String>, bool) + 'static,
-) -> Result<objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>, ErError> {
-    mac::configuration(script, product_deliver(deliver))
-        .map_err(|e| error(ErErrorKind::Internal, e))
+) -> Result<MainBuilt<objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>>, String> {
+    mac::configuration(script, product_deliver(deliver)).map(MainBuilt)
 }
 
 pub fn attach_runtime(
@@ -1221,7 +1229,7 @@ mod mac {
             )
         };
         let handler = RuntimeHandler::new(mtm, deliver);
-        // SAFETY: every caller checked that this controller has no erAnnotation handler yet, so adding one cannot raise.
+        // SAFETY: the controller is fresh from a new configuration, or its caller checked that it carries no runtime yet, so it has no erAnnotation handler and adding one cannot raise.
         unsafe {
             controller.addUserScript(&user_script);
             controller.addScriptMessageHandler_contentWorld_name(
@@ -1285,6 +1293,11 @@ mod mac {
         if !installed(&controller_of(view)) {
             return Err("runtime is not installed in this webview".into());
         }
+        eval_in_world(mtm, view, call);
+        Ok(())
+    }
+
+    fn eval_in_world(mtm: MainThreadMarker, view: &WKWebView, call: &str) {
         // SAFETY: called on the main thread with a valid name.
         let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
         // SAFETY: view is live on the main thread; a nil frame targets the main frame and no completion block is passed.
@@ -1296,7 +1309,16 @@ mod mac {
                 None,
             );
         }
-        Ok(())
+    }
+
+    fn carries_runtime(controller: &WKUserContentController, script: &str) -> bool {
+        // SAFETY: controller is live on the main thread; the getters return retained objects.
+        let scripts = unsafe { controller.userScripts() };
+        scripts
+            .to_vec()
+            .iter()
+            // SAFETY: each script is retained by the array copy and read on the main thread.
+            .any(|user_script| unsafe { user_script.source() }.to_string() == script)
     }
 
     pub(super) fn configuration(
@@ -1320,7 +1342,11 @@ mod mac {
     ) -> Result<(), String> {
         let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
         let view = webview(&platform)?;
-        drop(add_runtime(mtm, &controller_of(view), script, deliver));
+        let controller = controller_of(view);
+        if installed(&controller) || carries_runtime(&controller, script) {
+            return Ok(());
+        }
+        drop(add_runtime(mtm, &controller, script, deliver));
         Ok(())
     }
 
@@ -1330,17 +1356,7 @@ mod mac {
     ) -> Result<(), String> {
         let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
         let view = webview(&platform)?;
-        // SAFETY: called on the main thread with a valid name.
-        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
-        // SAFETY: view is live on the main thread; a nil frame targets the main frame and no completion block is passed.
-        unsafe {
-            view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(call),
-                None,
-                &world,
-                None,
-            );
-        }
+        eval_in_world(mtm, view, call);
         Ok(())
     }
 

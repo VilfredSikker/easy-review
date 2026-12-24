@@ -31,7 +31,6 @@ impl PageMessage {
             Self::AnchorUpdate { .. } => "anchor_update",
             Self::ExitAnnotate { .. } => "exit_annotate",
             Self::CaptureReady { .. } => "capture_ready",
-            Self::LegacyComposerSubmit { .. } => "legacy_composer_submit",
         }
     }
 
@@ -45,8 +44,7 @@ impl PageMessage {
             | Self::RegionSelect { doc, .. }
             | Self::AnchorUpdate { doc, .. }
             | Self::ExitAnnotate { doc, .. }
-            | Self::CaptureReady { doc, .. }
-            | Self::LegacyComposerSubmit { doc, .. } => doc,
+            | Self::CaptureReady { doc, .. } => doc,
         }
     }
 }

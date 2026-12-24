@@ -12,16 +12,6 @@ export function acceptsRuntimeMessage(
   return tab !== null && message.tab === tab && message.generation >= generation;
 }
 
-function parsedDomContext(json: string | null): unknown {
-  if (json === null) return null;
-  try {
-    const value: unknown = JSON.parse(json);
-    return value && typeof value === "object" ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 function ready(document: number, href: string): Record<string, unknown> {
   return { __er_ready: true, __er_document: String(document), href };
 }
@@ -35,16 +25,6 @@ function pageRecord(body: PageMessage, document: number): Record<string, unknown
       return { __er_location: true, href: body.payload.href };
     case "exit_annotate":
       return { __er_annotate_off: true };
-    case "legacy_composer_submit":
-      return {
-        __er_composer_submit: true,
-        box: body.payload.box,
-        viewport: body.payload.viewport,
-        selector: body.payload.selector,
-        element_context: body.payload.element_context,
-        dom_context: parsedDomContext(body.payload.dom_context),
-        text: body.payload.text,
-      };
     default:
       return null;
   }
@@ -52,4 +32,10 @@ function pageRecord(body: PageMessage, document: number): Record<string, unknown
 
 export function runtimeRecord(message: BrowserRuntimeMessage): Record<string, unknown> | null {
   return pageRecord(message.message.body, message.document);
+}
+
+export function readyDocument(message: BrowserRuntimeMessage): string | null {
+  const kind = message.message.body.kind;
+  if (kind !== "hello" && kind !== "ready") return null;
+  return `${message.tab}.${message.generation}.${message.document}`;
 }

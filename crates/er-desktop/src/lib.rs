@@ -25,6 +25,7 @@ pub mod export;
 pub mod flow_service;
 pub mod github_image;
 pub mod line_commits_cache;
+pub mod main_thread;
 pub mod main_webview_policy;
 pub mod native_notify;
 pub mod os_launch;
