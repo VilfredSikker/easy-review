@@ -1,8 +1,5 @@
 use er_core::ai_state::AiState;
-use er_core::browser_annotations::{import_legacy, BrowserAnnotation, ImageEvidence};
 use er_core::review_export::{ExportBrowser, ExportOpts, ExportSource as CoreSource};
-use er_store::kinds::browser_annotations as browser_store;
-use er_store::kinds::ui_annotations::{load_ui_annotations_strict, UiAnnotation};
 
 pub struct ExportSource<'a> {
     pub branch: &'a str,
@@ -12,7 +9,7 @@ pub struct ExportSource<'a> {
 
 pub fn render(source: &ExportSource<'_>, opts: &ExportOpts) -> String {
     let loaded = if opts.include_annotations {
-        browser_annotations(source.er_dir)
+        crate::browser_annotations::stored_rows(source.er_dir)
     } else {
         Ok(Vec::new())
     };
@@ -30,48 +27,12 @@ pub fn render(source: &ExportSource<'_>, opts: &ExportOpts) -> String {
     )
 }
 
-fn browser_annotations(er_dir: &str) -> Result<Vec<BrowserAnnotation>, String> {
-    if er_dir.is_empty() {
-        return Ok(Vec::new());
-    }
-    let store = er_store::ArtifactStore::new(er_dir);
-    let scope = er_store::Scope::dir(er_dir).map_err(|error| error.to_string())?;
-    if let Some(file) = browser_store::load(&store, &scope).map_err(|error| error.to_string())? {
-        return Ok(file.annotations);
-    }
-    match load_ui_annotations_strict(std::path::Path::new(er_dir))? {
-        Some(records) => from_v1(records),
-        None => Ok(Vec::new()),
-    }
-}
-
-fn from_v1(records: Vec<UiAnnotation>) -> Result<Vec<BrowserAnnotation>, String> {
-    let rows = records
-        .into_iter()
-        .map(|record| {
-            let image = if record.screenshot_path.is_some() {
-                ImageEvidence::Unavailable {
-                    reason: "the screenshot is not imported yet".to_string(),
-                }
-            } else {
-                ImageEvidence::None
-            };
-            (record.into(), image)
-        })
-        .collect();
-    let mut next = 0_u64;
-    import_legacy(rows, || {
-        next += 1;
-        format!("ba-{next:016x}")
-    })
-    .map(|file| file.annotations)
-    .map_err(|error| error.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use er_core::annotations::{ErQuestions, PrivateAnnotation};
+    use er_store::kinds::browser_annotations as browser_store;
+    use er_store::kinds::ui_annotations::UiAnnotation;
 
     struct Tab {
         ai: AiState,
