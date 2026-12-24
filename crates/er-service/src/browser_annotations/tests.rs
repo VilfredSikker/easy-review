@@ -254,54 +254,52 @@ fn v1(id: &str) -> UiAnnotation {
 }
 
 #[test]
-fn the_first_load_imports_the_old_notes_once() {
+fn a_load_imports_nothing_until_v2_becomes_the_writer() {
     let tmp = tempfile::tempdir().unwrap();
     let bucket = tmp.path().to_string_lossy().into_owned();
     save_ui_annotations(&bucket, &[v1("ui-a"), v1("ui-b"), v1("ui-c")]).unwrap();
     let shots = tmp.path().join("screenshots");
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("ui-a.png"), png()).unwrap();
-    std::fs::write(shots.join("ui-c.png"), png()).unwrap();
     let old = std::fs::read(tmp.path().join("ui-annotations.json")).unwrap();
 
     let first = read(&deps(), &bucket);
-    let file = rows(&first.state);
-    let numbers: Vec<u32> = file.annotations.iter().map(|row| row.number).collect();
-    assert_eq!(numbers, [1, 2, 3]);
-    let assets: Vec<&AssetId> = file.asset_ids();
-    assert_eq!(assets.len(), 2);
-    for asset in &assets {
-        assert!(read_asset_data_url(&bucket, asset.as_str()).is_ok());
-    }
+    assert!(rows(&first.state).annotations.is_empty());
+    assert!(!tmp
+        .path()
+        .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE)
+        .exists());
+    assert!(!tmp.path().join("browser-assets").exists());
     assert_eq!(
         std::fs::read(tmp.path().join("ui-annotations.json")).unwrap(),
         old
     );
-    assert_eq!(std::fs::read(shots.join("ui-a.png")).unwrap(), png());
 
-    let second = read(&deps(), &bucket);
-    assert_eq!(rows(&second.state), file);
-    let copies = std::fs::read_dir(tmp.path().join("browser-assets"))
-        .unwrap()
-        .count();
-    assert_eq!(copies, 2);
+    let handle = crate::spawn(deps());
+    let refused = send(&handle, &bucket, add("ui-new")).unwrap_err();
+    assert!(refused.contains("not been imported"), "{refused}");
+    assert!(!tmp
+        .path()
+        .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE)
+        .exists());
 }
 
 #[test]
-fn a_damaged_old_file_blocks_the_load() {
+fn a_damaged_old_file_neither_loads_nor_lets_a_write_through() {
     let tmp = tempfile::tempdir().unwrap();
     let bucket = tmp.path().to_string_lossy().into_owned();
     std::fs::write(tmp.path().join("ui-annotations.json"), "[not the v1 shape").unwrap();
-    assert!(matches!(
-        read(&deps(), &bucket).state,
-        BrowserState::Failed(_)
-    ));
+    assert!(rows(&read(&deps(), &bucket).state).annotations.is_empty());
     let handle = crate::spawn(deps());
     assert!(send(&handle, &bucket, add("ui-new")).is_err());
     assert!(!tmp
         .path()
         .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE)
         .exists());
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("ui-annotations.json")).unwrap(),
+        "[not the v1 shape"
+    );
 }
 
 fn tabs_on(bucket: &str) -> BTreeMap<crate::tab_key::TabKey, Arc<TabContent>> {
@@ -341,4 +339,42 @@ fn a_write_moves_the_published_version_and_an_older_one_is_dropped() {
             .status,
         ResolutionStatus::Resolved
     );
+}
+
+#[test]
+fn a_load_read_before_a_write_does_not_replace_its_rows() {
+    let mut tabs = tabs_on("/bucket");
+    let mut file = BrowserAnnotations::default();
+    file.add(new_annotation_id(), note("ui-1", ImageEvidence::None))
+        .unwrap();
+    content::apply(
+        &mut tabs,
+        ContentPatch::Browser {
+            er_dir: "/bucket".into(),
+            state: BrowserState::Rows(Arc::new(file)),
+            seq: 5,
+        },
+        2,
+    );
+
+    let mut stale = crate::content_tests::loaded_tab("/repo");
+    stale.context.er_dir = "/bucket".into();
+    stale.browser = BrowserRows {
+        state: BrowserState::default(),
+        seq: 4,
+    };
+    let key = *tabs.keys().next().unwrap();
+    content::apply(&mut tabs, ContentPatch::loaded(key, None, stale), 3);
+    let content = tabs.values().next().unwrap();
+    assert_eq!(rows(&content.browser.state).annotations.len(), 1);
+
+    let mut fresh = crate::content_tests::loaded_tab("/repo");
+    fresh.context.er_dir = "/bucket".into();
+    fresh.browser = BrowserRows {
+        state: BrowserState::default(),
+        seq: 6,
+    };
+    content::apply(&mut tabs, ContentPatch::loaded(key, None, fresh), 4);
+    let content = tabs.values().next().unwrap();
+    assert!(rows(&content.browser.state).annotations.is_empty());
 }

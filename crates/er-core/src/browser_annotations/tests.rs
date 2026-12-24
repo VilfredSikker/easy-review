@@ -419,7 +419,73 @@ fn an_import_numbers_v1_records_in_file_order() {
         .iter()
         .map(|row| (row.number, row.client_id.as_str()))
         .collect();
-    assert_eq!(numbers, [(1, "ui-1"), (2, "ui-2"), (3, "ui-1-v1-3")]);
+    assert_eq!(numbers, [(1, "ui-1"), (2, "ui-2"), (3, "ui-v1-3")]);
     assert_eq!(file.next_number, 4);
     file.validate().unwrap();
+}
+
+#[test]
+fn a_v1_record_over_a_v2_bound_is_clamped_into_a_valid_record() {
+    let mut big = legacy(1);
+    big.id = format!("ui-{}", "a".repeat(400));
+    big.text = format!("{}é", "x".repeat(MAX_NOTE_BYTES));
+    big.url = format!(
+        "https://ledger.northwind.test/{}?{}",
+        "p".repeat(9000),
+        "q".repeat(9000)
+    );
+    big.element_context = Some("e".repeat(MAX_STRING_BYTES + 1));
+    big.selector = Some("s".repeat(MAX_STRING_BYTES + 1));
+    big.dom_context = Some(serde_json::json!({"html": "d".repeat(MAX_DOM_CONTEXT_BYTES)}));
+    big.author = "Da\0na".to_string();
+    big.bbox = [-2.0e9, 3.0e9, -5.0, 4.0e9];
+    let mut nul = legacy(2);
+    nul.text = "a\0b".to_string();
+
+    let mut n = 0;
+    let file = import_legacy(
+        vec![(big, ImageEvidence::None), (nul, ImageEvidence::None)],
+        || {
+            n += 1;
+            id(n)
+        },
+    )
+    .unwrap();
+    file.validate().unwrap();
+    let first = &file.annotations[0];
+    assert_eq!(first.number, 1);
+    assert_eq!(first.client_id, "ui-v1-1");
+    assert!(first.text.ends_with(CUT_ON_IMPORT), "{}", first.text);
+    assert!(first.text.len() <= MAX_NOTE_BYTES);
+    assert!(first.page.path.ends_with(CUT_ON_IMPORT));
+    assert!(first
+        .page
+        .query
+        .as_deref()
+        .unwrap()
+        .ends_with(CUT_ON_IMPORT));
+    assert!(first.target.description.is_none());
+    assert!(first.dom_context.is_none());
+    assert!(first.locator.is_none());
+    assert_eq!(first.target.kind, TargetKind::Region);
+    assert_eq!(first.author, "Dana");
+    assert_eq!(
+        first.captured.rect,
+        Rect {
+            left: -MAX_COORDINATE,
+            top: MAX_COORDINATE,
+            width: 0.0,
+            height: MAX_COORDINATE
+        }
+    );
+    let second = &file.annotations[1];
+    assert_eq!((second.number, second.text.as_str()), (2, "ab"));
+}
+
+#[test]
+fn a_derived_asset_id_is_always_valid() {
+    for seed in ["", "northwind", "ledger-1"] {
+        let id = AssetId::derived(seed);
+        assert_eq!(AssetId::new(id.as_str()).unwrap(), id);
+    }
 }

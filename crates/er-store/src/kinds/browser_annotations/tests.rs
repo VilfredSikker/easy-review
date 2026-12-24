@@ -149,7 +149,10 @@ fn a_damaged_file_is_an_error_and_refuses_every_write() {
         let bucket = bucket();
         std::fs::write(file_path(&bucket), &damage).unwrap();
         let error = load(&bucket.store, &bucket.scope).unwrap_err();
-        assert!(error.blocks_writes(), "{error}");
+        assert!(
+            matches!(error, BrowserAnnotationsError::Unreadable(_)),
+            "{error}"
+        );
         assert!(load_or_import(&bucket.store, &bucket.scope, &mut hexes()).is_err());
 
         let asset = PngAsset::validate(asset_id(1), png(4, 4)).unwrap();
@@ -540,7 +543,29 @@ fn a_damaged_v1_file_blocks_the_load_and_writes_nothing() {
     std::fs::write(shots.join("ui-1.png"), png(16, 16)).unwrap();
 
     let error = load_or_import(&bucket.store, &bucket.scope, &mut hexes()).unwrap_err();
-    assert!(error.blocks_writes(), "{error}");
+    assert!(
+        matches!(error, BrowserAnnotationsError::Legacy(_)),
+        "{error}"
+    );
+    let message = error.to_string();
+    assert!(
+        message.contains("ui-annotations.json is damaged"),
+        "{message}"
+    );
+    assert!(
+        message.contains("Fix or move ui-annotations.json"),
+        "{message}"
+    );
+    assert!(matches!(
+        add(
+            &bucket.store,
+            &bucket.scope,
+            "ba-00000000000000a1".to_string(),
+            note("ui-9", ImageEvidence::None),
+            None
+        ),
+        Err(BrowserAnnotationsError::ImportPending)
+    ));
     assert!(!file_path(&bucket).exists());
     assert!(!bucket.root.join(ASSETS_DIR).exists());
     let id = "ba-00000000000000a1".to_string();
@@ -557,18 +582,66 @@ fn a_damaged_v1_file_blocks_the_load_and_writes_nothing() {
 }
 
 #[test]
-fn an_import_whose_write_fails_leaves_no_assets() {
+fn an_oversized_v1_record_imports_clamped_and_the_bucket_stays_writable() {
     let bucket = bucket();
     let dir = bucket.root.to_string_lossy().into_owned();
-    let mut long = v1("ui-1", Some("screenshots/ui-1.png"));
+    let mut long = v1(&format!("ui-{}", "z".repeat(300)), None);
     long.text = "x".repeat(er_core::browser_annotations::MAX_NOTE_BYTES + 1);
+    long.element_context = Some("e".repeat(5000));
     save_ui_annotations(&dir, &[v1("ui-0", Some("screenshots/ui-0.png")), long]).unwrap();
     let shots = bucket.root.join(UI_SCREENSHOTS_DIR);
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("ui-0.png"), png(16, 16)).unwrap();
-    std::fs::write(shots.join("ui-1.png"), png(16, 16)).unwrap();
 
-    assert!(load_or_import(&bucket.store, &bucket.scope, &mut hexes()).is_err());
+    let file = load_or_import(&bucket.store, &bucket.scope, &mut hexes()).unwrap();
+    assert_eq!(file.annotations.len(), 2);
+    let clamped = &file.annotations[1];
+    assert_eq!((clamped.number, clamped.client_id.as_str()), (2, "ui-v1-2"));
+    assert!(clamped
+        .text
+        .ends_with(er_core::browser_annotations::CUT_ON_IMPORT));
+    assert!(clamped.target.description.is_none());
+    assert_eq!(walk(&bucket.root.join(ASSETS_DIR)).len(), 1);
+
+    let (file, added) = add(
+        &bucket.store,
+        &bucket.scope,
+        "ba-00000000000000b1".to_string(),
+        note("ui-new", ImageEvidence::None),
+        None,
+    )
+    .unwrap();
+    assert_eq!(added.row().number, 3);
+    assert_eq!(file.annotations.len(), 3);
+}
+
+#[test]
+fn an_import_whose_durable_write_fails_leaves_no_assets() {
+    let bucket = bucket();
+    let dir = bucket.root.to_string_lossy().into_owned();
+    let mut records = vec![v1("ui-0", Some("screenshots/ui-0.png"))];
+    records.extend((1..14_000).map(|n| {
+        let mut record = v1(&format!("ui-{n}"), None);
+        record.text = "n".repeat(100);
+        record
+    }));
+    save_ui_annotations(&dir, &records).unwrap();
+    let v1_len = std::fs::metadata(bucket.root.join("ui-annotations.json"))
+        .unwrap()
+        .len();
+    assert!(v1_len <= crate::MAX_ARTIFACT_BYTES, "{v1_len}");
+    let shots = bucket.root.join(UI_SCREENSHOTS_DIR);
+    std::fs::create_dir_all(&shots).unwrap();
+    std::fs::write(shots.join("ui-0.png"), png(16, 16)).unwrap();
+
+    let error = load_or_import(&bucket.store, &bucket.scope, &mut hexes()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            BrowserAnnotationsError::Store(StoreError::TooLarge { .. })
+        ),
+        "{error}"
+    );
     assert!(!file_path(&bucket).exists());
     assert!(walk(&bucket.root.join(ASSETS_DIR)).is_empty());
 }

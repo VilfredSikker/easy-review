@@ -271,6 +271,18 @@ impl AssetId {
         Self::new(&format!("{ASSET_ID_PREFIX}{hex}"))
     }
 
+    pub fn derived(seed: &str) -> Self {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(seed.as_bytes());
+        let mut id = String::from(ASSET_ID_PREFIX);
+        for byte in digest.iter().take(12) {
+            id.push(char::from(HEX[usize::from(byte >> 4)]));
+            id.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+        Self(id)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -774,16 +786,73 @@ pub struct LegacyUiAnnotation {
     pub dom_context: Option<serde_json::Value>,
 }
 
+pub const CUT_ON_IMPORT: &str = " … [cut on import]";
+pub const V1_FILE: &str = "ui-annotations.json";
+
+fn no_nul(value: String) -> String {
+    if value.contains('\0') {
+        value.replace('\0', "")
+    } else {
+        value
+    }
+}
+
+fn cut(value: String, max: usize) -> String {
+    let value = no_nul(value);
+    if value.len() <= max {
+        return value;
+    }
+    let mut end = max.saturating_sub(CUT_ON_IMPORT.len());
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = value.get(..end).unwrap_or_default().to_string();
+    out.push_str(CUT_ON_IMPORT);
+    out
+}
+
+fn kept(value: Option<String>, max: usize) -> Option<String> {
+    value
+        .map(no_nul)
+        .filter(|value| !value.is_empty() && value.len() <= max)
+}
+
+fn clamp_coordinate(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(-MAX_COORDINATE, MAX_COORDINATE)
+    } else {
+        0.0
+    }
+}
+
+fn clamp_extent(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, MAX_COORDINATE)
+    } else {
+        0.0
+    }
+}
+
+fn legacy_page(url: &str) -> PageIdentity {
+    let page = PageIdentity::from_url(&no_nul(url.to_string()));
+    PageIdentity {
+        origin: cut(
+            page.origin.chars().filter(|c| !c.is_whitespace()).collect(),
+            MAX_URL_BYTES,
+        ),
+        path: cut(page.path, MAX_URL_BYTES),
+        query: page.query.map(|query| cut(query, MAX_URL_BYTES)),
+        hash_route: page.hash_route.map(|hash| cut(hash, MAX_URL_BYTES)),
+    }
+}
+
 pub fn from_legacy(legacy: LegacyUiAnnotation, image: ImageEvidence) -> NewBrowserAnnotation {
-    let locator = legacy
-        .selector
-        .filter(|selector| !selector.is_empty())
-        .map(|selector| Locator {
-            selector,
-            frame_chain: Vec::new(),
-            shadow_chain: Vec::new(),
-            fingerprint: String::new(),
-        });
+    let locator = kept(legacy.selector, MAX_STRING_BYTES).map(|selector| Locator {
+        selector,
+        frame_chain: Vec::new(),
+        shadow_chain: Vec::new(),
+        fingerprint: String::new(),
+    });
     let kind = if locator.is_some() {
         TargetKind::Element
     } else {
@@ -792,39 +861,42 @@ pub fn from_legacy(legacy: LegacyUiAnnotation, image: ImageEvidence) -> NewBrows
     let [left, top, width, height] = legacy.bbox;
     let created_at = match legacy.timestamp.parse::<u64>() {
         Ok(secs) => crate::clock::format_rfc3339_utc(secs),
-        Err(_) => legacy.timestamp,
+        Err(_) => cut(legacy.timestamp, 128),
     };
     NewBrowserAnnotation {
-        client_id: legacy.id,
+        client_id: no_nul(legacy.id),
         created_at,
-        author: legacy.author,
-        text: legacy.text,
-        page: PageIdentity::from_url(&legacy.url),
+        author: cut(legacy.author, 256),
+        text: cut(legacy.text, MAX_NOTE_BYTES),
+        page: legacy_page(&legacy.url),
         locator,
         target: TargetDescription {
             kind,
-            description: legacy.element_context.filter(|text| !text.is_empty()),
+            description: kept(legacy.element_context, MAX_STRING_BYTES),
             limitation: None,
         },
         captured: CapturedGeometry {
             rect: Rect {
-                left,
-                top,
-                width: width.max(0.0),
-                height: height.max(0.0),
+                left: clamp_coordinate(left),
+                top: clamp_coordinate(top),
+                width: clamp_extent(width),
+                height: clamp_extent(height),
             },
             viewport: Size {
-                width: f64::from(legacy.viewport[0]),
-                height: f64::from(legacy.viewport[1]),
+                width: clamp_extent(f64::from(legacy.viewport[0])),
+                height: clamp_extent(f64::from(legacy.viewport[1])),
             },
             scroll: Point { x: 0.0, y: 0.0 },
             device_scale: 1.0,
             zoom: 1.0,
         },
-        dom_context: legacy
-            .dom_context
-            .filter(|value| !value.is_null())
-            .map(|value| value.to_string()),
+        dom_context: kept(
+            legacy
+                .dom_context
+                .filter(|value| !value.is_null())
+                .map(|value| value.to_string()),
+            MAX_DOM_CONTEXT_BYTES,
+        ),
         resolution: Resolution {
             status: if legacy.stale {
                 ResolutionStatus::Missing
@@ -837,18 +909,90 @@ pub fn from_legacy(legacy: LegacyUiAnnotation, image: ImageEvidence) -> NewBrows
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyImportError {
+    pub v1_id: String,
+    pub reason: String,
+}
+
+impl std::fmt::Display for LegacyImportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.v1_id.is_empty() {
+            write!(f, "{V1_FILE} cannot be imported: {}", self.reason)
+        } else {
+            write!(
+                f,
+                "{V1_FILE} record `{}` cannot be imported: {}",
+                self.v1_id, self.reason
+            )
+        }
+    }
+}
+
+impl std::error::Error for LegacyImportError {}
+
+fn free_client_id(taken: &HashSet<String>, wanted: &str, number: u32) -> String {
+    let fits = !wanted.is_empty() && wanted.len() <= 256;
+    if fits && !taken.contains(wanted) {
+        return wanted.to_string();
+    }
+    let mut suffix = 0_u32;
+    loop {
+        let candidate = if suffix == 0 {
+            format!("ui-v1-{number}")
+        } else {
+            format!("ui-v1-{number}-{suffix}")
+        };
+        if !taken.contains(&candidate) {
+            return candidate;
+        }
+        suffix += 1;
+    }
+}
+
 pub fn import_legacy(
     records: Vec<(LegacyUiAnnotation, ImageEvidence)>,
     mut next_id: impl FnMut() -> String,
-) -> Result<BrowserAnnotations, RuleError> {
+) -> Result<BrowserAnnotations, LegacyImportError> {
     let mut file = BrowserAnnotations::default();
+    let mut taken = HashSet::new();
     for (legacy, image) in records {
-        let mut new = from_legacy(legacy, image);
-        if file.by_client_id(&new.client_id).is_some() || new.client_id.is_empty() {
-            new.client_id = format!("{}-v1-{}", new.client_id, file.next_number);
+        let v1_id = cut(legacy.id.clone(), 128);
+        let failed = |reason: &str| LegacyImportError {
+            v1_id: v1_id.clone(),
+            reason: reason.to_string(),
+        };
+        let number = file.next_number;
+        let new = from_legacy(legacy, image);
+        let client_id = free_client_id(&taken, &new.client_id, number);
+        let row = BrowserAnnotation {
+            id: next_id(),
+            number,
+            client_id,
+            created_at: new.created_at,
+            author: new.author,
+            text: new.text,
+            page: new.page,
+            locator: new.locator,
+            target: new.target,
+            captured: new.captured,
+            dom_context: new.dom_context,
+            resolution: new.resolution,
+            image: new.image,
+        };
+        if let Some(reason) = record_problem(&row) {
+            return Err(failed(reason));
         }
-        file.add(next_id(), new)?;
+        file.next_number = number
+            .checked_add(1)
+            .ok_or_else(|| failed("the numbers are exhausted"))?;
+        taken.insert(row.client_id.clone());
+        file.annotations.push(row);
     }
+    file.validate().map_err(|error| LegacyImportError {
+        v1_id: String::new(),
+        reason: error.to_string(),
+    })?;
     Ok(file)
 }
 

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use er_core::browser_annotations::{
     import_legacy, Added, AnchorUpdate, AssetError, AssetId, BrowserAnnotation, BrowserAnnotations,
     ImageEvidence, NewBrowserAnnotation, PageIdentity, PngAsset, Resolution, RuleError, ASSETS_DIR,
-    MAX_PNG_BYTES,
+    MAX_PNG_BYTES, V1_FILE,
 };
 
 use crate::kinds::ui_annotations::{
@@ -25,15 +25,7 @@ pub enum BrowserAnnotationsError {
     AssetExists(AssetId),
     ImageMismatch,
     Legacy(String),
-}
-
-impl BrowserAnnotationsError {
-    pub fn blocks_writes(&self) -> bool {
-        matches!(
-            self,
-            Self::Unreadable(_) | Self::Invalid(RuleError::InvalidFile { .. }) | Self::Legacy(_)
-        )
-    }
+    ImportPending,
 }
 
 impl std::fmt::Display for BrowserAnnotationsError {
@@ -66,7 +58,11 @@ impl std::fmt::Display for BrowserAnnotationsError {
             }
             Self::Legacy(reason) => write!(
                 f,
-                "the old browser notes cannot be imported: {reason}; nothing is written until it is fixed"
+                "{reason}. Fix or move {V1_FILE} and reopen the tab; it stays on disk as it is, and nothing is written to {file} until it imports"
+            ),
+            Self::ImportPending => write!(
+                f,
+                "the browser notes here are still in {V1_FILE} and have not been imported; nothing is written to {file} until they are"
             ),
         }
     }
@@ -173,7 +169,8 @@ fn import_records(
         let image = legacy_image(store, guard, &record, next_hex, written)?;
         rows.push((record.into(), image));
     }
-    Ok(import_legacy(rows, || format!("ba-{}", next_hex()))?)
+    import_legacy(rows, || format!("ba-{}", next_hex()))
+        .map_err(|error| BrowserAnnotationsError::Legacy(error.to_string()))
 }
 
 fn legacy_image(
@@ -236,9 +233,9 @@ fn current(
 ) -> Result<BrowserAnnotations> {
     match checked(store.read(key)?)? {
         Some(file) => Ok(file),
-        None if ui_annotations_present(guard.scope_dir()) => Err(BrowserAnnotationsError::Legacy(
-            "they have not been imported yet".to_string(),
-        )),
+        None if ui_annotations_present(guard.scope_dir()) => {
+            Err(BrowserAnnotationsError::ImportPending)
+        }
         None => Ok(BrowserAnnotations::default()),
     }
 }

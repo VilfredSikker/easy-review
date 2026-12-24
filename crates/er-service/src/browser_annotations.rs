@@ -63,15 +63,18 @@ pub fn browser_annotations_version(content: &crate::content::TabContent) -> u64 
 
 static BROWSER_SEQ: AtomicU64 = AtomicU64::new(0);
 
-pub fn new_hex() -> String {
+fn entropy() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let entropy = format!(
+    format!(
         "{}-{}-{}",
         er_core::clock::now_epoch_ms(),
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    er_core::hash::compute_diff_hash(&entropy)
+    )
+}
+
+pub fn new_hex() -> String {
+    er_core::hash::compute_diff_hash(&entropy())
         .chars()
         .take(24)
         .collect()
@@ -82,10 +85,7 @@ pub fn new_annotation_id() -> String {
 }
 
 pub fn new_asset_id() -> AssetId {
-    match AssetId::from_hex(&new_hex()) {
-        Ok(id) => id,
-        Err(_) => unreachable!("a sha256 prefix is lowercase hex"),
-    }
+    AssetId::derived(&entropy())
 }
 
 fn scope(er_dir: &str) -> Result<Scope, String> {
@@ -95,7 +95,9 @@ fn scope(er_dir: &str) -> Result<Scope, String> {
 fn loaded(er_dir: &str) -> BrowserState {
     let store = er_store::ArtifactStore::new(er_dir);
     let file = scope(er_dir).and_then(|scope| {
-        store::load_or_import(&store, &scope, &mut new_hex).map_err(|error| error.to_string())
+        store::load(&store, &scope)
+            .map(Option::unwrap_or_default)
+            .map_err(|error| error.to_string())
     });
     match file {
         Ok(file) => BrowserState::Rows(Arc::new(file)),
