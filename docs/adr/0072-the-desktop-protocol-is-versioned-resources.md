@@ -6,6 +6,8 @@ _Supersedes ADRs 0011, 0012, 0016, 0017, 0018, 0032, 0033 and 0034._
 
 _Amends ADRs 0013, 0014, 0019 and 0052._
 
+_Amended by ADR 0149: page messages from the review browser go out on a second event, `er://browser-runtime`._
+
 ## Context
 
 The desktop renders from one `AppSnapshot` the backend rebuilds from the App

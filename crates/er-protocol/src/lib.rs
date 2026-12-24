@@ -5,6 +5,7 @@ mod annotations;
 mod arena;
 mod browser_annotations;
 mod browser_page;
+mod browser_runtime;
 mod command;
 mod diff;
 mod direct;
@@ -54,6 +55,9 @@ pub use browser_page::{
     PageDecodeError, PageMessage, ReadyPayload, RegionSelectPayload, SelectPayload,
     ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_COORDINATE, MAX_DOM_CONTEXT_BYTES,
     MAX_ENVELOPE_BYTES, MAX_REVIEWER_TEXT_BYTES, MAX_STRING_BYTES,
+};
+pub use browser_runtime::{
+    BrowserRuntimeMessage, FrameMessage, FrameReanchor, FrameShortcut, FrameTarget, RuntimeMessage,
 };
 pub use command::{
     Ack, AnchorUpdate, Command, Disposition, LineTarget, NewUiAnnotation,

@@ -38,16 +38,19 @@ interface Page {
   sent: Record<string, unknown>[];
 }
 
-const emit = (payload: Record<string, unknown>) =>
-  page.evaluate((value) => Reflect.get(window, "emitPage")(value), payload);
+const emit = (body: Record<string, unknown>, document = 1) =>
+  page.evaluate(([value, doc]) => Reflect.get(window, "emitPage")(value, doc), [body, document] as const);
 const sent = (key: string) =>
   page.evaluate((name) => (Reflect.get(window, "page") as Page).sent.filter((payload) => name in payload).length, key);
 const delivers = (on: boolean) =>
   page.evaluate((value) => void ((Reflect.get(window, "page") as Page).delivers = value), on);
-const ready = (id: string) => emit({ __er_ready: true, __er_document: id, href: "https://example.com/" });
+const ready = (document: number) => emit({ kind: "ready", href: "https://example.com/" }, document);
 
 async function clickElement() {
-  await emit({ __er_annotate: true, x: 1, y: 2, w: 3, h: 4, selector: "button" });
+  await emit({
+    kind: "click",
+    target: { selector: "button", rect: { left: 1, top: 2, width: 3, height: 4 }, element_context: null, dom_context_json: null },
+  });
   await page.waitForTimeout(200);
 }
 
@@ -57,7 +60,7 @@ async function annotate() {
       view.browser.annotate_mode = true;
     }),
   );
-  await ready("first");
+  await ready(1);
   await page.waitForTimeout(400);
 }
 
@@ -76,7 +79,7 @@ describe("the composer in the page", () => {
     await clickElement();
     expect(await sent("__er_show_composer")).toBe(1);
     const pins = await sent("__er_sync_pins");
-    await ready("second");
+    await ready(2);
     await page.waitForTimeout(200);
     expect(await sent("__er_sync_pins")).toBeGreaterThan(pins);
     expect(await sent("__er_show_composer")).toBe(1);
@@ -99,7 +102,7 @@ describe("the composer in the page", () => {
     expect(await sent("__er_show_composer")).toBe(1);
     await show(2);
     await show(1);
-    await emit({ __er_ready: true, href: "https://example.com/" });
+    await emit({ kind: "ready", href: "https://example.com/" });
     await clickElement();
     expect(await sent("__er_show_composer")).toBe(2);
   }, 30_000);
@@ -108,7 +111,7 @@ describe("the composer in the page", () => {
     await annotate();
     await clickElement();
     const pins = await sent("__er_sync_pins");
-    await ready("first");
+    await ready(1);
     await page.waitForTimeout(300);
     expect(await sent("__er_sync_pins")).toBe(pins);
   }, 30_000);
