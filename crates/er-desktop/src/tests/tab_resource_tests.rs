@@ -12,9 +12,7 @@ use er_service::wire_tab_key;
 use url::Url;
 
 use super::{on_a_thread, review_flow_test_state, ReviewFlowTestDir};
-use crate::browser_children::{
-    speaks_for_active_tab, ChildSurfaces, ChildWebviews, PageStep, PaneBounds, TabChildren,
-};
+use crate::browser_children::{ChildSurfaces, ChildWebviews, PageStep, PaneBounds, TabChildren};
 use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::BrowserRegistry;
 use crate::browser_webview::{BrowserWebviewState, TabWebviews};
@@ -1259,30 +1257,6 @@ fn a_late_navigate_for_a_tab_switched_away_from_loads_without_showing() {
             Some(at("localhost:3000/late"))
         );
         assert_eq!(panes.children.shown(), vec![panes.label(second)]);
-        let speaks = |label: &str| speaks_for_active_tab(&panes.browsers, &state, label);
-        assert!(!speaks(&panes.label(first)));
-        assert!(speaks(&panes.label(second)));
-    });
-}
-
-#[test]
-fn only_the_active_tabs_current_child_speaks_for_the_pane() {
-    with_storage(|dir| {
-        let state = state(dir);
-        let (_, active) = two_tabs(&state, dir);
-        let panes = Panes::preserving(false, true);
-        open_in_split(&state, &panes, active, "localhost:5173/a");
-        let old = panes.label(active);
-        let lease = panes.lease();
-        panes.release(lease);
-
-        assert!(!speaks_for_active_tab(&panes.browsers, &state, &old));
-        assert!(speaks_for_active_tab(
-            &panes.browsers,
-            &state,
-            &panes.label(active)
-        ));
-        assert!(!speaks_for_active_tab(&panes.browsers, &state, "main"));
     });
 }
 

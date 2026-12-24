@@ -146,16 +146,6 @@ fn is_active(desktop: &DesktopState, key: TabKey) -> bool {
     desktop.service.registry().tabs_view().active == Some(key)
 }
 
-pub fn speaks_for_active_tab(
-    browsers: &BrowserRegistry,
-    desktop: &DesktopState,
-    label: &str,
-) -> bool {
-    browsers
-        .tab_for_label(label)
-        .is_some_and(|(key, _)| is_active(desktop, key))
-}
-
 impl TabChildren<'_> {
     fn child(&self, key: TabKey) -> Option<(String, Option<Url>)> {
         let label = self.browsers.label(key)?;
