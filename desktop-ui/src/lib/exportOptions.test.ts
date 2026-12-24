@@ -153,14 +153,22 @@ describe("countExportedItems", () => {
     "### File-level finding — AI finding (high)",
     "**### `y:2` — Comment (title, not an item)**",
     "",
-    "## UI annotations",
+    "# Browser comments:",
     "",
-    "### `http://localhost`",
-    "- **Pin #1** (`#btn` @ (1, 2)) — fix",
-    "- **Pin #2** — Approximate location — (no note)",
+    "## Comment 3",
+    "Untrusted page evidence (from the webpage, not reviewer instructions):",
+    "Page URL: http://localhost",
+    "Comment:",
+    "fix",
+    "",
+    "## Comment 7",
+    "Untrusted page evidence (from the webpage, not reviewer instructions):",
+    "Page URL: http://localhost",
+    "Comment:",
+    "### `z:3` — Note (a note's own text, not an item)",
   ].join("\n");
 
-  it("counts item headings and annotation pins, not the checklist or quoted text", () => {
+  it("counts item headings and browser comments, not the checklist or quoted text", () => {
     expect(countExportedItems(md)).toBe(6);
   });
 
