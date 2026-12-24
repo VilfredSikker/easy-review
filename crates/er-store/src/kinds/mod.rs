@@ -2,6 +2,7 @@ pub mod accepted_findings;
 pub mod annotation_cleanup;
 pub mod annotation_store;
 pub mod arbiter;
+pub mod browser_annotations;
 pub mod checklist_store;
 pub mod diagrams;
 pub mod experts;
@@ -36,6 +37,7 @@ use crate::{Registry, StoreError};
 
 pub fn register(registry: &mut Registry) -> Result<(), StoreError> {
     annotation_store::register(registry)?;
+    browser_annotations::register(registry)?;
     checklist_store::register(registry)?;
     register_ai_kinds(registry)?;
     session::register(registry)?;
@@ -186,6 +188,11 @@ mod tests {
             er_core::repo_profile::RepoProfile,
             (),
             serde_json::json!({"repo": "acme/widgets"})
+        );
+        check!(
+            er_core::browser_annotations::BrowserAnnotations,
+            (),
+            serde_json::json!({"next_number": 1, "annotations": []})
         );
         check!(
             er_core::setup_dismissal::SetupDismissal,

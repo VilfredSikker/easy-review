@@ -116,6 +116,15 @@ pub fn apply(
         }
         Routed::Other(command) => command,
     };
+    let command = match super::browser_annotation_writes::apply(desktop, command) {
+        Routed::Applied(ack) => {
+            return ack.map(|ack| Applied {
+                ack,
+                uninstalled: None,
+            })
+        }
+        Routed::Other(command) => command,
+    };
     let command = match super::github_writes::apply(desktop, command) {
         Routed::Applied(ack) => {
             return ack.map(|ack| Applied {

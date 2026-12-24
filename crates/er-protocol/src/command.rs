@@ -5,8 +5,8 @@ use crate::settings::{
     ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
-    ArenaPlan, MemoryEdit, PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged,
-    ReviewLine, TabKey,
+    ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, MemoryEdit, PaintedView, Panel,
+    PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine, TabKey,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -466,6 +466,21 @@ pub enum Command {
         tab: TabKey,
         view: PaintedView,
         updates: Vec<AnchorUpdate>,
+    },
+    DeleteBrowserAnnotation {
+        tab: TabKey,
+        view: PaintedView,
+        id: String,
+    },
+    ClearBrowserAnnotations {
+        tab: TabKey,
+        view: PaintedView,
+        page: Option<BrowserAnnotationPage>,
+    },
+    UpdateBrowserAnnotationAnchors {
+        tab: TabKey,
+        view: PaintedView,
+        updates: Vec<BrowserAnnotationAnchor>,
     },
     ArenaStart {
         tab: TabKey,

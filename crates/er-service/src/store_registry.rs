@@ -70,6 +70,7 @@ pub fn expected_kinds() -> &'static [(&'static str, &'static str)] {
     &[
         ("questions.json", "questions"),
         ("notes.json", "notes"),
+        ("browser-annotations.json", "browser_annotations"),
         ("github-comments.json", "github-comments"),
         ("session.json", "session"),
         ("reviewed.json", "reviewed"),

@@ -284,7 +284,7 @@ pub fn read_annotation_screenshot(er_dir: &str, path: &str) -> Result<String, St
 }
 
 /// Minimal standard-base64 encoder. Mirrors `base64_decode`.
-fn base64_encode(input: &[u8]) -> String {
+pub(crate) fn base64_encode(input: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     let chunks = input.chunks(3);

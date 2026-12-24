@@ -10,6 +10,8 @@ pub mod ai_asks;
 pub mod annotation_writes;
 pub mod annotations;
 pub mod arena;
+pub mod browser_annotation_writes;
+pub mod browser_annotations;
 pub mod commands;
 pub(crate) mod content_routes;
 pub mod diff;

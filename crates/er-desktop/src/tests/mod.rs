@@ -9,6 +9,7 @@ mod annotation_write_tests;
 mod annotations_resource_tests;
 mod arena_resource_tests;
 mod arena_wire_tests;
+mod browser_annotation_write_tests;
 mod browser_messages_tests;
 mod capability_tests;
 mod content_route_tests;

@@ -3,6 +3,7 @@
 mod analytics;
 mod annotations;
 mod arena;
+mod browser_annotations;
 mod browser_page;
 mod browser_runtime;
 mod command;
@@ -39,6 +40,13 @@ pub use annotations::{
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,
     ArenaRunProgress, ArenaRunRow, ArenaRunStatus, ArenaRuns,
+};
+pub use browser_annotations::{
+    BrowserAnnotationAnchor, BrowserAnnotationGeometry, BrowserAnnotationImage,
+    BrowserAnnotationLimitation, BrowserAnnotationList, BrowserAnnotationLocator,
+    BrowserAnnotationPage, BrowserAnnotationRect, BrowserAnnotationResolution,
+    BrowserAnnotationRow, BrowserAnnotationStatus, BrowserAnnotationTarget,
+    BrowserAnnotationTargetKind, BrowserAsset,
 };
 pub use browser_page::{
     decode_page_message, AnchorUpdatePayload, BrowserAnchor, BrowserAnchorState, BrowserLimitation,
