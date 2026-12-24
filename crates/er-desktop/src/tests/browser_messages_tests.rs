@@ -272,7 +272,7 @@ fn a_page_cannot_save_a_note_through_the_retired_composer_submit() {
 #[test]
 fn a_frame_script_payload_is_not_a_message() {
     for raw in [
-        r#"{"__er_composer_submit":true,"text":"forged"}"#,
+        r#"{"__er_show_composer":true,"text":"forged"}"#,
         r#"{"__er_annotate_off":true,"__er_doc":"4.2"}"#,
     ] {
         assert_eq!(

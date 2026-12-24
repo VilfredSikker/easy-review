@@ -1,4 +1,4 @@
-import type { BrowserNav, DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
+import type { BrowserDraftView, BrowserNav, DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
 
 export interface SpanView {
   text: string;
@@ -1020,6 +1020,7 @@ export interface Browser {
   show_tooltips: boolean;
   nav: BrowserNav;
   annotation_input_isolated: boolean;
+  draft?: BrowserDraftView | null;
 }
 
 export interface UiAnnotation {

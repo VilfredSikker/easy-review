@@ -59,6 +59,7 @@
   const MARKER_LIMIT = 256;
   const RESOLVE_MS = 100;
   const MATCH_LIMIT = 64;
+  const SELECTION_ID = "selection";
   const encoder = new TextEncoder();
 
   const state = {
@@ -114,6 +115,7 @@
 
   function forgetSent() {
     for (const marker of state.markers) marker.sent = null;
+    if (state.selection) state.selection.sent = null;
   }
 
   function coordinate(value) {
@@ -604,7 +606,7 @@
   mount();
 
   function selectionRect(selection) {
-    if (!selection.element) return selection.rect;
+    if (!selection.element) return selection.locator ? null : selection.rect;
     if (!selection.element.isConnected) return null;
     return wireRect(topRect(selection.element, selection.frames));
   }
@@ -706,6 +708,13 @@
       marker.element = found.element || null;
       marker.frames = found.frames || [];
     }
+    const selection = state.selection;
+    if (selection && selection.locator && !(selection.element && selection.element.isConnected)) {
+      const found = resolve(selection.locator);
+      selection.element = found.element || null;
+      selection.frames = found.frames || [];
+      selection.anchor = found.state;
+    }
   }
 
   function requestResolve(now) {
@@ -748,8 +757,16 @@
         updates.push({ id: marker.id, state: marker.state, rect });
       }
     }
+    const selection = state.selection && state.selection.locator ? state.selection : null;
+    if (selection && selection.element && !selection.element.isConnected) {
+      selection.anchor = "missing";
+      requestResolve(false);
+    }
+    const selectionChanged = Boolean(selection) && selection.anchor !== selection.sent;
+    if (selectionChanged) updates.push({ id: SELECTION_ID, state: selection.anchor, rect: null });
     if (updates.length > 0 && post("anchor_update", { updates })) {
       for (const [marker, key] of keys) marker.sent = key;
+      if (selectionChanged) selection.sent = selection.anchor;
     }
   }
 
@@ -796,13 +813,22 @@
     requestResolve(true);
   }
 
+  function scrollToMarker(id) {
+    const marker = state.markers.find((item) => item.id === id);
+    if (!marker) return;
+    const found = resolve(marker.locator);
+    if (found.state !== "resolved") return;
+    found.element.scrollIntoView({ block: "center", inline: "nearest" });
+    schedule();
+  }
+
   function reanchor() {
     for (const marker of state.markers) marker.sent = null;
     requestResolve(true);
   }
 
   const anchorWatcher = new MutationObserver((records) => {
-    if (state.markers.length === 0) return;
+    if (state.markers.length === 0 && !(state.selection && state.selection.locator)) return;
     if (records.every((record) => record.target === host || host.contains(record.target))) return;
     requestResolve(false);
   });
@@ -857,7 +883,14 @@
       regionSelect(topRect(hit.element, hit.frames), null, hit.element, hit.frames);
       return;
     }
-    state.selection = { element: hit.element, frames: hit.frames, locator: target.locator, saved: false };
+    state.selection = {
+      element: hit.element,
+      frames: hit.frames,
+      locator: target.locator,
+      saved: false,
+      anchor: "resolved",
+      sent: "resolved",
+    };
     matchSelection();
     post("select", { target });
     schedule();
@@ -1072,6 +1105,9 @@
         break;
       case "reanchor":
         reanchor();
+        break;
+      case "scroll_to_marker":
+        if (state.doc !== "" && message.doc === state.doc && typeof payload.id === "string") scrollToMarker(payload.id);
         break;
       default:
         break;

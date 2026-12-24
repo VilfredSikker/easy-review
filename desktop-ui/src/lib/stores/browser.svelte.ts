@@ -7,7 +7,7 @@ import { browserView } from "./tabsResource.svelte";
 import { navAddress } from "./browserView";
 import { browserPresent } from "./browserHost";
 import { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath } from "./browserUrl";
-import type { UiDomContext } from "$lib/pageTypes";
+import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView";
 import type { BrowserNav } from "$lib/protocol/generated/BrowserNav";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 export { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath };
@@ -47,24 +47,11 @@ class BrowserStore {
     return browserView.read().annotate_mode;
   }
 
-  get showAnnotationTooltips(): boolean {
-    return browserView.read().show_tooltips;
+  get draft(): BrowserDraftView | null {
+    return browserView.read().draft ?? null;
   }
 
-  scrollToId = $state<string | null>(null);
-
-  highlightPinId = $state<string | null>(null);
-
-  /** Click intercepted by the page content-script, awaiting composer. */
-  pendingIframeClick = $state<{
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    selector: string | null;
-    element_context?: string | null;
-    dom_context?: UiDomContext | null;
-  } | null>(null);
+  revealMarkerId = $state<string | null>(null);
 
   private async update(tab: TabKey | null, args: Record<string, unknown>) {
     if (tab === null) return;
@@ -116,10 +103,6 @@ class BrowserStore {
 
   async setAnnotateMode(v: boolean, tab: TabKey | null = browserView.tab) {
     await this.update(tab, { annotate: v });
-  }
-
-  async setShowAnnotationTooltips(v: boolean, tab: TabKey | null = browserView.tab) {
-    await this.update(tab, { tooltips: v });
   }
 
   async setSplitRatio(r: number, tab: TabKey | null = browserView.tab) {

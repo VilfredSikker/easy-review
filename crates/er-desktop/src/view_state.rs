@@ -13,6 +13,9 @@ use std::sync::{Arc, Mutex};
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 
+use er_protocol::BrowserDraftView;
+
+use crate::browser_drafts::{BrowserDrafts, DraftRefusal, OpenDraft};
 use crate::browser_nav::{NavEvent, NavState};
 
 /// Shared handle in `DesktopState`.
@@ -34,6 +37,7 @@ pub struct DesktopViewState {
     filters: HashMap<TabKey, TabFilter>,
     filter_clock: u64,
     modes_asked: HashMap<TabKey, DiffMode>,
+    drafts: BrowserDrafts,
 }
 
 impl DesktopViewState {
@@ -76,6 +80,7 @@ impl DesktopViewState {
         if !nav.apply(generation, event) {
             return None;
         }
+        self.drafts.follow_page(key, nav.generation, nav.document);
         let page = nav
             .committed_url
             .clone()
@@ -107,6 +112,45 @@ impl DesktopViewState {
         self.navs.retain(|key, _| live.contains(key));
         self.filters.retain(|key, _| live.contains(key));
         self.modes_asked.retain(|key, _| live.contains(key));
+        self.drafts.retain_tabs(live);
+    }
+
+    pub fn draft(&self, key: TabKey) -> Option<BrowserDraftView> {
+        self.drafts.get(key).cloned()
+    }
+
+    pub fn drafts(&self) -> &BrowserDrafts {
+        &self.drafts
+    }
+
+    pub fn open_draft(
+        &mut self,
+        key: TabKey,
+        open: OpenDraft,
+    ) -> Result<(BrowserDraftView, u64), DraftRefusal> {
+        let nav = self.nav(key);
+        let draft = self
+            .drafts
+            .open(key, (nav.generation, nav.document), open)?
+            .clone();
+        Ok((draft, self.touch(key)))
+    }
+
+    pub fn discard_draft(&mut self, key: TabKey, draft: &str) -> Option<u64> {
+        self.drafts.discard(key, draft).then(|| self.touch(key))
+    }
+
+    pub fn draft_stored(&mut self, key: TabKey, stored: &BrowserDraftView) -> u64 {
+        if self.drafts.saved(key, stored) {
+            return self.touch(key);
+        }
+        self.browser_revision(key)
+    }
+
+    fn touch(&mut self, key: TabKey) -> u64 {
+        self.browser_clock += 1;
+        self.browser_revisions.insert(key, self.browser_clock);
+        self.browser_clock
     }
 
     pub fn ask_mode(&mut self, key: TabKey, mode: DiffMode) {
@@ -450,6 +494,48 @@ mod tests {
         assert_eq!(view.nav(b), NavState::default());
         view.retain_tabs(&[b]);
         assert_eq!(view.nav(a), NavState::default());
+    }
+
+    #[test]
+    fn a_draft_follows_its_document_and_each_change_moves_the_view_version() {
+        let tab = TabKey::next();
+        let mut view = DesktopViewState::default();
+        let page = "http://localhost:5173/form.html";
+        view.apply_nav(tab, 1, NavEvent::Committed { url: page.into() });
+        let nav = view.nav(tab);
+        let open = OpenDraft {
+            generation: nav.generation,
+            document: nav.document,
+            view: er_protocol::PaintedView::default(),
+            page: page.into(),
+            target: er_protocol::BrowserDraftTarget {
+                locator: None,
+                description: None,
+                rect: er_protocol::BrowserRect {
+                    left: 0.0,
+                    top: 0.0,
+                    width: 10.0,
+                    height: 10.0,
+                },
+                dom_context: None,
+                limitation: None,
+                viewport: er_protocol::BrowserSize {
+                    width: 800.0,
+                    height: 600.0,
+                },
+            },
+            replace: false,
+        };
+        let before = view.browser_revision(tab);
+        let (draft, version) = view
+            .open_draft(tab, open)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(version > before);
+        assert_eq!(view.browser_revision(tab), version);
+        view.apply_nav(tab, 1, NavEvent::Finished { url: page.into() });
+        assert_eq!(view.draft(tab), Some(draft), "its own document loading");
+        view.apply_nav(tab, 1, NavEvent::Committed { url: page.into() });
+        assert_eq!(view.draft(tab), None, "the next document ends it");
     }
 
     #[test]

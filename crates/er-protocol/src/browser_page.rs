@@ -11,7 +11,7 @@ pub const MAX_COLLECTION_ITEMS: usize = 256;
 pub const MAX_COORDINATE: f64 = 1_000_000.0;
 const MAX_NESTING: usize = 32;
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct BrowserRect {
     pub left: f64,
     pub top: f64,
@@ -25,7 +25,7 @@ pub struct BrowserPoint {
     pub y: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct BrowserSize {
     pub width: f64,
     pub height: f64,
@@ -47,7 +47,7 @@ pub struct BrowserTarget {
     pub dom_context: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum BrowserLimitation {
     CrossOriginFrame,

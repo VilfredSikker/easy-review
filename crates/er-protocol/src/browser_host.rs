@@ -23,6 +23,11 @@ pub struct MarkersPayload {
 pub struct EmptyPayload {}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct ScrollToMarkerPayload {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HostMessage {
     Markers {
@@ -37,6 +42,11 @@ pub enum HostMessage {
     SelectionCleared {
         v: u8,
         payload: EmptyPayload,
+    },
+    ScrollToMarker {
+        v: u8,
+        doc: String,
+        payload: ScrollToMarkerPayload,
     },
 }
 
@@ -73,22 +83,39 @@ impl HostMessage {
         }
     }
 
+    pub fn scroll_to_marker(doc: impl Into<String>, id: impl Into<String>) -> Self {
+        Self::ScrollToMarker {
+            v: ENVELOPE_VERSION,
+            doc: doc.into(),
+            payload: ScrollToMarkerPayload { id: id.into() },
+        }
+    }
+
     pub fn names_page_content(&self) -> bool {
         matches!(self, Self::Markers { .. })
     }
 
     pub fn document(&self) -> Option<&str> {
         match self {
-            Self::Markers { doc, .. } => Some(doc),
+            Self::Markers { doc, .. } | Self::ScrollToMarker { doc, .. } => Some(doc),
             Self::Reanchor { .. } | Self::SelectionCleared { .. } => None,
         }
     }
 
     pub fn validate(&self) -> Result<(), HostMessageError> {
-        let (Self::Markers { v, .. } | Self::Reanchor { v, .. } | Self::SelectionCleared { v, .. }) =
-            self;
+        let (Self::Markers { v, .. }
+        | Self::Reanchor { v, .. }
+        | Self::SelectionCleared { v, .. }
+        | Self::ScrollToMarker { v, .. }) = self;
         if *v != ENVELOPE_VERSION {
             return Err(HostMessageError::UnsupportedVersion);
+        }
+        if let Self::ScrollToMarker { doc, payload, .. } = self {
+            return if doc.len() > MAX_STRING_BYTES || payload.id.len() > MAX_STRING_BYTES {
+                Err(HostMessageError::StringTooLong)
+            } else {
+                Ok(())
+            };
         }
         let Self::Markers { doc, payload, .. } = self else {
             return Ok(());

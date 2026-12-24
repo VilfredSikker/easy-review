@@ -91,13 +91,11 @@ describe("optimistic local-write call sites", () => {
     expect(overview).not.toContain('void app.cmd("promote_finding_to_comment"');
 
     const browser = component("BrowserView.svelte");
-    // The composer closes at once; the saved popover waits for the add, so a
-    // refused add never shows as saved.
-    expect(browser).not.toContain('void app.cmd("add_ui_annotation"');
-    const add = browser.indexOf('"add_ui_annotation"');
-    expect(add - browser.lastIndexOf("await app.cmd(", add)).toBeLessThan(40);
-    expect(browser.indexOf("{ throwOnError: true }", add)).toBeGreaterThan(add);
-    expect(browser.indexOf("showSavedPopover(bbox", add)).toBeGreaterThan(add);
+    expect(browser).not.toContain('"add_ui_annotation"');
+    const strip = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "annotationStrip.ts"), "utf8");
+    const save = strip.slice(strip.indexOf("async save("), strip.indexOf("escape("));
+    expect(save.indexOf('kind: "save_browser_draft"')).toBeLessThan(save.indexOf("this.texts.delete(tab)"));
+    expect(save.indexOf("await this.settled(ack)")).toBeLessThan(save.indexOf("this.texts.delete(tab)"));
 
     const anns = component("UiAnnotationsCard.svelte");
     expect(anns).toContain('void app.cmd("delete_ui_annotation"');

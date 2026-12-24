@@ -41,6 +41,8 @@ pub struct BrowserView {
     pub nav: BrowserNav,
     #[serde(default)]
     pub annotation_input_isolated: bool,
+    #[serde(default)]
+    pub draft: Option<Box<crate::BrowserDraftView>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

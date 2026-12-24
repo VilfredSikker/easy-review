@@ -970,6 +970,7 @@ fn main() {
             browser_webview::browser_host_message,
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
+            browser_webview::browser_focus_shell,
             er_desktop::browser_menu::browser_menu,
         ])
         .build(tauri::generate_context!())

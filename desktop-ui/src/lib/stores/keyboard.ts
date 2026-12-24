@@ -31,15 +31,10 @@ function openExportReviewView(): void {
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
 }
 
-let dismissBrowserAnnotationComposer: (() => void) | null = null;
+let dismissAnnotationStrip: (() => void) | null = null;
 
-/** AnnotationOverlay registers while the browser note composer is open. */
-export function registerBrowserAnnotationComposerDismiss(fn: (() => void) | null): void {
-  dismissBrowserAnnotationComposer = fn;
-}
-
-export function dismissBrowserAnnotationComposerNow(): void {
-  dismissBrowserAnnotationComposer?.();
+export function registerAnnotationStripDismiss(fn: (() => void) | null): void {
+  dismissAnnotationStrip = fn;
 }
 
 function blurActiveField(): boolean {
@@ -203,8 +198,8 @@ function handleEscape(e: KeyboardEvent): boolean {
     refHighlight.clear();
     return handled(e);
   }
-  if (dismissBrowserAnnotationComposer) {
-    dismissBrowserAnnotationComposer();
+  if (dismissAnnotationStrip) {
+    dismissAnnotationStrip();
     return handled(e);
   }
   if (browser.annotateMode && browser.layout !== "hidden") {

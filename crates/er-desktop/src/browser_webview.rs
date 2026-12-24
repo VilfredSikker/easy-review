@@ -906,6 +906,26 @@ pub fn browser_set_annotate_mode(
     sync_annotate_mode_to_page(&wv, active).map_err(failed)
 }
 
+#[tauri::command]
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        clippy::unused_async,
+        reason = "only macOS awaits the native focus call"
+    )
+)]
+pub async fn browser_focus_shell(webview: tauri::Webview) -> Result<(), ErError> {
+    if webview.label() != "main" {
+        return Err(ErError {
+            kind: ErErrorKind::Refused,
+            message: "only the main shell takes the keyboard back".into(),
+        });
+    }
+    #[cfg(target_os = "macos")]
+    crate::browser_native::focus_shell(&webview).await?;
+    Ok(())
+}
+
 pub fn host_message(payload: &serde_json::Value) -> Option<HostMessage> {
     let message = HostMessage::deserialize(payload).ok()?;
     message.validate().ok()?;
@@ -1034,6 +1054,10 @@ mod tests {
         assert!(!addressed_to(&markers, Some("4.3")));
         assert!(!addressed_to(&markers, None));
         assert!(addressed_to(&HostMessage::reanchor(), None));
+        let scroll = HostMessage::scroll_to_marker("4.2", "ui-1");
+        assert!(addressed_to(&scroll, Some("4.2")));
+        assert!(!addressed_to(&scroll, Some("4.3")));
+        assert!(reaches_page(&scroll, None, Some(&at("https://evil.test/"))));
     }
 
     #[test]

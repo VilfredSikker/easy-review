@@ -98,3 +98,22 @@ fn markers_are_bounded() {
         Some(Err(HostMessageError::UnsupportedVersion))
     );
 }
+
+#[test]
+fn a_scroll_names_its_document_and_only_a_note_id() -> Result<(), serde_json::Error> {
+    let scroll = HostMessage::scroll_to_marker("4.2", "ui-7");
+    assert_eq!(
+        serde_json::to_string(&scroll)?,
+        r#"{"kind":"scroll_to_marker","v":1,"doc":"4.2","payload":{"id":"ui-7"}}"#
+    );
+    assert_eq!(scroll.document(), Some("4.2"));
+    assert!(!scroll.names_page_content());
+    assert_eq!(scroll.validate(), Ok(()));
+    let long = HostMessage::scroll_to_marker("4.2", "x".repeat(MAX_STRING_BYTES + 1));
+    assert_eq!(long.validate(), Err(HostMessageError::StringTooLong));
+    let raw =
+        r#"{"v":1,"kind":"scroll_to_marker","doc":"4.2","payload":{"id":"ui-7","text":"Ship it"}}"#;
+    let sent = serde_json::to_string(&serde_json::from_str::<HostMessage>(raw)?)?;
+    assert!(!sent.contains("Ship it"), "{sent}");
+    Ok(())
+}

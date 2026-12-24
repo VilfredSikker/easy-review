@@ -40,7 +40,6 @@ describe("the browser commands", () => {
 
   it("pops the native menu with its states", async () => {
     const state = {
-      tipsOn: true,
       canClearPage: false,
       canClearAll: false,
       canCopyPage: false,

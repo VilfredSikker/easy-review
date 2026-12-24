@@ -40,6 +40,7 @@ commands.allow = [
   "browser_host_message",
   "browser_send_to_page",
   "browser_set_annotate_mode",
+  "browser_focus_shell",
   "browser_menu",
   "dev_log_filter",
   "github_usage_report",

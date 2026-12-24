@@ -76,7 +76,7 @@ describe("BrowserView toolbar", () => {
   });
 
   it("shows a failed load and a popup it opened outside in the strip, above the native page", () => {
-    const strip = src.slice(src.indexOf("{#if paneFailure}"), src.indexOf("{#if pinDeleteTarget}"));
+    const strip = src.slice(src.indexOf("{#if paneFailure}"), src.indexOf("bind:this={browserPaneEl}"));
     const pane = src.slice(src.indexOf("bind:this={browserPaneEl}"));
     expect(src).toContain("nav.failure ? { url: nav.failure.url, message: nav.failure.message } : null");
     expect(strip).toContain('data-testid="browser-failure-retry"');
@@ -122,7 +122,6 @@ describe("BrowserView toolbar", () => {
     expect(button("browser-more")).toContain("onclick={openMenu}");
     const open = src.slice(src.indexOf("function openMenu"), src.indexOf("function onMenuAction"));
     for (const field of [
-      "tipsOn: browser.showAnnotationTooltips",
       "canClearPage: pageHasAnnotations",
       "canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0",
       "canCopyPage: copyablePageCount > 0",

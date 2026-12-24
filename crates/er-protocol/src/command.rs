@@ -5,8 +5,8 @@ use crate::settings::{
     ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
-    ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, MemoryEdit, PaintedView, Panel,
-    PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine, TabKey,
+    ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, BrowserDraftTarget, MemoryEdit,
+    PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine, TabKey,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -441,6 +441,28 @@ pub enum Command {
         tab: TabKey,
         view: PaintedView,
         annotation: Box<NewUiAnnotation>,
+    },
+    OpenBrowserDraft {
+        tab: TabKey,
+        view: PaintedView,
+        #[ts(type = "number")]
+        generation: u64,
+        #[ts(type = "number")]
+        document: u64,
+        page: String,
+        target: Box<BrowserDraftTarget>,
+        #[serde(default)]
+        replace: bool,
+    },
+    DiscardBrowserDraft {
+        tab: TabKey,
+        draft: String,
+    },
+    SaveBrowserDraft {
+        tab: TabKey,
+        view: PaintedView,
+        draft: String,
+        text: String,
     },
     SaveAnnotationScreenshot {
         tab: TabKey,

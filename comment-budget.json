@@ -1609,11 +1609,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/browserPayload.ts": {
-    "comment": {
-      "count": 4
-    }
-  },
   "desktop-ui/src/lib/checkCounts.ts": {
     "comment": {
       "count": 6
@@ -1689,16 +1684,6 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/components/AnnotationComposer.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/AnnotationOverlay.svelte": {
-    "comment": {
-      "count": 12
-    }
-  },
   "desktop-ui/src/lib/components/AppMark.svelte": {
     "comment": {
       "count": 8
@@ -1711,7 +1696,7 @@
   },
   "desktop-ui/src/lib/components/BrowserView.svelte": {
     "comment": {
-      "count": 10
+      "count": 8
     }
   },
   "desktop-ui/src/lib/components/ChecklistCard.svelte": {
@@ -2829,16 +2814,6 @@
       "count": 17
     }
   },
-  "desktop-ui/src/lib/screenshotLimit.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/screenshotLimit.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
   "desktop-ui/src/lib/scrollThrottle.test.ts": {
     "comment": {
       "count": 5
@@ -2996,7 +2971,7 @@
   },
   "desktop-ui/src/lib/stores/browser.svelte.ts": {
     "comment": {
-      "count": 5
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/browserUrl.ts": {
@@ -3116,7 +3091,7 @@
   },
   "desktop-ui/src/lib/stores/keyboard.ts": {
     "comment": {
-      "count": 33
+      "count": 32
     }
   },
   "desktop-ui/src/lib/stores/layoutPanelVisibility.ts": {
@@ -3321,7 +3296,7 @@
   },
   "desktop-ui/src/lib/stores/slowCommands.test.ts": {
     "comment": {
-      "count": 13
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/tabSeen.svelte.ts": {

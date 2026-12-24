@@ -9,6 +9,7 @@ pub mod app_owner {
 }
 pub mod arena_service;
 pub mod browser_children;
+pub mod browser_drafts;
 pub mod browser_menu;
 pub mod browser_messages;
 #[cfg(target_os = "macos")]

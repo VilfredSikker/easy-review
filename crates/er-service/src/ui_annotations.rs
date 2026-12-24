@@ -81,7 +81,14 @@ fn write_ui_annotation(dir: &str, new: NewUiAnnotation) -> Result<String, String
         id,
     } = new;
     let mut anns = load_ui_annotations(dir);
-    let id = id.filter(|s| !s.is_empty()).unwrap_or_else(|| {
+    let given = id.filter(|s| !s.is_empty());
+    if let Some(stored) = given
+        .as_ref()
+        .filter(|id| anns.iter().any(|a| &a.id == *id))
+    {
+        return Ok(stored.clone());
+    }
+    let id = given.unwrap_or_else(|| {
         format!(
             "ui-{}",
             std::time::SystemTime::now()
