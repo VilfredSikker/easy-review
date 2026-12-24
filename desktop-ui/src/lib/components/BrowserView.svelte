@@ -43,11 +43,17 @@
     composerSubmission,
     hoverTarget,
     iframeClick,
-    objectField,
-    reanchorUpdates,
     stringField,
-    type PageRect,
   } from "$lib/browserPayload";
+  import {
+    anchorUpdates,
+    markerItems,
+    markersMessage,
+    pageAnnotations,
+    SELECTION_CLEARED,
+    staleChanges,
+  } from "$lib/browserMarkers";
+  import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
   import {
     dismissBrowserAnnotationComposerNow,
     registerBrowserAnnotationComposerDismiss,
@@ -510,46 +516,49 @@
     closePageComposer();
     clearHoverState();
     if (!showBrowserPane) return;
-    await sendToPage({ __er_clear_pins: true });
-    await sendToPage({ __er_sync_pins: true, items: [] });
+    await sendToPage(SELECTION_CLEARED);
+    await sendMarkers([]);
   }
 
   function queryHoverAt(x: number, y: number) {
     void sendToPage({ __er_hover: true, x, y });
   }
 
-  function syncPinsToPage() {
-    if (composerOpenInPage) return;
-    if (!showBrowserPane || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) {
-      void sendToPage({ __er_clear_pins: true });
-      return;
-    }
-    const items = (pageView.current?.ui_annotations ?? [])
-      .filter((a) => annotationMatchesPage(a.url, browser.url))
-      .map((a, i) => ({
-        id: a.id,
-        selector: a.selector ?? null,
-        box: [a.box_x, a.box_y, a.box_w, a.box_h],
-        viewport: [a.viewport_w, a.viewport_h],
-        text: a.text,
-        label: a.element_context ?? a.selector ?? null,
-        stale: a.stale,
-        showTip: browser.showAnnotationTooltips,
-        index: i + 1,
-      }));
-    void sendToPage({ __er_sync_pins: true, items });
+  let sentMarkers: string | null = null;
+  let hoveredPinSelector: string | null = null;
+  let pageAnchors: Record<string, BrowserAnchor> = {};
+
+  async function sendMarkers(items: ReturnType<typeof markerItems>, key: string | null = null) {
+    sentMarkers = key;
+    const sent = await sendToPage(markersMessage(items));
+    if (!sent && sentMarkers === key) sentMarkers = null;
   }
 
-  const SYNC_PINS_DEBOUNCE_MS = 120;
-  let syncPinsTimer: ReturnType<typeof setTimeout> | null = null;
+  function syncMarkersToPage(force = false) {
+    if (!showBrowserPane || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) return;
+    const items = markerItems(pageView.current?.ui_annotations ?? [], browser.url);
+    const key = `${activeTab}|${readiedDocument}|${JSON.stringify(items)}`;
+    if (!force && key === sentMarkers) return;
+    if (force) pageAnchors = {};
+    void sendMarkers(items, key);
+  }
 
-  /** Debounced pin sync for poll/resize-driven updates; imperative syncPinsToPage() stays immediate. */
-  function scheduleSyncPins() {
-    if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
-    syncPinsTimer = setTimeout(() => {
-      syncPinsTimer = null;
-      syncPinsToPage();
-    }, SYNC_PINS_DEBOUNCE_MS);
+  function onAnchors(updates: BrowserAnchor[]) {
+    for (const update of updates) pageAnchors[update.id] = update;
+    if (hoveredPinSelector !== null) livePinRect = pinRect(hoveredPinSelector);
+    const changes = staleChanges(pageView.current?.ui_annotations ?? [], updates);
+    if (changes.length > 0) void app.cmd("update_ui_annotation_anchors", { updates: changes });
+  }
+
+  const SYNC_MARKERS_DEBOUNCE_MS = 120;
+  let syncMarkersTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleSyncMarkers() {
+    if (syncMarkersTimer !== null) clearTimeout(syncMarkersTimer);
+    syncMarkersTimer = setTimeout(() => {
+      syncMarkersTimer = null;
+      syncMarkersToPage();
+    }, SYNC_MARKERS_DEBOUNCE_MS);
   }
 
   function showSavedPopover(
@@ -673,7 +682,7 @@
     clearPageGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations_for_page", { pageUrl: pageKey(currentPageUrl()) });
-    syncPinsToPage();
+    syncMarkersToPage();
   }
 
   async function clearAnnotationsAll() {
@@ -686,35 +695,25 @@
     clearAllGate.reset();
     await clearInPageAnnotationUi();
     await app.cmd("clear_ui_annotations", {});
-    syncPinsToPage();
+    syncMarkersToPage();
   }
 
   function onPaneReady() {
     paneLoading = false;
     clearHoverState();
     void syncPaneBounds();
-    requestReanchor();
-    syncPinsToPage();
+    syncMarkersToPage(true);
   }
 
-  function requestReanchor() {
-    const items = (pageView.current?.ui_annotations ?? [])
-      .filter((a) => annotationMatchesPage(a.url, browser.url) && a.selector)
-      .map((a) => ({
-        id: a.id,
-        selector: a.selector,
-        box: [a.box_x, a.box_y, a.box_w, a.box_h],
-      }));
-    if (items.length === 0) return;
-    void sendToPage({ __er_reanchor: true, items });
+  function pinRect(selector: string) {
+    const pin = pageAnnotations(pageView.current?.ui_annotations ?? [], browser.url).find((a) => a.selector === selector);
+    const anchor = pin ? pageAnchors[pin.id] : undefined;
+    return anchor?.state === "resolved" ? anchor.rect : null;
   }
 
   function onHoverPin(selector: string | null) {
-    if (!selector) {
-      livePinRect = null;
-      return;
-    }
-    void sendToPage({ __er_query_rect: true, id: "__pin__", selector });
+    hoveredPinSelector = selector;
+    livePinRect = selector === null ? null : pinRect(selector);
   }
 
   /** Any of these means the page script is alive and answering. */
@@ -723,8 +722,6 @@
     "__er_annotate",
     "__er_location",
     "__er_ready",
-    "__er_query_rect_result",
-    "__er_reanchor_result",
     "__er_annotate_mode_ack",
   ];
 
@@ -755,23 +752,6 @@
       default:
         return false;
     }
-  }
-
-  function onQueryRectResult(data: Record<string, unknown>): boolean {
-    if (!data.__er_query_rect_result) return false;
-    if (stringField(data, "id") === "__pin__") {
-      livePinRect = objectField<PageRect>(data, "rect");
-    }
-    return true;
-  }
-
-  function onReanchorResult(data: Record<string, unknown>): boolean {
-    if (!data.__er_reanchor_result) return false;
-    const updates = reanchorUpdates(data);
-    if (updates.length > 0) {
-      void app.cmd("update_ui_annotation_anchors", { updates });
-    }
-    return true;
   }
 
   /** Checked in order; the first that returns true has handled the payload. */
@@ -809,13 +789,11 @@
       if (href) applyPageLocation(href);
       return true;
     },
-    onQueryRectResult,
     (data) => {
       if (!data.__er_hover_result) return false;
       if (browser.annotateMode) hoveredEl = hoverTarget(data);
       return true;
     },
-    onReanchorResult,
     (data) => handlePinDeletePayload(data, pinDelete, pagePins(), onPinDeleteRefused),
     (data) => {
       if (data.__er_annotate && browser.annotateMode) {
@@ -861,7 +839,7 @@
       return;
     }
     showSavedPopover(bbox, text, elementContext, selector, page);
-    syncPinsToPage();
+    syncMarkersToPage();
   }
 
   let resizeObserver: ResizeObserver | null = null;
@@ -882,6 +860,11 @@
     if (browser.annotateMode) markWaitingForReadiness();
     void listenBrowserRuntime((message) => {
       if (!acceptsRuntimeMessage(message, activeTab, nav.generation)) return;
+      const anchors = anchorUpdates(message);
+      if (anchors !== null) {
+        onAnchors(anchors);
+        return;
+      }
       const ready = readyDocument(message);
       if (ready !== null) {
         if (ready === readiedDocument) return;
@@ -894,7 +877,7 @@
         onPaneReady();
         markAnnotationReady();
         syncAnnotateModeToPage();
-        syncPinsToPage();
+        syncMarkersToPage();
       }
     }).then((fn) => {
       unlistenBrowser = fn;
@@ -922,8 +905,8 @@
     if (presentFrame !== null) cancelAnimationFrame(presentFrame);
     moving = [];
     if (readinessTimer !== null) clearTimeout(readinessTimer);
-    if (syncPinsTimer !== null) clearTimeout(syncPinsTimer);
-    void sendToPage({ __er_clear_pins: true });
+    if (syncMarkersTimer !== null) clearTimeout(syncMarkersTimer);
+    void sendMarkers([]);
   });
 
   // Sync URL bar from tab state when switching tabs or when committed URL changes
@@ -994,20 +977,16 @@
     clearHoverState();
   });
 
-  // Single debounced path for poll/resize-driven pin sync (avoids triple IPC per snapshot).
   $effect(() => {
     if (!showBrowserPane) return;
     void activeTab;
     void browser.url;
-    void browser.showAnnotationTooltips;
-    void pageView.current?.ui_annotations?.length;
-    void paneWidth;
-    void paneHeight;
-    scheduleSyncPins();
+    void pageView.current?.ui_annotations;
+    scheduleSyncMarkers();
     return () => {
-      if (syncPinsTimer !== null) {
-        clearTimeout(syncPinsTimer);
-        syncPinsTimer = null;
+      if (syncMarkersTimer !== null) {
+        clearTimeout(syncMarkersTimer);
+        syncMarkersTimer = null;
       }
     };
   });

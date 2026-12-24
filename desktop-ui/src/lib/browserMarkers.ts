@@ -1,0 +1,45 @@
+import type { AnchorUpdate } from "$lib/protocol/generated/AnchorUpdate";
+import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
+import type { BrowserMarker } from "$lib/protocol/generated/BrowserMarker";
+import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
+import type { HostMessage } from "$lib/protocol/generated/HostMessage";
+import { annotationMatchesPage } from "$lib/stores/browserUrl";
+
+type Saved = { id: string; url: string; selector: string | null; stale: boolean };
+
+export function pageAnnotations<T extends Pick<Saved, "url">>(all: readonly T[], url: string): T[] {
+  const page = url.trim();
+  if (!page) return [];
+  return all.filter((a) => annotationMatchesPage(a.url, page));
+}
+
+export function markerItems(all: readonly Omit<Saved, "stale">[], url: string): BrowserMarker[] {
+  return pageAnnotations(all, url).flatMap((a, i) =>
+    a.selector
+      ? [{ id: a.id, number: i + 1, locator: { selector: a.selector, frame_chain: [], shadow_chain: [], fingerprint: "" } }]
+      : [],
+  );
+}
+
+export function markersMessage(items: BrowserMarker[]): HostMessage {
+  return { kind: "markers", v: 1, payload: { items } };
+}
+
+export const REANCHOR: HostMessage = { kind: "reanchor", v: 1, payload: {} };
+
+export const SELECTION_CLEARED: HostMessage = { kind: "selection_cleared", v: 1, payload: {} };
+
+export function anchorUpdates(message: BrowserRuntimeMessage): BrowserAnchor[] | null {
+  const body = message.message.body;
+  return body.kind === "anchor_update" ? body.payload.updates : null;
+}
+
+export function staleChanges(all: readonly Pick<Saved, "id" | "stale">[], anchors: readonly BrowserAnchor[]): AnchorUpdate[] {
+  const byId = new Map(all.map((a) => [a.id, a]));
+  return anchors.flatMap((anchor) => {
+    const saved = byId.get(anchor.id);
+    if (!saved) return [];
+    const fresh = anchor.state === "resolved";
+    return saved.stale === !fresh ? [] : [{ id: anchor.id, fresh, newBox: null }];
+  });
+}

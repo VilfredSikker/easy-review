@@ -11,18 +11,15 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { browserView } from "$lib/stores/tabsResource.svelte";
-  import { annotationMatchesPage, pageKey, urlPath } from "$lib/stores/browserUrl";
+  import { pageKey, urlPath } from "$lib/stores/browserUrl";
+  import { pageAnnotations } from "$lib/browserMarkers";
   import { dismissBrowserAnnotationComposerNow } from "$lib/stores/keyboard";
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
 
   const annotations = $derived.by(() => {
     if (!browser.open) return [];
-    const url = browser.url.trim();
-    if (!url) return [];
-    return (pageView.current?.ui_annotations ?? []).filter((a) =>
-      annotationMatchesPage(a.url, url),
-    );
+    return pageAnnotations(pageView.current?.ui_annotations ?? [], browser.url);
   });
 
   const pageLabel = $derived(urlPath(pageKey(browser.url) || browser.url));

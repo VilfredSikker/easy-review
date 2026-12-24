@@ -42,18 +42,6 @@ export function hoverTarget(data: Record<string, unknown>) {
   };
 }
 
-/** Anchor updates from a reanchor pass, shaped for `update_ui_annotation_anchors`. */
-export function reanchorUpdates(data: Record<string, unknown>) {
-  const results = Array.isArray(data.results)
-    ? (data.results as Array<{ id: string; fresh: boolean; new_box?: [number, number, number, number] }>)
-    : [];
-  return results.map((r) => ({
-    id: r.id,
-    fresh: !!r.fresh,
-    new_box: r.new_box ?? null,
-  }));
-}
-
 export function iframeClick(data: Record<string, unknown>) {
   return {
     x: Number(data.x) || 0,
