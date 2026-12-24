@@ -2,6 +2,8 @@
 
 _Area: storage._
 
+_Amended by ADR 0150: browser annotations refuse a write over an unreadable file, and their bare v1 file is imported once._
+
 _Amended by ADR 0115: `er::sidecar_fs` and its grow-only deny list are replaced by `er::disk_access`, a shrink-only allow list of the files that may reach the disk._
 
 ## Context

@@ -600,6 +600,24 @@ fn handle_command(
                 )
             });
         }
+        Command::WriteBrowserAnnotations { context, write } => {
+            if !context_matches(state, &context) {
+                return refuse_stale(reply);
+            }
+            let deps = deps.clone();
+            spawn_effect(tx, reply, move || {
+                crate::browser_annotations::write(&deps, &context.er_dir, write).map(
+                    |(row, patch)| {
+                        Effected::patched(
+                            Reply::BrowserAnnotationsWritten {
+                                row: row.map(Box::new),
+                            },
+                            patch,
+                        )
+                    },
+                )
+            });
+        }
         Command::DeleteThread { context, id } => {
             if !context_matches(state, &context) {
                 return refuse_stale(reply);

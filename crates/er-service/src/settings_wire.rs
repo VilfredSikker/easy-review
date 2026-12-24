@@ -257,6 +257,9 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::ClearUiAnnotationsForPage { .. }
         | wire::Command::ClearUiAnnotations { .. }
         | wire::Command::UpdateUiAnnotationAnchors { .. }
+        | wire::Command::DeleteBrowserAnnotation { .. }
+        | wire::Command::ClearBrowserAnnotations { .. }
+        | wire::Command::UpdateBrowserAnnotationAnchors { .. }
         | wire::Command::ArenaStart { .. }
         | wire::Command::ArenaValidateFindings { .. }
         | wire::Command::ArenaAcceptFindings { .. }

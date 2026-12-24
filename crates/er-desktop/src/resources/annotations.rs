@@ -123,7 +123,7 @@ pub fn screenshot(
 
 /// The content a listed tab's workspace published; none, with a load
 /// posted, while nothing has loaded.
-fn loaded(
+pub(super) fn loaded(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
 ) -> Result<Option<Arc<TabContent>>, ErError> {
