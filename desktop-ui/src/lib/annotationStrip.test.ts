@@ -8,6 +8,7 @@ import {
   STRIP_HINT,
   noteBytes,
   selectionTarget,
+  shouldTakeFocus,
   targetLabel,
   targetLost,
   type StripDeps,
@@ -66,7 +67,10 @@ function draft(id = "draft-1"): BrowserDraftView {
 
 const ACK: Ack = { changed: [{ key: { kind: "view", tab: TAB }, version: 9 }], created: "draft-1" };
 
-function harness(reply: (command: Command) => Promise<Ack> = async () => ACK) {
+function harness(
+  reply: (command: Command) => Promise<Ack> = async () => ACK,
+  extra: Partial<StripDeps> = {},
+) {
   const sent: Command[] = [];
   const cleared: number[] = [];
   const exited: number[] = [];
@@ -81,12 +85,14 @@ function harness(reply: (command: Command) => Promise<Ack> = async () => ACK) {
       waited.push(version);
     },
     painted: () => VIEW,
-    page: () => "http://localhost:5173/form.html",
+    stored: () => false,
+    mayTakeFocus: () => true,
     focusShell: async () => {
       focused += 1;
     },
     clearSelection: (tab) => cleared.push(tab),
     exitAnnotate: (tab) => exited.push(tab),
+    ...extra,
   };
   return { strip: new AnnotationStrip(deps), sent, cleared, exited, waited, focused: () => focused };
 }
@@ -115,7 +121,7 @@ describe("AnnotationStrip", () => {
     if (!target) throw new Error("no target");
     expect(await strip.select(TAB, select(), target, null)).toBe("opened");
     expect(sent).toEqual([
-      { kind: "open_browser_draft", tab: TAB, view: VIEW, generation: 2, document: 5, page: "http://localhost:5173/form.html", target, replace: false },
+      { kind: "open_browser_draft", tab: TAB, view: VIEW, generation: 2, document: 5, target, replace: false },
     ]);
     expect(waited).toEqual([9]);
     expect(focused()).toBe(1);
@@ -216,6 +222,76 @@ describe("AnnotationStrip", () => {
     expect(sent).toEqual([]);
   });
 
+  it("does not take the keyboard from another shell field when a selection arrives", async () => {
+    const { strip, focused } = harness(undefined, { mayTakeFocus: () => false });
+    const target = selectionTarget(select(), { width: 1000, height: 700 });
+    if (!target) throw new Error("no target");
+    expect(await strip.select(TAB, select(), target, null)).toBe("opened");
+    expect(focused()).toBe(0);
+    expect(strip.state(TAB).focus).toBe(0);
+  });
+
+  it("treats a save whose reply was lost as saved once its row is stored", async () => {
+    const { strip, cleared } = harness(
+      async () => {
+        throw new Error("This note is no longer open");
+      },
+      { stored: (_tab, id) => id === "ui-abc-1" },
+    );
+    strip.setText(TAB, "Label is cut off");
+    expect(await strip.save(TAB, draft())).toBe(true);
+    expect(strip.state(TAB).error).toBeNull();
+    expect(strip.text(TAB)).toBe("");
+    expect(cleared).toEqual([TAB]);
+  });
+
+  it("gives up on a save that never answers and offers Retry with the text kept", async () => {
+    const { strip } = harness(() => new Promise<Ack>(() => {}), { saveTimeoutMs: 20 });
+    strip.setText(TAB, "Label is cut off");
+    expect(await strip.save(TAB, draft())).toBe(false);
+    expect(strip.state(TAB).saving).toBe(false);
+    expect(strip.state(TAB).error).toContain("Retry");
+    expect(strip.text(TAB)).toBe("Label is cut off");
+  });
+
+  it("ignores Discard and Replace while a save is in flight", async () => {
+    let finish: (ack: Ack) => void = () => {};
+    const { strip, sent } = harness((command) =>
+      command.kind === "save_browser_draft" ? new Promise<Ack>((resolve) => (finish = resolve)) : Promise.resolve(ACK),
+    );
+    const target = selectionTarget(region(), { width: 800, height: 600 });
+    if (!target) throw new Error("no target");
+    await strip.select(TAB, region(), target, draft());
+    strip.setText(TAB, "Label is cut off");
+    const saving = strip.save(TAB, draft());
+    await strip.discard(TAB, draft());
+    expect(await strip.replace(TAB)).toBe("refused");
+    expect(strip.text(TAB)).toBe("Label is cut off");
+    finish({ changed: [], created: "ui-abc-1" });
+    expect(await saving).toBe(true);
+    expect(sent.map((command) => command.kind)).toEqual(["save_browser_draft"]);
+  });
+
+  it("forgets the text and state of a closed tab", () => {
+    const { strip } = harness();
+    strip.setText(TAB, "Label is cut off");
+    strip.setText(4, "Wrong total");
+    strip.expand(4);
+    strip.retain([TAB]);
+    expect(strip.text(TAB)).toBe("Label is cut off");
+    expect(strip.text(4)).toBe("");
+    expect(strip.state(4).focus).toBe(0);
+  });
+
+  it("takes focus unless the reviewer is typing in another shell field", () => {
+    const field = (tagName: string, testid?: string) =>
+      ({ tagName, isContentEditable: false, dataset: testid ? { testid } : {} }) as unknown as Element;
+    expect(shouldTakeFocus(false, field("INPUT"))).toBe(true);
+    expect(shouldTakeFocus(true, field("BODY"))).toBe(true);
+    expect(shouldTakeFocus(true, field("INPUT"))).toBe(false);
+    expect(shouldTakeFocus(true, field("TEXTAREA", "strip-note"))).toBe(true);
+  });
+
   it("keeps each tab's text apart, outside any component", () => {
     const { strip } = harness();
     strip.setText(TAB, "Label is cut off");
@@ -266,9 +342,15 @@ describe("AnnotationStrip.svelte", () => {
     expect(src).not.toMatch(/invoke\(/);
   });
 
-  it("handles Escape itself so the page and the shell's own Escape never see it twice", () => {
-    expect(src).toContain('e.key === "Escape"');
-    expect(src).toContain("e.stopPropagation()");
-    expect(src).toContain("annotationStrip.escape(tab, draft)");
+  it("leaves Escape in the note field to the shell's one Escape handler", () => {
+    const keydown = src.slice(src.indexOf("function onNoteKeydown"), src.indexOf("function save()"));
+    expect(keydown).not.toContain("Escape");
+  });
+
+  it("disables Discard and Replace while a save is in flight", () => {
+    for (const id of ["strip-replace", "strip-discard"]) {
+      const at = src.indexOf(`data-testid="${id}"`);
+      expect(src.slice(src.lastIndexOf("<button", at), at)).toContain("disabled={strip.saving}");
+    }
   });
 });

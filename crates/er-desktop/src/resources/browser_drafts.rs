@@ -16,7 +16,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             view,
             generation,
             document,
-            page,
             target,
             replace,
         } => open(
@@ -26,7 +25,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
                 generation,
                 document,
                 view,
-                page,
                 target: *target,
                 replace,
             },

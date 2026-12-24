@@ -7,6 +7,7 @@ pub mod app_owner {
         mod wiring;
     }
 }
+pub mod app_shortcuts;
 pub mod arena_service;
 pub mod browser_children;
 pub mod browser_drafts;

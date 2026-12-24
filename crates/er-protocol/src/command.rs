@@ -449,7 +449,6 @@ pub enum Command {
         generation: u64,
         #[ts(type = "number")]
         document: u64,
-        page: String,
         target: Box<BrowserDraftTarget>,
         #[serde(default)]
         replace: bool,

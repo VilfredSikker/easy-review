@@ -4,13 +4,13 @@ use er_protocol::{
     BrowserDraftTarget, BrowserDraftView, PaintedView, MAX_NOTE_BYTES, MAX_STRING_BYTES,
 };
 use er_service::front_end::TabKey;
+use url::Url;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenDraft {
     pub generation: u64,
     pub document: u64,
     pub view: PaintedView,
-    pub page: String,
     pub target: BrowserDraftTarget,
     pub replace: bool,
 }
@@ -56,13 +56,17 @@ impl BrowserDrafts {
     pub fn open(
         &mut self,
         tab: TabKey,
-        page: (u64, u64),
+        at: (u64, u64),
+        page: Option<&str>,
         open: OpenDraft,
     ) -> Result<&BrowserDraftView, DraftRefusal> {
-        if (open.generation, open.document) != page {
+        let Some(page) = page.filter(|_| (open.generation, open.document) == at) else {
             return Err(DraftRefusal::PageMoved);
-        }
-        if open.target.validate().is_err() || open.page.len() > MAX_STRING_BYTES {
+        };
+        let Some(page) = page_key(page).filter(|page| page.len() <= MAX_STRING_BYTES) else {
+            return Err(DraftRefusal::PageMoved);
+        };
+        if open.target.validate().is_err() {
             return Err(DraftRefusal::InvalidTarget);
         }
         if self.drafts.contains_key(&tab) && !open.replace {
@@ -74,7 +78,7 @@ impl BrowserDrafts {
             generation: open.generation,
             document: open.document,
             view: open.view,
-            page: open.page,
+            page,
             target: open.target,
             client_id: client_id(self.opened),
         };
@@ -145,11 +149,42 @@ fn client_id(seq: u64) -> String {
     format!("ui-{nanos:x}-{:x}-{seq}", std::process::id())
 }
 
+pub fn page_key(url: &str) -> Option<String> {
+    let real = if let Some(rest) = url.strip_prefix("erps://") {
+        format!("https://{rest}")
+    } else if let Some(rest) = url.strip_prefix("erp://") {
+        format!("http://{rest}")
+    } else {
+        url.to_string()
+    };
+    let parsed = Url::parse(&real).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let port = parsed
+        .port()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
+    let route = parsed
+        .fragment()
+        .and_then(|fragment| fragment.strip_prefix('/'))
+        .map(|rest| format!("/{rest}"))
+        .unwrap_or_default();
+    Some(format!(
+        "{}://{host}{port}{}{route}",
+        parsed.scheme(),
+        parsed.path()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use er_protocol::{BrowserLocator, BrowserRect, BrowserSize};
 
     use super::*;
+
+    const PAGE: &str = "http://localhost:5173/form.html";
 
     fn view(mode: &str) -> PaintedView {
         PaintedView {
@@ -189,7 +224,6 @@ mod tests {
             generation: 1,
             document,
             view: view("branch"),
-            page: "http://localhost:5173/form.html".into(),
             target: target(selector),
             replace: false,
         }
@@ -197,7 +231,7 @@ mod tests {
 
     fn opened(drafts: &mut BrowserDrafts, tab: TabKey, open: OpenDraft) -> BrowserDraftView {
         drafts
-            .open(tab, (1, open.document), open)
+            .open(tab, (1, open.document), Some(PAGE), open)
             .unwrap_or_else(|e| panic!("{e:?}"))
             .clone()
     }
@@ -209,7 +243,9 @@ mod tests {
         let first = opened(&mut drafts, tab, opening("#save", 3));
         assert!(first.client_id.starts_with("ui-"), "{}", first.client_id);
         assert_eq!(
-            drafts.open(tab, (1, 3), opening("#cancel", 3)).err(),
+            drafts
+                .open(tab, (1, 3), Some(PAGE), opening("#cancel", 3))
+                .err(),
             Some(DraftRefusal::AlreadyOpen)
         );
         assert_eq!(drafts.get(tab), Some(&first), "nothing re-targets silently");
@@ -230,6 +266,50 @@ mod tests {
     }
 
     #[test]
+    fn the_page_comes_from_the_committed_url_keyed_as_the_ui_keys_it() {
+        let key = |url: &str| page_key(url);
+        assert_eq!(
+            key("http://LocalHost:5173/form.html?step=2#total").as_deref(),
+            Some("http://localhost:5173/form.html")
+        );
+        assert_eq!(
+            key("erp://localhost:5173/app#/ledger/7").as_deref(),
+            Some("http://localhost:5173/app/ledger/7")
+        );
+        assert_eq!(
+            key("erps://northwind.test#/").as_deref(),
+            Some("https://northwind.test//")
+        );
+        assert_eq!(
+            key("https://northwind.test:443/").as_deref(),
+            Some("https://northwind.test/")
+        );
+        assert_eq!(key("about:blank"), None);
+        assert_eq!(key("file:///etc/hosts"), None);
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        assert_eq!(
+            drafts.open(tab, (1, 3), None, opening("#save", 3)).err(),
+            Some(DraftRefusal::PageMoved)
+        );
+        assert_eq!(
+            drafts
+                .open(tab, (1, 3), Some("about:blank"), opening("#save", 3))
+                .err(),
+            Some(DraftRefusal::PageMoved)
+        );
+        let open = drafts
+            .open(
+                tab,
+                (1, 3),
+                Some("http://localhost:5173/form.html?evil=1"),
+                opening("#save", 3),
+            )
+            .map(|draft| draft.page.clone());
+        assert_eq!(open.as_deref(), Ok(PAGE));
+    }
+
+    #[test]
     fn discard_removes_only_the_named_draft() {
         let mut drafts = BrowserDrafts::default();
         let tab = TabKey::next();
@@ -245,13 +325,15 @@ mod tests {
         let mut drafts = BrowserDrafts::default();
         let tab = TabKey::next();
         assert_eq!(
-            drafts.open(tab, (1, 4), opening("#save", 3)).err(),
+            drafts
+                .open(tab, (1, 4), Some(PAGE), opening("#save", 3))
+                .err(),
             Some(DraftRefusal::PageMoved)
         );
         let mut far = opening("#save", 4);
         far.target.rect.left = f64::INFINITY;
         assert_eq!(
-            drafts.open(tab, (1, 4), far).err(),
+            drafts.open(tab, (1, 4), Some(PAGE), far).err(),
             Some(DraftRefusal::InvalidTarget)
         );
         assert_eq!(drafts.get(tab), None);

@@ -131,7 +131,12 @@ impl DesktopViewState {
         let nav = self.nav(key);
         let draft = self
             .drafts
-            .open(key, (nav.generation, nav.document), open)?
+            .open(
+                key,
+                (nav.generation, nav.document),
+                nav.committed_url.as_deref(),
+                open,
+            )?
             .clone();
         Ok((draft, self.touch(key)))
     }
@@ -507,7 +512,6 @@ mod tests {
             generation: nav.generation,
             document: nav.document,
             view: er_protocol::PaintedView::default(),
-            page: page.into(),
             target: er_protocol::BrowserDraftTarget {
                 locator: None,
                 description: None,

@@ -73,16 +73,34 @@ const IDLE: StripTab = {
   focus: 0,
 };
 
+export const SAVE_TIMEOUT_MS = 15_000;
+
+export function shouldTakeFocus(shellFocused: boolean, active: Element | null): boolean {
+  if (!shellFocused || active === null) return true;
+  const field = ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || (active as HTMLElement).isContentEditable === true;
+  return !field || (active as HTMLElement).dataset?.testid === "strip-note";
+}
+
 export type EscapeStep = "keep_target" | "collapse" | "exit";
 
 export interface StripDeps {
   send: (command: Command) => Promise<Ack>;
   whenAt: (key: ResourceKey, version: number) => Promise<void>;
   painted: (tab: TabKey) => PaintedView | null;
-  page: () => string;
+  stored: (tab: TabKey, id: string) => boolean;
+  mayTakeFocus: () => boolean;
   focusShell: () => Promise<void>;
   clearSelection: (tab: TabKey) => void;
   exitAnnotate: (tab: TabKey) => void;
+  saveTimeoutMs?: number;
+}
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("The save did not answer; press Retry")), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 function errorText(e: unknown): string {
@@ -150,7 +168,6 @@ export class AnnotationStrip {
         view,
         generation: at.generation,
         document: at.document,
-        page: this.deps.page(),
         target,
         replace,
       });
@@ -160,15 +177,16 @@ export class AnnotationStrip {
       this.patch(tab, { opening: false, replacing: null });
       return "refused";
     }
-    const focus = this.state(tab).focus + 1;
+    const take = this.deps.mayTakeFocus();
+    const focus = this.state(tab).focus + (take ? 1 : 0);
     this.patch(tab, { ...IDLE, targetState: "resolved", focus });
-    await this.deps.focusShell().catch(() => {});
+    if (take) await this.deps.focusShell().catch(() => {});
     return "opened";
   }
 
   async replace(tab: TabKey): Promise<"opened" | "refused"> {
     const pending = this.state(tab).replacing;
-    if (pending === null) return "refused";
+    if (pending === null || this.state(tab).saving) return "refused";
     return this.open(tab, pending.target, pending, true);
   }
 
@@ -179,6 +197,7 @@ export class AnnotationStrip {
   }
 
   async discard(tab: TabKey, draft: BrowserDraftView | null): Promise<void> {
+    if (this.state(tab).saving) return;
     this.texts.delete(tab);
     this.tabs.delete(tab);
     this.deps.clearSelection(tab);
@@ -204,16 +223,26 @@ export class AnnotationStrip {
     }
     this.patch(tab, { saving: true, error: null });
     try {
-      const ack = await this.deps.send({ kind: "save_browser_draft", tab, view, draft: draft.draft, text });
-      await this.settled(ack);
+      const sending = this.deps
+        .send({ kind: "save_browser_draft", tab, view, draft: draft.draft, text })
+        .then((ack) => this.settled(ack));
+      await within(sending, this.deps.saveTimeoutMs ?? SAVE_TIMEOUT_MS);
     } catch (e) {
-      this.patch(tab, { saving: false, error: errorText(e) });
-      return false;
+      if (!this.deps.stored(tab, draft.client_id)) {
+        this.patch(tab, { saving: false, error: errorText(e) });
+        return false;
+      }
     }
     this.texts.delete(tab);
     this.tabs.delete(tab);
     this.deps.clearSelection(tab);
     return true;
+  }
+
+  retain(open: readonly TabKey[]): void {
+    const keep = new Set(open);
+    for (const tab of [...this.texts.keys()]) if (!keep.has(tab)) this.texts.delete(tab);
+    for (const tab of [...this.tabs.keys()]) if (!keep.has(tab)) this.tabs.delete(tab);
   }
 
   escape(tab: TabKey, draft: BrowserDraftView | null): EscapeStep {

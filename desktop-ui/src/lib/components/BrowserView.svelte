@@ -31,7 +31,7 @@
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import AnnotationStrip from "./AnnotationStrip.svelte";
-  import { annotationStrip } from "$lib/stores/annotationStrip";
+  import { annotationStrip } from "$lib/stores/annotationStrip.svelte";
   import { selectionTarget } from "$lib/annotationStrip";
   import { stringField } from "$lib/browserPayload";
   import {

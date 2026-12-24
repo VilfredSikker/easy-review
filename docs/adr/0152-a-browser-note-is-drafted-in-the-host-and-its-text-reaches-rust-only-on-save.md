@@ -14,11 +14,14 @@ A saved note is deleted only from the Comments list, in the main webview. ADR 01
 
 The runtime reports the draft's target in `anchor_update` under the reserved id `selection`, with no rect, so the strip can say that the target left the page. The UI writes anchor state only for ids in the markers it sent, so this id is never stored. The host adds one typed message, `scroll_to_marker`, which names the document and a marker id and nothing else.
 
+The page runtime's keys never reach the shell, so ⌘B, ⇧⌘B and ⇧⌘E (cycle the browser layout, toggle the full-screen browser, open the export view) are View menu items with those accelerators on macOS. As with the tab keys (ADR 0125), a menu accelerator is the only key path that reaches the app from every webview. The shell arms one `Channel` with `app_shortcuts_listen`, which only the main webview may call. A pick is sent over it, and the shell runs the same function its own Ctrl handlers run. The shell's keydown leaves the ⌘ forms unhandled, so WebKit hands them to the menu and they act once. Escape gets no menu item, although the page once forwarded it to close the shell's overlays. A menu accelerator would take Escape from every field and from the runtime's own step-back. A modal parks the page (ADR 0147), so while the page has focus no shell overlay is open to close. On Windows and Linux the items have no accelerator: there the shell's Ctrl handlers act only while the shell has focus, as before. Whether a menu accelerator reaches the app from a focused WebView2 or WebKitGTK child is unproven, and the Ctrl form must not act twice.
+
 ## Considered Options
 
 - **Keep the text in Rust as it is typed.** A save after a crash could then recover it, but every keystroke would cross IPC, and the reviewer's unsaved words would sit in the backend.
 - **Keep the in-page composer.** The page could read and forge the note (ADR 0151).
 - **Keep the page's delete ask with a host confirm (ADR 0128).** Nothing in the page draws a pin to ask from.
+- **Have the runtime forward the page's shortcuts in the envelope.** On Windows and Linux a page-world page could then forge them.
 
 ## Consequences
 

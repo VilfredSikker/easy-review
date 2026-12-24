@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { annotationStrip } from "$lib/stores/annotationStrip";
+  import { annotationStrip } from "$lib/stores/annotationStrip.svelte";
   import { MAX_NOTE_BYTES, STRIP_HINT, noteBytes, targetLabel, targetLost } from "$lib/annotationStrip";
   import { registerAnnotationStripDismiss } from "$lib/stores/keyboard";
   import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView";
@@ -38,13 +38,6 @@
   });
 
   function onNoteKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      annotationStrip.escape(tab, draft);
-      noteEl?.blur();
-      return;
-    }
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft !== null) {
       e.preventDefault();
       e.stopPropagation();
@@ -86,8 +79,9 @@
       <span class="flex-1"></span>
       <button
         type="button"
-        class="px-2 py-0.5 rounded bg-accent text-on-accent hover:opacity-90 shrink-0"
+        class="px-2 py-0.5 rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40 shrink-0"
         onclick={() => void annotationStrip.replace(tab)}
+        disabled={strip.saving}
         data-testid="strip-replace"
       >
         Replace
@@ -146,8 +140,9 @@
         </button>
         <button
           type="button"
-          class="px-2 py-0.5 rounded hover:bg-hover text-muted hover:text-error"
+          class="px-2 py-0.5 rounded hover:bg-hover text-muted hover:text-error disabled:opacity-40"
           onclick={() => void annotationStrip.discard(tab, draft)}
+          disabled={strip.saving}
           data-testid="strip-discard"
         >
           Discard

@@ -2,7 +2,7 @@
 
 _Area: front-ends._
 _Amends ADRs 0128, 0136 and 0149._
-_Amended by ADR 0152: the host also sends `scroll_to_marker`, the runtime reports the draft's target as the anchor `selection`, and the host editor saves the selection._
+_Amended by ADR 0152: the host also sends `scroll_to_marker`, the runtime reports the draft's target as the anchor `selection`, the host editor saves the selection, and the app menu carries ⌘B, ⇧⌘B and ⇧⌘E while the page has focus._
 
 The annotation script ran in the page's own JavaScript world, so a page could switch it off, call its channel to the app with any text, and fake the clicks it reported. On macOS the runtime (`crates/er-desktop/src/page_runtime.js`) now runs in a WebKit content world named `er-annotation`, at document start and in the main frame only, and posts only to an `erAnnotation` message handler that exists in that world. The page shares the DOM with it but not the globals, so it should not be able to see the runtime, call its handler or replace the functions the runtime calls. That isolation is WebKit's documented behaviour and is not yet proven in the review child: it holds once ER-23's Mac run passes. The handler hands Rust the frame's `isMainFrame`, and a subframe's message is dropped. Because that handler is the only trusted way in, macOS pages hold no Tauri capability at all (`browser-remote.json` names only `windows` and `linux`), and `browser_host_message` drops every call on macOS as `page_world`, so a capability added back by mistake still opens nothing.
 

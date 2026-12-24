@@ -143,7 +143,7 @@ mod tests {
                 if draft == "draft-1" && text == "Too tight"
         ));
         let open: crate::Command = serde_json::from_str(
-            r#"{"kind":"open_browser_draft","tab":3,"view":{"repo_root":"/r","pr_number":null,"branch":"main","mode":"branch"},"generation":2,"document":5,"page":"http://localhost:5173/","target":{"locator":null,"description":null,"rect":{"left":0,"top":0,"width":5,"height":5},"dom_context":null,"limitation":"cross_origin_frame","viewport":{"width":800,"height":600}}}"#,
+            r#"{"kind":"open_browser_draft","tab":3,"view":{"repo_root":"/r","pr_number":null,"branch":"main","mode":"branch"},"generation":2,"document":5,"target":{"locator":null,"description":null,"rect":{"left":0,"top":0,"width":5,"height":5},"dom_context":null,"limitation":"cross_origin_frame","viewport":{"width":800,"height":600}}}"#,
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(

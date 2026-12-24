@@ -1,3 +1,4 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
@@ -21,7 +22,7 @@ import { rightRail } from "$lib/stores/rightRail.svelte";
 import { reviewPage, type ReviewPage } from "./reviewPage.svelte";
 import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
-import { isMenuOwnedKey } from "$lib/menuOwnedKeys";
+import { isAppShortcutAction, isMenuOwnedKey, type AppShortcutAction } from "$lib/menuOwnedKeys";
 
 /** Bare digits pick the review page, in the order the shell lists them. */
 const REVIEW_PAGE_KEYS: Partial<Record<string, ReviewPage>> = { "1": "overview", "2": "tour", "3": "diff" };
@@ -210,6 +211,32 @@ function handleEscape(e: KeyboardEvent): boolean {
   return false;
 }
 
+export function runAppShortcut(action: AppShortcutAction, { inField, modalOpen }: Pick<KeyContext, "inField" | "modalOpen">): boolean {
+  switch (action) {
+    case "browser-cycle":
+      if (inField && !modalOpen) return false;
+      void browser.cycleLayout();
+      return true;
+    case "browser-fullscreen":
+      if (inField) return false;
+      void browser.setLayout(browser.layout === "fullscreen" ? "hidden" : "fullscreen");
+      return true;
+    case "export-review":
+      openExportReviewView();
+      return true;
+  }
+}
+
+function isField(el: Element | null): boolean {
+  if (el === null) return false;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || (el as HTMLElement).isContentEditable === true;
+}
+
+export function runMenuShortcut(action: AppShortcutAction): void {
+  const inField = document.hasFocus() && isField(document.activeElement);
+  runAppShortcut(action, { inField, modalOpen: !!document.querySelector("[data-modal]") });
+}
+
 function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
   if (!withMod(e) || e.shiftKey || inField || !/^[1-9]$/.test(e.key)) return false;
   const tabIdx = parseInt(e.key, 10) - 1;
@@ -243,23 +270,14 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
     refHighlight.openSearch(diffSelectionPrefill());
     return true;
   },
-  (e, { inField }) => {
-    if (!withMod(e) || e.shiftKey || !isLetter(e, "b")) return false;
-    if (inField && !document.querySelector("[data-modal]")) return false;
-    e.preventDefault();
-    void browser.cycleLayout();
+  (e, ctx) => {
+    if (!withMod(e) || !isLetter(e, "b")) return false;
+    if (runAppShortcut(e.shiftKey ? "browser-fullscreen" : "browser-cycle", ctx)) e.preventDefault();
     return true;
   },
-  (e, { inField }) => {
-    if (!withMod(e) || !e.shiftKey || !isLetter(e, "b") || inField) return false;
-    e.preventDefault();
-    void browser.setLayout(browser.layout === "fullscreen" ? "hidden" : "fullscreen");
-    return true;
-  },
-  (e) => {
+  (e, ctx) => {
     if (!withMod(e) || !e.shiftKey || !isLetter(e, "e")) return false;
-    e.preventDefault();
-    openExportReviewView();
+    if (runAppShortcut("export-review", ctx)) e.preventDefault();
     return true;
   },
   (e) => {
@@ -359,7 +377,16 @@ function handleBareKey(e: KeyboardEvent) {
   }
 }
 
+function listenMenuShortcuts(): void {
+  const channel = new Channel<string>();
+  channel.onmessage = (action) => {
+    if (isAppShortcutAction(action)) runMenuShortcut(action);
+  };
+  invoke("app_shortcuts_listen", { onPick: channel }).catch(() => {});
+}
+
 export function initKeyboard(): () => void {
+  listenMenuShortcuts();
   function handler(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
     const inField =

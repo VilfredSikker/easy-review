@@ -6,6 +6,7 @@ use er_service::front_end::TabKey;
 
 use super::annotation_write_tests::view;
 use super::diff_command_tests::{send, with_tab};
+use crate::browser_nav::NavEvent;
 use crate::state::DesktopState;
 
 const PAGE: &str = "http://localhost:5173/form.html";
@@ -34,13 +35,23 @@ fn target() -> BrowserDraftTarget {
     }
 }
 
-fn open(key: TabKey, painted: PaintedView) -> Command {
+fn committed(state: &DesktopState, key: TabKey, url: &str) -> (u64, u64) {
+    let mut view = state.view.lock().unwrap_or_else(|e| panic!("{e}"));
+    let nav = view.nav(key);
+    if nav.committed_url.is_none() {
+        view.apply_nav(key, nav.generation, NavEvent::Committed { url: url.into() });
+    }
+    let nav = view.nav(key);
+    (nav.generation, nav.document)
+}
+
+fn open(state: &DesktopState, key: TabKey, painted: PaintedView) -> Command {
+    let (generation, document) = committed(state, key, "http://localhost:5173/form.html?step=2");
     Command::OpenBrowserDraft {
         tab: er_service::wire_tab_key(key),
         view: painted,
-        generation: 0,
-        document: 0,
-        page: PAGE.into(),
+        generation,
+        document,
         target: Box::new(target()),
         replace: false,
     }
@@ -76,7 +87,11 @@ fn rows(state: &DesktopState, key: TabKey) -> Vec<er_protocol::UiAnnotation> {
 }
 
 fn opened(state: &DesktopState, key: TabKey) -> BrowserDraftView {
-    let ack = send(state, "open_browser_draft", open(key, view(state, key)));
+    let ack = send(
+        state,
+        "open_browser_draft",
+        open(state, key, view(state, key)),
+    );
     assert!(ack.is_ok(), "{ack:?}");
     let draft = shown(state, key).unwrap_or_else(|| panic!("no draft in view(tab)"));
     assert_eq!(
@@ -198,7 +213,11 @@ fn a_note_over_8_kib_is_refused() {
 fn discard_removes_the_draft_and_a_second_open_needs_replace() {
     with_tab(|state, (key, _)| {
         let draft = opened(state, key);
-        let again = send(state, "open_browser_draft", open(key, view(state, key)));
+        let again = send(
+            state,
+            "open_browser_draft",
+            open(state, key, view(state, key)),
+        );
         assert_eq!(again.err().map(|e| e.kind), Some(ErErrorKind::Refused));
         let discard = Command::DiscardBrowserDraft {
             tab: er_service::wire_tab_key(key),
