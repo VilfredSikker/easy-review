@@ -439,12 +439,22 @@ fn a_v1_record_over_a_v2_bound_is_clamped_into_a_valid_record() {
     big.dom_context = Some(serde_json::json!({"html": "d".repeat(MAX_DOM_CONTEXT_BYTES)}));
     big.author = "Da\0na".to_string();
     big.bbox = [-2.0e9, 3.0e9, -5.0, 4.0e9];
+    let mut origin = legacy(3);
+    origin.url = format!(
+        "https://user:{}é{}@ledger.northwind.test/a",
+        "o".repeat(MAX_URL_BYTES - 14),
+        "o".repeat(1024)
+    );
     let mut nul = legacy(2);
     nul.text = "a\0b".to_string();
 
     let mut n = 0;
     let file = import_legacy(
-        vec![(big, ImageEvidence::None), (nul, ImageEvidence::None)],
+        vec![
+            (big, ImageEvidence::None),
+            (nul, ImageEvidence::None),
+            (origin, ImageEvidence::None),
+        ],
         || {
             n += 1;
             id(n)
@@ -480,6 +490,11 @@ fn a_v1_record_over_a_v2_bound_is_clamped_into_a_valid_record() {
     );
     let second = &file.annotations[1];
     assert_eq!((second.number, second.text.as_str()), (2, "ab"));
+    let third = &file.annotations[2];
+    assert_eq!(third.number, 3);
+    assert_eq!(third.page.origin.len(), MAX_URL_BYTES - 1);
+    assert!(!third.page.origin.contains(char::is_whitespace));
+    assert!(third.page.origin.starts_with("https://user:ooo"));
 }
 
 #[test]

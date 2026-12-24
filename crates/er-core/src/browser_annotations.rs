@@ -811,6 +811,18 @@ fn cut(value: String, max: usize) -> String {
     out
 }
 
+fn truncate(value: String, max: usize) -> String {
+    let value = no_nul(value);
+    if value.len() <= max {
+        return value;
+    }
+    let mut end = max;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value.get(..end).unwrap_or_default().to_string()
+}
+
 fn kept(value: Option<String>, max: usize) -> Option<String> {
     value
         .map(no_nul)
@@ -836,7 +848,7 @@ fn clamp_extent(value: f64) -> f64 {
 fn legacy_page(url: &str) -> PageIdentity {
     let page = PageIdentity::from_url(&no_nul(url.to_string()));
     PageIdentity {
-        origin: cut(
+        origin: truncate(
             page.origin.chars().filter(|c| !c.is_whitespace()).collect(),
             MAX_URL_BYTES,
         ),
