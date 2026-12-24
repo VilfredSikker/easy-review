@@ -11,7 +11,7 @@ const views: Record<string, unknown> = {
   },
   view: {
     kind: "view",
-    browser: { url: "https://example.com/", layout: "split", split_ratio: 0.45, annotate_mode: false, show_tooltips: false },
+    browser: { url: "https://example.com/", layout: "split", split_ratio: 0.45, annotate_mode: false, show_tooltips: false, nav: { generation: 1, navigation: 1, document: 1, requested_url: null, committed_url: "https://example.com/", title: null, loading: false, can_go_back: false, can_go_forward: false, failure: null, opened_externally: null, popups_opened: 0 } },
   },
   ui_annotations: {
     kind: "ui_annotations",
