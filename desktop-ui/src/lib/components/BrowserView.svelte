@@ -21,7 +21,7 @@
     browserPresent,
     browserSendToPage,
     browserSetAnnotateMode,
-    listenBrowserMessages,
+    listenBrowserRuntime,
     type PaneRect,
   } from "$lib/stores/browserHost";
   import {
@@ -32,6 +32,7 @@
     popupNoticeKey,
     type PaneFailure,
   } from "$lib/browserPane";
+  import { acceptsRuntimeMessage, runtimeRecord } from "$lib/browserRuntime";
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
   import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -878,7 +879,10 @@
 
   onMount(() => {
     if (browser.annotateMode) markWaitingForReadiness();
-    void listenBrowserMessages((payload) => {
+    void listenBrowserRuntime((message) => {
+      if (!acceptsRuntimeMessage(message, activeTab, nav.generation)) return;
+      const payload = runtimeRecord(message);
+      if (payload === null) return;
       handleBrowserPayload(payload);
       if ((payload as { __er_ready?: boolean }).__er_ready) {
         onPaneReady();

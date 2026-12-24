@@ -1,8 +1,7 @@
 //! Per-tab native child webviews for the review browser.
 //!
 //! Loads real `http://localhost` URLs so WKWebView handles auth redirects and cookies.
-//! The main window webview stays on top with a transparent browser pane; annotation
-//! UI receives messages via `browser://message` events.
+//! The main window webview stays on top with a transparent browser pane.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -16,14 +15,18 @@ use crate::browser_nav::{
     normalize_address, popup_opens, same_navigation_target, AddressError, NavEvent,
 };
 use crate::browser_presentation::{Present, Presentation, PresentationOwner};
-use crate::browser_registry::BrowserRegistry;
+use crate::browser_messages::{
+    current_document, decode_inbound, document_answer, route, Inbound, PageState, Routed,
+    BROWSER_RUNTIME_EVENT,
+};
+use crate::browser_registry::{BrowserRegistry, Sender};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
 use url::Url;
 
-use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
+use crate::frame_script::FRAME_SCRIPT;
 
 #[derive(Default)]
 pub struct BrowserWebviewState {
@@ -126,18 +129,61 @@ fn on_review_page_loaded(
     if inject_frame_script(wv).is_err() {
         return;
     }
+    announce_ready(app, wv.label(), url.as_str());
     let active = browser_state.tab_annotate_mode(key);
     let _ = sync_annotate_mode_to_page(wv, active);
-    if !speaks_for_active_tab(app, wv.label()) {
-        return;
-    }
-    announce_ready(app, wv.label(), url.as_str());
 }
 
 fn announce_ready(app: &AppHandle, label: &str, href: &str) {
-    let ready = serde_json::json!({ "__er_ready": true, "__er_host_inject": true, "href": href });
-    if let Some(ready) = relayed_payload(ready, committed_page(app, label).as_ref()) {
-        let _ = app.emit(BROWSER_MESSAGE_EVENT, ready);
+    let ready = Inbound::Frame {
+        doc: None,
+        message: er_protocol::FrameMessage::Ready {
+            href: href.to_string(),
+        },
+    };
+    receive(app, label, Ok(ready));
+}
+
+fn page_state(app: &AppHandle, sender: Sender, label: &str) -> Option<PageState> {
+    let Sender::Current { tab, generation } = sender else {
+        return None;
+    };
+    let desktop = app.try_state::<DesktopState>()?;
+    let nav = desktop.view.lock().ok()?.nav(tab);
+    let committed = app
+        .try_state::<BrowserWebviewState>()
+        .and_then(|state| state.committed_page(tab, label));
+    Some(PageState {
+        generation,
+        document: current_document(generation, nav.generation, nav.document),
+        committed,
+    })
+}
+
+pub fn receive(app: &AppHandle, label: &str, inbound: Result<Inbound, &'static str>) {
+    let sender = app
+        .try_state::<BrowserRegistry>()
+        .map_or(Sender::Unknown, |browsers| browsers.sender(label));
+    let page = page_state(app, sender, label);
+    match route(sender, page.as_ref(), inbound) {
+        Routed::Drop { reason, tab, kind } => {
+            log::info!(
+                target: "er.browser",
+                "er-desktop browser_message_dropped reason={reason} tab={} kind={}",
+                tab.map_or_else(|| "-".to_string(), |tab| tab.get().to_string()),
+                kind.unwrap_or("-"),
+            );
+        }
+        Routed::Deliver { message, answer } => {
+            if let Some(token) = answer {
+                if let Some(wv) = app.get_webview(label) {
+                    let _ = post_message_to_webview(&wv, &document_answer(&token));
+                }
+            }
+            if let Err(error) = app.emit(BROWSER_RUNTIME_EVENT, &message) {
+                log::warn!(target: "er.browser", "er-desktop browser_message_emit_failed error={error}");
+            }
+        }
     }
 }
 
@@ -264,16 +310,6 @@ fn navigated_unobserved(_: &AppHandle, _: &str) {}
 #[cfg(not(target_os = "macos"))]
 fn navigated_unobserved(app: &AppHandle, label: &str) {
     record_nav(app, label, NavEvent::CanGoForward { can: false });
-}
-
-fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
-    let (Some(browsers), Some(desktop)) = (
-        app.try_state::<BrowserRegistry>(),
-        app.try_state::<DesktopState>(),
-    ) else {
-        return false;
-    };
-    crate::browser_children::speaks_for_active_tab(&browsers, &desktop, label)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -807,42 +843,17 @@ pub fn reaches_page(
     }
 }
 
-// ADR 0136
-pub fn relayed_payload(
-    mut payload: serde_json::Value,
-    committed: Option<&Url>,
-) -> Option<serde_json::Value> {
-    if let Some(href) = payload.get_mut("href") {
-        let committed = committed?;
-        let claimed = href.as_str().and_then(|href| Url::parse(href).ok());
-        if claimed.is_none_or(|claimed| claimed.origin() != committed.origin()) {
-            *href = committed.as_str().into();
-        }
-    }
-    match payload.get("__er_annotate_off") {
-        None => Some(payload),
-        Some(serde_json::Value::Bool(true)) => {
-            Some(serde_json::json!({ "__er_annotate_off": true }))
-        }
-        Some(_) => None,
-    }
-}
-
-/// Called from the injected content script on a review browser page.
+// ADR 0149
 #[tauri::command]
 pub fn browser_host_message(
     app: AppHandle,
     webview: tauri::Webview,
-    payload: serde_json::Value,
+    message: Option<String>,
+    payload: Option<serde_json::Value>,
 ) -> Result<(), ErError> {
-    if !speaks_for_active_tab(&app, webview.label()) {
-        return Ok(());
-    }
-    let committed = committed_page(&app, webview.label());
-    let Some(payload) = relayed_payload(payload, committed.as_ref()) else {
-        return Ok(());
-    };
-    app.emit(BROWSER_MESSAGE_EVENT, payload).map_err(failed)
+    let inbound = decode_inbound(message.as_deref(), payload.as_ref());
+    receive(&app, webview.label(), inbound);
+    Ok(())
 }
 
 #[tauri::command]
@@ -868,54 +879,6 @@ pub fn browser_send_to_page(
 mod tests {
     use super::*;
     use crate::view_state::BrowserLayout;
-
-    #[test]
-    fn a_page_can_only_ask_annotation_to_end() {
-        let page = at("http://x/");
-        let relay = |payload| relayed_payload(payload, Some(&page));
-        let off = relay(serde_json::json!({
-            "__er_annotate_off": true, "tab": 7, "__er_set_annotate_mode": true
-        }));
-        assert_eq!(off, Some(serde_json::json!({ "__er_annotate_off": true })));
-        for refused in [
-            serde_json::json!({ "__er_annotate_off": false }),
-            serde_json::json!({ "__er_annotate_off": "true" }),
-            serde_json::json!({ "__er_annotate_off": 1 }),
-        ] {
-            assert_eq!(relay(refused), None);
-        }
-        let other = serde_json::json!({ "__er_location": true, "href": "http://x/" });
-        assert_eq!(relay(other.clone()), Some(other));
-    }
-
-    #[test]
-    fn a_page_cannot_claim_another_sites_address() {
-        let evil = at("https://evil.test/a");
-        for key in ["__er_ready", "__er_location"] {
-            for marker in [serde_json::json!(true), serde_json::json!(1)] {
-                let mut forged = serde_json::json!({ "href": "http://localhost:5173/" });
-                forged[key] = marker;
-                let relayed = relayed_payload(forged, Some(&evil)).unwrap_or_default();
-                assert_eq!(relayed["href"], "https://evil.test/a", "{key}");
-            }
-        }
-        for href in ["http://evil.test/a", "https://evil.test:8443/", "not a url"] {
-            let forged = serde_json::json!({ "__er_location": true, "href": href });
-            let relayed = relayed_payload(forged, Some(&evil)).unwrap_or_default();
-            assert_eq!(relayed["href"], "https://evil.test/a", "{href}");
-        }
-        let early = serde_json::json!({ "__er_ready": true, "href": "http://localhost:5173/" });
-        assert_eq!(relayed_payload(early, None), None);
-    }
-
-    #[test]
-    fn a_page_reports_its_own_route_changes() {
-        let page = at("http://localhost:5173/");
-        for href in ["http://localhost:5173/a?b=c", "http://localhost:5173/#/d"] {
-            let moved = serde_json::json!({ "__er_location": true, "href": href });
-            assert_eq!(relayed_payload(moved.clone(), Some(&page)), Some(moved));
-        }
-    }
 
     #[test]
     fn annotations_reach_only_the_site_they_were_saved_for() {
@@ -965,8 +928,6 @@ mod tests {
         assert!(FRAME_SCRIPT.contains("reportToHost({__er_pin_delete:true,id:id})"));
         assert!(!FRAME_SCRIPT.contains("delete_ui_annotation"));
         assert!(!FRAME_SCRIPT.contains("er_send"));
-        let ask = serde_json::json!({ "__er_pin_delete": true, "id": "ui-made-up" });
-        assert_eq!(relayed_payload(ask.clone(), None), Some(ask));
     }
 
     #[test]

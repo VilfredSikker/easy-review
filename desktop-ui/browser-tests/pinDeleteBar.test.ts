@@ -35,7 +35,7 @@ beforeEach(async () => {
 }, 60_000);
 
 async function raiseBar() {
-  await page.evaluate(() => Reflect.get(window, "emitPage")({ __er_pin_delete: true, id: "ann-1" }));
+  await page.evaluate(() => Reflect.get(window, "emitPage")({ kind: "pin_delete", id: "ann-1" }));
   await page.waitForSelector(BAR, { timeout: 2_000 });
 }
 

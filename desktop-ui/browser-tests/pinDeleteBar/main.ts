@@ -73,8 +73,9 @@ if (!target) throw new Error("no #app");
 mount(BrowserView, { target });
 
 Object.assign(window, {
-  emitPage(payload: unknown) {
-    for (const id of listeners.get("browser://message") ?? []) callbacks.get(id)?.({ event: "browser://message", id: 0, payload });
+  emitPage(body: unknown, document = 1) {
+    const payload = { tab: 1, generation: 1, document, message: { source: "frame", body } };
+    for (const id of listeners.get("er://browser-runtime") ?? []) callbacks.get(id)?.({ event: "er://browser-runtime", id: 0, payload });
   },
   page,
   push(kind: string, change: (value: { browser?: { url: string } }) => void = () => {}) {

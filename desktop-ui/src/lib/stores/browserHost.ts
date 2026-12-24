@@ -1,8 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-
-export const BROWSER_MESSAGE_EVENT = "browser://message";
+import { BROWSER_RUNTIME_EVENT } from "$lib/browserRuntime";
 
 export interface BrowserMenuState {
   tipsOn: boolean;
@@ -26,14 +26,10 @@ export async function browserMenu(
   await invoke("browser_menu", { x, y, state, onPick: channel });
 }
 
-export async function listenBrowserMessages(
-  handler: (payload: Record<string, unknown>) => void,
+export async function listenBrowserRuntime(
+  handler: (message: BrowserRuntimeMessage) => void,
 ): Promise<UnlistenFn> {
-  return listen<Record<string, unknown>>(BROWSER_MESSAGE_EVENT, (event) => {
-    if (event.payload && typeof event.payload === "object") {
-      handler(event.payload);
-    }
-  });
+  return listen<BrowserRuntimeMessage>(BROWSER_RUNTIME_EVENT, (event) => handler(event.payload));
 }
 
 export async function browserAttach(url: string, tab: TabKey): Promise<void> {

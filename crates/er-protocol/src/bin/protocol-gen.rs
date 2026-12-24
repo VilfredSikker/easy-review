@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use er_protocol::{
-    Ack, AvailableBranches, Branch, Branches, Command, ErError, ExportOptions, HandoffPacket,
+    Ack, AvailableBranches, Branch, Branches, BrowserRuntimeMessage, Command, ErError, ExportOptions, HandoffPacket,
     LineCommits, Notice, OpenSource, PageMessage, Project, ProjectReviewSettingsPatch, Projects,
     Resource, ResourceChanged, ResourceKey, ResourceVersion, TabKey, Tabs, Versioned,
 };
@@ -61,6 +61,7 @@ fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
     HandoffPacket::export_all(&cfg)?;
     ExportOptions::export_all(&cfg)?;
     PageMessage::export_all(&cfg)?;
+    BrowserRuntimeMessage::export_all(&cfg)?;
     Ok(())
 }
 

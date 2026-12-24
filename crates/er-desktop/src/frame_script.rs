@@ -4,7 +4,9 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
 
   try{if(window.location.protocol==='tauri:')return;}catch(_){}
 
+  var docToken=null;
   function reportToHost(payload){
+    if(docToken!==null)payload.__er_doc=docToken;
     function send(){
       try{
         var inv=window.__TAURI_INTERNALS__&&window.__TAURI_INTERNALS__.invoke;
@@ -789,6 +791,10 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
 
   function handleHostMessage(d){
     if(!d||typeof d!=='object')return;
+    if(d.v===1&&d.kind==='document'&&typeof d.doc==='string'){
+      docToken=d.doc;
+      return;
+    }
     if(d.__er_set_annotate_mode===true||d.__er_set_annotate_mode===false){
       setAnnotateActive(!!d.__er_set_annotate_mode);
       return;
@@ -857,5 +863,3 @@ pub const FRAME_SCRIPT: &str = r#"(function(){
     handleHostMessage(ev.data);
   });
 })();"#;
-
-pub const BROWSER_MESSAGE_EVENT: &str = "browser://message";
