@@ -1,6 +1,112 @@
-# Unreleased
+# Unreleased (1.0.0)
 
+## In plain terms
+
+- **What changed.** The terminal and desktop apps now run on one review service and store data in a new `v1` folder. Reviews keep your answers: a dismissed finding stays answered in later rounds, and comments and findings follow the code when the head moves. New in 1.0: repo setup, repo memory, a PR bot for GitHub Actions, the Log, and Copy as prompt. Agents run with fewer permissions, and quitting er stops them.
+- **What you need to do.** Read this list before you update.
+  - **Finish or copy what you have not posted.** 1.0 starts with empty storage. Reviews, questions, notes, reviewed marks and arena runs from 0.6 do not carry over. Push local GitHub comments to GitHub and copy the export of anything else you want to keep, using your current version (#435, #518, #421).
+  - **Set your settings again.** The old `config.toml` is not read, and neither is `~/.config/er/config.toml`. Settings now live in `~/Library/Application Support/easy-review/v1/` on macOS and `~/.local/share/easy-review/v1/` on Linux: `config.toml` for preferences and risk rules, `agents.toml` for agents and models. Your project list is imported once. The old files stay where they are (#413, #435, #453, #520).
+  - **Write risk rules in the new form.** `[importance.<repo>]` and the tiers `foundational`, `isolated` and `normal` are gone. Use `[risk.<repo>]` with `high`, `med`, `low` or `ai` (#415).
+  - **Do not carry these settings over.** `[agent] effort` (set effort in the AI Hub), `[commands].summary` (Generate summary is built in) and project auto-triage are no longer read. `ER_REPO_LOCAL` no longer puts data in `.er/` inside the repository (#413, #414, #499, #503).
+  - **Comments post when you create them.** "Push comments to GitHub" is gone from both apps, and writing a GitHub comment needs a network connection (#416, #421).
+  - **Send to agent is gone.** Use Copy as prompt and paste it into your agent, or let the agent read its items over MCP (#1192, #1206, #1212).
+  - **Move agent settings out of the project.** Claude runs load only your user settings, so a repository's `.claude/settings.json` (permissions, hooks, environment) does not apply to runs er starts. Codex runs ignore your Codex user config, so set the model and effort in er (#1223).
+  - **Check custom agent commands.** Agents no longer inherit `GH_TOKEN`, `GITHUB_TOKEN` or the other GitHub token variables. If you wrapped Claude, Codex or OpenCode in a script, the script must pass its standard input on, because the prompt now arrives there (#1184, #1223).
+  - **Update the MCP server and the skills with the app.** Run `npx -y easy-review-mcp@1.0.0`, then `npx @easy-review/skills` to reinstall the skills. A 0.6 skill points at folders 1.0 no longer writes (#823).
+  - **Building from source needs Rust 1.98** (#418).
+
+## What's Changed
+
+### Review flow
+- Review rounds: a claim you dismissed or promoted does not come back in later rounds, later rounds re-check only the files that changed, and after three rounds that each leave an Important finding open, er shows a step-back note with the recurring defect patterns (#1016, #1024, #1034). The desktop and the terminal app show a refused round as a note, not an error (#1106, #1126).
+- A Deep run can be accepted after new commits, after a newer review replaced it, or after a restart. Accepted findings from an earlier head are marked, and Validate re-checks them (#1222).
+- An interrupted review run can be finished later by re-running only the unfinished stages (#501, #1223).
+- If a verification finishes but its verdicts cannot be saved, you can save them again without starting an agent (#1218). Each arbiter verdict records who ruled it and when (#1217).
+- "People needed" label per PR: no person, one person, two people or unknown, with per-repo rules in `[people_needed]`. It is a label only and blocks nothing (#977, #1022).
+- Prompts: one confidence scale and shared "do not report" rules, a `convention` category for findings that break a `REVIEW.md` rule, and scoped reviews ask for code fixes (#1029, #1159, #1219). Remote reviews read `REVIEW.md` files in subfolders, and arena runs on remote tabs read `REVIEW.md` too (#1152, #1105).
+- Review and arena scopes must match the tab you are on, so a staged or unstaged review no longer lands in the branch's results, and History refuses a review (#1128, #1146, #1219).
+
+### Findings and comments
+- Dismissing or resolving a finding records your answer (fixed, wrong, intentional, doesn't matter) with an optional reason, in both apps (#978, #980).
+- Findings are marked Important, Nit or Pre-existing, and pre-existing bugs are drawn apart from the change's own (#990, #992, #1000, #1018).
+- Findings may carry their fix as code. You can apply it from either app, or post it as a GitHub suggestion when you promote the finding (#1028, #1033, #1038, #1043).
+- Findings get a count of what is still open, and "Fix open findings" (#1014).
+- Comments, notes, questions and findings follow their lines when the head moves. Ones that cannot be placed are listed under "Could not reattach" (#1027, #1035, #1037, #1040, #1041, #1128).
+- Ask AI on a card says which revision is under review, reads the PR head when your checkout is elsewhere, and reads the selected commit from History (#1078, #1106, #1219).
+
+### GitHub
+- Approvals and review posts are pinned to the commit you reviewed, adding a pending-review comment refuses a moved head, and an approval that covers an older commit says so (#952, #1026, #1106).
+- Resolving a thread in er resolves it on GitHub (#959).
+- Comments you wrote on github.com can be edited and deleted from er (#1219).
+- Every write to GitHub (comments, promoted notes, merge, close) goes to the PR on screen, and is refused when er cannot tell which that is (#1223).
+- Rate limits: background calls stop until GitHub's reset time, back off after failures and are capped. You get one notice saying why (#1057, #1065).
+- Fewer calls: list views fetch summaries only, a PR you return to is shown from memory, and an idle tab no longer re-reads its pending review in a loop (#1061, #1064, #1066).
+- The desktop refreshes faster while focused and slower when hidden or when little API budget is left (#1077). "Copy GitHub usage" in the palette shows which calls used it (#1060).
+- The sidebar highlights the PR you are viewing, and a PR you approved or merged leaves "To review" without waiting for the next list refresh (#1058, #1075).
+
+### Desktop app
+- The Overview fits narrow panes, uses wide windows, and its right panel can be hidden (#1069, #1071, #1125).
+- Overview analytics: review numbers per repository (#1165, #1170).
+- Settings → Projects is a list with one detail pane (#1072).
+- **Tab keys.** ⌘W closes the review tab, ⇧⌘W closes the window, and Ctrl+Tab and Ctrl+Shift+Tab switch tabs (#1073).
+- In the Tour, `]` toggles the right panel again; the next-section key is gone (#1068).
+- Browser pane: icon toolbar with back and forward, a native ⋯ menu, Copy annotations, delete from a pin with a confirm, Esc ends annotate mode, and Select All works again (#1067, #1070, #1079, #1081). Annotate no longer blacks out the page, and pages get a Safari user agent (#1062, #1063).
+- Browser rebuild (ER-27 to ER-36): notes added when it lands (#1224).
+- Review export draws browser annotations in a few lines each (#1080).
+- Fixes: the terminal prompt is no longer clipped, the top bar no longer overlaps itself, "Generate tour" works on PR tabs, opening the Tour no longer fails with "the tab changed while it loaded", and file links in a tour no longer open the system browser (#1074, #1082, #1083, #1084, #1109, #1105).
+
+### Terminal app
+- `er` runs on the same review service as the desktop app. Every AI pick saves at once, and a failed commit, copy or tab load shows a message where the old app quit (#759, #763).
+- Submit a review from the terminal: "Review and submit…" in the Git hub (`g`), and Ctrl+T in the composer to add a comment to your pending review (#736).
+
+### Repo setup
+- `er setup` reads a repository's instruction files from the default branch and writes a repo profile, risk rules and memory entries. It names the files and the number of agent calls and asks first; `--yes` skips the question (#1203, #1208, #1211).
+- Both apps offer setup once, suggest a re-run when an instruction file changes, and remember "Not now" across restarts (#1198, #1215, #1221).
+
+### Memory
+- Repo memory: short entries per repository that reviews and triage read as input (#1190, #1194).
+- Repeated dismissals propose learned entries, which stay off until you enable them (#1199, #1207).
+- A Memory page (`M` in the terminal, the Overview in the desktop) to add, edit, turn off and delete entries, and "dismiss and remember why" on a finding (#1204, #1205, #1216).
+
+### PR bot
+- A GitHub Action reviews each push to a pull request and posts Confirmed findings as line comments and one summary, edited in place on the next push. The same run is available as `er review --pr` (#1197, #1200). See `docs/guide/pr-bot.html`.
+- The review job holds no GitHub token and posting runs in a second job. It needs a Linux runner, never runs Deep, and does not review pull requests from forks (#1184, #1200, #1210).
+
+### Log and handoff
+- The Log, a desktop view of review items and the commits between them in time order, each item with the code it was written against (#1202, #1209).
+- Items are marked "changed since" when later commits change their lines, and the Comments tab filters by status (#1186, #1209).
+- Copy as prompt puts the items you pick, with their code, on the clipboard (#1206).
+- The Log links a commit to an item when an agent resolves it with that commit, or the commit has an `Er-Item:` trailer (#1214).
+
+### MCP and skills
+- `easy-review-mcp` and `@easy-review/skills` are 1.0.0. The MCP server runs on the review service, and from 1.0 its tool names, arguments and reply keys only grow (#802, #823).
+- New `pr_items_get` lists your open notes, questions and AI findings on a branch. `pr_feedback_resolve` takes the fixing commit. A reply over 16,000 characters is refused (#1212).
+- New `memory_get` and `memory_add`. An agent can only propose entries: they are marked as from an agent and stay off until you enable them (#1213, #1221).
+
+### er Map
+- New `tools/er-arch-map`: an extractor and a page that map a repository's parts and dependencies and check them against its `architecture.json` (#904).
+- Hardened against untrusted repositories and imported files, with resolution, correctness and speed fixes (#1157, #1158, #1185, #1219).
+
+### Security and privacy
+- A review of a checked-out PR no longer runs code from that PR through agent settings, read-only asks cannot write on Claude, Cursor or Codex, and the unused browser proxy is removed (#1223).
+- Pages in the review browser can send annotations and nothing else (#1174).
+- Claude diagram runs can only read. Diagrams and risk rules are refused on a custom agent CLI, which er cannot make read-only (#1105, #1219).
+- Quitting er stops its agents. Claude, Codex and OpenCode get the prompt on standard input, so it does not show in the process list; Cursor and custom commands still take it as an argument (#1223).
+- `install.sh` verifies checksums (#1223).
+
+### Performance
+- Desktop: scrolling no longer recomputes the whole diff each frame, view switches keep panels loaded, and Tour ↔ Diff switches reuse the loaded diff (#1054, #1056).
+- Fixes for freezes from crafted PR text, slow `gh` calls, a busy terminal and very long lines (#1223).
+
+### Storage and settings
+- Every stored file carries its kind and version, and a file written by a newer build is not overwritten. Agent settings moved to `agents.toml` (#518, #520).
+- Saving settings keeps keys in `config.toml` that this build does not know, and er names values it cannot read (#1126, #1218).
+
+### Chores
 - Removed the CRAP score tooling and its CI job for 1.0.0: the gate never ran in CI and the baseline never got under the threshold (ADR 0104).
+- The `er-engine` crate is gone; its code lives in smaller crates (#918, #938, #963, #989, #1009).
+- Code comments are removed and gated; the reasons live in ADRs (#848, #933).
+- `just test` uses `cargo-nextest`: run `just install-deps` once (#1223).
 
 # Easy Review v0.6.5
 
