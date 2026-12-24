@@ -16,6 +16,7 @@ export const NO_NAV: BrowserNav = {
   can_go_forward: false,
   failure: null,
   opened_externally: null,
+  popups_opened: 0,
 };
 
 export const NO_BROWSER: Browser = {

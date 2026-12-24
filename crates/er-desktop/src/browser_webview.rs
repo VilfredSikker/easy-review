@@ -258,6 +258,14 @@ fn stepped_unobserved(app: &AppHandle, label: &str, step: PageStep) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn navigated_unobserved(_: &AppHandle, _: &str) {}
+
+#[cfg(not(target_os = "macos"))]
+fn navigated_unobserved(app: &AppHandle, label: &str) {
+    record_nav(app, label, NavEvent::CanGoForward { can: false });
+}
+
 fn speaks_for_active_tab(app: &AppHandle, label: &str) -> bool {
     let (Some(browsers), Some(desktop)) = (
         app.try_state::<BrowserRegistry>(),
@@ -437,6 +445,7 @@ impl ChildWebviews for AppChildren<'_> {
                 url: target.to_string(),
             },
         );
+        navigated_unobserved(self.0, label);
         wv.navigate(target).map_err(|e| e.to_string())
     }
 

@@ -44,5 +44,5 @@ export const POPUP_NOTICE_MS = 4000;
 
 export function popupNoticeKey(tab: TabKey | null, hasPage: boolean, nav: BrowserNav): string | null {
   if (tab === null || !hasPage || nav.opened_externally === null) return null;
-  return `${tab}|${nav.generation}|${nav.navigation}|${nav.opened_externally}`;
+  return `${tab}|${nav.generation}|${nav.popups_opened}`;
 }

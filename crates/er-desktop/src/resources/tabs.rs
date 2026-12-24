@@ -398,6 +398,7 @@ fn wire_nav(nav: NavState) -> BrowserNav {
             message: failure.message,
         }),
         opened_externally: nav.opened_externally,
+        popups_opened: nav.popups_opened,
     }
 }
 

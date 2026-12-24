@@ -19,5 +19,6 @@ Popups never open a window in the app. A `window.open` or `target=_blank` the en
 ## Consequences
 
 - The tab's saved URL follows the committed page, so a tab reopens where its page went, not where it was first pointed.
-- Windows and Linux have no observer. There a load is seen at commit and finish only, Back is enabled once a page has committed and Forward once Back was used, and both step the page's own history, and Stop asks the page to stop. A failure there shows only when the engine reports a finish without a commit.
+- Windows and Linux have no observer. There a load is seen at commit and finish only, Back is enabled once a page has committed, Forward once Back was used and off again after a new address is entered, and both step the page's own history, and Stop asks the page to stop. A failure there shows only when the engine reports a finish without a commit.
 - Windows and Linux keep their engine's own popup setting, and the app cannot tell a gesture from a timer there. A timer popup that the engine lets through opens the default browser, once a second at most.
+- The observer belongs to the page, not the tab. A page that a modal's lease closes (ADR 0147) is unwatched with it, and the page recreated afterwards is a new generation, watched from creation, whose navigation state starts empty. On macOS the lease parks the page, so its observer and state carry on.

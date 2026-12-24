@@ -303,7 +303,7 @@ Questions:
 
 Result: pending. Observations: pending.
 
-The probes are `browser_probe_nav` and `browser_probe_snapshot` in `crates/er-desktop/src/browser_native.rs`. They are compiled in debug builds on macOS only (`cfg(all(debug_assertions, target_os = "macos"))`); a release build has no such commands.
+The probes are `browser_probe_nav` and `browser_probe_snapshot` in `crates/er-desktop/src/browser_native.rs`. The module itself is compiled in every macOS build, because the review browser's navigation watch and page steps live there; only these two probe commands are gated to debug builds on macOS (`cfg(all(debug_assertions, target_os = "macos"))`), so a release build has no such commands.
 
 `browser_probe_nav` takes `url`, `action` (`back`, `forward` or `stop`), `close` and `tabIdx`. Its first call with `url` creates one dedicated `navigation-proof` child in the main window at `about:blank`, registers key-value observers on its `WKWebView` for `URL`, `title`, `loading`, `canGoBack`, `canGoForward` and `estimatedProgress`, then navigates to `url`. Wry's navigation and UI delegates are left alone. The child is built with Tauri's `on_page_load`, `on_navigation`, `on_new_window` (which denies every popup) and `on_document_title_changed`. `url` may be any `http` URL on `localhost` or `127.0.0.1`, on any port. Every call returns the events recorded since the previous call, plus `dropped` (must be 0), and the child's `state`: URL, title, loading, Back and Forward availability, the back and forward list lengths, and whether its `WKWebsiteDataStore` is persistent and is the default store. With `tabIdx` it only reads the `state` of that review tab's browser child.
 

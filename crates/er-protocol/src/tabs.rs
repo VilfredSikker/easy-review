@@ -57,6 +57,8 @@ pub struct BrowserNav {
     pub can_go_forward: bool,
     pub failure: Option<BrowserNavFailure>,
     pub opened_externally: Option<String>,
+    #[ts(type = "number")]
+    pub popups_opened: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

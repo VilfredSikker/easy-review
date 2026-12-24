@@ -149,6 +149,7 @@ pub struct NavState {
     pub can_go_forward: bool,
     pub failure: Option<NavFailure>,
     pub opened_externally: Option<String>,
+    pub popups_opened: u64,
     phase: Phase,
 }
 
@@ -182,7 +183,10 @@ impl NavState {
             NavEvent::CanGoBack { can } => self.can_go_back = can,
             NavEvent::CanGoForward { can } => self.can_go_forward = can,
             NavEvent::Stopped => self.stop(),
-            NavEvent::OpenedExternally { url } => self.opened_externally = Some(url),
+            NavEvent::OpenedExternally { url } => {
+                self.opened_externally = Some(url);
+                self.popups_opened += 1;
+            }
         }
         *self != before
     }
@@ -682,6 +686,21 @@ mod tests {
         );
         assert_eq!(observed_event("estimatedProgress", &json!(0.5)), None);
         assert_eq!(observed_event("loading", &json!("yes")), None);
+    }
+
+    #[test]
+    fn browser_nav_each_popup_opened_outside_is_counted_even_to_the_same_address() {
+        let mut state = loaded("http://localhost:5173/a");
+        let popup = || NavEvent::OpenedExternally {
+            url: "https://example.com/".into(),
+        };
+        assert!(state.apply(1, popup()));
+        assert!(state.apply(1, popup()));
+        assert_eq!(state.popups_opened, 2);
+        assert_eq!(
+            state.opened_externally.as_deref(),
+            Some("https://example.com/")
+        );
     }
 
     #[test]

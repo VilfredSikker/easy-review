@@ -57,18 +57,18 @@ describe("failureFor", () => {
 });
 
 describe("popupNoticeKey", () => {
-  const opened = { ...NO_NAV, navigation: 2, opened_externally: "https://example.com/" };
+  const opened = { ...NO_NAV, navigation: 2, opened_externally: "https://example.com/", popups_opened: 1 };
 
   it("names a popup the tab opened outside, and nothing when there is none", () => {
-    expect(popupNoticeKey(12, true, opened)).toBe("12|0|2|https://example.com/");
+    expect(popupNoticeKey(12, true, opened)).toBe("12|0|1");
     expect(popupNoticeKey(12, true, NO_NAV)).toBeNull();
     expect(popupNoticeKey(null, true, opened)).toBeNull();
     expect(popupNoticeKey(12, false, opened)).toBeNull();
   });
 
-  it("changes on the next navigation, so a dismissed notice does not come back for a new one", () => {
-    const next = { ...opened, navigation: 3 };
-    expect(popupNoticeKey(12, true, next)).not.toBe(popupNoticeKey(12, true, opened));
+  it("changes with each popup, so a repeat popup to the same address shows again", () => {
+    const again = { ...opened, popups_opened: 2 };
+    expect(popupNoticeKey(12, true, again)).not.toBe(popupNoticeKey(12, true, opened));
     expect(popupNoticeKey(11, true, opened)).not.toBe(popupNoticeKey(12, true, opened));
   });
 });
