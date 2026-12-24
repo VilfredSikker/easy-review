@@ -47,23 +47,34 @@ fn blocks_of(
     let mut opts = BrowserPromptOpts::default();
     let mut pngs = std::collections::BTreeMap::new();
     let mut left = images.unwrap_or(0);
+    let mut spent = false;
     for asset_id in rows.iter().filter_map(|row| row.image.asset_id()) {
-        let delivery = match images.map(|_| read(asset_id)) {
-            None => ImageDelivery::Omitted {
+        let delivery = if images.is_none() {
+            ImageDelivery::Omitted {
                 reason: IMAGES_OFF.to_string(),
-            },
-            Some(Ok(Some(bytes))) if bytes.len() <= left => {
-                left -= bytes.len();
-                pngs.insert(asset_id.clone(), bytes);
-                ImageDelivery::Included
             }
-            Some(Ok(Some(_))) => ImageDelivery::Omitted {
+        } else if spent {
+            ImageDelivery::Omitted {
                 reason: SIZE_LIMIT.to_string(),
-            },
-            Some(Ok(None)) => ImageDelivery::Unavailable {
-                reason: MISSING.to_string(),
-            },
-            Some(Err(reason)) => ImageDelivery::Unavailable { reason },
+            }
+        } else {
+            match read(asset_id) {
+                Ok(Some(bytes)) if wire_size(&bytes) <= left => {
+                    left -= wire_size(&bytes);
+                    pngs.insert(asset_id.clone(), bytes);
+                    ImageDelivery::Included
+                }
+                Ok(Some(_)) => {
+                    spent = true;
+                    ImageDelivery::Omitted {
+                        reason: SIZE_LIMIT.to_string(),
+                    }
+                }
+                Ok(None) => ImageDelivery::Unavailable {
+                    reason: MISSING.to_string(),
+                },
+                Err(reason) => ImageDelivery::Unavailable { reason },
+            }
         };
         opts.image_delivery.insert(asset_id.clone(), delivery);
     }
@@ -93,6 +104,10 @@ fn blocks_of(
         .map_err(|error| render_load_error(&error.to_string()))?;
     blocks.push(Block::Text(records));
     Ok(blocks)
+}
+
+fn wire_size(bytes: &[u8]) -> usize {
+    4 * bytes.len().div_ceil(3)
 }
 
 fn without_paths(text: &str, er_dir: &str) -> String {

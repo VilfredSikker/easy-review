@@ -191,7 +191,7 @@ fn include_images_false_reads_no_image_and_says_so() {
 }
 
 #[test]
-fn images_past_sixteen_mib_are_named_and_omitted() {
+fn images_past_sixteen_mib_on_the_wire_are_named_and_omitted() {
     in_storage(|bucket, _| {
         let big = er_core::browser_annotations::MAX_PNG_BYTES - png(0).len();
         for n in 1..=5 {
@@ -201,20 +201,89 @@ fn images_past_sixteen_mib_are_named_and_omitted() {
 
         let blocks = browser_annotations(&resolved(bucket), true).unwrap();
 
-        let sent: usize = pngs(&blocks).iter().map(|bytes| bytes.len()).sum();
-        assert_eq!(pngs(&blocks).len(), 4);
-        assert!(sent <= MAX_IMAGE_BYTES, "{sent}");
+        let wire: usize = pngs(&blocks)
+            .iter()
+            .map(|bytes| png_base64(bytes).len())
+            .sum();
+        assert!(wire <= MAX_IMAGE_BYTES, "{wire}");
+        assert_eq!(pngs(&blocks).len(), 2);
         let texts = texts(&blocks);
         assert!(
             texts[0].contains("omitted (response size limit)"),
             "{}",
             texts[0]
         );
-        let omitted = texts
+        let omitted: Vec<usize> = texts
             .iter()
-            .position(|text| *text == "image omitted: response size limit")
-            .unwrap();
-        assert!(texts[omitted - 1].contains("for Comment 5"));
+            .enumerate()
+            .filter(|(_, text)| **text == "image omitted: response size limit")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(omitted.len(), 3);
+        assert!(texts[omitted[0] - 1].contains("for Comment 3"));
+    });
+}
+
+#[test]
+fn no_asset_is_read_once_the_budget_is_spent() {
+    in_storage(|bucket, _| {
+        for n in 1..=4 {
+            let shot = asset(&format!("northwind-small-{n}"), 30);
+            add(bucket, &format!("ui-{n}"), "Small", Some(&shot));
+        }
+        let rows = crate::browser_annotations::stored_rows(bucket).unwrap();
+        let mut reads = 0;
+        let budget = wire_size(&png(30)) + 1;
+        let blocks = blocks_of(&rows, Some(budget), |_| {
+            reads += 1;
+            Ok(Some(png(30)))
+        })
+        .unwrap();
+        assert_eq!(reads, 2);
+        assert_eq!(pngs(&blocks).len(), 1);
+        assert_eq!(
+            texts(&blocks)
+                .iter()
+                .filter(|text| **text == "image omitted: response size limit")
+                .count(),
+            3
+        );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_root_and_assets_dir_show_no_path_in_any_block() {
+    let real = tempfile::tempdir().unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let root = links.path().join("storage");
+    std::os::unix::fs::symlink(real.path(), &root).unwrap();
+    let canonical = std::fs::canonicalize(real.path()).unwrap();
+    er_store::root::with_test_storage_root(&root, || {
+        let bucket = root.join("prs/northwind-ledger/7");
+        std::fs::create_dir_all(&bucket).unwrap();
+        let bucket = bucket.to_string_lossy().into_owned();
+        let shot = asset("northwind-linked", 0);
+        add(&bucket, "ui-1", "The badge is cut off", Some(&shot));
+        let assets = std::path::Path::new(&bucket).join(er_core::browser_annotations::ASSETS_DIR);
+        let moved = real.path().join("elsewhere");
+        std::fs::rename(&assets, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &assets).unwrap();
+
+        let blocks = browser_annotations(&resolved(&bucket), true).unwrap();
+
+        assert!(pngs(&blocks).is_empty(), "{blocks:?}");
+        let texts = texts(&blocks);
+        assert!(
+            texts[0].contains("unavailable (the screenshot path is a symlink)"),
+            "{}",
+            texts[0]
+        );
+        for text in texts {
+            for path in [root.as_path(), real.path(), canonical.as_path()] {
+                assert!(!text.contains(path.to_string_lossy().as_ref()), "{text}");
+            }
+        }
     });
 }
 
