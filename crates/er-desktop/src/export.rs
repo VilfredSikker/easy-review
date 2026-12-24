@@ -13,7 +13,7 @@ use er_service::front_end::ai::AiState;
 use er_service::front_end::review_export::ExportOpts;
 
 /// A tab's published content rendered with `options`: its branch, its AI
-/// section, and the UI annotations in its view bucket, `context.er_dir`.
+/// section, and the browser annotations in its view bucket, `context.er_dir`.
 pub fn render_content(content: &er_service::TabContent, options: &ExportOptions) -> String {
     let source = er_service::front_end::review_export::ExportSource {
         branch: &content.tab.current_branch,
