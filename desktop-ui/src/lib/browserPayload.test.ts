@@ -4,7 +4,6 @@ import {
   hoverTarget,
   iframeClick,
   objectField,
-  reanchorUpdates,
   stringField,
 } from "./browserPayload";
 
@@ -63,23 +62,6 @@ describe("hoverTarget", () => {
       element_context: null,
       dom_context: null,
     });
-  });
-});
-
-describe("reanchorUpdates", () => {
-  it("normalises fresh and new_box, and tolerates a missing list", () => {
-    expect(
-      reanchorUpdates({
-        results: [
-          { id: "a", fresh: 1, new_box: [1, 2, 3, 4] },
-          { id: "b", fresh: false },
-        ],
-      }),
-    ).toEqual([
-      { id: "a", fresh: true, new_box: [1, 2, 3, 4] },
-      { id: "b", fresh: false, new_box: null },
-    ]);
-    expect(reanchorUpdates({ results: "nope" })).toEqual([]);
   });
 });
 

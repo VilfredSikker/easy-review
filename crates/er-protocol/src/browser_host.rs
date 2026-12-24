@@ -1,0 +1,129 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::browser_page::{
+    BrowserLocator, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_STRING_BYTES,
+};
+
+pub const MAX_LOCATOR_CHAIN: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct BrowserMarker {
+    pub id: String,
+    pub number: u32,
+    pub locator: BrowserLocator,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct MarkersPayload {
+    pub items: Vec<BrowserMarker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct EmptyPayload {}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HostMessage {
+    Markers {
+        v: u8,
+        doc: String,
+        payload: MarkersPayload,
+    },
+    Reanchor {
+        v: u8,
+        payload: EmptyPayload,
+    },
+    SelectionCleared {
+        v: u8,
+        payload: EmptyPayload,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostMessageError {
+    UnsupportedVersion,
+    TooManyItems,
+    StringTooLong,
+    ChainTooLong,
+    ZeroNumber,
+    DuplicateId,
+}
+
+impl HostMessage {
+    pub fn markers(doc: impl Into<String>, items: Vec<BrowserMarker>) -> Self {
+        Self::Markers {
+            v: ENVELOPE_VERSION,
+            doc: doc.into(),
+            payload: MarkersPayload { items },
+        }
+    }
+
+    pub fn reanchor() -> Self {
+        Self::Reanchor {
+            v: ENVELOPE_VERSION,
+            payload: EmptyPayload {},
+        }
+    }
+
+    pub fn selection_cleared() -> Self {
+        Self::SelectionCleared {
+            v: ENVELOPE_VERSION,
+            payload: EmptyPayload {},
+        }
+    }
+
+    pub fn names_page_content(&self) -> bool {
+        matches!(self, Self::Markers { .. })
+    }
+
+    pub fn document(&self) -> Option<&str> {
+        match self {
+            Self::Markers { doc, .. } => Some(doc),
+            Self::Reanchor { .. } | Self::SelectionCleared { .. } => None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), HostMessageError> {
+        let (Self::Markers { v, .. } | Self::Reanchor { v, .. } | Self::SelectionCleared { v, .. }) =
+            self;
+        if *v != ENVELOPE_VERSION {
+            return Err(HostMessageError::UnsupportedVersion);
+        }
+        let Self::Markers { doc, payload, .. } = self else {
+            return Ok(());
+        };
+        if doc.len() > MAX_STRING_BYTES {
+            return Err(HostMessageError::StringTooLong);
+        }
+        if payload.items.len() > MAX_COLLECTION_ITEMS {
+            return Err(HostMessageError::TooManyItems);
+        }
+        let mut ids = std::collections::HashSet::new();
+        for item in &payload.items {
+            if item.number == 0 {
+                return Err(HostMessageError::ZeroNumber);
+            }
+            if !ids.insert(item.id.as_str()) {
+                return Err(HostMessageError::DuplicateId);
+            }
+            let locator = &item.locator;
+            if locator.frame_chain.len() > MAX_LOCATOR_CHAIN
+                || locator.shadow_chain.len() > MAX_LOCATOR_CHAIN
+            {
+                return Err(HostMessageError::ChainTooLong);
+            }
+            let strings = [&item.id, &locator.selector, &locator.fingerprint]
+                .into_iter()
+                .chain(&locator.frame_chain)
+                .chain(&locator.shadow_chain);
+            if strings
+                .into_iter()
+                .any(|text| text.len() > MAX_STRING_BYTES)
+            {
+                return Err(HostMessageError::StringTooLong);
+            }
+        }
+        Ok(())
+    }
+}

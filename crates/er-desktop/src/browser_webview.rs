@@ -22,7 +22,8 @@ use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::{BrowserRegistry, Sender};
 use crate::state::DesktopState;
 use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
-use er_protocol::{PageMessage, ReadyPayload, ENVELOPE_VERSION};
+use er_protocol::{HostMessage, PageMessage, ReadyPayload, ENVELOPE_VERSION};
+use serde::Deserialize;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
 use url::Url;
@@ -905,24 +906,19 @@ pub fn browser_set_annotate_mode(
     sync_annotate_mode_to_page(&wv, active).map_err(failed)
 }
 
-const ANNOTATION_PAYLOADS: [&str; 5] = [
-    "__er_sync_pins",
-    "__er_reanchor",
-    "__er_show_popover",
-    "__er_show_composer",
-    "__er_query_rect",
-];
+pub fn host_message(payload: &serde_json::Value) -> Option<HostMessage> {
+    let message = HostMessage::deserialize(payload).ok()?;
+    message.validate().ok()?;
+    Some(message)
+}
 
 // ADR 0136
 pub fn reaches_page(
-    payload: &serde_json::Value,
+    message: &HostMessage,
     filtered_for: Option<&str>,
     committed: Option<&Url>,
 ) -> bool {
-    if ANNOTATION_PAYLOADS
-        .iter()
-        .all(|key| payload.get(key).is_none())
-    {
+    if !message.names_page_content() {
         return true;
     }
     let filtered_for = filtered_for.and_then(|page| normalize_address(page).ok());
@@ -930,6 +926,17 @@ pub fn reaches_page(
         (Some(page), Some(committed)) => page.origin() == committed.origin(),
         _ => false,
     }
+}
+
+pub fn addressed_to(message: &HostMessage, current: Option<&str>) -> bool {
+    message
+        .document()
+        .is_none_or(|doc| current.is_some_and(|current| current == doc))
+}
+
+fn current_document_token(app: &AppHandle, label: &str) -> Option<String> {
+    page_state(app, sender_of(app, label), label)
+        .map(|page| document_token(page.generation, page.document))
 }
 
 // ADR 0149
@@ -955,10 +962,19 @@ pub fn browser_send_to_page(
     let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(false);
     };
+    let Some(message) = host_message(&payload) else {
+        return Ok(false);
+    };
     let committed = committed_page(&app, wv.label());
-    if !reaches_page(&payload, page.as_deref(), committed.as_ref()) {
+    if !reaches_page(&message, page.as_deref(), committed.as_ref())
+        || !addressed_to(
+            &message,
+            current_document_token(&app, wv.label()).as_deref(),
+        )
+    {
         return Ok(false);
     }
+    let payload = serde_json::to_value(&message).map_err(failed)?;
     send_to_runtime(&wv, &payload).map_err(failed)?;
     Ok(true)
 }
@@ -969,34 +985,55 @@ mod tests {
     use crate::view_state::BrowserLayout;
 
     #[test]
-    fn annotations_reach_only_the_site_they_were_saved_for() {
-        let pins = serde_json::json!({ "__er_sync_pins": true, "items": [{ "text": "private" }] });
+    fn markers_reach_only_the_site_they_were_saved_for() {
+        let markers = HostMessage::markers("4.2", Vec::new());
         let evil = at("https://evil.test/");
         let local = at("http://localhost:5173/other");
         assert!(!reaches_page(
-            &pins,
+            &markers,
             Some("http://localhost:5173/"),
             Some(&evil)
         ));
-        assert!(!reaches_page(&pins, Some("http://localhost:5173/"), None));
-        assert!(!reaches_page(&pins, None, Some(&local)));
+        assert!(!reaches_page(
+            &markers,
+            Some("http://localhost:5173/"),
+            None
+        ));
+        assert!(!reaches_page(&markers, None, Some(&local)));
         for saved in ["http://localhost:5173/", "localhost:5173/a"] {
-            assert!(reaches_page(&pins, Some(saved), Some(&local)), "{saved}");
+            assert!(reaches_page(&markers, Some(saved), Some(&local)), "{saved}");
         }
-        for key in [
-            "__er_reanchor",
-            "__er_show_popover",
-            "__er_show_composer",
-            "__er_query_rect",
+        for message in [HostMessage::reanchor(), HostMessage::selection_cleared()] {
+            assert!(reaches_page(&message, None, Some(&evil)));
+        }
+    }
+
+    #[test]
+    fn only_a_valid_host_message_is_sent_to_a_page() {
+        for legacy in [
+            serde_json::json!({ "__er_sync_pins": true, "items": [{ "text": "private" }] }),
+            serde_json::json!({ "__er_show_popover": true, "text": "private" }),
+            serde_json::json!({ "__er_show_composer": true }),
+            serde_json::json!({ "__er_clear_pins": true }),
+            serde_json::json!({ "v": 1, "kind": "markers", "doc": "4.2", "payload": { "items": [{ "id": "a", "number": 0, "locator": { "selector": "a", "frame_chain": [], "shadow_chain": [], "fingerprint": "" } }] } }),
         ] {
-            let payload = serde_json::json!({ key: true });
-            assert!(
-                !reaches_page(&payload, Some("http://localhost:5173/"), Some(&evil)),
-                "{key}"
-            );
+            assert_eq!(host_message(&legacy), None, "{legacy}");
         }
-        let clear = serde_json::json!({ "__er_clear_pins": true });
-        assert!(reaches_page(&clear, None, Some(&evil)));
+        assert_eq!(
+            host_message(
+                &serde_json::json!({ "v": 1, "kind": "selection_cleared", "payload": {} })
+            ),
+            Some(HostMessage::selection_cleared())
+        );
+    }
+
+    #[test]
+    fn markers_reach_only_the_document_they_were_sent_for() {
+        let markers = HostMessage::markers("4.2", Vec::new());
+        assert!(addressed_to(&markers, Some("4.2")));
+        assert!(!addressed_to(&markers, Some("4.3")));
+        assert!(!addressed_to(&markers, None));
+        assert!(addressed_to(&HostMessage::reanchor(), None));
     }
 
     #[test]
