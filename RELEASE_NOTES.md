@@ -2,18 +2,17 @@
 
 ## In plain terms
 
-- **What changed.** The terminal and desktop apps now run on one review service and store data in a new `v1` folder. Reviews keep your answers: a dismissed finding stays answered in later rounds, and comments and findings follow the code when the head moves. New in 1.0: repo setup, repo memory, a PR bot for GitHub Actions, the Log, and Copy as prompt. Agents run with fewer permissions, and quitting er stops them.
+- **What changed.** The terminal and desktop apps now run on one review service and store data in a new `v1` folder. Reviews keep your answers: a dismissed finding stays answered in later rounds, and comments and findings follow the code when the head moves. New in 1.0: repo setup, repo memory, a PR bot for GitHub Actions, the Log, and Copy as prompt. Agents run with fewer permissions, and quitting er stops them. A GitHub comment now posts when you create it, so it needs a network connection, and "Push comments to GitHub" is gone.
 - **What you need to do.** Read this list before you update.
   - **Finish or copy what you have not posted.** 1.0 starts with empty storage. Reviews, questions, notes, reviewed marks and arena runs from 0.6 do not carry over. Push local GitHub comments to GitHub and copy the export of anything else you want to keep, using your current version (#435, #518, #421).
   - **Set your settings again.** The old `config.toml` is not read, and neither is `~/.config/er/config.toml`. Settings now live in `~/Library/Application Support/easy-review/v1/` on macOS and `~/.local/share/easy-review/v1/` on Linux: `config.toml` for preferences and risk rules, `agents.toml` for agents and models. Your project list is imported once. The old files stay where they are (#413, #435, #453, #520).
   - **Write risk rules in the new form.** `[importance.<repo>]` and the tiers `foundational`, `isolated` and `normal` are gone. Use `[risk.<repo>]` with `high`, `med`, `low` or `ai` (#415).
   - **Do not carry these settings over.** `[agent] effort` (set effort in the AI Hub), `[commands].summary` (Generate summary is built in) and project auto-triage are no longer read. `ER_REPO_LOCAL` no longer puts data in `.er/` inside the repository (#413, #414, #499, #503).
-  - **Comments post when you create them.** "Push comments to GitHub" is gone from both apps, and writing a GitHub comment needs a network connection (#416, #421).
   - **Send to agent is gone.** Use Copy as prompt and paste it into your agent, or let the agent read its items over MCP (#1192, #1206, #1212).
   - **Move agent settings out of the project.** Claude runs load only your user settings, so a repository's `.claude/settings.json` (permissions, hooks, environment) does not apply to runs er starts. Codex runs ignore your Codex user config, so set the model and effort in er (#1223).
   - **Check custom agent commands.** Agents no longer inherit `GH_TOKEN`, `GITHUB_TOKEN` or the other GitHub token variables. If you wrapped Claude, Codex or OpenCode in a script, the script must pass its standard input on, because the prompt now arrives there (#1184, #1223).
   - **Update the MCP server and the skills with the app.** Run `npx -y easy-review-mcp@1.0.0`, then `npx @easy-review/skills` to reinstall the skills. A 0.6 skill points at folders 1.0 no longer writes (#823).
-  - **Building from source needs Rust 1.98** (#418).
+  - **If you build from source, update Rust.** It needs 1.98: run `rustup update stable`. Inside a clone, `rust-toolchain.toml` pins 1.98.0, and rustup installs that version itself (#418).
 
 ## What's Changed
 
@@ -35,6 +34,7 @@
 - Ask AI on a card says which revision is under review, reads the PR head when your checkout is elsewhere, and reads the selected commit from History (#1078, #1106, #1219).
 
 ### GitHub
+- A GitHub comment, thread or reply posts when you create it. There is no separate push step and no unpushed local state (#416, #421).
 - Approvals and review posts are pinned to the commit you reviewed, adding a pending-review comment refuses a moved head, and an approval that covers an older commit says so (#952, #1026, #1106).
 - Resolving a thread in er resolves it on GitHub (#959).
 - Comments you wrote on github.com can be edited and deleted from er (#1219).
@@ -51,13 +51,13 @@
 - **Tab keys.** ⌘W closes the review tab, ⇧⌘W closes the window, and Ctrl+Tab and Ctrl+Shift+Tab switch tabs (#1073).
 - In the Tour, `]` toggles the right panel again; the next-section key is gone (#1068).
 - Browser pane: icon toolbar with back and forward, a native ⋯ menu, Copy annotations, delete from a pin with a confirm, Esc ends annotate mode, and Select All works again (#1067, #1070, #1079, #1081). Annotate no longer blacks out the page, and pages get a Safari user agent (#1062, #1063).
-- Browser rebuild (ER-27 to ER-36): notes added when it lands (#1224).
 - Review export draws browser annotations in a few lines each (#1080).
 - Fixes: the terminal prompt is no longer clipped, the top bar no longer overlaps itself, "Generate tour" works on PR tabs, opening the Tour no longer fails with "the tab changed while it loaded", and file links in a tour no longer open the system browser (#1074, #1082, #1083, #1084, #1109, #1105).
 
 ### Terminal app
 - `er` runs on the same review service as the desktop app. Every AI pick saves at once, and a failed commit, copy or tab load shows a message where the old app quit (#759, #763).
-- Submit a review from the terminal: "Review and submit…" in the Git hub (`g`), and Ctrl+T in the composer to add a comment to your pending review (#736).
+- Submit a review from the terminal: "Review and submit…" in the Git hub (`g`) lists the pending review's comments and submits it. On a line comment, Ctrl+T in the composer cycles the kind, including a comment for your pending review (#736).
+- Editing a posted comment changes it on GitHub, in both apps. Before, only the local copy changed (#736).
 
 ### Repo setup
 - `er setup` reads a repository's instruction files from the default branch and writes a repo profile, risk rules and memory entries. It names the files and the number of agent calls and asks first; `--yes` skips the question (#1203, #1208, #1211).
@@ -70,7 +70,7 @@
 
 ### PR bot
 - A GitHub Action reviews each push to a pull request and posts Confirmed findings as line comments and one summary, edited in place on the next push. The same run is available as `er review --pr` (#1197, #1200). See `docs/guide/pr-bot.html`.
-- The review job holds no GitHub token and posting runs in a second job. It needs a Linux runner, never runs Deep, and does not review pull requests from forks (#1184, #1200, #1210).
+- The review job holds no GitHub token and posting runs in a second job (#1184). It never runs Deep (#1184, #1197). The example workflow skips pull requests from forks (#1200). The review job needs a Linux runner (#1210).
 
 ### Log and handoff
 - The Log, a desktop view of review items and the commits between them in time order, each item with the code it was written against (#1202, #1209).
