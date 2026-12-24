@@ -767,6 +767,9 @@ fn main() {
         .manage(BrowserWebviewState::default())
         .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
         .manage(browsers)
+        .manage(er_desktop::browser_presentation::PresentationOwner::new(
+            cfg!(target_os = "macos"),
+        ))
         .on_window_event(move |window, event| {
             if window.label() != "main" {
                 return;
@@ -946,9 +949,11 @@ fn main() {
             er_desktop::direct::terminal::terminal_detach,
             er_desktop::direct::terminal::terminal_close,
             er_desktop::direct::terminal::detect_dev_url,
-            browser_webview::browser_ensure,
-            #[cfg(all(debug_assertions, target_os = "macos"))]
-            browser_native::browser_probe_park,
+            browser_webview::browser_attach,
+            er_desktop::browser_presentation::browser_present,
+            er_desktop::browser_presentation::browser_lease_acquire,
+            er_desktop::browser_presentation::browser_lease_release,
+            er_desktop::browser_presentation::browser_close,
             #[cfg(all(debug_assertions, target_os = "macos"))]
             browser_native::browser_probe_focus,
             #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -957,9 +962,6 @@ fn main() {
             browser_native::browser_probe_nav,
             #[cfg(all(debug_assertions, target_os = "macos"))]
             browser_native::browser_probe_snapshot,
-            browser_webview::browser_hide,
-            browser_webview::browser_suspend_for_overlay,
-            browser_webview::browser_set_bounds,
             browser_webview::browser_navigate,
             browser_webview::browser_host_message,
             browser_webview::browser_send_to_page,

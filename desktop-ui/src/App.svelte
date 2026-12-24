@@ -58,7 +58,6 @@
   import { showFullWelcome as showFullWelcomeFor } from "$lib/welcomeVisibility";
   import { browser } from "$lib/stores/browser.svelte";
   import { resolveTabRoot } from "$lib/resolveTabRoot";
-  import { browserHide } from "$lib/stores/browserHost";
   import { installExternalLinkGuard } from "$lib/openExternalUrl";
   import { startWindowDrag } from "$lib/windowDrag";
   import { applyTheme } from "$lib/themes";
@@ -203,13 +202,8 @@
     !isSettingsView && (browserLayout === "split" || browserLayout === "fullscreen"),
   );
 
-  // Belt-and-suspenders: when the browser pane is closed in the UI, park every
-  // native child webview. BrowserView's onDestroy also hides, but unmount can
-  // race behind the layout command — a stale webview otherwise blocks modals/keys.
   $effect(() => {
-    if (!showBrowser) {
-      void browserHide();
-    }
+    if (!showBrowser) browser.concealPane();
   });
   let browserSplitRatio = $state(0.45);
   let resizingBrowserSplit = $state(false);

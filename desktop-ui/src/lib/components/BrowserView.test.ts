@@ -122,8 +122,17 @@ describe("BrowserView toolbar", () => {
   });
 
   it("leaves the native page in place while the menu is open", () => {
-    expect(src).toContain("const nativeWebviewVisible = $derived(showBrowserPane && !overlay.blocksNativeBrowser);");
+    expect(src).toContain("const nativeWebviewVisible = $derived(showBrowserPane);");
     expect(button("browser-more")).not.toContain("aria-pressed");
+  });
+
+  it("presents the pane once per frame and never hides or rebuilds it for a modal", () => {
+    expect(src).toContain("requestAnimationFrame(presentPane)");
+    expect(src).toContain("browserPresent(tab, bounds)");
+    expect(src).not.toContain("browserHide");
+    expect(src).not.toContain("stores/overlay.svelte");
+    const destroy = src.slice(src.indexOf("onDestroy(() => {"), src.indexOf("onDestroy(() => {") + 800);
+    expect(destroy).not.toContain("browserPresent");
   });
 
   it("keeps the placeholder visible while the address is empty", () => {

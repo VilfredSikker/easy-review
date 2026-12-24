@@ -36,31 +36,47 @@ export async function listenBrowserMessages(
   });
 }
 
-export async function browserEnsure(url: string, tab: TabKey): Promise<void> {
-  await invoke("browser_ensure", { url, tab });
+export async function browserAttach(url: string, tab: TabKey): Promise<void> {
+  await invoke("browser_attach", { url, tab });
 }
 
-export async function browserHide(tab?: TabKey): Promise<void> {
-  await invoke("browser_hide", { tab: tab ?? null });
+export interface PaneRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
-/** Destroy all review child webviews so modals receive clicks (macOS). */
-export async function browserSuspendForOverlay(): Promise<void> {
-  await invoke("browser_suspend_for_overlay");
+export interface Presented {
+  pagesPreserved: boolean;
+}
+
+let presentSeq = 0;
+
+export async function browserPresent(tab: TabKey, bounds: PaneRect | null): Promise<Presented> {
+  presentSeq += 1;
+  return invoke<Presented>("browser_present", { tab, bounds, seq: presentSeq });
+}
+
+export interface LeaseGrant {
+  lease: number;
+  pagesPreserved: boolean;
+}
+
+export async function browserLeaseAcquire(): Promise<LeaseGrant> {
+  return invoke<LeaseGrant>("browser_lease_acquire");
+}
+
+export async function browserLeaseRelease(lease: number): Promise<void> {
+  await invoke("browser_lease_release", { lease });
+}
+
+export async function browserClose(tab: TabKey): Promise<void> {
+  await invoke("browser_close", { tab });
 }
 
 export async function browserNavigate(url: string, tab: TabKey): Promise<void> {
   await invoke("browser_navigate", { url, tab });
-}
-
-export async function browserSetBounds(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  tab: TabKey,
-): Promise<void> {
-  await invoke("browser_set_bounds", { x, y, width, height, tab });
 }
 
 export async function browserSendToPage(

@@ -11,8 +11,9 @@ use er_protocol::{ErError, ErErrorKind};
 use er_service::front_end::TabKey;
 use er_service::resolve_tab_key;
 
-use crate::browser_children::{ChildWebviews, HistoryStep, PaneBounds, TabChildren};
+use crate::browser_children::{ChildSurfaces, ChildWebviews, HistoryStep, PaneBounds, TabChildren};
 use crate::browser_nav::{normalize_address, same_navigation_target, AddressError};
+use crate::browser_presentation::{Present, Presentation, PresentationOwner};
 use crate::browser_registry::BrowserRegistry;
 use crate::state::DesktopState;
 use crate::view_state::{BrowserUpdate, TabBrowserState, ViewStateHandle};
@@ -25,45 +26,10 @@ use crate::frame_script::{BROWSER_MESSAGE_EVENT, FRAME_SCRIPT};
 #[derive(Default)]
 pub struct BrowserWebviewState {
     annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
-    pane: Mutex<Option<PaneBounds>>,
-    awaiting: Mutex<Option<String>>,
     committed: Mutex<HashMap<TabKey, (String, Url)>>,
 }
 
 impl BrowserWebviewState {
-    pub fn await_bounds(&self, label: &str) {
-        if let Ok(mut awaiting) = self.awaiting.lock() {
-            *awaiting = Some(label.to_string());
-        }
-    }
-
-    pub fn take_awaiting(&self, label: &str) -> bool {
-        let Ok(mut awaiting) = self.awaiting.lock() else {
-            return false;
-        };
-        if awaiting.as_deref() != Some(label) {
-            return false;
-        }
-        *awaiting = None;
-        true
-    }
-
-    pub fn clear_awaiting(&self) {
-        if let Ok(mut awaiting) = self.awaiting.lock() {
-            *awaiting = None;
-        }
-    }
-
-    pub fn set_pane_bounds(&self, bounds: PaneBounds) {
-        if let Ok(mut pane) = self.pane.lock() {
-            *pane = Some(bounds);
-        }
-    }
-
-    pub fn pane_bounds(&self) -> Option<PaneBounds> {
-        self.pane.lock().ok().and_then(|pane| *pane)
-    }
-
     pub fn set_tab_annotate_mode(&self, key: TabKey, active: bool) {
         if let Ok(mut m) = self.annotate_by_tab.lock() {
             m.insert(key, active);
@@ -340,7 +306,7 @@ impl ChildWebviews for AppChildren<'_> {
 
     fn park(&self, label: &str) {
         if let Some(wv) = self.0.get_webview(label) {
-            park_tab_webview(&wv);
+            park_native(&wv);
         }
     }
 
@@ -374,14 +340,62 @@ impl ChildWebviews for AppChildren<'_> {
     }
 }
 
-fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) -> T {
+struct AppPresenter<'a>(&'a AppHandle);
+
+impl Present for AppPresenter<'_> {
+    fn change(&self, change: &mut dyn FnMut(&mut Presentation)) {
+        if let Some(owner) = self.0.try_state::<PresentationOwner>() {
+            owner.change(change);
+        }
+        schedule_apply(self.0);
+    }
+}
+
+pub fn schedule_apply(app: &AppHandle) {
+    let Some(owner) = app.try_state::<PresentationOwner>() else {
+        return;
+    };
+    if !owner.begin() {
+        return;
+    }
+    let on_main = app.clone();
+    if app
+        .run_on_main_thread(move || apply_presentation(&on_main))
+        .is_err()
+    {
+        owner.abandon();
+    }
+}
+
+fn apply_presentation(app: &AppHandle) {
+    let (Some(owner), Some(browsers), Some(state)) = (
+        app.try_state::<PresentationOwner>(),
+        app.try_state::<BrowserRegistry>(),
+        app.try_state::<BrowserWebviewState>(),
+    ) else {
+        return;
+    };
+    let children = AppChildren(app);
+    let surfaces = ChildSurfaces {
+        children: &children,
+        browsers: &browsers,
+        state: &state,
+    };
+    for error in owner.apply(&surfaces) {
+        eprintln!("er-desktop browser presentation: {error}");
+    }
+}
+
+pub(crate) fn with_children<T>(app: &AppHandle, run: impl FnOnce(&TabChildren<'_>) -> T) -> T {
     let browser_state = app.state::<BrowserWebviewState>();
     let browsers = app.state::<BrowserRegistry>();
     let children = AppChildren(app);
+    let presenter = AppPresenter(app);
     run(&TabChildren {
         children: &children,
         browsers: &browsers,
         state: &browser_state,
+        presenter: &presenter,
     })
 }
 
@@ -475,9 +489,21 @@ impl TabWebviews for NoWebviews {
     }
 }
 
-/// Move a child webview off-screen and shrink it so a stale `hide()` cannot keep
-/// intercepting clicks or keyboard focus over the main UI.
-fn park_tab_webview(wv: &tauri::Webview) {
+#[cfg(target_os = "macos")]
+fn park_native(wv: &tauri::Webview) {
+    let label = wv.label().to_string();
+    let parked = wv.with_webview(move |platform| {
+        if let Err(error) = crate::browser_presentation::native::park(platform) {
+            eprintln!("er-desktop browser presentation: park {label}: {error}");
+        }
+    });
+    if parked.is_err() {
+        let _ = wv.hide();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn park_native(wv: &tauri::Webview) {
     let _ = wv.set_position(LogicalPosition::new(-10_000.0, -10_000.0));
     let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
     let _ = wv.hide();
@@ -486,6 +512,14 @@ fn park_tab_webview(wv: &tauri::Webview) {
 fn refocus_main_window(app: &AppHandle) {
     if let Ok(window) = main_tauri_window(app) {
         let _ = window.set_focus();
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(shell) = app.get_webview("main") {
+        let _ = shell.with_webview(|platform| {
+            if let Err(error) = crate::browser_presentation::native::focus(platform) {
+                eprintln!("er-desktop browser presentation: focus the shell: {error}");
+            }
+        });
     }
 }
 
@@ -497,7 +531,12 @@ pub fn child_closer(app: Arc<Mutex<Option<AppHandle>>>) -> impl Fn(TabKey, &str)
         if let Some(state) = app.try_state::<BrowserWebviewState>() {
             state.forget(key);
         }
-        if let Some(wv) = app.get_webview(label) {
+        let known = app
+            .try_state::<PresentationOwner>()
+            .is_some_and(|owner| owner.change(|presentation| presentation.close(key)));
+        if known {
+            schedule_apply(&app);
+        } else if let Some(wv) = app.get_webview(label) {
             let _ = wv.close();
         }
     }
@@ -515,7 +554,7 @@ pub(crate) fn tab_key(desktop: &DesktopState, tab: er_protocol::TabKey) -> Resul
 }
 
 #[tauri::command]
-pub fn browser_ensure(
+pub fn browser_attach(
     app: AppHandle,
     desktop: State<'_, DesktopState>,
     url: String,
@@ -524,49 +563,6 @@ pub fn browser_ensure(
     with_children(&app, |children| {
         children.open_page(&desktop, &url, tab, false)
     })
-}
-
-/// Tear down all review child webviews before showing a Svelte modal. `hide()` alone
-/// is not always enough on macOS — destroyed webviews cannot intercept clicks.
-#[tauri::command]
-pub fn browser_suspend_for_overlay(app: AppHandle) -> Result<(), ErError> {
-    with_children(&app, |children| children.suspend());
-    Ok(())
-}
-
-#[tauri::command]
-pub fn browser_hide(
-    app: AppHandle,
-    desktop: State<'_, DesktopState>,
-    tab: Option<er_protocol::TabKey>,
-) -> Result<(), ErError> {
-    let Some(tab) = tab else {
-        with_children(&app, |children| children.hide_all());
-        return Ok(());
-    };
-    let key = tab_key(&desktop, tab)?;
-    with_children(&app, |children| children.park(key));
-    Ok(())
-}
-
-#[tauri::command]
-pub fn browser_set_bounds(
-    app: AppHandle,
-    desktop: State<'_, DesktopState>,
-    tab: er_protocol::TabKey,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-) -> Result<(), ErError> {
-    let key = tab_key(&desktop, tab)?;
-    let bounds = PaneBounds {
-        x,
-        y,
-        width,
-        height,
-    };
-    with_children(&app, |children| children.place(&desktop, key, bounds))
 }
 
 #[tauri::command]

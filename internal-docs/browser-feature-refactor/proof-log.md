@@ -2,6 +2,8 @@
 
 All results remain pending until observed in a real macOS Tauri window.
 
+ER-29 removed `browser_probe_park` and its `parking-proof` child; the parking mechanism now lives in the presentation owner. Run the steps below that call `browser_probe_park` from `goal/browser-rebuild` at commit `03cc113b6`, the last one that has it.
+
 ## T02 parking
 
 Environment: macOS ______, Mac model ______, display scale ______, Tauri 2.12.5, wry 0.57.1, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-web-kit 0.3.2 (from `Cargo.lock`). Date ______.

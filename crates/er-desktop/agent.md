@@ -52,9 +52,11 @@ its output goes to the devtools console, not the Tauri terminal.
 browser URLs; swapping one for the other splits the cookie jar and breaks OAuth.
 
 **No modal can paint over the review browser.** The native child webview is
-composited above the Svelte shell, so
-`browser_suspend_for_overlay` destroys the child webviews when an overlay takes focus,
-because on macOS `hide()` leaves them stealing clicks.
+composited above the Svelte shell, so every modal takes a lease from the
+presentation owner (`crates/er-desktop/src/browser_presentation.rs`), which parks
+every page until the last lease is released (ADR 0147). Show, hide and move a page
+only through that owner: a direct `show()` or `set_size()` on a child can put it
+back over a modal.
 
 **The backend tick drives what no page call does.** It asks each loaded tab's actor
 to read its sidecars again (how an outside agent's write reaches the content), has
