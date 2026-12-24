@@ -258,6 +258,8 @@
   let presentFrame: number | null = null;
   let presented: { tab: TabKey; bounds: PaneRect | null } | null = null;
   let moving: Element[] = [];
+  let movingFrames = 0;
+  const MOVING_FRAME_CAP = 120;
 
   function measurePane(): PaneRect | null {
     if (!browserPaneEl || !presentVisible) return null;
@@ -297,6 +299,8 @@
       );
     }
     moving = moving.filter((el) => el.isConnected);
+    movingFrames += 1;
+    if (movingFrames > MOVING_FRAME_CAP) moving = [];
     if (moving.length > 0) schedulePresent();
   }
 
@@ -312,6 +316,7 @@
 
   function onTransitionStart(e: TransitionEvent) {
     if (e.target instanceof Element && !moving.includes(e.target)) moving.push(e.target);
+    movingFrames = 0;
     schedulePresent();
   }
 

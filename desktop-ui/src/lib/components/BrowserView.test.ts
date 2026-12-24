@@ -128,6 +128,7 @@ describe("BrowserView toolbar", () => {
 
   it("presents the pane once per frame and never hides or rebuilds it for a modal", () => {
     expect(src).toContain("requestAnimationFrame(presentPane)");
+    expect(src).toContain("if (movingFrames > MOVING_FRAME_CAP) moving = [];");
     expect(src).toContain("browserPresent(tab, bounds)");
     expect(src).not.toContain("browserHide");
     expect(src).not.toContain("stores/overlay.svelte");

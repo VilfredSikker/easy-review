@@ -367,19 +367,33 @@ pub fn schedule_apply(app: &AppHandle) {
     }
 }
 
+pub fn shell_page_started(app: &AppHandle) {
+    if let Some(owner) = app.try_state::<PresentationOwner>() {
+        owner.reset_shell();
+        schedule_apply(app);
+    }
+}
+
 fn apply_presentation(app: &AppHandle) {
-    let (Some(owner), Some(browsers), Some(state)) = (
-        app.try_state::<PresentationOwner>(),
+    let Some(owner) = app.try_state::<PresentationOwner>() else {
+        return;
+    };
+    let (Some(browsers), Some(state)) = (
         app.try_state::<BrowserRegistry>(),
         app.try_state::<BrowserWebviewState>(),
     ) else {
+        owner.abandon();
         return;
     };
     let children = AppChildren(app);
+    let view = app
+        .try_state::<DesktopState>()
+        .map(|desktop| desktop.view.clone());
     let surfaces = ChildSurfaces {
         children: &children,
         browsers: &browsers,
         state: &state,
+        view: view.as_ref(),
     };
     for error in owner.apply(&surfaces) {
         eprintln!("er-desktop browser presentation: {error}");

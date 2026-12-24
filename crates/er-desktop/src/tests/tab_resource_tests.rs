@@ -1058,6 +1058,7 @@ impl Panes {
                 children: &*self.children,
                 browsers: &self.browsers,
                 state: &self.state,
+                view: None,
             },
         };
         body(&TabChildren {
@@ -1087,6 +1088,7 @@ impl Panes {
             children: &*self.children,
             browsers: &self.browsers,
             state: &self.state,
+            view: None,
         });
         assert!(errors.is_empty(), "{errors:?}");
     }
@@ -1636,5 +1638,56 @@ fn closing_a_tabs_browser_twice_is_a_no_op() {
         assert_eq!(panes.children.page(&label), None);
         assert!(panes.children.shown().is_empty());
         assert_eq!(panes.browsers.label(active), None);
+    });
+}
+
+#[test]
+fn a_page_created_while_a_modal_holds_a_lease_stays_off_the_modal() {
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::placed();
+        let lease = panes.lease();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let label = panes.label(active);
+        assert_eq!(panes.children.page(&label), Some(at("localhost:5173/a")));
+        assert!(panes.children.shown().is_empty());
+
+        panes.release(lease);
+        assert_eq!(panes.children.on_screen(&label), Some(PANE));
+    });
+}
+
+#[test]
+fn a_page_that_never_committed_reopens_at_the_tabs_saved_url() {
+    use crate::browser_presentation::Surfaces;
+    with_storage(|dir| {
+        let state = state(dir);
+        let (_, active) = two_tabs(&state, dir);
+        let panes = Panes::placed();
+        open_in_split(&state, &panes, active, "localhost:5173/a");
+        let old = panes.label(active);
+        panes.children.close(&old);
+
+        let surfaces = ChildSurfaces {
+            children: &*panes.children,
+            browsers: &panes.browsers,
+            state: &panes.state,
+            view: Some(&state.view),
+        };
+        let reopened = surfaces.recreate(active, &old, PANE);
+        let Ok(new) = reopened else {
+            panic!("{reopened:?}");
+        };
+        assert_ne!(new, old);
+        assert_eq!(panes.children.page(&new), Some(at("localhost:5173/a")));
+        assert_eq!(panes.children.on_screen(&new), Some(PANE));
+
+        let blind = ChildSurfaces {
+            view: None,
+            ..surfaces
+        };
+        panes.children.close(&new);
+        assert!(blind.recreate(active, &new, PANE).is_err());
     });
 }

@@ -770,6 +770,13 @@ fn main() {
         .manage(er_desktop::browser_presentation::PresentationOwner::new(
             cfg!(target_os = "macos"),
         ))
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                er_desktop::browser_webview::shell_page_started(webview.app_handle());
+            }
+        })
         .on_window_event(move |window, event| {
             if window.label() != "main" {
                 return;

@@ -54,6 +54,7 @@ pub struct ChildSurfaces<'a> {
     pub children: &'a dyn ChildWebviews,
     pub browsers: &'a BrowserRegistry,
     pub state: &'a BrowserWebviewState,
+    pub view: Option<&'a ViewStateHandle>,
 }
 
 impl ChildSurfaces<'_> {
@@ -102,9 +103,14 @@ impl Surfaces for ChildSurfaces<'_> {
         if self.browsers.label(key).as_deref() != Some(label) {
             return Err(format!("the review browser {label} is gone"));
         }
+        let saved = || {
+            let browser = tab_browser(self.view?, key).ok()?;
+            normalize_address(browser.url.trim()).ok()
+        };
         let url = self
             .state
             .committed_page(key, label)
+            .or_else(saved)
             .ok_or_else(|| format!("no page to reopen for {label}"))?;
         let entry = self.browsers.bump(key);
         self.children.create(key, &entry.label, url)?;
@@ -211,7 +217,14 @@ impl TabChildren<'_> {
                 self.children
                     .create(key, &entry.label, target)
                     .map_err(failed)?;
-                self.present_change(|presentation| presentation.attach(key, &entry.label));
+                let mut leased = false;
+                self.present_change(|presentation| {
+                    leased = presentation.leased();
+                    presentation.attach(key, &entry.label);
+                });
+                if leased {
+                    self.children.park(&entry.label);
+                }
                 Ok(Opened {
                     label: entry.label,
                     shown: false,

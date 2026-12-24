@@ -2,7 +2,7 @@
 
 All results remain pending until observed in a real macOS Tauri window.
 
-ER-29 removed `browser_probe_park` and its `parking-proof` child; the parking mechanism now lives in the presentation owner. Run the steps below that call `browser_probe_park` from `goal/browser-rebuild` at commit `03cc113b6`, the last one that has it.
+ER-29 removed `browser_probe_park`, which lived in `crates/er-desktop/src/browser_native.rs`, and its `parking-proof` child; the parking mechanism now lives in the presentation owner. Run the steps below that call `browser_probe_park` from `goal/browser-rebuild` at commit `03cc113b6`, the last one that has it.
 
 ## T02 parking
 

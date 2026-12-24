@@ -160,6 +160,11 @@ impl Presentation {
         self.leases.remove(&lease)
     }
 
+    pub fn reset_shell(&mut self) {
+        self.leases.clear();
+        self.last_seq = 0;
+    }
+
     pub fn close(&mut self, key: TabKey) -> bool {
         if self.selected == Some(key) {
             self.selected = None;
@@ -307,7 +312,15 @@ impl PresentationOwner {
     }
 
     pub fn abandon(&self) {
-        self.lock().scheduled = false;
+        let mut owned = self.lock();
+        owned.scheduled = false;
+        owned.waiters.clear();
+    }
+
+    pub fn reset_shell(&self) {
+        let mut owned = self.lock();
+        owned.model.reset_shell();
+        owned.waiters.clear();
     }
 
     pub fn apply(&self, surfaces: &dyn Surfaces) -> Vec<String> {
@@ -426,13 +439,6 @@ pub mod native {
     pub fn park(platform: tauri::webview::PlatformWebview) -> Result<(), String> {
         let _main = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
         let view = webview(&platform)?;
-        if let Some(window) = view.window() {
-            if let Some(content) = window.contentView() {
-                if !window.makeFirstResponder(Some(&content)) {
-                    return Err("window refused focus resignation".into());
-                }
-            }
-        }
         view.setHidden(true);
         // SAFETY: view is live in this main-thread callback; the parent is retained before it is read.
         if let Some(parent) = unsafe { view.superview() } {
@@ -441,6 +447,13 @@ pub mod native {
                 NSPoint::new(bounds.origin.x + bounds.size.width - 1.0, bounds.origin.y),
                 NSSize::new(1.0, 1.0),
             ));
+        }
+        if let Some(window) = view.window() {
+            if let Some(content) = window.contentView() {
+                if !window.makeFirstResponder(Some(&content)) {
+                    return Err("window refused focus resignation; the page is hidden".into());
+                }
+            }
         }
         Ok(())
     }
@@ -842,6 +855,44 @@ mod tests {
                 Call::Unpark("ledger-2".into(), PANE)
             ]
         );
+    }
+
+    #[test]
+    fn a_shell_reload_drops_its_leases_and_accepts_presents_from_one_again() {
+        let (mut presentation, fake, shown) = shown_tab(true);
+        presentation.acquire();
+        presentation.present(shown, Some(PANE), 40);
+        presentation.apply(&fake);
+        fake.take();
+
+        presentation.reset_shell();
+        assert!(!presentation.leased());
+        let moved = PaneBounds {
+            height: 300.0,
+            ..PANE
+        };
+        assert!(presentation.present(shown, Some(moved), 1));
+        presentation.apply(&fake);
+        assert_eq!(fake.take(), vec![Call::Unpark("ledger".into(), moved)]);
+    }
+
+    #[test]
+    fn a_reload_or_an_abandoned_apply_lets_waiting_leases_go() {
+        let owner = PresentationOwner::new(true);
+        let (_, _, mut first) = owner.acquire();
+        assert!(owner.begin());
+        owner.abandon();
+        assert!(first
+            .try_recv()
+            .is_err_and(|e| e == tokio::sync::oneshot::error::TryRecvError::Closed));
+        assert!(owner.begin());
+
+        let (_, _, mut second) = owner.acquire();
+        owner.reset_shell();
+        assert!(second
+            .try_recv()
+            .is_err_and(|e| e == tokio::sync::oneshot::error::TryRecvError::Closed));
+        assert!(!owner.change(|presentation| presentation.leased()));
     }
 
     #[test]
