@@ -2,7 +2,7 @@
 # ADR 0082
 set -euo pipefail
 
-MIN_RUST_VERSION="${MIN_RUST_VERSION:-1.88.0}"
+MIN_RUST_VERSION="${MIN_RUST_VERSION:-1.98.0}"
 
 printf '>>> [install:] start\n'
 
