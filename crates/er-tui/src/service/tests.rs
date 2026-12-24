@@ -409,12 +409,17 @@ pub(super) fn settle_within(
     ready: impl Fn(&Shell) -> bool,
 ) -> bool {
     let deadline = Instant::now() + wait;
-    while !ready(shell) && Instant::now() < deadline {
+    loop {
+        let seen = ready(shell);
         shell.tick(Instant::now());
+        if seen && ready(shell) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return ready(shell);
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
-    shell.tick(Instant::now());
-    ready(shell)
 }
 
 pub(super) fn key(code: KeyCode) -> KeyEvent {
