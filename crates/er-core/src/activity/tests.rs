@@ -288,3 +288,86 @@ fn a_known_trigger_missing_a_field_is_refused_on_append_but_still_read() {
     held.check().unwrap();
     assert_eq!(held.entries.len(), 1);
 }
+
+fn step(name: &str, agent: Option<&str>, result: StepResult) -> ActivityStep {
+    ActivityStep {
+        wrote: vec!["memory".to_string()],
+        took_ms: 12,
+        ..ActivityStep::new(name, agent.map(str::to_string), result)
+    }
+}
+
+#[test]
+fn a_setup_entry_keeps_its_steps_through_a_round_trip() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    let mut held = entry("memory");
+    held.steps = vec![
+        step("read_repo", None, StepResult::Done),
+        step("digest_instructions", Some("claude"), StepResult::Done),
+    ];
+    journal.append(held).unwrap();
+    let text = serde_json::to_string(&journal).unwrap();
+    let back: ActivityJournal = serde_json::from_str(&text).unwrap();
+    back.check().unwrap();
+    assert_eq!(back.entries[0].steps.len(), 2);
+    assert_eq!(back.entries[0].steps[1].agent.as_deref(), Some("claude"));
+    assert_eq!(back.entries[0].steps[1].took_ms, 12);
+}
+
+#[test]
+fn an_entry_without_steps_stores_no_steps_field() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    journal.append(entry("m1")).unwrap();
+    let value = serde_json::to_value(&journal).unwrap();
+    assert!(value["entries"][0].get("steps").is_none());
+}
+
+#[test]
+fn an_append_refuses_an_unknown_step_result_a_step_field_and_too_many_steps() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    let mut unknown = entry("m1");
+    unknown.steps = vec![step(
+        "read_repo",
+        None,
+        StepResult::Unknown(json!("paused")),
+    )];
+    let mut extra = entry("m1");
+    let mut odd = step("read_repo", None, StepResult::Done);
+    odd.extra.insert("score".to_string(), json!(1));
+    extra.steps = vec![odd];
+    let mut many = entry("m1");
+    many.steps = (0..=MAX_STEPS)
+        .map(|n| step(&format!("s{n}"), None, StepResult::Done))
+        .collect();
+    let mut prose = entry("m1");
+    prose.steps = vec![step("read the repo", None, StepResult::Done)];
+    for refused in [unknown, extra, many, prose] {
+        assert!(
+            matches!(journal.append(refused), Err(ActivityError::Invalid { .. })),
+            "a bad step was appended"
+        );
+    }
+    assert!(journal.entries.is_empty());
+}
+
+#[test]
+fn a_step_result_a_newer_build_writes_is_still_read() {
+    let held: ActivityJournal = serde_json::from_value(json!({
+        "repo": "northwind/ledger",
+        "entries": [{
+            "id": "j1",
+            "at": "2026-12-25T10:00:00Z",
+            "area": "setup",
+            "change": {"kind": "setup_written", "subjects": ["memory"]},
+            "trigger": {"kind": "setup_run", "run": "setup-1"},
+            "result": "applied",
+            "steps": [{"step": "read_repo", "took_ms": 3, "result": "paused"}],
+        }],
+    }))
+    .unwrap();
+    assert!(held.unread.is_empty());
+    assert!(matches!(
+        held.entries[0].steps[0].result,
+        StepResult::Unknown(_)
+    ));
+}

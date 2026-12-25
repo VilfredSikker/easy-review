@@ -26,6 +26,55 @@ pub struct RepoSetup {
     pub plan: Option<RepoSetupPlan>,
     pub task_id: Option<String>,
     pub summary: Option<RepoSetupSummary>,
+    pub last_run: Option<SetupRunSummary>,
+    pub instructions: Vec<RepoSetupInstruction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupRunSummary {
+    pub run_id: String,
+    pub entry_id: String,
+    pub at: String,
+    pub result: crate::ActivityResult,
+    pub wrote: Vec<String>,
+    pub steps: Vec<SetupRunStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupRunStep {
+    pub step: String,
+    pub agent: Option<String>,
+    pub wrote: Vec<String>,
+    #[ts(type = "number")]
+    pub took_ms: u64,
+    pub result: SetupStepResult,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupStepResult {
+    Done,
+    Unchanged,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSetupInstruction {
+    pub path: String,
+    pub status: RepoSetupInstructionStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RepoSetupInstructionStatus {
+    Current,
+    Added,
+    Changed,
+    Removed,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -8,7 +8,9 @@ use er_agent::agent_run::AgentRunHandle;
 use er_agent::job::{JobProgress, RetryPolicy};
 use er_agent::jobs::{JobLimits, JobSink, LocalJobSink};
 use er_agent::prompts;
-use er_core::activity::{ActivityArea, ActivityChange, ActivityEntry, ActivityResult};
+use er_core::activity::{
+    ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityStep, StepResult,
+};
 use er_core::config::{AiSelection, ErConfig};
 use er_core::memory::{replace_source, MemorySource};
 use er_core::repo_profile::{InstructionFile, RepoProfile};
@@ -37,6 +39,48 @@ use crate::tasks::{self, refused, TaskHooks, TaskHost};
 pub mod offer;
 
 const PROGRESS_CAPACITY: usize = 256;
+
+pub const STEP_READ: &str = "read_repo";
+pub const STEP_DIGEST: &str = "digest_instructions";
+pub const STEP_RANK: &str = "rank_risk_rules";
+pub const STEP_WRITE: &str = "write_results";
+pub const STEP_CLEAR: &str = "clear_not_now";
+
+#[derive(Debug, Default)]
+struct Steps(Vec<ActivityStep>);
+
+impl Steps {
+    fn add(
+        &mut self,
+        step: &str,
+        agent: Option<&str>,
+        started: std::time::Instant,
+        result: StepResult,
+        wrote: &[&str],
+    ) {
+        self.0.push(ActivityStep {
+            wrote: wrote.iter().map(|subject| (*subject).to_string()).collect(),
+            took_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            ..ActivityStep::new(step, agent.map(str::to_string), result)
+        });
+    }
+}
+
+fn changed_or_not(wrote: &[&str]) -> StepResult {
+    if wrote.is_empty() {
+        StepResult::Unchanged
+    } else {
+        StepResult::Done
+    }
+}
+
+fn agent_name(run: &SetupRun<'_>) -> String {
+    let raw = run.selection.provider_id.clone().unwrap_or_else(|| {
+        let command = &run.config.agent.command;
+        command.rsplit('/').next().unwrap_or(command).to_string()
+    });
+    er_core::agent_text::item_id(&raw).map_or_else(|_| "agent".to_string(), str::to_string)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupRequest {
@@ -381,7 +425,8 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
 
 pub(crate) fn run_setup_at(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
     let run_id = format!("setup-{}", er_core::clock::now_epoch_ms());
-    let outcome = write_setup(run, oid, &run_id)?;
+    let mut steps = Steps::default();
+    let outcome = write_setup(run, oid, &run_id, &mut steps)?;
     let request = run.request;
     let dismissed = er_store::kinds::setup_dismissal::setup_dismissal_present(
         &request.owner,
@@ -390,8 +435,11 @@ pub(crate) fn run_setup_at(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<Setu
     );
     if outcome == SetupOutcome::Unchanged && dismissed {
         with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
+            let started = std::time::Instant::now();
             let cleared = clear_dismissal(run, txn);
-            journal_setup(run, txn, &run_id, cleared.then_some(DISMISSAL_SUBJECT));
+            let wrote: Vec<&str> = cleared.then_some(DISMISSAL_SUBJECT).into_iter().collect();
+            steps.add(STEP_CLEAR, None, started, changed_or_not(&wrote), &wrote);
+            journal_setup(run, txn, &run_id, wrote, std::mem::take(&mut steps.0));
             anyhow::Ok(())
         })
         .unwrap_or_else(|error| {
@@ -419,23 +467,32 @@ fn journal_setup<'a>(
     txn: &RepoTxn<'_>,
     run_id: &str,
     changed: impl IntoIterator<Item = &'a str>,
+    steps: Vec<ActivityStep>,
 ) {
     let subjects: Vec<String> = changed.into_iter().map(str::to_string).collect();
     if subjects.is_empty() {
         return;
     }
-    let entry = ActivityEntry::new(
-        ActivityArea::Setup,
-        ActivityChange::new("setup_written", subjects),
-        crate::activity::setup_run(run_id),
-        ActivityResult::Applied,
-    );
+    let entry = ActivityEntry {
+        steps,
+        ..ActivityEntry::new(
+            ActivityArea::Setup,
+            ActivityChange::new("setup_written", subjects),
+            crate::activity::setup_run(run_id),
+            ActivityResult::Applied,
+        )
+    };
     if let Some(missed) = crate::activity::journal_in(txn, entry) {
         status(run.log, format!("setup: {missed}"));
     }
 }
 
-fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<SetupOutcome> {
+fn write_setup(
+    run: &SetupRun<'_>,
+    oid: &str,
+    run_id: &str,
+    steps: &mut Steps,
+) -> anyhow::Result<SetupOutcome> {
     let request = run.request;
     request
         .check()
@@ -448,6 +505,7 @@ fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<Se
             short(oid)
         ),
     );
+    let started = std::time::Instant::now();
     let source = ProfileSource {
         repo_root: &request.repo_root,
         rev: oid,
@@ -458,8 +516,11 @@ fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<Se
     let profile = scanned.profile;
     let rules_key = er_git::slug::rules_key(&**run.git, &request.repo_root, None);
     if is_current(run.store, request, &profile, &rules_key)? {
+        steps.add(STEP_READ, None, started, StepResult::Unchanged, &[]);
         return Ok(SetupOutcome::Unchanged);
     }
+    steps.add(STEP_READ, None, started, StepResult::Done, &[]);
+    let agent = agent_name(run);
     let sent: Vec<InstructionFile> = profile
         .instruction_files
         .iter()
@@ -507,39 +568,59 @@ fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<Se
     ));
     let importance_job = prepare(run, prompts::IMPORTANCE_TASK_KIND, importance_prompt, None)?;
     stop_if_cancelled(run)?;
+    let started = std::time::Instant::now();
     let digest = match digest_job {
-        Some(job) => digest(run, job, &sent)?,
-        None => SetupDigest {
-            entries: Vec::new(),
-            offered: 0,
-            dropped: 0,
-        },
+        Some(job) => {
+            let digest = digest(run, job, &sent)?;
+            steps.add(STEP_DIGEST, Some(&agent), started, StepResult::Done, &[]);
+            digest
+        }
+        None => {
+            steps.add(STEP_DIGEST, None, started, StepResult::Skipped, &[]);
+            SetupDigest {
+                entries: Vec::new(),
+                offered: 0,
+                dropped: 0,
+            }
+        }
     };
     drop(staging);
     stop_if_cancelled(run)?;
     let rules_before = crate::activity::risk_rules_snapshot(run.store, &rules_key);
+    let started = std::time::Instant::now();
     execute(run, prompts::IMPORTANCE_TASK_KIND, importance_job)?;
     let rules = rules_before != crate::activity::risk_rules_snapshot(run.store, &rules_key);
+    let ranked: Vec<&str> = rules.then_some(RISK_RULES_SUBJECT).into_iter().collect();
+    steps.add(
+        STEP_RANK,
+        Some(&agent),
+        started,
+        changed_or_not(&ranked),
+        &ranked,
+    );
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
+    let started = std::time::Instant::now();
     let written = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
         let memory = txn.update_memory(|held| {
             replace_source(held, &MemorySource::Setup, digest.entries);
         })?;
         let profile = txn.store_repo_profile(profile)?;
         let cleared = clear_dismissal(run, txn);
-        let changed = [
+        let wrote: Vec<&str> = [
             (memory, MEMORY_SUBJECT),
             (profile, PROFILE_SUBJECT),
             (cleared, DISMISSAL_SUBJECT),
-            (rules, RISK_RULES_SUBJECT),
-        ];
+        ]
+        .into_iter()
+        .filter_map(|(wrote, subject)| wrote.then_some(subject))
+        .collect();
+        steps.add(STEP_WRITE, None, started, changed_or_not(&wrote), &wrote);
         journal_setup(
             run,
             txn,
             run_id,
-            changed
-                .into_iter()
-                .filter_map(|(wrote, subject)| wrote.then_some(subject)),
+            wrote.iter().copied().chain(ranked.iter().copied()),
+            std::mem::take(&mut steps.0),
         );
         Ok(SetupOutcome::Written(SetupWrites {
             entries,
@@ -549,11 +630,13 @@ fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<Se
         }))
     });
     if written.is_err() && rules {
+        steps.add(STEP_WRITE, None, started, StepResult::Failed, &[]);
         if let Some(missed) = crate::activity::journal_risk_rules(
             run.store,
             &request.owner,
             &request.repo,
             crate::activity::setup_run(run_id),
+            std::mem::take(&mut steps.0),
         ) {
             status(run.log, format!("setup: {missed}"));
         }

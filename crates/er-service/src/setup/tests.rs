@@ -830,3 +830,83 @@ fn clearing_an_earlier_not_now_is_journaled_with_the_run() -> anyhow::Result<()>
     assert!(matches!(&held[1].trigger, ActivityTrigger::SetupRun { .. }));
     Ok(())
 }
+
+#[test]
+fn a_cli_run_is_one_journal_entry_with_a_row_per_step() -> anyhow::Result<()> {
+    use er_core::activity::StepResult;
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    headless(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    let steps: Vec<(&str, Option<&str>, &StepResult)> = entry
+        .steps
+        .iter()
+        .map(|step| (step.step.as_str(), step.agent.as_deref(), &step.result))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (STEP_READ, None, &StepResult::Done),
+            (STEP_DIGEST, Some("claude"), &StepResult::Done),
+            (STEP_RANK, Some("claude"), &StepResult::Done),
+            (STEP_WRITE, None, &StepResult::Done),
+        ]
+    );
+    assert_eq!(entry.steps[3].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
+    let shown = er_store::root::with_test_storage_root(&fixture.storage, || {
+        offer::last_run(&er_store::layout::store(), OWNER, REPO)
+    })
+    .expect("the run is shown as the last run");
+    assert_eq!(shown.entry_id, entry.id);
+    assert_eq!(shown.steps.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn a_repo_with_no_instruction_files_skips_the_digest_step() -> anyhow::Result<()> {
+    use er_core::activity::StepResult;
+    let fixture = fixture();
+    git(
+        &fixture.repo,
+        &["rm", "-q", "-f", "CLAUDE.md", "docs/adr/0001-why.md"],
+    );
+    git(&fixture.repo, &["commit", "-q", "-m", "no rules"]);
+    setup(&fixture, &Agent::new(serde_json::json!({"entries": []})))?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    let digest = entry
+        .steps
+        .iter()
+        .find(|step| step.step == STEP_DIGEST)
+        .expect("a digest step row");
+    assert_eq!(digest.result, StepResult::Skipped);
+    assert_eq!(digest.agent, None);
+    Ok(())
+}
+
+#[test]
+fn clearing_a_not_now_on_an_unchanged_run_records_the_read_and_the_clear() -> anyhow::Result<()> {
+    use er_core::activity::StepResult;
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    er_store::kinds::setup_dismissal::record_setup_dismissal(OWNER, REPO, &store)?;
+    setup(&fixture, &agent)?;
+    let held = crate::activity::tests::entries(&store, OWNER, REPO);
+    let steps: Vec<(&str, &StepResult)> = held[1]
+        .steps
+        .iter()
+        .map(|step| (step.step.as_str(), &step.result))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (STEP_READ, &StepResult::Unchanged),
+            (STEP_CLEAR, &StepResult::Done)
+        ]
+    );
+    assert_eq!(held[1].steps[1].wrote, [DISMISSAL_SUBJECT]);
+    Ok(())
+}

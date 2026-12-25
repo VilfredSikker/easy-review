@@ -1,3 +1,5 @@
+pub mod freshness;
+
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +21,10 @@ use er_store::kinds::repo_txn::{with_repo_lock, RepoTxn};
 use er_store::{ArtifactStore, StoreError};
 
 use crate::activity::{journal_in, Journaled};
+
+mod propose;
+
+pub use propose::VERIFY_REASON;
 
 pub const SETTINGS_SUBJECT: &str = "knowledge_settings";
 

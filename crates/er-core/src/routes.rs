@@ -109,6 +109,25 @@ fn specificity(pattern: &str) -> (bool, usize) {
     (fixed.len() == pattern.len(), fixed.chars().count())
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct RouteSet(Vec<Pattern>);
+
+impl RouteSet {
+    pub fn new(routes: &[String]) -> Self {
+        Self(
+            routes
+                .iter()
+                .filter_map(|route| compile(route).ok())
+                .flatten()
+                .collect(),
+        )
+    }
+
+    pub fn matches(&self, path: &str) -> bool {
+        matches(&self.0, path)
+    }
+}
+
 pub fn owner_of<'a, O, R: AsRef<[String]>>(
     path: &str,
     routes_by_owner: &'a [(O, R)],

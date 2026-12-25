@@ -529,6 +529,7 @@ impl StageJob {
                         &owner,
                         &repo,
                         crate::activity::user("rank_importance"),
+                        Vec::new(),
                     ),
                 );
             }

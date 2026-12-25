@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use er_core::activity::{
-    ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityTrigger, MAX_SUBJECTS,
+    ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityStep, ActivityTrigger,
+    MAX_SUBJECTS,
 };
 use er_core::memory::MemoryEntry;
 use er_store::kinds::activity::JournalError;
@@ -144,13 +145,17 @@ pub fn journal_risk_rules(
     owner: &str,
     repo: &str,
     trigger: ActivityTrigger,
+    steps: Vec<ActivityStep>,
 ) -> Option<String> {
-    let entry = ActivityEntry::new(
-        ActivityArea::Setup,
-        ActivityChange::new("risk_rules_written", vec![RISK_RULES_SUBJECT.to_string()]),
-        trigger,
-        ActivityResult::Applied,
-    );
+    let entry = ActivityEntry {
+        steps,
+        ..ActivityEntry::new(
+            ActivityArea::Setup,
+            ActivityChange::new("risk_rules_written", vec![RISK_RULES_SUBJECT.to_string()]),
+            trigger,
+            ActivityResult::Applied,
+        )
+    };
     with_repo_lock(store, owner, repo, |txn| txn.journal(entry))
         .err()
         .map(|error| missed(&error))

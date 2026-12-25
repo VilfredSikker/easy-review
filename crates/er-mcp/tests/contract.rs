@@ -556,6 +556,44 @@ fn a_memory_proposal_matches_its_golden() {
     assert_golden("memory_proposal", &run_twice(memory_proposal));
 }
 
+fn knowledge_proposal(s: &mut Scenario) {
+    let repo = "northwind/ledger";
+    s.call("knowledge_get", json!({ "repo": repo }));
+    let made = s.call(
+        "knowledge_propose",
+        json!({ "repo": repo, "changes": [
+            {
+                "section": "Exports",
+                "body": "Ledger exports\u{202E} run nightly.\r\n",
+                "reason": "No doc covers exports"
+            }
+        ] }),
+    );
+    let pending = made["pending"].as_array().expect("pending").clone();
+    for (at, item) in pending.iter().enumerate() {
+        let id = item["id"].as_str().expect("pending id");
+        s.generated(id, &format!("<pending-id-{}>", at + 1));
+    }
+    for changes in [
+        json!([]),
+        json!([{ "doc_id": "doc-missing", "verify": true }]),
+        json!([{ "body": "x", "reason": "y", "evidence": ["src/a.rs::leak"] }]),
+        json!([{ "body": "x", "reason": "y", "tone": "urgent" }]),
+        json!([{ "section": "Exports", "body": "Ledger exports run nightly.", "reason": "No doc covers exports" }]),
+    ] {
+        s.call(
+            "knowledge_propose",
+            json!({ "repo": repo, "changes": changes }),
+        );
+    }
+    s.call("knowledge_get", json!({ "repo": repo }));
+}
+
+#[test]
+fn a_knowledge_proposal_matches_its_golden() {
+    assert_golden("knowledge_proposal", &run_twice(knowledge_proposal));
+}
+
 #[test]
 fn review_flow_matches_its_golden() {
     assert_golden("review_flow", &run_twice(review_flow));

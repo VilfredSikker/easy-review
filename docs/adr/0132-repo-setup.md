@@ -2,6 +2,8 @@
 
 _Area: agents-jobs._
 
+_Amended by ADR 0159: a setup run's journal entry lists its steps, and the Setup resource shows the newest run and each instruction file's status._
+
 A repository's conventions are written in its instruction files, but a review
 reads only REVIEW.md (ADR 0046) and er asks the importance job for risk rules
 (ADR 0064). Nothing reads AGENTS.md, CONTEXT.md or the ADRs into a profile, and
