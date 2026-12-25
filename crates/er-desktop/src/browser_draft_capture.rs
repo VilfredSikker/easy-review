@@ -3,7 +3,7 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use er_protocol::{BrowserLocator, BrowserRect, CaptureReadyPayload};
+use er_protocol::{BrowserLocator, BrowserPoint, BrowserRect, CaptureReadyPayload};
 use er_service::front_end::browser_annotations::{
     AssetError, AssetId, ImageCapture, Rect, Size, MAX_SCALE,
 };
@@ -62,6 +62,7 @@ pub struct CaptureAsk {
     pub number: u32,
     pub locator: Option<BrowserLocator>,
     pub rect: BrowserRect,
+    pub scroll: Option<BrowserPoint>,
 }
 
 pub trait CapturePage: Sync {

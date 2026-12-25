@@ -587,19 +587,6 @@ fn handle_command(
                     .map(|(path, patch)| Effected::patched(Reply::ThreadChanged { path }, patch))
             });
         }
-        Command::WriteUiAnnotations { context, write } => {
-            if !context_matches(state, &context) {
-                return refuse_stale(reply);
-            }
-            let deps = deps.clone();
-            spawn_effect(tx, reply, move || {
-                crate::ui_annotations::write(&deps, &context.er_dir, write).map(
-                    |(created, patch)| {
-                        Effected::patched(Reply::UiAnnotationsWritten { created }, patch)
-                    },
-                )
-            });
-        }
         Command::WriteBrowserAnnotations { context, write } => {
             if !context_matches(state, &context) {
                 return refuse_stale(reply);

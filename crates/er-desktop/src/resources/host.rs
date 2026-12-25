@@ -91,7 +91,6 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         }
         ResourceKey::DiffPaths { tab } => super::preview::diff_paths(desktop, *tab)?,
         ResourceKey::Annotations { tab } => super::annotations::annotations(desktop, *tab)?,
-        ResourceKey::UiAnnotations { tab } => super::annotations::ui_annotations(desktop, *tab)?,
         ResourceKey::BrowserAnnotations { tab } => {
             super::browser_annotations::browser_annotations(desktop, *tab)?
         }
@@ -109,9 +108,6 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         ResourceKey::ReviewJson { tab } => super::annotations::review_json(desktop, *tab)?,
         ResourceKey::ReviewRevisions { tab } => {
             super::annotations::review_revisions(desktop, *tab)?
-        }
-        ResourceKey::AnnotationScreenshot { tab, path } => {
-            super::annotations::screenshot(desktop, *tab, path)?
         }
         ResourceKey::ArenaEstimate { tab, plan } => super::arena::estimate(desktop, *tab, plan)?,
         ResourceKey::ArenaRuns { tab } => super::arena::runs(desktop, *tab)?,
@@ -159,7 +155,6 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::DiffPaths { .. }
         | ResourceKey::ReviewJson { .. }
         | ResourceKey::ReviewRevisions { .. }
-        | ResourceKey::AnnotationScreenshot { .. }
         | ResourceKey::BrowserAsset { .. }
         | ResourceKey::ArenaEstimate { .. }
         | ResourceKey::ArenaRuns { .. }
@@ -187,10 +182,6 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         ResourceKey::Annotations { tab } => {
             let entry = super::diff::listed(desktop, *tab)?;
             super::annotations::annotations_version(desktop, entry.key, &entry.descriptor)
-        }
-        ResourceKey::UiAnnotations { tab } => {
-            let entry = super::diff::listed(desktop, *tab)?;
-            super::annotations::ui_annotations_version(desktop, entry.key, &entry.descriptor)
         }
         ResourceKey::BrowserAnnotations { tab } => {
             let entry = super::diff::listed(desktop, *tab)?;
@@ -431,17 +422,11 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::ToggleChecklistItem { .. }
         | Command::DeleteReviewArtifact { .. }
         | Command::DeleteDiagram { .. }
-        | Command::AddUiAnnotation { .. }
         | Command::OpenBrowserDraft { .. }
         | Command::DiscardBrowserDraft { .. }
         | Command::CaptureBrowserDraft { .. }
         | Command::RemoveBrowserDraftImage { .. }
         | Command::SaveBrowserDraft { .. }
-        | Command::SaveAnnotationScreenshot { .. }
-        | Command::DeleteUiAnnotation { .. }
-        | Command::ClearUiAnnotationsForPage { .. }
-        | Command::ClearUiAnnotations { .. }
-        | Command::UpdateUiAnnotationAnchors { .. }
         | Command::DeleteBrowserAnnotation { .. }
         | Command::ClearBrowserAnnotations { .. }
         | Command::UpdateBrowserAnnotationAnchors { .. }
@@ -645,7 +630,6 @@ pub enum Watched {
     /// A loaded tab's `annotations(tab)`: its AI section, reviewed marks
     /// and mode.
     Annotations(TabKey),
-    UiAnnotations(TabKey),
     BrowserAnnotations(TabKey),
     Log(TabKey),
     Jobs,
@@ -672,9 +656,6 @@ impl Watched {
                 tab: er_service::wire_tab_key(*key),
             }),
             Self::Annotations(key) => Some(ResourceKey::Annotations {
-                tab: er_service::wire_tab_key(*key),
-            }),
-            Self::UiAnnotations(key) => Some(ResourceKey::UiAnnotations {
                 tab: er_service::wire_tab_key(*key),
             }),
             Self::BrowserAnnotations(key) => Some(ResourceKey::BrowserAnnotations {
@@ -763,10 +744,8 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
             .iter()
             .filter_map(|entry| {
                 let content = desktop.service.tab_content(entry.key, &entry.descriptor)?;
-                let version = er_service::ui_annotations_version(&content);
                 let annotations = super::annotations::content_version(desktop, &content);
                 Some([
-                    (Watched::UiAnnotations(entry.key), version),
                     (
                         Watched::BrowserAnnotations(entry.key),
                         er_service::browser_annotations_version(&content),

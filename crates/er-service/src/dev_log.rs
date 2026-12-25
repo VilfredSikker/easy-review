@@ -4,7 +4,6 @@ static FILTER: OnceLock<Option<Vec<String>>> = OnceLock::new();
 
 pub const GROUP_ARENA: &str = "arena";
 pub const GROUP_PROFILE: &str = "profile";
-pub const GROUP_ERP: &str = "erp";
 pub const GROUP_APP: &str = "app";
 
 pub fn init_filter(groups: Option<Vec<String>>) {

@@ -5,7 +5,7 @@ use er_core::browser_annotations::{
 };
 
 use super::*;
-use crate::kinds::ui_annotations::save_ui_annotations;
+use crate::kinds::ui_annotations::write_v1_fixture;
 
 struct Bucket {
     _dir: tempfile::TempDir,
@@ -265,6 +265,7 @@ fn a_failed_record_write_removes_the_new_asset() {
         "ba-00000000000000a1".to_string(),
         note("ui-1", image),
         Some(&asset),
+        None,
         |_, _, _| Err(StoreError::Io(std::io::Error::other("disk full"))),
     );
     assert!(result.is_err());
@@ -470,7 +471,7 @@ fn a_v1_file_imports_once_with_its_screenshots_and_stays_on_disk() {
     let outside = tempfile::tempdir().unwrap();
     let elsewhere = outside.path().join("ui-3.png");
     std::fs::write(&elsewhere, png(8, 8)).unwrap();
-    save_ui_annotations(
+    write_v1_fixture(
         &dir,
         &[
             v1("ui-1", Some("screenshots/ui-1.png")),
@@ -588,7 +589,7 @@ fn an_oversized_v1_record_imports_clamped_and_the_bucket_stays_writable() {
     let mut long = v1(&format!("ui-{}", "z".repeat(300)), None);
     long.text = "x".repeat(er_core::browser_annotations::MAX_NOTE_BYTES + 1);
     long.element_context = Some("e".repeat(5000));
-    save_ui_annotations(&dir, &[v1("ui-0", Some("screenshots/ui-0.png")), long]).unwrap();
+    write_v1_fixture(&dir, &[v1("ui-0", Some("screenshots/ui-0.png")), long]).unwrap();
     let shots = bucket.root.join(UI_SCREENSHOTS_DIR);
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("ui-0.png"), png(16, 16)).unwrap();
@@ -625,7 +626,7 @@ fn an_import_whose_durable_write_fails_leaves_no_assets() {
         record.text = "n".repeat(100);
         record
     }));
-    save_ui_annotations(&dir, &records).unwrap();
+    write_v1_fixture(&dir, &records).unwrap();
     let v1_len = std::fs::metadata(bucket.root.join("ui-annotations.json"))
         .unwrap()
         .len();
@@ -645,4 +646,44 @@ fn an_import_whose_durable_write_fails_leaves_no_assets() {
     );
     assert!(!file_path(&bucket).exists());
     assert!(walk(&bucket.root.join(ASSETS_DIR)).is_empty());
+}
+
+#[test]
+fn a_picture_drawn_with_a_number_another_save_took_is_dropped_under_the_lock() {
+    let bucket = bucket();
+    let captured = |n: u32| ImageEvidence::Captured {
+        asset_id: asset_id(n),
+        capture: None,
+    };
+    let changed = ImageEvidence::Unavailable {
+        reason: "The note number changed".to_string(),
+    };
+    let first = PngAsset::validate(asset_id(1), png(4, 4)).unwrap();
+    let second = PngAsset::validate(asset_id(2), png(4, 4)).unwrap();
+    let (_, kept) = add_drawn(
+        &bucket.store,
+        &bucket.scope,
+        "ba-00000000000000a1".to_string(),
+        note("ui-1", captured(1)),
+        &first,
+        1,
+        changed.clone(),
+    )
+    .unwrap();
+    let (file, dropped) = add_drawn(
+        &bucket.store,
+        &bucket.scope,
+        "ba-00000000000000a2".to_string(),
+        note("ui-2", captured(2)),
+        &second,
+        1,
+        changed.clone(),
+    )
+    .unwrap();
+    assert_eq!(kept.into_row().image, captured(1));
+    let dropped = dropped.into_row();
+    assert_eq!((dropped.number, dropped.image), (2, changed));
+    assert!(asset_path(&bucket, &asset_id(1)).exists());
+    assert!(!asset_path(&bucket, &asset_id(2)).exists());
+    assert_eq!(file.next_number, 3);
 }

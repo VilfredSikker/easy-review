@@ -26,7 +26,6 @@ pub enum StatusFetched {
     Failed,
 }
 
-#[cfg(any(test, feature = "test-support"))]
 pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusRecord> + Send + Sync;
 
 #[derive(Default)]
@@ -268,6 +267,20 @@ impl AppOwner {
 /// The status cache. The owner hands out no handle to it, so it has one
 /// writer, and each store and prune publishes.
 impl AppOwner {
+    #[cfg(any(test, feature = "test-support"))]
+    fn status_source(&self) -> Option<&StatusSource> {
+        self.fetches.source.get().map(|source| &**source)
+    }
+
+    #[cfg(not(any(test, feature = "test-support")))]
+    #[expect(
+        clippy::unused_self,
+        reason = "matches the test-support build's signature"
+    )]
+    fn status_source(&self) -> Option<&StatusSource> {
+        None
+    }
+
     /// The last fetched GitHub status of `key`. The cache itself stays
     /// private, so the owner is its one writer.
     pub fn status(&self, key: &StatusKey) -> Option<GithubStatusRecord> {
@@ -290,17 +303,12 @@ impl AppOwner {
     ) -> StatusFetched {
         let ticket = gh_status_cache::begin_fetch();
         let began_ms = er_core::clock::now_epoch_ms();
-        #[cfg(any(test, feature = "test-support"))]
-        let scripted = self
-            .fetches
-            .source
-            .get()
-            .map(|source| source(owner, repo, number));
-        #[cfg(not(any(test, feature = "test-support")))]
-        let scripted: Option<Option<GithubStatusRecord>> = None;
-        let status = scripted.unwrap_or_else(|| {
-            status_fetch::fetch_github_status(github, owner, repo, number, self.change_hook())
-        });
+        let status = match self.status_source() {
+            Some(source) => source(owner, repo, number),
+            None => {
+                status_fetch::fetch_github_status(github, owner, repo, number, self.change_hook())
+            }
+        };
         let key = (owner.to_string(), repo.to_string(), number);
         self.record_status_attempt(&key, status.is_some());
         let Some(status) = status else {

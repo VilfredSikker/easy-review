@@ -38,6 +38,5 @@ pub mod setup;
 pub(crate) mod tab_open;
 pub mod tabs;
 pub mod tick;
-pub mod ui_annotation_writes;
 
 pub use host::{fetch, fetch_all, send, version, watched, Watched};

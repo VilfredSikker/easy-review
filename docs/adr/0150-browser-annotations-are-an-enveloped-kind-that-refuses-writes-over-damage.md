@@ -16,7 +16,7 @@ The reviewer's notes on pages in the review browser lived in `ui-annotations.jso
 
 The import runs on the first load of the bucket by any service tab, the TUI's included, and was turned on in the same change that made the new kind the browser's only writer. Had it run while the browser still wrote the v1 file, it would have copied a snapshot that later v1 notes left behind, and the existing `browser-annotations.json` would have stopped any later import. While a v1 file exists with no new file beside it, every write to the new kind refuses, so no new file can appear ahead of the import and shut it out.
 
-Once `browser-annotations.json` exists, the `browser_annotations` kind never reads the old file again. The v1 resource still reads `ui-annotations.json` until that path is removed.
+Once `browser-annotations.json` exists, the `browser_annotations` kind never reads the old file again. The v1 commands, the `ui_annotations(tab)` resource and the v1 writer are gone (ER-36); only the strict reader stays, for the import. A reader that must not write, the export and er-mcp, reads a bucket that was never opened since through the import's own mapping without writing anything, so its old screenshots show as not imported yet. `ui-annotations.json` stays in the ignore patterns, because the file stays on disk.
 
 ## Considered Options
 

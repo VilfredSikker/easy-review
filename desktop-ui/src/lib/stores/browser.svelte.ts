@@ -51,6 +51,10 @@ class BrowserStore {
     return browserView.read().draft ?? null;
   }
 
+  get inputIsolated(): boolean {
+    return browserView.read().annotation_input_isolated;
+  }
+
   revealMarkerId = $state<string | null>(null);
 
   private async update(tab: TabKey | null, args: Record<string, unknown>) {

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use er_protocol::{
-    BrowserDraftImage, BrowserDraftTarget, BrowserDraftView, BrowserLocator, BrowserRect,
-    PaintedView, MAX_NOTE_BYTES, MAX_STRING_BYTES,
+    BrowserDraftImage, BrowserDraftTarget, BrowserDraftView, BrowserLocator, BrowserPoint,
+    BrowserRect, PaintedView, MAX_NOTE_BYTES, MAX_STRING_BYTES,
 };
 use er_service::front_end::browser_annotations::{ImageCapture, PngAsset, Rect, Size};
 use er_service::front_end::TabKey;
@@ -21,6 +21,7 @@ pub struct OpenDraft {
 pub enum DraftRefusal {
     AlreadyOpen,
     PageMoved,
+    NoNotes,
     InvalidTarget,
     NoDraft,
     OtherView,
@@ -33,6 +34,7 @@ impl DraftRefusal {
         match self {
             Self::AlreadyOpen => "A note is already open on this tab; replace its target first",
             Self::PageMoved => "The page changed before the note opened",
+            Self::NoNotes => "This page can't hold notes",
             Self::InvalidTarget => "The selected target is out of bounds",
             Self::NoDraft => "This note is no longer open",
             Self::OtherView => {
@@ -64,6 +66,7 @@ pub struct CaptureTicket {
     pub document: u64,
     pub locator: Option<BrowserLocator>,
     pub rect: BrowserRect,
+    pub scroll: Option<BrowserPoint>,
 }
 
 #[derive(Debug, Default)]
@@ -91,7 +94,7 @@ impl BrowserDrafts {
             return Err(DraftRefusal::PageMoved);
         };
         let Some(page) = page_key(page).filter(|page| page.len() <= MAX_STRING_BYTES) else {
-            return Err(DraftRefusal::PageMoved);
+            return Err(DraftRefusal::NoNotes);
         };
         if open.target.validate().is_err() {
             return Err(DraftRefusal::InvalidTarget);
@@ -148,6 +151,7 @@ impl BrowserDrafts {
         open.image = BrowserDraftImage::Capturing;
         let (generation, document) = (open.generation, open.document);
         let (locator, rect) = (open.target.locator.clone(), open.target.rect.clone());
+        let scroll = open.target.scroll.clone();
         self.held.remove(&tab);
         self.captures += 1;
         self.capturing.insert(tab, self.captures);
@@ -158,6 +162,7 @@ impl BrowserDrafts {
             document,
             locator,
             rect,
+            scroll,
         }))
     }
 
@@ -346,6 +351,7 @@ mod tests {
                 width: 1280.0,
                 height: 800.0,
             },
+            scroll: None,
         }
     }
 
@@ -422,11 +428,17 @@ mod tests {
             drafts.open(tab, (1, 3), None, opening("#save", 3)).err(),
             Some(DraftRefusal::PageMoved)
         );
+        for page in ["about:blank", "file:///etc/hosts"] {
+            assert_eq!(
+                drafts
+                    .open(tab, (1, 3), Some(page), opening("#save", 3))
+                    .err(),
+                Some(DraftRefusal::NoNotes)
+            );
+        }
         assert_eq!(
-            drafts
-                .open(tab, (1, 3), Some("about:blank"), opening("#save", 3))
-                .err(),
-            Some(DraftRefusal::PageMoved)
+            DraftRefusal::NoNotes.message(),
+            "This page can't hold notes"
         );
         let open = drafts
             .open(
@@ -596,6 +608,19 @@ mod tests {
             .begin_capture(tab, draft, true)
             .unwrap_or_else(|e| panic!("{e:?}"))
             .unwrap_or_else(|| panic!("no ticket"))
+    }
+
+    #[test]
+    fn a_region_capture_names_the_scroll_the_region_was_selected_at() {
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        let mut region = opening("#save", 3);
+        region.target.locator = None;
+        region.target.scroll = Some(BrowserPoint { x: 0.0, y: 1200.0 });
+        let open = opened(&mut drafts, tab, region);
+        let ticket = ticket(&mut drafts, tab, &open.draft);
+        assert_eq!(ticket.locator, None);
+        assert_eq!(ticket.scroll, Some(BrowserPoint { x: 0.0, y: 1200.0 }));
     }
 
     #[test]

@@ -554,6 +554,7 @@ mod tests {
                     width: 800.0,
                     height: 600.0,
                 },
+                scroll: None,
             },
             replace: false,
         };

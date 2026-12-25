@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::browser_host::MAX_LOCATOR_CHAIN;
 use crate::browser_page::{
-    BrowserLimitation, BrowserLocator, BrowserRect, BrowserSize, MAX_COORDINATE,
+    BrowserLimitation, BrowserLocator, BrowserPoint, BrowserRect, BrowserSize, MAX_COORDINATE,
     MAX_DOM_CONTEXT_BYTES, MAX_STRING_BYTES,
 };
 use crate::PaintedView;
@@ -18,6 +18,9 @@ pub struct BrowserDraftTarget {
     pub dom_context: Option<String>,
     pub limitation: Option<BrowserLimitation>,
     pub viewport: BrowserSize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scroll: Option<BrowserPoint>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -100,7 +103,8 @@ impl BrowserDraftTarget {
             return Err(DraftTargetError::NulByte);
         }
         let rect = &self.rect;
-        let position = [rect.left, rect.top];
+        let scroll = self.scroll.iter().flat_map(|point| [point.x, point.y]);
+        let position: Vec<f64> = [rect.left, rect.top].into_iter().chain(scroll).collect();
         let sizes = [
             rect.width,
             rect.height,
@@ -140,6 +144,7 @@ mod tests {
                 width: 1280.0,
                 height: 800.0,
             },
+            scroll: None,
         }
     }
 

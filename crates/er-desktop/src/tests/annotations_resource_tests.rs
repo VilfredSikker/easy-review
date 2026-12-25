@@ -150,8 +150,8 @@ fn an_arena_accept_reaches_the_ai_section_through_the_tick() {
 
 fn ui_annotation(id: &str) -> er_store::kinds::ui_annotations::UiAnnotation {
     serde_json::from_value(serde_json::json!({
-        "id": id, "url": "/", "box_x": 0.0, "box_y": 0.0, "box_w": 1.0, "box_h": 1.0,
-        "viewport_w": 10, "viewport_h": 10, "text": "here",
+        "id": id, "url": "https://ledger.northwind.test/", "box_x": 0.0, "box_y": 0.0,
+        "box_w": 1.0, "box_h": 1.0, "viewport_w": 10, "viewport_h": 10, "text": id,
         "dom_context": { "tag": "button" }
     }))
     .unwrap_or_else(|e| panic!("annotation: {e}"))
@@ -164,11 +164,11 @@ fn the_view_bucket_reads_answer_the_branch_view_and_never_the_pr_bucket() {
         let loaded = content(&state, &tab);
         let context = &loaded.context;
         let saved = [
-            er_store::kinds::ui_annotations::save_ui_annotations(
+            er_store::kinds::ui_annotations::write_v1_fixture(
                 &context.er_dir,
                 &[ui_annotation("ui-view")],
             ),
-            er_store::kinds::ui_annotations::save_ui_annotations(
+            er_store::kinds::ui_annotations::write_v1_fixture(
                 &context.comments_dir,
                 &[ui_annotation("ui-pr")],
             ),
@@ -182,17 +182,13 @@ fn the_view_bucket_reads_answer_the_branch_view_and_never_the_pr_bucket() {
         let refreshed = super::diff_command_tests::send(&state, "refresh_diff", refresh);
         assert!(refreshed.is_ok(), "{refreshed:?}");
 
-        let fetched = resources::fetch(&state, ResourceKey::UiAnnotations { tab: wire });
+        let fetched = resources::fetch(&state, ResourceKey::BrowserAnnotations { tab: wire });
         let rows = match fetched.map(|v| v.value) {
-            Ok(Resource::UiAnnotations(rows)) => rows.rows,
+            Ok(Resource::BrowserAnnotations(list)) => list.rows,
             other => panic!("{other:?}"),
         };
-        let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-        assert_eq!(ids, ["ui-view"]);
-        assert_eq!(
-            rows[0].dom_context_json.as_deref(),
-            Some(r#"{"tag":"button"}"#)
-        );
+        let texts: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, ["ui-view"]);
         let revisions = resources::fetch(&state, ResourceKey::ReviewRevisions { tab: wire });
         let revisions = match revisions.map(|v| v.value) {
             Ok(Resource::ReviewRevisions(revisions)) => revisions.revisions,
@@ -427,57 +423,6 @@ fn a_lazy_parse_moves_no_annotations_version() {
 }
 
 #[test]
-fn a_ui_annotation_write_after_the_read_is_pushed_again() {
-    with_storage(|dir| {
-        let (state, tab) = branch_view_of_a_pr(dir);
-        let desktop = &state;
-        let wire = er_service::wire_tab_key(tab.0);
-
-        let read = resources::fetch(desktop, ResourceKey::UiAnnotations { tab: wire });
-        let answered = read.unwrap_or_else(|e| panic!("{e:?}")).version.0;
-        let content = desktop
-            .service
-            .tab_content(tab.0, &tab.1)
-            .expect("the branch view");
-        let write = er_service::UiAnnotationWrite::Add(Box::new(er_service::NewUiAnnotation {
-            url: "/".into(),
-            selector: None,
-            bbox: [0.0, 0.0, 1.0, 1.0],
-            viewport: [800, 600],
-            text: "during".into(),
-            screenshot_data_url: None,
-            element_context: None,
-            dom_context: None,
-            id: Some("ui-during".into()),
-        }));
-        let written = desktop.service.send_and_wait(
-            &crate::service::actor_key(&tab.1),
-            er_service::Command::WriteUiAnnotations {
-                context: content.context.clone(),
-                write,
-            },
-        );
-        assert!(written.is_ok(), "{written:?}");
-        let now = resources::annotations::ui_annotations_version(desktop, tab.0, &tab.1);
-        assert!(
-            answered < now,
-            "the read answered version {answered} and the write left {now}"
-        );
-
-        let fetched = resources::fetch(desktop, ResourceKey::UiAnnotations { tab: wire });
-        let fetched = fetched.unwrap_or_else(|e| panic!("{e:?}"));
-        let ids: Vec<String> = match fetched.value {
-            Resource::UiAnnotations(rows) => rows.rows.into_iter().map(|row| row.id).collect(),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(
-            (fetched.version.0, ids),
-            (now, vec!["ui-during".to_string()])
-        );
-    });
-}
-
-#[test]
 fn review_json_answers_none_for_a_tab_nothing_loaded_and_a_bucket_with_no_review() {
     with_storage(|dir| {
         let none = Resource::ReviewJson(ReviewJson::default());
@@ -498,7 +443,7 @@ fn review_json_answers_none_for_a_tab_nothing_loaded_and_a_bucket_with_no_review
             &state,
             vec![
                 ResourceKey::ReviewJson { tab: wire },
-                ResourceKey::UiAnnotations { tab: wire },
+                ResourceKey::BrowserAnnotations { tab: wire },
             ],
         );
         let batch = batch.unwrap_or_else(|e| panic!("a bucket with no review: {e:?}"));

@@ -8,7 +8,7 @@ use er_core::browser_annotations::{
 };
 use er_github::ports::Ports;
 use er_github::FakeGitHub;
-use er_store::kinds::ui_annotations::{save_ui_annotations, UiAnnotation};
+use er_store::kinds::ui_annotations::{write_v1_fixture, UiAnnotation};
 
 use super::*;
 use crate::content::{self, TabContent};
@@ -257,7 +257,7 @@ fn v1(id: &str) -> UiAnnotation {
 fn the_first_load_imports_the_old_notes_once() {
     let tmp = tempfile::tempdir().unwrap();
     let bucket = tmp.path().to_string_lossy().into_owned();
-    save_ui_annotations(&bucket, &[v1("ui-a"), v1("ui-b"), v1("ui-c")]).unwrap();
+    write_v1_fixture(&bucket, &[v1("ui-a"), v1("ui-b"), v1("ui-c")]).unwrap();
     let shots = tmp.path().join("screenshots");
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("ui-a.png"), png()).unwrap();

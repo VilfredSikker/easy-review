@@ -93,7 +93,6 @@ mod tab_refresh;
 pub mod tasks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-pub mod ui_annotations;
 mod uninstall;
 #[cfg(feature = "watch")]
 mod watch;
@@ -142,10 +141,9 @@ pub use pr_posts::{review_write_message, with_review_hints};
 pub use pr_resource::{pr_resource, pr_version};
 pub use pr_stack::StackRead;
 pub use protocol::{
-    AcceptanceDiff, AnchorUpdate, AnnotationKind, AnnotationTarget, ArenaCommand, ArenaContext,
-    Command, Event, FlowCommand, FlowContext, JobOutcome, NewUiAnnotation, OpenTarget,
-    PrActionRequest, PrRef, Reply, ReviewArtifact, ReviewEvent, ReviewLineTarget, SyncSource,
-    TabContext, UiAnnotationWrite, WorkspaceTarget,
+    AcceptanceDiff, AnnotationKind, AnnotationTarget, ArenaCommand, ArenaContext, Command, Event,
+    FlowCommand, FlowContext, JobOutcome, OpenTarget, PrActionRequest, PrRef, Reply,
+    ReviewArtifact, ReviewEvent, ReviewLineTarget, SyncSource, TabContext, WorkspaceTarget,
 };
 pub use review_json::review_json_resource;
 pub use reviewed_resource::{
@@ -157,7 +155,6 @@ pub use settings_wire::{risk_resource, settings_command, settings_resource};
 pub use tab_pr::stack_source_of;
 pub use tab_refresh::Reattachment;
 pub use tasks::{Finished, Launch, TaskClock, TaskHooks, TaskHost};
-pub use ui_annotations::ui_annotations_version;
 pub use workspace::{LiveArenaRun, LiveReviewFlow, LoadError, WorkspaceView};
 
 #[cfg(test)]

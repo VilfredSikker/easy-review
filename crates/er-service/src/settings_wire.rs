@@ -251,17 +251,11 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::ToggleChecklistItem { .. }
         | wire::Command::DeleteReviewArtifact { .. }
         | wire::Command::DeleteDiagram { .. }
-        | wire::Command::AddUiAnnotation { .. }
         | wire::Command::OpenBrowserDraft { .. }
         | wire::Command::DiscardBrowserDraft { .. }
         | wire::Command::CaptureBrowserDraft { .. }
         | wire::Command::RemoveBrowserDraftImage { .. }
         | wire::Command::SaveBrowserDraft { .. }
-        | wire::Command::SaveAnnotationScreenshot { .. }
-        | wire::Command::DeleteUiAnnotation { .. }
-        | wire::Command::ClearUiAnnotationsForPage { .. }
-        | wire::Command::ClearUiAnnotations { .. }
-        | wire::Command::UpdateUiAnnotationAnchors { .. }
         | wire::Command::DeleteBrowserAnnotation { .. }
         | wire::Command::ClearBrowserAnnotations { .. }
         | wire::Command::UpdateBrowserAnnotationAnchors { .. }

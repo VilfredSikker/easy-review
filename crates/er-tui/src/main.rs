@@ -73,7 +73,7 @@ enum Commands {
     /// Download and install the latest release in place of this binary
     Update,
     #[command(
-        about = "Read this repository's instruction files into its profile, risk rules and memory (exit 0 done or unchanged, 1 failed, 2 not run)",
+        about = "Read this repository's instruction files into its profile, risk rules and memory (exit 0 done or unchanged, 1 not run, 2 failed)",
         after_help = setup_cli::EXIT_HELP
     )]
     Setup(setup_cli::SetupArgs),

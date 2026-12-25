@@ -34,6 +34,7 @@ fn target() -> BrowserDraftTarget {
             width: 1024.4,
             height: 700.0,
         },
+        scroll: None,
     }
 }
 
@@ -92,13 +93,14 @@ fn rows(state: &DesktopState, key: TabKey) -> Vec<BrowserAnnotationRow> {
 }
 
 fn no_v1_file(state: &DesktopState, key: TabKey) {
-    let tab = er_service::wire_tab_key(key);
-    let fetched = crate::resources::fetch(state, ResourceKey::UiAnnotations { tab })
-        .unwrap_or_else(|e| panic!("{e:?}"));
-    match fetched.value {
-        Resource::UiAnnotations(ui) => assert!(ui.rows.is_empty(), "{:?}", ui.rows),
-        other => panic!("not the v1 annotations: {other:?}"),
-    }
+    let tabs = state.service.registry().tabs_view();
+    let entry = tabs.tabs.iter().find(|entry| entry.key == key);
+    let er_dir = entry
+        .and_then(|entry| state.service.tab_content(entry.key, &entry.descriptor))
+        .map(|content| content.context.er_dir.clone())
+        .unwrap_or_else(|| panic!("the tab has not loaded"));
+    let v1 = std::path::Path::new(&er_dir).join("ui-annotations.json");
+    assert!(!v1.exists(), "a save wrote {}", v1.display());
 }
 
 fn opened(state: &DesktopState, key: TabKey) -> BrowserDraftView {

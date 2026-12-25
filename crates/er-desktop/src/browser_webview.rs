@@ -1087,6 +1087,7 @@ mod tests {
                     width: 3.0,
                     height: 4.0,
                 },
+                Some(er_protocol::BrowserPoint { x: 0.0, y: 640.0 }),
             ),
             HostMessage::clear_capture("cap-1"),
         ] {

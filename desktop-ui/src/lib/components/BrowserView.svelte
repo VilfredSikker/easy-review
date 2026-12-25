@@ -952,6 +952,6 @@
   </div>
 
   {#if browser.annotateMode && activeTab !== null && hasPage}
-    <AnnotationStrip tab={activeTab} draft={browser.draft} count={pageAnnotationCount} />
+    <AnnotationStrip tab={activeTab} draft={browser.draft} count={pageAnnotationCount} isolated={browser.inputIsolated} />
   {/if}
 </div>

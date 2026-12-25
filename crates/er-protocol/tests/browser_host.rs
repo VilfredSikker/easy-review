@@ -1,5 +1,5 @@
 use er_protocol::{
-    BrowserLocator, BrowserMarker, BrowserRect, HostMessage, HostMessageError,
+    BrowserLocator, BrowserMarker, BrowserPoint, BrowserRect, HostMessage, HostMessageError,
     MAX_COLLECTION_ITEMS, MAX_COORDINATE, MAX_LOCATOR_CHAIN, MAX_STRING_BYTES,
 };
 
@@ -128,16 +128,23 @@ fn spot() -> BrowserRect {
 }
 
 fn prepare(doc: &str, req: &str, number: u32) -> HostMessage {
-    HostMessage::prepare_capture(doc, req, number, Some(locator("button.save")), spot())
+    HostMessage::prepare_capture(doc, req, number, Some(locator("button.save")), spot(), None)
 }
 
 #[test]
 fn a_capture_names_its_document_a_request_the_drafts_number_and_its_target(
 ) -> Result<(), serde_json::Error> {
-    let region = HostMessage::prepare_capture("4.2", "cap-1", 3, None, spot());
+    let region = HostMessage::prepare_capture(
+        "4.2",
+        "cap-1",
+        3,
+        None,
+        spot(),
+        Some(BrowserPoint { x: 0.0, y: 900.0 }),
+    );
     assert_eq!(
         serde_json::to_string(&region)?,
-        r#"{"kind":"prepare_capture","v":1,"doc":"4.2","payload":{"req":"cap-1","number":3,"locator":null,"rect":{"left":12.0,"top":40.0,"width":80.0,"height":24.0}}}"#
+        r#"{"kind":"prepare_capture","v":1,"doc":"4.2","payload":{"req":"cap-1","number":3,"locator":null,"rect":{"left":12.0,"top":40.0,"width":80.0,"height":24.0},"scroll":{"x":0.0,"y":900.0}}}"#
     );
     let element = prepare("4.2", "cap-1", 3);
     assert!(serde_json::to_string(&element)?.contains(r#""selector":"button.save""#));
@@ -181,13 +188,14 @@ fn a_capture_is_bounded() {
     );
     let mut wide = locator(&long);
     assert_eq!(
-        HostMessage::prepare_capture("4.2", "cap-1", 1, Some(wide.clone()), spot()).validate(),
+        HostMessage::prepare_capture("4.2", "cap-1", 1, Some(wide.clone()), spot(), None)
+            .validate(),
         Err(HostMessageError::StringTooLong)
     );
     wide.selector = "button".into();
     wide.shadow_chain = vec!["x-panel".into(); MAX_LOCATOR_CHAIN + 1];
     assert_eq!(
-        HostMessage::prepare_capture("4.2", "cap-1", 1, Some(wide), spot()).validate(),
+        HostMessage::prepare_capture("4.2", "cap-1", 1, Some(wide), spot(), None).validate(),
         Err(HostMessageError::ChainTooLong)
     );
     for bad in [
@@ -205,10 +213,18 @@ fn a_capture_is_bounded() {
         },
     ] {
         assert_eq!(
-            HostMessage::prepare_capture("4.2", "cap-1", 1, None, bad).validate(),
+            HostMessage::prepare_capture("4.2", "cap-1", 1, None, bad, None).validate(),
             Err(HostMessageError::BadCoordinate)
         );
     }
+    let far = BrowserPoint {
+        x: 0.0,
+        y: MAX_COORDINATE * 2.0,
+    };
+    assert_eq!(
+        HostMessage::prepare_capture("4.2", "cap-1", 1, None, spot(), Some(far)).validate(),
+        Err(HostMessageError::BadCoordinate)
+    );
     let full = "x".repeat(MAX_STRING_BYTES);
     assert_eq!(prepare(&full, &full, u32::MAX).validate(), Ok(()));
     assert_eq!(HostMessage::clear_capture(full).validate(), Ok(()));

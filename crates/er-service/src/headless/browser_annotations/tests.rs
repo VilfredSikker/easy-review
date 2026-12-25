@@ -10,7 +10,7 @@ use er_core::tabs_record::{TabDescriptor, TabKind};
 use er_github::ports::Ports;
 use er_github::FakeGitHub;
 use er_store::kinds::browser_annotations as browser_store;
-use er_store::kinds::ui_annotations::{save_ui_annotations, UiAnnotation};
+use er_store::kinds::ui_annotations::{write_v1_fixture, UiAnnotation};
 
 use super::*;
 use crate::browser_annotations::{BrowserAnnotationWrite, BrowserState};
@@ -365,7 +365,7 @@ fn v1(id: &str) -> UiAnnotation {
 #[test]
 fn v1_rows_read_through_the_legacy_mapping_with_no_image() {
     in_storage(|bucket, _| {
-        save_ui_annotations(bucket, &[v1("ui-a"), v1("ui-b")]).unwrap();
+        write_v1_fixture(bucket, &[v1("ui-a"), v1("ui-b")]).unwrap();
 
         let blocks = browser_annotations(&resolved(bucket), true).unwrap();
 
@@ -376,6 +376,12 @@ fn v1_rows_read_through_the_legacy_mapping_with_no_image() {
         assert_eq!(
             rows["annotations"],
             serde_json::to_value(crate::browser_annotations::stored_rows(bucket).unwrap()).unwrap()
+        );
+        assert!(
+            !std::path::Path::new(bucket)
+                .join("browser-annotations.json")
+                .exists(),
+            "a read imported the old notes"
         );
     });
 }

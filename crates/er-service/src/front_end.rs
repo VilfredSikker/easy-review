@@ -53,7 +53,6 @@ pub mod ai {
     pub use er_core::triage::TriageReview;
     pub use er_core::triage::{triage_is_fresh, verdict_primary_str};
     pub use er_core::triage::{ReachLevel, TriageReach};
-    pub use er_store::kinds::ui_annotations::UiAnnotation;
 
     pub mod annotation_store {
         pub use er_core::annotations::new_annotation_id;
@@ -147,8 +146,7 @@ pub mod copy_text {
 
 pub mod dev_log {
     pub use crate::dev_log::{
-        enabled, init_filter, parse_env_and_args, shows_all, GROUP_APP, GROUP_ARENA, GROUP_ERP,
-        GROUP_PROFILE,
+        enabled, init_filter, parse_env_and_args, shows_all, GROUP_APP, GROUP_ARENA, GROUP_PROFILE,
     };
 }
 

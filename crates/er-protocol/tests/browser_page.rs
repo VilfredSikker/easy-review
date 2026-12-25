@@ -144,9 +144,10 @@ fn every_variant_has_a_wire_literal() -> Result<(), String> {
                     height: 10.0,
                 },
                 limitation: Some(BrowserLimitation::CrossOriginFrame),
+                scroll: Some(BrowserPoint { x: 0.0, y: 480.5 }),
             },
         },
-        r#"{"kind":"region_select","v":1,"doc":"doc-1","payload":{"rect":{"left":0.0,"top":0.0,"width":10.0,"height":10.0},"limitation":"cross_origin_frame"}}"#,
+        r#"{"kind":"region_select","v":1,"doc":"doc-1","payload":{"rect":{"left":0.0,"top":0.0,"width":10.0,"height":10.0},"limitation":"cross_origin_frame","scroll":{"x":0.0,"y":480.5}}}"#,
     )?;
     assert_wire(
         &PageMessage::AnchorUpdate {
