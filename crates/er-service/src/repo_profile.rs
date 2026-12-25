@@ -104,12 +104,28 @@ pub fn repo_setup_staleness(
     store: &ArtifactStore,
     source: &ProfileSource<'_>,
 ) -> anyhow::Result<SetupStaleness> {
-    let stored = match read_repo_profile(source.owner, source.repo, store)? {
-        ProfileState::Absent => return Ok(SetupStaleness::NeverSetUp),
-        ProfileState::Found(stored) => stored,
-        ProfileState::Unreadable(Unreadable::Malformed(_)) => {
-            return Ok(SetupStaleness::NeverSetUp)
-        }
+    let Some(stored) = stored_profile(store, source)? else {
+        return Ok(SetupStaleness::NeverSetUp);
+    };
+    let current = instruction_files_now(git, source)?;
+    Ok(setup_staleness(Some(&stored), &current))
+}
+
+pub(crate) fn instruction_files_now(
+    git: &dyn Git,
+    source: &ProfileSource<'_>,
+) -> anyhow::Result<Vec<InstructionFile>> {
+    let plan = list_plan(git, source)?;
+    Ok(hash_instruction_files(git, source, &plan, 0)?.files)
+}
+
+pub(crate) fn stored_profile(
+    store: &ArtifactStore,
+    source: &ProfileSource<'_>,
+) -> anyhow::Result<Option<RepoProfile>> {
+    match read_repo_profile(source.owner, source.repo, store)? {
+        ProfileState::Absent | ProfileState::Unreadable(Unreadable::Malformed(_)) => Ok(None),
+        ProfileState::Found(stored) => Ok(Some(stored)),
         ProfileState::Unreadable(reason) => {
             anyhow::bail!("the stored repo profile cannot be read: {reason:?}")
         }
@@ -119,10 +135,7 @@ pub fn repo_setup_staleness(
             }
             anyhow::bail!("the stored repo profile names no repository ({held:?})")
         }
-    };
-    let plan = list_plan(git, source)?;
-    let current = hash_instruction_files(git, source, &plan, 0)?.files;
-    Ok(setup_staleness(Some(&stored), &current))
+    }
 }
 
 #[cfg(test)]
