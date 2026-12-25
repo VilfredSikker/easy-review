@@ -74,3 +74,12 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 
 - `data.js` holds the built-in snapshots and is not committed, so the page tests serve an empty one.
 - Tests that run the extractor build a small git repo in a temp folder; a worktree has no `node_modules`, so Playwright is also looked up in the main checkout.
+
+## Findings computed by the app
+
+The app does not embed the er Map page (it breaks the desktop's content security policy), so `er_core::arch` reads an er-arch/1 file and computes the findings it shows: layering, central parts, port bypasses and unreferenced folders. It reads the whole system level only, where a group counts as one part, and production references only, as the page does by default.
+
+- The page is the reference. A test compares the findings with labels the page produced for the same file, and the fixtures pin the extractor version they were made with. `crates/er-core/src/arch/fixtures/make.mjs` remakes both after a change to the extractor or the page.
+- A port bypass is reported for git, the disk and outside services only. The page also marks a skipped port for the network and other programs.
+- Rules a person saved in the page live in that browser, so the app cannot apply them. Only the exceptions in `architecture.json` count.
+- Exception path globs are matched as the page matches them, not as `er_core::routes` matches a route: a route that names a folder covers its files, and an exception path does not.

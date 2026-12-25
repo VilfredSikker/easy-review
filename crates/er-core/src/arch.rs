@@ -1,0 +1,39 @@
+mod central;
+mod facts;
+mod glob;
+mod graph;
+mod layering;
+mod ports;
+mod unreferenced;
+
+#[cfg(test)]
+mod tests;
+
+pub use central::CentralPart;
+pub use facts::{ArchError, ArchFacts, FORMAT};
+pub use graph::Direction;
+pub use layering::{Layering, LayeringStatus};
+pub use ports::PortBypass;
+pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
+
+use graph::Graph;
+
+// ADR 0130
+#[derive(Debug, Clone, PartialEq)]
+pub struct Findings {
+    pub layering: Option<Layering>,
+    pub central_parts: Vec<CentralPart>,
+    pub port_bypasses: Vec<PortBypass>,
+    pub unreferenced: Unreferenced,
+}
+
+#[must_use]
+pub fn findings(facts: &ArchFacts) -> Findings {
+    let graph = Graph::new(facts);
+    Findings {
+        layering: layering::judge(&graph),
+        central_parts: central::find(&graph),
+        port_bypasses: ports::find(&graph),
+        unreferenced: unreferenced::find(&graph),
+    }
+}

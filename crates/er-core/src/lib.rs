@@ -5,6 +5,7 @@ pub mod ai_state;
 pub mod annotations;
 pub mod approval;
 pub mod arbiter;
+pub mod arch;
 pub mod arena;
 pub mod artifact;
 pub mod attach;

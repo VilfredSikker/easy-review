@@ -1,0 +1,242 @@
+use super::graph::Graph;
+use super::*;
+use serde_json::{json, Value};
+
+const DECLARED: &str = include_str!("fixtures/declared.er-arch.json");
+const DECLARED_LABELS: &str = include_str!("fixtures/declared.labels.json");
+const INFERRED: &str = include_str!("fixtures/inferred.er-arch.json");
+const INFERRED_LABELS: &str = include_str!("fixtures/inferred.labels.json");
+const PINNED_EXTRACTOR: &str = "2026.12.25.1";
+
+fn parsed(json: &str) -> ArchFacts {
+    ArchFacts::parse(json).unwrap()
+}
+
+fn folder_paths(folders: &[UnreferencedFolder]) -> Vec<&str> {
+    let mut paths: Vec<&str> = folders
+        .iter()
+        .flat_map(|f| f.files.iter().map(|f| f.path.as_str()))
+        .collect();
+    paths.sort_unstable();
+    paths
+}
+
+fn status_name(status: LayeringStatus) -> &'static str {
+    match status {
+        LayeringStatus::Holds => "holds",
+        LayeringStatus::Partly => "partly",
+        LayeringStatus::Against => "against",
+    }
+}
+
+fn labels_of(facts: &ArchFacts) -> Value {
+    let found = findings(facts);
+    let graph = Graph::new(facts);
+    let references: Vec<Value> = graph
+        .references
+        .iter()
+        .map(|r| {
+            let direction = match r.direction {
+                Direction::Down => "down",
+                Direction::Skip => "skip",
+                Direction::Side => "side",
+                Direction::Up => "up",
+            };
+            json!({"from": r.from, "to": r.to, "weight": r.weight, "direction": direction,
+                   "onPurpose": r.on_purpose, "request": r.request})
+        })
+        .collect();
+    let mut bypasses: Vec<(String, String)> = found
+        .port_bypasses
+        .iter()
+        .map(|b| (graph::top(&b.from).to_string(), b.to.clone()))
+        .collect();
+    bypasses.sort();
+    bypasses.dedup();
+    json!({
+        "layering": found.layering.map(|l| status_name(l.status)),
+        "central": found.central_parts.iter()
+            .map(|c| json!({"part": c.part, "tooBig": c.too_big})).collect::<Vec<_>>(),
+        "references": references,
+        "bypasses": bypasses.iter()
+            .map(|(from, to)| json!({"from": from, "to": to})).collect::<Vec<_>>(),
+        "dead": folder_paths(&found.unreferenced.dead),
+        "checkFirst": folder_paths(&found.unreferenced.check_first),
+    })
+}
+
+fn sorted_references(mut labels: Value) -> Value {
+    if let Some(rows) = labels.get_mut("references").and_then(Value::as_array_mut) {
+        rows.sort_by_key(|row| (row["from"].to_string(), row["to"].to_string()));
+    }
+    labels
+}
+
+#[test]
+fn the_findings_match_what_the_map_page_labels_on_the_same_facts() {
+    for (facts, labels) in [(DECLARED, DECLARED_LABELS), (INFERRED, INFERRED_LABELS)] {
+        let expected: Value = serde_json::from_str(labels).unwrap();
+        assert_eq!(
+            sorted_references(labels_of(&parsed(facts))),
+            sorted_references(expected)
+        );
+    }
+}
+
+#[test]
+fn the_fixtures_come_from_the_pinned_extractor() {
+    for json in [DECLARED, INFERRED] {
+        assert_eq!(parsed(json).extractor_version, PINNED_EXTRACTOR);
+    }
+}
+
+#[test]
+fn routes_give_each_file_the_part_the_extractor_gave_it() {
+    for json in [DECLARED, INFERRED] {
+        let facts = parsed(json);
+        for file in &facts.files {
+            assert_eq!(
+                facts.owner_of(&file.path),
+                Some(file.part.as_str()),
+                "{}",
+                file.path
+            );
+        }
+    }
+}
+
+#[test]
+fn layering_is_judged_on_the_ledger_fixture() {
+    let layering = findings(&parsed(DECLARED)).layering.unwrap();
+    assert_eq!(layering.status, LayeringStatus::Partly);
+    assert!(layering.declared);
+    assert!(layering.up_share > 0.02 && layering.up_share <= 0.1);
+    assert_eq!(findings(&parsed(INFERRED)).layering, None);
+}
+
+#[test]
+fn the_ledger_service_is_central_but_not_too_big() {
+    let central = findings(&parsed(DECLARED)).central_parts;
+    let [ledger] = central.as_slice() else {
+        panic!("{central:?}");
+    };
+    assert_eq!(ledger.part, "ledger");
+    assert!(!ledger.too_big);
+    assert!(ledger.reference_share >= 0.25 && ledger.code_share < 0.25);
+}
+
+#[test]
+fn a_port_bypass_names_the_files_and_honours_path_exceptions_owners_and_tools() {
+    let bypasses = findings(&parsed(DECLARED)).port_bypasses;
+    let rows: Vec<(&str, &str, &str, Vec<&str>)> = bypasses
+        .iter()
+        .map(|b| {
+            let files = b.files.iter().map(String::as_str).collect();
+            (b.from.as_str(), b.to.as_str(), b.port.as_str(), files)
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("cli", "x-disk", "store", vec!["src/cli/run.ts"]),
+            ("ledger", "x-disk", "store", vec!["src/ledger/post.ts"]),
+            ("ledger", "x-proc-git", "git", vec!["src/ledger/post.ts"]),
+            ("web", "x-svc-stripe", "pay", vec!["src/web/main.ts"]),
+        ]
+    );
+}
+
+#[test]
+fn unreferenced_folders_split_into_dead_and_check_first() {
+    let found = findings(&parsed(DECLARED)).unreferenced;
+    let folders = |list: &[UnreferencedFolder]| -> Vec<String> {
+        list.iter().map(|f| f.folder.clone()).collect()
+    };
+    assert_eq!(folders(&found.dead), ["src/ledger"]);
+    assert_eq!(
+        folders(&found.check_first),
+        ["src/core", "src/web", "src/web/legacy", "src/web/routes"]
+    );
+}
+
+fn facts_of(parts: &[(&str, &str, u64)], edges: &[(usize, Value, &str, u64)]) -> ArchFacts {
+    let part_rows: Vec<Value> = parts
+        .iter()
+        .map(|(id, layer, _)| json!({"id": id, "layer": layer, "paths": [format!("{id}/**")]}))
+        .collect();
+    let files: Vec<Value> = parts
+        .iter()
+        .map(|(id, _, lines)| json!([format!("{id}/a.ts"), id, lines, 0, "", "js"]))
+        .collect();
+    let edges: Vec<Value> = edges
+        .iter()
+        .map(|(from, to, kind, weight)| json!([from, to, kind, 0, weight]))
+        .collect();
+    let doc = json!({
+        "format": FORMAT,
+        "model": {"source": "declared", "layers": ["Top", "Middle", "Bottom"]},
+        "parts": part_rows, "files": files, "edges": edges,
+    });
+    parsed(&doc.to_string())
+}
+
+fn layering_of(up: u64, side: u64) -> Option<LayeringStatus> {
+    let facts = facts_of(
+        &[("a", "Top", 1), ("b", "Bottom", 1), ("c", "Bottom", 1)],
+        &[
+            (0, json!(1), "import", 100 - up - side),
+            (1, json!(0), "import", up),
+            (1, json!(2), "import", side),
+        ],
+    );
+    findings(&facts).layering.map(|l| l.status)
+}
+
+#[test]
+fn layering_thresholds_are_two_percent_up_and_thirty_percent_side() {
+    assert_eq!(layering_of(2, 30), Some(LayeringStatus::Holds));
+    assert_eq!(layering_of(3, 0), Some(LayeringStatus::Partly));
+    assert_eq!(layering_of(0, 31), Some(LayeringStatus::Partly));
+    assert_eq!(layering_of(11, 0), Some(LayeringStatus::Against));
+}
+
+#[test]
+fn events_that_answer_a_command_do_not_count_against_the_layers() {
+    let facts = facts_of(
+        &[("ui", "Top", 1), ("core", "Bottom", 1)],
+        &[(0, json!(1), "ipc", 20), (1, json!(0), "event", 5)],
+    );
+    let layering = findings(&facts).layering.unwrap();
+    assert_eq!(layering.status, LayeringStatus::Holds);
+    assert!(layering.up_share.abs() < f64::EPSILON);
+}
+
+#[test]
+fn a_central_part_holding_a_quarter_of_the_code_is_too_big() {
+    let parts = [
+        ("hub", "Top", 100),
+        ("b", "Bottom", 10),
+        ("c", "Bottom", 10),
+        ("d", "Bottom", 10),
+        ("e", "Bottom", 10),
+    ];
+    let edges: Vec<(usize, Value, &str, u64)> =
+        (1..5).map(|to| (0, json!(to), "import", 1)).collect();
+    let central = findings(&facts_of(&parts, &edges)).central_parts;
+    assert!(matches!(central.as_slice(), [c] if c.too_big && c.reaches == 4));
+    assert!(findings(&facts_of(&parts, &edges[..3]))
+        .central_parts
+        .is_empty());
+}
+
+#[test]
+fn only_er_arch_files_are_read() {
+    assert_eq!(ArchFacts::parse("{}").unwrap_err(), ArchError::Format);
+    assert_eq!(
+        ArchFacts::parse(r#"{"format":"er-arch/1"}"#).unwrap_err(),
+        ArchError::Format
+    );
+    assert!(matches!(ArchFacts::parse("nope"), Err(ArchError::Json(_))));
+    let junk = r#"{"format":"er-arch/1","parts":[1],"files":[1,["a.ts"]],"edges":[[9,0],"x"]}"#;
+    assert_eq!(parsed(junk).files.len(), 2);
+}

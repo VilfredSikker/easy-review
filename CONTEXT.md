@@ -346,12 +346,14 @@ paths can serve as the routes of its knowledge doc.
 _Avoid_: module, component, layer, dependent
 
 **Central part**:
-A part that many other parts import, so a change to it reaches far.
+A part that depends on most of the other parts and starts a large share of the
+references between them. It is too big when it also holds a large share of the
+code.
 _Avoid_: hub (see **Hub**), core, god module
 
 **Port bypass**:
-A call from one part into another's internals that skips the port the other
-part offers for it.
+A call to git, the disk or an outside service from a part other than the one
+the repo's model names as the port for it, unless an exception allows it.
 _Avoid_: layering violation, leak, shortcut
 
 **Review round**:
