@@ -265,6 +265,7 @@ fn a_failed_record_write_removes_the_new_asset() {
         "ba-00000000000000a1".to_string(),
         note("ui-1", image),
         Some(&asset),
+        None,
         |_, _, _| Err(StoreError::Io(std::io::Error::other("disk full"))),
     );
     assert!(result.is_err());
@@ -645,4 +646,44 @@ fn an_import_whose_durable_write_fails_leaves_no_assets() {
     );
     assert!(!file_path(&bucket).exists());
     assert!(walk(&bucket.root.join(ASSETS_DIR)).is_empty());
+}
+
+#[test]
+fn a_picture_drawn_with_a_number_another_save_took_is_dropped_under_the_lock() {
+    let bucket = bucket();
+    let captured = |n: u32| ImageEvidence::Captured {
+        asset_id: asset_id(n),
+        capture: None,
+    };
+    let changed = ImageEvidence::Unavailable {
+        reason: "The note number changed".to_string(),
+    };
+    let first = PngAsset::validate(asset_id(1), png(4, 4)).unwrap();
+    let second = PngAsset::validate(asset_id(2), png(4, 4)).unwrap();
+    let (_, kept) = add_drawn(
+        &bucket.store,
+        &bucket.scope,
+        "ba-00000000000000a1".to_string(),
+        note("ui-1", captured(1)),
+        &first,
+        1,
+        changed.clone(),
+    )
+    .unwrap();
+    let (file, dropped) = add_drawn(
+        &bucket.store,
+        &bucket.scope,
+        "ba-00000000000000a2".to_string(),
+        note("ui-2", captured(2)),
+        &second,
+        1,
+        changed.clone(),
+    )
+    .unwrap();
+    assert_eq!(kept.into_row().image, captured(1));
+    let dropped = dropped.into_row();
+    assert_eq!((dropped.number, dropped.image), (2, changed));
+    assert!(asset_path(&bucket, &asset_id(1)).exists());
+    assert!(!asset_path(&bucket, &asset_id(2)).exists());
+    assert_eq!(file.next_number, 3);
 }

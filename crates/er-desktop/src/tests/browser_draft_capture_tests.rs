@@ -175,6 +175,7 @@ fn ask() -> CaptureAsk {
             width: 100.0,
             height: 50.0,
         },
+        scroll: None,
     }
 }
 

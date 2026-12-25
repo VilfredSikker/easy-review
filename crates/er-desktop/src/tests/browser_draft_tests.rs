@@ -34,6 +34,7 @@ fn target() -> BrowserDraftTarget {
             width: 1024.4,
             height: 700.0,
         },
+        scroll: None,
     }
 }
 

@@ -133,23 +133,26 @@ fn save(
         (saving, held)
     };
     let mut new = annotation(&saving, text);
-    let number = super::browser_annotations::next_number(desktop, wire);
-    let asset = match held {
-        Some(held) if held.number == number => Some(with_image(&mut new, held)),
-        Some(_) => {
-            new.image = core::ImageEvidence::Unavailable {
-                reason: crate::browser_draft_capture::NUMBER_CHANGED.to_string(),
-            };
-            None
+    let write = match held {
+        Some(held) => {
+            let drawn = held.number;
+            let asset = with_image(&mut new, held);
+            BrowserAnnotationWrite::AddDrawn {
+                new: Box::new(new),
+                asset,
+                drawn,
+                otherwise: core::ImageEvidence::Unavailable {
+                    reason: crate::browser_draft_capture::NUMBER_CHANGED.to_string(),
+                },
+            }
         }
         None => {
             new.image = evidence(&saving.image);
-            None
+            BrowserAnnotationWrite::Add {
+                new: Box::new(new),
+                asset: None,
+            }
         }
-    };
-    let write = BrowserAnnotationWrite::Add {
-        new: Box::new(new),
-        asset,
     };
     let mut ack = super::browser_annotation_writes::written(desktop, wire, &saving.view, write)
         .map_err(|e| {

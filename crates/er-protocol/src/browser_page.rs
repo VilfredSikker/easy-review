@@ -19,7 +19,7 @@ pub struct BrowserRect {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct BrowserPoint {
     pub x: f64,
     pub y: f64,
@@ -98,6 +98,9 @@ pub struct SelectPayload {
 pub struct RegionSelectPayload {
     pub rect: BrowserRect,
     pub limitation: Option<BrowserLimitation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scroll: Option<BrowserPoint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -439,7 +442,15 @@ fn region_select_payload(value: &Json) -> Result<RegionSelectPayload, PageDecode
         }),
         None => None,
     };
-    Ok(RegionSelectPayload { rect, limitation })
+    let scroll = field(fields, "scroll")
+        .filter(|value| !matches!(value, Json::Null))
+        .map(point_value)
+        .transpose()?;
+    Ok(RegionSelectPayload {
+        rect,
+        limitation,
+        scroll,
+    })
 }
 
 fn anchor_update_payload(value: &Json) -> Result<AnchorUpdatePayload, PageDecodeError> {

@@ -311,17 +311,38 @@ pub fn add(
     new: NewBrowserAnnotation,
     asset: Option<&PngAsset>,
 ) -> Result<(BrowserAnnotations, Added)> {
-    add_with(store, scope, id, new, asset, |guard, key, file| {
+    add_with(store, scope, id, new, asset, None, |guard, key, file| {
         store.write_durable_locked(guard, key, file)
     })
+}
+
+pub fn add_drawn(
+    store: &ArtifactStore,
+    scope: &Scope,
+    id: String,
+    new: NewBrowserAnnotation,
+    asset: &PngAsset,
+    drawn: u32,
+    otherwise: ImageEvidence,
+) -> Result<(BrowserAnnotations, Added)> {
+    add_with(
+        store,
+        scope,
+        id,
+        new,
+        Some(asset),
+        Some((drawn, otherwise)),
+        |guard, key, file| store.write_durable_locked(guard, key, file),
+    )
 }
 
 fn add_with(
     store: &ArtifactStore,
     scope: &Scope,
     id: String,
-    new: NewBrowserAnnotation,
-    asset: Option<&PngAsset>,
+    mut new: NewBrowserAnnotation,
+    mut asset: Option<&PngAsset>,
+    drawn: Option<(u32, ImageEvidence)>,
     write: impl FnOnce(
         &ScopeGuard,
         &ArtifactKey<BrowserAnnotations>,
@@ -334,6 +355,12 @@ fn add_with(
     if let Some(stored) = file.by_client_id(&new.client_id) {
         let stored = Added::Stored(stored.clone());
         return Ok((file, stored));
+    }
+    if let Some((number, otherwise)) = drawn {
+        if number != file.next_number {
+            new.image = otherwise;
+            asset = None;
+        }
     }
     if asset.map(PngAsset::id) != new.image.asset_id() {
         return Err(BrowserAnnotationsError::ImageMismatch);

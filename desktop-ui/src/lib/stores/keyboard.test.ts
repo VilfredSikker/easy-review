@@ -377,6 +377,22 @@ describe("modifier shortcuts", () => {
     expect(calls).toEqual(["browser.cycleLayout", "setMainView:export-review"]);
   });
 
+  it("does nothing on the menu's Cmd+B while a field, the terminal or a contenteditable has focus", () => {
+    state.focusedField = true;
+    for (const field of [
+      { tagName: "INPUT", isContentEditable: false },
+      { tagName: "TEXTAREA", isContentEditable: false },
+      { tagName: "DIV", isContentEditable: true },
+    ]) {
+      Object.assign(fieldEl, field);
+      calls.length = 0;
+      menuPick?.onmessage("browser-cycle");
+      menuPick?.onmessage("browser-fullscreen");
+      expect(calls, field.tagName).toEqual([]);
+    }
+    Object.assign(fieldEl, { tagName: "INPUT", isContentEditable: false });
+  });
+
   it("Ctrl+B cycles the browser, but not from a field unless a modal is open", () => {
     expect(press({ key: "b", ctrlKey: true }).calls).toEqual(["browser.cycleLayout"]);
     expect(press({ key: "b", ctrlKey: true, inField: true }).calls).toEqual([]);

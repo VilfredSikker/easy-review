@@ -791,10 +791,10 @@ describe("capture mode", () => {
       };
     });
   const ready = async (req: string) => (await sent()).filter((m) => m.kind === "capture_ready" && Reflect.get(m, "req") === req);
-  type Pin = { locator: Locator | null; rect: Target["rect"] };
+  type Pin = { locator: Locator | null; rect: Target["rect"]; scroll?: { x: number; y: number } };
   let pay: Pin;
   const prepare = (req: string, number: number, doc = "4.2", target: Pin = pay) =>
-    receive({ v: 1, kind: "prepare_capture", doc, payload: { req, number, locator: target.locator, rect: target.rect } });
+    receive({ v: 1, kind: "prepare_capture", doc, payload: { req, number, locator: target.locator, rect: target.rect, ...(target.scroll ? { scroll: target.scroll } : {}) } });
   const answered = async (req: string, count = 1) => until(async () => (await ready(req)).length === count);
 
   async function capturePage() {
@@ -882,6 +882,29 @@ describe("capture mode", () => {
     const payload = (await ready("cap-10"))[0].payload;
     expect(payload.skip).toBeNull();
     near(payload.target_rect as Target["rect"], { x: region.left, y: region.top - 40, width: region.width, height: region.height });
+  });
+
+  it("tells two regions with the same rect apart by the scroll they were drawn at", async () => {
+    await capturePage();
+    const drag = async () => {
+      await page.mouse.move(400, 300);
+      await page.mouse.down();
+      await page.mouse.move(500, 360, { steps: 5 });
+      await page.mouse.up();
+      await settle();
+    };
+    await drag();
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await settle();
+    await drag();
+    const [first, later] = (await kinds("region_select")).map((m) => m.payload as { rect: Target["rect"]; scroll: { x: number; y: number } });
+    expect(later.rect).toEqual(first.rect);
+    expect(later.scroll.y - first.scroll.y).toBe(40);
+    await prepare("cap-12", 2, "4.2", { locator: null, rect: first.rect, scroll: first.scroll });
+    expect(await answered("cap-12")).toBe(true);
+    const payload = (await ready("cap-12"))[0].payload;
+    expect(payload.skip).toBeNull();
+    near(payload.target_rect as Target["rect"], { x: first.rect.left, y: first.rect.top - 40, width: first.rect.width, height: first.rect.height });
   });
 
   it("ignores an older request once a newer one owns capture mode", async () => {

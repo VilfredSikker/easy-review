@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use er_core::browser_annotations::{
-    AnchorUpdate, AssetId, BrowserAnnotation, BrowserAnnotations, NewBrowserAnnotation,
-    PageIdentity, PngAsset, Resolution,
+    AnchorUpdate, AssetId, BrowserAnnotation, BrowserAnnotations, ImageEvidence,
+    NewBrowserAnnotation, PageIdentity, PngAsset, Resolution,
 };
 use er_store::kinds::browser_annotations as store;
 use er_store::Scope;
@@ -18,6 +18,12 @@ pub enum BrowserAnnotationWrite {
     Add {
         new: Box<NewBrowserAnnotation>,
         asset: Option<PngAsset>,
+    },
+    AddDrawn {
+        new: Box<NewBrowserAnnotation>,
+        asset: PngAsset,
+        drawn: u32,
+        otherwise: ImageEvidence,
     },
     Delete {
         id: String,
@@ -141,6 +147,21 @@ fn written(
             store::add(&store, &scope, new_annotation_id(), *new, asset.as_ref())
                 .map(|(file, added)| (file, Some(added.into_row())))
         }
+        BrowserAnnotationWrite::AddDrawn {
+            new,
+            asset,
+            drawn,
+            otherwise,
+        } => store::add_drawn(
+            &store,
+            &scope,
+            new_annotation_id(),
+            *new,
+            &asset,
+            drawn,
+            otherwise,
+        )
+        .map(|(file, added)| (file, Some(added.into_row()))),
         BrowserAnnotationWrite::Delete { id } => store::delete(&store, &scope, &id),
         BrowserAnnotationWrite::Clear { page } => {
             store::clear(&store, &scope, page.as_ref()).map(|(file, _)| (file, None))

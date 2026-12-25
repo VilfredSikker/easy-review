@@ -14,6 +14,8 @@
   import { followRunProgress } from "$lib/stores/arenaResource.svelte";
   import { startNotices, stopNotices } from "$lib/stores/noticeFeed.svelte";
   import { initKeyboard } from "$lib/stores/keyboard";
+  import { watchPageFocus } from "$lib/pageFocus";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import AppMark from "$lib/components/AppMark.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
@@ -301,11 +303,17 @@
     void resources.start();
     startNotices();
     const cleanupKeyboard = initKeyboard();
+    const cleanupPageFocus = watchPageFocus(window, {
+      browserShown: () => browser.layout !== "hidden",
+      windowFocused: () => getCurrentWindow().isFocused(),
+      dismiss: () => refHighlight.closePopover(),
+    });
     const cleanupLinkGuard = installExternalLinkGuard();
     // A live run's progress reaches the arena page through `jobs`.
     const unlistenArena = followRunProgress(() => arena.onRevision());
     return () => {
       cleanupKeyboard();
+      cleanupPageFocus();
       cleanupLinkGuard();
       stopSwitchProfiler();
       resources.stop();

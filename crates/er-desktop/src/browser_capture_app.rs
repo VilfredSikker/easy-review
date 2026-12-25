@@ -48,6 +48,7 @@ pub fn start(app: AppHandle, key: TabKey, wire: u64, ticket: CaptureTicket, numb
             number,
             locator: ticket.locator.clone(),
             rect: ticket.rect.clone(),
+            scroll: ticket.scroll.clone(),
         };
         let outcome = capture_for_draft(&page, &frozen, &ask, CaptureTimes::default()).await;
         let Some(desktop) = app.try_state::<DesktopState>() else {
@@ -121,6 +122,7 @@ impl CapturePage for AppCapturePage {
             ask.number,
             ask.locator.clone(),
             ask.rect.clone(),
+            ask.scroll.clone(),
         );
         if !self.send(&message) {
             inbox.forget(self.wire, &ask.req);

@@ -877,10 +877,11 @@
 
   function regionSelect(rect, limitation, element, frames) {
     const wire = wireRect(rect);
+    const at = { x: coordinate(scrollX), y: coordinate(scrollY) };
     state.selection = element ? { element, frames } : { rect: wire };
-    state.regions.unshift({ rect: wire, scroll: { x: scrollX, y: scrollY }, element, frames });
+    state.regions.unshift({ rect: wire, scroll: { x: scrollX, y: scrollY }, at, element, frames });
     state.regions.length = Math.min(state.regions.length, REGION_LIMIT);
-    post("region_select", { rect: wire, limitation });
+    post("region_select", { rect: wire, limitation, scroll: at });
     schedule();
   }
 
@@ -1141,7 +1142,16 @@
     return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
   }
 
-  function findCaptureTarget(locator, rect) {
+  function validPoint(point) {
+    return Boolean(point) && typeof point === "object" && Number.isFinite(point.x) && Number.isFinite(point.y);
+  }
+
+  function sameRegion(region, rect, scroll) {
+    if (!sameRect(region.rect, rect)) return false;
+    return scroll === null || (region.at.x === scroll.x && region.at.y === scroll.y);
+  }
+
+  function findCaptureTarget(locator, rect, scroll) {
     if (locator) {
       const selection = state.selection;
       if (
@@ -1156,7 +1166,7 @@
       const found = resolve(locator);
       return found.state === "resolved" ? { element: found.element, frames: found.frames } : null;
     }
-    const pin = state.regions.find((region) => sameRect(region.rect, rect));
+    const pin = state.regions.find((region) => sameRegion(region, rect, scroll));
     if (!pin) return null;
     return pin.element ? { element: pin.element, frames: pin.frames } : { pin };
   }
@@ -1211,14 +1221,14 @@
     state.retired.length = Math.min(state.retired.length, RETIRED_LIMIT);
   }
 
-  function prepareCapture(req, number, locator, rect) {
+  function prepareCapture(req, number, locator, rect, scroll) {
     if (state.retired.includes(req)) return;
     if (state.capture === null || state.capture.req !== req) {
       if (state.capture !== null) {
         clearTimeout(state.capture.timer);
         retire(state.capture.req);
       }
-      state.capture = { req, shape: null, timer: 0, target: findCaptureTarget(locator, rect) };
+      state.capture = { req, shape: null, timer: 0, target: findCaptureTarget(locator, rect, scroll) };
       captureWatcher.disconnect();
       captureWatcher.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
     }
@@ -1286,9 +1296,10 @@
           Number.isInteger(payload.number) &&
           payload.number > 0 &&
           validRect(payload.rect) &&
+          (payload.scroll === undefined || validPoint(payload.scroll)) &&
           (payload.locator === null || payload.locator === undefined || validLocator(payload.locator))
         ) {
-          prepareCapture(payload.req, payload.number, payload.locator || null, payload.rect);
+          prepareCapture(payload.req, payload.number, payload.locator || null, payload.rect, payload.scroll || null);
         }
         break;
       case "clear_capture":

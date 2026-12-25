@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::browser_page::{
-    BrowserLocator, BrowserRect, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_COORDINATE,
-    MAX_STRING_BYTES,
+    BrowserLocator, BrowserPoint, BrowserRect, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS,
+    MAX_COORDINATE, MAX_STRING_BYTES,
 };
 
 pub const MAX_LOCATOR_CHAIN: usize = 32;
@@ -34,6 +34,9 @@ pub struct PrepareCapturePayload {
     pub number: u32,
     pub locator: Option<BrowserLocator>,
     pub rect: BrowserRect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scroll: Option<BrowserPoint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -121,6 +124,7 @@ impl HostMessage {
         number: u32,
         locator: Option<BrowserLocator>,
         rect: BrowserRect,
+        scroll: Option<BrowserPoint>,
     ) -> Self {
         Self::PrepareCapture {
             v: ENVELOPE_VERSION,
@@ -130,6 +134,7 @@ impl HostMessage {
                 number,
                 locator,
                 rect,
+                scroll,
             },
         }
     }
@@ -182,7 +187,8 @@ impl HostMessage {
             }
             let rect = &payload.rect;
             let fits = |value: f64| value.is_finite() && value.abs() <= MAX_COORDINATE;
-            if ![rect.left, rect.top].into_iter().all(fits)
+            let scroll = payload.scroll.iter().flat_map(|point| [point.x, point.y]);
+            if ![rect.left, rect.top].into_iter().chain(scroll).all(fits)
                 || ![rect.width, rect.height]
                     .into_iter()
                     .all(|value| fits(value) && value >= 0.0)

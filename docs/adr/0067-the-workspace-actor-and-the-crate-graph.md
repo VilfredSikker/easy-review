@@ -94,10 +94,12 @@ actor's state has one writer.
 The browser annotations joined the actor in P90. `ui-annotations.json` and
 its screenshots were the last bucket files the desktop wrote itself, under a
 lock of its own. Each write is now a workspace command, and the tab's content
-publishes the rows. The file is no store kind, so it has no store scope lock.
-Effects run side by side, so the actor's queue does not order them either.
-The workspace therefore holds one write lock per bucket, and each write's
-effect takes it (`crates/er-service/src/ui_annotations.rs`).
+publishes the rows. Effects run side by side, so the actor's queue does not
+order them. The workspace therefore holds one write lock per bucket, and each
+write's effect takes it. ADR 0150 later moved the notes into a store kind,
+`browser-annotations.json`, whose writes also take the store's scope lock;
+the workspace lock stays, so a load and a write of one bucket still publish
+in order (`crates/er-service/src/browser_annotations.rs`).
 
 **Costs.** One effect thread per command in P40; a pool can come later if the
 thread cost shows up. Each repo root keeps one live actor for the process's
