@@ -20,6 +20,10 @@ use er_store::{ArtifactStore, StoreError};
 
 use crate::activity::{journal_in, Journaled};
 
+mod propose;
+
+pub use propose::VERIFY_REASON;
+
 pub const SETTINGS_SUBJECT: &str = "knowledge_settings";
 
 static DOC_SEQ: AtomicU64 = AtomicU64::new(0);
