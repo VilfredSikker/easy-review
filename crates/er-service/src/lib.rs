@@ -57,6 +57,7 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+pub mod knowledge;
 mod log_resource;
 pub mod memory_page;
 mod memory_prompt;
