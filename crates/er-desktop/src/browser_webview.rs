@@ -33,6 +33,7 @@ pub struct BrowserWebviewState {
     annotate_by_tab: Mutex<HashMap<TabKey, bool>>,
     committed: Mutex<HashMap<TabKey, (String, Url)>>,
     popups: Mutex<HashMap<TabKey, std::time::Instant>>,
+    placed: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl BrowserWebviewState {
@@ -74,6 +75,22 @@ impl BrowserWebviewState {
         true
     }
 
+    pub fn placed_now(&self, label: &str) {
+        if let Ok(mut placed) = self.placed.lock() {
+            placed.insert(label.to_string(), std::time::Instant::now());
+        }
+    }
+
+    pub fn forget_placed(&self, label: &str) {
+        if let Ok(mut placed) = self.placed.lock() {
+            placed.remove(label);
+        }
+    }
+
+    pub fn placed_at(&self, label: &str) -> Option<std::time::Instant> {
+        self.placed.lock().ok()?.get(label).copied()
+    }
+
     pub fn forget(&self, key: TabKey) {
         if let Ok(mut committed) = self.committed.lock() {
             committed.remove(&key);
@@ -92,7 +109,7 @@ fn main_tauri_window(app: &AppHandle) -> Result<tauri::Window, String> {
         .ok_or_else(|| "main window not found".to_string())
 }
 
-fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
+pub(crate) fn tab_webview(app: &AppHandle, key: TabKey) -> Option<tauri::Webview> {
     let label = app.try_state::<BrowserRegistry>()?.label(key)?;
     app.get_webview(&label)
 }
@@ -194,6 +211,9 @@ fn deliver(
             );
         }
         Routed::Deliver { message, answer } => {
+            if crate::browser_capture_app::answered(app, &message) {
+                return;
+            }
             if let (Some(token), Some(wv)) = (answer, app.get_webview(label)) {
                 let _ = send_to_runtime(&wv, &document_answer(&token));
                 if let Sender::Current { tab, .. } = sender {
@@ -579,6 +599,9 @@ impl ChildWebviews for AppChildren<'_> {
         let Some(wv) = self.0.get_webview(label) else {
             return Ok(());
         };
+        if let Some(state) = self.0.try_state::<BrowserWebviewState>() {
+            state.placed_now(label);
+        }
         wv.set_position(LogicalPosition::new(bounds.x, bounds.y))
             .map_err(|e| e.to_string())?;
         wv.set_size(LogicalSize::new(
@@ -603,6 +626,9 @@ impl ChildWebviews for AppChildren<'_> {
     }
 
     fn close(&self, label: &str) {
+        if let Some(state) = self.0.try_state::<BrowserWebviewState>() {
+            state.forget_placed(label);
+        }
         if let Some(wv) = self.0.get_webview(label) {
             unwatch_child(&wv);
             let _ = wv.close();
@@ -932,6 +958,10 @@ pub fn host_message(payload: &serde_json::Value) -> Option<HostMessage> {
     Some(message)
 }
 
+pub fn shell_message(payload: &serde_json::Value) -> Option<HostMessage> {
+    host_message(payload).filter(|message| !message.drives_capture())
+}
+
 // ADR 0136
 pub fn reaches_page(
     message: &HostMessage,
@@ -982,7 +1012,7 @@ pub fn browser_send_to_page(
     let Some(wv) = tab_webview(&app, tab_key(&desktop, tab)?) else {
         return Ok(false);
     };
-    let Some(message) = host_message(&payload) else {
+    let Some(message) = shell_message(&payload) else {
         return Ok(false);
     };
     let committed = committed_page(&app, wv.label());
@@ -1044,6 +1074,33 @@ mod tests {
                 &serde_json::json!({ "v": 1, "kind": "selection_cleared", "payload": {} })
             ),
             Some(HostMessage::selection_cleared())
+        );
+        for capture in [
+            HostMessage::prepare_capture(
+                "4.2",
+                "cap-1",
+                3,
+                None,
+                er_protocol::BrowserRect {
+                    left: 1.0,
+                    top: 2.0,
+                    width: 3.0,
+                    height: 4.0,
+                },
+            ),
+            HostMessage::clear_capture("cap-1"),
+        ] {
+            let payload = serde_json::to_value(&capture).unwrap();
+            assert_eq!(host_message(&payload), Some(capture.clone()));
+            assert_eq!(
+                shell_message(&payload),
+                None,
+                "only the host drives a capture"
+            );
+        }
+        assert_eq!(
+            shell_message(&serde_json::to_value(HostMessage::reanchor()).unwrap()),
+            Some(HostMessage::reanchor())
         );
     }
 

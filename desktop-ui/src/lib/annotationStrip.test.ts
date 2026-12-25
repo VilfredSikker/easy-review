@@ -6,12 +6,17 @@ import {
   MAX_NOTE_BYTES,
   SELECTION_ANCHOR,
   STRIP_HINT,
+  UNSUPPORTED_TEXT,
+  canRecapture,
+  canRemoveImage,
+  imageView,
   noteBytes,
   selectionTarget,
   shouldTakeFocus,
   storedByClient,
   targetLabel,
   targetLost,
+  waitsForImage,
   type StripDeps,
 } from "./annotationStrip";
 import type { Ack } from "$lib/protocol/generated/Ack";
@@ -65,7 +70,16 @@ function anchorUpdate(state: "resolved" | "missing" | "ambiguous", document = 5,
 function draft(id = "draft-1"): BrowserDraftView {
   const target = selectionTarget(select(), { width: 1000, height: 700 });
   if (!target) throw new Error("no target");
-  return { draft: id, generation: 2, document: 5, view: VIEW, page: "http://localhost:5173/form.html", target, client_id: "ui-abc-1" };
+  return {
+    draft: id,
+    generation: 2,
+    document: 5,
+    view: VIEW,
+    page: "http://localhost:5173/form.html",
+    target,
+    client_id: "ui-abc-1",
+    image: { status: "none" },
+  };
 }
 
 const ACK: Ack = { changed: [{ key: { kind: "view", tab: TAB }, version: 9 }], created: "draft-1" };
@@ -123,10 +137,12 @@ describe("AnnotationStrip", () => {
     const target = selectionTarget(select(), { width: 1000, height: 700 });
     if (!target) throw new Error("no target");
     expect(await strip.select(TAB, select(), target, null)).toBe("opened");
+    await Promise.resolve();
     expect(sent).toEqual([
       { kind: "open_browser_draft", tab: TAB, view: VIEW, generation: 2, document: 5, target, replace: false },
+      { kind: "capture_browser_draft", tab: TAB, draft: "draft-1" },
     ]);
-    expect(waited).toEqual([9]);
+    expect(waited[0]).toBe(9);
     expect(focused()).toBe(1);
     expect(strip.state(TAB).focus).toBe(1);
     expect(strip.state(TAB).targetState).toBe("resolved");
@@ -160,7 +176,7 @@ describe("AnnotationStrip", () => {
 
     await strip.select(TAB, region(), target, draft());
     expect(await strip.replace(TAB)).toBe("opened");
-    expect(sent.map((c) => c.kind === "open_browser_draft" && c.replace)).toEqual([true]);
+    expect(sent.filter((c) => c.kind === "open_browser_draft").map((c) => c.kind === "open_browser_draft" && c.replace)).toEqual([true]);
   });
 
   it("steps back on Escape: the replace prompt, then the strip, then annotate mode, keeping the draft", async () => {
@@ -325,6 +341,76 @@ describe("AnnotationStrip", () => {
   });
 });
 
+describe("the draft's screenshot", () => {
+  const captured = { status: "captured", asset_id: "ba-asset-0123456789abcdef", width: 348, height: 246 } as const;
+
+  it("shows a preview with Remove image and Recapture, and only Recapture without one", () => {
+    const preview = imageView(captured);
+    expect(preview).toEqual({ kind: "preview", assetId: "ba-asset-0123456789abcdef", width: 348, height: 246 });
+    expect([canRemoveImage(preview), canRecapture(preview)]).toEqual([true, true]);
+    const failed = imageView({ status: "unavailable", reason: "The page changed during the capture" });
+    expect([canRemoveImage(failed), canRecapture(failed)]).toEqual([false, true]);
+    const none = imageView({ status: "none" });
+    expect([canRemoveImage(none), canRecapture(none)]).toEqual([false, true]);
+    const busy = imageView({ status: "capturing" });
+    expect([canRemoveImage(busy), canRecapture(busy)]).toEqual([false, false]);
+    const unsupported = imageView({ status: "unsupported" });
+    expect(unsupported).toEqual({ kind: "unsupported", reason: UNSUPPORTED_TEXT });
+    expect(UNSUPPORTED_TEXT).toBe("Screenshot unavailable on this platform");
+    expect([canRemoveImage(unsupported), canRecapture(unsupported)]).toEqual([false, false]);
+  });
+
+  it("captures after the strip lays out, and Recapture and Remove image send their commands", async () => {
+    let laidOut = 0;
+    const { strip, sent } = harness(async () => ACK, {
+      afterLayout: async () => {
+        laidOut += 1;
+      },
+    });
+    const withImage = { ...draft(), image: captured };
+    expect(await strip.recapture(TAB, withImage)).toBe(true);
+    expect(laidOut).toBe(1);
+    expect(await strip.removeImage(TAB, withImage)).toBe(true);
+    expect(sent).toEqual([
+      { kind: "capture_browser_draft", tab: TAB, draft: "draft-1" },
+      { kind: "remove_browser_draft_image", tab: TAB, draft: "draft-1" },
+    ]);
+    expect(await strip.removeImage(TAB, draft())).toBe(false);
+    expect(await strip.recapture(TAB, { ...draft(), image: { status: "capturing" } })).toBe(false);
+    expect(sent.length).toBe(2);
+  });
+
+  it("keeps the image while the text changes, and a save without an image still sends", async () => {
+    const { strip, sent } = harness(async () => ({ changed: [], created: null }));
+    const withImage = { ...draft(), image: captured };
+    strip.setText(TAB, "Total is clipped");
+    strip.setText(TAB, "Total is clipped at 125 %");
+    expect(sent).toEqual([]);
+    expect(imageView(withImage.image).kind).toBe("preview");
+    const failed = { ...draft(), image: { status: "unavailable", reason: "The page did not answer in time" } } as const;
+    expect(await strip.save(TAB, failed)).toBe(true);
+    expect(sent.map((command) => command.kind)).toEqual(["save_browser_draft"]);
+  });
+
+  it("waits for a running capture before Save, and offers no Recapture while a new target is pending", async () => {
+    const { strip, sent } = harness(async () => ({ changed: [], created: null }));
+    strip.setText(TAB, "Total is clipped");
+    const busy = { ...draft(), image: { status: "capturing" } } as const;
+    expect(waitsForImage(imageView(busy.image))).toBe(true);
+    expect(await strip.save(TAB, busy)).toBe(false);
+    expect(sent).toEqual([]);
+    const target = selectionTarget(region(), { width: 800, height: 600 });
+    if (!target) throw new Error("no target");
+    const withImage = { ...draft(), image: captured };
+    expect(await strip.select(TAB, region(), target, withImage)).toBe("asked");
+    expect(await strip.recapture(TAB, withImage)).toBe(false);
+    expect(sent).toEqual([]);
+    strip.keep(TAB);
+    expect(await strip.recapture(TAB, withImage)).toBe(true);
+    expect(sent.map((command) => command.kind)).toEqual(["capture_browser_draft"]);
+  });
+});
+
 describe("AnnotationStrip.svelte", () => {
   const src = readFileSync(join(import.meta.dir, "components", "AnnotationStrip.svelte"), "utf8");
 
@@ -356,6 +442,15 @@ describe("AnnotationStrip.svelte", () => {
   it("leaves Escape in the note field to the shell's one Escape handler", () => {
     const keydown = src.slice(src.indexOf("function onNoteKeydown"), src.indexOf("function save()"));
     expect(keydown).not.toContain("Escape");
+  });
+
+  it("shows the screenshot from the host, never through the page", () => {
+    for (const id of ["strip-image", "strip-preview", "strip-remove-image", "strip-recapture", "strip-image-unsupported"]) {
+      expect(src).toContain(`data-testid="${id}"`);
+    }
+    expect(src).toContain("readDraftImage(tab");
+    expect(src).toContain("canRecapture(image) && strip.replacing === null");
+    expect(src).toContain("waitsForImage(image)");
   });
 
   it("disables Discard and Replace while a save is in flight", () => {

@@ -42,11 +42,39 @@ pub fn version(desktop: &DesktopState, key: TabKey, tab: &TabDescriptor) -> u64 
     })
 }
 
+pub fn next_number(desktop: &DesktopState, wire: er_protocol::TabKey) -> u32 {
+    let Ok(Some(content)) = super::annotations::loaded(desktop, wire) else {
+        return 1;
+    };
+    match &content.browser.state {
+        BrowserState::Rows(file) => file.next_number.max(1),
+        BrowserState::Failed(_) => 1,
+    }
+}
+
+fn held_data_url(
+    desktop: &DesktopState,
+    wire: er_protocol::TabKey,
+    asset_id: &str,
+) -> Option<String> {
+    use base64::Engine as _;
+    let key = er_service::resolve_tab_key(&desktop.service.registry().tabs_view(), wire).ok()?;
+    let view = desktop.view.lock().ok()?;
+    let asset = view.drafts().held_asset(key, asset_id)?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(asset.bytes())
+    ))
+}
+
 pub fn browser_asset(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
     asset_id: &str,
 ) -> Result<(u64, Resource), ErError> {
+    if let Some(data_url) = held_data_url(desktop, wire, asset_id) {
+        return Ok((0, Resource::BrowserAsset(BrowserAsset { data_url })));
+    }
     let Some(content) = super::annotations::loaded(desktop, wire)? else {
         return Err(not_found("the tab has not loaded"));
     };

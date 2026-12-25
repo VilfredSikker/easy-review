@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 use er_protocol::{
-    BrowserDraftTarget, BrowserDraftView, PaintedView, MAX_NOTE_BYTES, MAX_STRING_BYTES,
+    BrowserDraftImage, BrowserDraftTarget, BrowserDraftView, BrowserLocator, BrowserRect,
+    PaintedView, MAX_NOTE_BYTES, MAX_STRING_BYTES,
 };
+use er_service::front_end::browser_annotations::{ImageCapture, PngAsset, Rect, Size};
 use er_service::front_end::TabKey;
 use url::Url;
 
@@ -42,10 +44,35 @@ impl DraftRefusal {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldImage {
+    pub asset: PngAsset,
+    pub number: u32,
+    pub capture: ImageCapture,
+    pub target: Rect,
+    pub viewport: Size,
+    pub scroll: (f64, f64),
+    pub device_scale: f64,
+    pub zoom: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaptureTicket {
+    pub seq: u64,
+    pub draft: String,
+    pub generation: u64,
+    pub document: u64,
+    pub locator: Option<BrowserLocator>,
+    pub rect: BrowserRect,
+}
+
 #[derive(Debug, Default)]
 pub struct BrowserDrafts {
     drafts: HashMap<TabKey, BrowserDraftView>,
     opened: u64,
+    held: HashMap<TabKey, HeldImage>,
+    capturing: HashMap<TabKey, u64>,
+    captures: u64,
 }
 
 impl BrowserDrafts {
@@ -81,7 +108,9 @@ impl BrowserDrafts {
             page,
             target: open.target,
             client_id: client_id(self.opened),
+            image: BrowserDraftImage::None,
         };
+        self.forget_image(tab);
         self.drafts.insert(tab, draft);
         Ok(&self.drafts[&tab])
     }
@@ -89,9 +118,106 @@ impl BrowserDrafts {
     pub fn discard(&mut self, tab: TabKey, draft: &str) -> bool {
         if self.get(tab).is_some_and(|open| open.draft == draft) {
             self.drafts.remove(&tab);
+            self.forget_image(tab);
             return true;
         }
         false
+    }
+
+    fn forget_image(&mut self, tab: TabKey) {
+        self.held.remove(&tab);
+        self.capturing.remove(&tab);
+    }
+
+    fn named_mut(&mut self, tab: TabKey, draft: &str) -> Option<&mut BrowserDraftView> {
+        self.drafts.get_mut(&tab).filter(|open| open.draft == draft)
+    }
+
+    pub fn begin_capture(
+        &mut self,
+        tab: TabKey,
+        draft: &str,
+        supported: bool,
+    ) -> Result<Option<CaptureTicket>, DraftRefusal> {
+        let open = self.named_mut(tab, draft).ok_or(DraftRefusal::NoDraft)?;
+        if !supported {
+            open.image = BrowserDraftImage::Unsupported;
+            self.forget_image(tab);
+            return Ok(None);
+        }
+        open.image = BrowserDraftImage::Capturing;
+        let (generation, document) = (open.generation, open.document);
+        let (locator, rect) = (open.target.locator.clone(), open.target.rect.clone());
+        self.held.remove(&tab);
+        self.captures += 1;
+        self.capturing.insert(tab, self.captures);
+        Ok(Some(CaptureTicket {
+            seq: self.captures,
+            draft: draft.to_string(),
+            generation,
+            document,
+            locator,
+            rect,
+        }))
+    }
+
+    pub fn capture_seq(&self, tab: TabKey) -> Option<u64> {
+        self.capturing.get(&tab).copied()
+    }
+
+    pub fn finish_capture(
+        &mut self,
+        tab: TabKey,
+        ticket: &CaptureTicket,
+        outcome: Result<HeldImage, String>,
+    ) -> bool {
+        if self.capturing.get(&tab) != Some(&ticket.seq) {
+            return false;
+        }
+        let Some(open) = self.named_mut(tab, &ticket.draft) else {
+            return false;
+        };
+        let held = match outcome {
+            Ok(held) => {
+                open.image = BrowserDraftImage::Captured {
+                    asset_id: held.asset.id().to_string(),
+                    width: held.asset.width(),
+                    height: held.asset.height(),
+                };
+                Some(held)
+            }
+            Err(reason) => {
+                open.image = BrowserDraftImage::Unavailable { reason };
+                None
+            }
+        };
+        self.capturing.remove(&tab);
+        if let Some(held) = held {
+            self.held.insert(tab, held);
+        }
+        true
+    }
+
+    pub fn remove_image(&mut self, tab: TabKey, draft: &str) -> bool {
+        let Some(open) = self.named_mut(tab, draft) else {
+            return false;
+        };
+        open.image = BrowserDraftImage::None;
+        self.forget_image(tab);
+        true
+    }
+
+    pub fn held(&self, tab: TabKey, draft: &str) -> Option<&HeldImage> {
+        self.get(tab)
+            .filter(|open| open.draft == draft)
+            .and_then(|_| self.held.get(&tab))
+    }
+
+    pub fn held_asset(&self, tab: TabKey, asset_id: &str) -> Option<&PngAsset> {
+        self.held
+            .get(&tab)
+            .map(|held| &held.asset)
+            .filter(|asset| asset.id().as_str() == asset_id)
     }
 
     pub fn to_save(
@@ -123,6 +249,7 @@ impl BrowserDrafts {
             .is_some_and(|open| open.draft == saved.draft && open.client_id == saved.client_id);
         if same {
             self.drafts.remove(&tab);
+            self.forget_image(tab);
         }
         same
     }
@@ -133,12 +260,15 @@ impl BrowserDrafts {
             .is_some_and(|open| (open.generation, open.document) != (generation, document));
         if ended {
             self.drafts.remove(&tab);
+            self.forget_image(tab);
         }
         ended
     }
 
     pub fn retain_tabs(&mut self, live: &[TabKey]) {
         self.drafts.retain(|key, _| live.contains(key));
+        self.held.retain(|key, _| live.contains(key));
+        self.capturing.retain(|key, _| live.contains(key));
     }
 }
 
@@ -422,5 +552,204 @@ mod tests {
         );
         assert!(!drafts.saved(tab, &saving));
         assert_eq!(drafts.get(tab), Some(&next));
+    }
+
+    fn held(seed: &str) -> HeldImage {
+        use er_service::front_end::browser_annotations::AssetId;
+        let png = {
+            let image = image::RgbImage::new(4, 3);
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgb8(image)
+                .write_to(&mut bytes, image::ImageFormat::Png)
+                .unwrap_or_else(|e| panic!("{e}"));
+            bytes.into_inner()
+        };
+        let rect = Rect {
+            left: 0.0,
+            top: 0.0,
+            width: 4.0,
+            height: 3.0,
+        };
+        HeldImage {
+            asset: PngAsset::validate(AssetId::derived(seed), png)
+                .unwrap_or_else(|e| panic!("{e:?}")),
+            number: 1,
+            target: rect,
+            viewport: Size {
+                width: 4.0,
+                height: 3.0,
+            },
+            capture: ImageCapture {
+                crop: rect,
+                marker: rect,
+                scale: 1.0,
+                captured_at: "2026-12-25T10:00:00Z".into(),
+            },
+            scroll: (0.0, 0.0),
+            device_scale: 1.0,
+            zoom: 1.0,
+        }
+    }
+
+    fn ticket(drafts: &mut BrowserDrafts, tab: TabKey, draft: &str) -> CaptureTicket {
+        drafts
+            .begin_capture(tab, draft, true)
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .unwrap_or_else(|| panic!("no ticket"))
+    }
+
+    #[test]
+    fn a_capture_shows_capturing_then_the_image_and_keeps_the_draft_when_it_fails() {
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        let open = opened(&mut drafts, tab, opening("#save", 3));
+        let first = ticket(&mut drafts, tab, &open.draft);
+        assert_eq!(
+            drafts.get(tab).map(|d| &d.image),
+            Some(&BrowserDraftImage::Capturing)
+        );
+        assert!(drafts.finish_capture(
+            tab,
+            &first,
+            Err("The page changed during the capture".into())
+        ));
+        assert_eq!(
+            drafts.get(tab).map(|d| d.image.clone()),
+            Some(BrowserDraftImage::Unavailable {
+                reason: "The page changed during the capture".into()
+            })
+        );
+        assert_eq!(
+            drafts.get(tab).map(|d| d.draft.as_str()),
+            Some(open.draft.as_str())
+        );
+        let second = ticket(&mut drafts, tab, &open.draft);
+        let image = held("northwind/ledger save");
+        let id = image.asset.id().to_string();
+        assert!(drafts.finish_capture(tab, &second, Ok(image)));
+        assert_eq!(
+            drafts.get(tab).map(|d| d.image.clone()),
+            Some(BrowserDraftImage::Captured {
+                asset_id: id.clone(),
+                width: 4,
+                height: 3
+            })
+        );
+        assert!(drafts.held(tab, &open.draft).is_some());
+        assert!(drafts.held_asset(tab, &id).is_some());
+        assert!(drafts
+            .held_asset(tab, "ba-asset-0000000000000000")
+            .is_none());
+    }
+
+    #[test]
+    fn a_late_capture_for_a_recaptured_removed_or_replaced_draft_is_dropped() {
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        let open = opened(&mut drafts, tab, opening("#save", 3));
+        let stale = ticket(&mut drafts, tab, &open.draft);
+        let fresh = ticket(&mut drafts, tab, &open.draft);
+        assert!(
+            !drafts.finish_capture(tab, &stale, Ok(held("stale"))),
+            "a recapture wins"
+        );
+        assert!(drafts.remove_image(tab, &open.draft));
+        assert!(
+            !drafts.finish_capture(tab, &fresh, Ok(held("fresh"))),
+            "removed while capturing"
+        );
+        assert_eq!(
+            drafts.get(tab).map(|d| &d.image),
+            Some(&BrowserDraftImage::None)
+        );
+        let last = ticket(&mut drafts, tab, &open.draft);
+        assert!(drafts.finish_capture(tab, &last, Ok(held("last"))));
+        let replaced = opened(
+            &mut drafts,
+            tab,
+            OpenDraft {
+                replace: true,
+                ..opening("#cancel", 3)
+            },
+        );
+        assert_eq!(
+            replaced.image,
+            BrowserDraftImage::None,
+            "a new target drops the image"
+        );
+        assert!(drafts.held(tab, &replaced.draft).is_none());
+        assert!(!drafts.finish_capture(tab, &last, Ok(held("again"))));
+        assert!(!drafts.remove_image(tab, &open.draft));
+    }
+
+    #[test]
+    fn a_target_replaced_mid_capture_gets_its_own_capture_and_the_old_run_retires() {
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        let open = opened(&mut drafts, tab, opening("#save", 3));
+        let old = ticket(&mut drafts, tab, &open.draft);
+        assert_eq!(drafts.capture_seq(tab), Some(old.seq));
+        assert_eq!(
+            old.locator, open.target.locator,
+            "the run names its own target"
+        );
+        let replaced = opened(
+            &mut drafts,
+            tab,
+            OpenDraft {
+                replace: true,
+                ..opening("#cancel", 3)
+            },
+        );
+        assert_eq!(
+            drafts.capture_seq(tab),
+            None,
+            "the old run sees it lost the tab"
+        );
+        let new = ticket(&mut drafts, tab, &replaced.draft);
+        assert_ne!(new.seq, old.seq);
+        assert_eq!(new.locator, replaced.target.locator);
+        assert!(!drafts.finish_capture(tab, &old, Ok(held("old"))));
+        assert!(drafts.finish_capture(tab, &new, Ok(held("new"))));
+        assert!(matches!(
+            drafts.get(tab).map(|d| &d.image),
+            Some(BrowserDraftImage::Captured { .. })
+        ));
+        let discarded = ticket(&mut drafts, tab, &replaced.draft);
+        assert!(drafts.discard(tab, &replaced.draft));
+        assert_eq!(drafts.capture_seq(tab), None);
+        let after = opened(&mut drafts, tab, opening("#total", 3));
+        let next = ticket(&mut drafts, tab, &after.draft);
+        assert!(!drafts.finish_capture(tab, &discarded, Ok(held("discarded"))));
+        assert!(drafts.finish_capture(tab, &next, Ok(held("next"))));
+    }
+
+    #[test]
+    fn no_snapshot_on_this_platform_shows_unsupported_and_starts_nothing() {
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        let open = opened(&mut drafts, tab, opening("#save", 3));
+        assert_eq!(drafts.begin_capture(tab, &open.draft, false), Ok(None));
+        assert_eq!(
+            drafts.get(tab).map(|d| &d.image),
+            Some(&BrowserDraftImage::Unsupported)
+        );
+        assert_eq!(
+            drafts.begin_capture(tab, "draft-0", true),
+            Err(DraftRefusal::NoDraft)
+        );
+    }
+
+    #[test]
+    fn leaving_the_document_drops_the_held_image() {
+        let mut drafts = BrowserDrafts::default();
+        let tab = TabKey::next();
+        let open = opened(&mut drafts, tab, opening("#save", 3));
+        let capture = ticket(&mut drafts, tab, &open.draft);
+        let image = held("northwind/ledger gone");
+        let id = image.asset.id().to_string();
+        assert!(drafts.finish_capture(tab, &capture, Ok(image)));
+        assert!(drafts.follow_page(tab, 1, 4));
+        assert!(drafts.held_asset(tab, &id).is_none());
     }
 }

@@ -50,10 +50,12 @@ pub use browser_annotations::{
     BrowserAnnotationRow, BrowserAnnotationStatus, BrowserAnnotationTarget,
     BrowserAnnotationTargetKind, BrowserAsset,
 };
-pub use browser_draft::{BrowserDraftTarget, BrowserDraftView, DraftTargetError, MAX_NOTE_BYTES};
+pub use browser_draft::{
+    BrowserDraftImage, BrowserDraftTarget, BrowserDraftView, DraftTargetError, MAX_NOTE_BYTES,
+};
 pub use browser_host::{
-    BrowserMarker, EmptyPayload, HostMessage, HostMessageError, MarkersPayload,
-    ScrollToMarkerPayload, MAX_LOCATOR_CHAIN,
+    BrowserMarker, ClearCapturePayload, EmptyPayload, HostMessage, HostMessageError,
+    MarkersPayload, PrepareCapturePayload, ScrollToMarkerPayload, MAX_LOCATOR_CHAIN,
 };
 pub use browser_page::{
     decode_page_message, AnchorUpdatePayload, BrowserAnchor, BrowserAnchorState, BrowserLimitation,

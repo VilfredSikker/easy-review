@@ -20,6 +20,23 @@ pub struct BrowserDraftTarget {
     pub viewport: BrowserSize,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum BrowserDraftImage {
+    #[default]
+    None,
+    Capturing,
+    Captured {
+        asset_id: String,
+        width: u32,
+        height: u32,
+    },
+    Unavailable {
+        reason: String,
+    },
+    Unsupported,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct BrowserDraftView {
     pub draft: String,
@@ -31,6 +48,8 @@ pub struct BrowserDraftView {
     pub page: String,
     pub target: BrowserDraftTarget,
     pub client_id: String,
+    #[serde(default)]
+    pub image: BrowserDraftImage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

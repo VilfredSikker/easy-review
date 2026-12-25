@@ -457,6 +457,14 @@ pub enum Command {
         tab: TabKey,
         draft: String,
     },
+    CaptureBrowserDraft {
+        tab: TabKey,
+        draft: String,
+    },
+    RemoveBrowserDraftImage {
+        tab: TabKey,
+        draft: String,
+    },
     SaveBrowserDraft {
         tab: TabKey,
         view: PaintedView,

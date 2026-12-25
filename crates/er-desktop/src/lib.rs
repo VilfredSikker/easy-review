@@ -10,7 +10,9 @@ pub mod app_owner {
 pub mod app_shortcuts;
 pub mod arena_service;
 pub mod browser_capture;
+pub mod browser_capture_app;
 pub mod browser_children;
+pub mod browser_draft_capture;
 pub mod browser_drafts;
 pub mod browser_menu;
 pub mod browser_messages;

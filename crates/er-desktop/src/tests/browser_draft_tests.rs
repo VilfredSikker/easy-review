@@ -250,3 +250,258 @@ fn discard_removes_the_draft_and_a_second_open_needs_replace() {
         assert_ne!(reopened.client_id, draft.client_id);
     });
 }
+
+fn capture_command(key: TabKey, draft: &str) -> Command {
+    Command::CaptureBrowserDraft {
+        tab: er_service::wire_tab_key(key),
+        draft: draft.into(),
+    }
+}
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(width, height, image::Rgb([30, 60, 90]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("{e}"));
+    bytes.into_inner()
+}
+
+fn held(number: u32) -> crate::browser_drafts::HeldImage {
+    use er_service::front_end::browser_annotations::{AssetId, ImageCapture, PngAsset, Rect, Size};
+    let id = AssetId::derived("northwind/ledger email field");
+    crate::browser_drafts::HeldImage {
+        asset: PngAsset::validate(id, png(48, 32)).unwrap_or_else(|e| panic!("{e:?}")),
+        number,
+        target: Rect {
+            left: 210.0,
+            top: 47.0,
+            width: 40.0,
+            height: 16.0,
+        },
+        viewport: Size {
+            width: 390.0,
+            height: 844.0,
+        },
+        capture: ImageCapture {
+            crop: Rect {
+                left: 0.0,
+                top: 16.0,
+                width: 48.0,
+                height: 32.0,
+            },
+            marker: Rect {
+                left: 230.0,
+                top: 31.0,
+                width: 22.0,
+                height: 18.0,
+            },
+            scale: 2.0,
+            captured_at: "2026-12-25T10:00:00Z".into(),
+        },
+        scroll: (0.0, 64.0),
+        device_scale: 2.0,
+        zoom: 1.25,
+    }
+}
+
+fn hold(
+    state: &DesktopState,
+    key: TabKey,
+    draft: &str,
+    image: Result<crate::browser_drafts::HeldImage, String>,
+) {
+    let mut view = state.view.lock().unwrap_or_else(|e| panic!("{e}"));
+    let (ticket, _) = view
+        .begin_capture(key, draft, true)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let ticket = ticket.unwrap_or_else(|| panic!("no ticket"));
+    assert!(view.finish_capture(key, &ticket, image).is_some());
+}
+
+#[test]
+fn a_capture_here_says_the_platform_has_none_and_the_save_records_why() {
+    with_tab(|state, (key, _)| {
+        let draft = opened(state, key);
+        assert_eq!(draft.image, er_protocol::BrowserDraftImage::None);
+        let ack = send(
+            state,
+            "capture_browser_draft",
+            capture_command(key, &draft.draft),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        let tab = er_service::wire_tab_key(key);
+        assert!(ack
+            .changed
+            .iter()
+            .any(|changed| changed.key == ResourceKey::View { tab }));
+        let shown_now = shown(state, key).unwrap_or_else(|| panic!("the draft closed"));
+        assert_eq!(shown_now.image, er_protocol::BrowserDraftImage::Unsupported);
+        let missing = send(
+            state,
+            "capture_browser_draft",
+            capture_command(key, "draft-0"),
+        );
+        assert_eq!(missing.err().map(|e| e.kind), Some(ErErrorKind::Refused));
+        let saved = send(
+            state,
+            "save_browser_draft",
+            save(key, view(state, key), &draft.draft, "No picture here"),
+        );
+        assert!(saved.is_ok(), "{saved:?}");
+        let stored = rows(state, key);
+        assert_eq!(
+            stored[0].image,
+            er_protocol::BrowserAnnotationImage::Unavailable {
+                reason: crate::browser_draft_capture::UNSUPPORTED.into()
+            }
+        );
+    });
+}
+
+#[test]
+fn a_held_image_is_previewed_from_the_host_and_saved_with_its_note() {
+    with_tab(|state, (key, _)| {
+        let draft = opened(state, key);
+        hold(state, key, &draft.draft, Ok(held(1)));
+        let asset_id = match shown(state, key).map(|draft| draft.image) {
+            Some(er_protocol::BrowserDraftImage::Captured {
+                asset_id,
+                width: 48,
+                height: 32,
+            }) => asset_id,
+            other => panic!("no preview: {other:?}"),
+        };
+        let tab = er_service::wire_tab_key(key);
+        let preview = crate::resources::fetch(
+            state,
+            ResourceKey::BrowserAsset {
+                tab,
+                asset_id: asset_id.clone(),
+            },
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        let Resource::BrowserAsset(preview) = preview.value else {
+            panic!("not an asset");
+        };
+        assert!(preview
+            .data_url
+            .starts_with("data:image/png;base64,iVBORw0KGgo"));
+        let saved = send(
+            state,
+            "save_browser_draft",
+            save(
+                key,
+                view(state, key),
+                &draft.draft,
+                "Email field is clipped",
+            ),
+        );
+        assert!(saved.is_ok(), "{saved:?}");
+        let stored = rows(state, key);
+        assert_eq!(
+            stored[0].image,
+            er_protocol::BrowserAnnotationImage::Captured {
+                asset_id: asset_id.clone()
+            }
+        );
+        let captured = &stored[0].captured;
+        let exact = |got: f64, want: f64| (got - want).abs() < f64::EPSILON;
+        assert!(exact(captured.scroll_y, 64.0), "{captured:?}");
+        assert!(exact(captured.device_scale, 2.0), "{captured:?}");
+        assert!(exact(captured.zoom, 1.25), "{captured:?}");
+        assert!(exact(captured.rect.left, 210.0), "{captured:?}");
+        assert!(exact(captured.rect.top, 47.0), "{captured:?}");
+        assert!(exact(captured.viewport_width, 390.0), "{captured:?}");
+        assert!(exact(captured.viewport_height, 844.0), "{captured:?}");
+        let on_disk = crate::resources::fetch(state, ResourceKey::BrowserAsset { tab, asset_id })
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let Resource::BrowserAsset(on_disk) = on_disk.value else {
+            panic!("not an asset");
+        };
+        assert_eq!(
+            on_disk.data_url, preview.data_url,
+            "the PNG is in browser-assets/"
+        );
+    });
+}
+
+#[test]
+fn an_image_whose_number_is_no_longer_the_notes_is_dropped_at_save() {
+    with_tab(|state, (key, _)| {
+        let draft = opened(state, key);
+        hold(state, key, &draft.draft, Ok(held(2)));
+        let saved = send(
+            state,
+            "save_browser_draft",
+            save(key, view(state, key), &draft.draft, "Totals row overlaps"),
+        );
+        assert!(saved.is_ok(), "{saved:?}");
+        let stored = rows(state, key);
+        assert_eq!(stored[0].number, 1);
+        assert_eq!(
+            stored[0].image,
+            er_protocol::BrowserAnnotationImage::Unavailable {
+                reason: crate::browser_draft_capture::NUMBER_CHANGED.into()
+            }
+        );
+    });
+}
+
+#[test]
+fn remove_image_keeps_the_draft_and_a_save_then_has_no_image() {
+    with_tab(|state, (key, _)| {
+        let draft = opened(state, key);
+        hold(state, key, &draft.draft, Ok(held(1)));
+        let remove = Command::RemoveBrowserDraftImage {
+            tab: er_service::wire_tab_key(key),
+            draft: draft.draft.clone(),
+        };
+        assert!(send(state, "remove_browser_draft_image", remove).is_ok());
+        let kept = shown(state, key).unwrap_or_else(|| panic!("the draft closed"));
+        assert_eq!(kept.image, er_protocol::BrowserDraftImage::None);
+        assert_eq!(kept.draft, draft.draft);
+        assert!(send(
+            state,
+            "save_browser_draft",
+            save(key, view(state, key), &draft.draft, "No image after all"),
+        )
+        .is_ok());
+        assert_eq!(
+            rows(state, key)[0].image,
+            er_protocol::BrowserAnnotationImage::None
+        );
+    });
+}
+
+#[test]
+fn a_failed_capture_keeps_the_draft_and_its_save_records_the_reason() {
+    with_tab(|state, (key, _)| {
+        let draft = opened(state, key);
+        hold(
+            state,
+            key,
+            &draft.draft,
+            Err(crate::browser_draft_capture::PAGE_CHANGED.into()),
+        );
+        let kept = shown(state, key).unwrap_or_else(|| panic!("the draft closed"));
+        assert_eq!(
+            kept.image,
+            er_protocol::BrowserDraftImage::Unavailable {
+                reason: crate::browser_draft_capture::PAGE_CHANGED.into()
+            }
+        );
+        assert!(send(
+            state,
+            "save_browser_draft",
+            save(key, view(state, key), &draft.draft, "Saved anyway"),
+        )
+        .is_ok());
+        assert_eq!(
+            rows(state, key)[0].image,
+            er_protocol::BrowserAnnotationImage::Unavailable {
+                reason: crate::browser_draft_capture::PAGE_CHANGED.into()
+            }
+        );
+    });
+}
