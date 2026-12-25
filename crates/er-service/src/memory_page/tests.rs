@@ -374,3 +374,35 @@ fn dismiss_and_remember_is_journaled_as_kept() {
         assert_eq!(held[0].result, ActivityResult::Kept);
     });
 }
+
+fn damage_journal() {
+    let key = er_store::kinds::activity::journal_key("acme", "widgets").unwrap();
+    let path = store().path(&key);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{ not json").unwrap();
+}
+
+#[test]
+fn an_edit_or_a_remembered_dismissal_reports_a_missed_journal_entry() {
+    in_storage(|ctx| {
+        assert_eq!(
+            edit_memory("acme/widgets", add("Prefer early returns")).unwrap(),
+            None
+        );
+        damage_journal();
+        let missed = edit_memory("acme/widgets", add("Keep SQL in one module")).unwrap();
+        assert!(missed.unwrap().contains("journal did not record"));
+        seed_finding(ctx);
+        let missed = dismiss(
+            &er_git::CliGit,
+            ctx,
+            "f-1",
+            DispositionKind::Intentional,
+            Some("the caller checks it"),
+            true,
+        )
+        .unwrap();
+        assert!(missed.unwrap().contains("journal did not record"));
+        assert_eq!(memory_resource("acme/widgets").entries.len(), 3);
+    });
+}

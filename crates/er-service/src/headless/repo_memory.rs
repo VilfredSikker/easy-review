@@ -32,7 +32,7 @@ pub fn propose_memory_entries(
     owner: &str,
     repo: &str,
     texts: &[String],
-) -> Result<Vec<MemoryEntry>> {
+) -> Result<crate::activity::Journaled<Vec<MemoryEntry>>> {
     if texts.is_empty() {
         bail!("propose at least one entry");
     }
@@ -67,7 +67,7 @@ pub fn propose_memory_entries(
         })
         .collect();
     let written = proposed.clone();
-    crate::activity::update_memory_journaled(
+    let journaled = crate::activity::update_memory_journaled(
         store,
         owner,
         repo,
@@ -98,7 +98,10 @@ pub fn propose_memory_entries(
             Ok(())
         },
     )?;
-    Ok(written)
+    Ok(crate::activity::Journaled {
+        value: written,
+        missed: journaled.missed,
+    })
 }
 
 #[cfg(test)]

@@ -71,7 +71,8 @@ fn a_proposal_is_a_disabled_user_entry_and_leaves_held_entries_alone() {
                 "Keep SQL in one module.",
             ]),
         )
-        .unwrap();
+        .unwrap()
+        .value;
         assert_eq!(proposed.len(), 2);
         assert_eq!(proposed[0].text, "Prefer `Result` over panics.");
         assert_ne!(proposed[0].id, proposed[1].id);
@@ -204,6 +205,8 @@ fn an_mcp_proposal_is_journaled_as_waiting_and_a_refused_one_is_not() {
         let store = managed_store();
         let proposed =
             propose_memory_entries(&store, OWNER, REPO, &texts(&["one", "two"])).unwrap();
+        assert_eq!(proposed.missed, None);
+        let proposed = proposed.value;
         assert!(propose_memory_entries(&store, OWNER, REPO, &texts(&["one"])).is_err());
         let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
         assert_eq!(entry.area, ActivityArea::Memory);
@@ -218,5 +221,18 @@ fn an_mcp_proposal_is_journaled_as_waiting_and_a_refused_one_is_not() {
             }
         );
         assert_eq!(entry.result, ActivityResult::Waiting);
+    });
+}
+
+#[test]
+fn an_mcp_proposal_over_a_damaged_journal_reports_the_miss() {
+    with_store(|| {
+        let store = managed_store();
+        let path = store.path(&er_store::kinds::activity::journal_key(OWNER, REPO).unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{ not json").unwrap();
+        let proposed = propose_memory_entries(&store, OWNER, REPO, &texts(&["one"])).unwrap();
+        assert_eq!(proposed.value.len(), 1);
+        assert!(proposed.missed.unwrap().contains("journal did not record"));
     });
 }

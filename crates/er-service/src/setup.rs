@@ -521,7 +521,7 @@ fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<Se
     execute(run, prompts::IMPORTANCE_TASK_KIND, importance_job)?;
     let rules = rules_before != crate::activity::risk_rules_snapshot(run.store, &rules_key);
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
-    with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
+    let written = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
         let memory = txn.update_memory(|held| {
             replace_source(held, &MemorySource::Setup, digest.entries);
         })?;
@@ -547,7 +547,18 @@ fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<Se
             memory,
             profile,
         }))
-    })
+    });
+    if written.is_err() && rules {
+        if let Some(missed) = crate::activity::journal_risk_rules(
+            run.store,
+            &request.owner,
+            &request.repo,
+            crate::activity::setup_run(run_id),
+        ) {
+            status(run.log, format!("setup: {missed}"));
+        }
+    }
+    written
 }
 
 fn is_current(

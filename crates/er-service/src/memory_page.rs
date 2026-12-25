@@ -7,6 +7,7 @@ use er_protocol as wire;
 use er_store::kinds::memory::load_memory;
 use er_store::ArtifactStore;
 
+use crate::activity::Journaled;
 use crate::error::WorkspaceError;
 use crate::protocol::TabContext;
 
@@ -85,10 +86,10 @@ fn changed(
     remote: &str,
     action: &str,
     change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), EditRefused>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let (owner, repo) = owner_repo(remote)?;
     let mut refused = None;
-    crate::activity::update_memory_journaled(
+    let written = crate::activity::update_memory_journaled(
         &store(),
         &owner,
         &repo,
@@ -104,7 +105,7 @@ fn changed(
         },
     )
     .map_err(|error| format!("Failed to write memory: {error:#}"))?;
-    refused.map_or(Ok(()), |error| Err(error.to_string()))
+    refused.map_or(Ok(written.missed), |error| Err(error.to_string()))
 }
 
 fn edit_action(edit: &wire::MemoryEdit) -> &'static str {
@@ -117,7 +118,7 @@ fn edit_action(edit: &wire::MemoryEdit) -> &'static str {
     }
 }
 
-pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<(), String> {
+pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<Option<String>, String> {
     let action = edit_action(&edit);
     let edit = core_edit(edit);
     changed(remote, action, |entries| memory_edits::apply(entries, edit))
@@ -130,7 +131,7 @@ pub(crate) fn dismiss(
     disposition: er_core::dispositions::DispositionKind,
     reason: Option<&str>,
     remember: bool,
-) -> Result<(), WorkspaceError> {
+) -> Result<Option<String>, WorkspaceError> {
     if !remember {
         return crate::finding_writes::dismiss_finding_recorded(
             context,
@@ -138,7 +139,7 @@ pub(crate) fn dismiss(
             disposition,
             reason,
         )
-        .map(drop);
+        .map(|_| None);
     }
     let reason = reason.filter(|why| !memory_edits::visible_text(why).trim().is_empty());
     let (Some(reason), false) = (reason, disposition.keeps_finding()) else {
@@ -178,7 +179,7 @@ pub(crate) fn dismiss(
             "Memory could not be read, so nothing was dismissed: {error:#}"
         ))),
         (Some(Ok(())), Err(error)) => Err(not_written(format!("{error:#}"))),
-        (_, Ok(_)) => Ok(()),
+        (_, Ok(written)) => Ok(written.missed),
     }
 }
 
@@ -216,7 +217,7 @@ pub(crate) fn dismiss_for_tab(
     disposition: er_core::dispositions::DispositionKind,
     reason: Option<&str>,
     remember: bool,
-) -> Result<(), WorkspaceError> {
+) -> Result<Option<String>, WorkspaceError> {
     dismiss(
         &*ports.git,
         context,
@@ -236,10 +237,13 @@ pub(crate) fn edit_for_tab(
     ports: &Ports,
     context: &TabContext,
     edit: wire::MemoryEdit,
-) -> Result<wire::Memory, WorkspaceError> {
+) -> Result<Journaled<wire::Memory>, WorkspaceError> {
     let remote = tab_remote(&*ports.git, context).ok_or_else(no_repo)?;
-    edit_memory(&remote, edit).map_err(WorkspaceError::Failed)?;
-    Ok(memory_resource(&remote))
+    let missed = edit_memory(&remote, edit).map_err(WorkspaceError::Failed)?;
+    Ok(Journaled {
+        value: memory_resource(&remote),
+        missed,
+    })
 }
 
 pub(crate) fn no_repo() -> WorkspaceError {

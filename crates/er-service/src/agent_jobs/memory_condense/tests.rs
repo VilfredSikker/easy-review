@@ -68,7 +68,8 @@ fn a_valid_proposal_is_written_disabled_and_a_rerun_writes_nothing() {
         first,
         CondenseCommit {
             written: 1,
-            dropped: 1
+            dropped: 1,
+            missed: None,
         }
     );
     let memory = er_store::kinds::memory::load_memory(OWNER, REPO, &store).unwrap();
@@ -192,7 +193,8 @@ fn the_job_drops_a_key_with_no_group_and_writes_nothing() {
         commit,
         CondenseCommit {
             written: 0,
-            dropped: 1
+            dropped: 1,
+            missed: None,
         }
     );
     assert!(er_store::kinds::memory::load_memory(OWNER, REPO, &store).is_none());
@@ -238,4 +240,23 @@ fn a_condense_commit_is_journaled_once_and_a_rerun_adds_nothing() {
         }
     );
     assert_eq!(entry.result, ActivityResult::Applied);
+}
+
+#[test]
+fn a_condense_commit_over_a_damaged_journal_reports_the_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed(&store);
+    let path = store.path(&er_store::kinds::activity::journal_key(OWNER, REPO).unwrap());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{ not json").unwrap();
+    let commit = commit_proposals(
+        vec![proposal(REPEAT_KEY, "Do not flag overflow in ledger sums.")],
+        OWNER,
+        REPO,
+        &store,
+    )
+    .unwrap();
+    assert_eq!(commit.written, 1);
+    assert!(commit.missed.unwrap().contains("journal did not record"));
 }

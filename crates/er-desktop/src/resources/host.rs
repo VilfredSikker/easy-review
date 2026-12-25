@@ -372,10 +372,13 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             super::tab_open::prefetch_inbox_target(&id, desktop).map_err(refused)?;
         }
         Command::EditMemory { remote, edit } => {
-            desktop
+            if let Some(missed) = desktop
                 .app_owner
                 .edit_memory(&remote, edit)
-                .map_err(refused)?;
+                .map_err(refused)?
+            {
+                super::notice::tell_error(desktop, missed);
+            }
         }
         Command::KnowledgeEdit { remote, edit } => {
             super::knowledge::edit(desktop, &remote, edit)?;

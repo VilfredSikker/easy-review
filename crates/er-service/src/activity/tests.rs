@@ -162,7 +162,9 @@ fn a_journaled_write_is_refused_under_a_bucket_lock_and_writes_nothing() {
         },
     );
     assert!(result.is_err());
-    assert!(journal_risk_rules(&store, "northwind", "ledger", user("rank_importance")).is_some());
+    let missed =
+        journal_risk_rules(&store, "northwind", "ledger", user("rank_importance")).unwrap();
+    assert!(!missed.contains(&*dir.path().to_string_lossy()), "{missed}");
     drop(guard);
     assert!(er_store::kinds::memory::load_memory("northwind", "ledger", &store).is_none());
     assert!(entries(&store, "northwind", "ledger").is_empty());

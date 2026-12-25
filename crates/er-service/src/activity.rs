@@ -6,7 +6,7 @@ use er_core::activity::{
 use er_core::memory::MemoryEntry;
 use er_store::kinds::activity::JournalError;
 use er_store::kinds::repo_txn::{with_repo_lock, RepoTxn};
-use er_store::ArtifactStore;
+use er_store::{ArtifactStore, StoreError};
 
 pub const RISK_RULES_SUBJECT: &str = "risk_rules";
 pub const PROFILE_SUBJECT: &str = "repo_profile";
@@ -77,10 +77,25 @@ pub fn memory_change(before: &[MemoryEntry], after: &[MemoryEntry]) -> Option<Ac
     ))
 }
 
+fn shown_reason(error: &JournalError) -> String {
+    match error {
+        JournalError::Store(StoreError::Locked { .. } | StoreError::LeaseHeld { .. }) => {
+            "the journal was busy".to_string()
+        }
+        JournalError::Store(StoreError::AlreadyLocked { .. }) => {
+            "another write still held its lock".to_string()
+        }
+        JournalError::Store(_) => "the journal could not be written".to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn missed(error: &JournalError) -> String {
-    let message = format!("The change was made, but the journal did not record it: {error}");
-    log::warn!("{message}");
-    message
+    log::warn!("The change was made, but the journal did not record it: {error}");
+    format!(
+        "The change was made, but the journal did not record it: {}",
+        shown_reason(error)
+    )
 }
 
 pub fn journal_in(txn: &RepoTxn<'_>, entry: ActivityEntry) -> Option<String> {

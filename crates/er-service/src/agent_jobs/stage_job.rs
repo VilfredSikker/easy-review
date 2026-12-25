@@ -44,6 +44,12 @@ pub fn staging_for(
     Ok((staging, prompt))
 }
 
+fn log_missed(log: Option<&SyncSender<JobProgress>>, missed: Option<String>) {
+    if let (Some(log), Some(missed)) = (log, missed) {
+        let _ = log.send(JobProgress::StderrLine(missed));
+    }
+}
+
 pub struct StageJobRequest<'a> {
     pub kind: &'a str,
     pub command_name: &'a str,
@@ -437,6 +443,7 @@ impl StageJob {
             None => None,
         };
 
+        let job_log = progress.clone();
         let outcome = sink
             .submit(JobSubmission {
                 spec,
@@ -515,16 +522,19 @@ impl StageJob {
                 })
                 .flatten()
             {
-                crate::activity::journal_risk_rules(
-                    &store,
-                    &owner,
-                    &repo,
-                    crate::activity::user("rank_importance"),
+                log_missed(
+                    job_log.as_ref(),
+                    crate::activity::journal_risk_rules(
+                        &store,
+                        &owner,
+                        &repo,
+                        crate::activity::user("rank_importance"),
+                    ),
                 );
             }
         }
         if kind == er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND {
-            super::memory_condense::commit_from_reply(
+            let commit = super::memory_condense::commit_from_reply(
                 &output.text,
                 &*git,
                 &repo_root,
@@ -532,6 +542,7 @@ impl StageJob {
                 &store,
             )
             .with_context(|| format!("{command_name}: failed to commit its memory proposals"))?;
+            log_missed(job_log.as_ref(), commit.missed);
         }
         if let Some(hw) = &host_write_diagram {
             let diagram = super::diagrams::validated_diagram_from_stdout(

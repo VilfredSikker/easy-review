@@ -9,10 +9,11 @@ use er_git::Git;
 use er_store::kinds::memory_feedback::collect_feedback;
 use er_store::ArtifactStore;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CondenseCommit {
     pub written: usize,
     pub dropped: usize,
+    pub missed: Option<String>,
 }
 
 pub fn condense_repo(
@@ -63,11 +64,12 @@ pub fn commit_proposals(
         return Ok(CondenseCommit {
             written: 0,
             dropped,
+            missed: None,
         });
     }
     let stamp = er_core::clock::now_rfc3339();
     let mut written = 0;
-    crate::activity::update_memory_journaled(
+    let journaled = crate::activity::update_memory_journaled(
         store,
         owner,
         repo,
@@ -80,7 +82,11 @@ pub fn commit_proposals(
             Ok(())
         },
     )?;
-    Ok(CondenseCommit { written, dropped })
+    Ok(CondenseCommit {
+        written,
+        dropped,
+        missed: journaled.missed,
+    })
 }
 
 #[cfg(test)]
