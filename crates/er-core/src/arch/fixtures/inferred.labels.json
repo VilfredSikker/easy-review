@@ -1,0 +1,43 @@
+{
+ "layering": null,
+ "central": [],
+ "references": [
+  {
+   "from": "src·app",
+   "to": "src·books",
+   "weight": 2,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "src·app",
+   "to": "src·forms",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "src·books",
+   "to": "src·base",
+   "weight": 2,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "src·forms",
+   "to": "src·books",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  }
+ ],
+ "bypasses": [],
+ "dead": [
+  "src/books/spare.ts"
+ ],
+ "checkFirst": []
+}
