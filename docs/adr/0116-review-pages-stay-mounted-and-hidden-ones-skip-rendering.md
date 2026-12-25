@@ -14,3 +14,4 @@ The desktop's Overview and Diff share one grid cell. The Diff layer mounts hidde
 
 - WebKit without `content-visibility` (before Safari 18) falls back to `visibility: hidden`, which still pays layout and layers for the hidden page.
 - A hidden page still reacts to every row-model rebuild; this decision does not make the rebuild cheaper.
+- A switch between Tour and Diff that needs a `set_mode` hides the Diff layer behind a blank one until the asked mode is painted, so the page being left is never drawn under the page asked for. The wait ends when the mode paints, when the `set_mode` fails, or a few seconds after it lands without a paint.

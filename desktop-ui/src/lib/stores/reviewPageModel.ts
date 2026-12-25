@@ -24,9 +24,11 @@ export function isReviewMainView(view: MainViewMode): boolean {
 export function currentReviewPage(
   view: MainViewMode,
   mode: PageView["mode"] | undefined,
+  waitingFor: ReviewPage | null = null,
 ): ReviewPage | null {
   if (view === "overview") return "overview";
   if (view !== "diff") return null;
+  if (waitingFor) return waitingFor;
   return mode === "tour" ? "tour" : "diff";
 }
 
@@ -63,10 +65,20 @@ export function setModeArgsFor(page: ReviewPage, snap: ModeView): SetModeArgs | 
   return { mode: "branch" };
 }
 
+export interface ModeAsk {
+  tab: string | null;
+  page: ReviewPage;
+  mode: PageView["mode"];
+  from: PageView["mode"];
+  settled: boolean;
+}
+
 export interface ReviewPageSwitchDeps {
   snap: () => ModeView | null;
   setMainView: (view: MainViewMode) => void;
   setMode: (args: SetModeArgs) => Promise<void>;
+  ask: { get: () => ModeAsk | null; set: (ask: ModeAsk | null) => void };
+  later?: (ms: number, run: () => void) => void;
 }
 
 const PAINTED_MODE: Record<SetModeArgs["mode"], PageView["mode"]> = {
@@ -75,30 +87,56 @@ const PAINTED_MODE: Record<SetModeArgs["mode"], PageView["mode"]> = {
   pr_diff: "pr",
 };
 
-interface ModeAsk {
-  tab: string | null;
-  mode: PageView["mode"];
-}
+export const SETTLED_ASK_GRACE_MS = 3_000;
 
 export class ReviewPageSwitch {
-  private asked: ModeAsk | null = null;
-
   constructor(private readonly deps: ReviewPageSwitchDeps) {}
 
   show(page: ReviewPage): void {
     const painted = this.deps.snap();
     this.deps.setMainView(page === "overview" ? "overview" : "diff");
     if (!painted) return;
-    const tab = reviewPageTabKey(painted);
-    const asked = this.asked?.tab === tab ? this.asked : null;
+    const asked = this.standing(painted);
     const snap = asked ? { ...painted, mode: asked.mode } : painted;
     const args = setModeArgsFor(page, snap);
     if (!args) return;
-    const ask: ModeAsk = { tab, mode: PAINTED_MODE[args.mode] };
-    this.asked = ask;
-    void this.deps.setMode(args).finally(() => {
-      if (this.asked === ask) this.asked = null;
-    });
+    const ask: ModeAsk = {
+      tab: reviewPageTabKey(painted),
+      page,
+      mode: PAINTED_MODE[args.mode],
+      from: painted.mode,
+      settled: false,
+    };
+    this.deps.ask.set(ask);
+    this.deps.setMode(args).then(
+      () => this.settle(ask),
+      () => this.drop(ask),
+    );
+  }
+
+  waitingFor(painted: ModeView | null): ReviewPage | null {
+    if (!painted) return null;
+    const asked = this.standing(painted);
+    return asked && asked.mode !== painted.mode ? asked.page : null;
+  }
+
+  private standing(painted: ModeView): ModeAsk | null {
+    const asked = this.deps.ask.get();
+    if (!asked || asked.tab !== reviewPageTabKey(painted)) return null;
+    if (asked.settled && painted.mode !== asked.from) return null;
+    return asked;
+  }
+
+  private settle(ask: ModeAsk): void {
+    if (this.deps.ask.get() !== ask) return;
+    const settled = { ...ask, settled: true };
+    this.deps.ask.set(settled);
+    const later = this.deps.later ?? ((ms, run) => void setTimeout(run, ms));
+    later(SETTLED_ASK_GRACE_MS, () => this.drop(settled));
+  }
+
+  private drop(ask: ModeAsk): void {
+    if (this.deps.ask.get() === ask) this.deps.ask.set(null);
   }
 }
 
@@ -160,6 +198,7 @@ export type ReviewLayer = "shown" | "hidden" | "absent";
 export interface ReviewLayers {
   diff: ReviewLayer;
   overview: ReviewLayer;
+  waiting: boolean;
 }
 
 /**
@@ -169,10 +208,11 @@ export interface ReviewLayers {
  * The Overview mounts on its first visit and then stays, for its own scroll.
  * Every other main view still replaces both.
  */
-export function reviewLayers(view: MainViewMode, overviewVisited: boolean): ReviewLayers {
+export function reviewLayers(view: MainViewMode, overviewVisited: boolean, waiting = false): ReviewLayers {
   if (view === "diff") {
-    return { diff: "shown", overview: overviewVisited ? "hidden" : "absent" };
+    const overview = overviewVisited ? "hidden" : "absent";
+    return waiting ? { diff: "hidden", overview, waiting } : { diff: "shown", overview, waiting };
   }
-  if (view === "overview") return { diff: "hidden", overview: "shown" };
-  return { diff: "absent", overview: "absent" };
+  if (view === "overview") return { diff: "hidden", overview: "shown", waiting: false };
+  return { diff: "absent", overview: "absent", waiting: false };
 }

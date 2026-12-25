@@ -406,6 +406,9 @@
                         {/if}
                       </div>
                     {/if}
+                    {#if reviewLayers.waiting}
+                      <div class="[grid-area:1/1] min-w-0 min-h-0 bg-bg" aria-busy="true" data-testid="review-layer-waiting"></div>
+                    {/if}
                     {#if reviewLayers.overview !== "absent"}
                       {@const hidden = reviewLayers.overview === "hidden"}
                       <div

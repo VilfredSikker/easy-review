@@ -25,6 +25,7 @@
       : {
           diff: view === "diff" ? "shown" : "absent",
           overview: view === "overview" ? "shown" : "absent",
+          waiting: false,
         },
   );
 
