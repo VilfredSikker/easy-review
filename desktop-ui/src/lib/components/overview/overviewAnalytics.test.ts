@@ -133,7 +133,7 @@ const { default: OverviewAnalytics } = await import("./OverviewAnalytics.svelte"
 
 describe("OverviewAnalytics", () => {
   it("renders the not-timed and unreadable counts from the fixture", () => {
-    const { body } = render(OverviewAnalytics);
+    const body = render(OverviewAnalytics).body.replace(/<!--.*?-->/g, "");
     expect(body).toMatch(/Not timed<\/td>\s*<td[^>]*>2<\/td>/);
     expect(body).toMatch(/data-testid="analytics-unreadable"[^>]*>\s*4 unreadable buckets/);
     expect(body).toContain("Reviews by flow");
@@ -143,7 +143,7 @@ describe("OverviewAnalytics", () => {
   });
 
   it("uses theme tokens and never a new hex color", () => {
-    const src = read("OverviewAnalytics.svelte");
+    const src = read("OverviewAnalytics.svelte") + read("../ui/DataTable.svelte");
     expect(src).not.toMatch(/#[0-9a-fA-F]{6}\b/);
     expect(src).toContain("text-fg-3");
     expect(src).toContain("border-hairline");
