@@ -455,3 +455,134 @@ Decision:
 - Q1 navigation: ______ (yes needs N1 to N7 to pass with a failure signal named in N4; partial when N4 finds none).
 - Q2 snapshot: ______ (yes needs P1 and P2 to pass; P3 is recorded, not judged).
 - Q3 data store: ______ (yes needs D1 to D3 to pass).
+
+## T16 acceptance
+
+The switch-over run for ER-36: every acceptance row of ER-22 to ER-35, once, end to end.
+
+Environment for the automated rows: Linux (x86_64), headless, at the tip of `agents/br-36` on 2026-12-25. They ran as `cargo test --workspace --exclude er-desktop --exclude er-lint-gate`, `cargo test -p er-desktop`, `cargo test -p er-mcp`, `just clippy`, `bun test` and `bun test browser-tests` (Chromium through Playwright, not WebKit). Linux cannot run the macOS path (WebKit, objc2, the content world, the snapshot), so a row that needs it stays **owner Mac run: pending** even when its logic has a test here. No row is marked passed on macOS.
+
+Mac environment: macOS ______, Mac model ______, display scale ______. Date ______. Back up `~/Library/Application Support/easy-review/v1/` before the run: ER-32's rows import the old notes once.
+
+A row fixed during the run is fixed in its owning task's area as its own commit, and the row is run again.
+
+### ER-22 parking proof
+
+- Debug-only probe, release build unchanged: superseded. ER-29 deleted the probe; run it from `03cc113b6` (see T02). Owner Mac run: pending.
+- No comment besides `SAFETY:`, `ErError`, clippy and comment-gate: passed on Linux (automated): `just clippy`, `just comment-gate`.
+- `## T02 parking` recorded per variant with a Result: owner Mac run: pending.
+- A yes names one variant passing all six scenarios more than once: owner Mac run: pending.
+- Owner click-through: owner Mac run: pending.
+
+### ER-23 content world proof
+
+- `install_runtime` and `post_to_runtime` behind a debug command: owner Mac run: pending (macOS-only code; type-checked by CI's macOS job and the stub-cc clippy here).
+- Every scenario recorded with a Result: owner Mac run: pending.
+- A no says whether "the page sends geometry only" is still safe: owner Mac run: pending.
+- Owner click-through: owner Mac run: pending.
+
+### ER-24 host editor surface proof
+
+- `focus_shell` behind a debug command: owner Mac run: pending.
+- Scenarios (a) to (f) with a Result: owner Mac run: pending.
+- Owner click-through: owner Mac run: pending.
+
+### ER-25 navigation, snapshot and data store proof
+
+- The three questions recorded yes, partial or no: owner Mac run: pending.
+- Native functions behind debug commands returning `ErError`: owner Mac run: pending.
+- The ADR records what passed and what is unproven: passed on Linux (automated): `just docs-check` over ADR 0148, which names the three mechanisms still pending their Mac run.
+- Owner click-through: owner Mac run: pending.
+
+### ER-27 navigation state
+
+- `localhost:5173/x` to `localhost:3000/x` navigates: passed on Linux (automated): `browser_nav_address_table`, `a_navigation_moves_an_existing_child_only_to_another_target`. In the real child: owner Mac run: pending.
+- A redirect chain ends on the final URL with loading off: passed on Linux (automated): `browser_nav_a_redirect_chain_ends_on_the_final_url_with_loading_off`. KVO feed: owner Mac run: pending.
+- push, replace and hash on `spa.html` move the address without a reload: passed on Linux (automated): `browser_nav_a_same_document_change_moves_the_address_but_not_the_document`. In the real child: owner Mac run: pending.
+- Back, Forward, Reload and Stop work and disable when unavailable: owner Mac run: pending (state rules: `browser_nav_a_stop_is_not_a_failure`, `browser_nav_observed_values_become_events`).
+- A refused port or a 404 shows a failure with Retry and Open externally: owner Mac run: pending (rule: `browser_nav_a_load_that_finishes_without_a_commit_failed`, `browser_nav_a_failure_then_a_retry`).
+- Switching tabs never navigates a page: passed on Linux (automated): `a_tab_switch_shows_its_existing_child_and_never_navigates`, `only_a_navigate_asks_the_webview_to_navigate`.
+- `window.open` and `target=_blank` open the default browser once; timer popups open nothing: owner Mac run: pending (rate rule: `browser_nav_popups_open_http_only_and_not_in_a_burst`).
+- No automatic proxy fallback; every browser command names its tab: passed on Linux (automated): `a_review_page_has_no_custom_scheme_to_fetch_through`; the proxy and its log group are deleted (ER-36).
+- Owner click-through: owner Mac run: pending.
+
+### ER-28 message envelope
+
+- No raw payload; each accepted message names its tab, generation and document: passed on Linux (automated): `an_accepted_message_names_its_tab_generation_and_document`, `a_frame_script_payload_is_not_a_message`.
+- Stale, unknown and malformed messages are dropped with a logged reason: passed on Linux (automated): `a_message_from_an_old_document_is_dropped`, `an_unknown_kind_is_dropped`, `hostile_bodies_are_dropped_without_panicking`, `an_oversized_envelope_is_dropped`.
+- Two tabs on different fixtures: a hidden tab's load does not change the visible tab: owner Mac run: pending (rule: `a_message_from_a_label_that_is_not_a_current_child_is_dropped`).
+- Owner click-through: owner Mac run: pending.
+
+### ER-29 presentation and leases
+
+- Typed text and scroll in `form.html` survive any modal: owner Mac run: pending (owner rules: `a_lease_parks_every_page`, `the_last_release_shows_only_the_selected_tab`).
+- Nested modals: the page returns after the last closes: passed on Linux (automated): `a_duplicate_or_unknown_release_is_a_no_op`, `the_last_release_shows_only_the_selected_tab`. Native park: owner Mac run: pending.
+- Ten tab switches in 2 s end on the selected page with no focus taken: passed on Linux (automated): `ten_quick_tab_switches_end_with_only_the_selected_page_shown`. Focus in WebKit: owner Mac run: pending.
+- Hiding and showing the pane keeps the page; a split drag keeps it on the edge: owner Mac run: pending (rule: `moving_the_pane_moves_only_the_shown_page`).
+- The destroy path and the parking probe are deleted: passed on Linux (automated): `git grep -n 'suspend_for_overlay\|reset_all_tab_webviews' crates desktop-ui/src` is empty.
+- Windows and Linux build, and the pane says pages are not kept across dialogs: passed on Linux (automated): `cargo test -p er-desktop` on Linux, `without_preserved_pages_a_lease_closes_and_the_release_recreates_the_selected_page`; the notice is `browser-pages-not-preserved` in `BrowserView.svelte`. Windows build: see the ER-36 pull request.
+- Owner click-through: owner Mac run: pending.
+
+### ER-30 page runtime
+
+- `__erRuntime` and the `erAnnotation` handler are undefined in the page world on macOS: owner Mac run: pending.
+- `hostile.html` gives no selection and no accepted message: passed on Linux (automated): `produces no selection from its synthetic events`, `cannot reach into the overlay` (page world, Chromium). In the content world: owner Mac run: pending.
+- A click on text in a link selects the link; a drag on `canvas.html` selects a region: passed on Linux (automated): `selects the link when the click lands on text inside it`, `selects a region when a drag on the canvas passes four pixels`.
+- The target shows its outline and a "new" marker until a number arrives: passed on Linux (automated): `draw the saved number, and the selection gives up its new marker for it`.
+- A removed overlay host comes back within one frame: passed on Linux (automated): `comes back within one frame when the page removes it`.
+- `FRAME_SCRIPT` and `inject_frame_script` are unused; Windows and Linux build and report `annotation_input_isolated: false`: passed on Linux (automated): `git grep -n 'FRAME_SCRIPT\|inject_frame_script' crates` is empty, and the strip says the page can fake a selection there (`says the page can fake a selection where its input is not isolated`).
+- Owner click-through: owner Mac run: pending.
+
+### ER-31 host editor and drafts
+
+- A selection opens the strip under the page with the target named: passed on Linux (automated): `opens a draft on a selection, waits for the view, then gives the strip the keyboard`, `draws the draft with its new marker, target, field and three buttons`.
+- The page shrinks by the strip's height and the outline follows the reflow: owner Mac run: pending.
+- A missing or ambiguous target says "Target no longer on page": passed on Linux (automated): `says the target is gone when the page reports the draft's selection missing or ambiguous`.
+- After a page click, typing reaches the strip and `hostile.html` records no key: owner Mac run: pending (focus hand-off is WebKit's).
+- Space types a space in the note; held Space uses the page only while it has focus: passed on Linux (automated) for the page side: `hands the page back while Space is held`. The note field with WebKit focus: owner Mac run: pending.
+- Escape collapses the strip and keeps the draft: passed on Linux (automated): `collapses on one Escape in the note field and stays in annotate mode`, `steps back on Escape: the replace prompt, then the strip, then annotate mode, keeping the draft`.
+- A new selection asks "Replace target?" and never swaps on its own: passed on Linux (automated): `asks before a new selection replaces the open draft, and never swaps on its own`.
+- Drafts and their text survive modals, pane hide and show, and tab switches: passed on Linux (automated) for the text: `keeps each tab's text apart, outside any component`. With parked pages: owner Mac run: pending.
+- Save goes through `er_send`; a retry never duplicates: passed on Linux (automated): `a_draft_is_published_in_the_view_and_saved_once_as_a_numbered_browser_annotation`, `treats a save whose reply was lost as saved once its row is stored`.
+- A save after the tab moved to another view is refused and keeps the draft: passed on Linux (automated): `a_save_after_the_tab_moved_to_another_view_is_refused_and_keeps_the_draft`.
+- Saved notes are listed in Comments; selecting one scrolls the page to its marker: passed on Linux (automated) for the page side: `brings the marker's target into view, only for its own document and a known note`. In the app: owner Mac run: pending.
+- The in-page composer is gone: passed on Linux (automated): `git grep -n 'LegacyComposerSubmit\|onComposerSubmit\|openPageComposer\|__er_composer_submit' crates desktop-ui/src` is empty.
+- `hostile.html` cannot cause a save: passed on Linux (automated): `a_page_cannot_save_a_note_through_the_retired_composer_submit`.
+- The owner accepts the docked strip and clicks through it: the docked strip was accepted in the ER-31 review ("Docked strip is fine"), to confirm at the Mac run; the click-through is owner Mac run: pending.
+
+### ER-32 storage v2
+
+- The kind is registered and enveloped, and the lint gates pass: passed on Linux (automated): `the_kind_is_registered_once_and_its_assets_are_ignored`, `just clippy`.
+- A missing file reads empty; a damaged or newer file is an error in Comments and no write replaces it: passed on Linux (automated): `a_missing_file_reads_empty_and_writes_nothing`, `a_damaged_file_is_an_error_and_refuses_every_write`, `a_newer_version_is_refused`.
+- Numbers are assigned on first save, rise, and are never reused: passed on Linux (automated): `concurrent_adds_each_get_their_own_number`, `delete_and_clear_remove_rows_and_their_assets`.
+- An add with a stored `client_id` returns the stored row: passed on Linux (automated): `an_add_writes_the_asset_and_the_record_and_a_retry_returns_the_stored_row`.
+- Assets live under `browser-assets/` and are read by id only: passed on Linux (automated): `an_asset_is_read_by_id_and_checked_again`, `an_asset_directory_that_is_a_link_is_refused`.
+- `ui-annotations.json` imports once with its screenshots and stays untouched: passed on Linux (automated): `a_v1_file_imports_once_with_its_screenshots_and_stays_on_disk`, `a_damaged_v1_file_blocks_the_load_and_writes_nothing`. A read that must not write imports nothing: `v1_rows_read_through_the_legacy_mapping_with_no_image`.
+- The ADR records the kind, the import and the refusal; docs-check passes: passed on Linux (automated): ADR 0150, `just docs-check`.
+- The owner opened the app on their own data and saw the old notes imported: owner Mac run: pending.
+
+### ER-33 screenshots
+
+- A preview appears within 2 s; Remove image and Recapture work; the save keeps the image: passed on Linux (automated) for the flow: `shows a preview with Remove image and Recapture, and only Recapture without one`, `a_held_image_is_previewed_from_the_host_and_saved_with_its_note`. The 2 s and the real snapshot: owner Mac run: pending.
+- The image shows the outlined target and its number, never the hover box, cursor or other markers: passed on Linux (automated) for the page side: `hides the hover box, the cursor and every other marker, then replies with the page's geometry`. The snapshot: owner Mac run: pending.
+- At Retina and 125 % zoom the outline lines up within 2 px: owner Mac run: pending.
+- Navigating, scrolling, resizing or zooming during capture discards the image: passed on Linux (automated): `a_scroll_during_the_snapshot_gives_no_image`, `a_new_document_during_the_snapshot_gives_no_image`, `bumps geometry_rev when the page scrolls during a capture`. Two same-rect regions at different scrolls are not swapped: `tells two regions with the same rect apart by the scroll they were drawn at`.
+- A saved note's image is `Captured` with its PNG under `browser-assets/`: passed on Linux (automated): `a_held_image_is_previewed_from_the_host_and_saved_with_its_note`. A picture whose number another save took is dropped under the lock: `a_picture_drawn_with_a_number_another_save_took_is_dropped_under_the_lock`.
+- No `getDisplayMedia`; one `image` crate in `Cargo.lock`: passed on Linux (automated): `git grep -n getDisplayMedia desktop-ui/src crates` finds no use, `grep -c 'name = "image"' Cargo.lock` prints 1.
+- Owner click-through: owner Mac run: pending.
+
+### ER-34 prompt format
+
+- The renderer is pure and matches the fixtures byte for byte: passed on Linux (automated): `element_with_image_matches_prompt_and_caption`, `just clippy` (`er::core_io`).
+- Copy and export use it, with stored numbers: passed on Linux (automated): `headings_and_images_use_stored_numbers_not_list_position`, `renders_browser_comments_and_drops_missing_ones_when_only_unresolved`. Send to agent is gone in 1.0.
+- Page text cannot start a section or fake a tag: passed on Linux (automated): `hostile_page_values_stay_on_one_escaped_line`.
+- Copy mentions er-mcp when images exist: passed on Linux (automated): `cargo test -p er-core browser_prompt`.
+
+### ER-35 er-mcp tool
+
+- The tool is registered, read-only and served by `headless`: passed on Linux (automated): `browser_annotations_tool_is_read_only_and_advertises_its_arguments`.
+- Blocks come in order; images are `image/png`, capped at 16 MiB: passed on Linux (automated): `browser_annotations_come_as_prompt_caption_image_then_records`, `images_past_sixteen_mib_on_the_wire_are_named_and_omitted`.
+- No absolute path; a load error is a tool error: passed on Linux (automated): `a_symlinked_root_and_assets_dir_show_no_path_in_any_block`, `a_malformed_browser_file_is_a_tool_error`.
+- Desktop and MCP read the same rows for the same PR: passed on Linux (automated): `a_pr_tab_and_mcp_read_the_same_rows`.
+
+Result: pending the owner's Mac run.
