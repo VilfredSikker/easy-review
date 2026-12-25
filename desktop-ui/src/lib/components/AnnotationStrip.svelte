@@ -6,6 +6,7 @@
     canRecapture,
     canRemoveImage,
     imageView,
+    waitsForImage,
     noteBytes,
     targetLabel,
     targetLost,
@@ -181,7 +182,7 @@
             Remove image
           </button>
         {/if}
-        {#if canRecapture(image)}
+        {#if canRecapture(image) && strip.replacing === null}
           <button
             type="button"
             class="px-2 py-0.5 rounded hover:bg-hover text-muted hover:text-fg shrink-0 disabled:opacity-40"
@@ -222,7 +223,7 @@
           type="button"
           class="px-2 py-0.5 rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40"
           onclick={save}
-          disabled={strip.saving || text.trim() === "" || tooLong}
+          disabled={strip.saving || text.trim() === "" || tooLong || waitsForImage(image)}
           data-testid="strip-save"
         >
           {saveLabel}

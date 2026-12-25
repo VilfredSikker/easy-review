@@ -61,6 +61,8 @@
   const MATCH_LIMIT = 64;
   const SELECTION_ID = "selection";
   const CAPTURE_LIMIT_MS = 8000;
+  const REGION_LIMIT = 8;
+  const RETIRED_LIMIT = 16;
   const encoder = new TextEncoder();
 
   const state = {
@@ -82,6 +84,8 @@
     retryTimer: 0,
     capture: null,
     geometryRev: 0,
+    regions: [],
+    retired: [],
   };
 
   function bytes(text) {
@@ -628,7 +632,8 @@
       hoverAt(state.point.x, state.point.y);
     }
     place(hoverBox, state.hover && !capturing ? wireRect(topRect(state.hover.element, state.hover.frames)) : null);
-    const rect = state.selection ? selectionRect(state.selection) : null;
+    let rect = state.selection ? selectionRect(state.selection) : null;
+    if (capturing) rect = captureRect(state.capture);
     place(selectionBox, rect);
     placeMarker(state.selection && state.selection.saved && !capturing ? null : rect);
     if (state.resolveDue) resolveMarkers();
@@ -873,6 +878,8 @@
   function regionSelect(rect, limitation, element, frames) {
     const wire = wireRect(rect);
     state.selection = element ? { element, frames } : { rect: wire };
+    state.regions.unshift({ rect: wire, scroll: { x: scrollX, y: scrollY }, element, frames });
+    state.regions.length = Math.min(state.regions.length, REGION_LIMIT);
     post("region_select", { rect: wire, limitation });
     schedule();
   }
@@ -1101,9 +1108,9 @@
   }
 
   const captureWatcher = new MutationObserver((records) => {
-    const selection = state.selection;
-    const target = selection && selection.element;
-    if (state.capture === null || !target) return;
+    const found = state.capture && state.capture.target;
+    const target = found && found.element;
+    if (!target) return;
     for (const record of records) {
       const node = record.target;
       if (node === host || host.contains(node)) continue;
@@ -1120,13 +1127,60 @@
 
   const NO_RECT = { left: 0, top: 0, width: 0, height: 0 };
 
+  function validRect(rect) {
+    return (
+      Boolean(rect) &&
+      typeof rect === "object" &&
+      ["left", "top", "width", "height"].every((key) => Number.isFinite(rect[key])) &&
+      rect.width >= 0 &&
+      rect.height >= 0
+    );
+  }
+
+  function sameRect(a, b) {
+    return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+  }
+
+  function findCaptureTarget(locator, rect) {
+    if (locator) {
+      const selection = state.selection;
+      if (
+        selection &&
+        selection.locator &&
+        sameLocator(selection.locator, locator) &&
+        selection.element &&
+        selection.element.isConnected
+      ) {
+        return { element: selection.element, frames: selection.frames };
+      }
+      const found = resolve(locator);
+      return found.state === "resolved" ? { element: found.element, frames: found.frames } : null;
+    }
+    const pin = state.regions.find((region) => sameRect(region.rect, rect));
+    if (!pin) return null;
+    return pin.element ? { element: pin.element, frames: pin.frames } : { pin };
+  }
+
+  function captureRect(capture) {
+    const target = capture.target;
+    if (!target) return null;
+    if (target.element) {
+      return target.element.isConnected ? wireRect(topRect(target.element, target.frames)) : null;
+    }
+    const { rect, scroll } = target.pin;
+    return wireRect({
+      left: rect.left + scroll.x - scrollX,
+      top: rect.top + scroll.y - scrollY,
+      width: rect.width,
+      height: rect.height,
+    });
+  }
+
   function measureCapture() {
-    const rect = state.selection ? selectionRect(state.selection) : null;
+    const rect = captureRect(state.capture);
     let skip = null;
     let markerRect = NO_RECT;
-    if (!state.selection) {
-      skip = "no_target";
-    } else if (!rect) {
+    if (!rect) {
       skip = "target_missing";
     } else if (!intersects(rect)) {
       skip = "offscreen";
@@ -1152,10 +1206,20 @@
     return payload;
   }
 
-  function prepareCapture(req, number) {
+  function retire(req) {
+    state.retired.unshift(req);
+    state.retired.length = Math.min(state.retired.length, RETIRED_LIMIT);
+  }
+
+  function prepareCapture(req, number, locator, rect) {
+    if (state.retired.includes(req)) return;
     if (state.capture === null || state.capture.req !== req) {
-      if (state.capture !== null) clearTimeout(state.capture.timer);
-      state.capture = { req, shape: null, timer: 0 };
+      if (state.capture !== null) {
+        clearTimeout(state.capture.timer);
+        retire(state.capture.req);
+      }
+      state.capture = { req, shape: null, timer: 0, target: findCaptureTarget(locator, rect) };
+      captureWatcher.disconnect();
       captureWatcher.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
     }
     clearTimeout(state.capture.timer);
@@ -1179,6 +1243,7 @@
   function clearCapture(req) {
     if (state.capture === null || state.capture.req !== req) return;
     clearTimeout(state.capture.timer);
+    retire(req);
     state.capture = null;
     captureWatcher.disconnect();
     newMarker.textContent = "new";
@@ -1219,9 +1284,11 @@
           typeof payload.req === "string" &&
           payload.req !== "" &&
           Number.isInteger(payload.number) &&
-          payload.number > 0
+          payload.number > 0 &&
+          validRect(payload.rect) &&
+          (payload.locator === null || payload.locator === undefined || validLocator(payload.locator))
         ) {
-          prepareCapture(payload.req, payload.number);
+          prepareCapture(payload.req, payload.number, payload.locator || null, payload.rect);
         }
         break;
       case "clear_capture":

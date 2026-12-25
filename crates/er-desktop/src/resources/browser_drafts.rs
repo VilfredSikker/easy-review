@@ -80,15 +80,6 @@ fn capture(desktop: &DesktopState, wire: er_protocol::TabKey, draft: &str) -> Re
         .ok()
         .and_then(|app| app.clone())
         .filter(|_| crate::browser_capture_app::SUPPORTED);
-    if app
-        .as_ref()
-        .is_some_and(|app| !crate::browser_capture_app::claim(app, wire.0))
-    {
-        return Err(ErError {
-            kind: ErErrorKind::Refused,
-            message: "A screenshot is already being taken on this tab".to_string(),
-        });
-    }
     let number = super::browser_annotations::next_number(desktop, wire);
     let begun = lock(desktop).and_then(|mut view| {
         view.begin_capture(key, draft, app.is_some())
@@ -99,12 +90,7 @@ fn capture(desktop: &DesktopState, wire: er_protocol::TabKey, draft: &str) -> Re
             crate::browser_capture_app::start(app, key, wire.0, ticket, number);
             Ok(version)
         }
-        (begun, app) => {
-            if let Some(app) = &app {
-                crate::browser_capture_app::release(app, wire.0);
-            }
-            begun.map(|(_, version)| version)
-        }
+        (begun, _) => begun.map(|(_, version)| version),
     }
     .map(|version| {
         desktop.session.wake();
@@ -147,10 +133,20 @@ fn save(
         (saving, held)
     };
     let mut new = annotation(&saving, text);
-    let asset = held.map(|held| with_image(&mut new, held));
-    if asset.is_none() {
-        new.image = evidence(&saving.image);
-    }
+    let number = super::browser_annotations::next_number(desktop, wire);
+    let asset = match held {
+        Some(held) if held.number == number => Some(with_image(&mut new, held)),
+        Some(_) => {
+            new.image = core::ImageEvidence::Unavailable {
+                reason: crate::browser_draft_capture::NUMBER_CHANGED.to_string(),
+            };
+            None
+        }
+        None => {
+            new.image = evidence(&saving.image);
+            None
+        }
+    };
     let write = BrowserAnnotationWrite::Add {
         new: Box::new(new),
         asset,
@@ -170,12 +166,16 @@ fn save(
 }
 
 fn with_image(new: &mut NewBrowserAnnotation, held: HeldImage) -> core::PngAsset {
-    new.captured.scroll = core::Point {
-        x: held.scroll.0,
-        y: held.scroll.1,
+    new.captured = core::CapturedGeometry {
+        rect: held.target,
+        viewport: held.viewport,
+        scroll: core::Point {
+            x: held.scroll.0,
+            y: held.scroll.1,
+        },
+        device_scale: held.device_scale,
+        zoom: held.zoom,
     };
-    new.captured.device_scale = held.device_scale;
-    new.captured.zoom = held.zoom;
     new.image = core::ImageEvidence::Captured {
         asset_id: held.asset.id().clone(),
         capture: Some(held.capture),

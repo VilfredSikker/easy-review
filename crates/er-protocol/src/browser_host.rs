@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::browser_page::{
-    BrowserLocator, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_STRING_BYTES,
+    BrowserLocator, BrowserRect, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_COORDINATE,
+    MAX_STRING_BYTES,
 };
 
 pub const MAX_LOCATOR_CHAIN: usize = 32;
@@ -31,6 +32,8 @@ pub struct ScrollToMarkerPayload {
 pub struct PrepareCapturePayload {
     pub req: String,
     pub number: u32,
+    pub locator: Option<BrowserLocator>,
+    pub rect: BrowserRect,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -78,6 +81,7 @@ pub enum HostMessageError {
     ChainTooLong,
     ZeroNumber,
     DuplicateId,
+    BadCoordinate,
 }
 
 impl HostMessage {
@@ -111,13 +115,21 @@ impl HostMessage {
         }
     }
 
-    pub fn prepare_capture(doc: impl Into<String>, req: impl Into<String>, number: u32) -> Self {
+    pub fn prepare_capture(
+        doc: impl Into<String>,
+        req: impl Into<String>,
+        number: u32,
+        locator: Option<BrowserLocator>,
+        rect: BrowserRect,
+    ) -> Self {
         Self::PrepareCapture {
             v: ENVELOPE_VERSION,
             doc: doc.into(),
             payload: PrepareCapturePayload {
                 req: req.into(),
                 number,
+                locator,
+                rect,
             },
         }
     }
@@ -165,11 +177,19 @@ impl HostMessage {
             if payload.number == 0 {
                 return Err(HostMessageError::ZeroNumber);
             }
-            return if doc.len() > MAX_STRING_BYTES || payload.req.len() > MAX_STRING_BYTES {
-                Err(HostMessageError::StringTooLong)
-            } else {
-                Ok(())
-            };
+            if doc.len() > MAX_STRING_BYTES || payload.req.len() > MAX_STRING_BYTES {
+                return Err(HostMessageError::StringTooLong);
+            }
+            let rect = &payload.rect;
+            let fits = |value: f64| value.is_finite() && value.abs() <= MAX_COORDINATE;
+            if ![rect.left, rect.top].into_iter().all(fits)
+                || ![rect.width, rect.height]
+                    .into_iter()
+                    .all(|value| fits(value) && value >= 0.0)
+            {
+                return Err(HostMessageError::BadCoordinate);
+            }
+            return payload.locator.as_ref().map_or(Ok(()), check_locator);
         }
         if let Self::ClearCapture { payload, .. } = self {
             return if payload.req.len() > MAX_STRING_BYTES {
@@ -202,23 +222,30 @@ impl HostMessage {
             if !ids.insert(item.id.as_str()) {
                 return Err(HostMessageError::DuplicateId);
             }
-            let locator = &item.locator;
-            if locator.frame_chain.len() > MAX_LOCATOR_CHAIN
-                || locator.shadow_chain.len() > MAX_LOCATOR_CHAIN
-            {
-                return Err(HostMessageError::ChainTooLong);
-            }
-            let strings = [&item.id, &locator.selector, &locator.fingerprint]
-                .into_iter()
-                .chain(&locator.frame_chain)
-                .chain(&locator.shadow_chain);
-            if strings
-                .into_iter()
-                .any(|text| text.len() > MAX_STRING_BYTES)
-            {
+            if item.id.len() > MAX_STRING_BYTES {
                 return Err(HostMessageError::StringTooLong);
             }
+            check_locator(&item.locator)?;
         }
         Ok(())
     }
+}
+
+fn check_locator(locator: &BrowserLocator) -> Result<(), HostMessageError> {
+    if locator.frame_chain.len() > MAX_LOCATOR_CHAIN
+        || locator.shadow_chain.len() > MAX_LOCATOR_CHAIN
+    {
+        return Err(HostMessageError::ChainTooLong);
+    }
+    let strings = [&locator.selector, &locator.fingerprint]
+        .into_iter()
+        .chain(&locator.frame_chain)
+        .chain(&locator.shadow_chain);
+    if strings
+        .into_iter()
+        .any(|text| text.len() > MAX_STRING_BYTES)
+    {
+        return Err(HostMessageError::StringTooLong);
+    }
+    Ok(())
 }

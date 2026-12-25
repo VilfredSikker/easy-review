@@ -267,11 +267,22 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes.into_inner()
 }
 
-fn held() -> crate::browser_drafts::HeldImage {
-    use er_service::front_end::browser_annotations::{AssetId, ImageCapture, PngAsset, Rect};
+fn held(number: u32) -> crate::browser_drafts::HeldImage {
+    use er_service::front_end::browser_annotations::{AssetId, ImageCapture, PngAsset, Rect, Size};
     let id = AssetId::derived("northwind/ledger email field");
     crate::browser_drafts::HeldImage {
         asset: PngAsset::validate(id, png(48, 32)).unwrap_or_else(|e| panic!("{e:?}")),
+        number,
+        target: Rect {
+            left: 210.0,
+            top: 47.0,
+            width: 40.0,
+            height: 16.0,
+        },
+        viewport: Size {
+            width: 390.0,
+            height: 844.0,
+        },
         capture: ImageCapture {
             crop: Rect {
                 left: 0.0,
@@ -352,7 +363,7 @@ fn a_capture_here_says_the_platform_has_none_and_the_save_records_why() {
 fn a_held_image_is_previewed_from_the_host_and_saved_with_its_note() {
     with_tab(|state, (key, _)| {
         let draft = opened(state, key);
-        hold(state, key, &draft.draft, Ok(held()));
+        hold(state, key, &draft.draft, Ok(held(1)));
         let asset_id = match shown(state, key).map(|draft| draft.image) {
             Some(er_protocol::BrowserDraftImage::Captured {
                 asset_id,
@@ -399,6 +410,10 @@ fn a_held_image_is_previewed_from_the_host_and_saved_with_its_note() {
         assert!(exact(captured.scroll_y, 64.0), "{captured:?}");
         assert!(exact(captured.device_scale, 2.0), "{captured:?}");
         assert!(exact(captured.zoom, 1.25), "{captured:?}");
+        assert!(exact(captured.rect.left, 210.0), "{captured:?}");
+        assert!(exact(captured.rect.top, 47.0), "{captured:?}");
+        assert!(exact(captured.viewport_width, 390.0), "{captured:?}");
+        assert!(exact(captured.viewport_height, 844.0), "{captured:?}");
         let on_disk = crate::resources::fetch(state, ResourceKey::BrowserAsset { tab, asset_id })
             .unwrap_or_else(|e| panic!("{e:?}"));
         let Resource::BrowserAsset(on_disk) = on_disk.value else {
@@ -412,10 +427,32 @@ fn a_held_image_is_previewed_from_the_host_and_saved_with_its_note() {
 }
 
 #[test]
+fn an_image_whose_number_is_no_longer_the_notes_is_dropped_at_save() {
+    with_tab(|state, (key, _)| {
+        let draft = opened(state, key);
+        hold(state, key, &draft.draft, Ok(held(2)));
+        let saved = send(
+            state,
+            "save_browser_draft",
+            save(key, view(state, key), &draft.draft, "Totals row overlaps"),
+        );
+        assert!(saved.is_ok(), "{saved:?}");
+        let stored = rows(state, key);
+        assert_eq!(stored[0].number, 1);
+        assert_eq!(
+            stored[0].image,
+            er_protocol::BrowserAnnotationImage::Unavailable {
+                reason: crate::browser_draft_capture::NUMBER_CHANGED.into()
+            }
+        );
+    });
+}
+
+#[test]
 fn remove_image_keeps_the_draft_and_a_save_then_has_no_image() {
     with_tab(|state, (key, _)| {
         let draft = opened(state, key);
-        hold(state, key, &draft.draft, Ok(held()));
+        hold(state, key, &draft.draft, Ok(held(1)));
         let remove = Command::RemoveBrowserDraftImage {
             tab: er_service::wire_tab_key(key),
             draft: draft.draft.clone(),

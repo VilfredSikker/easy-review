@@ -90,6 +90,10 @@ export function canRemoveImage(view: ImageView): boolean {
   return view.kind === "preview";
 }
 
+export function waitsForImage(view: ImageView): boolean {
+  return view.kind === "capturing";
+}
+
 export type StripTab = {
   collapsed: boolean;
   replacing: { target: BrowserDraftTarget; generation: number; document: number } | null;
@@ -237,7 +241,7 @@ export class AnnotationStrip {
   }
 
   async recapture(tab: TabKey, draft: BrowserDraftView): Promise<boolean> {
-    if (!canRecapture(imageView(draft.image))) return false;
+    if (this.state(tab).replacing !== null || !canRecapture(imageView(draft.image))) return false;
     return this.capture(tab, draft.draft);
   }
 
@@ -279,7 +283,7 @@ export class AnnotationStrip {
 
   async save(tab: TabKey, draft: BrowserDraftView): Promise<boolean> {
     const text = this.text(tab);
-    if (this.state(tab).saving || text.trim() === "") return false;
+    if (this.state(tab).saving || text.trim() === "" || waitsForImage(imageView(draft.image))) return false;
     if (noteBytes(text) > MAX_NOTE_BYTES) {
       this.patch(tab, { error: "The note is over 8 KiB" });
       return false;

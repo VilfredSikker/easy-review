@@ -1076,7 +1076,18 @@ mod tests {
             Some(HostMessage::selection_cleared())
         );
         for capture in [
-            HostMessage::prepare_capture("4.2", "cap-1", 3),
+            HostMessage::prepare_capture(
+                "4.2",
+                "cap-1",
+                3,
+                None,
+                er_protocol::BrowserRect {
+                    left: 1.0,
+                    top: 2.0,
+                    width: 3.0,
+                    height: 4.0,
+                },
+            ),
             HostMessage::clear_capture("cap-1"),
         ] {
             let payload = serde_json::to_value(&capture).unwrap();

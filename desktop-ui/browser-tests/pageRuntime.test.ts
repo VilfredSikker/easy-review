@@ -791,7 +791,11 @@ describe("capture mode", () => {
       };
     });
   const ready = async (req: string) => (await sent()).filter((m) => m.kind === "capture_ready" && Reflect.get(m, "req") === req);
-  const prepare = (req: string, number: number, doc = "4.2") => receive({ v: 1, kind: "prepare_capture", doc, payload: { req, number } });
+  type Pin = { locator: Locator | null; rect: Target["rect"] };
+  let pay: Pin;
+  const prepare = (req: string, number: number, doc = "4.2", target: Pin = pay) =>
+    receive({ v: 1, kind: "prepare_capture", doc, payload: { req, number, locator: target.locator, rect: target.rect } });
+  const answered = async (req: string, count = 1) => until(async () => (await ready(req)).length === count);
 
   async function capturePage() {
     await page.close();
@@ -802,6 +806,8 @@ describe("capture mode", () => {
     const saved = await selectedLocator("#void");
     await markers([{ id: "ann-void", number: 1, locator: saved }]);
     await clickAt("#pay");
+    const picked = await selected();
+    pay = { locator: picked.locator, rect: picked.rect };
     await clear();
     const box = await page.locator("#void").boundingBox();
     if (box) await page.mouse.move(box.x + 2, box.y + 2);
@@ -815,7 +821,7 @@ describe("capture mode", () => {
     expect(before.hover).toBe(true);
     expect(before.cursor).toContain("crosshair");
     await prepare("cap-1", 4);
-    expect(await until(async () => (await ready("cap-1")).length === 1)).toBe(true);
+    expect(await answered("cap-1")).toBe(true);
     const during = await visible();
     expect(during.labels).toEqual(["4"]);
     expect(during.hover).toBe(false);
@@ -833,10 +839,79 @@ describe("capture mode", () => {
     expect(payload.scale).toBe(await page.evaluate(() => devicePixelRatio));
   });
 
+  it("pictures the draft's own target after another click and after the selection clears", async () => {
+    await capturePage();
+    await clickAt("#void");
+    await clear();
+    await prepare("cap-6", 2);
+    expect(await answered("cap-6")).toBe(true);
+    near((await ready("cap-6"))[0].payload.target_rect as Target["rect"], await page.locator("#pay").boundingBox());
+    await receive({ v: 1, kind: "clear_capture", payload: { req: "cap-6" } });
+    await receive({ v: 1, kind: "selection_cleared", payload: {} });
+    await settle();
+    await prepare("cap-7", 2);
+    expect(await answered("cap-7")).toBe(true);
+    const again = (await ready("cap-7"))[0].payload;
+    expect(again.skip).toBeNull();
+    near(again.target_rect as Target["rect"], await page.locator("#pay").boundingBox());
+  });
+
+  it("refuses a target that no longer resolves", async () => {
+    await capturePage();
+    await prepare("cap-8", 2, "4.2", { locator: locatorOf("#gone"), rect: pay.rect });
+    expect(await answered("cap-8")).toBe(true);
+    expect((await ready("cap-8"))[0].payload.skip).toBe("target_missing");
+    await prepare("cap-9", 2, "4.2", { locator: null, rect: { left: 1, top: 2, width: 3, height: 4 } });
+    expect(await answered("cap-9")).toBe(true);
+    expect((await ready("cap-9"))[0].payload.skip).toBe("target_missing");
+  });
+
+  it("keeps a region where the page put it when the page scrolls", async () => {
+    await capturePage();
+    await page.mouse.move(400, 300);
+    await page.mouse.down();
+    await page.mouse.move(500, 360, { steps: 5 });
+    await page.mouse.up();
+    await settle();
+    const region = (await kinds("region_select"))[0].payload.rect as Target["rect"];
+    await clear();
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await settle();
+    await prepare("cap-10", 2, "4.2", { locator: null, rect: region });
+    expect(await answered("cap-10")).toBe(true);
+    const payload = (await ready("cap-10"))[0].payload;
+    expect(payload.skip).toBeNull();
+    near(payload.target_rect as Target["rect"], { x: region.left, y: region.top - 40, width: region.width, height: region.height });
+  });
+
+  it("ignores an older request once a newer one owns capture mode", async () => {
+    await capturePage();
+    await prepare("cap-a", 4);
+    expect(await answered("cap-a")).toBe(true);
+    await prepare("cap-b", 5);
+    expect(await answered("cap-b")).toBe(true);
+    await prepare("cap-a", 4);
+    await settle();
+    await settle();
+    expect(await ready("cap-a")).toHaveLength(1);
+    expect((await visible()).labels).toEqual(["5"]);
+    await receive({ v: 1, kind: "clear_capture", payload: { req: "cap-a" } });
+    await settle();
+    expect((await visible()).labels).toEqual(["5"]);
+    await receive({ v: 1, kind: "clear_capture", payload: { req: "cap-b" } });
+    await settle();
+    expect((await visible()).labels.sort()).toEqual(["1", "new"]);
+    await prepare("cap-a", 4);
+    await settle();
+    await settle();
+    expect(await ready("cap-a")).toHaveLength(1);
+    expect((await visible()).labels.sort()).toEqual(["1", "new"]);
+  });
+
   it("restores the page on clear_capture for its own request only", async () => {
     await capturePage();
     await prepare("cap-2", 4);
-    expect(await until(async () => (await ready("cap-2")).length === 1)).toBe(true);
+    expect(await answered("cap-2")).toBe(true);
     await receive({ v: 1, kind: "clear_capture", payload: { req: "cap-other" } });
     await settle();
     expect((await visible()).labels).toEqual(["4"]);
@@ -847,18 +922,33 @@ describe("capture mode", () => {
     expect(after.cursor).toContain("crosshair");
   });
 
+  it("restores the page by itself when the host never clears it", async () => {
+    await capturePage();
+    await page.clock.install();
+    await prepare("cap-11", 4);
+    await page.clock.runFor(100);
+    expect(await ready("cap-11")).toHaveLength(1);
+    expect((await visible()).labels).toEqual(["4"]);
+    await page.clock.runFor(7000);
+    expect((await visible()).labels).toEqual(["4"]);
+    await page.clock.runFor(1100);
+    const after = await visible();
+    expect(after.labels.sort()).toEqual(["1", "new"]);
+    expect(after.cursor).toContain("crosshair");
+  });
+
   it("bumps geometry_rev when the page scrolls during a capture", async () => {
     await capturePage();
     await prepare("cap-3", 2);
-    expect(await until(async () => (await ready("cap-3")).length === 1)).toBe(true);
+    expect(await answered("cap-3")).toBe(true);
     const first = (await ready("cap-3"))[0].payload.geometry_rev as number;
     await prepare("cap-3", 2);
-    expect(await until(async () => (await ready("cap-3")).length === 2)).toBe(true);
+    expect(await answered("cap-3", 2)).toBe(true);
     expect((await ready("cap-3"))[1].payload.geometry_rev).toBe(first);
     await page.evaluate(() => window.scrollBy(0, 40));
     await settle();
     await prepare("cap-3", 2);
-    expect(await until(async () => (await ready("cap-3")).length === 3)).toBe(true);
+    expect(await answered("cap-3", 3)).toBe(true);
     expect((await ready("cap-3"))[2].payload.geometry_rev as number).toBeGreaterThan(first);
   });
 
@@ -872,7 +962,7 @@ describe("capture mode", () => {
     await page.evaluate(() => window.scrollTo(0, 2000));
     await settle();
     await prepare("cap-5", 1);
-    expect(await until(async () => (await ready("cap-5")).length === 1)).toBe(true);
+    expect(await answered("cap-5")).toBe(true);
     expect((await ready("cap-5"))[0].payload.skip).toBe("offscreen");
   });
 });

@@ -16,6 +16,7 @@ import {
   storedByClient,
   targetLabel,
   targetLost,
+  waitsForImage,
   type StripDeps,
 } from "./annotationStrip";
 import type { Ack } from "$lib/protocol/generated/Ack";
@@ -390,6 +391,24 @@ describe("the draft's screenshot", () => {
     expect(await strip.save(TAB, failed)).toBe(true);
     expect(sent.map((command) => command.kind)).toEqual(["save_browser_draft"]);
   });
+
+  it("waits for a running capture before Save, and offers no Recapture while a new target is pending", async () => {
+    const { strip, sent } = harness(async () => ({ changed: [], created: null }));
+    strip.setText(TAB, "Total is clipped");
+    const busy = { ...draft(), image: { status: "capturing" } } as const;
+    expect(waitsForImage(imageView(busy.image))).toBe(true);
+    expect(await strip.save(TAB, busy)).toBe(false);
+    expect(sent).toEqual([]);
+    const target = selectionTarget(region(), { width: 800, height: 600 });
+    if (!target) throw new Error("no target");
+    const withImage = { ...draft(), image: captured };
+    expect(await strip.select(TAB, region(), target, withImage)).toBe("asked");
+    expect(await strip.recapture(TAB, withImage)).toBe(false);
+    expect(sent).toEqual([]);
+    strip.keep(TAB);
+    expect(await strip.recapture(TAB, withImage)).toBe(true);
+    expect(sent.map((command) => command.kind)).toEqual(["capture_browser_draft"]);
+  });
 });
 
 describe("AnnotationStrip.svelte", () => {
@@ -430,6 +449,8 @@ describe("AnnotationStrip.svelte", () => {
       expect(src).toContain(`data-testid="${id}"`);
     }
     expect(src).toContain("readDraftImage(tab");
+    expect(src).toContain("canRecapture(image) && strip.replacing === null");
+    expect(src).toContain("waitsForImage(image)");
   });
 
   it("disables Discard and Replace while a save is in flight", () => {
