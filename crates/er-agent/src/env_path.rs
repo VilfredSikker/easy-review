@@ -19,7 +19,7 @@ fn augmented_path(current: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
     }
 
     if let Some(home) = dirs::home_dir() {
-        for sub in [".local/bin", ".cargo/bin"] {
+        for sub in [".local/bin", ".cargo/bin", ".bun/bin"] {
             let path = home.join(sub);
             if path.is_dir() && !path_is_on_path(current, &path) {
                 prefix.push(path);
@@ -58,10 +58,22 @@ pub fn command_on_path_in(command: &str, path_env: &std::ffi::OsStr) -> bool {
     command_on_path_for_platform(command, path_env, cfg!(windows))
 }
 
+pub fn find_on_path_in(command: &str, path_env: &std::ffi::OsStr) -> Option<PathBuf> {
+    find_on_path_for_platform(command, path_env, cfg!(windows))
+}
+
 fn command_on_path_for_platform(command: &str, path_env: &std::ffi::OsStr, windows: bool) -> bool {
+    find_on_path_for_platform(command, path_env, windows).is_some()
+}
+
+fn find_on_path_for_platform(
+    command: &str,
+    path_env: &std::ffi::OsStr,
+    windows: bool,
+) -> Option<PathBuf> {
     command_candidates(command, path_env, windows)
         .into_iter()
-        .any(|candidate| {
+        .find(|candidate| {
             candidate.metadata().is_ok_and(|metadata| {
                 metadata.is_file() && (windows || has_execute_permission(&metadata))
             })
@@ -176,6 +188,9 @@ mod tests {
             .unwrap();
 
         assert!(command_on_path_in("runner", &path));
+        assert_eq!(find_on_path_in("runner", &path), Some(executable.clone()));
+        assert_eq!(find_on_path_in("missing", &path), None);
+        assert_eq!(find_on_path_in("plain", &path), None);
         assert!(command_on_path_in(
             executable.to_str().unwrap(),
             std::ffi::OsStr::new("")

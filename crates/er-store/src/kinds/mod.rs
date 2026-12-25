@@ -3,6 +3,7 @@ pub mod activity;
 pub mod annotation_cleanup;
 pub mod annotation_store;
 pub mod arbiter;
+pub mod arch_map;
 pub mod browser_annotations;
 pub mod checklist_store;
 pub mod diagrams;
@@ -67,6 +68,7 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::memory::MemoryArtifact>()?;
     registry.register::<er_core::knowledge::KnowledgeArtifact>()?;
     registry.register::<er_core::activity::ActivityJournal>()?;
+    registry.register::<er_core::arch_map::ArchMapCache>()?;
     registry.register::<er_core::repo_profile::RepoProfile>()?;
     registry.register::<er_core::setup_dismissal::SetupDismissal>()?;
     registry.register_text("summary", "summary.md")?;
@@ -198,6 +200,11 @@ mod tests {
             er_core::activity::ActivityJournal,
             (),
             serde_json::json!({"repo": "northwind/ledger", "entries": []})
+        );
+        check!(
+            er_core::arch_map::ArchMapCache,
+            (),
+            serde_json::json!({"repo": "northwind/ledger", "runs": []})
         );
         check!(
             er_core::repo_profile::RepoProfile,

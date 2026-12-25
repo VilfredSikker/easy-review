@@ -16,5 +16,6 @@ pub mod memory_condense_prompt;
 pub mod models_command;
 pub mod prompts;
 pub mod provider;
+pub mod script_run;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
