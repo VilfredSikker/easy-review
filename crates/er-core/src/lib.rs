@@ -1,5 +1,6 @@
 pub mod accepted_findings;
 pub mod accepted_validation;
+pub mod agent_text;
 pub mod ai_state;
 pub mod annotations;
 pub mod approval;
