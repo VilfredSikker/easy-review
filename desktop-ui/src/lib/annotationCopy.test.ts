@@ -62,7 +62,7 @@ describe("copyAnnotations", () => {
     const { out, deps: d } = deps(EXPORT);
     await copyAnnotations("all", "http://localhost:5173/a", d);
     expect(out.copied).toEqual([EXPORT]);
-    expect(out.toasts).toEqual([["success", "Copied 3 annotations. Images are available through er-mcp"]]);
+    expect(out.toasts).toEqual([["success", "Copied 3 browser annotations. Images are available through er-mcp"]]);
   });
 
   it("copies only this page's block, under the export's own head", async () => {
@@ -75,21 +75,21 @@ describe("copyAnnotations", () => {
     expect(out.copied[0]).toContain("## Comment 4\n");
     expect(out.copied[0]).not.toContain("localhost:5173/b");
     expect(out.copied[0]).not.toContain("## Comment 7");
-    expect(out.toasts).toEqual([["success", "Copied 2 annotations"]]);
+    expect(out.toasts).toEqual([["success", "Copied 2 browser annotations"]]);
   });
 
   it("says so, and copies nothing, when the page has none", async () => {
     const { out, deps: d } = deps(EXPORT);
     await copyAnnotations("page", "http://localhost:5173/zzz", d);
     expect(out.copied).toEqual([]);
-    expect(out.toasts).toEqual([["info", "No annotations to copy"]]);
+    expect(out.toasts).toEqual([["info", "No browser annotations to copy"]]);
   });
 
   it("uses the singular for one annotation", async () => {
     const { out, deps: d } = deps(EXPORT);
     await copyAnnotations("page", "http://localhost:5173/b", d);
     expect(out.copied[0]).toContain("## Comment 7\n");
-    expect(out.toasts).toEqual([["success", "Copied 1 annotation. Images are available through er-mcp"]]);
+    expect(out.toasts).toEqual([["success", "Copied 1 browser annotation. Images are available through er-mcp"]]);
   });
 
   it("reports a failed render as an error toast", async () => {

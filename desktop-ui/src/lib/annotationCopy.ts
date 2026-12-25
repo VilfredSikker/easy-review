@@ -79,12 +79,12 @@ export async function copyAnnotations(
     const body = scope === "page" ? onlyPage(whole, pageUrl) : whole;
     const count = browserCommentCount(body);
     if (count === 0) {
-      deps.toast("info", "No annotations to copy");
+      deps.toast("info", "No browser annotations to copy");
       return;
     }
     await deps.copy(body);
     const images = VIA_MCP.test(body) ? `. ${IMAGES_VIA_MCP}` : "";
-    deps.toast("success", `Copied ${count} annotation${count === 1 ? "" : "s"}${images}`);
+    deps.toast("success", `Copied ${count} browser annotation${count === 1 ? "" : "s"}${images}`);
   } catch (e) {
     deps.toast("error", `Copy failed: ${e instanceof Error ? e.message : String(e)}`);
   }

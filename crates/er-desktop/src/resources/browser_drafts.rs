@@ -1,8 +1,10 @@
 use er_protocol::{
-    Ack, BrowserDraftView, Command, ErError, ErErrorKind, NewUiAnnotation, PaintedView,
+    Ack, BrowserDraftView, BrowserLimitation, Command, ErError, ErErrorKind, PaintedView,
     ResourceChanged, ResourceKey, ResourceVersion,
 };
+use er_service::front_end::browser_annotations::{self as core, NewBrowserAnnotation};
 use er_service::front_end::TabKey;
+use er_service::BrowserAnnotationWrite;
 
 use super::routed::Routed;
 use crate::browser_drafts::{DraftRefusal, OpenDraft};
@@ -80,50 +82,74 @@ fn save(
         .drafts()
         .to_save(key, draft, view, &text)
         .map_err(refusal)?;
-    let mut ack =
-        super::ui_annotation_writes::add(desktop, wire, &saving.view, annotation(&saving, text))
-            .map_err(|e| {
-                if e.message == super::content_routes::MOVED {
-                    refusal(DraftRefusal::OtherView)
-                } else {
-                    e
-                }
-            })?;
+    let write = BrowserAnnotationWrite::Add {
+        new: Box::new(annotation(&saving, text)),
+        asset: None,
+    };
+    let mut ack = super::browser_annotation_writes::written(desktop, wire, &saving.view, write)
+        .map_err(|e| {
+            if e.message == super::content_routes::MOVED {
+                refusal(DraftRefusal::OtherView)
+            } else {
+                e
+            }
+        })?;
     let version = lock(desktop)?.draft_stored(key, &saving);
     desktop.session.wake();
     ack.changed.push(view_moved(wire, version));
     Ok(ack)
 }
 
-pub fn annotation(draft: &BrowserDraftView, text: String) -> NewUiAnnotation {
+pub fn annotation(draft: &BrowserDraftView, text: String) -> NewBrowserAnnotation {
     let target = &draft.target;
     let rect = &target.rect;
-    NewUiAnnotation {
-        url: draft.page.clone(),
-        selector: target.locator.as_ref().map(|l| l.selector.clone()),
-        bbox: [rect.left, rect.top, rect.width, rect.height],
-        viewport: [
-            pixels(target.viewport.width),
-            pixels(target.viewport.height),
-        ],
+    let locator = target.locator.as_ref().map(|locator| core::Locator {
+        selector: locator.selector.clone(),
+        frame_chain: locator.frame_chain.clone(),
+        shadow_chain: locator.shadow_chain.clone(),
+        fingerprint: locator.fingerprint.clone(),
+    });
+    NewBrowserAnnotation {
+        client_id: draft.client_id.clone(),
+        created_at: er_service::clock::now_rfc3339(),
+        author: "You".to_string(),
         text,
-        screenshot_data_url: None,
-        element_context: target.description.clone(),
-        dom_context_json: target
+        page: core::PageIdentity::from_url(&draft.page),
+        target: core::TargetDescription {
+            kind: if locator.is_some() {
+                core::TargetKind::Element
+            } else {
+                core::TargetKind::Region
+            },
+            description: target.description.clone(),
+            limitation: target.limitation.map(|limitation| match limitation {
+                BrowserLimitation::CrossOriginFrame => core::TargetLimitation::CrossOriginFrame,
+                BrowserLimitation::ClosedShadowRoot => core::TargetLimitation::ClosedShadowRoot,
+            }),
+        },
+        locator,
+        captured: core::CapturedGeometry {
+            rect: core::Rect {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+            },
+            viewport: core::Size {
+                width: target.viewport.width,
+                height: target.viewport.height,
+            },
+            scroll: core::Point { x: 0.0, y: 0.0 },
+            device_scale: 1.0,
+            zoom: 1.0,
+        },
+        dom_context: target
             .dom_context
             .clone()
             .filter(|context| serde_json::from_str::<serde_json::Value>(context).is_ok()),
-        client_id: Some(draft.client_id.clone()),
+        resolution: core::Resolution::resolved(),
+        image: core::ImageEvidence::None,
     }
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a draft's viewport is validated finite, non-negative and under a million"
-)]
-fn pixels(value: f64) -> u32 {
-    value.round() as u32
 }
 
 fn resolve(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<TabKey, ErError> {

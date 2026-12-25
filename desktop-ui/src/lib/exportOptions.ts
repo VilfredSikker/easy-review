@@ -36,7 +36,7 @@ export const EXPORT_CATEGORIES: readonly { key: ExportCategory; label: string }[
   { key: "questions", label: "Questions" },
   { key: "notes", label: "Notes" },
   { key: "findings", label: "AI findings" },
-  { key: "annotations", label: "UI annotations" },
+  { key: "annotations", label: "Browser annotations" },
   { key: "checklist", label: "Review checklist" },
 ];
 

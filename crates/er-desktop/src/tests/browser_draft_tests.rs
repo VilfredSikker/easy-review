@@ -1,8 +1,10 @@
+use er_protocol::BrowserAnnotationRow;
 use er_protocol::{
     BrowserDraftTarget, BrowserDraftView, BrowserLocator, BrowserRect, BrowserSize, Command,
     ErErrorKind, PaintedView, Resource, ResourceKey, MAX_NOTE_BYTES,
 };
 use er_service::front_end::TabKey;
+use er_service::BrowserAnnotationWrite;
 
 use super::annotation_write_tests::view;
 use super::diff_command_tests::{send, with_tab};
@@ -76,13 +78,26 @@ fn shown(state: &DesktopState, key: TabKey) -> Option<BrowserDraftView> {
     }
 }
 
-fn rows(state: &DesktopState, key: TabKey) -> Vec<er_protocol::UiAnnotation> {
+fn rows(state: &DesktopState, key: TabKey) -> Vec<BrowserAnnotationRow> {
+    let tab = er_service::wire_tab_key(key);
+    let fetched = crate::resources::fetch(state, ResourceKey::BrowserAnnotations { tab })
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    match fetched.value {
+        Resource::BrowserAnnotations(list) => {
+            assert_eq!(list.error, None);
+            list.rows
+        }
+        other => panic!("not the browser annotations: {other:?}"),
+    }
+}
+
+fn no_v1_file(state: &DesktopState, key: TabKey) {
     let tab = er_service::wire_tab_key(key);
     let fetched = crate::resources::fetch(state, ResourceKey::UiAnnotations { tab })
         .unwrap_or_else(|e| panic!("{e:?}"));
     match fetched.value {
-        Resource::UiAnnotations(ui) => ui.rows,
-        other => panic!("not the browser annotations: {other:?}"),
+        Resource::UiAnnotations(ui) => assert!(ui.rows.is_empty(), "{:?}", ui.rows),
+        other => panic!("not the v1 annotations: {other:?}"),
     }
 }
 
@@ -102,7 +117,7 @@ fn opened(state: &DesktopState, key: TabKey) -> BrowserDraftView {
 }
 
 #[test]
-fn a_draft_is_published_in_the_view_and_saved_once_through_the_v1_writer() {
+fn a_draft_is_published_in_the_view_and_saved_once_as_a_numbered_browser_annotation() {
     with_tab(|state, (key, _)| {
         let draft = opened(state, key);
         assert_eq!(draft.page, PAGE);
@@ -113,7 +128,6 @@ fn a_draft_is_published_in_the_view_and_saved_once_through_the_v1_writer() {
             save(key, painted.clone(), &draft.draft, "Label is cut off"),
         );
         let ack = saved.unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!(ack.created.as_deref(), Some(draft.client_id.as_str()));
         let keys: Vec<_> = ack
             .changed
             .iter()
@@ -121,7 +135,7 @@ fn a_draft_is_published_in_the_view_and_saved_once_through_the_v1_writer() {
             .collect();
         let tab = er_service::wire_tab_key(key);
         assert!(
-            keys.contains(&ResourceKey::UiAnnotations { tab }),
+            keys.contains(&ResourceKey::BrowserAnnotations { tab }),
             "{keys:?}"
         );
         assert!(keys.contains(&ResourceKey::View { tab }), "{keys:?}");
@@ -130,26 +144,33 @@ fn a_draft_is_published_in_the_view_and_saved_once_through_the_v1_writer() {
         let stored = rows(state, key);
         assert_eq!(stored.len(), 1);
         let row = &stored[0];
-        assert_eq!(row.id, draft.client_id);
-        assert_eq!(row.url, PAGE);
-        assert_eq!(row.selector.as_deref(), Some("#email"));
-        assert_eq!(row.element_context.as_deref(), Some("input \"Email\""));
-        assert_eq!((row.viewport_w, row.viewport_h), (1024, 700));
+        assert_eq!(ack.created.as_deref(), Some(row.id.as_str()));
+        assert_eq!(row.number, 1);
+        assert_eq!(row.client_id, draft.client_id);
+        assert_eq!(row.page_url, PAGE);
+        let locator = row.locator.as_ref().unwrap_or_else(|| panic!("no locator"));
+        assert_eq!(locator.selector, "#email");
+        assert_eq!(locator.fingerprint, "input||Email");
+        assert_eq!(row.target.description.as_deref(), Some("input \"Email\""));
+        assert!((row.captured.viewport_width - 1024.4).abs() < f64::EPSILON);
+        assert_eq!(
+            row.dom_context.as_deref(),
+            Some(r##"{"selector":"#email"}"##)
+        );
         assert_eq!(row.text, "Label is cut off");
+        assert_eq!(row.author, "You");
+        no_v1_file(state, key);
 
-        let retry = Command::AddUiAnnotation {
-            tab,
-            view: painted,
-            annotation: Box::new(crate::resources::browser_drafts::annotation(
+        let retry = BrowserAnnotationWrite::Add {
+            new: Box::new(crate::resources::browser_drafts::annotation(
                 &draft,
                 "Label is cut off".into(),
             )),
+            asset: None,
         };
-        let again = send(state, "add_ui_annotation", retry);
-        assert_eq!(
-            again.ok().and_then(|ack| ack.created),
-            Some(draft.client_id.clone())
-        );
+        let again =
+            crate::resources::browser_annotation_writes::written(state, tab, &painted, retry);
+        assert_eq!(again.ok().and_then(|ack| ack.created), Some(row.id.clone()));
         assert_eq!(
             rows(state, key).len(),
             1,

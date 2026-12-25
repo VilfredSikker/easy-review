@@ -66,8 +66,9 @@ pub mod ai {
 
 pub mod browser_annotations {
     pub use er_core::browser_annotations::{
-        AnchorUpdate, AssetError, AssetId, BrowserAnnotation, ImageEvidence, PageIdentity,
-        PngAsset, Rect, Resolution, ResolutionStatus, Size, TargetKind, TargetLimitation,
+        AnchorUpdate, AssetError, AssetId, BrowserAnnotation, CapturedGeometry, ImageEvidence,
+        Locator, NewBrowserAnnotation, PageIdentity, PngAsset, Point, Rect, Resolution,
+        ResolutionStatus, Size, TargetDescription, TargetKind, TargetLimitation,
     };
 }
 

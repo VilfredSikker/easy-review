@@ -212,12 +212,13 @@ describe("resource source scans", () => {
     const callers = sources().filter((f) => old.test(stripped(f)));
     expect(callers).toEqual([]);
     const reads = stripped(join("lib", "stores", "annotationReads.ts"));
-    for (const kind of ["review_json", "review_revisions", "annotation_screenshot"]) {
+    for (const kind of ["review_json", "review_revisions", "browser_asset"]) {
       expect(reads).toContain(`kind: "${kind}"`);
     }
     // The tab comes from the adapter, which reads no view, so no stale mode reaches it.
     expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(3);
     expect(reads).not.toMatch(/\bapp\b|\.mode\b/);
+    expect(reads).not.toContain('kind: "annotation_screenshot"');
   });
 
   it("DiffView joins its hunks with the threads of annotations(tab)", () => {

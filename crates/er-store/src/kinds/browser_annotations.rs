@@ -26,6 +26,7 @@ pub enum BrowserAnnotationsError {
     ImageMismatch,
     Legacy(String),
     ImportPending,
+    ImportWrite(Box<BrowserAnnotationsError>),
 }
 
 impl std::fmt::Display for BrowserAnnotationsError {
@@ -59,6 +60,10 @@ impl std::fmt::Display for BrowserAnnotationsError {
             Self::Legacy(reason) => write!(
                 f,
                 "{reason}. Fix or move {V1_FILE} and reopen the tab; it stays on disk as it is, and nothing is written to {file} until it imports"
+            ),
+            Self::ImportWrite(error) => write!(
+                f,
+                "the browser notes in {V1_FILE} could not be imported: {error}"
             ),
             Self::ImportPending => write!(
                 f,
@@ -146,7 +151,9 @@ pub fn load_or_import(
     let mut written = Vec::new();
     let imported =
         import_records(store, &guard, records, next_hex, &mut written).and_then(|file| {
-            store.write_durable_locked(&guard, &key, &file)?;
+            store
+                .write_durable_locked(&guard, &key, &file)
+                .map_err(|error| import_write(error.into()))?;
             Ok(file)
         });
     if imported.is_err() {
@@ -166,7 +173,7 @@ fn import_records(
 ) -> Result<BrowserAnnotations> {
     let mut rows = Vec::with_capacity(records.len());
     for record in records {
-        let image = legacy_image(store, guard, &record, next_hex, written)?;
+        let image = legacy_image(store, guard, &record, next_hex, written).map_err(import_write)?;
         rows.push((record.into(), image));
     }
     import_legacy(rows, || format!("ba-{}", next_hex()))
@@ -224,6 +231,13 @@ fn legacy_image(
         asset_id: asset.id().clone(),
         capture: None,
     })
+}
+
+fn import_write(error: BrowserAnnotationsError) -> BrowserAnnotationsError {
+    match error {
+        BrowserAnnotationsError::Legacy(_) | BrowserAnnotationsError::ImportWrite(_) => error,
+        other => BrowserAnnotationsError::ImportWrite(Box::new(other)),
+    }
 }
 
 fn current(

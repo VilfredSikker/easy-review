@@ -37,6 +37,8 @@ pub struct BrowserDraftView {
 pub enum DraftTargetError {
     StringTooLong,
     ChainTooLong,
+    EmptyLocatorPart,
+    NulByte,
     BadCoordinate,
 }
 
@@ -49,6 +51,15 @@ impl BrowserDraftTarget {
             {
                 return Err(DraftTargetError::ChainTooLong);
             }
+            if locator.selector.is_empty()
+                || locator
+                    .frame_chain
+                    .iter()
+                    .chain(&locator.shadow_chain)
+                    .any(String::is_empty)
+            {
+                return Err(DraftTargetError::EmptyLocatorPart);
+            }
             strings.extend([&locator.selector, &locator.fingerprint]);
             strings.extend(&locator.frame_chain);
             strings.extend(&locator.shadow_chain);
@@ -60,6 +71,14 @@ impl BrowserDraftTarget {
                 .is_some_and(|context| context.len() > MAX_DOM_CONTEXT_BYTES)
         {
             return Err(DraftTargetError::StringTooLong);
+        }
+        if strings
+            .iter()
+            .map(|text| text.as_str())
+            .chain(self.dom_context.as_deref())
+            .any(|text| text.contains('\0'))
+        {
+            return Err(DraftTargetError::NulByte);
         }
         let rect = &self.rect;
         let position = [rect.left, rect.top];
@@ -129,6 +148,26 @@ mod tests {
         let mut negative = target();
         negative.viewport.width = -1.0;
         assert_eq!(negative.validate(), Err(DraftTargetError::BadCoordinate));
+    }
+
+    #[test]
+    fn a_target_the_store_would_refuse_is_refused_at_open() {
+        let mut selector = target();
+        if let Some(locator) = selector.locator.as_mut() {
+            locator.selector.clear();
+        }
+        assert_eq!(selector.validate(), Err(DraftTargetError::EmptyLocatorPart));
+        let mut frame = target();
+        if let Some(locator) = frame.locator.as_mut() {
+            locator.frame_chain.push(String::new());
+        }
+        assert_eq!(frame.validate(), Err(DraftTargetError::EmptyLocatorPart));
+        let mut nul = target();
+        nul.description = Some("button\0".into());
+        assert_eq!(nul.validate(), Err(DraftTargetError::NulByte));
+        let mut context = target();
+        context.dom_context = Some("{\"a\":\"\0\"}".into());
+        assert_eq!(context.validate(), Err(DraftTargetError::NulByte));
     }
 
     #[test]

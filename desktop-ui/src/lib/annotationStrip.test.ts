@@ -9,15 +9,18 @@ import {
   noteBytes,
   selectionTarget,
   shouldTakeFocus,
+  storedByClient,
   targetLabel,
   targetLost,
   type StripDeps,
 } from "./annotationStrip";
 import type { Ack } from "$lib/protocol/generated/Ack";
+import type { BrowserAnnotationRow } from "$lib/protocol/generated/BrowserAnnotationRow";
 import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView";
 import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { PaintedView } from "$lib/protocol/generated/PaintedView";
+import type { Resource } from "$lib/protocol/generated/Resource";
 
 const VIEW: PaintedView = { repo_root: "/work/northwind/ledger", pr_number: null, branch: "main", mode: "branch" };
 const TAB = 3;
@@ -192,7 +195,7 @@ describe("AnnotationStrip", () => {
       if (command.kind === "save_browser_draft" && fail) {
         throw new Error("This note was started in another view; return to that view to save it");
       }
-      return { changed: [{ key: { kind: "ui_annotations", tab: TAB }, version: 4 }], created: "ui-abc-1" };
+      return { changed: [{ key: { kind: "browser_annotations", tab: TAB }, version: 4 }], created: "ba-00000000000000a1" };
     });
     strip.setText(TAB, "Label");
     strip.setText(TAB, "Label is cut off");
@@ -243,6 +246,14 @@ describe("AnnotationStrip", () => {
     expect(strip.state(TAB).error).toBeNull();
     expect(strip.text(TAB)).toBe("");
     expect(cleared).toEqual([TAB]);
+  });
+
+  it("finds a lost save's row by the draft's client id in browser_annotations(tab)", () => {
+    const rows = [{ id: "ba-00000000000000a1", clientId: "ui-abc-1" }] as unknown as BrowserAnnotationRow[];
+    expect(storedByClient({ kind: "browser_annotations", rows, error: null }, "ui-abc-1")).toBe(true);
+    expect(storedByClient({ kind: "browser_annotations", rows, error: null }, "ba-00000000000000a1")).toBe(false);
+    expect(storedByClient({ kind: "ui_annotations", rows: [{ id: "ui-abc-1" }] } as unknown as Resource, "ui-abc-1")).toBe(false);
+    expect(storedByClient(undefined, "ui-abc-1")).toBe(false);
   });
 
   it("gives up on a save that never answers and offers Retry with the text kept", async () => {

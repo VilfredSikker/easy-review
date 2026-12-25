@@ -3,8 +3,8 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
-  import { browser, pageKey, type PageStep } from "$lib/stores/browser.svelte";
-  import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
+  import { browser, type PageStep } from "$lib/stores/browser.svelte";
+  import { BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
   import { ConfirmGate } from "$lib/confirmGate";
   import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
@@ -36,8 +36,11 @@
   import { stringField } from "$lib/browserPayload";
   import {
     anchorUpdates,
+    detached,
     documentToken,
     markerItems,
+    pageAnnotations,
+    pagesOf,
     markersMessage,
     runtimeDocument,
     scrollToMarkerMessage,
@@ -45,6 +48,7 @@
     staleWriter,
   } from "$lib/browserMarkers";
   import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
+  import type { BrowserAnnotationRow } from "$lib/protocol/generated/BrowserAnnotationRow";
   import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 
   let clearPageArmed = $state(false);
@@ -65,19 +69,12 @@
     activeTab !== null && browser.url.trim() !== "" && browser.url !== BLANK_BROWSER_URL,
   );
   const addressParts = $derived(splitAddress(urlInput));
-  const pageAnnotationCount = $derived(
-    (pageView.current?.ui_annotations ?? []).filter((a) =>
-      annotationMatchesPage(a.url, browser.url),
-    ).length,
-  );
+  const savedAnnotations = $derived(pageView.current?.browser_annotations?.rows ?? []);
+  const pageAnnotationCount = $derived(pageAnnotations(savedAnnotations, browser.url).length);
   const pageHasAnnotations = $derived(pageAnnotationCount > 0);
-  const copyable = (a: { stale?: boolean }) => !(exportOptions.prefs.onlyUnresolved && a.stale);
-  const copyablePageCount = $derived(
-    (pageView.current?.ui_annotations ?? []).filter(
-      (a) => annotationMatchesPage(a.url, browser.url) && copyable(a),
-    ).length,
-  );
-  const copyableTotal = $derived((pageView.current?.ui_annotations ?? []).filter(copyable).length);
+  const copyable = (a: BrowserAnnotationRow) => !(exportOptions.prefs.onlyUnresolved && detached(a));
+  const copyablePageCount = $derived(pageAnnotations(savedAnnotations, browser.url).filter(copyable).length);
+  const copyableTotal = $derived(savedAnnotations.filter(copyable).length);
   const reloadUrl = $derived(browser.url.trim() || urlInput.trim());
   const canReload = $derived(
     activeTab !== null && reloadUrl !== "" && reloadUrl !== BLANK_BROWSER_URL,
@@ -91,7 +88,7 @@
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     void browserMenu(r.left, r.bottom + 4, {
       canClearPage: pageHasAnnotations,
-      canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0,
+      canClearAll: savedAnnotations.length > 0,
       canCopyPage: copyablePageCount > 0,
       canCopyAll: copyableTotal > 0,
       canCopyLink: hasPage,
@@ -414,8 +411,8 @@
   let markedFor: string | null = null;
   let markedIds: ReadonlySet<string> = new Set();
   const staleWrites = staleWriter({
-    annotations: () => pageView.current?.ui_annotations ?? [],
-    write: (updates) => void app.cmd("update_ui_annotation_anchors", { updates }),
+    annotations: () => pageView.current?.browser_annotations?.rows ?? [],
+    write: (updates) => void app.cmd("update_browser_annotation_anchors", { updates }),
   });
 
   async function sendMarkers(items: ReturnType<typeof markerItems>, key: string | null = null) {
@@ -437,7 +434,7 @@
 
   function syncMarkersToPage(force = false) {
     if (!showBrowserPane || !browser.url.trim() || browser.url === BLANK_BROWSER_URL) return;
-    const items = markerItems(pageView.current?.ui_annotations ?? [], browser.url);
+    const items = markerItems(pageView.current?.browser_annotations?.rows ?? [], browser.url);
     const key = `${activeTab}|${readiedDocument}|${JSON.stringify(items)}`;
     if (!force && key === sentMarkers) return;
     if (force) pageAnchors = {};
@@ -515,30 +512,27 @@
   // Two-step inline confirm (native confirm() is a no-op in the Tauri webview).
 
   async function clearAnnotationsPage() {
-    const all = pageView.current?.ui_annotations ?? [];
-    const onPage = all.filter((a) => annotationMatchesPage(a.url, currentPageUrl()));
-    const count = onPage.length;
-    if (count === 0) return;
+    const onPage = pageAnnotations(pageView.current?.browser_annotations?.rows ?? [], currentPageUrl());
+    if (onPage.length === 0) return;
     if (!clearPageGate.armed) {
       clearPageGate.arm();
       return;
     }
     clearPageGate.reset();
     await clearInPageAnnotationUi();
-    await app.cmd("clear_ui_annotations_for_page", { pageUrl: pageKey(currentPageUrl()) });
+    for (const page of pagesOf(onPage)) await app.cmd("clear_browser_annotations", { page });
     syncMarkersToPage();
   }
 
   async function clearAnnotationsAll() {
-    const count = pageView.current?.ui_annotations?.length ?? 0;
-    if (count === 0) return;
+    if ((pageView.current?.browser_annotations?.rows.length ?? 0) === 0) return;
     if (!clearAllGate.armed) {
       clearAllGate.arm();
       return;
     }
     clearAllGate.reset();
     await clearInPageAnnotationUi();
-    await app.cmd("clear_ui_annotations", {});
+    await app.cmd("clear_browser_annotations", { page: null });
     syncMarkersToPage();
   }
 
@@ -691,7 +685,7 @@
     if (!showBrowserPane) return;
     void activeTab;
     void browser.url;
-    void pageView.current?.ui_annotations;
+    void pageView.current?.browser_annotations;
     scheduleSyncMarkers();
     return () => {
       if (syncMarkersTimer !== null) {

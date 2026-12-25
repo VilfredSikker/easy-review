@@ -19,6 +19,7 @@ pub fn render_content(content: &er_service::TabContent, options: &ExportOptions)
         branch: &content.tab.current_branch,
         ai: &content.ai.state,
         er_dir: &content.context.er_dir,
+        published: Some(&content.browser.state),
     };
     er_service::front_end::review_export::render(
         &source,
@@ -161,6 +162,7 @@ mod tests {
             branch: "feature",
             ai,
             er_dir: "/nonexistent/er",
+            published: None,
         };
         er_service::front_end::review_export::render(&source, &resolve_exclusions(ai, options))
     }

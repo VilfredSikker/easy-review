@@ -637,8 +637,9 @@ fn an_import_whose_durable_write_fails_leaves_no_assets() {
     let error = load_or_import(&bucket.store, &bucket.scope, &mut hexes()).unwrap_err();
     assert!(
         matches!(
-            error,
-            BrowserAnnotationsError::Store(StoreError::TooLarge { .. })
+            &error,
+            BrowserAnnotationsError::ImportWrite(inner)
+                if matches!(**inner, BrowserAnnotationsError::Store(StoreError::TooLarge { .. }))
         ),
         "{error}"
     );

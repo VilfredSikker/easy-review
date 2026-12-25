@@ -1,6 +1,6 @@
 // Browser pane state — the active tab's browser, from the tab's `view`
 // resource (`browserView`).
-// Annotations live in the page view's `ui_annotations` (from `ui_annotations(tab)`).
+// Annotations live in the page view's `browser_annotations` (from `browser_annotations(tab)`).
 
 import { app } from "./app.svelte";
 import { browserView } from "./tabsResource.svelte";

@@ -1,22 +1,45 @@
-import type { AnchorUpdate } from "$lib/protocol/generated/AnchorUpdate";
 import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
+import type { BrowserAnnotationAnchor } from "$lib/protocol/generated/BrowserAnnotationAnchor";
+import type { BrowserAnnotationPage } from "$lib/protocol/generated/BrowserAnnotationPage";
+import type { BrowserAnnotationRow } from "$lib/protocol/generated/BrowserAnnotationRow";
 import type { BrowserMarker } from "$lib/protocol/generated/BrowserMarker";
 import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 import type { HostMessage } from "$lib/protocol/generated/HostMessage";
 import { annotationMatchesPage } from "$lib/stores/browserUrl";
 
-type Saved = { id: string; url: string; selector: string | null; stale: boolean };
+type Saved = Pick<BrowserAnnotationRow, "id" | "number" | "pageUrl" | "locator" | "resolution">;
 
-export function pageAnnotations<T extends Pick<Saved, "url">>(all: readonly T[], url: string): T[] {
-  const page = url.trim();
-  if (!page) return [];
-  return all.filter((a) => annotationMatchesPage(a.url, page));
+export function detached(row: Pick<BrowserAnnotationRow, "resolution">): boolean {
+  return row.resolution.status !== "resolved";
 }
 
-export function markerItems(all: readonly Omit<Saved, "stale">[], url: string): BrowserMarker[] {
-  return pageAnnotations(all, url).flatMap((a, i) =>
-    a.selector
-      ? [{ id: a.id, number: i + 1, locator: { selector: a.selector, frame_chain: [], shadow_chain: [], fingerprint: "" } }]
+export function pageAnnotations<T extends Pick<Saved, "pageUrl">>(all: readonly T[], url: string): T[] {
+  const page = url.trim();
+  if (!page) return [];
+  return all.filter((a) => annotationMatchesPage(a.pageUrl, page));
+}
+
+export function pagesOf(rows: readonly Pick<BrowserAnnotationRow, "page">[]): BrowserAnnotationPage[] {
+  const seen = new Map<string, BrowserAnnotationPage>();
+  for (const { page } of rows) seen.set(JSON.stringify([page.origin, page.path, page.query, page.hashRoute]), page);
+  return [...seen.values()];
+}
+
+export function markerItems(all: readonly Omit<Saved, "resolution">[], url: string): BrowserMarker[] {
+  return pageAnnotations(all, url).flatMap((a) =>
+    a.locator
+      ? [
+          {
+            id: a.id,
+            number: a.number,
+            locator: {
+              selector: a.locator.selector,
+              frame_chain: a.locator.frameChain,
+              shadow_chain: a.locator.shadowChain,
+              fingerprint: a.locator.fingerprint,
+            },
+          },
+        ]
       : [],
   );
 }
@@ -47,24 +70,23 @@ export function anchorUpdates(message: BrowserRuntimeMessage): BrowserAnchor[] |
 }
 
 export function staleChanges(
-  all: readonly Pick<Saved, "id" | "stale">[],
+  all: readonly Pick<Saved, "id" | "resolution">[],
   anchors: readonly Pick<BrowserAnchor, "id" | "state">[],
   marked: ReadonlySet<string>,
-): AnchorUpdate[] {
+): BrowserAnnotationAnchor[] {
   const byId = new Map(all.filter((a) => marked.has(a.id)).map((a) => [a.id, a]));
   return anchors.flatMap((anchor) => {
     const saved = byId.get(anchor.id);
-    if (!saved) return [];
-    const fresh = anchor.state === "resolved";
-    return saved.stale === !fresh ? [] : [{ id: anchor.id, fresh, newBox: null }];
+    if (!saved || saved.resolution.status === anchor.state) return [];
+    return [{ id: anchor.id, status: anchor.state, currentRect: null }];
   });
 }
 
 export const STALE_WRITE_MS = 500;
 
 type StaleWriterOptions = {
-  annotations: () => readonly Pick<Saved, "id" | "stale">[];
-  write: (updates: AnchorUpdate[]) => void;
+  annotations: () => readonly Pick<Saved, "id" | "resolution">[];
+  write: (updates: BrowserAnnotationAnchor[]) => void;
   delayMs?: number;
   now?: () => number;
 };

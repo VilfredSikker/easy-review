@@ -123,7 +123,7 @@ describe("BrowserView toolbar", () => {
     const open = src.slice(src.indexOf("function openMenu"), src.indexOf("function onMenuAction"));
     for (const field of [
       "canClearPage: pageHasAnnotations",
-      "canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0",
+      "canClearAll: savedAnnotations.length > 0",
       "canCopyPage: copyablePageCount > 0",
       "canCopyAll: copyableTotal > 0",
       "canCopyLink: hasPage",

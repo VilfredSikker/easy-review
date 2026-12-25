@@ -97,9 +97,9 @@ describe("optimistic local-write call sites", () => {
     expect(save.indexOf('kind: "save_browser_draft"')).toBeLessThan(save.indexOf("this.texts.delete(tab)"));
     expect(save.indexOf("await this.settled(ack)")).toBeLessThan(save.indexOf("this.texts.delete(tab)"));
 
-    const anns = component("UiAnnotationsCard.svelte");
-    expect(anns).toContain('void app.cmd("delete_ui_annotation"');
-    expect(anns).not.toContain('await app.cmd("delete_ui_annotation"');
+    const anns = component("BrowserAnnotationsCard.svelte");
+    expect(anns).toContain('void app.cmd("delete_browser_annotation"');
+    expect(anns).not.toContain('await app.cmd("delete_browser_annotation"');
   });
 
   it("fires app-wide chrome writes without waiting on the backend", () => {
