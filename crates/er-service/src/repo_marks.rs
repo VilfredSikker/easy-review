@@ -43,6 +43,7 @@ pub(crate) struct HeldRepoFiles {
     knowledge_roots: BTreeSet<String>,
     arch_map_roots: BTreeSet<String>,
     activity_held: bool,
+    activity_floor: Option<String>,
 }
 
 impl HeldRepoFiles {
@@ -55,6 +56,7 @@ impl HeldRepoFiles {
             knowledge_roots: BTreeSet::new(),
             arch_map_roots: BTreeSet::new(),
             activity_held: false,
+            activity_floor: None,
         }
     }
 
@@ -70,6 +72,20 @@ impl HeldRepoFiles {
     pub(crate) fn hold_activity(&mut self) -> u64 {
         self.activity_held = true;
         self.activity
+    }
+
+    pub(crate) fn activity_floor(&self) -> Option<String> {
+        self.activity_floor.clone()
+    }
+
+    pub(crate) fn set_activity_floor(&mut self, floor: Option<String>, stamp: &mut u64) -> bool {
+        if floor == self.activity_floor {
+            return false;
+        }
+        self.activity_floor = floor;
+        *stamp += 1;
+        self.activity = *stamp;
+        true
     }
 
     pub(crate) fn hold_arch_map(&mut self, root: &str) -> u64 {

@@ -1,6 +1,6 @@
 use er_protocol::{
-    Activity, ArchMap, ArchOverlay, Command, ErErrorKind, Knowledge, KnowledgeEdit,
-    MemoryProposalAction, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
+    ArchMap, ArchOverlay, Command, ErErrorKind, Knowledge, KnowledgeEdit, MemoryProposalAction,
+    RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
 };
 use er_service::test_support::er_store;
 
@@ -15,9 +15,6 @@ fn keys() -> Vec<ResourceKey> {
         ResourceKey::Knowledge {
             remote: REMOTE.into(),
             root: ROOT.into(),
-        },
-        ResourceKey::Activity {
-            remote: REMOTE.into(),
         },
         ResourceKey::ArchMap {
             remote: REMOTE.into(),
@@ -37,10 +34,6 @@ fn empty(key: &ResourceKey) -> Resource {
         ResourceKey::Knowledge { .. } => Resource::Knowledge(Box::new(Knowledge {
             repo: REMOTE.into(),
             ..Knowledge::default()
-        })),
-        ResourceKey::Activity { .. } => Resource::Activity(Box::new(Activity {
-            repo: REMOTE.into(),
-            ..Activity::default()
         })),
         ResourceKey::ArchMap { .. } => Resource::ArchMap(Box::new(ArchMap {
             repo: REMOTE.into(),
@@ -99,10 +92,6 @@ fn each_repo_home_command_answers_not_available_yet() {
             remote: REMOTE.into(),
             edit: KnowledgeEdit::Delete { id: "d-1".into() },
         },
-        Command::ActivityPage {
-            remote: REMOTE.into(),
-            before_id: "a-1".into(),
-        },
         Command::MemoryProposal {
             remote: REMOTE.into(),
             action: MemoryProposalAction::Reject { id: "m-1".into() },
@@ -131,9 +120,6 @@ fn each_repo_home_command_answers_not_available_yet() {
         Command::SetRepoSetupSettings {
             remote: REMOTE.into(),
             settings: RepoSetupSettingsPatch::default(),
-        },
-        Command::ResetJournal {
-            remote: REMOTE.into(),
         },
     ];
     for command in commands {

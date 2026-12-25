@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicU64;
 
 use crate::state::DesktopState;
 
+mod activity_resource_tests;
 mod ai_ask_tests;
 mod annotation_write_tests;
 mod annotations_resource_tests;
