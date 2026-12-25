@@ -71,6 +71,7 @@ mod pr_resource;
 mod pr_stack;
 mod protocol;
 mod recent_prs;
+pub mod repo_marks;
 pub mod repo_profile;
 mod review_export;
 pub mod review_flow;
