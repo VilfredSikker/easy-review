@@ -333,9 +333,25 @@ impl Git for CliGit {
         rev: &str,
         paths: &[String],
     ) -> Result<HashMap<String, u64>, GitError> {
+        if paths.is_empty()
+            && self
+                .rev_parse_verify(root, &format!("{rev}^{{tree}}"))?
+                .is_none()
+        {
+            return Err(GitError::Failed {
+                context: "Revision could not be listed".into(),
+                stderr: String::new(),
+            });
+        }
         let mut oids = HashMap::new();
         for chunk in paths.chunks(LINE_COUNT_PATHS_PER_LISTING) {
-            oids.extend(self.blob_oids_at(root, rev, chunk)?);
+            let entries = crate::status::git_tree_entries_at(root, rev, chunk)?;
+            oids.extend(
+                entries
+                    .into_iter()
+                    .filter(|entry| entry.kind == "blob")
+                    .map(|entry| (entry.path, entry.oid)),
+            );
         }
         let mut known: BTreeMap<&str, Option<u64>> = BTreeMap::new();
         let mut unread: HashSet<&str> = HashSet::new();
@@ -828,6 +844,7 @@ mod tests {
             assert!(CliGit
                 .line_counts_at(root, rev, &["ledger/posting.rs".into()])
                 .is_err());
+            assert!(CliGit.line_counts_at(root, rev, &[]).is_err());
         }
     }
 
@@ -839,7 +856,6 @@ mod tests {
             "ledger/entry.rs",
             "ledger/month end.md",
             "ledger/logo.bin",
-            "ledger",
             "ledger/absent.rs",
         ]
         .map(String::from)
@@ -856,6 +872,89 @@ mod tests {
             ])
         );
         assert_eq!(new, HashMap::from([("ledger/month end.md".to_string(), 2)]));
+    }
+
+    #[test]
+    fn line_counts_at_skips_a_directory_asked_for_alone() {
+        let (dir, _, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        let counts = CliGit
+            .line_counts_at(root, &after, &["ledger".into()])
+            .unwrap();
+
+        assert_eq!(counts, HashMap::new());
+        assert_eq!(
+            CliGit.line_counts_at(root, &after, &[]).unwrap(),
+            HashMap::new()
+        );
+    }
+
+    #[test]
+    fn line_counts_at_skips_a_submodule() {
+        let (dir, _, after) = ledger_repo();
+        let root = dir.path();
+        let cacheinfo = format!("160000,{},vendor/kit", "1".repeat(40));
+        git(root, &["update-index", "--add", "--cacheinfo", &cacheinfo]);
+        git(root, &["commit", "-q", "-m", "submodule"]);
+        let head = git(root, &["rev-parse", "HEAD"]);
+        let root = root.to_str().unwrap();
+
+        let stats = CliGit.diff_numstat(root, &after, &head, &[]).unwrap();
+        let counts = CliGit
+            .line_counts_at(
+                root,
+                &head,
+                &["vendor/kit".into(), "ledger/month end.md".into()],
+            )
+            .unwrap();
+
+        assert_eq!(stats, vec![stat("vendor/kit", None, 1, 0)]);
+        assert_eq!(
+            counts,
+            HashMap::from([("ledger/month end.md".to_string(), 2)])
+        );
+    }
+
+    #[test]
+    fn line_counts_at_leaves_out_a_blob_over_the_size_cap() {
+        let (dir, _, _) = ledger_repo();
+        let root = dir.path();
+        write(
+            root,
+            "ledger/export.csv",
+            "1,debit\n".repeat(600_000).as_bytes(),
+        );
+        let head = commit_all(root, "export");
+        let paths = [
+            "ledger/export.csv".to_string(),
+            "ledger/month end.md".to_string(),
+        ];
+
+        let counts = CliGit
+            .line_counts_at(root.to_str().unwrap(), &head, &paths)
+            .unwrap();
+
+        assert_eq!(
+            counts,
+            HashMap::from([("ledger/month end.md".to_string(), 2)])
+        );
+    }
+
+    #[test]
+    fn diff_numstat_takes_git_pathspecs_and_literal_magic() {
+        let (dir, before, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        let glob = CliGit
+            .diff_numstat(root, &before, &after, &["ledger/*.md".into()])
+            .unwrap();
+        let literal = CliGit
+            .diff_numstat(root, &before, &after, &[":(literal)ledger/*.md".into()])
+            .unwrap();
+
+        assert_eq!(glob, vec![stat("ledger/month end.md", None, 1, 0)]);
+        assert_eq!(literal, Vec::new());
     }
 
     #[test]
