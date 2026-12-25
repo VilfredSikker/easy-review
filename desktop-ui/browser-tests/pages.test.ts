@@ -141,7 +141,7 @@ describe("the SvelteKit preview pages", () => {
     const during = (await backend()).requests.slice(before);
     const refetched = during.filter((r) => r.cmd === "er_fetch" && r.kinds.some((k) => ["diff", "hunks", "annotations"].includes(k)));
     const setMode = during.filter((r) => r.command === "set_diff_mode");
-    console.log(JSON.stringify({ p3_frames_before_target: late, p3_max: Math.max(...late), p3_before: shownBefore, p4_refetch: refetched.length, p4_set_mode: setMode.length }));
+    console.info(JSON.stringify({ p3_frames_before_target: late, p3_max: Math.max(...late), p3_before: shownBefore, p4_refetch: refetched.length, p4_set_mode: setMode.length }));
     expect(Math.max(...late)).toBeLessThanOrEqual(1);
     expect(wrong).toEqual([]);
     expect(refetched).toEqual([]);
@@ -159,7 +159,7 @@ describe("the SvelteKit preview pages", () => {
     const diffBack = await scrollTop("diff");
     await switchTo("tour");
     const tourBack = await scrollTop("tour");
-    console.log(JSON.stringify({ p5_diff: [diffAt, diffBack], p5_tour: [tourAt, tourBack] }));
+    console.info(JSON.stringify({ p5_diff: [diffAt, diffBack], p5_tour: [tourAt, tourBack] }));
     expect(diffAt).toBeGreaterThan(1000);
     expect(tourAt).toBeGreaterThan(1000);
     expect(Math.abs(diffBack - diffAt)).toBeLessThanOrEqual(2);

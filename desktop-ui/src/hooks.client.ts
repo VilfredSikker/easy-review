@@ -7,20 +7,19 @@ import { startPerfMonitor } from "$lib/perf/monitor";
 import { applyGithubCallLog } from "$lib/githubUsage";
 import { formatConsoleArgs } from "$lib/consoleFormat";
 
-function pushLogQuietly(level: "error" | "warn", msg: string) {
-  try {
-    app.pushLog(level, "console", msg);
-  } catch {
-    return;
-  }
-}
-
 export const init: ClientInit = () => {
   attachConsole().catch(() => {});
   applyGithubCallLog().catch(() => {});
 
   const origError = console.error.bind(console);
   const origWarn = console.warn.bind(console);
+  const pushLogQuietly = (level: "error" | "warn", msg: string) => {
+    try {
+      app.pushLog(level, "console", msg);
+    } catch (e) {
+      origError("[console] the log refused an entry", e);
+    }
+  };
   console.error = (...args: unknown[]) => {
     origError(...args);
     const msg = formatConsoleArgs(args);

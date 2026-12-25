@@ -65,7 +65,7 @@ if (import.meta.main) {
   const dist = resolve(process.argv[2] ?? "dist");
   const runs = Number(process.argv[3] ?? 15);
   const seen = await measureFirstPaint(dist, runs);
-  console.log(JSON.stringify({
+  console.info(JSON.stringify({
     dist, runs,
     fcp: median(seen.map((s) => s.fcp)),
     shell: median(seen.map((s) => s.shell)),

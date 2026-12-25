@@ -5,7 +5,7 @@
   import { goto } from "$app/navigation";
   import FlatDiffView from "$lib/components/FlatDiffView.svelte";
   import { hiddenLayerStyle } from "$lib/reviewLayerStyle";
-  import { PageVisits, PrTab, pageViewFor, parseTab, prPageOf, setPrTab, tourDrawable } from "$lib/pages/prTab";
+  import { PageVisits, PrTab, type PrPage, pageViewFor, parseTab, prPageOf, setPrTab, tourDrawable } from "$lib/pages/prTab";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { resources } from "$lib/stores/resourceStore";
@@ -31,10 +31,10 @@
   const diffView = $derived(shown.kind === "open" ? pageViewFor(shown.view, "diff") : null);
   const tabParam = $derived(page.params.tab ?? "");
 
-  function switchPage(event: MouseEvent, href: ReturnType<typeof resolve>) {
+  function switchPage(event: MouseEvent, target: PrPage) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    void goto(href);
+    void goto(resolve(`/pr/[tab]/${target}`, { tab: tabParam }));
   }
 </script>
 
@@ -44,10 +44,9 @@
     <span class="text-fg-3">Preview: new page structure</span>
     <nav class="flex gap-1" aria-label="Review pages">
       {#each ["tour", "diff"] as const as target (target)}
-        {@const href = resolve(`/pr/[tab]/${target}`, { tab: tabParam })}
         <a
-          {href}
-          onclick={(event) => switchPage(event, href)}
+          href={resolve(`/pr/[tab]/${target}`, { tab: tabParam })}
+          onclick={(event) => switchPage(event, target)}
           class="rounded px-2 py-0.5 {current === target ? 'bg-hover text-fg' : 'text-fg-3 hover:text-fg'}"
           aria-current={current === target ? "page" : undefined}
           data-testid="preview-link-{target}"
