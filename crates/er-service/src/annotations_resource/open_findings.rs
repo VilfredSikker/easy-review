@@ -15,6 +15,17 @@ pub fn open_findings(ai: &AiState) -> (OpenFindings, bool) {
     (open, all_answered)
 }
 
+pub(crate) fn open_rows(ai: &AiState) -> Vec<(&str, &Finding)> {
+    let (active, _, _) = projected_findings(ai);
+    active
+        .into_iter()
+        .filter(|(path, finding)| {
+            er_core::open_findings::is_open(finding, finding_is_escalated(ai, path, finding))
+                && finding.mark().is_some()
+        })
+        .collect()
+}
+
 pub(crate) fn open_must_fix(ai: &AiState) -> Vec<(&str, &Finding)> {
     let (active, _, _) = projected_findings(ai);
     er_core::open_findings::must_fix(active, |path, finding| {

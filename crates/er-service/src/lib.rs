@@ -71,6 +71,7 @@ mod pr_resource;
 mod pr_stack;
 mod protocol;
 mod recent_prs;
+mod repo_findings;
 pub mod repo_marks;
 pub mod repo_profile;
 mod review_export;
@@ -146,6 +147,7 @@ pub use protocol::{
     FlowCommand, FlowContext, JobOutcome, OpenTarget, PrActionRequest, PrRef, Reply,
     ReviewArtifact, ReviewEvent, ReviewLineTarget, SyncSource, TabContext, WorkspaceTarget,
 };
+pub use repo_findings::RepoFindingsCache;
 pub use review_json::review_json_resource;
 pub use reviewed_resource::{
     content_view, painted_view_matches, reviewed_resource, reviewed_version,

@@ -752,6 +752,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         (Watched::Panels, super::session::panels_version(desktop)),
         (Watched::Jobs, super::jobs::version(desktop)),
     ]);
+    versions.extend(super::repo_findings::watched(desktop));
     let setups = desktop.service.repo_setups();
     let setup_revision = setups.revision();
     versions.extend(

@@ -119,6 +119,7 @@ pub struct AgentPromptRequest<'a> {
 pub struct AgentPromptRun {
     pub run: std::sync::Arc<er_agent::agent_run::AgentRunHandle>,
     pub result: std::sync::mpsc::Receiver<Result<()>>,
+    pub cost_usd_est: Option<f32>,
 }
 
 fn tab_job_provider(
@@ -247,6 +248,8 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
         None => prompt.to_string(),
     };
     let push_to_pr = name == "summary" && config.summary.push_to_pr;
+    let cost_usd_est =
+        super::cost::estimate_prompt_cost_usd(config, &selection, prompt_owned.len());
 
     let _ = log_tx.send(AgentLogEntry {
         timestamp: std::time::Instant::now(),
@@ -471,6 +474,7 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
     Ok(AgentPromptRun {
         run: run_for_tab,
         result: rx,
+        cost_usd_est,
     })
 }
 

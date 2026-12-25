@@ -79,6 +79,7 @@ fn printed_with(
         Ok(AgentPromptRun {
             run: AgentRunHandle::new(),
             result,
+            cost_usd_est: None,
         })
     })
     .map_err(anyhow::Error::msg)
@@ -329,6 +330,7 @@ fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
             error: None,
             started_at_ms: 0,
             finished_at_ms: Some(1),
+            cost_usd_est: None,
         };
         let target = BackgroundTaskTarget {
             repo_root: repo_root.into(),
@@ -360,6 +362,7 @@ fn a_fix_holds_the_tree_against_another_fix() -> anyhow::Result<()> {
                 Ok(AgentPromptRun {
                     run: AgentRunHandle::new(),
                     result,
+                    cost_usd_est: None,
                 })
             })
         };
@@ -371,4 +374,47 @@ fn a_fix_holds_the_tree_against_another_fix() -> anyhow::Result<()> {
         drop(held);
         Ok(())
     })
+}
+
+#[test]
+fn a_queued_review_row_carries_its_estimate() {
+    in_storage(|bucket| {
+        let host = TaskHost::default();
+        let mut config = ErConfig::default();
+        let provider = serde_json::from_value(serde_json::json!({
+            "command": "northwind-agent-that-is-not-there",
+            "models": [{ "id": "ledger-1", "cost_per_1k_in": 0.5 }],
+        }))
+        .unwrap();
+        config.ai_hub.providers.insert("northwind".into(), provider);
+        config.ai_hub.default_provider = Some("northwind".into());
+        let config = Arc::new(config);
+        let held = Arc::clone(&config);
+        let hooks = TaskHooks {
+            config: Arc::new(move || Arc::clone(&held)),
+            ..quiet_hooks()
+        };
+        let launch = Launch {
+            kind: "tour".into(),
+            command_name: "tour".into(),
+            target: target(bucket),
+            prompt: "x".repeat(8_000),
+            prepared_diff: false,
+            host_write_diagram: None,
+            scoped_stamp: None,
+            scoped_inputs: None,
+            selection: er_core::config::AiSelection {
+                provider_id: Some("northwind".into()),
+                model_id: Some("ledger-1".into()),
+                effort: None,
+            },
+            config,
+            quiet: true,
+        };
+
+        tasks::enqueue(&host, &hooks, launch).unwrap();
+
+        let cost = host.rows()[0].cost_usd_est.unwrap();
+        assert!(cost >= 1.0, "{cost}");
+    });
 }

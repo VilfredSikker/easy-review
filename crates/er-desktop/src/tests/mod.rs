@@ -103,6 +103,7 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         auto_triage_in_flight: Arc::new(Mutex::new(std::collections::HashSet::new())),
         line_commits_cache: Arc::default(),
         log_cache: Default::default(),
+        repo_findings: Default::default(),
         session: Default::default(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),

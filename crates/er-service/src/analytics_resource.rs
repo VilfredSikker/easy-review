@@ -71,7 +71,7 @@ fn mark_of<T: Artifact<Slot = ()>>(
     artifact_fingerprint(store, &key)
 }
 
-fn repo_slug(remote: &str) -> Option<Slug> {
+pub(crate) fn repo_slug(remote: &str) -> Option<Slug> {
     let parsed = er_github::RepoSlug::parse(remote)?;
     let slug = er_core::slug::repo_storage_slug(&parsed.owner, &parsed.repo);
     Slug::new(&slug).ok()

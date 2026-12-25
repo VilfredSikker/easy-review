@@ -40,6 +40,36 @@ fn file_state_capped(path: &Path, max_bytes: u64) -> Result<FileState, StoreErro
     Ok(FileState::Readable)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct JsonMark {
+    pub path: PathBuf,
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
+}
+
+fn mark_json(dir: &Path, depth: usize, marks: &mut Vec<JsonMark>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.is_dir() {
+            if depth > 1 {
+                mark_json(&path, depth - 1, marks);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "json") {
+            marks.push(JsonMark {
+                path,
+                len: metadata.len(),
+                modified: metadata.modified().ok(),
+            });
+        }
+    }
+}
+
 fn remove_file(path: &Path) -> Result<(), StoreError> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -341,6 +371,13 @@ impl ArtifactStore {
             }
         }
         out
+    }
+
+    pub fn json_marks(&self, scope: &Scope, depth: usize) -> Vec<JsonMark> {
+        let mut marks = Vec::new();
+        mark_json(&self.scope_dir(scope), depth, &mut marks);
+        marks.sort();
+        marks
     }
 
     pub fn list<T: Artifact>(&self, scope: &Scope) -> Result<Vec<T::Slot>, StoreError> {

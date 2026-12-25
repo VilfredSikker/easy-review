@@ -131,6 +131,7 @@ fn running(kind: &str, repo_root: &str) -> TaskJob {
         error: None,
         started_at_ms: 0,
         finished_at_ms: None,
+        cost_usd_est: None,
     }
 }
 

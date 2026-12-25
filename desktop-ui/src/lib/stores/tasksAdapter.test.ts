@@ -23,6 +23,7 @@ const TASK = {
   error: null,
   started_at_ms: 1,
   finished_at_ms: null,
+  cost_usd_est: null,
 };
 const HELD: Resource = { kind: "jobs", ai_replies: [], arena_runs: [], review_flows: [], tasks: [TASK], triage: [], pr_list_refresh: false };
 
