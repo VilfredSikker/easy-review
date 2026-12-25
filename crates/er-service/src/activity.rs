@@ -8,6 +8,8 @@ use er_store::kinds::activity::JournalError;
 use er_store::kinds::repo_txn::{with_repo_lock, RepoTxn};
 use er_store::{ArtifactStore, StoreError};
 
+pub mod resource;
+
 pub const RISK_RULES_SUBJECT: &str = "risk_rules";
 pub const PROFILE_SUBJECT: &str = "repo_profile";
 pub const MEMORY_SUBJECT: &str = "memory";
