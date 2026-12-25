@@ -3464,11 +3464,6 @@
       "count": 16
     }
   },
-  "desktop-ui/src/main.ts": {
-    "comment": {
-      "count": 5
-    }
-  },
   "scripts/comments-check.sh": {
     "comment": {
       "count": 36
