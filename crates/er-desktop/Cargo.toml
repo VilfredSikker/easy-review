@@ -34,6 +34,7 @@ portable-pty = "0.9"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 base64 = "0.23"
 url = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

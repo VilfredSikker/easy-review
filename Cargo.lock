@@ -1362,6 +1362,7 @@ dependencies = [
  "block2",
  "er-protocol",
  "er-service",
+ "image",
  "log",
  "objc2",
  "objc2-app-kit",
