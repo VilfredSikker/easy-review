@@ -562,6 +562,28 @@ impl AppOwner {
         SidebarOwner::memory(self, remote);
         crate::memory_page::edit_memory(remote, edit)
     }
+
+    pub fn activity_floor(&self, remote: &str) -> Option<String> {
+        lock(&self.published)
+            .repo_files
+            .get(remote)
+            .and_then(HeldRepoFiles::activity_floor)
+    }
+
+    pub fn set_activity_floor(&self, remote: &str, floor: Option<String>) {
+        SidebarOwner::activity_version(self, remote);
+        let moved = {
+            let mut published = lock(&self.published);
+            let published = &mut *published;
+            published
+                .repo_files
+                .get_mut(remote)
+                .is_some_and(|held| held.set_activity_floor(floor, &mut published.stamp))
+        };
+        if moved {
+            self.wake_relay();
+        }
+    }
 }
 
 impl SidebarOwner for AppOwner {
