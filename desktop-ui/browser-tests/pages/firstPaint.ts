@@ -41,7 +41,11 @@ export async function measureFirstPaint(dist: string, runs: number, path = "/"):
         requestAnimationFrame(seen);
       });
       await page.goto(`http://localhost:${server.port}${path}`);
-      await page.waitForFunction(() => Reflect.get(window, "__shellAt") !== undefined, null, { timeout: 30_000 });
+      await page.waitForFunction(
+        () => Reflect.get(window, "__shellAt") !== undefined && performance.getEntriesByName("first-contentful-paint").length > 0,
+        null,
+        { timeout: 30_000 },
+      );
       out.push(await page.evaluate(() => ({
         fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN,
         shell: Reflect.get(window, "__shellAt") as number,
