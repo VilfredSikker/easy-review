@@ -24,6 +24,7 @@ mod annotations;
 mod annotations_resource;
 pub mod app_records;
 mod app_registry;
+pub mod arch;
 pub mod arena;
 mod ask_context;
 pub mod backoff;

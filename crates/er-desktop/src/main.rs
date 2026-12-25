@@ -279,6 +279,8 @@ fn main() {
             .flatten()
             .unwrap_or_default(),
     );
+    let arch_queue = er_service::arch::ArchQueue::for_app();
+    app_owner.set_map_queue(move |moved| arch_queue.queue(moved));
     let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusRecord::default()));
     let tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
 

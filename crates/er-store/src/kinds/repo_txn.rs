@@ -1,9 +1,11 @@
 use er_core::activity::{ActivityEntry, ActivityJournal};
+use er_core::arch_map::{ArchMapCache, ArchRun};
 use er_core::knowledge::{KnowledgeArtifact, KnowledgeError};
 use er_core::memory::MemoryEntry;
 use er_core::slug::{repo_name, repo_storage_slug};
 
 use super::activity::{self, JournalError};
+use super::arch_map;
 use super::knowledge::{self, KnowledgeStoreError};
 use super::memory;
 use super::repo_profile;
@@ -107,6 +109,14 @@ impl RepoTxn<'_> {
             .unwrap_or_else(|| KnowledgeArtifact::empty(self.repo()));
         change(&mut artifact).map_err(KnowledgeStoreError::Invalid)?;
         self.write_knowledge(artifact)
+    }
+
+    pub fn read_arch_map(&self) -> Option<ArchMapCache> {
+        arch_map::load_arch_map(self.owner, self.repo, self.store)
+    }
+
+    pub fn store_arch_run(&self, run: ArchRun) -> anyhow::Result<()> {
+        arch_map::store_arch_run_locked(self.store, &self.guard, self.owner, self.repo, run)
     }
 
     pub fn read_journal(&self) -> Result<Option<ActivityJournal>, JournalError> {
