@@ -36,8 +36,14 @@ pub struct DesktopViewState {
     /// move, which `diff(tab)`'s version adds so a filter change moves it.
     filters: HashMap<TabKey, TabFilter>,
     filter_clock: u64,
-    modes_asked: HashMap<TabKey, DiffMode>,
+    modes_asked: HashMap<TabKey, ModeAsk>,
     drafts: BrowserDrafts,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ModeAsk {
+    mode: DiffMode,
+    in_flight: usize,
 }
 
 impl DesktopViewState {
@@ -185,12 +191,25 @@ impl DesktopViewState {
         self.browser_clock
     }
 
-    pub fn ask_mode(&mut self, key: TabKey, mode: DiffMode) {
-        self.modes_asked.insert(key, mode);
+    pub fn ask_mode(&mut self, key: TabKey, mode: DiffMode) -> bool {
+        let ask = self
+            .modes_asked
+            .entry(key)
+            .or_insert(ModeAsk { mode, in_flight: 0 });
+        let overtakes = ask.in_flight > 0;
+        ask.mode = mode;
+        ask.in_flight += 1;
+        overtakes
+    }
+
+    pub fn switch_settled(&mut self, key: TabKey) {
+        if let Some(ask) = self.modes_asked.get_mut(&key) {
+            ask.in_flight = ask.in_flight.saturating_sub(1);
+        }
     }
 
     pub fn mode_asked(&self, key: TabKey) -> Option<DiffMode> {
-        self.modes_asked.get(&key).copied()
+        self.modes_asked.get(&key).map(|ask| ask.mode)
     }
 
     /// The tab's filter; a tab that never set one lists every file.

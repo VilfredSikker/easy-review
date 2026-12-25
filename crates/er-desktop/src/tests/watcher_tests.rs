@@ -686,6 +686,13 @@ fn a_switch_moved_by_a_watcher_refresh_is_sent_again() {
 fn held_switch(
     then: impl FnOnce(&DesktopState, TabKey, &TabDescriptor),
 ) -> (Result<(), String>, DiffMode) {
+    held_switch_between((DiffMode::Unstaged, ("tour", DiffMode::Tour)), then)
+}
+
+fn held_switch_between(
+    (from, (name, to)): (DiffMode, (&str, DiffMode)),
+    then: impl FnOnce(&DesktopState, TabKey, &TabDescriptor),
+) -> (Result<(), String>, DiffMode) {
     let mut outcome = None;
     with_storage(|dir| {
         let hold: Arc<Mutex<Option<mpsc::Receiver<()>>>> = Arc::default();
@@ -695,13 +702,12 @@ fn held_switch(
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("{e}"));
         let tab = content_routes::working_tab(root.to_string_lossy().into_owned());
-        let key = load(&state, &tab, DiffMode::Unstaged);
+        let key = load(&state, &tab, from);
 
         let (release, held) = mpsc::channel();
         *hold.lock().unwrap_or_else(|e| panic!("{e}")) = Some(held);
         let switched = std::thread::scope(|scope| {
-            let switch = scope
-                .spawn(|| content_routes::set_tab_mode(&state, key, "tour", DiffMode::Tour, None));
+            let switch = scope.spawn(|| content_routes::set_tab_mode(&state, key, name, to, None));
             entered
                 .recv_timeout(WAIT)
                 .unwrap_or_else(|e| panic!("the switch never fetched: {e}"));
@@ -742,4 +748,25 @@ fn an_older_switch_is_not_sent_again_after_a_switch_back_to_the_shown_mode() {
     });
     assert_eq!(switched, Ok(()));
     assert_eq!(shown, DiffMode::Unstaged);
+}
+
+#[test]
+fn a_switch_back_to_the_shown_mode_overrides_an_older_switch_in_flight() {
+    let (switched, shown) = held_switch(|state, key, _| {
+        let back = content_routes::set_tab_mode(state, key, "unstaged", DiffMode::Unstaged, None);
+        assert_eq!(back, Ok(()));
+    });
+    assert_eq!(switched, Ok(()));
+    assert_eq!(shown, DiffMode::Unstaged);
+}
+
+#[test]
+fn a_tour_asked_while_the_switch_away_from_it_loads_stays_on_the_tour() {
+    let between = (DiffMode::Tour, ("unstaged", DiffMode::Unstaged));
+    let (switched, shown) = held_switch_between(between, |state, key, _| {
+        let back = content_routes::set_tab_mode(state, key, "tour", DiffMode::Tour, None);
+        assert_eq!(back, Ok(()));
+    });
+    assert_eq!(switched, Ok(()));
+    assert_eq!(shown, DiffMode::Tour);
 }
