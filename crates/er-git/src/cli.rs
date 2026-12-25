@@ -1,8 +1,14 @@
 use crate::blame::{BlameRequest, LineAttribution};
 use crate::error::GitError;
-use crate::status::{CommitInfo, Worktree};
+use crate::status::{CommitInfo, NumStat, Worktree};
 use crate::tree::TreeFile;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
+
+const LINE_COUNT_PATHS_PER_LISTING: usize = 500;
+const LINE_COUNT_CACHE_LIMIT: usize = 100_000;
+
+static LINE_COUNTS: Mutex<BTreeMap<String, Option<u64>>> = Mutex::new(BTreeMap::new());
 
 pub trait Git: Send + Sync {
     fn repo_root_cwd(&self) -> Result<String, GitError>;
@@ -93,6 +99,20 @@ pub trait Git: Send + Sync {
         rev: &str,
         max_bytes: usize,
     ) -> Result<Vec<TreeFile>, GitError>;
+    fn line_counts_at(
+        &self,
+        root: &str,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, u64>, GitError>;
+    fn diff_numstat(
+        &self,
+        root: &str,
+        from: &str,
+        to: &str,
+        pathspecs: &[String],
+    ) -> Result<Vec<NumStat>, GitError>;
+    fn is_ancestor(&self, root: &str, a: &str, b: &str) -> Result<bool, GitError>;
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String>;
 
@@ -305,6 +325,79 @@ impl Git for CliGit {
         max_bytes: usize,
     ) -> Result<Vec<TreeFile>, GitError> {
         crate::tree::git_regular_files_at(root, rev, max_bytes)
+    }
+
+    fn line_counts_at(
+        &self,
+        root: &str,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, u64>, GitError> {
+        if paths.is_empty()
+            && self
+                .rev_parse_verify(root, &format!("{rev}^{{tree}}"))?
+                .is_none()
+        {
+            return Err(GitError::Failed {
+                context: "Revision could not be listed".into(),
+                stderr: String::new(),
+            });
+        }
+        let mut oids = HashMap::new();
+        for chunk in paths.chunks(LINE_COUNT_PATHS_PER_LISTING) {
+            let entries = crate::status::git_tree_entries_at(root, rev, chunk)?;
+            oids.extend(
+                entries
+                    .into_iter()
+                    .filter(|entry| entry.kind == "blob")
+                    .map(|entry| (entry.path, entry.oid)),
+            );
+        }
+        let mut known: BTreeMap<&str, Option<u64>> = BTreeMap::new();
+        let mut unread: HashSet<&str> = HashSet::new();
+        {
+            let cache = LINE_COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+            for oid in oids.values() {
+                match cache.get(oid) {
+                    Some(lines) => {
+                        known.insert(oid, *lines);
+                    }
+                    None => {
+                        unread.insert(oid);
+                    }
+                }
+            }
+        }
+        let unread: Vec<&str> = unread.into_iter().collect();
+        let read = crate::status::git_line_counts_of_blobs(root, &unread)?;
+        let counts = paths
+            .iter()
+            .filter_map(|path| {
+                let oid = oids.get(path)?;
+                let lines = read.get(oid).or_else(|| known.get(oid.as_str()))?;
+                Some((path.clone(), (*lines)?))
+            })
+            .collect();
+        let mut cache = LINE_COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.len() + read.len() > LINE_COUNT_CACHE_LIMIT {
+            cache.clear();
+        }
+        cache.extend(read);
+        Ok(counts)
+    }
+
+    fn diff_numstat(
+        &self,
+        root: &str,
+        from: &str,
+        to: &str,
+        pathspecs: &[String],
+    ) -> Result<Vec<NumStat>, GitError> {
+        crate::status::git_diff_numstat(root, from, to, pathspecs)
+    }
+
+    fn is_ancestor(&self, root: &str, a: &str, b: &str) -> Result<bool, GitError> {
+        crate::status::git_is_ancestor(root, a, b)
     }
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {
@@ -655,5 +748,243 @@ mod tests {
         assert_eq!(parts.next().map(str::len), Some(40), "{out}");
         assert_eq!(parts.next(), Some("refs/heads/feature"), "{out}");
         assert_eq!(parts.next(), None, "{out}");
+    }
+
+    fn commit_all(root: &std::path::Path, message: &str) -> String {
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", message]);
+        git(root, &["rev-parse", "HEAD"])
+    }
+
+    fn write(root: &std::path::Path, path: &str, content: &[u8]) {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    }
+
+    fn ledger_repo() -> (tempfile::TempDir, String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["config", "user.email", "t@northwind.test"]);
+        git(root, &["config", "user.name", "Tests"]);
+        write(root, "ledger/entry.rs", b"debit\ncredit\nbalance\nclose\n");
+        write(root, "ledger/month end.md", b"close the books\n");
+        write(root, "ledger/logo.bin", b"\0\x01northwind");
+        let before = commit_all(root, "base");
+        git(root, &["mv", "ledger/entry.rs", "ledger/posting.rs"]);
+        write(
+            root,
+            "ledger/posting.rs",
+            b"debit\ncredit\nbalance\nreopen\n",
+        );
+        write(
+            root,
+            "ledger/month end.md",
+            b"close the books\nfile the return",
+        );
+        write(root, "ledger/logo.bin", b"\0\x02northwind");
+        let after = commit_all(root, "change");
+        (dir, before, after)
+    }
+
+    fn stat(path: &str, old_path: Option<&str>, added: u64, removed: u64) -> NumStat {
+        NumStat {
+            path: path.into(),
+            old_path: old_path.map(Into::into),
+            added,
+            removed,
+            binary: false,
+        }
+    }
+
+    #[test]
+    fn diff_numstat_reports_renames_binaries_and_paths_with_spaces() {
+        let (dir, before, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        let mut stats = CliGit.diff_numstat(root, &before, &after, &[]).unwrap();
+        stats.sort_by(|a, b| a.path.cmp(&b.path));
+
+        assert_eq!(
+            stats,
+            vec![
+                NumStat {
+                    binary: true,
+                    ..stat("ledger/logo.bin", None, 0, 0)
+                },
+                stat("ledger/month end.md", None, 1, 0),
+                stat("ledger/posting.rs", Some("ledger/entry.rs"), 1, 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn diff_numstat_is_limited_to_the_pathspecs() {
+        let (dir, before, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        let stats = CliGit
+            .diff_numstat(root, &before, &after, &["ledger/month end.md".into()])
+            .unwrap();
+
+        assert_eq!(stats, vec![stat("ledger/month end.md", None, 1, 0)]);
+    }
+
+    #[test]
+    fn diff_numstat_and_the_other_reads_fail_on_a_missing_commit() {
+        let (dir, _, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+        let missing = "0123456789012345678901234567890123456789";
+
+        for rev in [missing, "--output=stolen", ""] {
+            assert!(CliGit.diff_numstat(root, rev, &after, &[]).is_err());
+            assert!(CliGit.diff_numstat(root, &after, rev, &[]).is_err());
+            assert!(CliGit.is_ancestor(root, rev, &after).is_err());
+            assert!(CliGit
+                .line_counts_at(root, rev, &["ledger/posting.rs".into()])
+                .is_err());
+            assert!(CliGit.line_counts_at(root, rev, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn line_counts_at_counts_text_blobs_at_the_revision() {
+        let (dir, before, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+        let paths: Vec<String> = [
+            "ledger/entry.rs",
+            "ledger/month end.md",
+            "ledger/logo.bin",
+            "ledger/absent.rs",
+        ]
+        .map(String::from)
+        .into();
+
+        let old = CliGit.line_counts_at(root, &before, &paths).unwrap();
+        let new = CliGit.line_counts_at(root, &after, &paths).unwrap();
+
+        assert_eq!(
+            old,
+            HashMap::from([
+                ("ledger/entry.rs".to_string(), 4),
+                ("ledger/month end.md".to_string(), 1),
+            ])
+        );
+        assert_eq!(new, HashMap::from([("ledger/month end.md".to_string(), 2)]));
+    }
+
+    #[test]
+    fn line_counts_at_skips_a_directory_asked_for_alone() {
+        let (dir, _, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        let counts = CliGit
+            .line_counts_at(root, &after, &["ledger".into()])
+            .unwrap();
+
+        assert_eq!(counts, HashMap::new());
+        assert_eq!(
+            CliGit.line_counts_at(root, &after, &[]).unwrap(),
+            HashMap::new()
+        );
+    }
+
+    #[test]
+    fn line_counts_at_skips_a_submodule() {
+        let (dir, _, after) = ledger_repo();
+        let root = dir.path();
+        let cacheinfo = format!("160000,{},vendor/kit", "1".repeat(40));
+        git(root, &["update-index", "--add", "--cacheinfo", &cacheinfo]);
+        git(root, &["commit", "-q", "-m", "submodule"]);
+        let head = git(root, &["rev-parse", "HEAD"]);
+        let root = root.to_str().unwrap();
+
+        let stats = CliGit.diff_numstat(root, &after, &head, &[]).unwrap();
+        let counts = CliGit
+            .line_counts_at(
+                root,
+                &head,
+                &["vendor/kit".into(), "ledger/month end.md".into()],
+            )
+            .unwrap();
+
+        assert_eq!(stats, vec![stat("vendor/kit", None, 1, 0)]);
+        assert_eq!(
+            counts,
+            HashMap::from([("ledger/month end.md".to_string(), 2)])
+        );
+    }
+
+    #[test]
+    fn line_counts_at_leaves_out_a_blob_over_the_size_cap() {
+        let (dir, _, _) = ledger_repo();
+        let root = dir.path();
+        write(
+            root,
+            "ledger/export.csv",
+            "1,debit\n".repeat(600_000).as_bytes(),
+        );
+        let head = commit_all(root, "export");
+        let paths = [
+            "ledger/export.csv".to_string(),
+            "ledger/month end.md".to_string(),
+        ];
+
+        let counts = CliGit
+            .line_counts_at(root.to_str().unwrap(), &head, &paths)
+            .unwrap();
+
+        assert_eq!(
+            counts,
+            HashMap::from([("ledger/month end.md".to_string(), 2)])
+        );
+    }
+
+    #[test]
+    fn diff_numstat_takes_git_pathspecs_and_literal_magic() {
+        let (dir, before, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        let glob = CliGit
+            .diff_numstat(root, &before, &after, &["ledger/*.md".into()])
+            .unwrap();
+        let literal = CliGit
+            .diff_numstat(root, &before, &after, &[":(literal)ledger/*.md".into()])
+            .unwrap();
+
+        assert_eq!(glob, vec![stat("ledger/month end.md", None, 1, 0)]);
+        assert_eq!(literal, Vec::new());
+    }
+
+    #[test]
+    fn line_counts_at_reads_each_blob_once() {
+        let (dir, _, _) = ledger_repo();
+        let root = dir.path();
+        write(root, "ledger/once.txt", b"read once\nthen remembered\n");
+        let head = commit_all(root, "once");
+        let oid = git(root, &["rev-parse", "HEAD:ledger/once.txt"]);
+        let root_path = root.to_str().unwrap();
+        let paths = ["ledger/once.txt".to_string()];
+        let first = CliGit.line_counts_at(root_path, &head, &paths).unwrap();
+
+        let (fan, rest) = oid.split_at(2);
+        std::fs::remove_file(root.join(".git/objects").join(fan).join(rest)).unwrap();
+
+        assert_eq!(
+            CliGit.line_counts_at(root_path, &head, &paths).unwrap(),
+            first
+        );
+        assert_eq!(first.get("ledger/once.txt"), Some(&2));
+    }
+
+    #[test]
+    fn is_ancestor_follows_history_one_way() {
+        let (dir, before, after) = ledger_repo();
+        let root = dir.path().to_str().unwrap();
+
+        assert!(CliGit.is_ancestor(root, &before, &after).unwrap());
+        assert!(CliGit.is_ancestor(root, &after, &after).unwrap());
+        assert!(!CliGit.is_ancestor(root, &after, &before).unwrap());
     }
 }
