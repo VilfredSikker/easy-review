@@ -21,6 +21,7 @@ export const annotationStrip = new AnnotationStrip({
   exitAnnotate: (tab) => {
     void browser.setAnnotateMode(false, tab);
   },
+  afterLayout: () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
 });
 
 $effect.root(() => {

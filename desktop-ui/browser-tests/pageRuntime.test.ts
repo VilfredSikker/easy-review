@@ -12,6 +12,7 @@ const extra: Record<string, string> = {
   "/leaky.html": `<!doctype html><body style="margin:0"><form id="leaky"><a id="next" href="/reset?email=ada%40northwind.test&amp;sig=f00d#access_token=zzz9">Reset</a><img id="pic" alt="avatar" src="/avatar.png?expires=1&amp;signature=c0ffee" srcset="/a.png?t=5eed 1x, /b.png?ab12cd 2x"><a id="bare" href="/share?9f8e7d6c" ping="/track?u=b1ab">Share</a><button id="key" aria-label="Copy deploy key d3adbeef" role="button">Copy</button><textarea id="note">hunter2-northwind</textarea></form></body>`,
   "/later.html": `<!doctype html><body style="margin:0"><main id="app"></main></body>`,
   "/tall.html": `<!doctype html><body style="margin:0"><div style="height:3000px"></div><p id="far">Far ledger entry</p><div style="height:3000px"></div></body>`,
+  "/capture.html": `<!doctype html><body style="margin:0"><button id="pay" style="margin:120px 0 0 80px">Pay invoice</button><button id="void" style="margin:0 0 0 40px">Void</button><div style="height:3000px"></div></body>`,
   "/layer.html": `<!doctype html><body style="margin:0"><div id="pop" popover="manual" style="inset:0;width:100vw;height:100vh;margin:0">Page popover</div><button id="under">Under</button></body>`,
 };
 
@@ -775,5 +776,103 @@ describe("scrolling to a marker", () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await receive({ v: 1, kind: "scroll_to_marker", doc: "4.2", payload: { id: "ui-far" } });
     expect(await until(inView)).toBe(true);
+  });
+});
+
+describe("capture mode", () => {
+  const visible = () =>
+    page.evaluate(() => {
+      const root = Reflect.get(window, "__erRoot") as ShadowRoot;
+      const parts = Array.from(root.children).filter((child) => getComputedStyle(child).display !== "none");
+      return {
+        labels: parts.filter((child) => child.textContent !== "").map((child) => child.textContent),
+        hover: parts.some((child) => getComputedStyle(child).borderTopColor === "rgba(99, 179, 237, 0.9)"),
+        cursor: parts.map((child) => getComputedStyle(child).cursor).filter((cursor) => cursor !== "auto"),
+      };
+    });
+  const ready = async (req: string) => (await sent()).filter((m) => m.kind === "capture_ready" && Reflect.get(m, "req") === req);
+  const prepare = (req: string, number: number, doc = "4.2") => receive({ v: 1, kind: "prepare_capture", doc, payload: { req, number } });
+
+  async function capturePage() {
+    await page.close();
+    page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    await page.addInitScript({ content: openShadows });
+    await page.addInitScript({ content: source });
+    await open("/capture.html");
+    const saved = await selectedLocator("#void");
+    await markers([{ id: "ann-void", number: 1, locator: saved }]);
+    await clickAt("#pay");
+    await clear();
+    const box = await page.locator("#void").boundingBox();
+    if (box) await page.mouse.move(box.x + 2, box.y + 2);
+    await settle();
+  }
+
+  it("hides the hover box, the cursor and every other marker, then replies with the page's geometry", async () => {
+    await capturePage();
+    const before = await visible();
+    expect(before.labels.sort()).toEqual(["1", "new"]);
+    expect(before.hover).toBe(true);
+    expect(before.cursor).toContain("crosshair");
+    await prepare("cap-1", 4);
+    expect(await until(async () => (await ready("cap-1")).length === 1)).toBe(true);
+    const during = await visible();
+    expect(during.labels).toEqual(["4"]);
+    expect(during.hover).toBe(false);
+    expect(during.cursor).not.toContain("crosshair");
+    const reply = (await ready("cap-1"))[0];
+    const payload = reply.payload as Record<string, unknown>;
+    expect(reply.doc).toBe("4.2");
+    expect(payload.skip).toBeNull();
+    const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    expect(payload.viewport).toEqual(size);
+    near(payload.target_rect as Target["rect"], await page.locator("#pay").boundingBox());
+    const marker = payload.marker_rect as Target["rect"];
+    expect(marker.width).toBeGreaterThan(0);
+    expect(typeof payload.geometry_rev).toBe("number");
+    expect(payload.scale).toBe(await page.evaluate(() => devicePixelRatio));
+  });
+
+  it("restores the page on clear_capture for its own request only", async () => {
+    await capturePage();
+    await prepare("cap-2", 4);
+    expect(await until(async () => (await ready("cap-2")).length === 1)).toBe(true);
+    await receive({ v: 1, kind: "clear_capture", payload: { req: "cap-other" } });
+    await settle();
+    expect((await visible()).labels).toEqual(["4"]);
+    await receive({ v: 1, kind: "clear_capture", payload: { req: "cap-2" } });
+    await settle();
+    const after = await visible();
+    expect(after.labels.sort()).toEqual(["1", "new"]);
+    expect(after.cursor).toContain("crosshair");
+  });
+
+  it("bumps geometry_rev when the page scrolls during a capture", async () => {
+    await capturePage();
+    await prepare("cap-3", 2);
+    expect(await until(async () => (await ready("cap-3")).length === 1)).toBe(true);
+    const first = (await ready("cap-3"))[0].payload.geometry_rev as number;
+    await prepare("cap-3", 2);
+    expect(await until(async () => (await ready("cap-3")).length === 2)).toBe(true);
+    expect((await ready("cap-3"))[1].payload.geometry_rev).toBe(first);
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await settle();
+    await prepare("cap-3", 2);
+    expect(await until(async () => (await ready("cap-3")).length === 3)).toBe(true);
+    expect((await ready("cap-3"))[2].payload.geometry_rev as number).toBeGreaterThan(first);
+  });
+
+  it("skips a target that is off screen and ignores a capture for another document", async () => {
+    await capturePage();
+    await prepare("cap-4", 1, "4.1");
+    await settle();
+    await settle();
+    expect(await ready("cap-4")).toEqual([]);
+    expect((await visible()).labels.sort()).toEqual(["1", "new"]);
+    await page.evaluate(() => window.scrollTo(0, 2000));
+    await settle();
+    await prepare("cap-5", 1);
+    expect(await until(async () => (await ready("cap-5")).length === 1)).toBe(true);
+    expect((await ready("cap-5"))[0].payload.skip).toBe("offscreen");
   });
 });

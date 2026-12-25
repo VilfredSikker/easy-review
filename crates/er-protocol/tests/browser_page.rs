@@ -355,3 +355,71 @@ fn a_tab_field_in_the_payload_is_ignored() {
     };
     assert_eq!(decode_page_message(raw), Ok(expected));
 }
+
+fn capture_ready(payload: &str) -> String {
+    format!(r#"{{"kind":"capture_ready","v":1,"doc":"doc-1","req":"cap-1","payload":{payload}}}"#)
+}
+
+fn capture_payload(scale: &str, geometry_rev: &str, skip: &str) -> String {
+    format!(
+        r#"{{"target_rect":{},"marker_rect":{},"viewport":{{"width":800,"height":600}},"scroll":{{"x":0,"y":0}},"scale":{scale},"zoom":1,"geometry_rev":{geometry_rev},"skip":{skip}}}"#,
+        rect(1.0, 2.0, 30.0, 40.0),
+        rect(2.0, 3.0, 10.0, 10.0)
+    )
+}
+
+#[test]
+fn capture_ready_is_bounded() {
+    let good = capture_ready(&capture_payload("2", "7", "null"));
+    assert!(decode_page_message(&good).is_ok(), "{good}");
+    let skipped = capture_ready(&capture_payload("2", "7", r#""offscreen""#));
+    assert!(matches!(
+        decode_page_message(&skipped),
+        Ok(PageMessage::CaptureReady { payload, .. }) if payload.skip.as_deref() == Some("offscreen")
+    ));
+    let long_skip = format!(r#""{}""#, "x".repeat(MAX_STRING_BYTES + 1));
+    let long_req = format!(
+        r#"{{"kind":"capture_ready","v":1,"doc":"doc-1","req":"{}","payload":{}}}"#,
+        "x".repeat(MAX_STRING_BYTES + 1),
+        capture_payload("2", "7", "null")
+    );
+    for (raw, reason) in [
+        (
+            capture_ready(&capture_payload("-1", "7", "null")),
+            "negative scale",
+        ),
+        (
+            capture_ready(&capture_payload("1e9", "7", "null")),
+            "huge scale",
+        ),
+        (
+            capture_ready(&capture_payload("2", "-1", "null")),
+            "negative rev",
+        ),
+        (
+            capture_ready(&capture_payload("2", "1.5", "null")),
+            "fractional rev",
+        ),
+        (
+            capture_ready(&capture_payload("2", "7", &long_skip)),
+            "long skip",
+        ),
+        (
+            capture_ready(&capture_payload("2", "7", "3")),
+            "skip not text",
+        ),
+        (long_req, "long req"),
+        (
+            capture_ready(&capture_payload("2", "7", "null").replace(r#""zoom":1,"#, "")),
+            "no zoom",
+        ),
+        (
+            capture_ready(
+                &capture_payload("2", "7", "null").replace(r#""width":800"#, r#""width":-800"#),
+            ),
+            "negative viewport",
+        ),
+    ] {
+        assert!(decode_page_message(&raw).is_err(), "{reason}: {raw}");
+    }
+}

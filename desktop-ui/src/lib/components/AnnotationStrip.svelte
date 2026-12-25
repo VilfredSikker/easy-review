@@ -1,6 +1,16 @@
 <script lang="ts">
   import { annotationStrip } from "$lib/stores/annotationStrip.svelte";
-  import { MAX_NOTE_BYTES, STRIP_HINT, noteBytes, targetLabel, targetLost } from "$lib/annotationStrip";
+  import {
+    MAX_NOTE_BYTES,
+    STRIP_HINT,
+    canRecapture,
+    canRemoveImage,
+    imageView,
+    noteBytes,
+    targetLabel,
+    targetLost,
+  } from "$lib/annotationStrip";
+  import { readDraftImage } from "$lib/stores/annotationReads";
   import { registerAnnotationStripDismiss } from "$lib/stores/keyboard";
   import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -21,6 +31,22 @@
   const expanded = $derived(draft !== null && !strip.collapsed);
   const lost = $derived(targetLost(strip.targetState));
   const leftover = $derived(draft === null && text !== "");
+  const image = $derived(imageView(draft?.image));
+  let previews = $state<Record<string, string>>({});
+
+  $effect(() => {
+    if (image.kind !== "preview" || previews[image.assetId] !== undefined) return;
+    const assetId = image.assetId;
+    readDraftImage(tab, assetId).then(
+      (url) => {
+        previews = { [assetId]: url };
+      },
+      () => {
+        previews = { [assetId]: "" };
+      },
+    );
+  });
+
   const saveLabel = $derived.by(() => {
     if (strip.saving) return "Saving…";
     return strip.error ? "Retry" : "Save";
@@ -122,6 +148,51 @@
         aria-label="Note"
         data-testid="strip-note"
       ></textarea>
+      <div class="flex items-center gap-2 min-w-0" data-testid="strip-image">
+        {#if image.kind === "preview"}
+          {#if previews[image.assetId]}
+            <img
+              src={previews[image.assetId]}
+              alt="Screenshot of the target"
+              class="max-h-24 max-w-[50%] rounded border border-hairline object-contain"
+              data-testid="strip-preview"
+            />
+          {:else}
+            <span class="text-muted">Loading screenshot…</span>
+          {/if}
+        {:else if image.kind === "capturing"}
+          <span class="text-muted" role="status">Taking screenshot…</span>
+        {:else if image.kind === "unavailable"}
+          <span class="text-muted truncate min-w-0" role="status" data-testid="strip-image-reason">No screenshot: {image.reason}</span>
+        {:else if image.kind === "unsupported"}
+          <span class="text-muted truncate min-w-0" role="status" data-testid="strip-image-unsupported">{image.reason}</span>
+        {:else}
+          <span class="text-muted">No screenshot</span>
+        {/if}
+        <span class="flex-1"></span>
+        {#if canRemoveImage(image)}
+          <button
+            type="button"
+            class="px-2 py-0.5 rounded hover:bg-hover text-muted hover:text-fg shrink-0 disabled:opacity-40"
+            onclick={() => void annotationStrip.removeImage(tab, draft)}
+            disabled={strip.saving}
+            data-testid="strip-remove-image"
+          >
+            Remove image
+          </button>
+        {/if}
+        {#if canRecapture(image)}
+          <button
+            type="button"
+            class="px-2 py-0.5 rounded hover:bg-hover text-muted hover:text-fg shrink-0 disabled:opacity-40"
+            onclick={() => void annotationStrip.recapture(tab, draft)}
+            disabled={strip.saving}
+            data-testid="strip-recapture"
+          >
+            Recapture
+          </button>
+        {/if}
+      </div>
       {#if strip.error}
         <div class="text-error" role="alert" data-testid="strip-error">{strip.error}</div>
       {/if}

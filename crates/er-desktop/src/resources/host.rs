@@ -434,6 +434,8 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::AddUiAnnotation { .. }
         | Command::OpenBrowserDraft { .. }
         | Command::DiscardBrowserDraft { .. }
+        | Command::CaptureBrowserDraft { .. }
+        | Command::RemoveBrowserDraftImage { .. }
         | Command::SaveBrowserDraft { .. }
         | Command::SaveAnnotationScreenshot { .. }
         | Command::DeleteUiAnnotation { .. }

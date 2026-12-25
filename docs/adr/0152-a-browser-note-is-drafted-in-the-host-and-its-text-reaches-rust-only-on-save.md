@@ -5,6 +5,7 @@ _Area: front-ends._
 _Supersedes ADR 0128._
 
 _Amends ADR 0151._
+_Amended by ADR 0153: a draft now carries a screenshot the host takes._
 
 A selection in the review page opens a draft, and the reviewer types the note in the annotation strip under the page, in the main webview. The page never sees the text (ADR 0151). The shell keeps the text per tab, outside any component, so a draft survives a page switch. Rust holds only the draft's target in the tab's view state (`crates/er-desktop/src/browser_drafts.rs`). It refuses a draft whose generation and document are not the page's current ones, and drops it when the page moves to another document. The text is sent once, with `save_browser_draft`, so nothing about the note crosses IPC per keystroke. Rust refuses a note that is empty or over 8 KiB. It also refuses one saved after the painted view changed (ADR 0081), and then keeps the draft so the reviewer can return to that view and save. Each draft carries a `client_id` minted in Rust, and the save stores it on the note in `browser-annotations.json` (ADR 0150). An add whose `client_id` is already stored returns that row instead of writing a second one, so a retried save stores one note. If the reply is lost, the strip looks the note up by that `client_id` before it offers Retry.
 

@@ -42,6 +42,7 @@ export type { BrowserAnnotationStatus } from "./protocol/generated/BrowserAnnota
 export type { BrowserAnnotationTarget } from "./protocol/generated/BrowserAnnotationTarget";
 export type { BrowserAnnotationTargetKind } from "./protocol/generated/BrowserAnnotationTargetKind";
 export type { BrowserAsset } from "./protocol/generated/BrowserAsset";
+export type { BrowserDraftImage } from "./protocol/generated/BrowserDraftImage";
 export type { BrowserDraftTarget } from "./protocol/generated/BrowserDraftTarget";
 export type { BrowserDraftView } from "./protocol/generated/BrowserDraftView";
 export type { BrowserLayout } from "./protocol/generated/BrowserLayout";
@@ -61,6 +62,7 @@ export type { CategoryDismissals } from "./protocol/generated/CategoryDismissals
 export type { CheckRun } from "./protocol/generated/CheckRun";
 export type { Checklist } from "./protocol/generated/Checklist";
 export type { ChecklistItem } from "./protocol/generated/ChecklistItem";
+export type { ClearCapturePayload } from "./protocol/generated/ClearCapturePayload";
 export type { CodeLine } from "./protocol/generated/CodeLine";
 export type { Command } from "./protocol/generated/Command";
 export type { CommitRow } from "./protocol/generated/CommitRow";
@@ -141,6 +143,7 @@ export type { PrOpenHint } from "./protocol/generated/PrOpenHint";
 export type { PrRow } from "./protocol/generated/PrRow";
 export type { PrStatus } from "./protocol/generated/PrStatus";
 export type { PrTarget } from "./protocol/generated/PrTarget";
+export type { PrepareCapturePayload } from "./protocol/generated/PrepareCapturePayload";
 export type { Project } from "./protocol/generated/Project";
 export type { ProjectPrs } from "./protocol/generated/ProjectPrs";
 export type { ProjectReviewSettingsPatch } from "./protocol/generated/ProjectReviewSettingsPatch";

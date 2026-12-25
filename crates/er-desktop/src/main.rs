@@ -773,6 +773,7 @@ fn main() {
         )
         .manage(desktop)
         .manage(BrowserWebviewState::default())
+        .manage(er_desktop::browser_draft_capture::CaptureInbox::default())
         .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
         .manage(app_shortcuts::AppShortcutRelay::default())
         .manage(browsers)

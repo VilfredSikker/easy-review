@@ -2,6 +2,7 @@ import { SvelteMap } from "svelte/reactivity";
 import type { Ack } from "$lib/protocol/generated/Ack";
 import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
 import type { BrowserAnchorState } from "$lib/protocol/generated/BrowserAnchorState";
+import type { BrowserDraftImage } from "$lib/protocol/generated/BrowserDraftImage";
 import type { BrowserDraftTarget } from "$lib/protocol/generated/BrowserDraftTarget";
 import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView";
 import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
@@ -14,6 +15,7 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 export const MAX_NOTE_BYTES = 8 * 1024;
 export const SELECTION_ANCHOR = "selection";
 export const STRIP_HINT = "Click to select, drag for a region, hold Space to use the page";
+export const UNSUPPORTED_TEXT = "Screenshot unavailable on this platform";
 
 const encoder = new TextEncoder();
 
@@ -58,6 +60,36 @@ export function targetLost(state: BrowserAnchorState | null): boolean {
   return state === "missing" || state === "ambiguous";
 }
 
+export type ImageView =
+  | { kind: "none" }
+  | { kind: "capturing" }
+  | { kind: "preview"; assetId: string; width: number; height: number }
+  | { kind: "unavailable"; reason: string }
+  | { kind: "unsupported"; reason: string };
+
+export function imageView(image: BrowserDraftImage | undefined): ImageView {
+  switch (image?.status) {
+    case "capturing":
+      return { kind: "capturing" };
+    case "captured":
+      return { kind: "preview", assetId: image.asset_id, width: image.width, height: image.height };
+    case "unavailable":
+      return { kind: "unavailable", reason: image.reason };
+    case "unsupported":
+      return { kind: "unsupported", reason: UNSUPPORTED_TEXT };
+    default:
+      return { kind: "none" };
+  }
+}
+
+export function canRecapture(view: ImageView): boolean {
+  return view.kind === "preview" || view.kind === "unavailable" || view.kind === "none";
+}
+
+export function canRemoveImage(view: ImageView): boolean {
+  return view.kind === "preview";
+}
+
 export type StripTab = {
   collapsed: boolean;
   replacing: { target: BrowserDraftTarget; generation: number; document: number } | null;
@@ -97,6 +129,7 @@ export interface StripDeps {
   focusShell: () => Promise<void>;
   clearSelection: (tab: TabKey) => void;
   exitAnnotate: (tab: TabKey) => void;
+  afterLayout?: () => Promise<void>;
   saveTimeoutMs?: number;
 }
 
@@ -166,6 +199,7 @@ export class AnnotationStrip {
     const view = this.deps.painted(tab);
     if (view === null) return "refused";
     this.patch(tab, { opening: true });
+    let opened: string | null;
     try {
       const ack = await this.deps.send({
         kind: "open_browser_draft",
@@ -177,6 +211,7 @@ export class AnnotationStrip {
         replace,
       });
       await this.settled(ack);
+      opened = ack.created;
     } catch (e) {
       console.warn("[er] the note did not open", errorText(e));
       this.patch(tab, { opening: false, replacing: null });
@@ -186,7 +221,35 @@ export class AnnotationStrip {
     const focus = this.state(tab).focus + (take ? 1 : 0);
     this.patch(tab, { ...IDLE, targetState: "resolved", focus });
     if (take) await this.deps.focusShell().catch(() => {});
+    if (opened !== null) void this.capture(tab, opened);
     return "opened";
+  }
+
+  async capture(tab: TabKey, draft: string): Promise<boolean> {
+    try {
+      await (this.deps.afterLayout?.() ?? Promise.resolve());
+      await this.settled(await this.deps.send({ kind: "capture_browser_draft", tab, draft }));
+      return true;
+    } catch (e) {
+      console.warn("[er] the screenshot did not start", errorText(e));
+      return false;
+    }
+  }
+
+  async recapture(tab: TabKey, draft: BrowserDraftView): Promise<boolean> {
+    if (!canRecapture(imageView(draft.image))) return false;
+    return this.capture(tab, draft.draft);
+  }
+
+  async removeImage(tab: TabKey, draft: BrowserDraftView): Promise<boolean> {
+    if (!canRemoveImage(imageView(draft.image))) return false;
+    try {
+      await this.settled(await this.deps.send({ kind: "remove_browser_draft_image", tab, draft: draft.draft }));
+      return true;
+    } catch (e) {
+      console.warn("[er] the screenshot was not removed", errorText(e));
+      return false;
+    }
   }
 
   async replace(tab: TabKey): Promise<"opened" | "refused"> {

@@ -187,11 +187,18 @@ fn eight_bit(image: DynamicImage) -> DynamicImage {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crop {
+    pub asset: PngAsset,
+    pub region: PixelRect,
+    pub scale: f64,
+}
+
 pub fn crop_snapshot(
     png: &[u8],
     geometry: &CaptureGeometry,
     id: AssetId,
-) -> Result<PngAsset, CaptureError> {
+) -> Result<Crop, CaptureError> {
     let image = decode(png)?;
     let region = crop_region(geometry, image.width(), image.height())?;
     let cropped = image.crop_imm(region.x, region.y, region.width, region.height);
@@ -201,7 +208,12 @@ pub fn crop_snapshot(
     } else {
         cropped.resize_exact(width, height, FilterType::Triangle)
     };
-    encode(&eight_bit(fitted), id)
+    let asset = encode(&eight_bit(fitted), id)?;
+    Ok(Crop {
+        asset,
+        region,
+        scale: f64::from(image.width()) / geometry.viewport.width,
+    })
 }
 
 fn encode(image: &DynamicImage, id: AssetId) -> Result<PngAsset, CaptureError> {
@@ -467,7 +479,10 @@ mod tests {
 
     #[test]
     fn crop_snapshot_returns_a_png_asset_of_the_cropped_size() {
-        let asset = crop_snapshot(&snapshot_png(2000, 1600), &centred(), id()).unwrap();
+        let crop = crop_snapshot(&snapshot_png(2000, 1600), &centred(), id()).unwrap();
+        assert_eq!(crop.region, crop_region(&centred(), 2000, 1600).unwrap());
+        assert!((crop.scale - 2.0).abs() < f64::EPSILON);
+        let asset = crop.asset;
         assert_eq!((asset.width(), asset.height()), (348, 248));
         assert_eq!(asset.id(), &id());
         let decoded = image::load_from_memory_with_format(asset.bytes(), ImageFormat::Png)
@@ -486,7 +501,9 @@ mod tests {
             rect(0.0, 0.0, 20.0, 20.0),
             1000.0,
         );
-        let asset = crop_snapshot(&snapshot_png(2560, 2048), &whole, id()).unwrap();
+        let asset = crop_snapshot(&snapshot_png(2560, 2048), &whole, id())
+            .unwrap()
+            .asset;
         assert_eq!((asset.width(), asset.height()), (1280, 1024));
     }
 
@@ -586,7 +603,9 @@ mod tests {
 
     #[test]
     fn an_opaque_crop_is_encoded_as_8_bit_rgb() {
-        let asset = crop_snapshot(&snapshot_png(1000, 800), &centred(), id()).unwrap();
+        let asset = crop_snapshot(&snapshot_png(1000, 800), &centred(), id())
+            .unwrap()
+            .asset;
         assert_eq!(color_of(&asset), image::ColorType::Rgb8);
     }
 
@@ -594,7 +613,7 @@ mod tests {
     fn a_translucent_crop_keeps_its_alpha_at_8_bits() {
         let image = RgbaImage::from_fn(1000, 800, |_, _| Rgba([10, 20, 30, 128]));
         let png = png_of(DynamicImage::ImageRgba8(image));
-        let asset = crop_snapshot(&png, &centred(), id()).unwrap();
+        let asset = crop_snapshot(&png, &centred(), id()).unwrap().asset;
         assert_eq!(color_of(&asset), image::ColorType::Rgba8);
     }
 
@@ -605,7 +624,9 @@ mod tests {
             800,
             image::Rgba([1000u16, 2000, 3000, u16::MAX]),
         ));
-        let asset = crop_snapshot(&png_of(wide), &centred(), id()).unwrap();
+        let asset = crop_snapshot(&png_of(wide), &centred(), id())
+            .unwrap()
+            .asset;
         assert_eq!(color_of(&asset), image::ColorType::Rgb8);
     }
 

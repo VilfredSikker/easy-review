@@ -15,7 +15,7 @@ use er_service::front_end::TabKey;
 
 use er_protocol::BrowserDraftView;
 
-use crate::browser_drafts::{BrowserDrafts, DraftRefusal, OpenDraft};
+use crate::browser_drafts::{BrowserDrafts, CaptureTicket, DraftRefusal, HeldImage, OpenDraft};
 use crate::browser_nav::{NavEvent, NavState};
 
 /// Shared handle in `DesktopState`.
@@ -143,6 +143,33 @@ impl DesktopViewState {
 
     pub fn discard_draft(&mut self, key: TabKey, draft: &str) -> Option<u64> {
         self.drafts.discard(key, draft).then(|| self.touch(key))
+    }
+
+    pub fn begin_capture(
+        &mut self,
+        key: TabKey,
+        draft: &str,
+        supported: bool,
+    ) -> Result<(Option<CaptureTicket>, u64), DraftRefusal> {
+        let ticket = self.drafts.begin_capture(key, draft, supported)?;
+        Ok((ticket, self.touch(key)))
+    }
+
+    pub fn finish_capture(
+        &mut self,
+        key: TabKey,
+        ticket: &CaptureTicket,
+        outcome: Result<HeldImage, String>,
+    ) -> Option<u64> {
+        self.drafts
+            .finish_capture(key, ticket, outcome)
+            .then(|| self.touch(key))
+    }
+
+    pub fn remove_draft_image(&mut self, key: TabKey, draft: &str) -> Option<u64> {
+        self.drafts
+            .remove_image(key, draft)
+            .then(|| self.touch(key))
     }
 
     pub fn draft_stored(&mut self, key: TabKey, stored: &BrowserDraftView) -> u64 {

@@ -60,6 +60,7 @@
   const RESOLVE_MS = 100;
   const MATCH_LIMIT = 64;
   const SELECTION_ID = "selection";
+  const CAPTURE_LIMIT_MS = 8000;
   const encoder = new TextEncoder();
 
   const state = {
@@ -79,6 +80,8 @@
     pending: [],
     retries: 0,
     retryTimer: 0,
+    capture: null,
+    geometryRev: 0,
   };
 
   function bytes(text) {
@@ -103,12 +106,14 @@
     }
   }
 
-  function post(kind, payload) {
+  function post(kind, payload, req) {
     if (kind !== "hello" && state.doc === "") return false;
     if (state.pending.length >= PENDING_LIMIT && state.pending.shift().includes('"kind":"anchor_update"')) {
       forgetSent();
     }
-    state.pending.push(JSON.stringify({ v: VERSION, kind, doc: state.doc, payload }));
+    const envelope = { v: VERSION, kind, doc: state.doc, payload };
+    if (typeof req === "string") envelope.req = req;
+    state.pending.push(JSON.stringify(envelope));
     if (state.retryTimer === 0) flush();
     return true;
   }
@@ -613,18 +618,19 @@
 
   function draw() {
     state.frame = 0;
-    if (state.press && state.press.dragging) {
+    const capturing = state.capture !== null;
+    if (state.press && state.press.dragging && !capturing) {
       place(regionBox, state.press.rect);
     } else {
       place(regionBox, null);
     }
-    if (state.active && !state.suspended && !state.press && state.point) {
+    if (state.active && !state.suspended && !state.press && state.point && !capturing) {
       hoverAt(state.point.x, state.point.y);
     }
-    place(hoverBox, state.hover ? wireRect(topRect(state.hover.element, state.hover.frames)) : null);
+    place(hoverBox, state.hover && !capturing ? wireRect(topRect(state.hover.element, state.hover.frames)) : null);
     const rect = state.selection ? selectionRect(state.selection) : null;
     place(selectionBox, rect);
-    placeMarker(state.selection && state.selection.saved ? null : rect);
+    placeMarker(state.selection && state.selection.saved && !capturing ? null : rect);
     if (state.resolveDue) resolveMarkers();
     drawMarkers();
   }
@@ -742,7 +748,7 @@
         continue;
       }
       const rect = marker.state === "resolved" && marker.element ? wireRect(topRect(marker.element, marker.frames)) : null;
-      if (rect) {
+      if (rect && state.capture === null) {
         paint(marker.part, {
           display: "block",
           left: `${Math.max(0, rect.left + rect.width - 9)}px`,
@@ -1056,10 +1062,20 @@
     window.addEventListener(
       type,
       (event) => {
-        if (event.isTrusted) schedule();
+        if (!event.isTrusted) return;
+        bumpGeometry();
+        schedule();
       },
       { capture: true, passive: true },
     );
+  }
+
+  if (window.visualViewport) {
+    for (const type of ["scroll", "resize"]) {
+      window.visualViewport.addEventListener(type, (event) => {
+        if (event.isTrusted) bumpGeometry();
+      });
+    }
   }
 
   function reportLocation() {
@@ -1079,6 +1095,96 @@
     if (event.persisted) hello();
   });
   setInterval(reportLocation, LOCATION_POLL_MS);
+
+  function bumpGeometry() {
+    state.geometryRev += 1;
+  }
+
+  const captureWatcher = new MutationObserver((records) => {
+    const selection = state.selection;
+    const target = selection && selection.element;
+    if (state.capture === null || !target) return;
+    for (const record of records) {
+      const node = record.target;
+      if (node === host || host.contains(node)) continue;
+      if (node === target || target.contains(node) || node.contains(target)) {
+        bumpGeometry();
+        return;
+      }
+    }
+  });
+
+  function intersects(rect) {
+    return rect.left < innerWidth && rect.top < innerHeight && rect.left + rect.width > 0 && rect.top + rect.height > 0;
+  }
+
+  const NO_RECT = { left: 0, top: 0, width: 0, height: 0 };
+
+  function measureCapture() {
+    const rect = state.selection ? selectionRect(state.selection) : null;
+    let skip = null;
+    let markerRect = NO_RECT;
+    if (!state.selection) {
+      skip = "no_target";
+    } else if (!rect) {
+      skip = "target_missing";
+    } else if (!intersects(rect)) {
+      skip = "offscreen";
+    } else {
+      markerRect = wireRect(newMarker.getBoundingClientRect());
+    }
+    const scale = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+    const zoom = window.visualViewport && window.visualViewport.scale > 0 ? window.visualViewport.scale : 1;
+    const payload = {
+      target_rect: rect ? wireRect(rect) : NO_RECT,
+      marker_rect: markerRect,
+      viewport: { width: size(innerWidth), height: size(innerHeight) },
+      scroll: { x: coordinate(scrollX), y: coordinate(scrollY) },
+      scale: size(scale),
+      zoom: size(zoom),
+      geometry_rev: 0,
+      skip,
+    };
+    const shape = JSON.stringify([payload.target_rect, payload.marker_rect, payload.viewport, payload.scroll, scale, zoom]);
+    if (state.capture.shape !== null && state.capture.shape !== shape) bumpGeometry();
+    state.capture.shape = shape;
+    payload.geometry_rev = state.geometryRev;
+    return payload;
+  }
+
+  function prepareCapture(req, number) {
+    if (state.capture === null || state.capture.req !== req) {
+      if (state.capture !== null) clearTimeout(state.capture.timer);
+      state.capture = { req, shape: null, timer: 0 };
+      captureWatcher.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+    }
+    clearTimeout(state.capture.timer);
+    state.capture.timer = setTimeout(() => clearCapture(req), CAPTURE_LIMIT_MS);
+    newMarker.textContent = String(number);
+    layer.style.setProperty("cursor", "none", "important");
+    if (state.frame !== 0) {
+      cancelAnimationFrame(state.frame);
+      state.frame = 0;
+    }
+    draw();
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (state.capture === null || state.capture.req !== req) return;
+        draw();
+        post("capture_ready", measureCapture(), req);
+      }),
+    );
+  }
+
+  function clearCapture(req) {
+    if (state.capture === null || state.capture.req !== req) return;
+    clearTimeout(state.capture.timer);
+    state.capture = null;
+    captureWatcher.disconnect();
+    newMarker.textContent = "new";
+    layer.style.setProperty("cursor", "crosshair", "important");
+    schedule();
+  }
 
   function adopt(doc) {
     if (typeof doc !== "string" || doc === "" || doc === state.doc) return;
@@ -1105,6 +1211,21 @@
         break;
       case "reanchor":
         reanchor();
+        break;
+      case "prepare_capture":
+        if (
+          state.doc !== "" &&
+          message.doc === state.doc &&
+          typeof payload.req === "string" &&
+          payload.req !== "" &&
+          Number.isInteger(payload.number) &&
+          payload.number > 0
+        ) {
+          prepareCapture(payload.req, payload.number);
+        }
+        break;
+      case "clear_capture":
+        if (typeof payload.req === "string") clearCapture(payload.req);
         break;
       case "scroll_to_marker":
         if (state.doc !== "" && message.doc === state.doc && typeof payload.id === "string") scrollToMarker(payload.id);

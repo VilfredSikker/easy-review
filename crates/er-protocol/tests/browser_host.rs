@@ -117,3 +117,67 @@ fn a_scroll_names_its_document_and_only_a_note_id() -> Result<(), serde_json::Er
     assert!(!sent.contains("Ship it"), "{sent}");
     Ok(())
 }
+
+#[test]
+fn a_capture_names_its_document_a_request_and_the_drafts_number() -> Result<(), serde_json::Error> {
+    let prepare = HostMessage::prepare_capture("4.2", "cap-1", 3);
+    assert_eq!(
+        serde_json::to_string(&prepare)?,
+        r#"{"kind":"prepare_capture","v":1,"doc":"4.2","payload":{"req":"cap-1","number":3}}"#
+    );
+    assert_eq!(prepare.document(), Some("4.2"));
+    assert!(prepare.drives_capture());
+    assert!(!prepare.names_page_content());
+    assert_eq!(prepare.validate(), Ok(()));
+    let clear = HostMessage::clear_capture("cap-1");
+    assert_eq!(
+        serde_json::to_string(&clear)?,
+        r#"{"kind":"clear_capture","v":1,"payload":{"req":"cap-1"}}"#
+    );
+    assert_eq!(clear.document(), None);
+    assert!(clear.drives_capture());
+    assert_eq!(clear.validate(), Ok(()));
+    assert!(!HostMessage::reanchor().drives_capture());
+    let raw = r#"{"v":1,"kind":"prepare_capture","doc":"4.2","payload":{"req":"cap-1","number":3,"text":"Ship it"}}"#;
+    let sent = serde_json::to_string(&serde_json::from_str::<HostMessage>(raw)?)?;
+    assert!(!sent.contains("Ship it"), "{sent}");
+    Ok(())
+}
+
+#[test]
+fn a_capture_is_bounded() {
+    let long = "x".repeat(MAX_STRING_BYTES + 1);
+    assert_eq!(
+        HostMessage::prepare_capture("4.2", "cap-1", 0).validate(),
+        Err(HostMessageError::ZeroNumber)
+    );
+    assert_eq!(
+        HostMessage::prepare_capture(long.clone(), "cap-1", 1).validate(),
+        Err(HostMessageError::StringTooLong)
+    );
+    assert_eq!(
+        HostMessage::prepare_capture("4.2", long.clone(), 1).validate(),
+        Err(HostMessageError::StringTooLong)
+    );
+    assert_eq!(
+        HostMessage::clear_capture(long).validate(),
+        Err(HostMessageError::StringTooLong)
+    );
+    let full = "x".repeat(MAX_STRING_BYTES);
+    assert_eq!(
+        HostMessage::prepare_capture(full.clone(), full.clone(), u32::MAX).validate(),
+        Ok(())
+    );
+    assert_eq!(HostMessage::clear_capture(full).validate(), Ok(()));
+    for raw in [
+        r#"{"v":2,"kind":"clear_capture","payload":{"req":"cap-1"}}"#,
+        r#"{"v":1,"kind":"prepare_capture","doc":"4.2","payload":{"req":"cap-1","number":-1}}"#,
+        r#"{"v":1,"kind":"prepare_capture","payload":{"req":"cap-1","number":1}}"#,
+    ] {
+        let parsed = serde_json::from_str::<HostMessage>(raw);
+        assert!(
+            parsed.map_or(true, |message| message.validate().is_err()),
+            "{raw}"
+        );
+    }
+}

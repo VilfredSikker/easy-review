@@ -28,6 +28,17 @@ pub struct ScrollToMarkerPayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct PrepareCapturePayload {
+    pub req: String,
+    pub number: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct ClearCapturePayload {
+    pub req: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HostMessage {
     Markers {
@@ -47,6 +58,15 @@ pub enum HostMessage {
         v: u8,
         doc: String,
         payload: ScrollToMarkerPayload,
+    },
+    PrepareCapture {
+        v: u8,
+        doc: String,
+        payload: PrepareCapturePayload,
+    },
+    ClearCapture {
+        v: u8,
+        payload: ClearCapturePayload,
     },
 }
 
@@ -91,14 +111,43 @@ impl HostMessage {
         }
     }
 
+    pub fn prepare_capture(doc: impl Into<String>, req: impl Into<String>, number: u32) -> Self {
+        Self::PrepareCapture {
+            v: ENVELOPE_VERSION,
+            doc: doc.into(),
+            payload: PrepareCapturePayload {
+                req: req.into(),
+                number,
+            },
+        }
+    }
+
+    pub fn clear_capture(req: impl Into<String>) -> Self {
+        Self::ClearCapture {
+            v: ENVELOPE_VERSION,
+            payload: ClearCapturePayload { req: req.into() },
+        }
+    }
+
+    pub fn drives_capture(&self) -> bool {
+        matches!(
+            self,
+            Self::PrepareCapture { .. } | Self::ClearCapture { .. }
+        )
+    }
+
     pub fn names_page_content(&self) -> bool {
         matches!(self, Self::Markers { .. })
     }
 
     pub fn document(&self) -> Option<&str> {
         match self {
-            Self::Markers { doc, .. } | Self::ScrollToMarker { doc, .. } => Some(doc),
-            Self::Reanchor { .. } | Self::SelectionCleared { .. } => None,
+            Self::Markers { doc, .. }
+            | Self::ScrollToMarker { doc, .. }
+            | Self::PrepareCapture { doc, .. } => Some(doc),
+            Self::Reanchor { .. } | Self::SelectionCleared { .. } | Self::ClearCapture { .. } => {
+                None
+            }
         }
     }
 
@@ -106,9 +155,28 @@ impl HostMessage {
         let (Self::Markers { v, .. }
         | Self::Reanchor { v, .. }
         | Self::SelectionCleared { v, .. }
-        | Self::ScrollToMarker { v, .. }) = self;
+        | Self::ScrollToMarker { v, .. }
+        | Self::PrepareCapture { v, .. }
+        | Self::ClearCapture { v, .. }) = self;
         if *v != ENVELOPE_VERSION {
             return Err(HostMessageError::UnsupportedVersion);
+        }
+        if let Self::PrepareCapture { doc, payload, .. } = self {
+            if payload.number == 0 {
+                return Err(HostMessageError::ZeroNumber);
+            }
+            return if doc.len() > MAX_STRING_BYTES || payload.req.len() > MAX_STRING_BYTES {
+                Err(HostMessageError::StringTooLong)
+            } else {
+                Ok(())
+            };
+        }
+        if let Self::ClearCapture { payload, .. } = self {
+            return if payload.req.len() > MAX_STRING_BYTES {
+                Err(HostMessageError::StringTooLong)
+            } else {
+                Ok(())
+            };
         }
         if let Self::ScrollToMarker { doc, payload, .. } = self {
             return if doc.len() > MAX_STRING_BYTES || payload.id.len() > MAX_STRING_BYTES {
