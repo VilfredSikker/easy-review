@@ -12,6 +12,7 @@
   - **Move agent settings out of the project.** Claude runs load only your user settings, so a repository's `.claude/settings.json` (permissions, hooks, environment) does not apply to runs er starts. Codex runs ignore your Codex user config, so set the model and effort in er (#1223).
   - **Check custom agent commands.** Agents no longer inherit `GH_TOKEN`, `GITHUB_TOKEN` or the other GitHub token variables. If you wrapped Claude, Codex or OpenCode in a script, the script must pass its standard input on, because the prompt now arrives there (#1184, #1223).
   - **Update the MCP server and the skills with the app.** Run `npx -y easy-review-mcp@1.0.0`, then `npx @easy-review/skills` to reinstall the skills. A 0.6 skill points at folders 1.0 no longer writes (#823).
+  - **Back up managed storage before the first run.** er imports the browser notes in each `ui-annotations.json` into the new `browser-annotations.json`, with their screenshots, the first time either app opens that review. The old file stays on disk, but the import runs once per review. Copy `~/Library/Application Support/easy-review/v1/` (on Linux `~/.local/share/easy-review/v1/`) first if you want to go back (#1235, #1242).
   - **If you build from source, update Rust.** It needs 1.98: run `rustup update stable`. Inside a clone, `rust-toolchain.toml` pins 1.98.0, and rustup installs that version itself (#418).
 
 ## What's Changed
@@ -50,9 +51,18 @@
 - Settings → Projects is a list with one detail pane (#1072).
 - **Tab keys.** ⌘W closes the review tab, ⇧⌘W closes the window, and Ctrl+Tab and Ctrl+Shift+Tab switch tabs (#1073).
 - In the Tour, `]` toggles the right panel again; the next-section key is gone (#1068).
-- Browser pane: icon toolbar with back and forward, a native ⋯ menu, Copy annotations, delete from a pin with a confirm, Esc ends annotate mode, and Select All works again (#1067, #1070, #1079, #1081). Annotate no longer blacks out the page, and pages get a Safari user agent (#1062, #1063).
-- Review export draws browser annotations in a few lines each (#1080).
+- Browser pane: icon toolbar, a native ⋯ menu, Copy annotations, Esc ends annotate mode, and Select All works again (#1067, #1070, #1079, #1081). Annotate no longer blacks out the page, and pages get a Safari user agent (#1062, #1063). The review browser was rebuilt for 1.0; see Review browser below.
 - Fixes: the terminal prompt is no longer clipped, the top bar no longer overlaps itself, "Generate tour" works on PR tabs, opening the Tour no longer fails with "the tab changed while it loaded", and file links in a tour no longer open the system browser (#1074, #1082, #1083, #1084, #1109, #1105).
+
+### Review browser
+- **Pages are kept across dialogs.** On macOS a dialog, the command palette or a tab switch hides the page instead of closing it, so typed text, scroll and history survive. On Windows and Linux the page still reloads when a dialog closes, and the pane says so (#1228).
+- **Back, Forward and Stop** follow what the page actually did, including redirects and failed loads, and the address bar shows the page that loaded, not the one that was asked for (#1227).
+- **Popups open in your default browser.** A link that opens a new window, or `target=_blank`, opens there, and the toolbar says so. The app opens at most one a second per tab (#1227).
+- **The annotation strip.** Click an element or drag a region on the page, then type the note in the strip under it. The page never sees your text. Notes are numbered, keep their number after others are deleted, and their markers follow the element as the page changes. A note is deleted from the Comments list only. On macOS, ⌘B, ⇧⌘B and ⇧⌘E work while the page has focus (#1237, #1240).
+- **Screenshots.** On macOS each note gets a picture of its target with its number, taken by the app with no screen-sharing prompt, shown in the strip before you save, with Recapture and Remove image. A picture is kept only if the page held still while it was taken. Windows and Linux save the note without one and say so (#1241, #1243).
+- **Agents see the notes.** Copy as prompt and the export use one format for browser notes, and the new er-mcp tool `pr_browser_annotations` returns them with their screenshots (`include_images` turns them off) (#1238, #1239).
+- **Old notes are imported once.** Notes from `ui-annotations.json` move to `browser-annotations.json` with their screenshots the first time a review opens. A damaged file stops writes and shows why in the Comments tab instead of being replaced. Back up managed storage first (#1235, #1242).
+- On macOS the page's script runs where the page cannot reach it, so a page cannot read or fake your notes. On Windows and Linux it runs in the page, and the strip says the page can fake a selection there (#1234, #1236).
 
 ### Terminal app
 - `er` runs on the same review service as the desktop app. Every AI pick saves at once, and a failed commit, copy or tab load shows a message where the old app quit (#759, #763).
@@ -89,7 +99,7 @@
 
 ### Security and privacy
 - A review of a checked-out PR no longer runs code from that PR through agent settings, read-only asks cannot write on Claude, Cursor or Codex, and the unused browser proxy is removed (#1223).
-- Pages in the review browser can send annotations and nothing else (#1174).
+- Pages in the review browser can send annotations and nothing else (#1174). Each page message is checked against the page that sent it, and on macOS pages hold no app permission at all (#1234, #1236).
 - Claude diagram runs can only read. Diagrams and risk rules are refused on a custom agent CLI, which er cannot make read-only (#1105, #1219).
 - Quitting er stops its agents. Claude, Codex and OpenCode get the prompt on standard input, so it does not show in the process list; Cursor and custom commands still take it as an argument (#1223).
 - `install.sh` verifies checksums (#1223).
