@@ -271,7 +271,80 @@ fn review_md_and_instruction_files_are_whole_repo_docs() {
 }
 
 #[test]
-fn a_warm_check_on_this_repo_takes_under_300_ms() {
+fn two_roots_on_different_generations_keep_their_own_entries() {
+    let git = scripted();
+    let posting = doc(&["src/post/**"], STAMP);
+    let mut cache = FreshnessCache::new();
+    for _ in 0..3 {
+        cache
+            .doc_freshness(&git, "/repos/ledger", HEAD, 3, &posting, 30)
+            .unwrap();
+        cache
+            .doc_freshness(&git, "/repos/billing", HEAD, 5, &posting, 30)
+            .unwrap();
+    }
+    assert_eq!(numstat_calls(&git), 2, "one diff per root");
+    assert_eq!(cache.len(), 2);
+
+    cache
+        .doc_freshness(&git, "/repos/ledger", HEAD, 4, &posting, 30)
+        .unwrap();
+    cache
+        .doc_freshness(&git, "/repos/billing", HEAD, 5, &posting, 30)
+        .unwrap();
+    assert_eq!(numstat_calls(&git), 3, "only the moved root recomputes");
+}
+
+#[test]
+fn a_diff_past_the_byte_limit_is_unknown_not_an_error() {
+    let git = scripted().with_diff_numstat(Err(GitError::Spawn {
+        context: "Failed to run git diff --numstat".to_string(),
+        source: std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "command output exceeds byte limit",
+        ),
+    }));
+    let got = FreshnessCache::new()
+        .doc_freshness(
+            &git,
+            "/repos/ledger",
+            HEAD,
+            0,
+            &doc(&["src/post/**"], STAMP),
+            30,
+        )
+        .unwrap();
+    assert_eq!(got.state, FreshnessState::Unknown(UnknownReason::TooLarge));
+}
+
+#[test]
+fn moving_routed_files_out_counts_them_as_gone() {
+    let (dir, _) = ledger();
+    let root = dir.path();
+    write(root, "src/post/journal.rs", &numbered("journal", 100));
+    let stamp = commit_all(root, "journal");
+    std::fs::create_dir_all(root.join("src/posting")).unwrap();
+    git(
+        root,
+        &["mv", "src/post/journal.rs", "src/posting/journal.rs"],
+    );
+    let head = commit_all(root, "move journal out");
+    let got = FreshnessCache::new()
+        .doc_freshness(
+            &CliGit,
+            root.to_str().unwrap(),
+            &head,
+            0,
+            &doc(&["src/post/**"], &stamp),
+            40,
+        )
+        .unwrap();
+    assert_eq!((got.changed_lines, got.routed_lines), (100, 100));
+    assert_eq!(got.state, FreshnessState::OutOfDate);
+}
+
+#[test]
+fn a_recheck_on_this_repo_after_the_generation_moves_is_fast() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -291,28 +364,25 @@ fn a_warm_check_on_this_repo_takes_under_300_ms() {
         doc(&["desktop-ui/src/**"], &stamp),
         doc(&["docs/**", "*.md"], &stamp),
     ];
-    let mut cold = FreshnessCache::new();
-    for held in &docs {
-        cold.doc_freshness(&CliGit, path, &head, 0, held, 30)
-            .unwrap();
-    }
-    let started = Instant::now();
-    for held in &docs {
-        cold.doc_freshness(&CliGit, path, &head, 0, held, 30)
-            .unwrap();
-    }
-    let warm = started.elapsed();
-    assert!(warm < Duration::from_millis(300), "warm took {warm:?}");
-    let started = Instant::now();
-    let mut moved = FreshnessCache::new();
-    for held in &docs {
-        moved
-            .doc_freshness(&CliGit, path, &head, 1, held, 30)
-            .unwrap();
-    }
-    let recheck = started.elapsed();
+    let mut cache = FreshnessCache::new();
+    let check = |cache: &mut FreshnessCache, generation: u64| {
+        let started = Instant::now();
+        for held in &docs {
+            cache
+                .doc_freshness(&CliGit, path, &head, generation, held, 30)
+                .unwrap();
+        }
+        started.elapsed()
+    };
+    let cold = check(&mut cache, 0);
+    let moved = check(&mut cache, 1);
+    let budget = if cfg!(debug_assertions) {
+        Duration::from_millis(600)
+    } else {
+        Duration::from_millis(300)
+    };
     assert!(
-        recheck < Duration::from_secs(5),
-        "a recheck after the generation moved took {recheck:?}"
+        moved < budget,
+        "a recheck after the generation moved took {moved:?} (cold {cold:?})"
     );
 }

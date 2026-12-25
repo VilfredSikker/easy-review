@@ -1,6 +1,6 @@
 use super::KnowledgeDoc;
 use crate::repo_profile::{InstructionFile, InstructionKind, RepoProfile};
-use crate::routes;
+use crate::routes::RouteSet;
 use std::collections::{BTreeMap, HashMap};
 
 pub const MOST_CHANGED: usize = 5;
@@ -35,6 +35,7 @@ pub enum UnknownReason {
     NoRoutes,
     NothingRouted,
     NotSetUp,
+    TooLarge,
 }
 
 impl UnknownReason {
@@ -45,6 +46,7 @@ impl UnknownReason {
             Self::NoRoutes => "no routes",
             Self::NothingRouted => "routes match no file",
             Self::NotSetUp => "not read by repo setup",
+            Self::TooLarge => "too much changed to read",
         }
     }
 }
@@ -88,8 +90,8 @@ impl Freshness {
     }
 }
 
-pub fn routes_path(doc: &KnowledgeDoc, path: &str) -> bool {
-    routes::owner_of(path, &[((), doc.routes.as_slice())]).is_some()
+pub fn doc_routes(doc: &KnowledgeDoc) -> RouteSet {
+    RouteSet::new(&doc.routes)
 }
 
 pub fn freshness(
@@ -107,7 +109,8 @@ pub fn freshness(
     let Since::Changes(changes) = numstat else {
         return Freshness::unknown(UnknownReason::CommitMissing);
     };
-    let routed = |path: &str| routes_path(doc, path);
+    let set = doc_routes(doc);
+    let routed = |path: &str| set.matches(path);
     let mut per_file: BTreeMap<&str, u64> = BTreeMap::new();
     let mut new_files = Vec::new();
     for change in changes.iter().filter(|change| !change.binary) {
@@ -116,16 +119,20 @@ pub fn freshness(
         if !here && !before {
             continue;
         }
-        let whole = here && (change.new_file || !before);
         let edited = change.added.max(change.removed);
-        let lines = if whole {
-            new_files.push(change.path.clone());
+        let at_head = || {
             line_totals
                 .counted
                 .get(&change.path)
                 .copied()
                 .unwrap_or(0)
                 .max(edited)
+        };
+        let lines = if here && (change.new_file || !before) {
+            new_files.push(change.path.clone());
+            at_head()
+        } else if !here {
+            at_head()
         } else {
             edited
         };

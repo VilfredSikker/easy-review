@@ -147,6 +147,7 @@ fn renames_table() {
     let mut head = hundred_lines();
     head.counted.insert("src/post/moved.rs".to_string(), 40);
     head.counted.remove("src/post/journal.rs");
+    head.counted.insert("src/refund/journal.rs".to_string(), 40);
     let rows: &[(&str, FileChange, u64, bool)] = &[
         (
             "a pure rename inside the routes changes nothing",
@@ -167,9 +168,15 @@ fn renames_table() {
             true,
         ),
         (
-            "a rename out of the routes counts its edit",
+            "a rename out of the routes counts whole, as a deletion does",
             rename("src/post/journal.rs", "src/refund/journal.rs", 3, 1),
-            3,
+            40,
+            false,
+        ),
+        (
+            "a pure move out of the routes counts whole",
+            rename("src/post/journal.rs", "src/refund/journal.rs", 0, 0),
+            40,
             false,
         ),
     ];

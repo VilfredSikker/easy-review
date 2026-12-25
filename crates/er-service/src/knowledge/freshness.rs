@@ -1,11 +1,9 @@
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use er_core::knowledge::freshness::{
-    freshness, instruction_freshness, routes_path, FileChange, Freshness, HeadLines, Since,
-    WholeRepoDoc, MAX_COUNTED_FILES,
+    doc_routes, freshness, instruction_freshness, FileChange, Freshness, HeadLines, Since,
+    UnknownReason, WholeRepoDoc, MAX_COUNTED_FILES,
 };
 use er_core::knowledge::KnowledgeDoc;
 use er_core::repo_profile::TREE_LISTING_MAX_BYTES;
@@ -18,16 +16,14 @@ const PRESENCE_CHUNK: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct DocKey {
-    root: String,
     commit: String,
     head: String,
-    routes: u64,
+    routes: Vec<String>,
     threshold: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct DiffKey {
-    root: String,
     commit: String,
     head: String,
 }
@@ -36,20 +32,24 @@ struct DiffKey {
 enum Diff {
     Changes(Vec<FileChange>),
     CommitMissing,
+    TooLarge,
+}
+
+#[derive(Debug, Default)]
+struct RootCache {
+    generation: u64,
+    docs: HashMap<DocKey, Freshness>,
+    diffs: HashMap<DiffKey, Arc<Diff>>,
+    trees: HashMap<String, Arc<Vec<String>>>,
 }
 
 #[derive(Debug, Default)]
 pub struct FreshnessCache {
-    generation: u64,
-    docs: HashMap<DocKey, Freshness>,
-    diffs: HashMap<DiffKey, Arc<Diff>>,
-    trees: HashMap<(String, String), Arc<Vec<String>>>,
+    roots: HashMap<String, RootCache>,
 }
 
-fn routes_hash(routes: &[String]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    routes.hash(&mut hasher);
-    hasher.finish()
+fn too_large(error: &GitError) -> bool {
+    matches!(error, GitError::Spawn { source, .. } if source.kind() == std::io::ErrorKind::InvalidData)
 }
 
 impl FreshnessCache {
@@ -57,21 +57,9 @@ impl FreshnessCache {
         Self::default()
     }
 
-    pub fn len(&self) -> usize {
-        self.docs.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.docs.is_empty()
-    }
-
-    fn settle(&mut self, generation: u64) {
-        if generation != self.generation {
-            self.generation = generation;
-            self.docs.clear();
-            self.diffs.clear();
-            self.trees.clear();
-        }
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.roots.values().map(|root| root.docs.len()).sum()
     }
 
     pub fn doc_freshness(
@@ -83,7 +71,6 @@ impl FreshnessCache {
         doc: &KnowledgeDoc,
         threshold: u8,
     ) -> Result<Freshness, GitError> {
-        self.settle(generation);
         let Some(commit) = doc.commit.as_deref().filter(|_| !doc.routes.is_empty()) else {
             return Ok(freshness(
                 doc,
@@ -92,11 +79,31 @@ impl FreshnessCache {
                 threshold,
             ));
         };
+        let cache = self.roots.entry(root.to_string()).or_default();
+        if cache.generation != generation {
+            *cache = RootCache {
+                generation,
+                ..RootCache::default()
+            };
+        }
+        cache.doc_freshness(git, root, head, commit, doc, threshold)
+    }
+}
+
+impl RootCache {
+    fn doc_freshness(
+        &mut self,
+        git: &dyn Git,
+        root: &str,
+        head: &str,
+        commit: &str,
+        doc: &KnowledgeDoc,
+        threshold: u8,
+    ) -> Result<Freshness, GitError> {
         let key = DocKey {
-            root: root.to_string(),
             commit: commit.to_string(),
             head: head.to_string(),
-            routes: routes_hash(&doc.routes),
+            routes: doc.routes.clone(),
             threshold,
         };
         if let Some(held) = self.docs.get(&key) {
@@ -107,10 +114,12 @@ impl FreshnessCache {
             Diff::CommitMissing => {
                 freshness(doc, Since::CommitMissing, &HeadLines::default(), threshold)
             }
-            Diff::Changes(changes) => {
-                let lines = self.head_lines(git, root, head, doc, changes)?;
-                freshness(doc, Since::Changes(changes), &lines, threshold)
-            }
+            Diff::TooLarge => Freshness::unknown(UnknownReason::TooLarge),
+            Diff::Changes(changes) => match self.head_lines(git, root, head, doc, changes) {
+                Ok(lines) => freshness(doc, Since::Changes(changes), &lines, threshold),
+                Err(error) if too_large(&error) => Freshness::unknown(UnknownReason::TooLarge),
+                Err(error) => return Err(error),
+            },
         };
         self.docs.insert(key, computed.clone());
         Ok(computed)
@@ -124,14 +133,17 @@ impl FreshnessCache {
         head: &str,
     ) -> Result<Arc<Diff>, GitError> {
         let key = DiffKey {
-            root: root.to_string(),
             commit: commit.to_string(),
             head: head.to_string(),
         };
         if let Some(held) = self.diffs.get(&key) {
             return Ok(Arc::clone(held));
         }
-        let diff = Arc::new(read_diff(git, root, commit, head)?);
+        let diff = match read_diff(git, root, commit, head) {
+            Err(error) if too_large(&error) => Diff::TooLarge,
+            read => read?,
+        };
+        let diff = Arc::new(diff);
         self.diffs.insert(key, Arc::clone(&diff));
         Ok(diff)
     }
@@ -142,8 +154,7 @@ impl FreshnessCache {
         root: &str,
         head: &str,
     ) -> Result<Arc<Vec<String>>, GitError> {
-        let key = (root.to_string(), head.to_string());
-        if let Some(held) = self.trees.get(&key) {
+        if let Some(held) = self.trees.get(head) {
             return Ok(Arc::clone(held));
         }
         let paths: Vec<String> = git
@@ -152,7 +163,7 @@ impl FreshnessCache {
             .map(|file| file.path)
             .collect();
         let paths = Arc::new(paths);
-        self.trees.insert(key, Arc::clone(&paths));
+        self.trees.insert(head.to_string(), Arc::clone(&paths));
         Ok(paths)
     }
 
@@ -164,12 +175,25 @@ impl FreshnessCache {
         doc: &KnowledgeDoc,
         changes: &[FileChange],
     ) -> Result<HeadLines, GitError> {
+        let routes = doc_routes(doc);
         let tree = self.tree(git, root, head)?;
-        let routed: Vec<&String> = tree.iter().filter(|path| routes_path(doc, path)).collect();
+        let routed: Vec<&String> = tree.iter().filter(|path| routes.matches(path)).collect();
         let changed: HashSet<&str> = changes.iter().map(|change| change.path.as_str()).collect();
         let (first, rest): (Vec<&String>, Vec<&String>) = routed
             .iter()
             .partition(|path| changed.contains(path.as_str()));
+        let moved_out: Vec<String> = changes
+            .iter()
+            .filter(|change| {
+                !change.binary
+                    && change
+                        .old_path
+                        .as_deref()
+                        .is_some_and(|old| routes.matches(old))
+                    && !routes.matches(&change.path)
+            })
+            .map(|change| change.path.clone())
+            .collect();
         let counted: Vec<String> = first
             .into_iter()
             .chain(rest)
@@ -177,10 +201,11 @@ impl FreshnessCache {
             .cloned()
             .collect();
         let uncounted = routed.len() - counted.len();
-        let counted = if counted.is_empty() {
+        let wanted: Vec<String> = counted.into_iter().chain(moved_out).collect();
+        let counted = if wanted.is_empty() {
             HashMap::new()
         } else {
-            git.line_counts_at(root, head, &counted)?
+            git.line_counts_at(root, head, &wanted)?
         };
         Ok(HeadLines { counted, uncounted })
     }
