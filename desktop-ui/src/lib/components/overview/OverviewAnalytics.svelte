@@ -18,15 +18,31 @@
   type Flow = AnalyticsView["flows"][number];
   type Finding = AnalyticsView["findings"][number];
   type Category = AnalyticsView["categories"][number];
+  type Depth = AnalyticsView["depths"][number];
+  type Kind = AnalyticsView["kinds"][number];
   interface Measure {
     measure: string;
     value: string | number;
   }
 
   const FLOW_COLUMNS: Column<Flow>[] = [
-    { label: "Depth", value: (row) => row.depth },
-    { label: "Flow", value: (row) => row.kind },
+    { label: "Flow", value: (row) => row.flow },
     { label: "Reviews", value: (row) => row.reviews, numeric: true },
+    { label: "Findings", value: (row) => row.findings, numeric: true },
+    { label: "Kept", value: (row) => row.kept, numeric: true },
+    { label: "Dismissed", value: (row) => row.dismissed, numeric: true },
+    { label: "Time to decide", value: (row) => row.timeToDecide, numeric: true },
+    { label: "Wall time", value: (row) => row.wallTime, numeric: true },
+  ];
+  const DEPTH_COLUMNS: Column<Depth>[] = [
+    { label: "Depth", value: (row) => row.depth },
+    { label: "Reviews", value: (row) => row.reviews, numeric: true },
+  ];
+  const KIND_COLUMNS: Column<Kind>[] = [
+    { label: "Kind of finding", value: (row) => row.category },
+    { label: "Raised", value: (row) => row.raised, numeric: true },
+    { label: "Kept", value: (row) => row.kept, numeric: true },
+    { label: "Top dismissal reason", value: (row) => row.reason },
   ];
   const FINDING_COLUMNS: Column<Finding>[] = [
     { label: "Decision", value: (row) => row.label },
@@ -73,18 +89,38 @@
 
       {#if view}
         <div class="mt-3 grid gap-4 md:grid-cols-2">
-          <div>
+          <div class="md:col-span-2">
             <p class={LABEL}>Reviews by flow</p>
             <DataTable
               columns={FLOW_COLUMNS}
               rows={view.flows}
-              rowKey={(row) => row.depth + row.kind}
+              rowKey={(row) => row.flow}
+              empty="No completed reviews yet"
+            />
+          </div>
+
+          <div class="md:col-span-2">
+            <p class={LABEL}>By kind of finding</p>
+            <DataTable
+              columns={KIND_COLUMNS}
+              rows={view.kinds}
+              rowKey={(row) => row.category}
+              empty="No findings raised yet"
+            />
+          </div>
+
+          <div>
+            <p class={LABEL}>Reviews by depth</p>
+            <DataTable
+              columns={DEPTH_COLUMNS}
+              rows={view.depths}
+              rowKey={(row) => row.depth}
               empty="No completed reviews yet"
             />
           </div>
 
           <div>
-            <p class={LABEL}>Findings</p>
+            <p class={LABEL}>How findings ended</p>
             <DataTable columns={FINDING_COLUMNS} rows={view.findings} rowKey={(row) => row.label} />
           </div>
 
@@ -94,7 +130,7 @@
           </div>
 
           <div>
-            <p class={LABEL}>Top dismissed categories</p>
+            <p class={LABEL}>Most often dismissed</p>
             <DataTable
               columns={CATEGORY_COLUMNS}
               rows={view.categories}

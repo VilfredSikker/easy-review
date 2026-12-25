@@ -1,5 +1,7 @@
 use super::*;
+use crate::github_posts::sync::parse_iso8601_secs;
 use er_core::dispositions::{DispositionKind, FindingDisposition, FindingDispositions};
+use er_core::identity::no_repeat_key;
 use er_core::review::{Confidence, RiskLevel};
 use er_core::review_flow::FlowDepth;
 use er_core::review_rounds::{PendingRound, ReviewRound, ReviewRounds, RoundKind};
@@ -81,6 +83,21 @@ fn write_bucket(
         .unwrap();
 }
 
+fn depths(rows: &[(FlowDepth, u64)]) -> Vec<DepthReviewCount> {
+    rows.iter()
+        .map(|&(depth, reviews)| DepthReviewCount { depth, reviews })
+        .collect()
+}
+
+fn pure_bucket_of(rounds: ReviewRounds) -> Bucket {
+    Bucket {
+        rounds,
+        dispositions: FindingDispositions::default(),
+        categories: BTreeMap::new(),
+        unreadable: false,
+    }
+}
+
 fn bucket_with(
     store: &ArtifactStore,
     scope: &Scope,
@@ -105,6 +122,7 @@ fn pure_bucket(rounds: Vec<ReviewRound>, dispositions: Vec<FindingDisposition>) 
             ..ReviewRounds::default()
         },
         dispositions: FindingDispositions { dispositions },
+        categories: BTreeMap::new(),
         unreadable: false,
     }
 }
@@ -143,22 +161,11 @@ fn a_key_raised_before_a_push_is_timed_from_the_raising_round() {
         )],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(
-        metrics.reviews_by_flow,
-        vec![
-            FlowReviewCount {
-                depth: FlowDepth::Quick,
-                kind: RoundKind::Full,
-                reviews: 1,
-            },
-            FlowReviewCount {
-                depth: FlowDepth::Standard,
-                kind: RoundKind::ChangesOnly,
-                reviews: 1,
-            },
-        ]
+        metrics.reviews_by_depth,
+        depths(&[(FlowDepth::Quick, 1), (FlowDepth::Standard, 1)])
     );
     assert_eq!(metrics.findings.dismissed_wrong, 1);
     assert_eq!(metrics.time_to_decide.timed, 1);
@@ -209,7 +216,7 @@ fn the_diff_hash_fallback_times_a_key_no_round_raised() {
         )],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(metrics.findings.dismissed_intentional, 1);
     assert_eq!(metrics.time_to_decide.timed, 1);
@@ -243,7 +250,7 @@ fn a_key_with_no_round_is_not_timed() {
         )],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(
         metrics.time_to_decide,
@@ -282,7 +289,7 @@ fn a_key_with_no_matching_round_is_not_timed() {
         )],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(
         metrics.time_to_decide,
@@ -328,7 +335,7 @@ fn the_latest_disposition_decides_and_the_earliest_recorded_at_ends_the_time() {
         ],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(metrics.findings.kept, 1);
     assert_eq!(metrics.findings.dismissed_wrong, 0);
@@ -372,7 +379,7 @@ fn the_newer_disposition_wins_even_when_it_comes_first_in_the_file() {
         ],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(metrics.findings.kept, 1);
     assert_eq!(metrics.findings.dismissed_wrong, 0);
@@ -433,7 +440,7 @@ fn unparseable_times_are_not_timed() {
         ],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(metrics.findings.dismissed_wrong, 3);
     assert_eq!(metrics.time_to_decide.timed, 1);
@@ -466,7 +473,7 @@ fn a_negative_span_is_not_timed() {
         )],
     );
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(
         metrics.time_to_decide,
@@ -505,7 +512,7 @@ fn median_and_p90_come_from_the_timed_findings() {
         .collect();
     bucket_with(&store, &scope, vec![first], dispositions);
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(metrics.time_to_decide.timed, 10);
     assert_eq!(metrics.time_to_decide.not_timed, 0);
@@ -541,7 +548,7 @@ fn median_of_an_odd_count_is_the_middle_timed_finding() {
         .collect();
     bucket_with(&store, &scope, vec![first], dispositions);
 
-    let metrics = repo_metrics(&store, &[scope]);
+    let metrics = repo_metrics(&store, &[scope], None);
 
     assert_eq!(metrics.time_to_decide.timed, 3);
     assert_eq!(metrics.time_to_decide.not_timed, 0);
@@ -550,7 +557,7 @@ fn median_of_an_odd_count_is_the_middle_timed_finding() {
 }
 
 #[test]
-fn reviews_group_by_depth_then_kind_and_skip_pending_rounds() {
+fn reviews_group_by_depth_and_flow_and_skip_pending_rounds() {
     let rounds = ReviewRounds {
         rounds: vec![
             round(
@@ -603,37 +610,22 @@ fn reviews_group_by_depth_then_kind_and_skip_pending_rounds() {
         }),
         ..ReviewRounds::default()
     };
-    let metrics = aggregate(&[Bucket {
-        rounds,
-        dispositions: FindingDispositions::default(),
-        unreadable: false,
-    }]);
+    let metrics = aggregate(&[pure_bucket_of(rounds)], None);
 
     assert_eq!(
-        metrics.reviews_by_flow,
-        vec![
-            FlowReviewCount {
-                depth: FlowDepth::Quick,
-                kind: RoundKind::Full,
-                reviews: 2,
-            },
-            FlowReviewCount {
-                depth: FlowDepth::Quick,
-                kind: RoundKind::FullByHand,
-                reviews: 1,
-            },
-            FlowReviewCount {
-                depth: FlowDepth::Standard,
-                kind: RoundKind::Full,
-                reviews: 1,
-            },
-            FlowReviewCount {
-                depth: FlowDepth::Deep,
-                kind: RoundKind::ChangesOnly,
-                reviews: 1,
-            },
-        ]
+        metrics.reviews_by_depth,
+        depths(&[
+            (FlowDepth::Quick, 3),
+            (FlowDepth::Standard, 1),
+            (FlowDepth::Deep, 1),
+        ])
     );
+    let flows: Vec<(Flow, u64)> = metrics
+        .reviews_by_flow
+        .iter()
+        .map(|row| (row.flow, row.reviews))
+        .collect();
+    assert_eq!(flows, vec![(Flow::Default, 4), (Flow::Deep, 1)]);
 }
 
 #[test]
@@ -662,7 +654,7 @@ fn dismissed_categories_are_ranked_and_capped_at_ten() {
         push(category, DispositionKind::Wrong, 1);
     }
 
-    let metrics = aggregate(&[pure_bucket(Vec::new(), dispositions)]);
+    let metrics = aggregate(&[pure_bucket(Vec::new(), dispositions)], None);
 
     assert_eq!(metrics.findings.kept, 2);
     assert_eq!(metrics.findings.dismissed_wrong, 18);
@@ -698,7 +690,7 @@ fn dismissed_categories_are_ranked_and_capped_at_ten() {
 fn an_absent_bucket_reads_as_empty() {
     let (_root, store) = temp_store();
 
-    let metrics = repo_metrics(&store, &[pr(1)]);
+    let metrics = repo_metrics(&store, &[pr(1)], None);
 
     assert_eq!(metrics, RepoMetrics::default());
     assert_eq!(read_bucket(&store, &pr(2)), Bucket::default());
@@ -748,22 +740,11 @@ fn a_repo_sums_metrics_across_its_buckets() {
         )],
     );
 
-    let metrics = repo_metrics(&store, &[first, second]);
+    let metrics = repo_metrics(&store, &[first, second], None);
 
     assert_eq!(
-        metrics.reviews_by_flow,
-        vec![
-            FlowReviewCount {
-                depth: FlowDepth::Quick,
-                kind: RoundKind::Full,
-                reviews: 1,
-            },
-            FlowReviewCount {
-                depth: FlowDepth::Standard,
-                kind: RoundKind::ChangesOnly,
-                reviews: 1,
-            },
-        ]
+        metrics.reviews_by_depth,
+        depths(&[(FlowDepth::Quick, 1), (FlowDepth::Standard, 1)])
     );
     assert_eq!(metrics.findings.kept, 1);
     assert_eq!(metrics.findings.dismissed_wrong, 1);
@@ -803,15 +784,118 @@ fn an_unreadable_bucket_is_counted_but_the_readable_ones_still_aggregate() {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "{").unwrap();
 
-    let metrics = repo_metrics(&store, &[readable, broken]);
+    let metrics = repo_metrics(&store, &[readable, broken], None);
 
     assert_eq!(metrics.unreadable_buckets, 1);
-    assert_eq!(
-        metrics.reviews_by_flow,
-        vec![FlowReviewCount {
-            depth: FlowDepth::Deep,
-            kind: RoundKind::Full,
-            reviews: 1,
-        }]
+    assert_eq!(metrics.reviews_by_depth, depths(&[(FlowDepth::Deep, 1)]));
+}
+
+fn raised_by_title(title: &str) -> String {
+    no_repeat_key("src/a.rs", title)
+}
+
+fn answered(title: &str, kind: DispositionKind, reason: &str) -> FindingDisposition {
+    let mut record = decided(title, kind, "", "h1", "2026-01-01T00:10:00Z");
+    record.title = title.to_string();
+    record.repeat_key = raised_by_title(title);
+    record.reason = Some(reason.to_string());
+    record
+}
+
+#[test]
+fn flows_and_kinds_count_raised_findings_once_with_their_decisions() {
+    let keys: Vec<String> = ["one", "two", "three"]
+        .iter()
+        .map(|title| raised_by_title(title))
+        .collect();
+    let raised: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let mut first = round(
+        1,
+        FlowDepth::Standard,
+        RoundKind::Full,
+        "h1",
+        "2026-01-01T00:05:00Z",
+        &raised,
     );
+    first.started_at = "2026-01-01T00:00:00Z".to_string();
+    let again = round(
+        2,
+        FlowDepth::Deep,
+        RoundKind::ChangesOnly,
+        "h2",
+        "2026-01-01T02:00:00Z",
+        &raised,
+    );
+    let mut bucket = pure_bucket(
+        vec![first, again],
+        vec![
+            answered("one", DispositionKind::Wrong, "Formatter owns this"),
+            answered("two", DispositionKind::Fixed, ""),
+        ],
+    );
+    bucket
+        .categories
+        .insert(raised_by_title("three"), "tests".to_string());
+
+    let metrics = aggregate(&[bucket], None);
+
+    let default = &metrics.reviews_by_flow[0];
+    assert_eq!(
+        (default.findings, default.kept, default.dismissed),
+        (3, 1, 1)
+    );
+    assert_eq!(default.median_ms, Some(300_000));
+    assert_eq!(default.wall_ms, Some(300_000));
+    let deep = &metrics.reviews_by_flow[1];
+    assert_eq!((deep.reviews, deep.findings, deep.wall_ms), (1, 0, None));
+    assert_eq!(metrics.time_to_decide.timed, 2);
+    let kinds: Vec<(&str, u64, u64, u64, Option<&str>)> = metrics
+        .by_kind
+        .iter()
+        .map(|row| {
+            (
+                row.category.as_str(),
+                row.raised,
+                row.kept,
+                row.dismissed,
+                row.top_reason.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("uncategorised", 2, 1, 1, Some("Formatter owns this")),
+            ("tests", 1, 0, 0, None),
+        ]
+    );
+}
+
+#[test]
+fn a_window_drops_rounds_and_decisions_before_it() {
+    let bucket = pure_bucket(
+        vec![round(
+            1,
+            FlowDepth::Quick,
+            RoundKind::Full,
+            "h1",
+            "2026-01-01T00:00:00Z",
+            &["k1"],
+        )],
+        vec![decided(
+            "k1",
+            DispositionKind::Wrong,
+            "style",
+            "h1",
+            "2026-01-01T00:01:00Z",
+        )],
+    );
+    let since = parse_iso8601_secs("2026-02-01T00:00:00Z");
+
+    let metrics = aggregate(&[bucket], since);
+
+    assert!(metrics.reviews_by_depth.is_empty());
+    assert!(metrics.by_kind.is_empty());
+    assert!(metrics.dismissed_by_category.is_empty());
+    assert_eq!(metrics.findings, FindingDecisions::default());
 }
