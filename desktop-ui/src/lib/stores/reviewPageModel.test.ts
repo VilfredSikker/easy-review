@@ -249,6 +249,17 @@ describe("ReviewPageSwitch", () => {
     expect(h.sent).toEqual([{ mode: "tour" }]);
   });
 
+  it("reads its own ask over another writer's mode until the ask settles", async () => {
+    const h = harness(snap({ mode: "branch", tour: tour("branch") }));
+    h.pages.show("tour");
+    h.paint({ mode: "staged" });
+    h.pages.show("tour");
+    expect(h.sent).toEqual([{ mode: "tour" }]);
+    await h.land();
+    h.pages.show("tour");
+    expect(h.sent).toEqual([{ mode: "tour" }, { mode: "tour" }]);
+  });
+
   it("keeps an ask on the tab it was made on", () => {
     const h = harness(snap({ mode: "branch", tour: tour("branch"), tabs: [tab({ is_active: true })] }));
     h.pages.show("tour");

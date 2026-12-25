@@ -69,6 +69,12 @@ export interface ReviewPageSwitchDeps {
   setMode: (args: SetModeArgs) => Promise<void>;
 }
 
+const PAINTED_MODE: Record<SetModeArgs["mode"], PageView["mode"]> = {
+  tour: "tour",
+  branch: "branch",
+  pr_diff: "pr",
+};
+
 interface ModeAsk {
   tab: string | null;
   mode: PageView["mode"];
@@ -88,7 +94,7 @@ export class ReviewPageSwitch {
     const snap = asked ? { ...painted, mode: asked.mode } : painted;
     const args = setModeArgsFor(page, snap);
     if (!args) return;
-    const ask: ModeAsk = { tab, mode: args.mode === "pr_diff" ? "pr" : args.mode };
+    const ask: ModeAsk = { tab, mode: PAINTED_MODE[args.mode] };
     this.asked = ask;
     void this.deps.setMode(args).finally(() => {
       if (this.asked === ask) this.asked = null;
