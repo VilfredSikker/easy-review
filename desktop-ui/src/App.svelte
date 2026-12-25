@@ -55,6 +55,7 @@
   import AgentOutputView from "$lib/components/AgentOutputView.svelte";
   import ExportReviewView from "$lib/components/ExportReviewView.svelte";
   import LogView from "$lib/components/LogView.svelte";
+  import RepoHome from "$lib/components/repoHome/RepoHome.svelte";
   import InboxView from "$lib/components/InboxView.svelte";
   import SettingsPage from "$lib/components/settings/SettingsPage.svelte";
   import { showFullWelcome as showFullWelcomeFor } from "$lib/welcomeVisibility";
@@ -425,6 +426,8 @@
                   <InboxView />
                 {:else if app.mainView === "log"}
                   <LogView />
+                {:else if app.mainView === "repo-home"}
+                  <RepoHome />
                 {:else}
                   <ExportReviewView />
                 {/if}
