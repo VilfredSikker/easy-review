@@ -47,6 +47,7 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 ## Extractor: parts and draft model
 
 - The most specific matching pattern wins (an exact path over a glob, a longer fixed prefix over a shorter one), so a part listed after a broader one still gets its files; model order breaks ties.
+- `er_core::routes` applies the same rule to knowledge and part routes, so the two cannot disagree. `[` and `]` are ordinary characters there too, because SvelteKit and Next.js name folders with them, and a route that names a folder covers the files in it.
 - The draft lists the deepest paths first, because the first part that matches a file takes it: `pkgs/a/**` must come before `pkgs/**`.
 - A SvelteKit route group keeps its parentheses apart from a same-named folder: `src/routes/(auth)` becomes `src·routes·auth-group`.
 - A unit is a part whose root folder ships on its own (its own manifest or Dockerfile), so folding it into another part is not a code move.

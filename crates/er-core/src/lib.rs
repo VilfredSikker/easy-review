@@ -1,5 +1,6 @@
 pub mod accepted_findings;
 pub mod accepted_validation;
+pub mod agent_text;
 pub mod ai_state;
 pub mod annotations;
 pub mod approval;
@@ -69,6 +70,7 @@ pub mod review_flow;
 pub mod review_md;
 pub mod review_rounds;
 pub mod risk_rules;
+pub mod routes;
 pub mod scoped;
 pub mod session;
 pub mod setup_digest;
