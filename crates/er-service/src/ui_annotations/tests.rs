@@ -191,6 +191,48 @@ fn ui_annotation_writes_sent_together_each_land() {
     );
 }
 
+#[test]
+fn a_retried_add_with_one_client_id_stores_one_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().to_string_lossy().into_owned();
+    let handle = crate::spawn(deps());
+    let retries = 8;
+    let start = Barrier::new(retries);
+    std::thread::scope(|scope| {
+        for _ in 0..retries {
+            let (start, handle, bucket) = (&start, handle.clone(), &bucket);
+            scope.spawn(move || {
+                let command = Command::WriteUiAnnotations {
+                    context: context(bucket),
+                    write: added("ui-retry-1"),
+                };
+                start.wait();
+                let reply = handle.send_and_wait_with(command, Duration::from_secs(10));
+                assert_eq!(
+                    reply.map_err(|e| e.to_string()),
+                    Ok(Reply::UiAnnotationsWritten {
+                        created: Some("ui-retry-1".into())
+                    })
+                );
+            });
+        }
+    });
+    let again = handle.send_and_wait_with(
+        Command::WriteUiAnnotations {
+            context: context(&bucket),
+            write: added("ui-retry-1"),
+        },
+        Duration::from_secs(10),
+    );
+    assert!(again.is_ok(), "{again:?}");
+    let rows = load_ui_annotations(&bucket);
+    assert_eq!(
+        rows.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["ui-retry-1"]
+    );
+    assert_eq!(rows[0].text, "moved");
+}
+
 fn tabs_on(bucket: &str, seq: u64) -> BTreeMap<crate::tab_key::TabKey, Arc<TabContent>> {
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     loaded.context.er_dir = bucket.to_string();

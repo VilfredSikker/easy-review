@@ -13,7 +13,6 @@
   import { browserView } from "$lib/stores/tabsResource.svelte";
   import { pageKey, urlPath } from "$lib/stores/browserUrl";
   import { pageAnnotations } from "$lib/browserMarkers";
-  import { dismissBrowserAnnotationComposerNow } from "$lib/stores/keyboard";
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
 
@@ -51,16 +50,6 @@
     for (const a of annotations) ensureThumb(a.screenshot_path ?? null);
   });
 
-  $effect(() => {
-    const id = browser.scrollToId;
-    if (!id) return;
-    const el = document.getElementById(`ui-ann-${id}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    queueMicrotask(() => {
-      if (browser.scrollToId === id) browser.scrollToId = null;
-    });
-  });
-
   function onCurrentOrigin(path: string): string | null {
     try {
       const current = new URL(pageKey(browser.url || "http://localhost:5173"));
@@ -76,14 +65,11 @@
     if (target === null) return;
     if (target.startsWith("http")) await browser.openUrl(target, "split", tab);
     else await browser.setLayout("split", tab);
-    browser.highlightPinId = id;
-    browser.scrollToId = id;
+    browser.revealMarkerId = id;
   }
 
   function remove(id: string) {
-    if (browser.highlightPinId === id) browser.highlightPinId = null;
-    if (browser.scrollToId === id) browser.scrollToId = null;
-    dismissBrowserAnnotationComposerNow();
+    if (browser.revealMarkerId === id) browser.revealMarkerId = null;
     void app.cmd("delete_ui_annotation", { id });
   }
 </script>
@@ -101,7 +87,7 @@
       {#each annotations as a, i (a.id)}
         <li
           id={`ui-ann-${a.id}`}
-          class="rounded border border-hairline p-2 transition-colors {browser.scrollToId === a.id ? 'bg-hover' : ''}"
+          class="rounded border border-hairline p-2 transition-colors {browser.revealMarkerId === a.id ? 'bg-hover' : ''}"
         >
           <button
             type="button"

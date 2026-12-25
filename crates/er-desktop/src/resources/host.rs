@@ -432,6 +432,9 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::DeleteReviewArtifact { .. }
         | Command::DeleteDiagram { .. }
         | Command::AddUiAnnotation { .. }
+        | Command::OpenBrowserDraft { .. }
+        | Command::DiscardBrowserDraft { .. }
+        | Command::SaveBrowserDraft { .. }
         | Command::SaveAnnotationScreenshot { .. }
         | Command::DeleteUiAnnotation { .. }
         | Command::ClearUiAnnotationsForPage { .. }

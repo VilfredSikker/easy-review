@@ -7,11 +7,6 @@
   import { annotationMatchesPage, BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
   import { copyToClipboard } from "$lib/clipboard";
   import { ConfirmGate } from "$lib/confirmGate";
-  import {
-    handlePinDeletePayload,
-    PinDeleteConfirm,
-    type PinDeleteTarget,
-  } from "$lib/pinDelete";
   import { copyAnnotations, type AnnotationCopyScope } from "$lib/annotationCopy";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { exportReview } from "$lib/tabCommands";
@@ -34,59 +29,28 @@
   } from "$lib/browserPane";
   import { acceptsRuntimeMessage, readyDocument, runtimeRecord } from "$lib/browserRuntime";
   import { isExternalHttpUrl, openExternalUrl } from "$lib/openExternalUrl";
-  import type { UiDomContext } from "$lib/pageTypes";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
-  import AnnotationOverlay from "./AnnotationOverlay.svelte";
-  import PinDeleteConfirmBar from "./PinDeleteConfirmBar.svelte";
-  import type { AnnotationSubmission } from "./AnnotationComposer.svelte";
-  import {
-    composerSubmission,
-    hoverTarget,
-    iframeClick,
-    stringField,
-  } from "$lib/browserPayload";
+  import AnnotationStrip from "./AnnotationStrip.svelte";
+  import { annotationStrip } from "$lib/stores/annotationStrip.svelte";
+  import { selectionTarget } from "$lib/annotationStrip";
+  import { stringField } from "$lib/browserPayload";
   import {
     anchorUpdates,
     documentToken,
     markerItems,
     markersMessage,
-    pageAnnotations,
     runtimeDocument,
+    scrollToMarkerMessage,
     SELECTION_CLEARED,
     staleWriter,
   } from "$lib/browserMarkers";
   import type { BrowserAnchor } from "$lib/protocol/generated/BrowserAnchor";
-  import {
-    dismissBrowserAnnotationComposerNow,
-    registerBrowserAnnotationComposerDismiss,
-  } from "$lib/stores/keyboard";
+  import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 
   let clearPageArmed = $state(false);
   let clearAllArmed = $state(false);
   const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
   const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
-  let pinDeleteTarget = $state<PinDeleteTarget | null>(null);
-  let pinDeleteReady = $state(false);
-  let pinDeleteTab: TabKey | null = null;
-  let pinDeleteReadyTimer: ReturnType<typeof setTimeout> | null = null;
-  const pinDelete = new PinDeleteConfirm(
-    (t) => {
-      pinDeleteTarget = t;
-      refreshPinDeleteReady();
-      if (t !== null) {
-        pinDeleteTab = tabsResource.activeKey;
-        sendPinDeletePending(true, pinDeleteTab);
-      } else if (pinDeleteTab !== null) {
-        sendPinDeletePending(false, pinDeleteTab);
-        pinDeleteTab = null;
-      }
-    },
-    (id) => {
-      if (browser.highlightPinId === id) browser.highlightPinId = null;
-      if (browser.scrollToId === id) browser.scrollToId = null;
-      void app.cmd("delete_ui_annotation", { id });
-    },
-  );
   const activeTab = $derived(tabsResource.activeKey);
   const showBrowserPane = $derived(browser.open);
   const nativeWebviewVisible = $derived(showBrowserPane);
@@ -107,8 +71,6 @@
     ).length,
   );
   const pageHasAnnotations = $derived(pageAnnotationCount > 0);
-  const pagePins = () =>
-    (pageView.current?.ui_annotations ?? []).filter((a) => annotationMatchesPage(a.url, browser.url));
   const copyable = (a: { stale?: boolean }) => !(exportOptions.prefs.onlyUnresolved && a.stale);
   const copyablePageCount = $derived(
     (pageView.current?.ui_annotations ?? []).filter(
@@ -128,7 +90,6 @@
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     void browserMenu(r.left, r.bottom + 4, {
-      tipsOn: browser.showAnnotationTooltips,
       canClearPage: pageHasAnnotations,
       canClearAll: (pageView.current?.ui_annotations?.length ?? 0) > 0,
       canCopyPage: copyablePageCount > 0,
@@ -142,63 +103,9 @@
   function resetPendingClear() {
     clearPageGate.reset();
     clearAllGate.reset();
-    pinDelete.cancel("page");
-  }
-
-  function sendPinDeletePending(pending: boolean, tab: TabKey | null) {
-    if (tab === null) return;
-    browserSendToPage({ __er_pin_delete_pending: pending }, tab).catch(() => {});
-  }
-
-  function syncPinDeletePendingToPage() {
-    sendPinDeletePending(pinDeleteTarget !== null && pinDeleteTab === activeTab, activeTab);
-  }
-
-  function refreshPinDeleteReady() {
-    if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
-    pinDeleteReadyTimer = null;
-    pinDeleteReady = pinDelete.ready;
-    const at = pinDelete.readyAt;
-    if (!pinDeleteReady && at !== null) {
-      pinDeleteReadyTimer = setTimeout(refreshPinDeleteReady, Math.max(0, at - Date.now()));
-    }
-  }
-
-  function onPinDeletePointer(x: number, y: number) {
-    if (pinDelete.readyAt !== null) return;
-    pinDelete.pointer(x, y);
-    refreshPinDeleteReady();
-  }
-
-  function onPinDeleteRefused(id: string, retryInMs: number) {
-    const pin = pagePins().find((a) => a.id === id);
-    if (!pin) return;
-    void sendToPage({
-      __er_show_popover: true,
-      box: [pin.box_x, pin.box_y, pin.box_w, pin.box_h],
-      viewport: [pin.viewport_w, pin.viewport_h],
-      selector: pin.selector ?? null,
-      text: `Try again in ${Math.ceil(retryInMs / 1000)}s`,
-      ms: 2500,
-    });
-  }
-
-  function requestPinDelete(id: string) {
-    pinDelete.request(pagePins(), id, "host");
-  }
-
-  function confirmPinDelete() {
-    pinDelete.confirm(pagePins());
-  }
-
-  function onWindowKeydown(e: KeyboardEvent) {
-    if (pinDeleteTarget === null || e.key !== "Escape") return;
-    e.preventDefault();
-    pinDelete.cancel("user");
   }
 
   function toggleAnnotate() {
-    if (browser.annotateMode) pinDelete.cancel("user");
     void browser.setAnnotateMode(!browser.annotateMode);
   }
 
@@ -210,9 +117,6 @@
 
   function onMenuAction(action: string) {
     switch (action) {
-      case "tips":
-        void browser.setShowAnnotationTooltips(!browser.showAnnotationTooltips);
-        break;
       case "clear_page":
         void clearAnnotationsPage();
         break;
@@ -449,15 +353,6 @@
     };
   });
 
-  let hoveredEl = $state<{
-    selector: string | null;
-    rect: { left: number; top: number; width: number; height: number };
-    element_context?: string | null;
-    dom_context?: UiDomContext | null;
-  } | null>(null);
-
-  let livePinRect = $state<{ left: number; top: number; width: number; height: number } | null>(null);
-
   type AnnotationReadiness = "waiting" | "ready" | "unsupported";
   let annotationReadiness = $state<AnnotationReadiness>("waiting");
   const READINESS_BADGE_CLASS: Record<AnnotationReadiness, string> = {
@@ -466,8 +361,6 @@
     waiting: "text-warning bg-warning/15",
   };
 
-  let composerOpenInPage = $state(false);
-  let pageDocument: string | null = null;
   let readiedDocument: string | null = null;
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
@@ -476,11 +369,6 @@
 
   function annotationReadinessKey(): string {
     return `${activeTab}|${browser.url}|${browser.annotateMode}`;
-  }
-
-  function clearHoverState() {
-    hoveredEl = null;
-    livePinRect = null;
   }
 
   function markWaitingForReadiness() {
@@ -515,15 +403,12 @@
   }
 
   async function clearInPageAnnotationUi() {
-    closePageComposer();
-    clearHoverState();
     if (!showBrowserPane) return;
     await sendToPage(SELECTION_CLEARED);
     await sendMarkers([]);
   }
 
   let sentMarkers: string | null = null;
-  let hoveredPinSelector: string | null = null;
   let pageAnchors: Record<string, BrowserAnchor> = {};
   let readiedToken = "";
   let markedFor: string | null = null;
@@ -540,6 +425,14 @@
     markedIds = new Set(items.map((item) => item.id));
     const sent = await sendToPage(markersMessage(readiedToken, items));
     if (!sent && sentMarkers === key) sentMarkers = null;
+    if (sent) revealMarker();
+  }
+
+  function revealMarker() {
+    const id = browser.revealMarkerId;
+    if (id === null || !markedIds.has(id) || markedFor !== readiedDocument) return;
+    browser.revealMarkerId = null;
+    void sendToPage(scrollToMarkerMessage(readiedToken, id));
   }
 
   function syncMarkersToPage(force = false) {
@@ -554,7 +447,6 @@
   function onAnchors(from: string, updates: BrowserAnchor[]) {
     if (from !== markedFor) return;
     for (const update of updates) if (markedIds.has(update.id)) pageAnchors[update.id] = update;
-    if (hoveredPinSelector !== null) livePinRect = pinRect(hoveredPinSelector);
     staleWrites.offer(updates, markedIds);
   }
 
@@ -567,62 +459,6 @@
       syncMarkersTimer = null;
       syncMarkersToPage();
     }, SYNC_MARKERS_DEBOUNCE_MS);
-  }
-
-  function showSavedPopover(
-    bbox: [number, number, number, number],
-    text: string,
-    elementContext: string | null,
-    selector: string | null,
-    page: string,
-  ) {
-    const payload = {
-      __er_show_popover: true,
-      box: bbox,
-      viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
-      selector,
-      text,
-      element_context: elementContext,
-      label: elementContext,
-    };
-    void sendToPage(payload, page);
-  }
-
-
-  function openPageComposer(p: {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    selector: string | null;
-    element_context: string | null;
-    dom_context: UiDomContext | null;
-  }) {
-    composerOpenInPage = true;
-    void sendToPage({
-      __er_show_composer: true,
-      box: [p.x, p.y, p.w, p.h],
-      viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
-      selector: p.selector,
-      element_context: p.element_context,
-      label: p.element_context,
-      dom_context: p.dom_context,
-    }).then((shown) => {
-      if (!shown) composerOpenInPage = false;
-    });
-  }
-
-  function onPageDocument(id: string | null) {
-    if (id === null || id === pageDocument) return;
-    pageDocument = id;
-    if (!composerOpenInPage) return;
-    composerOpenInPage = false;
-    browser.pendingIframeClick = null;
-  }
-
-  function closePageComposer() {
-    composerOpenInPage = false;
-    void sendToPage({ __er_hide_composer: true });
   }
 
   async function syncAnnotateModeToPage() {
@@ -708,105 +544,31 @@
 
   function onPaneReady() {
     paneLoading = false;
-    clearHoverState();
     void syncPaneBounds();
     syncMarkersToPage(true);
   }
 
-  function pinRect(selector: string) {
-    const pin = pageAnnotations(pageView.current?.ui_annotations ?? [], browser.url).find((a) => a.selector === selector);
-    const anchor = pin ? pageAnchors[pin.id] : undefined;
-    return anchor?.state === "resolved" ? anchor.rect : null;
-  }
-
-  function onHoverPin(selector: string | null) {
-    hoveredPinSelector = selector;
-    livePinRect = selector === null ? null : pinRect(selector);
-  }
-
   /** Any of these means the page script is alive and answering. */
-  const READY_MARKERS = [
-    "__er_hover_result",
-    "__er_annotate",
-    "__er_location",
-    "__er_ready",
-    "__er_annotate_mode_ack",
-  ];
-
-  function onComposerSubmit(data: Record<string, unknown>): boolean {
-    if (!data.__er_composer_submit) return false;
-    composerOpenInPage = false;
-    void submitAnnotation({ ...composerSubmission(data), screenshotDataUrl: null });
-    return true;
-  }
-
-  /** Keyboard shortcuts the page forwards while it has focus. */
-  function onPageShortcut(data: Record<string, unknown>): boolean {
-    switch (stringField(data, "__er_shortcut")) {
-      case "browser-cycle":
-        void browser.cycleLayout();
-        return true;
-      case "browser-fullscreen":
-        void browser.setLayout(browser.layout === "fullscreen" ? "hidden" : "fullscreen");
-        return true;
-      case "export-review":
-        app.setMainView("export-review");
-        if (browser.layout === "fullscreen") void browser.setLayout("hidden");
-        return true;
-      case "dismiss-overlay":
-        pinDelete.cancel("page");
-        dismissBrowserAnnotationComposerNow();
-        return true;
-      default:
-        return false;
-    }
-  }
+  const READY_MARKERS = ["__er_location", "__er_ready"];
 
   /** Checked in order; the first that returns true has handled the payload. */
   const PAYLOAD_HANDLERS: ((data: Record<string, unknown>) => boolean)[] = [
-    onComposerSubmit,
-    onPageShortcut,
     (data) => {
       if (data.__er_annotate_off !== true) return false;
       void browser.setAnnotateMode(false);
       return true;
     },
     (data) => {
-      if (!data.__er_composer_cancel) return false;
-      closePageComposer();
-      clearHoverState();
-      return true;
-    },
-    (data) => {
-      if (!data.__er_annotate_mode_ack) return false;
-      void syncAnnotateModeToPage();
-      return true;
-    },
-    (data) => {
       if (!data.__er_ready) return false;
-      onPageDocument(stringField(data, "__er_document"));
       const readyHref = stringField(data, "href");
       if (readyHref) applyPageLocation(readyHref);
       void syncAnnotateModeToPage();
-      syncPinDeletePendingToPage();
       return true;
     },
     (data) => {
       if (!data.__er_location) return false;
       const href = stringField(data, "href");
       if (href) applyPageLocation(href);
-      return true;
-    },
-    (data) => {
-      if (!data.__er_hover_result) return false;
-      if (browser.annotateMode) hoveredEl = hoverTarget(data);
-      return true;
-    },
-    (data) => handlePinDeletePayload(data, pinDelete, pagePins(), onPinDeleteRefused),
-    (data) => {
-      if (data.__er_annotate && browser.annotateMode) {
-        browser.pendingIframeClick = iframeClick(data);
-      }
       return true;
     },
   ];
@@ -818,51 +580,16 @@
     }
   }
 
-  async function submitAnnotation({
-    bbox,
-    selector,
-    text,
-    screenshotDataUrl,
-    elementContext,
-    domContext,
-  }: AnnotationSubmission) {
-    const page = browser.url;
-    try {
-      await app.cmd(
-        "add_ui_annotation",
-        {
-          url: pageKey(page),
-          selector,
-          bbox,
-          viewport: [Math.round(paneWidth) || 1280, Math.round(paneHeight) || 800],
-          text,
-          screenshotDataUrl,
-          elementContext,
-          domContext,
-        },
-        { throwOnError: true },
-      );
-    } catch {
-      // `app.cmd` already reported the failure; nothing saved to show.
-      return;
-    }
-    showSavedPopover(bbox, text, elementContext, selector, page);
-    syncMarkersToPage();
-  }
-
   let resizeObserver: ResizeObserver | null = null;
   let unlistenBrowser: (() => void) | null = null;
 
-  $effect(() => {
-    if (composerOpenInPage) {
-      registerBrowserAnnotationComposerDismiss(() => {
-        closePageComposer();
-        clearHoverState();
-      });
-      return () => registerBrowserAnnotationComposerDismiss(null);
-    }
-    registerBrowserAnnotationComposerDismiss(null);
-  });
+  function onSelection(message: BrowserRuntimeMessage) {
+    const tab = activeTab;
+    if (tab === null || !browser.annotateMode) return;
+    const target = selectionTarget(message, { width: paneWidth, height: paneHeight });
+    if (target === null) return;
+    void annotationStrip.select(tab, message, target, browser.draft);
+  }
 
   onMount(() => {
     if (browser.annotateMode) markWaitingForReadiness();
@@ -870,7 +597,13 @@
       if (!acceptsRuntimeMessage(message, activeTab, nav.generation)) return;
       const anchors = anchorUpdates(message);
       if (anchors !== null) {
+        if (activeTab !== null) annotationStrip.anchors(activeTab, message, browser.draft);
         onAnchors(runtimeDocument(message), anchors);
+        return;
+      }
+      const kind = message.message.body.kind;
+      if (kind === "select" || kind === "region_select") {
+        onSelection(message);
         return;
       }
       const ready = readyDocument(message);
@@ -905,7 +638,6 @@
   onDestroy(() => {
     unlistenBrowser?.();
     resetPendingClear();
-    if (pinDeleteReadyTimer !== null) clearTimeout(pinDeleteReadyTimer);
     resizeObserver?.disconnect();
     window.removeEventListener("resize", schedulePresent);
     document.removeEventListener("transitionrun", onTransitionStart, true);
@@ -940,8 +672,6 @@
   $effect(() => {
     if (!browser.annotateMode) {
       readinessContextKey = null;
-      clearHoverState();
-      closePageComposer();
       syncAnnotateModeToPage();
       return;
     }
@@ -955,36 +685,6 @@
       }
       syncAnnotateModeToPage();
     }
-  });
-
-  $effect(() => {
-    const p = browser.pendingIframeClick;
-    if (!p || !browser.annotateMode || composerOpenInPage) return;
-    const hovered = hoveredEl;
-    const rect = hovered?.rect;
-    openPageComposer(
-      rect && hovered
-        ? {
-            x: rect.left,
-            y: rect.top,
-            w: rect.width,
-            h: rect.height,
-            selector: p.selector ?? hovered.selector,
-            element_context: p.element_context ?? hovered.element_context ?? null,
-            dom_context: p.dom_context ?? hovered.dom_context ?? null,
-          }
-        : {
-            x: p.x,
-            y: p.y,
-            w: p.w || 24,
-            h: p.h || 24,
-            selector: p.selector,
-            element_context: p.element_context ?? null,
-            dom_context: p.dom_context ?? null,
-          },
-    );
-    browser.pendingIframeClick = null;
-    clearHoverState();
   });
 
   $effect(() => {
@@ -1002,23 +702,12 @@
   });
 
   $effect(() => {
-    pinDelete.retain(pagePins());
-  });
-
-  let annotateWasOn = browser.annotateMode;
-  $effect(() => {
-    const on = browser.annotateMode;
-    if (annotateWasOn && !on) pinDelete.cancel("page");
-    annotateWasOn = on;
-  });
-
-  $effect(() => {
-    if (!showBrowserPane) pinDelete.cancel("gone");
-  });
-
-  $effect(() => {
     void activeTab;
-    untrack(syncPinDeletePendingToPage);
+    untrack(() => staleWrites.cancel());
+  });
+
+  $effect(() => {
+    if (browser.revealMarkerId !== null) untrack(revealMarker);
   });
 
   $effect(() => {
@@ -1033,8 +722,6 @@
     if (showBrowserPane) void syncAnnotateModeToPage();
   });
 </script>
-
-<svelte:window onkeydown={onWindowKeydown} />
 
 <div
   class="flex flex-col h-full w-full bg-bg border-l border-hairline"
@@ -1238,16 +925,6 @@
     </div>
   {/if}
 
-  {#if pinDeleteTarget}
-    <PinDeleteConfirmBar
-      target={pinDeleteTarget}
-      ready={pinDeleteReady}
-      onConfirm={confirmPinDelete}
-      onCancel={() => pinDelete.cancel("user")}
-      onPointer={onPinDeletePointer}
-    />
-  {/if}
-
   <div
     bind:this={browserPaneEl}
     class="relative flex-1 overflow-hidden bg-transparent pointer-events-none"
@@ -1278,20 +955,9 @@
         Annotations need the embedded browser — reload this page or restart Easy Review.
       </div>
     {/if}
-
-    <div class="absolute inset-0 z-30 pointer-events-none">
-      <AnnotationOverlay
-        width={paneWidth}
-        height={paneHeight}
-        pageHandlesAnnotate
-        {hoveredEl}
-        {livePinRect}
-        {onHoverPin}
-        onPointerLeave={clearHoverState}
-        onDeletePin={requestPinDelete}
-        getIframeRect={() => browserPaneEl?.getBoundingClientRect() ?? null}
-        onSubmit={submitAnnotation}
-      />
-    </div>
   </div>
+
+  {#if browser.annotateMode && activeTab !== null && hasPage}
+    <AnnotationStrip tab={activeTab} draft={browser.draft} count={pageAnnotationCount} />
+  {/if}
 </div>

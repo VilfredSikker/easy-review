@@ -12,6 +12,7 @@ pub mod annotations;
 pub mod arena;
 pub mod browser_annotation_writes;
 pub mod browser_annotations;
+pub mod browser_drafts;
 pub mod commands;
 pub(crate) mod content_routes;
 pub mod diff;

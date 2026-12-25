@@ -177,6 +177,10 @@ export class TabsAdapter {
     );
   }
 
+  get keys(): TabKey[] {
+    return (this.held()?.tabs ?? []).map((row) => row.key);
+  }
+
   get tabs(): TabSummary[] {
     return this.read().tabs;
   }

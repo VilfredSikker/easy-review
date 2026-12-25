@@ -42,6 +42,8 @@ export type { BrowserAnnotationStatus } from "./protocol/generated/BrowserAnnota
 export type { BrowserAnnotationTarget } from "./protocol/generated/BrowserAnnotationTarget";
 export type { BrowserAnnotationTargetKind } from "./protocol/generated/BrowserAnnotationTargetKind";
 export type { BrowserAsset } from "./protocol/generated/BrowserAsset";
+export type { BrowserDraftTarget } from "./protocol/generated/BrowserDraftTarget";
+export type { BrowserDraftView } from "./protocol/generated/BrowserDraftView";
 export type { BrowserLayout } from "./protocol/generated/BrowserLayout";
 export type { BrowserLimitation } from "./protocol/generated/BrowserLimitation";
 export type { BrowserLocator } from "./protocol/generated/BrowserLocator";
@@ -179,6 +181,7 @@ export type { RiskRuleSource } from "./protocol/generated/RiskRuleSource";
 export type { RiskTier } from "./protocol/generated/RiskTier";
 export type { RuntimeMessage } from "./protocol/generated/RuntimeMessage";
 export type { ScopeStat } from "./protocol/generated/ScopeStat";
+export type { ScrollToMarkerPayload } from "./protocol/generated/ScrollToMarkerPayload";
 export type { SelectPayload } from "./protocol/generated/SelectPayload";
 export type { Session } from "./protocol/generated/Session";
 export type { Settings } from "./protocol/generated/Settings";

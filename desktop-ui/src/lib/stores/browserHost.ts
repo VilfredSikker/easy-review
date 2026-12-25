@@ -5,7 +5,6 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { BROWSER_RUNTIME_EVENT } from "$lib/browserRuntime";
 
 export interface BrowserMenuState {
-  tipsOn: boolean;
   canClearPage: boolean;
   canClearAll: boolean;
   canCopyPage: boolean;
@@ -81,4 +80,8 @@ export async function browserSendToPage(
 
 export async function browserSetAnnotateMode(active: boolean, tab: TabKey): Promise<void> {
   await invoke("browser_set_annotate_mode", { active, tab });
+}
+
+export async function browserFocusShell(): Promise<void> {
+  await invoke("browser_focus_shell");
 }

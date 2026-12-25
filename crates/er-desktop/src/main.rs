@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::Manager;
 
+use er_desktop::app_shortcuts::{self, AppShortcut};
 use er_desktop::browser_registry::BrowserRegistry;
 use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
@@ -172,16 +173,22 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     builder = builder.item(&edit_menu);
 
+    let view_menu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &app_shortcuts::menu_item(app, AppShortcut::BrowserCycle)?,
+            &app_shortcuts::menu_item(app, AppShortcut::BrowserFullscreen)?,
+            &app_shortcuts::menu_item(app, AppShortcut::ExportReview)?,
+        ],
+    )?;
     #[cfg(target_os = "macos")]
     {
-        let view_menu = Submenu::with_items(
-            app,
-            "View",
-            true,
-            &[&PredefinedMenuItem::fullscreen(app, None)?],
-        )?;
-        builder = builder.item(&view_menu);
+        view_menu.append(&PredefinedMenuItem::separator(app)?)?;
+        view_menu.append(&PredefinedMenuItem::fullscreen(app, None)?)?;
     }
+    builder = builder.item(&view_menu);
 
     let menu = builder.item(&window_menu).build()?;
     app.set_menu(menu)?;
@@ -191,7 +198,9 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         let id = event.id().as_ref();
         if id == "er.select_all" {
             er_desktop::select_all::select_all(app_handle);
-        } else if !tab_menu::handle_menu_event(app_handle, id) {
+        } else if !tab_menu::handle_menu_event(app_handle, id)
+            && !app_shortcuts::handle_menu_event(app_handle, id)
+        {
             er_desktop::browser_menu::relay_menu_event(app_handle, id);
         }
     });
@@ -765,6 +774,7 @@ fn main() {
         .manage(desktop)
         .manage(BrowserWebviewState::default())
         .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
+        .manage(app_shortcuts::AppShortcutRelay::default())
         .manage(browsers)
         .manage(er_desktop::browser_presentation::PresentationOwner::new(
             cfg!(target_os = "macos"),
@@ -970,6 +980,8 @@ fn main() {
             browser_webview::browser_host_message,
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
+            browser_webview::browser_focus_shell,
+            app_shortcuts::app_shortcuts_listen,
             er_desktop::browser_menu::browser_menu,
         ])
         .build(tauri::generate_context!())
@@ -1051,6 +1063,21 @@ mod tests {
         ] {
             assert_eq!(menu.matches(action).count(), 1, "{action}");
         }
+    }
+
+    #[test]
+    fn the_view_menu_carries_each_app_shortcut_once_before_the_browser_menu_relay() {
+        let menu = app_menu_source();
+        for shortcut in [
+            "AppShortcut::BrowserCycle",
+            "AppShortcut::BrowserFullscreen",
+            "AppShortcut::ExportReview",
+        ] {
+            assert_eq!(menu.matches(shortcut).count(), 1, "{shortcut}");
+        }
+        let shortcuts = menu.find("app_shortcuts::handle_menu_event(");
+        let browser = menu.find("browser_menu::relay_menu_event(");
+        assert!(shortcuts.is_some() && shortcuts < browser);
     }
 
     #[test]

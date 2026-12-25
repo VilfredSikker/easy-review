@@ -27,6 +27,7 @@ export const NO_BROWSER: Browser = {
   show_tooltips: false,
   nav: NO_NAV,
   annotation_input_isolated: false,
+  draft: null,
 };
 
 function origin(url: string): string | null {

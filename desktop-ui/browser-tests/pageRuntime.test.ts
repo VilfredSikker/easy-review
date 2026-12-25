@@ -3,7 +3,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { handle } from "../../tests/fixtures/browser/serve";
 
 const runtime = await Bun.file(new URL("../../crates/er-desktop/src/page_runtime.js", import.meta.url).pathname).text();
-const source = `window.__erSent = []; window.__erFrames = []; window.__erFrame = 0; (function tick() { window.__erFrame += 1; requestAnimationFrame(tick); })(); (${runtime.trimEnd()})((message) => { window.__erSent.push(JSON.parse(message)); window.__erFrames.push(window.__erFrame); return true; });`;
+const source = `window.__erSent = []; window.__erFrames = []; window.__erFrame = 0; (function tick() { window.__erFrame += 1; requestAnimationFrame(tick); })(); (${runtime.trimEnd()})((message) => { if (window.__erRefuse) return false; window.__erSent.push(JSON.parse(message)); window.__erFrames.push(window.__erFrame); return true; });`;
 const openShadows = `{ const attach = Element.prototype.attachShadow; Element.prototype.attachShadow = function (init) { const root = attach.call(this, { ...init, mode: "open" }); if (this.parentNode === null && !window.__erRoot) window.__erRoot = root; return root; }; }`;
 
 const extra: Record<string, string> = {
@@ -11,6 +11,7 @@ const extra: Record<string, string> = {
   "/big.html": `<!doctype html><body style="margin:0"><article id="big" style="height:300px">${"Northwind ledger entry. ".repeat(4000)}</article></body>`,
   "/leaky.html": `<!doctype html><body style="margin:0"><form id="leaky"><a id="next" href="/reset?email=ada%40northwind.test&amp;sig=f00d#access_token=zzz9">Reset</a><img id="pic" alt="avatar" src="/avatar.png?expires=1&amp;signature=c0ffee" srcset="/a.png?t=5eed 1x, /b.png?ab12cd 2x"><a id="bare" href="/share?9f8e7d6c" ping="/track?u=b1ab">Share</a><button id="key" aria-label="Copy deploy key d3adbeef" role="button">Copy</button><textarea id="note">hunter2-northwind</textarea></form></body>`,
   "/later.html": `<!doctype html><body style="margin:0"><main id="app"></main></body>`,
+  "/tall.html": `<!doctype html><body style="margin:0"><div style="height:3000px"></div><p id="far">Far ledger entry</p><div style="height:3000px"></div></body>`,
   "/layer.html": `<!doctype html><body style="margin:0"><div id="pop" popover="manual" style="inset:0;width:100vw;height:100vh;margin:0">Page popover</div><button id="under">Under</button></body>`,
 };
 
@@ -706,5 +707,73 @@ describe("markers", () => {
     await markers([]);
     await settle();
     expect(await shown()).toEqual(["new"]);
+  });
+});
+
+const refuse = (on: boolean) => page.evaluate((value) => Reflect.set(window, "__erRefuse", value), on);
+
+describe("sending to the host", () => {
+  it("keeps a message the host refused and sends it once the host takes it", async () => {
+    await open("/later.html", false);
+    await refuse(true);
+    await markers([{ id: "late", number: 1, locator: locatorOf("#total") }]);
+    await settle();
+    expect(await kinds("anchor_update")).toEqual([]);
+    await refuse(false);
+    expect(await until(async () => (await latest("late"))?.state === "missing")).toBe(true);
+    expect((await anchors()).map((anchor) => anchor.id)).toEqual(["late"]);
+  });
+
+  it("drops what it holds past the retry limit, then sends every anchor again", async () => {
+    await open("/later.html", false);
+    await refuse(true);
+    await markers([{ id: "app", number: 1, locator: locatorOf("#app") }]);
+    await settle();
+    await page.waitForTimeout(2600);
+    await refuse(false);
+    await page.waitForTimeout(200);
+    expect(await kinds("anchor_update")).toEqual([]);
+    await page.evaluate(() => document.body.append(document.createElement("span")));
+    expect(await until(async () => (await latest("app"))?.state === "resolved")).toBe(true);
+  });
+});
+
+describe("the selection's anchor", () => {
+  it("says missing when the page removes the target and resolved when it renders it again", async () => {
+    await open("/later.html");
+    await page.evaluate(() => {
+      (document.querySelector("#app") as HTMLElement).innerHTML = '<p id="total">Total: 42</p>';
+    });
+    await clickAt("#total");
+    await clear();
+    await page.evaluate(() => document.querySelector("#total")?.remove());
+    expect(await until(async () => (await latest("selection"))?.state === "missing")).toBe(true);
+    await page.evaluate(() => {
+      (document.querySelector("#app") as HTMLElement).innerHTML = '<p id="total">Total: 43</p>';
+    });
+    expect(await until(async () => (await latest("selection"))?.state === "resolved")).toBe(true);
+    expect((await anchors()).every((anchor) => anchor.id === "selection" && anchor.rect === null)).toBe(true);
+  });
+});
+
+describe("scrolling to a marker", () => {
+  const inView = () =>
+    page.evaluate(() => {
+      const box = document.querySelector("#far")?.getBoundingClientRect();
+      return box !== undefined && box.top >= 0 && box.bottom <= window.innerHeight;
+    });
+
+  it("brings the marker's target into view, only for its own document and a known note", async () => {
+    await open("/tall.html", false);
+    await markers([{ id: "ui-far", number: 1, locator: locatorOf("#far") }]);
+    await settle();
+    expect(await inView()).toBe(false);
+    await receive({ v: 1, kind: "scroll_to_marker", doc: "4.1", payload: { id: "ui-far" } });
+    await receive({ v: 1, kind: "scroll_to_marker", doc: "4.2", payload: { id: "ui-other" } });
+    await receive({ v: 1, kind: "scroll_to_marker", doc: "4.2", payload: { id: 7 } });
+    await settle();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await receive({ v: 1, kind: "scroll_to_marker", doc: "4.2", payload: { id: "ui-far" } });
+    expect(await until(inView)).toBe(true);
   });
 });

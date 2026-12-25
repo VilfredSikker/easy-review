@@ -11,7 +11,6 @@ const ID_PREFIX: &str = "er.browser_menu.";
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserMenuState {
-    pub tips_on: bool,
     pub can_clear_page: bool,
     pub can_clear_all: bool,
     pub can_copy_page: bool,
@@ -43,12 +42,6 @@ pub fn entries(state: BrowserMenuState) -> Vec<Entry> {
         enabled,
     };
     vec![
-        Entry::Check {
-            action: "tips",
-            label: "Show note bubbles (Tips)",
-            checked: state.tips_on,
-        },
-        Entry::Separator,
         item(
             "clear_page",
             if state.confirm_clear_page {
@@ -199,7 +192,6 @@ mod tests {
         assert_eq!(
             actions(&all),
             [
-                "tips",
                 "clear_page",
                 "clear_all",
                 "copy_page",
@@ -213,7 +205,7 @@ mod tests {
             .filter(|(_, e)| **e == Entry::Separator)
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(seps, [1, 4, 7]);
+        assert_eq!(seps, [2, 5]);
     }
 
     #[test]
@@ -225,7 +217,6 @@ mod tests {
         let some = entries(BrowserMenuState {
             can_clear_page: true,
             can_copy_link: true,
-            tips_on: true,
             ..BrowserMenuState::default()
         });
         let on: Vec<_> = some
@@ -240,7 +231,7 @@ mod tests {
             })
             .collect();
         assert_eq!(on, ["clear_page", "copy_link"]);
-        assert!(matches!(some[0], Entry::Check { checked: true, .. }));
+        assert!(some.iter().all(|e| !matches!(e, Entry::Check { .. })));
     }
 
     #[test]
@@ -273,7 +264,7 @@ mod tests {
         picks.deliver("er.select_all", &mut record);
         picks.deliver("some.other.item", &mut record);
         picks.deliver(&menu_id("clear_all"), &mut record);
-        picks.deliver(&menu_id("tips"), &mut record);
+        picks.deliver(&menu_id("copy_page"), &mut record);
 
         assert_eq!(sent, [("main".to_string(), "clear_all".to_string())]);
     }

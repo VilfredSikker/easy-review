@@ -33,6 +33,10 @@ export function runtimeDocument(message: Pick<BrowserRuntimeMessage, "tab" | "ge
   return `${message.tab}.${documentToken(message)}`;
 }
 
+export function scrollToMarkerMessage(doc: string, id: string): HostMessage {
+  return { kind: "scroll_to_marker", v: 1, doc, payload: { id } };
+}
+
 export const REANCHOR: HostMessage = { kind: "reanchor", v: 1, payload: {} };
 
 export const SELECTION_CLEARED: HostMessage = { kind: "selection_cleared", v: 1, payload: {} };
