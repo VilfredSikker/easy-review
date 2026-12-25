@@ -8,6 +8,7 @@ pub mod diagrams;
 pub mod experts;
 pub mod finding_cleanup;
 pub mod finding_responses;
+pub mod knowledge;
 pub mod loader;
 pub mod memory;
 pub mod memory_feedback;
@@ -62,6 +63,7 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::accepted_validation::AcceptedValidation>()?;
     registry.register::<er_core::config::RiskRulesArtifact>()?;
     registry.register::<er_core::memory::MemoryArtifact>()?;
+    registry.register::<er_core::knowledge::KnowledgeArtifact>()?;
     registry.register::<er_core::repo_profile::RepoProfile>()?;
     registry.register::<er_core::setup_dismissal::SetupDismissal>()?;
     registry.register_text("summary", "summary.md")?;
@@ -183,6 +185,11 @@ mod tests {
             er_core::memory::MemoryArtifact,
             (),
             serde_json::json!({"repo": "acme/widgets", "entries": []})
+        );
+        check!(
+            er_core::knowledge::KnowledgeArtifact,
+            (),
+            serde_json::json!({"repo": "northwind/ledger", "docs": [], "pending": []})
         );
         check!(
             er_core::repo_profile::RepoProfile,
