@@ -1,4 +1,7 @@
-use er_protocol::{Ack, Command, Resource, ResourceChanged, ResourceKey, ResourceVersion};
+use er_protocol::{
+    Ack, Command, ErError, RepoSetupSettingsPatch, Resource, ResourceChanged, ResourceKey,
+    ResourceVersion,
+};
 
 use super::routed::Routed;
 use crate::state::DesktopState;
@@ -51,4 +54,16 @@ pub fn repo_setup(desktop: &DesktopState, root: &str) -> (u64, Resource) {
     let setups = desktop.service.repo_setups();
     let version = setups.revision();
     (version, Resource::RepoSetup(Box::new(setups.view(root))))
+}
+
+pub fn undo_run(_desktop: &DesktopState, _remote: &str, _run_id: &str) -> Result<(), ErError> {
+    Err(super::host::not_available_yet("undoing a setup run"))
+}
+
+pub fn set_settings(
+    _desktop: &DesktopState,
+    _remote: &str,
+    _settings: RepoSetupSettingsPatch,
+) -> Result<(), ErError> {
+    Err(super::host::not_available_yet("repo setup settings"))
 }

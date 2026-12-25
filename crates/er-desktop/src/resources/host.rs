@@ -47,7 +47,7 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             let (version, worktrees) = sidebar(desktop).worktrees(root);
             (version, Resource::Worktrees(worktrees))
         }
-        ResourceKey::Analytics { remote } => {
+        ResourceKey::Analytics { remote, .. } => {
             let (version, analytics) = sidebar(desktop).analytics(remote);
             (version, Resource::Analytics(analytics))
         }
@@ -121,6 +121,18 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             run_id,
         } => super::flows::run(desktop, *tab, er_dir, run_id)?,
         ResourceKey::RepoSetup { root } => super::setup::repo_setup(desktop, root),
+        ResourceKey::Knowledge { remote, root } => {
+            super::knowledge::knowledge(desktop, remote, root)
+        }
+        ResourceKey::Activity { remote } => super::activity::activity(desktop, remote),
+        ResourceKey::ArchMap { remote, root } => super::arch::map(desktop, remote, root),
+        ResourceKey::ArchOverlay { remote, root, pr } => {
+            super::arch::overlay(desktop, remote, root, *pr)
+        }
+        ResourceKey::RepoFindings { remote } => {
+            super::repo_findings::repo_findings(desktop, remote)
+        }
+        ResourceKey::RepoHead { root } => super::repo_head::repo_head(desktop, root),
     };
     Ok(Versioned {
         key,
@@ -164,7 +176,15 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
         ResourceKey::RepoSetup { .. } => desktop.service.repo_setups().revision(),
-        ResourceKey::Analytics { remote } => sidebar(desktop).analytics(remote).0,
+        ResourceKey::Analytics { remote, .. } => sidebar(desktop).analytics(remote).0,
+        ResourceKey::Knowledge { remote, root } => super::knowledge::version(desktop, remote, root),
+        ResourceKey::Activity { remote } => super::activity::version(desktop, remote),
+        ResourceKey::ArchMap { remote, root } => super::arch::map_version(desktop, remote, root),
+        ResourceKey::ArchOverlay { remote, root, pr } => {
+            super::arch::overlay_version(desktop, remote, root, *pr)
+        }
+        ResourceKey::RepoFindings { remote } => super::repo_findings::version(desktop, remote),
+        ResourceKey::RepoHead { root } => super::repo_head::version(desktop, root),
         ResourceKey::Memory { remote } => sidebar(desktop).memory(remote).0,
         ResourceKey::Worktrees { root } => sidebar(desktop).worktrees(root).0,
         ResourceKey::Inbox => sidebar(desktop).inbox().0,
@@ -351,6 +371,33 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
                 .edit_memory(&remote, edit)
                 .map_err(refused)?;
         }
+        Command::KnowledgeEdit { remote, edit } => {
+            super::knowledge::edit(desktop, &remote, edit)?;
+        }
+        Command::RefreshKnowledge {
+            remote,
+            root,
+            doc_ids,
+        } => super::knowledge::refresh(desktop, &remote, &root, &doc_ids)?,
+        Command::ActivityPage { remote, before_id } => {
+            super::activity::page(desktop, &remote, &before_id)?;
+        }
+        Command::ResetJournal { remote } => super::activity::reset(desktop, &remote)?,
+        Command::MemoryProposal { remote, action } => {
+            super::memory::proposal(desktop, &remote, action)?;
+        }
+        Command::RunMemoryCondenseFor { remote } => super::memory::condense(desktop, &remote)?,
+        Command::ExtractArch { root } => super::arch::extract(desktop, &root)?,
+        Command::ImportArch { root, json } => super::arch::import(desktop, &root, &json)?,
+        Command::CompareArch { root, other_ref } => {
+            super::arch::compare(desktop, &root, &other_ref)?;
+        }
+        Command::UndoSetupRun { remote, run_id } => {
+            super::setup::undo_run(desktop, &remote, &run_id)?;
+        }
+        Command::SetRepoSetupSettings { remote, settings } => {
+            super::setup::set_settings(desktop, &remote, settings)?;
+        }
         // Other owners apply these; `send::apply` routes them there.
         other @ (Command::ReloadSettings
         | Command::ApplyConfigPatch { .. }
@@ -492,6 +539,13 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         tabs.created
     });
     Ok(Ack { changed, created })
+}
+
+pub(super) fn not_available_yet(what: &str) -> ErError {
+    ErError {
+        kind: ErErrorKind::Unsupported,
+        message: format!("{what}: not available yet"),
+    }
 }
 
 fn refused(message: String) -> ErError {

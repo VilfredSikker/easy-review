@@ -46,3 +46,16 @@ pub enum MemoryEdit {
     SetEnabled { id: String, enabled: bool },
     Delete { id: String },
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum MemoryProposalAction {
+    Keep { id: String },
+    KeepEdited { id: String, text: String },
+    Reject { id: String },
+    KeepAllOwn,
+}
