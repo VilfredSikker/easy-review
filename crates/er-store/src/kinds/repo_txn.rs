@@ -1,0 +1,95 @@
+use er_core::activity::{ActivityEntry, ActivityJournal};
+use er_core::knowledge::{KnowledgeArtifact, KnowledgeError};
+use er_core::memory::MemoryEntry;
+use er_core::slug::{repo_name, repo_storage_slug};
+
+use super::activity::{self, JournalError};
+use super::knowledge::{self, KnowledgeStoreError};
+use super::memory;
+use crate::{ArtifactStore, Scope, ScopeGuard, Slug, StoreError, DEFAULT_LOCK_TIMEOUT};
+
+pub struct RepoTxn<'a> {
+    store: &'a ArtifactStore,
+    guard: ScopeGuard,
+    owner: &'a str,
+    repo: &'a str,
+}
+
+pub fn with_repo_lock<'a, T, E: From<StoreError>>(
+    store: &'a ArtifactStore,
+    owner: &'a str,
+    repo: &'a str,
+    work: impl FnOnce(&mut RepoTxn<'a>) -> Result<T, E>,
+) -> Result<T, E> {
+    let scope = Scope::Repo {
+        repo: Slug::new(&repo_storage_slug(owner, repo))?,
+    };
+    let guard = store.lock_scope(&scope, DEFAULT_LOCK_TIMEOUT)?;
+    let mut txn = RepoTxn {
+        store,
+        guard,
+        owner,
+        repo,
+    };
+    work(&mut txn)
+}
+
+impl RepoTxn<'_> {
+    pub fn repo(&self) -> String {
+        repo_name(self.owner, self.repo)
+    }
+
+    pub fn read_memory(&self) -> anyhow::Result<Option<er_core::memory::MemoryArtifact>> {
+        memory::read_memory(self.owner, self.repo, self.store)
+    }
+
+    pub fn try_update_memory(
+        &self,
+        change: impl FnOnce(&mut Vec<MemoryEntry>) -> anyhow::Result<()>,
+    ) -> anyhow::Result<bool> {
+        memory::update_memory_locked(self.store, &self.guard, self.owner, self.repo, change)
+    }
+
+    pub fn update_memory(
+        &self,
+        change: impl FnOnce(&mut Vec<MemoryEntry>),
+    ) -> anyhow::Result<bool> {
+        self.try_update_memory(|entries| {
+            change(entries);
+            Ok(())
+        })
+    }
+
+    pub fn read_knowledge(&self) -> Result<Option<KnowledgeArtifact>, KnowledgeStoreError> {
+        knowledge::read_knowledge(self.owner, self.repo, self.store)
+    }
+
+    pub fn write_knowledge(
+        &self,
+        artifact: KnowledgeArtifact,
+    ) -> Result<bool, KnowledgeStoreError> {
+        knowledge::write_knowledge_locked(self.store, &self.guard, self.owner, self.repo, artifact)
+    }
+
+    pub fn update_knowledge(
+        &self,
+        change: impl FnOnce(&mut KnowledgeArtifact) -> Result<(), KnowledgeError>,
+    ) -> Result<bool, KnowledgeStoreError> {
+        let mut artifact = self
+            .read_knowledge()?
+            .unwrap_or_else(|| KnowledgeArtifact::empty(self.repo()));
+        change(&mut artifact).map_err(KnowledgeStoreError::Invalid)?;
+        self.write_knowledge(artifact)
+    }
+
+    pub fn read_journal(&self) -> Result<Option<ActivityJournal>, JournalError> {
+        activity::read_journal(self.owner, self.repo, self.store)
+    }
+
+    pub fn journal(&self, entry: ActivityEntry) -> Result<String, JournalError> {
+        activity::append_journal_locked(self.store, &self.guard, self.owner, self.repo, entry)
+    }
+}
+
+#[cfg(test)]
+mod tests;
