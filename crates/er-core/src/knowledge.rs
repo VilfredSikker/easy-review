@@ -1,5 +1,6 @@
 use crate::agent_text;
 use crate::artifact::Artifact;
+use crate::clock;
 use crate::routes;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -273,15 +274,20 @@ impl KnowledgeArtifact {
             self.pending.iter().map(|item| item.id.as_str()),
         )?;
         for doc in &self.docs {
-            if &clean_doc(doc.clone())? != doc {
-                return Err(invalid_doc(&doc.id, "holds text that is not stored clean"));
+            let clean = clean_doc(doc.clone())?;
+            if let Some(field) = unclean_doc_field(doc, &clean) {
+                return Err(invalid_doc(
+                    &doc.id,
+                    format!("its {field} holds text that is not stored clean"),
+                ));
             }
         }
         for item in &self.pending {
-            if &clean_pending(item.clone())? != item {
+            let clean = clean_pending(item.clone())?;
+            if let Some(field) = unclean_pending_field(item, &clean) {
                 return Err(invalid_pending(
                     &item.id,
-                    "holds text that is not stored clean",
+                    format!("its {field} holds text that is not stored clean"),
                 ));
             }
         }
@@ -314,6 +320,50 @@ fn unique<'a>(
         }
     }
     Ok(())
+}
+
+fn unclean_doc_field(stored: &KnowledgeDoc, clean: &KnowledgeDoc) -> Option<&'static str> {
+    let fields = [
+        ("id", stored.id != clean.id),
+        ("title", stored.title != clean.title),
+        ("body", stored.body != clean.body),
+        ("part", stored.part != clean.part),
+        ("entry", stored != clean),
+    ];
+    fields
+        .into_iter()
+        .find_map(|(field, differs)| differs.then_some(field))
+}
+
+fn unclean_pending_field(
+    stored: &PendingKnowledge,
+    clean: &PendingKnowledge,
+) -> Option<&'static str> {
+    let fields = [
+        ("id", stored.id != clean.id),
+        ("doc id", stored.doc_id != clean.doc_id),
+        ("body", stored.body != clean.body),
+        ("reason", stored.reason != clean.reason),
+        ("run", stored.from.run != clean.from.run),
+        (
+            "finding keys",
+            stored.from.finding_keys != clean.from.finding_keys,
+        ),
+        ("entry", stored != clean),
+    ];
+    fields
+        .into_iter()
+        .find_map(|(field, differs)| differs.then_some(field))
+}
+
+fn timestamp(raw: &str, what: &str) -> Result<(), String> {
+    if raw.trim() == raw && clock::parse_rfc3339_secs(raw).is_some() {
+        return Ok(());
+    }
+    Err(format!(
+        "{what} {} is not an RFC 3339 time",
+        agent_text::shown(raw)
+    ))
 }
 
 fn invalid_doc(id: &str, reason: impl fmt::Display) -> KnowledgeError {
@@ -350,6 +400,15 @@ pub fn clean_doc(mut doc: KnowledgeDoc) -> Result<KnowledgeDoc, KnowledgeError> 
         ));
     }
     for route in &doc.routes {
+        if !agent_text::is_plain_line(route) {
+            return Err(invalid_doc(
+                &at,
+                format!(
+                    "route {} holds a hidden or control character",
+                    agent_text::shown(route)
+                ),
+            ));
+        }
         routes::validate(route).map_err(|error| {
             invalid_doc(&at, format!("route {}: {error}", agent_text::shown(route)))
         })?;
@@ -363,6 +422,7 @@ pub fn clean_doc(mut doc: KnowledgeDoc) -> Result<KnowledgeDoc, KnowledgeError> 
             ));
         }
     }
+    timestamp(&doc.checked_at, "checked_at").map_err(|reason| invalid_doc(&at, reason))?;
     if doc.follows_part && doc.part.is_none() {
         return Err(invalid_doc(&at, "follows a part but names none"));
     }
@@ -410,6 +470,7 @@ pub fn clean_pending(mut item: PendingKnowledge) -> Result<PendingKnowledge, Kno
         .map(|key| clean_id(key))
         .collect::<anyhow::Result<_>>()
         .map_err(bad)?;
+    timestamp(&item.created_at, "created_at").map_err(|reason| invalid_pending(&at, reason))?;
     let shape = match (&item.kind, item.doc_id.is_some(), item.body.is_some()) {
         (PendingKind::Verify, true, false)
         | (PendingKind::Content, true, true)

@@ -77,6 +77,10 @@ pub fn item_id(raw: &str) -> Result<&str> {
     Ok(id)
 }
 
+pub fn is_plain_line(raw: &str) -> bool {
+    raw.chars().all(|c| kept(c) && !c.is_control())
+}
+
 pub fn shown(raw: &str) -> String {
     let visible: Vec<char> = raw.chars().filter(|c| kept(*c)).collect();
     let mut text: String = visible.iter().take(SHOWN_CHARS).collect();

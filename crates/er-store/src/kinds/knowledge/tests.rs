@@ -184,13 +184,15 @@ fn an_unchanged_write_leaves_the_mtime_alone() {
     let store = ArtifactStore::new(dir.path());
     assert!(add(&store, "posting", "Entries post.").unwrap());
     let before = std::fs::metadata(path(&store)).unwrap().modified().unwrap();
-    std::thread::sleep(Duration::from_millis(50));
+    let bytes = std::fs::read(path(&store)).unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
     assert!(!add(&store, "posting", "Entries post.").unwrap());
     assert!(!update_knowledge("Northwind", "ledger.git", &store, |_| Ok(())).unwrap());
     assert_eq!(
         std::fs::metadata(path(&store)).unwrap().modified().unwrap(),
         before
     );
+    assert_eq!(std::fs::read(path(&store)).unwrap(), bytes);
     assert!(add(&store, "posting", "Entries post twice.").unwrap());
 }
 

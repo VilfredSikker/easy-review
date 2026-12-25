@@ -1,3 +1,4 @@
+use er_core::agent_text;
 use er_core::knowledge::{KnowledgeArtifact, KnowledgeError};
 use er_core::slug::{repo_name, repo_storage_slug};
 
@@ -21,7 +22,8 @@ impl std::fmt::Display for KnowledgeStoreError {
             Self::Store(error) => write!(f, "{file}: {error}"),
             Self::ForeignRepo { repo, stored } => write!(
                 f,
-                "{file} for {repo} holds repo {stored}; nothing is read from it or written over it"
+                "{file} for {repo} holds repo {}; nothing is read from it or written over it",
+                agent_text::shown(stored)
             ),
             Self::Unreadable(Unreadable::NewerVersion { found }) => write!(
                 f,
@@ -36,9 +38,15 @@ impl std::fmt::Display for KnowledgeStoreError {
                 f,
                 "{file} is {bytes} bytes, over the store's limit; nothing is written over it"
             ),
-            Self::Unreadable(reason) => write!(
+            Self::Unreadable(Unreadable::WrongKind { found }) => write!(
                 f,
-                "{file} cannot be read ({reason:?}); nothing is written over it"
+                "{file} holds kind {}, not {}; nothing is written over it",
+                agent_text::shown(found),
+                KnowledgeArtifact::KIND
+            ),
+            Self::Unreadable(Unreadable::UnknownVersion { found }) => write!(
+                f,
+                "{file} is version {found}, which this build does not know; nothing is written over it"
             ),
             Self::Invalid(error) => write!(f, "{file}: {error}"),
         }

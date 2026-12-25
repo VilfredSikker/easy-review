@@ -191,7 +191,43 @@ fn hidden_characters_are_cleaned_on_the_way_in_and_refused_at_rest() {
     let mut artifact = KnowledgeArtifact::empty("northwind/ledger");
     artifact.docs.push(raw);
     let error = artifact.check().unwrap_err().to_string();
-    assert!(error.contains("not stored clean"), "{error}");
+    assert!(
+        error.contains("its title holds text that is not stored clean"),
+        "{error}"
+    );
+
+    for hidden in [
+        "crates/\u{202E}post/**",
+        "crates/\u{200B}post/**",
+        "crates/post\n/**",
+    ] {
+        let mut routed = doc("posting");
+        routed.routes = vec![hidden.to_string()];
+        let error = clean_doc(routed.clone()).unwrap_err().to_string();
+        assert!(error.contains("hidden or control character"), "{error}");
+        let mut artifact = KnowledgeArtifact::empty("northwind/ledger");
+        artifact.docs.push(routed);
+        let error = artifact.check().unwrap_err().to_string();
+        assert!(error.contains("hidden or control character"), "{error}");
+    }
+}
+
+#[test]
+fn a_stamp_time_must_be_an_rfc3339_time() {
+    for bad in [
+        "yesterday",
+        " 2026-12-01T00:00:00Z",
+        "2026-12-01T00:00:00Z\u{202E}",
+    ] {
+        let mut stamped = doc("posting");
+        stamped.checked_at = bad.to_string();
+        let error = clean_doc(stamped).unwrap_err().to_string();
+        assert!(error.contains("checked_at"), "{error}");
+        let mut item = pending("p-1", PendingKind::Verify);
+        item.created_at = bad.to_string();
+        let error = clean_pending(item).unwrap_err().to_string();
+        assert!(error.contains("created_at"), "{error}");
+    }
 }
 
 #[test]
