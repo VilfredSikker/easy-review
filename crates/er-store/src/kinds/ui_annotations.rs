@@ -43,16 +43,6 @@ fn default_author() -> String {
     "You".to_string()
 }
 
-pub fn load_ui_annotations(comments_dir: &str) -> Vec<UiAnnotation> {
-    let path = format!("{comments_dir}/ui-annotations.json");
-    let Ok(content) = std::fs::read_to_string(&path) else {
-        return Vec::new();
-    };
-    serde_json::from_str::<ErUiAnnotations>(&content)
-        .map(|f| f.annotations)
-        .unwrap_or_default()
-}
-
 pub const UI_ANNOTATIONS_FILE: &str = "ui-annotations.json";
 pub const UI_SCREENSHOTS_DIR: &str = "screenshots";
 
@@ -108,17 +98,17 @@ impl From<UiAnnotation> for er_core::browser_annotations::LegacyUiAnnotation {
     }
 }
 
-pub fn save_ui_annotations(
-    comments_dir: &str,
-    annotations: &[UiAnnotation],
-) -> std::io::Result<()> {
-    let path = format!("{comments_dir}/ui-annotations.json");
+#[cfg(any(test, feature = "test-support"))]
+pub fn write_v1_fixture(comments_dir: &str, annotations: &[UiAnnotation]) -> std::io::Result<()> {
     let file = ErUiAnnotations {
         version: 1,
         annotations: annotations.to_vec(),
     };
     let json = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
-    crate::atomic::write_atomic(std::path::Path::new(&path), json.as_bytes())
+    crate::atomic::write_atomic(
+        &std::path::Path::new(comments_dir).join(UI_ANNOTATIONS_FILE),
+        json.as_bytes(),
+    )
 }
 
 #[cfg(test)]
@@ -155,19 +145,10 @@ mod tests {
     }
 
     #[test]
-    fn ui_annotation_file_load_missing_returns_empty() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_string_lossy().to_string();
-        let v = load_ui_annotations(&dir);
-        assert!(v.is_empty());
-    }
-
-    #[test]
-    fn the_strict_load_refuses_a_damaged_file_the_plain_load_hides() {
+    fn the_strict_load_refuses_a_damaged_file() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(load_ui_annotations_strict(tmp.path()), Ok(None));
         std::fs::write(tmp.path().join(UI_ANNOTATIONS_FILE), "{ damaged").unwrap();
-        assert!(load_ui_annotations(&tmp.path().to_string_lossy()).is_empty());
         let error = load_ui_annotations_strict(tmp.path()).unwrap_err();
         assert!(error.contains("damaged"), "{error}");
         std::fs::write(
@@ -179,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn ui_annotation_save_then_load_roundtrip() {
+    fn a_written_fixture_reads_back_through_the_strict_load() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_string_lossy().to_string();
         let anns = vec![UiAnnotation {
@@ -200,8 +181,7 @@ mod tests {
             element_context: None,
             dom_context: None,
         }];
-        save_ui_annotations(&dir, &anns).unwrap();
-        let back = load_ui_annotations(&dir);
-        assert_eq!(back, anns);
+        write_v1_fixture(&dir, &anns).unwrap();
+        assert_eq!(load_ui_annotations_strict(tmp.path()), Ok(Some(anns)));
     }
 }

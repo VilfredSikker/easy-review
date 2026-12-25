@@ -2,11 +2,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use er_core::browser_annotations::{
-    import_legacy, AnchorUpdate, AssetId, BrowserAnnotation, BrowserAnnotations, ImageEvidence,
-    NewBrowserAnnotation, PageIdentity, PngAsset, Resolution,
+    AnchorUpdate, AssetId, BrowserAnnotation, BrowserAnnotations, NewBrowserAnnotation,
+    PageIdentity, PngAsset, Resolution,
 };
 use er_store::kinds::browser_annotations as store;
-use er_store::kinds::ui_annotations::{load_ui_annotations_strict, UiAnnotation};
 use er_store::Scope;
 
 use crate::annotations::Written;
@@ -162,36 +161,14 @@ pub(crate) fn stored_rows(er_dir: &str) -> Result<Vec<BrowserAnnotation>, String
     }
     let store = er_store::ArtifactStore::new(er_dir);
     let scope = Scope::dir(er_dir).map_err(|_| load_reason(None))?;
-    if let Some(file) = store::load(&store, &scope).map_err(|error| load_reason(Some(&error)))? {
-        return Ok(file.annotations);
-    }
-    match load_ui_annotations_strict(std::path::Path::new(er_dir))? {
-        Some(records) => from_v1(records),
-        None => Ok(Vec::new()),
-    }
-}
-
-fn from_v1(records: Vec<UiAnnotation>) -> Result<Vec<BrowserAnnotation>, String> {
-    let rows = records
-        .into_iter()
-        .map(|record| {
-            let image = if record.screenshot_path.is_some() {
-                ImageEvidence::Unavailable {
-                    reason: "the screenshot is not imported yet".to_string(),
-                }
-            } else {
-                ImageEvidence::None
-            };
-            (record.into(), image)
-        })
-        .collect();
     let mut next = 0_u64;
-    import_legacy(rows, || {
+    let mut counted = || {
         next += 1;
-        format!("ba-{next:016x}")
-    })
-    .map(|file| file.annotations)
-    .map_err(|error| error.to_string())
+        format!("{next:016x}")
+    };
+    store::load_or_preview(&store, &scope, &mut counted)
+        .map(|file| file.annotations)
+        .map_err(|error| load_reason(Some(&error)))
 }
 
 const FILE: &str = <BrowserAnnotations as er_core::artifact::Artifact>::FILE;
@@ -294,6 +271,11 @@ fn png_reason(error: &store::BrowserAnnotationsError) -> String {
     }
 }
 
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 pub(crate) fn read_png(er_dir: &str, id: &AssetId) -> Result<Option<Vec<u8>>, String> {
     let store = er_store::ArtifactStore::new(er_dir);
     let scope = Scope::dir(er_dir).map_err(|_| "the screenshot cannot be read".to_string())?;
@@ -309,7 +291,7 @@ pub fn read_asset_data_url(er_dir: &str, asset_id: &str) -> Result<String, Strin
     match store::read_asset(&store, &scope, &id) {
         Ok(Some(asset)) => Ok(format!(
             "data:image/png;base64,{}",
-            crate::ui_annotations::base64_encode(asset.bytes())
+            base64_encode(asset.bytes())
         )),
         Ok(None) => Err(format!("browser annotation image {id} is not saved")),
         Err(error) => Err(png_reason(&error)),

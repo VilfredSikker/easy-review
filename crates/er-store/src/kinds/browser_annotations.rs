@@ -164,6 +164,30 @@ pub fn load_or_import(
     imported
 }
 
+pub fn load_or_preview(
+    store: &ArtifactStore,
+    scope: &Scope,
+    next_hex: &mut dyn FnMut() -> String,
+) -> Result<BrowserAnnotations> {
+    if let Some(file) = load(store, scope)? {
+        return Ok(file);
+    }
+    let Some(records) = load_ui_annotations_strict(&store.scope_dir(scope))
+        .map_err(BrowserAnnotationsError::Legacy)?
+    else {
+        return Ok(BrowserAnnotations::default());
+    };
+    legacy_rows(records, next_hex, |record, _| {
+        Ok(if record.screenshot_path.is_some() {
+            ImageEvidence::Unavailable {
+                reason: "the screenshot is not imported yet".to_string(),
+            }
+        } else {
+            ImageEvidence::None
+        })
+    })
+}
+
 fn import_records(
     store: &ArtifactStore,
     guard: &ScopeGuard,
@@ -171,10 +195,20 @@ fn import_records(
     next_hex: &mut dyn FnMut() -> String,
     written: &mut Vec<AssetId>,
 ) -> Result<BrowserAnnotations> {
+    legacy_rows(records, next_hex, |record, next_hex| {
+        legacy_image(store, guard, record, next_hex, written).map_err(import_write)
+    })
+}
+
+fn legacy_rows(
+    records: Vec<UiAnnotation>,
+    next_hex: &mut dyn FnMut() -> String,
+    mut image: impl FnMut(&UiAnnotation, &mut dyn FnMut() -> String) -> Result<ImageEvidence>,
+) -> Result<BrowserAnnotations> {
     let mut rows = Vec::with_capacity(records.len());
     for record in records {
-        let image = legacy_image(store, guard, &record, next_hex, written).map_err(import_write)?;
-        rows.push((record.into(), image));
+        let evidence = image(&record, next_hex)?;
+        rows.push((record.into(), evidence));
     }
     import_legacy(rows, || format!("ba-{}", next_hex()))
         .map_err(|error| BrowserAnnotationsError::Legacy(error.to_string()))

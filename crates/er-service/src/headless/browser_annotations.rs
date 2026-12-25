@@ -19,7 +19,7 @@ pub enum Block {
 }
 
 pub fn png_base64(bytes: &[u8]) -> String {
-    crate::ui_annotations::base64_encode(bytes)
+    crate::browser_annotations::base64_encode(bytes)
 }
 
 pub fn browser_annotations(pr: &ResolvedPrRef, include_images: bool) -> Result<Vec<Block>, String> {

@@ -34,7 +34,6 @@ use crate::pr_stack::{still_reads, viewed_branch, StackRead};
 use crate::protocol::TabContext;
 use crate::tab_refresh::{AnchorOwner, Attach, Reattachment};
 use er_github::ports::Ports;
-use er_store::kinds::ui_annotations::UiAnnotation;
 use er_store::mtime::modified;
 
 #[derive(Clone)]
@@ -52,7 +51,6 @@ pub struct TabContent {
     /// History's commits once the tab has shown History, carried across
     /// loads in the other views.
     pub history: Option<Arc<HistorySection>>,
-    pub ui: Arc<UiSection>,
     pub browser: Arc<crate::browser_annotations::BrowserSection>,
 }
 
@@ -126,11 +124,6 @@ impl TabContent {
                 value: loaded.freshness,
             }),
             history: loaded.history,
-            ui: Arc::new(UiSection {
-                revision,
-                seq: loaded.ui.seq,
-                rows: Arc::new(loaded.ui.rows),
-            }),
             browser: Arc::new(crate::browser_annotations::BrowserSection {
                 revision,
                 seq: loaded.browser.seq,
@@ -468,7 +461,6 @@ impl fmt::Debug for TabContent {
             .field("ai", &self.ai.revision)
             .field("pr", &self.pr.revision)
             .field("freshness", &self.freshness.revision)
-            .field("ui", &self.ui.revision)
             .field("browser", &self.browser.revision)
             .finish_non_exhaustive()
     }
@@ -590,19 +582,6 @@ impl PrSection {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct UiSection {
-    pub revision: u64,
-    pub seq: u64,
-    pub rows: Arc<Vec<UiAnnotation>>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct UiRows {
-    pub rows: Vec<UiAnnotation>,
-    pub seq: u64,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SidecarStamp {
     /// The buckets read, the view's own first: the GitHub-comment bucket and
@@ -704,7 +683,6 @@ pub(crate) struct LoadedTab {
     pub history: Option<Arc<HistorySection>>,
     pub cleared: usize,
     pub marks_seq: Option<u64>,
-    pub ui: UiRows,
     pub browser: crate::browser_annotations::BrowserRows,
 }
 
@@ -895,11 +873,6 @@ pub(crate) enum ContentPatch {
     /// The browser annotations a write saved in `er_dir`. `seq` was taken
     /// under the bucket's lock, so a write that finishes late, or a load read
     /// before it, leaves the rows of a newer one.
-    Ui {
-        er_dir: String,
-        rows: Vec<UiAnnotation>,
-        seq: u64,
-    },
     Browser {
         er_dir: String,
         state: crate::browser_annotations::BrowserState,
@@ -980,7 +953,6 @@ pub(crate) fn lifecycle_keys(
         | ContentPatch::History { .. }
         | ContentPatch::Sidecar { .. }
         | ContentPatch::Reviewed { .. }
-        | ContentPatch::Ui { .. }
         | ContentPatch::Browser { .. } => {}
     }
 }
@@ -1022,7 +994,6 @@ pub(crate) fn check(
         | ContentPatch::BranchPr { .. }
         | ContentPatch::Sidecar { .. }
         | ContentPatch::Reviewed { .. }
-        | ContentPatch::Ui { .. }
         | ContentPatch::Browser { .. }
         | ContentPatch::Dropped { .. } => Ok(()),
     }
@@ -1085,10 +1056,6 @@ pub(crate) fn apply(
             loaded.pr.stack =
                 held.filter(|read| still_reads(&loaded.tab, loaded.pr.overview.as_ref(), read));
             // Rows a write saved after this load read its bucket stay.
-            let newer_rows = tabs.get(&key).map(|content| &content.ui).filter(|held| {
-                held.seq > loaded.ui.seq && tabs[&key].context.er_dir == loaded.context.er_dir
-            });
-            let newer_rows = newer_rows.cloned();
             let newer_browser = tabs
                 .get(&key)
                 .map(|content| &content.browser)
@@ -1104,9 +1071,6 @@ pub(crate) fn apply(
             let mut content = TabContent::from_loaded(key, *loaded, revision);
             if annotates(&content.ai.state, &carried) {
                 content = content.with_ai(content.reattached_at(&carried, None), revision);
-            }
-            if let Some(held) = newer_rows {
-                content.ui = held;
             }
             if let Some(held) = newer_browser {
                 content.browser = held;
@@ -1252,21 +1216,6 @@ pub(crate) fn apply(
                     }));
                 }
                 *content = Arc::new(next);
-            }
-            0
-        }
-        ContentPatch::Ui { er_dir, rows, seq } => {
-            let rows = Arc::new(rows);
-            for content in tabs.values_mut() {
-                if content.context.er_dir == er_dir && content.ui.seq < seq {
-                    let mut next = TabContent::clone(content);
-                    next.ui = Arc::new(UiSection {
-                        revision,
-                        seq,
-                        rows: Arc::clone(&rows),
-                    });
-                    *content = Arc::new(next);
-                }
             }
             0
         }

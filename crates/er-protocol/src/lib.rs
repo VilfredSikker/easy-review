@@ -32,12 +32,12 @@ pub use analytics::{
     CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
 };
 pub use annotations::{
-    AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, DetachedItem,
-    Diagram, DiagramPreset, FileRisk, Finding, FindingFix, FindingMark, FindingResponse,
-    OpenFindingCounts, OtherBucket, PeopleNeeded, ReviewDepth, ReviewJson, ReviewRevision,
-    ReviewRevisions, ReviewRoundKind, ReviewRoundLine, StepBackCard, Thread, ThreadMessage, Tour,
-    TourFile, TourPillar, TourRelatedFile, Triage, TriageGuard, TriagePriorityFile,
-    TriageReviewUpdate, TriageSensitiveReason, UiAnnotation, UiAnnotations,
+    AiAnnotations, Annotations, Checklist, ChecklistItem, DetachedItem, Diagram, DiagramPreset,
+    FileRisk, Finding, FindingFix, FindingMark, FindingResponse, OpenFindingCounts, OtherBucket,
+    PeopleNeeded, ReviewDepth, ReviewJson, ReviewRevision, ReviewRevisions, ReviewRoundKind,
+    ReviewRoundLine, StepBackCard, Thread, ThreadMessage, Tour, TourFile, TourPillar,
+    TourRelatedFile, Triage, TriageGuard, TriagePriorityFile, TriageReviewUpdate,
+    TriageSensitiveReason,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,
@@ -66,8 +66,7 @@ pub use browser_page::{
 };
 pub use browser_runtime::{BrowserRuntimeMessage, RuntimeMessage};
 pub use command::{
-    Ack, AnchorUpdate, Command, Disposition, LineTarget, NewUiAnnotation,
-    ProjectReviewSettingsPatch, ReviewFlowAction,
+    Ack, Command, Disposition, LineTarget, ProjectReviewSettingsPatch, ReviewFlowAction,
 };
 pub use diff::{
     BaseBehind, BranchDivergence, CommitRow, DiffLineStats, FileRow, FilterSuggestion, ScopeStat,

@@ -5,7 +5,7 @@ use er_core::browser_annotations::{
 };
 
 use super::*;
-use crate::kinds::ui_annotations::save_ui_annotations;
+use crate::kinds::ui_annotations::write_v1_fixture;
 
 struct Bucket {
     _dir: tempfile::TempDir,
@@ -470,7 +470,7 @@ fn a_v1_file_imports_once_with_its_screenshots_and_stays_on_disk() {
     let outside = tempfile::tempdir().unwrap();
     let elsewhere = outside.path().join("ui-3.png");
     std::fs::write(&elsewhere, png(8, 8)).unwrap();
-    save_ui_annotations(
+    write_v1_fixture(
         &dir,
         &[
             v1("ui-1", Some("screenshots/ui-1.png")),
@@ -588,7 +588,7 @@ fn an_oversized_v1_record_imports_clamped_and_the_bucket_stays_writable() {
     let mut long = v1(&format!("ui-{}", "z".repeat(300)), None);
     long.text = "x".repeat(er_core::browser_annotations::MAX_NOTE_BYTES + 1);
     long.element_context = Some("e".repeat(5000));
-    save_ui_annotations(&dir, &[v1("ui-0", Some("screenshots/ui-0.png")), long]).unwrap();
+    write_v1_fixture(&dir, &[v1("ui-0", Some("screenshots/ui-0.png")), long]).unwrap();
     let shots = bucket.root.join(UI_SCREENSHOTS_DIR);
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("ui-0.png"), png(16, 16)).unwrap();
@@ -625,7 +625,7 @@ fn an_import_whose_durable_write_fails_leaves_no_assets() {
         record.text = "n".repeat(100);
         record
     }));
-    save_ui_annotations(&dir, &records).unwrap();
+    write_v1_fixture(&dir, &records).unwrap();
     let v1_len = std::fs::metadata(bucket.root.join("ui-annotations.json"))
         .unwrap()
         .len();

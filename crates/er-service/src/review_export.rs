@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn v1_rows_render_in_the_browser_prompt_format_numbered_in_file_order() {
-        use er_store::kinds::ui_annotations::save_ui_annotations;
+        use er_store::kinds::ui_annotations::write_v1_fixture;
 
         let (_dir, tab) = bucket();
         let mut first = v1(
@@ -168,7 +168,7 @@ mod tests {
             "Validation hint cut off.",
         );
         third.stale = true;
-        save_ui_annotations(&tab.er_dir, &[first, second, third]).unwrap();
+        write_v1_fixture(&tab.er_dir, &[first, second, third]).unwrap();
 
         let out = render_markdown(&tab, &ExportOpts::default());
         let (_, section) = out
@@ -220,7 +220,7 @@ Validation hint cut off.\n"
     #[test]
     fn stored_v2_rows_win_over_the_v1_file() {
         use er_core::browser_annotations::{from_legacy, ImageEvidence};
-        use er_store::kinds::ui_annotations::save_ui_annotations;
+        use er_store::kinds::ui_annotations::write_v1_fixture;
 
         let (_dir, tab) = bucket();
         let store = er_store::ArtifactStore::new(&tab.er_dir);
@@ -236,7 +236,7 @@ Validation hint cut off.\n"
             ImageEvidence::None,
         );
         browser_store::add(&store, &scope, "ba-00000000000000aa".into(), new, None).unwrap();
-        save_ui_annotations(
+        write_v1_fixture(
             &tab.er_dir,
             &[v1(
                 "ui-old",
@@ -257,10 +257,10 @@ Validation hint cut off.\n"
 
     #[test]
     fn after_the_import_the_export_shows_each_old_note_once() {
-        use er_store::kinds::ui_annotations::save_ui_annotations;
+        use er_store::kinds::ui_annotations::write_v1_fixture;
 
         let (_dir, tab) = bucket();
-        save_ui_annotations(
+        write_v1_fixture(
             &tab.er_dir,
             &[
                 v1(
@@ -302,10 +302,10 @@ Validation hint cut off.\n"
 
     #[test]
     fn a_tab_whose_load_failed_exports_its_load_error_not_the_old_notes() {
-        use er_store::kinds::ui_annotations::save_ui_annotations;
+        use er_store::kinds::ui_annotations::write_v1_fixture;
 
         let (_dir, mut tab) = bucket();
-        save_ui_annotations(
+        write_v1_fixture(
             &tab.er_dir,
             &[v1(
                 "ui-c1",
@@ -337,7 +337,7 @@ Validation hint cut off.\n"
         let out = render_markdown(&tab, &ExportOpts::default());
         assert!(
             out.contains(
-                "# Browser comments:\n\nBrowser annotations could not be loaded: ui-annotations.json is damaged:"
+                "# Browser comments:\n\nBrowser annotations could not be loaded: ui-annotations.json could not be imported; it stays on disk as it is"
             ),
             "{out}"
         );

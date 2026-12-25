@@ -53,7 +53,6 @@ pub mod ai {
     pub use er_core::triage::TriageReview;
     pub use er_core::triage::{triage_is_fresh, verdict_primary_str};
     pub use er_core::triage::{ReachLevel, TriageReach};
-    pub use er_store::kinds::ui_annotations::UiAnnotation;
 
     pub mod annotation_store {
         pub use er_core::annotations::new_annotation_id;

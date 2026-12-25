@@ -403,31 +403,6 @@ pub struct OtherBucket {
     pub same_diff: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
-pub struct UiAnnotations {
-    pub rows: Vec<UiAnnotation>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-pub struct UiAnnotation {
-    pub id: String,
-    pub url: String,
-    pub selector: Option<String>,
-    pub box_x: f64,
-    pub box_y: f64,
-    pub box_w: f64,
-    pub box_h: f64,
-    pub viewport_w: u32,
-    pub viewport_h: u32,
-    pub text: String,
-    pub timestamp: String,
-    pub author: String,
-    pub screenshot_path: Option<String>,
-    pub stale: bool,
-    pub element_context: Option<String>,
-    pub dom_context_json: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ReviewJson {
     pub json: Option<String>,
@@ -446,9 +421,4 @@ pub struct ReviewRevision {
     pub diff_hash: String,
     pub active: bool,
     pub agents: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct AnnotationScreenshot {
-    pub data_url: String,
 }

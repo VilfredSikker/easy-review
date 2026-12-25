@@ -6,10 +6,7 @@
 
 use std::sync::Arc;
 
-use er_protocol::{
-    AnnotationScreenshot, ErError, ErErrorKind, Resource, ReviewJson, ReviewRevision,
-    ReviewRevisions, UiAnnotation, UiAnnotations,
-};
+use er_protocol::{ErError, ErErrorKind, Resource, ReviewJson, ReviewRevision, ReviewRevisions};
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;
 use er_service::TabContent;
@@ -41,30 +38,6 @@ pub fn annotations_version(desktop: &DesktopState, key: TabKey, tab: &TabDescrip
 
 pub fn content_version(desktop: &DesktopState, content: &TabContent) -> u64 {
     er_service::annotations_version(content) + super::diff::settings_revision(desktop)
-}
-
-/// `ui_annotations(tab)` from the rows the tab's workspace published for its
-/// view bucket. The rows and the version come from one published content, so
-/// they always agree. A listed tab nothing loaded posts `LoadTab` and answers
-/// none at version 0.
-pub fn ui_annotations(
-    desktop: &DesktopState,
-    wire: er_protocol::TabKey,
-) -> Result<(u64, Resource), ErError> {
-    let Some(content) = loaded(desktop, wire)? else {
-        return Ok((0, Resource::UiAnnotations(UiAnnotations::default())));
-    };
-    let version = er_service::ui_annotations_version(&content);
-    let rows = content.ui.rows.iter().cloned().map(ui_row).collect();
-    Ok((version, Resource::UiAnnotations(UiAnnotations { rows })))
-}
-
-/// `ui_annotations(tab)`'s version, read without loading anything.
-pub fn ui_annotations_version(desktop: &DesktopState, key: TabKey, tab: &TabDescriptor) -> u64 {
-    desktop
-        .service
-        .tab_content(key, tab)
-        .map_or(0, |content| er_service::ui_annotations_version(&content))
 }
 
 /// The tab's review, projected as the reviewer sees it. A listed tab nothing
@@ -101,26 +74,6 @@ pub fn review_revisions(
     Ok((0, Resource::ReviewRevisions(ReviewRevisions { revisions })))
 }
 
-/// A saved screenshot by its path, read through the store below the bucket
-/// of the tab's content. A listed tab nothing loaded posts `LoadTab` and has
-/// no screenshot yet.
-pub fn screenshot(
-    desktop: &DesktopState,
-    wire: er_protocol::TabKey,
-    path: &str,
-) -> Result<(u64, Resource), ErError> {
-    let Some(content) = loaded(desktop, wire)? else {
-        return Err(not_found(&format!("read {path}: the tab has not loaded")));
-    };
-    let data_url =
-        er_service::ui_annotations::read_annotation_screenshot(&content.context.er_dir, path)
-            .map_err(|message| not_found(&message))?;
-    Ok((
-        0,
-        Resource::AnnotationScreenshot(AnnotationScreenshot { data_url }),
-    ))
-}
-
 /// The content a listed tab's workspace published; none, with a load
 /// posted, while nothing has loaded.
 pub(super) fn loaded(
@@ -133,27 +86,6 @@ pub(super) fn loaded(
         desktop.service.request_load(entry.key, &entry.descriptor);
     }
     Ok(content)
-}
-
-fn ui_row(row: er_service::front_end::ai::UiAnnotation) -> UiAnnotation {
-    UiAnnotation {
-        id: row.id,
-        url: row.url,
-        selector: row.selector,
-        box_x: row.box_x,
-        box_y: row.box_y,
-        box_w: row.box_w,
-        box_h: row.box_h,
-        viewport_w: row.viewport_w,
-        viewport_h: row.viewport_h,
-        text: row.text,
-        timestamp: row.timestamp,
-        author: row.author,
-        screenshot_path: row.screenshot_path,
-        stale: row.stale,
-        element_context: row.element_context,
-        dom_context_json: row.dom_context.map(|value| value.to_string()),
-    }
 }
 
 fn not_found(message: &str) -> ErError {
