@@ -81,6 +81,9 @@ pub fn run_for(desktop: &DesktopState, window: Window) {
             hold_worktrees(desktop, &root, &base);
         }
     }
+    desktop
+        .app_owner
+        .watch_heads(&*desktop.ports.git, desktop.service.repo_setups());
     desktop.app_owner.publish();
 }
 

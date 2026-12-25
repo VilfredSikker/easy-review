@@ -196,7 +196,7 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
     })
 }
 
-fn default_branch(git: &dyn Git, repo_root: &str) -> anyhow::Result<String> {
+pub(crate) fn default_branch(git: &dyn Git, repo_root: &str) -> anyhow::Result<String> {
     let symref = git
         .for_each_ref(
             repo_root,
