@@ -158,3 +158,43 @@ test('--rev skips committed symlinks and caps file sizes like the working tree',
     assert.ok(j.warnings.some((w) => /src\/big\.ts/.test(w)), JSON.stringify(j.warnings));
   } finally { r.cleanup(); }
 });
+
+test('--rev reads every blob the scan needs in one batch, css, go.mod and requirements included', () => {
+  const r = repo('er-rev-batch-');
+  const bin = fs.mkdtempSync(path.join(path.dirname(r.dir), 'er-rev-bin-')), log = path.join(bin, 'calls.log');
+  try {
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    r.put('package.json', JSON.stringify({ name: 'northwind-styles' }));
+    r.put('go.mod', 'module northwind.test/tools\n\ngo 1.22\n');
+    r.put('requirements.txt', 'celery==5.3\n');
+    r.put('tasks.py', 'def run():\n    return 1\n');
+    for (let k = 0; k < 40; k++) { r.put(`src/widget${k}.ts`, `export const w${k} = ${k};\n`); r.put(`styles/widget${k}.css`, `.widget${k} { color: red; }\n`); }
+    r.commit('styles');
+    const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH };
+    const go = (args, name) => { fs.writeFileSync(log, ''); fs.mkdirSync(r.outDir, { recursive: true }); const out = path.join(r.outDir, name + '.er-arch.json'); const p = spawnSync(process.execPath, [script, r.dir, '-o', out, ...args], { encoding: 'utf8', env, timeout: 30000, killSignal: 'SIGKILL' }); assert.equal(p.status, 0, p.stderr); return { j: JSON.parse(fs.readFileSync(out, 'utf8')), calls: fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) }; };
+    const wt = go([], 'wt'), at = go(['--rev', 'HEAD'], 'rev');
+    assert.deepEqual(bare(at.j), bare(wt.j));
+    const cat = at.calls.filter((c) => / cat-file /.test(c));
+    assert.equal(cat.filter((c) => /--batch-check/.test(c)).length, 1, cat.join('\n'));
+    assert.equal(cat.filter((c) => /--batch$/.test(c)).length, 1, cat.join('\n'));
+    assert.ok(at.calls.length <= wt.calls.length + 4, `${at.calls.length} git calls under --rev, ${wt.calls.length} in the working tree`);
+  } finally { r.cleanup(); fs.rmSync(bin, { recursive: true, force: true }); }
+});
+
+test('--rev treats a submodule entry as the working tree does', () => {
+  const r = repo('er-rev-gitlink-');
+  try {
+    ledger(r);
+    const sha = r.git('rev-parse', 'HEAD');
+    r.git('update-index', '--add', '--cacheinfo', `160000,${sha},vendor-sub`);
+    r.git('update-index', '--add', '--cacheinfo', `160000,${sha},src/linked.ts`);
+    r.git('commit', '-q', '-m', 'gitlinks');
+    const wt = run(r, [], 'wt'), at = run(r, ['--rev', 'HEAD'], 'rev');
+    assert.equal(wt.code, 0, wt.stderr); assert.equal(at.code, 0, at.stderr);
+    assert.deepEqual(bare(at.j), bare(wt.j));
+    assert.equal(fileIndex(at.j, 'src/linked.ts'), -1);
+    fs.mkdirSync(path.join(r.dir, 'src/linked.ts')); fs.mkdirSync(path.join(r.dir, 'vendor-sub'));
+    assert.deepEqual(bare(run(r, [], 'wt2').j), bare(at.j));
+  } finally { r.cleanup(); }
+});

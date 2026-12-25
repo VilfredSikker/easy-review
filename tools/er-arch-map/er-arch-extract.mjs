@@ -110,7 +110,7 @@ const lineIndex = (text) => { const a = [0]; for (let i = 0; i < text.length; i+
 const lineCount = (text) => { if (!text) return 0; let n = 0, k = -1; while ((k = text.indexOf('\n', k + 1)) >= 0) n++; return text.endsWith('\n') ? n : n + 1; };
 const lineAt = (idx, pos) => { let lo = 0, hi = idx.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (idx[m] <= pos) lo = m; else hi = m - 1; } return lo + 1; };
 const REAL_ROOT = (() => { try { return fs.realpathSync(ROOT); } catch { return ROOT; } })(), ROOT_PREFIX = REAL_ROOT.endsWith(path.sep) ? REAL_ROOT : REAL_ROOT + path.sep;
-const inTree = TREE ? (p) => TREE.get(p).mode !== '120000' : (p) => { try { const abs = path.join(ROOT, p); return !fs.lstatSync(abs).isSymbolicLink() && fs.realpathSync(abs).startsWith(ROOT_PREFIX); } catch { return false; } };
+const inTree = TREE ? (p) => TREE.get(p)?.mode !== '120000' : (p) => { try { const abs = path.join(ROOT, p); return !fs.lstatSync(abs).isSymbolicLink() && fs.realpathSync(abs).startsWith(ROOT_PREFIX); } catch { return false; } };
 const CODE = /\.(rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|astro|py|go)$/;
 const MINIFIED = /\.min\.(js|mjs)$|\.bundle\.js$/;
 const listedRaw = TREE ? [...TREE.keys()] : gitRun(ROOT, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).split('\0').filter(Boolean);
@@ -128,17 +128,18 @@ const SKIP = (() => {
   return { test: (p) => { let v = memo.get(p); if (v === undefined) { const s = p.split('/'); v = MINIFIED.test(p); for (let k = 0; !v && k < s.length - 1; k++) v = dirSkip(s, k); memo.set(p, v); } return v; } };
 })();
 const all = listed.filter(inTree);
-const rels = all.filter((p) => CODE.test(p) && !SKIP.test(p));
+const rels = all.filter((p) => CODE.test(p) && !SKIP.test(p) && isFileRel(p));
 const fileSet = new Map(rels.map((p, i) => [p, i]));
 const langOf = (p) => /\.rs$/.test(p) ? 'rust' : /\.py$/.test(p) ? 'python' : /\.go$/.test(p) ? 'go' : 'js';
 const unscanned = { big: [], min: all.filter((p) => MINIFIED.test(p) && !SKIP.test(p.replace(MINIFIED, '.js'))) };
-const TEXTY = /\.(json|jsonc|json5|toml|ya?ml|ini|cfg|sh|bash|zsh|html?)$|(^|\/)(adr|adrs|decisions)\/[^/]+\.md$|(^|\/)(justfile|Justfile|Makefile|makefile)$/i;
+const TEXTY = /\.(json|jsonc|json5|toml|ya?ml|ini|cfg|sh|bash|zsh|html?|css|sql|just)$|(^|\/)(adr|adrs|decisions)\/[^/]+\.md$|(^|\/)(justfile|\.justfile|GNUmakefile|Makefile|makefile|go\.mod|setup\.py|requirements[\w.-]*\.txt|Dockerfile[\w.-]*)$|(^|\/)(vite|vitest|svelte|astro|nuxt|next|webpack|rollup)\.config\.(js|ts|mjs|cjs|mts)$/i;
 if (TREE) loadBlobs(all.filter((p) => fileSet.has(p) || TEXTY.test(p)));
 const F = rels.map((rel) => {
   const text = readRel(rel, MAX_CODE) ?? '';
   if (!text) { const size = sizeRel(rel); if (size > MAX_CODE) unscanned.big.push([rel, size]); }
   return { rel, lang: langOf(rel), text, lines: lineCount(text) };
 });
+if (TREE) for (const rel of rels) if (!TEXTY.test(rel)) BLOBS.delete(rel);
 
 mark("model");
 const stripJsonc = (s) => { const o = []; let q = null, comma = -1; for (let i = 0; i < s.length; i++) { const c = s[i], d = s[i + 1]; if (q) { o.push(c); if (c === '\\') { if (d !== undefined) o.push(d); i++; } else if (c === q) q = null; continue; } if (c === '"' || c === "'") { q = c; o.push(c); continue; } if (c === '/' && d === '/') { while (i < s.length && s[i] !== '\n') i++; o.push('\n'); continue; } if (c === '/' && d === '*') { i += 2; while (i < s.length && !(s[i] === '*' && s[i + 1] === '/')) i++; i++; continue; } if (c === '}' || c === ']') { let k = o.length - 1; while (k > comma && /\s/.test(o[k])) k--; if (k === comma && k >= 0) { o.splice(k, 1); comma = -1; } } if (c === ',') comma = o.length; o.push(c); } return o.join(''); };
@@ -896,7 +897,7 @@ const CHANGE_COUNT = { added: new Set(), removed: new Set() };
 {
   const baseRef = baseArg || (DIRTY ? 'HEAD' : null);
   const mb = !baseRef ? '' : baseArg ? tryGit('merge-base', baseArg, AT) : tryGit('rev-parse', 'HEAD');
-  if (baseArg && !mb) warnings.push(tryGit('rev-parse', '--verify', '--quiet', baseArg + '^{commit}') ? `--base ${baseArg}: it has no merge base with ${REV ? tty(revArg) : 'HEAD'} here (a shallow clone has too little history; fetch more with git fetch --deepen or --unshallow), so no change was computed.` : `--base ${baseArg}: not a commit this repository knows.`);
+  if (baseArg && !mb) warnings.push(tryGit('rev-parse', '--verify', '--quiet', baseArg + '^{commit}') ? `--base ${tty(baseArg)}: it has no merge base with ${REV ? tty(revArg) : 'HEAD'} here (a shallow clone has too little history; fetch more with git fetch --deepen or --unshallow), so no change was computed.` : `--base ${tty(baseArg)}: not a commit this repository knows.`);
   if (mb) {
     const raw = (...a) => { try { return gitRun(ROOT, a); } catch { return null; } };
     const isCode = (p) => CODE.test(p) && !SKIP.test(p), entries2 = [];
