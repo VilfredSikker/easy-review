@@ -174,6 +174,7 @@ fn setup_with(fixture: &Fixture, agent: &Agent, config: &ErConfig) -> anyhow::Re
         let github = er_github::ports::Ports::for_test().github;
         let (log, _lines) = std::sync::mpsc::channel();
         run_setup(&SetupRun {
+            priced: &|_| {},
             request: &fixture.request,
             git: &git,
             github: &github,

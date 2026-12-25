@@ -26,6 +26,7 @@ use er_store::ArtifactStore;
 use er_store::Unreadable;
 
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::agent_jobs::cost::estimate_prompt_cost_usd;
 use crate::agent_jobs::job_staging::JobStaging;
 use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
 use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
@@ -89,6 +90,7 @@ pub struct SetupRun<'a> {
     pub sink: &'a dyn JobSink,
     pub handle: Arc<AgentRunHandle>,
     pub log: &'a Sender<AgentLogEntry>,
+    pub priced: &'a dyn Fn(Option<f32>),
 }
 
 impl SetupRequest {
@@ -267,6 +269,7 @@ pub(crate) fn run_headless_with(
                 sink,
                 handle: AgentRunHandle::new(),
                 log: &log,
+                priced: &|_| {},
             },
             &plan.commit,
         );
@@ -290,6 +293,7 @@ pub(crate) fn start_with(
     let config = (hooks.config)();
     let selection = crate::runs::selection(&config);
     let ports = hooks.ports.clone();
+    let tasks = host.clone();
     let target = request.target();
     let (id_tx, id_rx) = std::sync::mpsc::channel::<String>();
     let id = tasks::hold_agent(host, hooks, target, prompts::SETUP_TASK_KIND, move |log| {
@@ -298,6 +302,12 @@ pub(crate) fn start_with(
         let (done, result) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .spawn(move || {
+                let id = id_rx.recv().ok();
+                let priced = |cost| {
+                    if let Some(id) = &id {
+                        tasks.price(id, cost);
+                    }
+                };
                 let store = er_store::layout::store();
                 let run = SetupRun {
                     request: &request,
@@ -309,6 +319,7 @@ pub(crate) fn start_with(
                     sink: &*sink,
                     handle: control,
                     log: &log,
+                    priced: &priced,
                 };
                 let outcome = match &oid {
                     Some(oid) => run_setup_at(&run, oid),
@@ -316,9 +327,9 @@ pub(crate) fn start_with(
                 };
                 if let Ok(outcome) = &outcome {
                     status(&log, outcome_line(outcome));
-                    if let Ok(id) = id_rx.recv() {
+                    if let Some(id) = &id {
                         let wrote = matches!(outcome, SetupOutcome::Written(_));
-                        lock_wrote().insert(id, wrote);
+                        lock_wrote().insert(id.clone(), wrote);
                     }
                 }
                 let _ = done.send(outcome.map(drop));
@@ -327,6 +338,7 @@ pub(crate) fn start_with(
         Ok(AgentPromptRun {
             run: handle,
             result,
+            cost_usd_est: None,
         })
     })
     .map_err(refused)?;
@@ -424,10 +436,12 @@ fn write_setup(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
         );
     }
     let staging = stage_instruction_files(&scanned.instruction_texts)?;
+    let mut prompt_bytes = 0;
     let digest_job = match &staging {
         Some(staging) => {
             let paths: Vec<String> = sent.iter().map(|file| file.path.clone()).collect();
             let prompt = prompts::build_setup_digest_prompt(&request.name(), &paths);
+            prompt_bytes += prompt.len();
             Some(prepare(
                 run,
                 prompts::SETUP_DIGEST_TASK_KIND,
@@ -438,6 +452,12 @@ fn write_setup(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
         None => None,
     };
     let importance_prompt = prompts::build_importance_prompt(&rules_key, &request.repo_root);
+    prompt_bytes += importance_prompt.len();
+    (run.priced)(estimate_prompt_cost_usd(
+        run.config,
+        run.selection,
+        prompt_bytes,
+    ));
     let importance_job = prepare(run, prompts::IMPORTANCE_TASK_KIND, importance_prompt, None)?;
     stop_if_cancelled(run)?;
     let digest = match digest_job {

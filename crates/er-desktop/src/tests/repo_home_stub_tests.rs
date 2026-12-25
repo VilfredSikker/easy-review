@@ -1,7 +1,6 @@
 use er_protocol::{
     Activity, ArchMap, ArchOverlay, Command, ErErrorKind, Knowledge, KnowledgeEdit,
-    MemoryProposalAction, RepoFindings, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey,
-    ResourceVersion,
+    MemoryProposalAction, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
 };
 use er_service::test_support::er_store;
 
@@ -29,9 +28,6 @@ fn keys() -> Vec<ResourceKey> {
             root: ROOT.into(),
             pr: 7,
         },
-        ResourceKey::RepoFindings {
-            remote: REMOTE.into(),
-        },
         ResourceKey::RepoHead { root: ROOT.into() },
     ]
 }
@@ -57,10 +53,6 @@ fn empty(key: &ResourceKey) -> Resource {
             pr: 7,
             ..ArchOverlay::default()
         })),
-        ResourceKey::RepoFindings { .. } => Resource::RepoFindings(RepoFindings {
-            repo: REMOTE.into(),
-            ..RepoFindings::default()
-        }),
         ResourceKey::RepoHead { .. } => Resource::RepoHead(RepoHead {
             root: ROOT.into(),
             ..RepoHead::default()

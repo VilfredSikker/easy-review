@@ -925,6 +925,7 @@ impl Launches {
         Ok(er_service::front_end::agent_prompt::AgentPromptRun {
             run: er_agent::jobs::AgentRunHandle::new(),
             result,
+            cost_usd_est: None,
         })
     }
 }

@@ -370,6 +370,7 @@ fn main() {
         auto_triage_in_flight: Arc::new(Mutex::new(std::collections::HashSet::new())),
         line_commits_cache: Arc::default(),
         log_cache: Default::default(),
+        repo_findings: Default::default(),
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),
