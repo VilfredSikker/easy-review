@@ -89,7 +89,7 @@ const GITHUB: [&str; 20] = [
 
 /// The writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
-const WRITERS: [&str; 129] = [
+const WRITERS: [&str; 131] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -219,6 +219,8 @@ const WRITERS: [&str; 129] = [
     "prepare_pr_diff_tmp",
     "prepare_review_kit",
     "prepare_diagram_kit",
+    "watch_heads(",
+    "follow_head_move(",
 ];
 
 /// The installer's writes, made in the `INSTALLER` files; the record save only in `update.rs`.

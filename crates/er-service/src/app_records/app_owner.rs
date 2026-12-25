@@ -45,11 +45,14 @@ use crate::app_records::sidebar::{
     self, BranchInfo, ChangeHook, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo,
     ProjectMeta, WorktreeRecord,
 };
-use crate::repo_marks::{HeldRepoFiles, RepoFilesMark};
+use crate::repo_marks::{HeadMoved, HeldRepoFiles, MapQueue, RepoFilesMark, RepoHead};
+use crate::setup::offer::RepoSetups;
 use er_git::Git;
 use er_github::GitHub;
 
 mod fetches;
+#[cfg(test)]
+mod head_tests;
 mod inbox_open;
 mod inbox_sweep;
 mod project_commands;
@@ -87,6 +90,7 @@ pub trait SidebarOwner: Send + Sync {
     fn knowledge_version(&self, remote: &str, root: &str) -> u64;
     fn activity_version(&self, remote: &str) -> u64;
     fn arch_map_version(&self, remote: &str, root: &str) -> u64;
+    fn repo_head(&self, remote: &str, root: &str) -> Option<RepoHead>;
     fn versions(&self) -> Vec<(ResourceKey, u64)>;
 }
 
@@ -117,6 +121,7 @@ pub struct AppOwner {
     /// its kind and fields.
     change_hook: OnceLock<Box<ChangeHook>>,
     notifier: OnceLock<Box<Notifier>>,
+    map_queue: OnceLock<Box<MapQueue>>,
 }
 
 #[derive(Default)]
@@ -168,6 +173,7 @@ impl AppOwner {
             publish_hook: Mutex::default(),
             change_hook: OnceLock::new(),
             notifier: OnceLock::new(),
+            map_queue: OnceLock::new(),
         }
     }
 
@@ -386,15 +392,77 @@ impl AppOwner {
             changed
         };
         drop(turn);
-        if !changed.is_empty() {
-            if let Some(wake) = lock(&self.wake).as_ref() {
-                let _ = wake.send(());
-            }
-            if let Some(hook) = lock(&self.publish_hook).as_ref() {
-                hook();
-            }
-        }
+        self.announce(&changed);
         changed
+    }
+
+    fn announce(&self, changed: &[ResourceChanged]) {
+        if changed.is_empty() {
+            return;
+        }
+        if let Some(wake) = lock(&self.wake).as_ref() {
+            let _ = wake.send(());
+        }
+        if let Some(hook) = lock(&self.publish_hook).as_ref() {
+            hook();
+        }
+    }
+
+    pub fn set_map_queue(&self, queue: impl Fn(&HeadMoved) -> bool + Send + Sync + 'static) {
+        let _ = self.map_queue.set(Box::new(queue));
+    }
+
+    pub fn freshness_generation(&self, remote: &str) -> u64 {
+        lock(&self.published)
+            .repo_files
+            .get(remote)
+            .map_or(0, HeldRepoFiles::generation)
+    }
+
+    pub fn watch_heads(&self, git: &dyn Git, setups: &RepoSetups) -> Vec<HeadMoved> {
+        let held: Vec<(String, String, Option<RepoHead>)> = lock(&self.published)
+            .repo_files
+            .iter()
+            .flat_map(|(remote, files)| {
+                files
+                    .heads()
+                    .into_iter()
+                    .map(|(root, head)| (remote.clone(), root, head))
+            })
+            .collect();
+        let read: Vec<(String, String, RepoHead)> = held
+            .into_iter()
+            .filter_map(|(remote, root, known)| {
+                let head = crate::repo_marks::read_head(git, &root, known.as_ref())?;
+                Some((remote, root, head))
+            })
+            .collect();
+        let (moves, changed) = {
+            let turn = lock(&self.publishing);
+            let mut published = lock(&self.published);
+            let published = &mut *published;
+            let mut moves = Vec::new();
+            let mut changed = Vec::new();
+            for (remote, root, head) in read {
+                let Some(files) = published.repo_files.get_mut(&remote) else {
+                    continue;
+                };
+                if let Some((step, keys)) =
+                    files.settle_head(&remote, &root, head, &mut published.stamp)
+                {
+                    moves.push(step);
+                    changed.extend(keys.into_iter().map(|(key, version)| moved(key, version)));
+                }
+            }
+            drop(turn);
+            (moves, changed)
+        };
+        self.announce(&changed);
+        let queue = self.map_queue.get().map(Box::as_ref);
+        for step in &moves {
+            crate::repo_marks::follow_head_move(git, setups, queue, step);
+        }
+        moves
     }
 }
 
@@ -632,6 +700,10 @@ impl SidebarOwner for AppOwner {
         self.hold_repo_files(remote, |held| held.hold_arch_map(root))
     }
 
+    fn repo_head(&self, remote: &str, root: &str) -> Option<RepoHead> {
+        self.hold_repo_files(remote, |held| held.hold_head(root))
+    }
+
     fn versions(&self) -> Vec<(ResourceKey, u64)> {
         let published = lock(&self.published);
         let statuses = published
@@ -704,7 +776,7 @@ impl SidebarOwner for AppOwner {
 }
 
 impl AppOwner {
-    fn hold_repo_files(&self, remote: &str, hold: impl FnOnce(&mut HeldRepoFiles) -> u64) -> u64 {
+    fn hold_repo_files<T>(&self, remote: &str, hold: impl FnOnce(&mut HeldRepoFiles) -> T) -> T {
         {
             let mut published = lock(&self.published);
             if let Some(held) = published.repo_files.get_mut(remote) {
