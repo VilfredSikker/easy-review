@@ -2,6 +2,7 @@
   import { annotationStrip } from "$lib/stores/annotationStrip.svelte";
   import {
     MAX_NOTE_BYTES,
+    NOT_ISOLATED,
     STRIP_HINT,
     canRecapture,
     canRemoveImage,
@@ -20,9 +21,10 @@
     tab: TabKey;
     draft: BrowserDraftView | null;
     count: number;
+    isolated: boolean;
   }
 
-  const { tab, draft, count }: Props = $props();
+  const { tab, draft, count, isolated }: Props = $props();
 
   let noteEl = $state<HTMLTextAreaElement | null>(null);
   const strip = $derived(annotationStrip.state(tab));
@@ -98,6 +100,9 @@
     {/if}
     <span class="mono shrink-0" data-testid="strip-count">{count} {count === 1 ? "note" : "notes"} on this page</span>
   </div>
+  {#if !isolated}
+    <div class="px-2 pb-1 text-muted truncate" role="note" data-testid="strip-not-isolated">{NOT_ISOLATED}</div>
+  {/if}
 
   {#if strip.replacing !== null}
     <div class="flex items-center gap-2 px-2 py-1 border-t border-hairline" role="alertdialog" aria-label="Replace target?">

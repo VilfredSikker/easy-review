@@ -53,7 +53,7 @@ const draft = { draft: "draft-1", generation: 2, document: 5, view, page: "http:
 initKeyboard();
 const root = document.getElementById("app");
 if (!root) throw new Error("no #app");
-mount(AnnotationStrip, { target: root, props: { tab: TAB, draft, count: 1 } });
+mount(AnnotationStrip, { target: root, props: { tab: TAB, draft, count: 1, isolated: false } });
 
 Object.assign(window, {
   calls,

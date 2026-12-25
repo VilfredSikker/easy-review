@@ -36,6 +36,12 @@ const exited = () => page.evaluate(() => Reflect.get(window, "exited") as number
 const shown = (id: string) => page.locator(`[data-testid="${id}"]`).count();
 
 describe("the annotation strip under the shell's keyboard handler", () => {
+  it("says the page can fake a selection where its input is not isolated", async () => {
+    const note = page.locator('[data-testid="strip-not-isolated"]');
+    expect(await note.count()).toBe(1);
+    expect(await note.textContent()).toContain("the page can see and fake your selections");
+  });
+
   it("collapses on one Escape in the note field and stays in annotate mode", async () => {
     await page.locator('[data-testid="strip-note"]').focus();
     await page.keyboard.type("Label is cut off");

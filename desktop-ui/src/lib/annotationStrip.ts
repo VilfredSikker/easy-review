@@ -15,6 +15,7 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 export const MAX_NOTE_BYTES = 8 * 1024;
 export const SELECTION_ANCHOR = "selection";
 export const STRIP_HINT = "Click to select, drag for a region, hold Space to use the page";
+export const NOT_ISOLATED = "On this platform the page can see and fake your selections; check the target before you save";
 export const UNSUPPORTED_TEXT = "Screenshot unavailable on this platform";
 
 const encoder = new TextEncoder();
@@ -33,8 +34,8 @@ export function selectionTarget(message: BrowserRuntimeMessage, viewport: Viewpo
     return { locator, description, rect, dom_context, limitation: null, viewport: size };
   }
   if (body.kind === "region_select") {
-    const { rect, limitation } = body.payload;
-    return { locator: null, description: null, rect, dom_context: null, limitation, viewport: size };
+    const { rect, limitation, scroll } = body.payload;
+    return { locator: null, description: null, rect, dom_context: null, limitation, viewport: size, ...(scroll ? { scroll } : {}) };
   }
   return null;
 }
