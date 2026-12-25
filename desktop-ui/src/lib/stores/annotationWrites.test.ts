@@ -184,13 +184,15 @@ describe("the annotation writes", () => {
 
   it("paint nothing for the browser annotation writes, each sent as its command keyed to the painted view", async () => {
     const { sent, writes, settle } = harness(ai([]));
-    const added = { url: "/a", selector: "#save", bbox: [1, 2, 3, 4], viewport: [800, 600], text: "moved", domContext: { tag: "button" } };
+    const page = { origin: "https://ledger.northwind.test", path: "/invoices", query: null, hashRoute: null };
     for (const [command, args] of [
-      ["add_ui_annotation", added],
-      ["delete_ui_annotation", { id: "ui-1" }],
-      ["clear_ui_annotations_for_page", { pageUrl: "/a" }],
-      ["clear_ui_annotations", {}],
-      ["update_ui_annotation_anchors", { updates: [{ id: "ui-1", fresh: false, new_box: [5, 6, 7, 8] }] }],
+      ["delete_browser_annotation", { id: "ba-00000000000000a1" }],
+      ["clear_browser_annotations", { page }],
+      ["clear_browser_annotations", { page: null }],
+      [
+        "update_browser_annotation_anchors",
+        { updates: [{ id: "ba-00000000000000a1", status: "missing", currentRect: null }, { id: "ba-00000000000000a2", status: "lost" }] },
+      ],
     ] as const) {
       const done = writes.route(command, args);
       expect(writes.paints(), command).toEqual([]);
@@ -198,18 +200,30 @@ describe("the annotation writes", () => {
       await done;
     }
     expect(sent.map((c) => c.kind)).toEqual([
+      "delete_browser_annotation",
+      "clear_browser_annotations",
+      "clear_browser_annotations",
+      "update_browser_annotation_anchors",
+    ]);
+    const clear = sent[1] as Extract<Command, { kind: "clear_browser_annotations" }>;
+    expect(clear.view).toEqual(VIEW);
+    expect(clear.page).toEqual(page);
+    expect((sent[2] as Extract<Command, { kind: "clear_browser_annotations" }>).page).toBeNull();
+    const anchors = sent[3] as Extract<Command, { kind: "update_browser_annotation_anchors" }>;
+    expect(anchors.updates).toEqual([{ id: "ba-00000000000000a1", status: "missing", currentRect: null }]);
+  });
+
+  it("route none of the v1 browser annotation writes", () => {
+    const { writes } = harness(ai([]));
+    for (const command of [
       "add_ui_annotation",
       "delete_ui_annotation",
       "clear_ui_annotations_for_page",
       "clear_ui_annotations",
       "update_ui_annotation_anchors",
-    ]);
-    const add = sent[0] as Extract<Command, { kind: "add_ui_annotation" }>;
-    expect(add.view).toEqual(VIEW);
-    expect(add.annotation.domContextJson).toBe('{"tag":"button"}');
-    expect(add.annotation.clientId?.startsWith("ui-")).toBe(true);
-    const anchors = sent[4] as Extract<Command, { kind: "update_ui_annotation_anchors" }>;
-    expect(anchors.updates).toEqual([{ id: "ui-1", fresh: false, newBox: [5, 6, 7, 8] }]);
+    ]) {
+      expect(writes.route(command, {}), command).toBeNull();
+    }
   });
 
   it("show a reply to a finding with no thread as a new thread, under the id the server takes", async () => {

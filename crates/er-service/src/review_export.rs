@@ -249,6 +249,47 @@ Validation hint cut off.\n"
     }
 
     #[test]
+    fn after_the_import_the_export_shows_each_old_note_once() {
+        use er_store::kinds::ui_annotations::save_ui_annotations;
+
+        let (_dir, tab) = bucket();
+        save_ui_annotations(
+            &tab.er_dir,
+            &[
+                v1(
+                    "ui-b1",
+                    "https://ledger.northwind.test/",
+                    None,
+                    "First old note",
+                ),
+                v1(
+                    "ui-b2",
+                    "https://ledger.northwind.test/",
+                    None,
+                    "Second old note",
+                ),
+            ],
+        )
+        .unwrap();
+        let deps = crate::deps::WorkspaceDeps::new(er_github::ports::Ports::with_github(
+            std::sync::Arc::new(er_github::FakeGitHub::default()),
+        ));
+        let imported = crate::browser_annotations::read(&deps, &tab.er_dir);
+        assert!(matches!(
+            imported.state,
+            crate::browser_annotations::BrowserState::Rows(_)
+        ));
+        assert!(std::path::Path::new(&tab.er_dir)
+            .join("browser-annotations.json")
+            .exists());
+
+        let out = render_markdown(&tab, &ExportOpts::default());
+        assert_eq!(out.matches("First old note").count(), 1, "{out}");
+        assert_eq!(out.matches("Second old note").count(), 1, "{out}");
+        assert!(!out.contains("## Comment 3\n"), "{out}");
+    }
+
+    #[test]
     fn a_damaged_file_renders_the_load_error() {
         let (_dir, tab) = bucket();
         std::fs::write(

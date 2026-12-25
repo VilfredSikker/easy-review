@@ -254,44 +254,73 @@ fn v1(id: &str) -> UiAnnotation {
 }
 
 #[test]
-fn a_load_imports_nothing_until_v2_becomes_the_writer() {
+fn the_first_load_imports_the_old_notes_once() {
     let tmp = tempfile::tempdir().unwrap();
     let bucket = tmp.path().to_string_lossy().into_owned();
     save_ui_annotations(&bucket, &[v1("ui-a"), v1("ui-b"), v1("ui-c")]).unwrap();
     let shots = tmp.path().join("screenshots");
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("ui-a.png"), png()).unwrap();
+    std::fs::write(shots.join("ui-c.png"), png()).unwrap();
     let old = std::fs::read(tmp.path().join("ui-annotations.json")).unwrap();
 
     let first = read(&deps(), &bucket);
-    assert!(rows(&first.state).annotations.is_empty());
-    assert!(!tmp
-        .path()
-        .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE)
-        .exists());
-    assert!(!tmp.path().join("browser-assets").exists());
+    let file = rows(&first.state);
+    let numbers: Vec<u32> = file.annotations.iter().map(|row| row.number).collect();
+    assert_eq!(numbers, [1, 2, 3]);
+    let clients: Vec<&str> = file
+        .annotations
+        .iter()
+        .map(|row| row.client_id.as_str())
+        .collect();
+    assert_eq!(clients, ["ui-a", "ui-b", "ui-c"]);
+    let assets: Vec<&AssetId> = file.asset_ids();
+    assert_eq!(assets.len(), 2);
+    for asset in &assets {
+        assert!(read_asset_data_url(&bucket, asset.as_str()).is_ok());
+    }
     assert_eq!(
         std::fs::read(tmp.path().join("ui-annotations.json")).unwrap(),
         old
     );
+    assert_eq!(std::fs::read(shots.join("ui-a.png")).unwrap(), png());
+
+    let second = read(&deps(), &bucket);
+    assert_eq!(rows(&second.state), file);
+    let copies = std::fs::read_dir(tmp.path().join("browser-assets"))
+        .unwrap()
+        .count();
+    assert_eq!(copies, 2);
 
     let handle = crate::spawn(deps());
-    let refused = send(&handle, &bucket, add("ui-new")).unwrap_err();
-    assert!(refused.contains("not been imported"), "{refused}");
-    assert!(!tmp
-        .path()
-        .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE)
-        .exists());
+    let Ok(Reply::BrowserAnnotationsWritten { row: Some(row) }) =
+        send(&handle, &bucket, add("ui-new"))
+    else {
+        panic!("a write after the import was refused");
+    };
+    assert_eq!(row.number, 4);
+    assert_eq!(
+        std::fs::read(tmp.path().join("ui-annotations.json")).unwrap(),
+        old
+    );
 }
 
 #[test]
-fn a_damaged_old_file_neither_loads_nor_lets_a_write_through() {
+fn a_damaged_old_file_blocks_the_load() {
     let tmp = tempfile::tempdir().unwrap();
     let bucket = tmp.path().to_string_lossy().into_owned();
     std::fs::write(tmp.path().join("ui-annotations.json"), "[not the v1 shape").unwrap();
-    assert!(rows(&read(&deps(), &bucket).state).annotations.is_empty());
+    let BrowserState::Failed(message) = read(&deps(), &bucket).state else {
+        panic!("a damaged old file loaded as rows");
+    };
+    assert!(
+        message.contains("ui-annotations.json could not be imported"),
+        "{message}"
+    );
+    assert!(!message.contains(&bucket), "{message}");
     let handle = crate::spawn(deps());
-    assert!(send(&handle, &bucket, add("ui-new")).is_err());
+    let refused = send(&handle, &bucket, add("ui-new")).unwrap_err();
+    assert!(refused.contains("not been imported"), "{refused}");
     assert!(!tmp
         .path()
         .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE)
@@ -300,6 +329,24 @@ fn a_damaged_old_file_neither_loads_nor_lets_a_write_through() {
         std::fs::read_to_string(tmp.path().join("ui-annotations.json")).unwrap(),
         "[not the v1 shape"
     );
+}
+
+#[test]
+fn a_load_error_names_no_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().to_string_lossy().into_owned();
+    let file = tmp
+        .path()
+        .join(<BrowserAnnotations as er_core::artifact::Artifact>::FILE);
+    std::fs::create_dir_all(&file).unwrap();
+    let BrowserState::Failed(message) = read(&deps(), &bucket).state else {
+        panic!("a directory in the file's place loaded as rows");
+    };
+    assert!(
+        message.starts_with("browser-annotations.json "),
+        "{message}"
+    );
+    assert!(!message.contains(&bucket), "{message}");
 }
 
 fn tabs_on(bucket: &str) -> BTreeMap<crate::tab_key::TabKey, Arc<TabContent>> {

@@ -6,7 +6,7 @@
   import { navigateToThread } from "$lib/dom";
   import { baseName } from "$lib/shortFileName";
   import { copyReviewExport } from "$lib/stores/quickExport";
-  import UiAnnotationsCard from "$lib/components/UiAnnotationsCard.svelte";
+  import BrowserAnnotationsCard from "$lib/components/BrowserAnnotationsCard.svelte";
   import { clip } from "./findingsPanel";
   import {
     byKind,
@@ -190,5 +190,5 @@
 />
 
 {#if rightPanelFilters.kind === "all" && rightPanelFilters.status === "all"}
-  <UiAnnotationsCard />
+  <BrowserAnnotationsCard />
 {/if}

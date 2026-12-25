@@ -1,4 +1,4 @@
-import type { BrowserDraftView, BrowserNav, DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
+import type { BrowserAnnotationList, BrowserDraftView, BrowserNav, DetachedItem, FindingFix, FindingMark, OpenFindingCounts, ReviewRoundLine, StepBackCard } from "./types";
 
 export interface SpanView {
   text: string;
@@ -863,8 +863,8 @@ export interface PageView {
   config_load_error?: string | null;
   tabs: TabSummary[];
   active_tab: number;
-  /** Browser-view annotations for the active tab. */
-  ui_annotations?: UiAnnotation[];
+  /** The active tab's `browser_annotations(tab)`: its rows, or the load error. */
+  browser_annotations?: BrowserAnnotationList;
   /** Per-tab browser pane (active tab only). */
   browser?: Browser;
   /** Live GitHub status for the active tab (only when it's a remote PR with cached data). */
@@ -1023,37 +1023,6 @@ export interface Browser {
   draft?: BrowserDraftView | null;
 }
 
-export interface UiAnnotation {
-  id: string;
-  /** Canonical origin + path page key. Older rows may contain path-only values. */
-  url: string;
-  /** Best-effort CSS selector; null for cross-origin captures. */
-  selector: string | null;
-  box_x: number;
-  box_y: number;
-  box_w: number;
-  box_h: number;
-  viewport_w: number;
-  viewport_h: number;
-  text: string;
-  timestamp: string;
-  author: string;
-  screenshot_path: string | null;
-  stale: boolean;
-  element_context?: string | null;
-  dom_context?: UiDomContext | null;
-}
-
-export interface UiDomContext {
-  selector?: string | null;
-  summary?: string | null;
-  node?: UiDomNodeContext | null;
-  rect?: { left: number; top: number; width: number; height: number } | null;
-  parent_chain?: UiDomNodeContext[];
-  nearby_text?: string | null;
-  outer_html?: string | null;
-}
-
 export type {
   ArenaConfig,
   ArenaFinding,
@@ -1070,16 +1039,6 @@ export type {
   Verdict,
   Vote,
 } from "./types/arena";
-
-export interface UiDomNodeContext {
-  tag?: string | null;
-  id?: string | null;
-  classes?: string[];
-  role?: string | null;
-  aria_label?: string | null;
-  text?: string | null;
-  attrs?: Record<string, string | null>;
-}
 
 /** Patch value for `apply_config_patch` (matches Rust `ConfigFieldValue`). */
 export type ConfigFieldValue = boolean | string | number;

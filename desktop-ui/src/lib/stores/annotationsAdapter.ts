@@ -3,7 +3,6 @@ import type { Annotations } from "$lib/protocol/generated/Annotations";
 import type { Jobs } from "$lib/protocol/generated/Jobs";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { UiAnnotation as WireUiAnnotation } from "$lib/protocol/generated/UiAnnotation";
 import type {
   AiAction,
   Ai,
@@ -14,7 +13,6 @@ import type {
   ThreadMessage,
   ThreadView,
   TourView,
-  UiAnnotation,
 } from "$lib/pageTypes";
 import { withPending, type PendingPaint } from "./annotationWrites";
 import type { ResourceStore } from "./resourceStore";
@@ -26,8 +24,8 @@ export function annotationsKey(tab: TabKey): ResourceKey {
   return { kind: "annotations", tab };
 }
 
-export function uiAnnotationsKey(tab: TabKey): ResourceKey {
-  return { kind: "ui_annotations", tab };
+export function browserAnnotationsKey(tab: TabKey): ResourceKey {
+  return { kind: "browser_annotations", tab };
 }
 
 function thinkingReply(aiAction: string | null): ThreadMessage {
@@ -72,19 +70,6 @@ export function joinJobs(ai: AiAnnotations, jobs: Jobs | null): Ai {
 function mapKept<T>(items: T[], fn: (item: T) => T): T[] {
   const next = items.map(fn);
   return next.every((item, i) => item === items[i]) ? items : next;
-}
-
-const parsedUi = new WeakMap<readonly WireUiAnnotation[], UiAnnotation[]>();
-
-export function uiRows(rows: readonly WireUiAnnotation[]): UiAnnotation[] {
-  const held = parsedUi.get(rows);
-  if (held) return held;
-  const parsed = rows.map(({ dom_context_json, ...row }) => ({
-    ...row,
-    dom_context: dom_context_json ? (JSON.parse(dom_context_json) as UiAnnotation["dom_context"]) : null,
-  }));
-  parsedUi.set(rows, parsed);
-  return parsed;
 }
 
 interface AiMemo {
@@ -145,13 +130,15 @@ export class AnnotationsAdapter {
     const held = this.held();
     if (!held) return raw;
     const key = this.deps.activeKey();
-    const ui = key === null ? undefined : this.deps.store.get(uiAnnotationsKey(key))?.value;
+    const browser = key === null ? undefined : this.deps.store.get(browserAnnotationsKey(key))?.value;
     return {
       ...raw,
       ai: this.ai(held),
       tour: held.tour as TourView,
       other_bucket: held.other_bucket as OtherBucketView | null,
-      ...(ui?.kind === "ui_annotations" ? { ui_annotations: uiRows(ui.rows) } : {}),
+      ...(browser?.kind === "browser_annotations"
+        ? { browser_annotations: { rows: browser.rows, error: browser.error } }
+        : {}),
     };
   }
 }

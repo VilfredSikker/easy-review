@@ -68,17 +68,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     )
 }
 
-pub(super) fn add(
-    desktop: &DesktopState,
-    tab: er_protocol::TabKey,
-    view: &PaintedView,
-    annotation: NewUiAnnotation,
-) -> Result<Ack, ErError> {
-    added(annotation)
-        .map_err(refused)
-        .and_then(|write| written(desktop, tab, view, write))
-}
-
 fn written(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,

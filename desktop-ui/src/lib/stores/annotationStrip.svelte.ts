@@ -1,4 +1,4 @@
-import { AnnotationStrip, shouldTakeFocus } from "$lib/annotationStrip";
+import { AnnotationStrip, shouldTakeFocus, storedByClient } from "$lib/annotationStrip";
 import { SELECTION_CLEARED } from "$lib/browserMarkers";
 import { browser } from "./browser.svelte";
 import { browserFocusShell, browserSendToPage } from "./browserHost";
@@ -12,10 +12,7 @@ export const annotationStrip = new AnnotationStrip({
     const held = resources.get({ kind: "annotations", tab })?.value;
     return held?.kind === "annotations" ? held.view : null;
   },
-  stored: (tab, id) => {
-    const held = resources.get({ kind: "ui_annotations", tab })?.value;
-    return held?.kind === "ui_annotations" && held.rows.some((row) => row.id === id);
-  },
+  stored: (tab, id) => storedByClient(resources.get({ kind: "browser_annotations", tab })?.value, id),
   mayTakeFocus: () => shouldTakeFocus(document.hasFocus(), document.activeElement),
   focusShell: browserFocusShell,
   clearSelection: (tab) => {

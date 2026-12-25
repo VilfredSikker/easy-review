@@ -95,11 +95,12 @@ fn scope(er_dir: &str) -> Result<Scope, String> {
 
 fn loaded(er_dir: &str) -> BrowserState {
     let store = er_store::ArtifactStore::new(er_dir);
-    let file = scope(er_dir).and_then(|scope| {
-        store::load(&store, &scope)
-            .map(Option::unwrap_or_default)
-            .map_err(|error| error.to_string())
-    });
+    let file = Scope::dir(er_dir)
+        .map_err(|_| load_reason(None))
+        .and_then(|scope| {
+            store::load_or_import(&store, &scope, &mut new_hex)
+                .map_err(|error| load_reason(Some(&error)))
+        });
     match file {
         Ok(file) => BrowserState::Rows(Arc::new(file)),
         Err(message) => BrowserState::Failed(message),
@@ -194,6 +195,7 @@ fn from_v1(records: Vec<UiAnnotation>) -> Result<Vec<BrowserAnnotation>, String>
 }
 
 fn load_reason(error: Option<&store::BrowserAnnotationsError>) -> String {
+    use er_core::browser_annotations::V1_FILE;
     use er_store::{StoreError, Unreadable};
     use store::BrowserAnnotationsError as Error;
     let file = <BrowserAnnotations as er_core::artifact::Artifact>::FILE;
@@ -215,6 +217,12 @@ fn load_reason(error: Option<&store::BrowserAnnotationsError>) -> String {
             format!("{file} is {bytes} bytes, over the store's limit")
         }
         Some(Error::Invalid(_)) => format!("{file} holds an invalid record"),
+        Some(Error::ImportPending) => format!(
+            "the notes in {V1_FILE} have not been imported yet; nothing is written to {file} until they are"
+        ),
+        Some(Error::Legacy(_)) => format!(
+            "{V1_FILE} could not be imported; it stays on disk as it is, and nothing is written to {file} until it is fixed or moved"
+        ),
         Some(Error::Store(StoreError::SymlinkedPath { .. })) => {
             format!("{file} is reached through a symlink")
         }

@@ -7,6 +7,7 @@ import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView"
 import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { PaintedView } from "$lib/protocol/generated/PaintedView";
+import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 
@@ -34,6 +35,10 @@ export function selectionTarget(message: BrowserRuntimeMessage, viewport: Viewpo
     return { locator: null, description: null, rect, dom_context: null, limitation, viewport: size };
   }
   return null;
+}
+
+export function storedByClient(held: Resource | undefined, clientId: string): boolean {
+  return held?.kind === "browser_annotations" && held.rows.some((row) => row.clientId === clientId);
 }
 
 export function targetLabel(target: BrowserDraftTarget): string {
