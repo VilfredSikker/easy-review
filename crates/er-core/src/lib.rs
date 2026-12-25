@@ -36,6 +36,7 @@ pub mod hash;
 pub mod identity;
 pub mod invisible;
 pub mod job_merge;
+pub mod knowledge;
 pub mod log;
 pub mod marked_block;
 pub mod memory;

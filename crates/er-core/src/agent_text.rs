@@ -36,16 +36,20 @@ pub fn author(raw: Option<&str>) -> Result<String> {
 }
 
 pub fn memory_text(raw: &str) -> Result<String> {
+    line_text(raw, "memory entry text", MAX_MEMORY_CHARS)
+}
+
+pub fn line_text(raw: &str, what: &str, max_chars: usize) -> Result<String> {
     let text = cleaned(raw)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
     if text.is_empty() {
-        bail!("memory entry text must be non-empty");
+        bail!("{what} must be non-empty");
     }
     let chars = text.chars().count();
-    if chars > MAX_MEMORY_CHARS {
-        bail!("memory entry text is {chars} characters; the limit is {MAX_MEMORY_CHARS}");
+    if chars > max_chars {
+        bail!("{what} is {chars} characters; the limit is {max_chars}");
     }
     Ok(text)
 }
