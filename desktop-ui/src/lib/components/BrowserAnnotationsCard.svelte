@@ -67,7 +67,7 @@
     }
   }
 
-  async function focusPin(id: string, url: string) {
+  async function revealNote(id: string, url: string) {
     const tab = browserView.tab;
     const target = url.startsWith("/") ? onCurrentOrigin(url) : url;
     if (target === null) return;
@@ -109,7 +109,7 @@
           <button
             type="button"
             class="w-full text-left"
-            onclick={() => focusPin(a.id, a.pageUrl)}
+            onclick={() => revealNote(a.id, a.pageUrl)}
           >
             <div class="flex items-center gap-2">
               <span class="rounded-full bg-accent text-on-accent text-[10px] w-5 h-5 inline-flex items-center justify-center font-bold shrink-0">

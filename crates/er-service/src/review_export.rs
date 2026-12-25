@@ -1,17 +1,21 @@
 use er_core::ai_state::AiState;
 use er_core::review_export::{ExportBrowser, ExportOpts, ExportSource as CoreSource};
 
+use crate::browser_annotations::BrowserState;
+
 pub struct ExportSource<'a> {
     pub branch: &'a str,
     pub ai: &'a AiState,
     pub er_dir: &'a str,
+    pub published: Option<&'a BrowserState>,
 }
 
 pub fn render(source: &ExportSource<'_>, opts: &ExportOpts) -> String {
-    let loaded = if opts.include_annotations {
-        crate::browser_annotations::stored_rows(source.er_dir)
-    } else {
-        Ok(Vec::new())
+    let loaded = match (opts.include_annotations, source.published) {
+        (false, _) => Ok(Vec::new()),
+        (true, Some(BrowserState::Rows(file))) => Ok(file.annotations.clone()),
+        (true, Some(BrowserState::Failed(reason))) => Err(reason.clone()),
+        (true, None) => crate::browser_annotations::stored_rows(source.er_dir),
     };
     let browser = match &loaded {
         Ok(rows) => ExportBrowser::Rows(rows),
@@ -37,12 +41,14 @@ mod tests {
     struct Tab {
         ai: AiState,
         er_dir: String,
+        published: Option<BrowserState>,
     }
 
     fn tab_with_ai(ai: AiState) -> Tab {
         Tab {
             ai,
             er_dir: "/tmp/test/.er".into(),
+            published: None,
         }
     }
 
@@ -51,6 +57,7 @@ mod tests {
             branch: "feature",
             ai: &tab.ai,
             er_dir: &tab.er_dir,
+            published: tab.published.as_ref(),
         };
         render(&source, opts)
     }
@@ -275,10 +282,7 @@ Validation hint cut off.\n"
             std::sync::Arc::new(er_github::FakeGitHub::default()),
         ));
         let imported = crate::browser_annotations::read(&deps, &tab.er_dir);
-        assert!(matches!(
-            imported.state,
-            crate::browser_annotations::BrowserState::Rows(_)
-        ));
+        assert!(matches!(imported.state, BrowserState::Rows(_)));
         assert!(std::path::Path::new(&tab.er_dir)
             .join("browser-annotations.json")
             .exists());
@@ -287,6 +291,39 @@ Validation hint cut off.\n"
         assert_eq!(out.matches("First old note").count(), 1, "{out}");
         assert_eq!(out.matches("Second old note").count(), 1, "{out}");
         assert!(!out.contains("## Comment 3\n"), "{out}");
+
+        let tab = Tab {
+            published: Some(imported.state),
+            ..tab
+        };
+        let published = render_markdown(&tab, &ExportOpts::default());
+        assert_eq!(published, out);
+    }
+
+    #[test]
+    fn a_tab_whose_load_failed_exports_its_load_error_not_the_old_notes() {
+        use er_store::kinds::ui_annotations::save_ui_annotations;
+
+        let (_dir, mut tab) = bucket();
+        save_ui_annotations(
+            &tab.er_dir,
+            &[v1(
+                "ui-c1",
+                "https://ledger.northwind.test/",
+                None,
+                "An old note",
+            )],
+        )
+        .unwrap();
+        tab.published = Some(BrowserState::Failed(
+            "ui-annotations.json could not be imported".into(),
+        ));
+        let out = render_markdown(&tab, &ExportOpts::default());
+        assert!(
+            out.contains("Browser annotations could not be loaded: ui-annotations.json could not be imported"),
+            "{out}"
+        );
+        assert!(!out.contains("An old note"), "{out}");
     }
 
     #[test]

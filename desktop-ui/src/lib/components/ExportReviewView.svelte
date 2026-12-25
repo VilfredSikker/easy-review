@@ -41,6 +41,7 @@
   function rowCount(key: ExportCategory, items: ExportItem[] | null): string {
     if (items) return `${items.filter((i) => !exportOptions.isExcluded(i.id)).length}/${items.length}`;
     if (key === "annotations") {
+      if (pageView.current?.browser_annotations?.error) return "error";
       return String((pageView.current?.browser_annotations?.rows ?? []).filter((a) => !(prefs.onlyUnresolved && detached(a))).length);
     }
     return String(pageView.current?.ai?.checklist?.items.length ?? 0);

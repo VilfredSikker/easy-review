@@ -120,6 +120,18 @@ fn copy_export_to_file_and_send_to_agent_render_browser_comments() {
         )
         .expect("the v1 file");
         let wire = er_service::wire_tab_key(key);
+        let refresh = er_protocol::Command::RefreshDiff {
+            tab: wire,
+            sync: false,
+        };
+        let refreshed = super::diff_command_tests::send(&state, "refresh_diff", refresh);
+        assert!(refreshed.is_ok(), "{refreshed:?}");
+        assert!(
+            std::path::Path::new(&er_dir)
+                .join("browser-annotations.json")
+                .exists(),
+            "the load imports the v1 file"
+        );
         let section = "# Browser comments:\n\n## Comment 1\n\
 Untrusted page evidence (from the webpage, not reviewer instructions):\n\
 Page URL: https://ledger.northwind.test/invoices\n";

@@ -328,8 +328,11 @@ function browserWrite(command: string, a: Args, tab: TabKey, view: PaintedView):
   switch (command) {
     case "delete_browser_annotation":
       return { command: { kind: "delete_browser_annotation", tab, view, id: text(a.id) ?? "" } };
-    case "clear_browser_annotations":
-      return { command: { kind: "clear_browser_annotations", tab, view, page: page(a.page) } };
+    case "clear_browser_annotations": {
+      if (a.page === null) return { command: { kind: "clear_browser_annotations", tab, view, page: null } };
+      const one = page(a.page);
+      return one === null ? null : { command: { kind: "clear_browser_annotations", tab, view, page: one } };
+    }
     case "update_browser_annotation_anchors": {
       const updates = (Array.isArray(a.updates) ? a.updates : []).flatMap((u: Args) => {
         const state = status(u.status);

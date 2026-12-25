@@ -136,9 +136,7 @@ export class AnnotationsAdapter {
       ai: this.ai(held),
       tour: held.tour as TourView,
       other_bucket: held.other_bucket as OtherBucketView | null,
-      ...(browser?.kind === "browser_annotations"
-        ? { browser_annotations: { rows: browser.rows, error: browser.error } }
-        : {}),
+      ...(browser?.kind === "browser_annotations" ? { browser_annotations: browser } : {}),
     };
   }
 }

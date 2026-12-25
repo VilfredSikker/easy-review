@@ -90,7 +90,7 @@ pub fn new_asset_id() -> AssetId {
 }
 
 fn scope(er_dir: &str) -> Result<Scope, String> {
-    Scope::dir(er_dir).map_err(|error| error.to_string())
+    Scope::dir(er_dir).map_err(|_| "the view bucket's path is not usable".to_string())
 }
 
 fn loaded(er_dir: &str) -> BrowserState {
@@ -153,7 +153,7 @@ fn written(
             store::set_resolution(&store, &scope, &id, resolution).map(|(file, _)| (file, None))
         }
     };
-    result.map_err(|error| error.to_string())
+    result.map_err(|error| save_reason(&error))
 }
 
 pub(crate) fn stored_rows(er_dir: &str) -> Result<Vec<BrowserAnnotation>, String> {
@@ -194,11 +194,35 @@ fn from_v1(records: Vec<UiAnnotation>) -> Result<Vec<BrowserAnnotation>, String>
     .map_err(|error| error.to_string())
 }
 
+const FILE: &str = <BrowserAnnotations as er_core::artifact::Artifact>::FILE;
+
+fn store_cause(error: &er_store::StoreError) -> &'static str {
+    use er_store::StoreError;
+    match error {
+        StoreError::SymlinkedPath { .. } => "a path in the bucket is a symlink",
+        StoreError::NotARegularFile { .. } => "a path in the bucket is not a regular file",
+        StoreError::TooLarge { .. } => "it is over the store's limit",
+        StoreError::Locked { .. }
+        | StoreError::AlreadyLocked { .. }
+        | StoreError::LeaseHeld { .. } => "another writer holds the bucket; try again",
+        _ => "the disk refused it",
+    }
+}
+
+fn import_cause(error: &store::BrowserAnnotationsError) -> &'static str {
+    use store::BrowserAnnotationsError as Error;
+    match error {
+        Error::Store(error) => store_cause(error),
+        Error::Asset(_) | Error::AssetExists(_) => "a screenshot could not be copied",
+        _ => "a write failed",
+    }
+}
+
 fn load_reason(error: Option<&store::BrowserAnnotationsError>) -> String {
     use er_core::browser_annotations::V1_FILE;
-    use er_store::{StoreError, Unreadable};
+    use er_store::Unreadable;
     use store::BrowserAnnotationsError as Error;
-    let file = <BrowserAnnotations as er_core::artifact::Artifact>::FILE;
+    let file = FILE;
     let version = <BrowserAnnotations as er_core::artifact::Artifact>::VERSION;
     match error {
         Some(Error::Unreadable(Unreadable::Malformed(_))) => {
@@ -223,19 +247,34 @@ fn load_reason(error: Option<&store::BrowserAnnotationsError>) -> String {
         Some(Error::Legacy(_)) => format!(
             "{V1_FILE} could not be imported; it stays on disk as it is, and nothing is written to {file} until it is fixed or moved"
         ),
-        Some(Error::Store(StoreError::SymlinkedPath { .. })) => {
-            format!("{file} is reached through a symlink")
-        }
-        Some(Error::Store(StoreError::NotARegularFile { .. })) => {
-            format!("{file} is not a regular file")
-        }
-        Some(Error::Store(StoreError::TooLarge { bytes })) => {
-            format!("{file} is {bytes} bytes, over the store's limit")
-        }
-        Some(Error::Store(StoreError::Locked { .. } | StoreError::AlreadyLocked { .. })) => {
-            format!("{file} is locked")
-        }
+        Some(Error::ImportWrite(inner)) => format!(
+            "the notes in {V1_FILE} could not be imported: {}; nothing is written to {file} until they are",
+            import_cause(inner)
+        ),
+        Some(Error::Store(error)) => format!("{file} cannot be read: {}", store_cause(error)),
         _ => format!("{file} cannot be read"),
+    }
+}
+
+fn save_reason(error: &store::BrowserAnnotationsError) -> String {
+    use er_core::browser_annotations::RuleError;
+    use store::BrowserAnnotationsError as Error;
+    let note = "This note could not be saved";
+    match error {
+        Error::Unreadable(_) | Error::ImportPending | Error::Legacy(_) | Error::ImportWrite(_) => {
+            load_reason(Some(error))
+        }
+        Error::Invalid(RuleError::InvalidRecord { reason, .. }) => format!("{note}: {reason}"),
+        Error::Invalid(RuleError::InvalidFile { reason }) => {
+            format!("{FILE} could not be saved: {reason}")
+        }
+        Error::Invalid(RuleError::NumbersExhausted) => {
+            format!("{note}: the note numbers are used up")
+        }
+        Error::Asset(_) => format!("{note}: {}", png_reason(error)),
+        Error::AssetExists(_) => format!("{note}: its screenshot id is already taken"),
+        Error::ImageMismatch => format!("{note}: its screenshot does not match the note"),
+        Error::Store(error) => format!("{FILE} could not be saved: {}", store_cause(error)),
     }
 }
 
@@ -266,14 +305,14 @@ pub(crate) fn read_png(er_dir: &str, id: &AssetId) -> Result<Option<Vec<u8>>, St
 pub fn read_asset_data_url(er_dir: &str, asset_id: &str) -> Result<String, String> {
     let id = AssetId::new(asset_id).map_err(|error| error.to_string())?;
     let store = er_store::ArtifactStore::new(er_dir);
-    let scope = scope(er_dir)?;
+    let scope = Scope::dir(er_dir).map_err(|_| "the screenshot cannot be read".to_string())?;
     match store::read_asset(&store, &scope, &id) {
         Ok(Some(asset)) => Ok(format!(
             "data:image/png;base64,{}",
             crate::ui_annotations::base64_encode(asset.bytes())
         )),
         Ok(None) => Err(format!("browser annotation image {id} is not saved")),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(png_reason(&error)),
     }
 }
 

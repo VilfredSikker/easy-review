@@ -163,12 +163,14 @@ describe("the annotations adapter", () => {
 
   it("reads the browser annotations and their load error from browser_annotations(tab)", () => {
     const row = { id: "ba-00000000000000a1", number: 4, text: "here" } as unknown as BrowserAnnotationRow;
+    const held: Resource = { kind: "browser_annotations", rows: [row], error: null };
     const values: [ResourceKey, Resource][] = [
       [annotationsKey(TAB), annotations],
-      [browserAnnotationsKey(TAB), { kind: "browser_annotations", rows: [row], error: null }],
+      [browserAnnotationsKey(TAB), held],
     ];
     const shown = adapter(values).overlay(appSnapshot());
-    expect(shown.browser_annotations).toEqual({ rows: [row], error: null });
+    expect(shown.browser_annotations).toBe(held as never);
+    expect(adapter(values).overlay(appSnapshot()).browser_annotations).toBe(held as never);
     expect("ui_annotations" in shown).toBe(false);
 
     const failed = adapter([

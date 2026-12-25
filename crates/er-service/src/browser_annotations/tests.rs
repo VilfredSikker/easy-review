@@ -425,3 +425,45 @@ fn a_load_read_before_a_write_does_not_replace_its_rows() {
     let content = tabs.values().next().unwrap();
     assert!(rows(&content.browser.state).annotations.is_empty());
 }
+
+#[test]
+fn a_refused_write_names_no_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().to_string_lossy().into_owned();
+    std::os::unix::fs::symlink(elsewhere.path(), tmp.path().join("browser-assets")).unwrap();
+    let id = new_asset_id();
+    let write = BrowserAnnotationWrite::Add {
+        new: Box::new(note(
+            "ui-new",
+            ImageEvidence::Captured {
+                asset_id: id.clone(),
+                capture: None,
+            },
+        )),
+        asset: Some(PngAsset::validate(id, png()).unwrap()),
+    };
+    let handle = crate::spawn(deps());
+    let refused = send(&handle, &bucket, write).unwrap_err();
+    assert!(refused.contains("symlink"), "{refused}");
+    assert!(!refused.contains(&bucket), "{refused}");
+    let outside = elsewhere.path().to_string_lossy();
+    assert!(!refused.contains(outside.as_ref()), "{refused}");
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_screenshot_read_names_no_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let bucket = tmp.path().to_string_lossy().into_owned();
+    let id = new_asset_id();
+    std::fs::write(elsewhere.path().join(id.file_name()), png()).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), tmp.path().join("browser-assets")).unwrap();
+    let refused = read_asset_data_url(&bucket, id.as_str()).unwrap_err();
+    assert!(!refused.contains(&bucket), "{refused}");
+    let outside = elsewhere.path().to_string_lossy();
+    assert!(!refused.contains(outside.as_ref()), "{refused}");
+    let missing = read_asset_data_url("relative/bucket", id.as_str()).unwrap_err();
+    assert!(!missing.contains("relative/bucket"), "{missing}");
+}

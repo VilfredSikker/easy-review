@@ -213,6 +213,15 @@ describe("the annotation writes", () => {
     expect(anchors.updates).toEqual([{ id: "ba-00000000000000a1", status: "missing", currentRect: null }]);
   });
 
+  it("refuse a page clear whose page is missing or not a page, and never widen it to all", async () => {
+    const { sent, writes, settle } = harness(ai([]));
+    for (const args of [{}, { page: undefined }, { page: "/ledger" }, { page: { origin: "https://ledger.northwind.test" } }]) {
+      await writes.route("clear_browser_annotations", args);
+      await settle();
+    }
+    expect(sent).toEqual([]);
+  });
+
   it("route none of the v1 browser annotation writes", () => {
     const { writes } = harness(ai([]));
     for (const command of [
