@@ -6,6 +6,8 @@ use er_core::slug::{repo_name, repo_storage_slug};
 use super::activity::{self, JournalError};
 use super::knowledge::{self, KnowledgeStoreError};
 use super::memory;
+use super::repo_profile;
+use super::setup_dismissal;
 use crate::{ArtifactStore, Scope, ScopeGuard, Slug, StoreError, DEFAULT_LOCK_TIMEOUT};
 
 pub struct RepoTxn<'a> {
@@ -24,6 +26,9 @@ pub fn with_repo_lock<'a, T, E: From<StoreError>>(
     let scope = Scope::Repo {
         repo: Slug::new(&repo_storage_slug(owner, repo))?,
     };
+    if let Some(path) = crate::lock::write_lock_held_here() {
+        return Err(StoreError::AlreadyLocked { path }.into());
+    }
     let guard = store.lock_scope(&scope, DEFAULT_LOCK_TIMEOUT)?;
     let mut txn = RepoTxn {
         store,
@@ -58,6 +63,28 @@ impl RepoTxn<'_> {
             change(entries);
             Ok(())
         })
+    }
+
+    pub fn store_repo_profile(
+        &self,
+        profile: er_core::repo_profile::RepoProfile,
+    ) -> anyhow::Result<bool> {
+        repo_profile::store_repo_profile_locked(
+            self.store,
+            &self.guard,
+            self.owner,
+            self.repo,
+            profile,
+        )
+    }
+
+    pub fn clear_setup_dismissal(&self) -> anyhow::Result<bool> {
+        setup_dismissal::clear_setup_dismissal_locked(
+            self.store,
+            &self.guard,
+            self.owner,
+            self.repo,
+        )
     }
 
     pub fn read_knowledge(&self) -> Result<Option<KnowledgeArtifact>, KnowledgeStoreError> {

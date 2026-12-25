@@ -196,3 +196,27 @@ fn proposals_stop_at_the_pending_limit_and_a_refusal_writes_nothing() {
         assert_eq!(std::fs::read(&path).unwrap(), before);
     });
 }
+
+#[test]
+fn an_mcp_proposal_is_journaled_as_waiting_and_a_refused_one_is_not() {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    with_store(|| {
+        let store = managed_store();
+        let proposed =
+            propose_memory_entries(&store, OWNER, REPO, &texts(&["one", "two"])).unwrap();
+        assert!(propose_memory_entries(&store, OWNER, REPO, &texts(&["one"])).is_err());
+        let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+        assert_eq!(entry.area, ActivityArea::Memory);
+        assert_eq!(entry.change.kind, "memory_added");
+        let mut ids: Vec<String> = proposed.into_iter().map(|entry| entry.id).collect();
+        ids.sort();
+        assert_eq!(entry.change.subjects, ids);
+        assert_eq!(
+            entry.trigger,
+            ActivityTrigger::Mcp {
+                tool: "memory_add".into()
+            }
+        );
+        assert_eq!(entry.result, ActivityResult::Waiting);
+    });
+}

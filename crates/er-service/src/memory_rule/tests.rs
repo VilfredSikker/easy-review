@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent_jobs::memory_condense::tests::seed_prs;
+use er_store::kinds::memory::update_memory;
 
 const OWNER: &str = "northwind";
 const REPO: &str = "ledger";
@@ -88,4 +89,25 @@ fn only_wrong_and_does_not_matter_dismissals_start_the_rule() {
     assert!(learns_from(DispositionKind::DoesNotMatter));
     assert!(!learns_from(DispositionKind::Intentional));
     assert!(!learns_from(DispositionKind::Fixed));
+}
+
+#[test]
+fn a_learned_rule_is_journaled_as_waiting_and_a_rerun_adds_nothing() {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed_prs(&store, &[3, 5, 8]);
+    let learned = learn(&store, OWNER, REPO).unwrap();
+    assert!(learned.missed.is_none());
+    learn(&store, OWNER, REPO).unwrap();
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    assert_eq!(entry.area, ActivityArea::Memory);
+    assert_eq!(entry.change.kind, "memory_added");
+    assert_eq!(
+        entry.trigger,
+        ActivityTrigger::User {
+            action: "dismiss_finding".into()
+        }
+    );
+    assert_eq!(entry.result, ActivityResult::Waiting);
 }

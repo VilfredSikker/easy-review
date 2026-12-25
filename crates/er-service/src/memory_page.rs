@@ -1,9 +1,10 @@
+use er_core::activity::ActivityResult;
 use er_core::memory::{self, MemoryEntry, MemorySource};
 use er_core::memory_edits::{self, EditRefused};
 use er_git::Git;
 use er_github::ports::Ports;
 use er_protocol as wire;
-use er_store::kinds::memory::{load_memory, update_memory};
+use er_store::kinds::memory::load_memory;
 use er_store::ArtifactStore;
 
 use crate::error::WorkspaceError;
@@ -82,24 +83,44 @@ fn core_edit(edit: wire::MemoryEdit) -> memory_edits::MemoryEdit {
 
 fn changed(
     remote: &str,
+    action: &str,
     change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), EditRefused>,
 ) -> Result<(), String> {
     let (owner, repo) = owner_repo(remote)?;
     let mut refused = None;
-    update_memory(&owner, &repo, &store(), |entries| {
-        let mut next = entries.clone();
-        match change(&mut next) {
-            Ok(()) => *entries = next,
-            Err(error) => refused = Some(error),
-        }
-    })
+    crate::activity::update_memory_journaled(
+        &store(),
+        &owner,
+        &repo,
+        crate::activity::user(action),
+        ActivityResult::Applied,
+        |entries| {
+            let mut next = entries.clone();
+            match change(&mut next) {
+                Ok(()) => *entries = next,
+                Err(error) => refused = Some(error),
+            }
+            Ok(())
+        },
+    )
     .map_err(|error| format!("Failed to write memory: {error:#}"))?;
     refused.map_or(Ok(()), |error| Err(error.to_string()))
 }
 
+fn edit_action(edit: &wire::MemoryEdit) -> &'static str {
+    match edit {
+        wire::MemoryEdit::Add { .. } => "add_memory",
+        wire::MemoryEdit::Edit { .. } => "edit_memory",
+        wire::MemoryEdit::SetEnabled { enabled: true, .. } => "enable_memory",
+        wire::MemoryEdit::SetEnabled { enabled: false, .. } => "disable_memory",
+        wire::MemoryEdit::Delete { .. } => "delete_memory",
+    }
+}
+
 pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<(), String> {
+    let action = edit_action(&edit);
     let edit = core_edit(edit);
-    changed(remote, |entries| memory_edits::apply(entries, edit))
+    changed(remote, action, |entries| memory_edits::apply(entries, edit))
 }
 
 pub(crate) fn dismiss(
@@ -134,15 +155,23 @@ pub(crate) fn dismiss(
         ));
     }
     let mut dismissed = None;
-    let written = update_memory(&owner, &repo, &store(), |entries| {
-        dismissed = Some(remembered(
-            context,
-            finding_id,
-            disposition,
-            reason,
-            entries,
-        ));
-    });
+    let written = crate::activity::update_memory_journaled(
+        &store(),
+        &owner,
+        &repo,
+        crate::activity::user("dismiss_finding"),
+        ActivityResult::Kept,
+        |entries| {
+            dismissed = Some(remembered(
+                context,
+                finding_id,
+                disposition,
+                reason,
+                entries,
+            ));
+            Ok(())
+        },
+    );
     match (dismissed, written) {
         (Some(Err(error)), _) => Err(error),
         (None, Err(error)) => Err(WorkspaceError::Failed(format!(

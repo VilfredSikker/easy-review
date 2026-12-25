@@ -1,7 +1,8 @@
 use anyhow::{bail, Context, Result};
+use er_core::activity::ActivityResult;
 use er_core::clock::now_rfc3339;
 use er_core::memory::{fresh_agent_entry_id, MemoryEntry, MemoryOrigin, MemorySource};
-use er_store::kinds::memory::{read_memory, try_update_memory};
+use er_store::kinds::memory::read_memory;
 use er_store::ArtifactStore;
 
 use super::agent_text;
@@ -66,30 +67,37 @@ pub fn propose_memory_entries(
         })
         .collect();
     let written = proposed.clone();
-    try_update_memory(owner, repo, store, move |entries| {
-        let pending = entries
-            .iter()
-            .filter(|held| is_pending_proposal(held))
-            .count();
-        if pending + proposed.len() > MAX_PENDING_PROPOSALS {
-            bail!(
-                "memory already holds {pending} pending proposals and the limit is \
+    crate::activity::update_memory_journaled(
+        store,
+        owner,
+        repo,
+        crate::activity::mcp("memory_add"),
+        ActivityResult::Waiting,
+        move |entries| {
+            let pending = entries
+                .iter()
+                .filter(|held| is_pending_proposal(held))
+                .count();
+            if pending + proposed.len() > MAX_PENDING_PROPOSALS {
+                bail!(
+                    "memory already holds {pending} pending proposals and the limit is \
                  {MAX_PENDING_PROPOSALS}; ask the user to review the pending proposals in er \
                  before proposing more"
-            );
-        }
-        if let Some(repeat) = proposed
-            .iter()
-            .find(|entry| entries.iter().any(|held| folded(&held.text) == entry.text))
-        {
-            bail!(
-                "memory already holds an entry with the text {}",
-                agent_text::shown(&repeat.text)
-            );
-        }
-        entries.extend(proposed);
-        Ok(())
-    })?;
+                );
+            }
+            if let Some(repeat) = proposed
+                .iter()
+                .find(|entry| entries.iter().any(|held| folded(&held.text) == entry.text))
+            {
+                bail!(
+                    "memory already holds an entry with the text {}",
+                    agent_text::shown(&repeat.text)
+                );
+            }
+            entries.extend(proposed);
+            Ok(())
+        },
+    )?;
     Ok(written)
 }
 

@@ -8,6 +8,7 @@ use er_agent::agent_run::AgentRunHandle;
 use er_agent::job::{JobProgress, RetryPolicy};
 use er_agent::jobs::{JobLimits, JobSink, LocalJobSink};
 use er_agent::prompts;
+use er_core::activity::{ActivityArea, ActivityChange, ActivityEntry, ActivityResult};
 use er_core::config::{AiSelection, ErConfig};
 use er_core::memory::{replace_source, MemorySource};
 use er_core::repo_profile::{InstructionFile, RepoProfile};
@@ -18,13 +19,14 @@ use er_git::Git;
 use er_github::ports::Ports;
 use er_github::GitHub;
 use er_protocol::{ErError, TaskJob};
-use er_store::kinds::memory::{memory_present, update_memory};
-use er_store::kinds::repo_profile::{read_repo_profile, store_repo_profile, ProfileState};
+use er_store::kinds::memory::memory_present;
+use er_store::kinds::repo_profile::{read_repo_profile, ProfileState};
+use er_store::kinds::repo_txn::{with_repo_lock, RepoTxn};
 use er_store::kinds::risk_rules::load_risk_rules_artifact;
-use er_store::kinds::setup_dismissal::clear_setup_dismissal;
 use er_store::ArtifactStore;
 use er_store::Unreadable;
 
+use crate::activity::{DISMISSAL_SUBJECT, MEMORY_SUBJECT, PROFILE_SUBJECT, RISK_RULES_SUBJECT};
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use crate::agent_jobs::cost::estimate_prompt_cost_usd;
 use crate::agent_jobs::job_staging::JobStaging;
@@ -378,17 +380,62 @@ pub fn run_setup(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
 }
 
 pub(crate) fn run_setup_at(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
-    let outcome = write_setup(run, oid)?;
-    if let Err(error) = clear_setup_dismissal(&run.request.owner, &run.request.repo, run.store) {
-        status(
-            run.log,
-            format!("setup: could not clear the earlier \"Not now\": {error:#}"),
-        );
+    let run_id = format!("setup-{}", er_core::clock::now_epoch_ms());
+    let outcome = write_setup(run, oid, &run_id)?;
+    let request = run.request;
+    let dismissed = er_store::kinds::setup_dismissal::setup_dismissal_present(
+        &request.owner,
+        &request.repo,
+        run.store,
+    );
+    if outcome == SetupOutcome::Unchanged && dismissed {
+        with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
+            let cleared = clear_dismissal(run, txn);
+            journal_setup(run, txn, &run_id, cleared.then_some(DISMISSAL_SUBJECT));
+            anyhow::Ok(())
+        })
+        .unwrap_or_else(|error| {
+            status(
+                run.log,
+                format!("setup: could not clear the earlier \"Not now\": {error:#}"),
+            );
+        });
     }
     Ok(outcome)
 }
 
-fn write_setup(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
+fn clear_dismissal(run: &SetupRun<'_>, txn: &RepoTxn<'_>) -> bool {
+    txn.clear_setup_dismissal().unwrap_or_else(|error| {
+        status(
+            run.log,
+            format!("setup: could not clear the earlier \"Not now\": {error:#}"),
+        );
+        false
+    })
+}
+
+fn journal_setup<'a>(
+    run: &SetupRun<'_>,
+    txn: &RepoTxn<'_>,
+    run_id: &str,
+    changed: impl IntoIterator<Item = &'a str>,
+) {
+    let subjects: Vec<String> = changed.into_iter().map(str::to_string).collect();
+    if subjects.is_empty() {
+        return;
+    }
+    let entry = ActivityEntry::new(
+        ActivityArea::Setup,
+        ActivityChange::new("setup_written", subjects),
+        crate::activity::setup_run(run_id),
+        ActivityResult::Applied,
+    );
+    if let Some(missed) = crate::activity::journal_in(txn, entry) {
+        status(run.log, format!("setup: {missed}"));
+    }
+}
+
+fn write_setup(run: &SetupRun<'_>, oid: &str, run_id: &str) -> anyhow::Result<SetupOutcome> {
     let request = run.request;
     request
         .check()
@@ -470,18 +517,37 @@ fn write_setup(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<SetupOutcome> {
     };
     drop(staging);
     stop_if_cancelled(run)?;
+    let rules_before = crate::activity::risk_rules_snapshot(run.store, &rules_key);
     execute(run, prompts::IMPORTANCE_TASK_KIND, importance_job)?;
+    let rules = rules_before != crate::activity::risk_rules_snapshot(run.store, &rules_key);
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
-    let memory = update_memory(&request.owner, &request.repo, run.store, |held| {
-        replace_source(held, &MemorySource::Setup, digest.entries);
-    })?;
-    let profile = store_repo_profile(&request.owner, &request.repo, run.store, profile)?;
-    Ok(SetupOutcome::Written(SetupWrites {
-        entries,
-        dropped,
-        memory,
-        profile,
-    }))
+    with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
+        let memory = txn.update_memory(|held| {
+            replace_source(held, &MemorySource::Setup, digest.entries);
+        })?;
+        let profile = txn.store_repo_profile(profile)?;
+        let cleared = clear_dismissal(run, txn);
+        let changed = [
+            (memory, MEMORY_SUBJECT),
+            (profile, PROFILE_SUBJECT),
+            (cleared, DISMISSAL_SUBJECT),
+            (rules, RISK_RULES_SUBJECT),
+        ];
+        journal_setup(
+            run,
+            txn,
+            run_id,
+            changed
+                .into_iter()
+                .filter_map(|(wrote, subject)| wrote.then_some(subject)),
+        );
+        Ok(SetupOutcome::Written(SetupWrites {
+            entries,
+            dropped,
+            memory,
+            profile,
+        }))
+    })
 }
 
 fn is_current(

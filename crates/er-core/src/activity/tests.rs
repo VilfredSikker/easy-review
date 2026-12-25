@@ -199,3 +199,92 @@ fn rewriting_a_full_ring_takes_under_five_milliseconds() {
         "{fastest:?}"
     );
 }
+
+fn maximal(n: usize) -> ActivityEntry {
+    let wide: String = std::iter::repeat_n('𝒜', crate::agent_text::MAX_ID_CHARS - 8).collect();
+    let subjects = (0..MAX_SUBJECTS)
+        .map(|s| format!("{wide}{n:04}-{s:03}"))
+        .collect();
+    let mut entry = ActivityEntry::new(
+        ActivityArea::Memory,
+        ActivityChange::new("memory_added", subjects),
+        ActivityTrigger::User {
+            action: "add_memory".to_string(),
+        },
+        ActivityResult::Applied,
+    );
+    entry.id = format!("j{n}");
+    entry
+}
+
+#[test]
+fn a_ring_of_maximal_entries_still_appends_and_stays_under_the_size_bound() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    journal.entries = (0..MAX_ENTRIES).map(maximal).collect();
+    assert!(journal.stored_bytes() > MAX_JOURNAL_BYTES);
+    let mut next = maximal(MAX_ENTRIES);
+    next.id = String::new();
+    let id = journal.append(next).unwrap();
+    assert!(journal.stored_bytes() <= MAX_JOURNAL_BYTES);
+    assert_eq!(journal.entries.last().unwrap().id, id);
+    assert!(journal.entries.len() < MAX_ENTRIES);
+    assert_eq!(
+        journal.entries[0].id,
+        format!("j{}", MAX_ENTRIES + 1 - journal.entries.len())
+    );
+    journal.check().unwrap();
+}
+
+#[test]
+fn an_append_refuses_unknown_variants_and_extra_fields() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    let mut area = entry("m1");
+    area.area = ActivityArea::Unknown(json!("dashboards"));
+    let mut trigger = entry("m1");
+    trigger.trigger = ActivityTrigger::Unknown(json!({"kind": "schedule"}));
+    let mut result = entry("m1");
+    result.result = ActivityResult::Unknown(json!("postponed"));
+    let mut extra = entry("m1");
+    extra.extra.insert("score".to_string(), json!(3));
+    let mut change_extra = entry("m1");
+    change_extra
+        .change
+        .extra
+        .insert("lines".to_string(), json!(4));
+    let mut undo_extra = entry("m1");
+    let mut undo = snapshot(4);
+    undo.extra.insert("how".to_string(), json!("restore"));
+    undo_extra.undo = Some(undo);
+    for refused in [area, trigger, result, extra, change_extra, undo_extra] {
+        assert!(
+            matches!(journal.append(refused), Err(ActivityError::Invalid { .. })),
+            "an unknown shape was appended"
+        );
+    }
+    assert!(journal.entries.is_empty());
+}
+
+#[test]
+fn a_known_trigger_missing_a_field_is_refused_on_append_but_still_read() {
+    let trigger: ActivityTrigger =
+        serde_json::from_value(json!({"kind": "review_run", "run": "r1"})).unwrap();
+    assert!(matches!(trigger, ActivityTrigger::Unknown(_)));
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    let mut short = entry("m1");
+    short.trigger = trigger;
+    assert!(journal.append(short).is_err());
+    let held: ActivityJournal = serde_json::from_value(json!({
+        "repo": "northwind/ledger",
+        "entries": [{
+            "id": "j1",
+            "at": "2026-12-01T00:00:00Z",
+            "area": "memory",
+            "change": {"kind": "memory_added", "subjects": ["m1"]},
+            "trigger": {"kind": "review_run", "run": "r1"},
+            "result": "applied"
+        }]
+    }))
+    .unwrap();
+    held.check().unwrap();
+    assert_eq!(held.entries.len(), 1);
+}

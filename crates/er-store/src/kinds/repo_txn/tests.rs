@@ -178,3 +178,29 @@ fn a_failed_change_writes_nothing_and_releases_the_lock() {
     .unwrap();
     assert!(load_memory("northwind", "ledger", &store).is_some());
 }
+
+#[test]
+fn a_repo_transaction_is_refused_under_a_bucket_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path().join("store"));
+    let bucket = dir.path().join("northwind-ledger-bucket");
+    std::fs::create_dir_all(&bucket).unwrap();
+    let scope = Scope::dir(&bucket).unwrap();
+    let held = store.lock_scope(&scope, DEFAULT_LOCK_TIMEOUT).unwrap();
+    let result = with_repo_lock(&store, "northwind", "ledger", |txn| {
+        anyhow::Ok(txn.journal(journal_entry(ActivityArea::Memory, "m1"))?)
+    });
+    let error = result.unwrap_err();
+    assert!(matches!(
+        error.downcast_ref::<StoreError>(),
+        Some(StoreError::AlreadyLocked { .. })
+    ));
+    assert!(!store
+        .path(&journal_key("northwind", "ledger").unwrap())
+        .exists());
+    drop(held);
+    with_repo_lock(&store, "northwind", "ledger", |txn| {
+        anyhow::Ok(txn.journal(journal_entry(ActivityArea::Memory, "m1"))?)
+    })
+    .unwrap();
+}

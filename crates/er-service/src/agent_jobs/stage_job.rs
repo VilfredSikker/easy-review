@@ -82,6 +82,7 @@ pub struct StageJob {
     readonly_run: bool,
     timeout: std::time::Duration,
     rules_key: String,
+    journals_rules: bool,
     store: ArtifactStore,
     git: Arc<dyn Git>,
     github: Arc<dyn GitHub>,
@@ -265,6 +266,7 @@ impl StageJob {
             readonly_run,
             timeout: config.ai_hub.effective_agent_timeout(),
             rules_key,
+            journals_rules: target.scope != er_agent::prompts::SETUP_TASK_KIND,
             store: er_store::layout::store(),
             git: Arc::clone(git),
             github: Arc::clone(github),
@@ -319,6 +321,7 @@ impl StageJob {
             readonly_run,
             timeout,
             rules_key,
+            journals_rules,
             store,
             git,
             github,
@@ -499,11 +502,26 @@ impl StageJob {
                 er_core::config::RiskRuleProposal::from_reply(&output.text).ok_or_else(|| {
                     anyhow::anyhow!("{command_name}: the agent printed no importance table")
                 })?;
+            let before = crate::activity::risk_rules_snapshot(&store, &rules_key);
             proposal
                 .commit_to_store(&rules_key, &store)
                 .with_context(|| {
                     format!("{command_name}: failed to commit the importance table")
                 })?;
+            let changed = before != crate::activity::risk_rules_snapshot(&store, &rules_key);
+            if let Some((owner, repo)) = (journals_rules && changed)
+                .then(|| {
+                    super::memory_condense::condense_repo(&*git, &repo_root, remote_repo.as_deref())
+                })
+                .flatten()
+            {
+                crate::activity::journal_risk_rules(
+                    &store,
+                    &owner,
+                    &repo,
+                    crate::activity::user("rank_importance"),
+                );
+            }
         }
         if kind == er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND {
             super::memory_condense::commit_from_reply(
@@ -1457,6 +1475,75 @@ mod tests {
             )
             .expect("the importance table was not committed under the repo's rules key");
             assert_eq!(stored.table.default.as_deref(), Some("low"));
+        });
+    }
+
+    fn importance_job(target: &BackgroundTaskTarget, repo: &str, default: &str) -> Result<()> {
+        let ports = er_github::ports::Ports::for_test();
+        let config = claude_config();
+        let job = StageJob::prepare(
+            StageJobRequest {
+                kind: er_agent::prompts::IMPORTANCE_TASK_KIND,
+                command_name: "importance",
+                target,
+                execution_root: None,
+                prompt: "rank".into(),
+                prepared_diff: true,
+                host_write_diagram: None,
+                scoped_stamp: None,
+                scoped_inputs: None,
+                staging: None,
+                config: &config,
+                selection: &AiSelection::default(),
+            },
+            &ports.git,
+            &ports.github,
+        )?;
+        let reply = format!(
+            "{}\n{}\n{}",
+            er_core::risk_rules::IMPORTANCE_JSON_BEGIN,
+            serde_json::json!({"repo": repo, "default": default, "rules": {}}),
+            er_core::risk_rules::IMPORTANCE_JSON_END,
+        );
+        let sink = RecordingSink {
+            specs: Mutex::new(Vec::new()),
+            outputs: Vec::new(),
+            stdout: format!(
+                "{}\n",
+                serde_json::json!({"type": "result", "result": reply})
+            ),
+        };
+        job.run(&sink, limits(), AgentRunHandle::new(), None)
+    }
+
+    #[test]
+    fn a_ranked_importance_table_is_journaled_once_and_a_setup_one_is_left_to_setup() {
+        use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, mut target) = bucket(tmp.path());
+        target.remote_repo = Some("northwind/ledger".into());
+        let ports = er_github::ports::Ports::for_test();
+        let repo = er_git::slug::rules_key(&*ports.git, &target.repo_root, None);
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let store = er_store::layout::store();
+            importance_job(&target, &repo, "low").unwrap();
+            importance_job(&target, &repo, "low").unwrap();
+            let entry = crate::activity::tests::only_entry(&store, "northwind", "ledger");
+            assert_eq!(entry.area, ActivityArea::Setup);
+            assert_eq!(entry.change.kind, "risk_rules_written");
+            assert_eq!(
+                entry.trigger,
+                ActivityTrigger::User {
+                    action: "rank_importance".into()
+                }
+            );
+            assert_eq!(entry.result, ActivityResult::Applied);
+            target.scope = er_agent::prompts::SETUP_TASK_KIND.into();
+            importance_job(&target, &repo, "high").unwrap();
+            assert_eq!(
+                crate::activity::tests::entries(&store, "northwind", "ledger").len(),
+                1
+            );
         });
     }
 

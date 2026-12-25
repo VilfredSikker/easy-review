@@ -4,6 +4,7 @@ use er_core::memory::MemorySource;
 use er_core::memory_condense::{
     CondenseProposal, MEMORY_CONDENSE_JSON_BEGIN, MEMORY_CONDENSE_JSON_END,
 };
+use er_store::kinds::memory::update_memory;
 use er_store::{ArtifactKey, Scope, Slug};
 
 const OWNER: &str = "northwind";
@@ -217,4 +218,24 @@ fn an_oversized_reply_is_refused_with_its_own_message() {
     .unwrap_err()
     .to_string();
     assert_ne!(error, missing);
+}
+
+#[test]
+fn a_condense_commit_is_journaled_once_and_a_rerun_adds_nothing() {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed(&store);
+    let wording = "Do not flag overflow in ledger sums.";
+    commit_proposals(vec![proposal(REPEAT_KEY, wording)], OWNER, REPO, &store).unwrap();
+    commit_proposals(vec![proposal(REPEAT_KEY, wording)], OWNER, REPO, &store).unwrap();
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    assert_eq!(entry.area, ActivityArea::Memory);
+    assert_eq!(
+        entry.trigger,
+        ActivityTrigger::User {
+            action: "condense_memory".into()
+        }
+    );
+    assert_eq!(entry.result, ActivityResult::Applied);
 }
