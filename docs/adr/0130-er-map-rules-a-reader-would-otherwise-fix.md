@@ -53,6 +53,13 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 - A unit is a part whose root folder ships on its own (its own manifest or Dockerfile), so folding it into another part is not a code move.
 - Type-only references (`import type`, `{ type X }`) are counted per edge as `typeRefs`.
 
+## Extractor: reads a commit
+
+- `--rev <commit>` lists the commit's tree and reads every file from its blob, never from the working tree. A map that names a commit then describes that commit: local edits and untracked files cannot leak into it, and a run on a repo cloned for review cannot be steered by anything in its checkout. A caller that caches maps by commit relies on this.
+- A committed symlink is skipped, as in the working tree: its blob is a path, and following it would read outside the commit.
+- Every blob the scan reads is read in one batch before the scan: the code files and the text files the rules look in. A git process per file costs more than the scan on a repo with hundreds of config, style and doc files, so a rule that starts reading a new kind of file adds it to that batch.
+- A `--rev` that starts with `-` is refused before git sees it, so it cannot be read as an option.
+
 ## er Map page
 
 - A design is stored as a diff against the map, by part id and layer name, so it survives a re-import. Anything the design names that the new import no longer has is counted as stale rather than silently misapplied. Suggestions in `versions.js` are stored the same way and drawn against the design.
