@@ -156,10 +156,11 @@
 
   interface Props {
     viewModeOverride?: DiffViewMode | null;
+    view?: PageView | null;
   }
-  const { viewModeOverride = null }: Props = $props();
+  const { viewModeOverride = null, view = null }: Props = $props();
 
-  const snapshot = $derived(pageView.current);
+  const snapshot = $derived(view ?? pageView.current);
   $effect(() => { diffPreview.sync(snapshot); });
   $effect(() => { imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
@@ -925,7 +926,7 @@
   const REQUEST_FILE_BATCH = 12;
 
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
-    const fresh = (pageView.current?.files ?? []).filter(
+    const fresh = (snapshot?.files ?? []).filter(
       (f) => sourceIndices.includes(f.source_index) && !_requestingFiles.has(f.cache_key),
     );
     if (fresh.length === 0) return;
@@ -1189,7 +1190,7 @@
       const file = highlightTarget(filePath);
       if (!file) continue;
       const spanKey = highlightCache.key(file.path, file.cache_key, syntaxTheme.id);
-      const source = pageView.current?.files?.find((f) => f.path === file.path);
+      const source = snapshot?.files?.find((f) => f.path === file.path);
       if (!source) continue;
       const snapFile = displayedFile(source);
       if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) {
@@ -1251,8 +1252,8 @@
             highlight_ms: Math.round(performance.now() - tHighlight),
             lines: hunks.reduce((n, h) => n + h.lines.length, 0),
           });
-          if (!pageView.current) return;
-          const live = pageView.current.files?.find((f) => f.path === file.path);
+          if (!snapshot) return;
+          const live = snapshot.files?.find((f) => f.path === file.path);
           if (!live || requestCacheKey !== live.cache_key) return;
           if (!hunksHaveColor(hunks)) {
             _highlightFailedKeys.add(spanKey);
