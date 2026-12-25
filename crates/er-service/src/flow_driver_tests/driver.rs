@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::review_flow::driver::ReviewFlowInputs;
 use er_core::arena::model::{ArenaScope, RunStatus};
@@ -380,12 +380,20 @@ fn partial_finder_failure_ignores_unplanned_same_hash_expert_output() {
 fn running_cancellation_keeps_lease_until_writer_drains() {
     let _serial = er_agent::agent_slots::test_serial();
     let dir = tempfile::tempdir().unwrap();
+    let gate = dir.path().join("gate");
+    let _open_on_exit = OpenGate(gate.clone());
+    let started = dir.path().join("started");
     let config = fake_config_with(
         &dirs(dir.path()).bucket,
         "general",
         &[],
         "{\"reasons\":[]}",
-        &format!("sleep 1; {}", er_agent::test_support::WRITE_REVIEW_SIDECARS),
+        &format!(
+            ": > '{}'; {}; {}",
+            started.display(),
+            wait_for_gate(&gate),
+            er_agent::test_support::WRITE_REVIEW_SIDECARS
+        ),
         "$h",
     );
     flow_in(dir.path(), &config, |harness, dirs| {
@@ -396,6 +404,14 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
             "finder did not start",
             |flow| flow.state == FlowState::Finding,
         );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !started.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the finder process did not start"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(harness.cancel(&dirs.bucket));
         let held = |when: &str| {
             assert!(harness.is_draining(&dirs.bucket), "draining {when}");
@@ -409,6 +425,7 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
         harness.advance();
         held("after the next advance");
 
+        std::fs::write(&gate, "").unwrap();
         harness.drain(&dirs.bucket);
         assert!(admitted(&dirs.bucket));
         let flow = harness.flow(&dirs.bucket);
@@ -427,13 +444,20 @@ fn gated_verification(bucket: &str, gate: &Path) -> ErConfig {
         "case \"$1\" in\n\
          *triage.json*) {preamble}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"verdict\":{{\"primary\":\"general\",\"experts\":[]}}}}' \"$h\" > \"$out/triage.json\" ;;\n\
          *review.json*) {preamble}; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"files\":{{\"src/lib.rs\":{{\"risk\":\"high\",\"findings\":[{{\"id\":\"general:1\",\"severity\":\"high\",\"title\":\"Check the source\"}}]}}}}}}' \"$h\" > \"$out/review.json\"; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"order\":[],\"groups\":{{}}}}' \"$h\" > \"$out/order.json\"; printf '{{\"version\":1,\"diff_hash\":\"%s\",\"items\":[]}}' \"$h\" > \"$out/checklist.json\"; printf 'summary\\n' > \"$out/summary.md\" ;;\n\
-         *) : p77-gated-arbiter; i=0; while [ -d '{dir}' ] && [ ! -f '{gate}' ] && [ \"$i\" -lt 600 ]; do sleep 0.05; i=$((i+1)); done; printf '{{\"findings\":[],\"ballots\":[],\"verdicts\":[]}}' ;;\n\
+         *) : p77-gated-arbiter; {wait}; printf '{{\"findings\":[],\"ballots\":[],\"verdicts\":[]}}' ;;\n\
          esac",
         preamble = er_agent::test_support::STAGING_PREAMBLE,
-        gate = gate.display(),
-        dir = gate.parent().unwrap_or(gate).display(),
+        wait = wait_for_gate(gate),
     );
     with_script(er_agent::test_support::staged_script(&script, bucket))
+}
+
+fn wait_for_gate(gate: &Path) -> String {
+    format!(
+        "i=0; while [ -d '{dir}' ] && [ ! -f '{gate}' ] && [ \"$i\" -lt 600 ]; do sleep 0.05; i=$((i+1)); done",
+        gate = gate.display(),
+        dir = gate.parent().unwrap_or(gate).display(),
+    )
 }
 
 #[test]

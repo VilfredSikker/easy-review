@@ -23,7 +23,7 @@ just install-deps
 ```
 
 This fetches Rust workspace crates with `Cargo.lock` and installs the desktop
-frontend from `desktop-ui/bun.lock`. It requires Rust 1.88 or newer and Bun.
+frontend from `desktop-ui/bun.lock`. It requires Rust 1.98 or newer and Bun.
 When missing, it installs the Tauri CLI 2 and `cargo-nextest` with Cargo. It does not install Rust,
 Bun, or system packages. Tauri may also need platform build libraries described
 in the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
