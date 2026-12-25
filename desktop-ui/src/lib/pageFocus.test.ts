@@ -14,7 +14,7 @@ function deps(shown: boolean, focused: boolean | Error): PageFocusDeps & { dismi
 }
 
 describe("the shell losing focus to the review page", () => {
-  it("closes the non-modal overlays when the window keeps focus and the page is shown", async () => {
+  it("closes the usages popover when the window keeps focus and the page is shown", async () => {
     const page = deps(true, true);
     await onShellBlur(page);
     expect(page.dismissed).toBe(1);
