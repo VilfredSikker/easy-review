@@ -1,5 +1,6 @@
 import { defineConfig, searchForWorkspaceRoot } from "vite";
-import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { sveltekit } from "@sveltejs/kit/vite";
+import adapter from "@sveltejs/adapter-static";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath, URL } from "node:url";
 import { realpathSync } from "node:fs";
@@ -23,7 +24,14 @@ export default defineConfig({
       process.env.ER_DESKTOP_PROFILE_POLL ?? "",
     ),
   },
-  plugins: [svelte(), tailwindcss(), forceReload],
+  plugins: [
+    sveltekit({
+      adapter: adapter({ pages: "dist", assets: "dist", fallback: "index.html" }),
+      alias: { $lib: "src/lib" },
+    }),
+    tailwindcss(),
+    forceReload,
+  ],
   worker: {
     format: "es",
   },
