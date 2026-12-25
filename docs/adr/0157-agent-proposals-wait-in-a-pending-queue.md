@@ -26,3 +26,4 @@ A review job may now write an optional `proposals.json` beside its findings: mem
 
 - A person reviewing their own PRs sees docs restamped without a prompt; everyone else's proposals, and every content change, appear in the pending queue.
 - Memory (ADR 0131) gains entries that started as proposals; a proposed entry is stored disabled until kept, as a condensed one already is.
+- A change sent over er-mcp (`knowledge_propose`) is validated by the same rules but always waits, a verification included: an MCP call carries no PR run to check routes and ancestry against, and no run hands it evidence, so a call that sends any is refused. A bad item refuses the whole call, as `memory_add` does, because the caller is still present to fix it.
