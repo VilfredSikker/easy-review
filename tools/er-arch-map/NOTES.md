@@ -341,7 +341,7 @@ Performance, so large repos and large changes stay linear:
   `--base`, the change is the diff between the merge base and that commit. On a clean tree, `--rev HEAD`
   gives the working-tree output apart from `repo.dirty` and `generatedAt`.
 - A committed symlink is skipped, as it is in the working tree, and the size caps are the same.
-- Code files and text files (configs, scripts, docs, HTML) are read in one batch before the scan, so a run on
+- Code files and the text files the scan reads (configs, scripts, ADRs, HTML) are read in one batch first, so a run on
   this repo spawns git for its blobs once; any other file read falls back to a read of its own.
 - A `--rev` that is not a commit, or starts with `-`, stops the run before anything is scanned.
 - `repo.branch` is the branch `--rev` names, the current branch for `--rev HEAD`, and otherwise the remote

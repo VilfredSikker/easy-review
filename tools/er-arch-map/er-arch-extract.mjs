@@ -132,7 +132,7 @@ const rels = all.filter((p) => CODE.test(p) && !SKIP.test(p));
 const fileSet = new Map(rels.map((p, i) => [p, i]));
 const langOf = (p) => /\.rs$/.test(p) ? 'rust' : /\.py$/.test(p) ? 'python' : /\.go$/.test(p) ? 'go' : 'js';
 const unscanned = { big: [], min: all.filter((p) => MINIFIED.test(p) && !SKIP.test(p.replace(MINIFIED, '.js'))) };
-const TEXTY = /\.(json|jsonc|json5|toml|ya?ml|ini|cfg|conf|sh|bash|zsh|html?|md|mdx|css|txt|lock|xml|env)$|(^|\/)(justfile|Justfile|Makefile|Dockerfile|Procfile|Gemfile|go\.mod|requirements[^/]*)$/;
+const TEXTY = /\.(json|jsonc|json5|toml|ya?ml|ini|cfg|sh|bash|zsh|html?)$|(^|\/)(adr|adrs|decisions)\/[^/]+\.md$|(^|\/)(justfile|Justfile|Makefile|makefile)$/i;
 if (TREE) loadBlobs(all.filter((p) => fileSet.has(p) || TEXTY.test(p)));
 const F = rels.map((rel) => {
   const text = readRel(rel, MAX_CODE) ?? '';
