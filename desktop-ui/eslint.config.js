@@ -37,7 +37,7 @@ const er = {
 
 export default tseslint.config(
   {
-    ignores: ["node_modules", "dist", "storybook-static", ".tmp"],
+    ignores: ["node_modules", "dist", "storybook-static", ".tmp", ".svelte-kit"],
   },
   {
     ignores: ["src/lib/protocol/generated/**", "src/lib/types.ts"],

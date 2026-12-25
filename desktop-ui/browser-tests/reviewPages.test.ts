@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import { harnessHtml } from "./harnessHtml";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -28,6 +29,7 @@ beforeAll(async () => {
   server = await createServer({
     root,
     configFile: `${root}vite.config.ts`,
+    plugins: [harnessHtml(root)],
     cacheDir: join(tmpdir(), "er-review-pages-vite"),
     logLevel: "silent",
     server: { port: 0, strictPort: false, hmr: false },
