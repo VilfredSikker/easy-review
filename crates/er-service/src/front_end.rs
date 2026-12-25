@@ -146,8 +146,7 @@ pub mod copy_text {
 
 pub mod dev_log {
     pub use crate::dev_log::{
-        enabled, init_filter, parse_env_and_args, shows_all, GROUP_APP, GROUP_ARENA,
-        GROUP_PROFILE,
+        enabled, init_filter, parse_env_and_args, shows_all, GROUP_APP, GROUP_ARENA, GROUP_PROFILE,
     };
 }
 
