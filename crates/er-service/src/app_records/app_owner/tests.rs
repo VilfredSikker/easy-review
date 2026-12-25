@@ -905,7 +905,7 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
         let owner = owner();
         owner.publish();
         let remote = "acme/widgets";
-        let (before, first) = owner.analytics(remote);
+        let (before, first) = owner.analytics(remote, None);
         assert!(first.reviews_by_flow.is_empty());
         assert!(owner.publish().is_empty());
         let store = ArtifactStore::new(er_store::root::storage_root());
@@ -936,7 +936,7 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
                 remote: remote.to_string(),
                 window_days: None,
             }));
-        let (after, second) = owner.analytics(remote);
+        let (after, second) = owner.analytics(remote, None);
         assert!(after > before);
         assert_eq!(second.reviews_by_flow.len(), 1);
         assert!(owner.publish().is_empty());
@@ -961,7 +961,7 @@ fn a_publish_reads_no_analytics_bucket_that_did_not_change() {
             store.write(&key, &ReviewRounds::default()).unwrap();
             paths.push(store.path(&key));
         }
-        let (_, first) = owner.analytics(remote);
+        let (_, first) = owner.analytics(remote, None);
         assert_eq!(first.unreadable_buckets, 0);
         for path in &paths {
             let before = std::fs::metadata(path).unwrap();
@@ -975,7 +975,7 @@ fn a_publish_reads_no_analytics_bucket_that_did_not_change() {
 
         std::fs::write(&paths[0], "changed").unwrap();
         assert_eq!(owner.publish().len(), 1);
-        let (_, second) = owner.analytics(remote);
+        let (_, second) = owner.analytics(remote, None);
         assert_eq!(second.unreadable_buckets, 3);
     });
 }
@@ -1039,7 +1039,7 @@ fn an_overlapping_publish_never_stores_an_older_read_as_the_newest() {
         owner.publish();
         let remote = "acme/widgets";
         owner.memory(remote);
-        owner.analytics(remote);
+        owner.analytics(remote, None);
         let store = ArtifactStore::new(er_store::root::storage_root());
         let rounds = |flows: Vec<ReviewRound>| {
             let scope = Scope::Pr {
@@ -1090,7 +1090,7 @@ fn an_overlapping_publish_never_stores_an_older_read_as_the_newest() {
         fast.join().unwrap();
 
         let entries = owner.memory(remote).1.entries.len();
-        let flows = owner.analytics(remote).1.reviews_by_flow.len();
+        let flows = owner.analytics(remote, None).1.reviews_by_flow.len();
         assert_eq!(
             (entries, flows),
             (1, 1),

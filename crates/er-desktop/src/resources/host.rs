@@ -47,8 +47,11 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             let (version, worktrees) = sidebar(desktop).worktrees(root);
             (version, Resource::Worktrees(worktrees))
         }
-        ResourceKey::Analytics { remote, .. } => {
-            let (version, analytics) = sidebar(desktop).analytics(remote);
+        ResourceKey::Analytics {
+            remote,
+            window_days,
+        } => {
+            let (version, analytics) = sidebar(desktop).analytics(remote, *window_days);
             (version, Resource::Analytics(analytics))
         }
         ResourceKey::Memory { remote } => {
@@ -176,7 +179,10 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
         ResourceKey::RepoSetup { .. } => desktop.service.repo_setups().revision(),
-        ResourceKey::Analytics { remote, .. } => sidebar(desktop).analytics(remote).0,
+        ResourceKey::Analytics {
+            remote,
+            window_days,
+        } => sidebar(desktop).analytics(remote, *window_days).0,
         ResourceKey::Knowledge { remote, root } => super::knowledge::version(desktop, remote, root),
         ResourceKey::Activity { remote } => super::activity::version(desktop, remote),
         ResourceKey::ArchMap { remote, root } => super::arch::map_version(desktop, remote, root),

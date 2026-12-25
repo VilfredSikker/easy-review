@@ -673,7 +673,8 @@ fn the_diff_resource_is_keyed_by_its_tab() -> serde_json::Result<()> {
 #[test]
 fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
     use er_protocol::{
-        CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
+        AnalyticsFlow, CategoryDismissals, DepthReviewCount, Disposition, FindingDecisions,
+        FlowReviewCount, KindStats, RepoAnalytics, TimeToDecide,
     };
     assert_wire(
         &ResourceKey::Analytics {
@@ -692,9 +693,25 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
     assert_wire(
         &Resource::Analytics(RepoAnalytics {
             reviews_by_flow: vec![FlowReviewCount {
-                depth: er_protocol::ReviewDepth::Standard,
-                kind: er_protocol::ReviewRoundKind::ChangesOnly,
+                flow: AnalyticsFlow::Default,
                 reviews: 2,
+                findings: 3,
+                kept: 1,
+                dismissed: 1,
+                median_ms: Some(10),
+                wall_ms: None,
+            }],
+            reviews_by_depth: vec![DepthReviewCount {
+                depth: er_protocol::ReviewDepth::Standard,
+                reviews: 2,
+            }],
+            by_kind: vec![KindStats {
+                category: "security".into(),
+                raised: 3,
+                kept: 1,
+                dismissed: 1,
+                top_reason: None,
+                top_dismissal: Some(Disposition::DoesNotMatter),
             }],
             findings: FindingDecisions {
                 kept: 1,
@@ -715,7 +732,7 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
             }],
             unreadable_buckets: 1,
         }),
-        r#"{"kind":"analytics","reviews_by_flow":[{"depth":"standard","kind":"changes_only","reviews":2}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
+        r#"{"kind":"analytics","reviews_by_flow":[{"flow":"default","reviews":2,"findings":3,"kept":1,"dismissed":1,"median_ms":10,"wall_ms":null}],"reviews_by_depth":[{"depth":"standard","reviews":2}],"by_kind":[{"category":"security","raised":3,"kept":1,"dismissed":1,"top_reason":null,"top_dismissal":"does_not_matter"}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
     )
 }
 
