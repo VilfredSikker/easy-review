@@ -1,7 +1,10 @@
 use er_core::memory::{MemoryArtifact, MemoryEntry};
 use er_core::slug::{repo_name, repo_storage_slug};
 
-use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug, DEFAULT_LOCK_TIMEOUT};
+use super::repo_txn::with_repo_lock;
+#[cfg(test)]
+use crate::DEFAULT_LOCK_TIMEOUT;
+use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, ScopeGuard, Slug};
 
 fn memory_key(owner: &str, repo: &str) -> anyhow::Result<ArtifactKey<MemoryArtifact>> {
     let slug = Slug::new(&repo_storage_slug(owner, repo))?;
@@ -73,8 +76,17 @@ pub fn try_update_memory(
     store: &ArtifactStore,
     change: impl FnOnce(&mut Vec<MemoryEntry>) -> anyhow::Result<()>,
 ) -> anyhow::Result<bool> {
+    with_repo_lock(store, owner, repo, |txn| txn.try_update_memory(change))
+}
+
+pub(crate) fn update_memory_locked(
+    store: &ArtifactStore,
+    guard: &ScopeGuard,
+    owner: &str,
+    repo: &str,
+    change: impl FnOnce(&mut Vec<MemoryEntry>) -> anyhow::Result<()>,
+) -> anyhow::Result<bool> {
     let key = memory_key(owner, repo)?;
-    let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
     let mut entries = match store.read(&key)? {
         Loaded::Found(stored) if !repo_matches(owner, repo, &stored.value.repo) => {
             anyhow::bail!(
@@ -102,7 +114,7 @@ pub fn try_update_memory(
             return Ok(false);
         }
     }
-    store.write_durable_locked(&guard, &key, &artifact)?;
+    store.write_durable_locked(guard, &key, &artifact)?;
     Ok(true)
 }
 

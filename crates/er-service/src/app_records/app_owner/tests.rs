@@ -905,7 +905,7 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
         let owner = owner();
         owner.publish();
         let remote = "acme/widgets";
-        let (before, first) = owner.analytics(remote);
+        let (before, first) = owner.analytics(remote, None);
         assert!(first.reviews_by_flow.is_empty());
         assert!(owner.publish().is_empty());
         let store = ArtifactStore::new(er_store::root::storage_root());
@@ -936,7 +936,7 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
                 remote: remote.to_string(),
                 window_days: None,
             }));
-        let (after, second) = owner.analytics(remote);
+        let (after, second) = owner.analytics(remote, None);
         assert!(after > before);
         assert_eq!(second.reviews_by_flow.len(), 1);
         assert!(owner.publish().is_empty());
@@ -961,7 +961,7 @@ fn a_publish_reads_no_analytics_bucket_that_did_not_change() {
             store.write(&key, &ReviewRounds::default()).unwrap();
             paths.push(store.path(&key));
         }
-        let (_, first) = owner.analytics(remote);
+        let (_, first) = owner.analytics(remote, None);
         assert_eq!(first.unreadable_buckets, 0);
         for path in &paths {
             let before = std::fs::metadata(path).unwrap();
@@ -975,7 +975,7 @@ fn a_publish_reads_no_analytics_bucket_that_did_not_change() {
 
         std::fs::write(&paths[0], "changed").unwrap();
         assert_eq!(owner.publish().len(), 1);
-        let (_, second) = owner.analytics(remote);
+        let (_, second) = owner.analytics(remote, None);
         assert_eq!(second.unreadable_buckets, 3);
     });
 }
@@ -1039,7 +1039,7 @@ fn an_overlapping_publish_never_stores_an_older_read_as_the_newest() {
         owner.publish();
         let remote = "acme/widgets";
         owner.memory(remote);
-        owner.analytics(remote);
+        owner.analytics(remote, None);
         let store = ArtifactStore::new(er_store::root::storage_root());
         let rounds = |flows: Vec<ReviewRound>| {
             let scope = Scope::Pr {
@@ -1090,11 +1090,132 @@ fn an_overlapping_publish_never_stores_an_older_read_as_the_newest() {
         fast.join().unwrap();
 
         let entries = owner.memory(remote).1.entries.len();
-        let flows = owner.analytics(remote).1.reviews_by_flow.len();
+        let flows = owner.analytics(remote, None).1.reviews_by_flow.len();
         assert_eq!(
             (entries, flows),
             (1, 1),
             "(memory entries, analytics flows)"
         );
+    });
+}
+
+fn knowledge_key(remote: &str, root: &str) -> ResourceKey {
+    ResourceKey::Knowledge {
+        remote: remote.into(),
+        root: root.into(),
+    }
+}
+
+fn activity_key(remote: &str) -> ResourceKey {
+    ResourceKey::Activity {
+        remote: remote.into(),
+    }
+}
+
+fn arch_map_key(remote: &str, root: &str) -> ResourceKey {
+    ResourceKey::ArchMap {
+        remote: remote.into(),
+        root: root.into(),
+    }
+}
+
+fn ledger_scope() -> Scope {
+    Scope::Repo {
+        repo: Slug::new(&er_core::slug::repo_storage_slug("northwind", "ledger")).unwrap(),
+    }
+}
+
+fn write_in_repo_lock(threshold: u8, journal: &str) {
+    let store = ArtifactStore::new(er_store::root::storage_root());
+    let guard = store
+        .lock_scope(&ledger_scope(), er_store::DEFAULT_LOCK_TIMEOUT)
+        .unwrap();
+    let mut knowledge = er_core::knowledge::KnowledgeArtifact::empty("northwind/ledger");
+    knowledge.settings.stale_threshold_pct = threshold;
+    er_store::kinds::knowledge::write_knowledge_locked(
+        &store,
+        &guard,
+        "northwind",
+        "ledger",
+        knowledge,
+    )
+    .unwrap();
+    let file = er_store::RelPath::new(crate::repo_marks::ACTIVITY_FILE).unwrap();
+    store.write_text_locked(&guard, &file, journal).unwrap();
+}
+
+#[test]
+fn an_outside_repo_write_moves_knowledge_and_activity_at_the_next_publish() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "northwind/ledger";
+        let root = "/src/ledger";
+        let knowledge_before = owner.knowledge_version(remote, root);
+        let activity_before = owner.activity_version(remote);
+        let map_before = owner.arch_map_version(remote, root);
+        assert_eq!(
+            version(&owner, &knowledge_key(remote, root)),
+            knowledge_before
+        );
+        assert!(owner.publish().is_empty());
+
+        write_in_repo_lock(40, "{\"entries\":[]}");
+        let changed = owner.publish();
+
+        let keys: Vec<_> = changed.iter().map(|change| change.key.clone()).collect();
+        assert!(keys.contains(&knowledge_key(remote, root)));
+        assert!(keys.contains(&activity_key(remote)));
+        assert!(!keys.contains(&arch_map_key(remote, root)));
+        assert_eq!(changed.len(), 2);
+        let knowledge_after = owner.knowledge_version(remote, root);
+        let activity_after = owner.activity_version(remote);
+        assert!(knowledge_after > knowledge_before);
+        assert!(activity_after > activity_before);
+        assert_ne!(knowledge_after, activity_after);
+        assert_eq!(owner.arch_map_version(remote, root), map_before);
+        for change in &changed {
+            assert_eq!(version(&owner, &change.key), change.version.0);
+        }
+
+        assert!(owner.publish().is_empty(), "an unchanged mark moved a key");
+        assert_eq!(owner.knowledge_version(remote, root), knowledge_after);
+        assert_eq!(owner.activity_version(remote), activity_after);
+    });
+}
+
+#[test]
+fn a_repo_file_moves_only_its_own_key() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        let remote = "northwind/ledger";
+        let root = "/src/ledger";
+        let activity_before = owner.activity_version(remote);
+        let map_before = owner.arch_map_version(remote, root);
+        let store = ArtifactStore::new(er_store::root::storage_root());
+        let file = er_store::RelPath::new(crate::repo_marks::ARCH_MAP_FILE).unwrap();
+        store.write_text(&ledger_scope(), &file, "{}").unwrap();
+
+        let changed = owner.publish();
+
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].key, arch_map_key(remote, root));
+        assert!(owner.arch_map_version(remote, root) > map_before);
+        assert_eq!(owner.activity_version(remote), activity_before);
+    });
+}
+
+#[test]
+fn an_unread_repo_moves_nothing() {
+    in_storage(|| {
+        let owner = owner();
+        owner.publish();
+        write_in_repo_lock(40, "{\"entries\":[]}");
+        assert!(owner.publish().is_empty());
+        assert!(!owner.versions().iter().any(|(key, _)| matches!(
+            key,
+            ResourceKey::Knowledge { .. } | ResourceKey::Activity { .. }
+        )));
     });
 }

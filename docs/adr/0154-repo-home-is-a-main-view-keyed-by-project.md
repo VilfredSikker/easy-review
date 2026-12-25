@@ -2,6 +2,8 @@
 
 _Area: front-ends._
 
+_Amends ADR 0072._
+
 The desktop had only the per-PR Overview, which grew Memory, Analytics and Activity sections that belong to the repo, not to the PR. Repo Home gives each repository one page instead.
 
 ## Decision
@@ -9,6 +11,7 @@ The desktop had only the per-PR Overview, which grew Memory, Analytics and Activ
 - **A main view, not a tab.** `"repo-home"` joins `MainViewMode` beside `"log"` (ADR 0135), and the page holds the project it shows and its open tab as front-end state (ADR 0068). It does not open a tab, so no tab descriptor, tab key or view bucket is made for it.
 - **It reads repo-keyed resources only.** Every resource it reads is keyed by the project's remote or root path, never by the active tab, and reaches the page by push like any other (ADR 0072). Switching the active tab leaves it unchanged, and it shows the same page whichever branch is checked out.
 - **Single-user.** It has no teams, members, roles, invites, people pages, presence or "reviewed by a teammate". Pages taken from the team prototype keep only what one person's data can fill.
+- **Repo files are mark-polled on the publish tick.** No production code runs a store watcher, so each publish stats `knowledge.json`, `activity.json` and the map cache of every repo a page holds, and moves only the key whose file changed size, modified time or inode. A command stamps at once; a write from another process, such as er-mcp or `er setup` in a terminal, shows within one tick. This was chosen over a production store watcher because it is smaller, it is the pattern memory and analytics already follow, and one tick is within the delay ADR 0072 accepts.
 - **Storage is one file per kind.** Knowledge is one `knowledge.json` and memory one `memory.json` in managed storage, so the page never names a file per doc or per entry, whatever the design's copy says.
 
 ## Considered Options

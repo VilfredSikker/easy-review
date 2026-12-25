@@ -5,4 +5,5 @@ export type MainViewMode =
   | "agent-output"
   | "export-review"
   | "log"
+  | "repo-home"
   | "settings";

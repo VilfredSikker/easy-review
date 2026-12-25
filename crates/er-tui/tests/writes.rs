@@ -89,7 +89,7 @@ const GITHUB: [&str; 20] = [
 
 /// The writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
-const WRITERS: [&str; 114] = [
+const WRITERS: [&str; 117] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -150,6 +150,9 @@ const WRITERS: [&str; 114] = [
     "commit_to_store",
     "update_memory",
     "try_update_memory",
+    "with_repo_lock",
+    "append_journal_locked",
+    "start_new_journal",
     "propose_memory_entries",
     "store_repo_profile",
     "record_setup_dismissal",

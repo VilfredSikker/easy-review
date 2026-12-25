@@ -123,6 +123,10 @@ pub fn app_fingerprint<T: Artifact<Slot = ()>>() -> Option<FileFingerprint> {
     FileFingerprint::of(&std::fs::metadata(path).ok()?)
 }
 
+pub fn path_fingerprint(path: &Path) -> Option<FileFingerprint> {
+    FileFingerprint::of(&std::fs::metadata(path).ok()?)
+}
+
 pub fn artifact_fingerprint<T: Artifact>(
     store: &ArtifactStore,
     key: &ArtifactKey<T>,

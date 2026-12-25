@@ -3,6 +3,7 @@
 // own provider picker and reviewer view.
 
 import { app } from "$lib/stores/app.svelte";
+import { openRepoHome } from "$lib/stores/repoHome.svelte";
 import { runPerfToggle, windowPerfHook } from "$lib/perf/monitor";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -66,6 +67,33 @@ function openExportReviewView() {
 function openLogView() {
   app.setMainView("log");
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
+}
+
+function showRepoHome(projectId: string) {
+  openRepoHome(projectId);
+  if (browser.layout === "fullscreen") void browser.setLayout("hidden");
+}
+
+function repoHomeItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
+  const projects = sidebarProjects(snapshot);
+  if (projects.length === 0) return [];
+  const run = (id: string) => () => r.dismissLocal(() => showRepoHome(id));
+  const item: CommandItem = { id: "open-repo-home", label: "Repo home", group: "Navigate", run: () => {} };
+  if (projects.length === 1) return [{ ...item, description: projects[0].name, run: run(projects[0].id) }];
+  return [
+    {
+      ...item,
+      description: "choose a project",
+      submenuItems: [...projects]
+        .sort((a, b) => Number(b.is_active) - Number(a.is_active))
+        .map((project) => ({
+          id: `repo-home-${project.id}`,
+          label: project.name,
+          group: "Navigate" as const,
+          run: run(project.id),
+        })),
+    },
+  ];
 }
 
 function exportItems(r: PaletteRunners): CommandItem[] {
@@ -262,6 +290,7 @@ export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): Comm
       group: "Navigate",
       run: () => r.dismissLocal(openLogView),
     },
+    ...repoHomeItems(snapshot, r),
     {
       id: "refresh",
       label: "Refresh diff",

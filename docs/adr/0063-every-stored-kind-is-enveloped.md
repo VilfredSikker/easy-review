@@ -6,6 +6,8 @@ _Amended by ADR 0150: browser annotations refuse a write over an unreadable file
 
 _Amended by ADR 0155: knowledge docs refuse a write over an unreadable file, or over one with an entry that does not parse or breaks the rules._
 
+_Amended by ADR 0156: the journal refuses an append over an unreadable file, and only Start a new journal replaces it._
+
 _Amended by ADR 0115: `er::sidecar_fs` and its grow-only deny list are replaced by `er::disk_access`, a shrink-only allow list of the files that may reach the disk._
 
 ## Context

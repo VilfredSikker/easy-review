@@ -21,6 +21,7 @@
 //! frontend.
 
 use std::cmp::Reverse;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -44,6 +45,7 @@ use crate::app_records::sidebar::{
     self, BranchInfo, ChangeHook, GhStatusCache, GhUser, GithubStatusRecord, MetaCache, PrInfo,
     ProjectMeta, WorktreeRecord,
 };
+use crate::repo_marks::{HeldRepoFiles, RepoFilesMark};
 use er_git::Git;
 use er_github::GitHub;
 
@@ -80,10 +82,15 @@ pub trait SidebarOwner: Send + Sync {
     /// One PR's GitHub status at its version, by `owner/repo` and number; a
     /// PR the status cache holds nothing for reads none at version 0.
     fn pr_status(&self, remote: &str, number: u64) -> (u64, PrStatus);
-    fn analytics(&self, remote: &str) -> (u64, RepoAnalytics);
+    fn analytics(&self, remote: &str, window_days: Option<u32>) -> (u64, RepoAnalytics);
     fn memory(&self, remote: &str) -> (u64, Memory);
+    fn knowledge_version(&self, remote: &str, root: &str) -> u64;
+    fn activity_version(&self, remote: &str) -> u64;
+    fn arch_map_version(&self, remote: &str, root: &str) -> u64;
     fn versions(&self) -> Vec<(ResourceKey, u64)>;
 }
+
+type AnalyticsHeld = (String, Option<u32>);
 
 pub struct AppOwner {
     meta: MetaCache,
@@ -124,9 +131,10 @@ struct Published {
     worktrees: BTreeMap<String, Stamped<Worktrees>>,
     inbox: Option<Stamped<Inbox>>,
     pr_status: BTreeMap<(String, u64), Stamped<PrStatus>>,
-    analytics: BTreeMap<String, Stamped<RepoAnalytics>>,
-    analytics_read_at: BTreeMap<String, AnalyticsMark>,
+    analytics: BTreeMap<AnalyticsHeld, Stamped<RepoAnalytics>>,
+    analytics_read_at: BTreeMap<AnalyticsHeld, AnalyticsMark>,
     memory: BTreeMap<String, Stamped<Memory>>,
+    repo_files: BTreeMap<String, HeldRepoFiles>,
 }
 
 type InboxPrefs = Box<dyn Fn() -> Option<InboxConfig> + Send + Sync>;
@@ -333,6 +341,12 @@ impl AppOwner {
             .iter()
             .map(|remote| (remote.clone(), read_memory(remote)))
             .collect();
+        let held_files: Vec<(String, RepoFilesMark)> = lock(&self.published)
+            .repo_files
+            .iter()
+            .map(|(remote, held)| (remote.clone(), held.mark()))
+            .collect();
+        let files = rebuild_repo_files(&held_files);
         let changed = {
             // Held while building, so two publishes cannot stamp out of order.
             let mut published = lock(&self.published);
@@ -368,6 +382,7 @@ impl AppOwner {
             published.replace_statuses(statuses, &mut changed);
             published.replace_analytics(analytics, &mut changed);
             published.replace_memory(memory, &mut changed);
+            published.replace_repo_files(files, &mut changed);
             changed
         };
         drop(turn);
@@ -526,25 +541,27 @@ impl SidebarOwner for AppOwner {
             .unwrap_or_default()
     }
 
-    fn analytics(&self, remote: &str) -> (u64, RepoAnalytics) {
+    fn analytics(&self, remote: &str, window_days: Option<u32>) -> (u64, RepoAnalytics) {
+        let held = (remote.to_string(), window_days);
         {
             let published = lock(&self.published);
-            if let Some(stamped) = published.analytics.get(remote) {
+            if let Some(stamped) = published.analytics.get(&held) {
                 return (stamped.version, stamped.value.clone());
             }
         }
         let store = er_store::ArtifactStore::new(er_store::root::storage_root());
-        let mark = crate::analytics_resource::repo_mark(&store, remote);
-        let value = crate::analytics_resource::repo_analytics(&store, remote);
+        let now = er_core::clock::now_epoch_secs();
+        let mark = crate::analytics_resource::repo_mark(&store, remote, window_days, now);
+        let value = crate::analytics_resource::repo_analytics(&store, remote, window_days, now);
         let mut published = lock(&self.published);
-        if let Some(stamped) = published.analytics.get(remote) {
+        if let Some(stamped) = published.analytics.get(&held) {
             return (stamped.version, stamped.value.clone());
         }
         published.stamp += 1;
         let version = published.stamp;
-        published.analytics_read_at.insert(remote.to_string(), mark);
+        published.analytics_read_at.insert(held.clone(), mark);
         published.analytics.insert(
-            remote.to_string(),
+            held,
             Stamped {
                 version,
                 value: value.clone(),
@@ -575,6 +592,18 @@ impl SidebarOwner for AppOwner {
             },
         );
         (version, value)
+    }
+
+    fn knowledge_version(&self, remote: &str, root: &str) -> u64 {
+        self.hold_repo_files(remote, |held| held.hold_knowledge(root))
+    }
+
+    fn activity_version(&self, remote: &str) -> u64 {
+        self.hold_repo_files(remote, HeldRepoFiles::hold_activity)
+    }
+
+    fn arch_map_version(&self, remote: &str, root: &str) -> u64 {
+        self.hold_repo_files(remote, |held| held.hold_arch_map(root))
     }
 
     fn versions(&self) -> Vec<(ResourceKey, u64)> {
@@ -613,11 +642,11 @@ impl SidebarOwner for AppOwner {
             .inbox
             .as_ref()
             .map(|stamped| (ResourceKey::Inbox, stamped.version));
-        let analytics = published.analytics.iter().map(|(remote, stamped)| {
+        let analytics = published.analytics.iter().map(|((remote, days), stamped)| {
             (
                 ResourceKey::Analytics {
                     remote: remote.clone(),
-                    window_days: None,
+                    window_days: *days,
                 },
                 stamped.version,
             )
@@ -630,6 +659,10 @@ impl SidebarOwner for AppOwner {
                 stamped.version,
             )
         });
+        let repo_files = published
+            .repo_files
+            .iter()
+            .flat_map(|(remote, held)| held.keys(remote));
         projects
             .into_iter()
             .chain(branches)
@@ -639,7 +672,31 @@ impl SidebarOwner for AppOwner {
             .chain(statuses)
             .chain(analytics)
             .chain(memory)
+            .chain(repo_files)
             .collect()
+    }
+}
+
+impl AppOwner {
+    fn hold_repo_files(&self, remote: &str, hold: impl FnOnce(&mut HeldRepoFiles) -> u64) -> u64 {
+        {
+            let mut published = lock(&self.published);
+            if let Some(held) = published.repo_files.get_mut(remote) {
+                return hold(held);
+            }
+        }
+        let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+        let mark = crate::repo_marks::repo_files_mark(&store, remote);
+        let mut published = lock(&self.published);
+        let published = &mut *published;
+        let held = match published.repo_files.entry(remote.to_string()) {
+            Entry::Occupied(held) => held.into_mut(),
+            Entry::Vacant(slot) => {
+                published.stamp += 1;
+                slot.insert(HeldRepoFiles::new(mark, published.stamp))
+            }
+        };
+        hold(held)
     }
 }
 
@@ -699,22 +756,23 @@ impl Published {
 impl Published {
     fn replace_analytics(
         &mut self,
-        built: BTreeMap<String, (AnalyticsMark, RepoAnalytics)>,
+        built: BTreeMap<AnalyticsHeld, (AnalyticsMark, RepoAnalytics)>,
         changed: &mut Vec<ResourceChanged>,
     ) {
-        for (remote, (mark, value)) in built {
-            self.analytics_read_at.insert(remote.clone(), mark);
-            if self.analytics.get(&remote).map(|held| &held.value) == Some(&value) {
+        for (key, (mark, value)) in built {
+            self.analytics_read_at.insert(key.clone(), mark);
+            if self.analytics.get(&key).map(|held| &held.value) == Some(&value) {
                 continue;
             }
             self.stamp += 1;
             let version = self.stamp;
             self.analytics
-                .insert(remote.clone(), Stamped { version, value });
+                .insert(key.clone(), Stamped { version, value });
+            let (remote, window_days) = key;
             changed.push(moved(
                 ResourceKey::Analytics {
                     remote,
-                    window_days: None,
+                    window_days,
                 },
                 version,
             ));
@@ -735,6 +793,20 @@ impl Published {
             self.memory
                 .insert(remote.clone(), Stamped { version, value });
             changed.push(moved(ResourceKey::Memory { remote }, version));
+        }
+    }
+
+    fn replace_repo_files(
+        &mut self,
+        built: BTreeMap<String, RepoFilesMark>,
+        changed: &mut Vec<ResourceChanged>,
+    ) {
+        for (remote, mark) in built {
+            let Some(held) = self.repo_files.get_mut(&remote) else {
+                continue;
+            };
+            let keys = held.replace(&remote, mark, &mut self.stamp);
+            changed.extend(keys.into_iter().map(|(key, version)| moved(key, version)));
         }
     }
 
@@ -759,20 +831,36 @@ impl Published {
 }
 
 fn rebuild_analytics(
-    held: &BTreeMap<String, AnalyticsMark>,
-) -> BTreeMap<String, (AnalyticsMark, RepoAnalytics)> {
+    held: &BTreeMap<AnalyticsHeld, AnalyticsMark>,
+) -> BTreeMap<AnalyticsHeld, (AnalyticsMark, RepoAnalytics)> {
+    if held.is_empty() {
+        return BTreeMap::new();
+    }
+    let store = er_store::ArtifactStore::new(er_store::root::storage_root());
+    let now = er_core::clock::now_epoch_secs();
+    held.iter()
+        .filter_map(|(key, read_at)| {
+            let (remote, window_days) = key;
+            let mark = crate::analytics_resource::repo_mark(&store, remote, *window_days, now);
+            if mark == *read_at {
+                return None;
+            }
+            let value =
+                crate::analytics_resource::repo_analytics(&store, remote, *window_days, now);
+            Some((key.clone(), (mark, value)))
+        })
+        .collect()
+}
+
+fn rebuild_repo_files(held: &[(String, RepoFilesMark)]) -> BTreeMap<String, RepoFilesMark> {
     if held.is_empty() {
         return BTreeMap::new();
     }
     let store = er_store::ArtifactStore::new(er_store::root::storage_root());
     held.iter()
         .filter_map(|(remote, read_at)| {
-            let mark = crate::analytics_resource::repo_mark(&store, remote);
-            if mark == *read_at {
-                return None;
-            }
-            let value = crate::analytics_resource::repo_analytics(&store, remote);
-            Some((remote.clone(), (mark, value)))
+            let mark = crate::repo_marks::repo_files_mark(&store, remote);
+            (mark != *read_at).then(|| (remote.clone(), mark))
         })
         .collect()
 }
