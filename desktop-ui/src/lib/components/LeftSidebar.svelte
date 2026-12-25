@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { openRepoHome, repoHome } from "$lib/stores/repoHome.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { JOBS } from "$lib/stores/annotationsAdapter";
   import { prListRefreshing } from "$lib/stores/prsAdapter";
@@ -977,6 +978,7 @@
         {#each displayProjects as project, i (project.id)}
           {@const badge = projectBadge(project)}
           {@const open = isProjectOpen(project)}
+          {@const atHome = app.mainView === "repo-home" && repoHome.projectId === project.id}
           <div class="group relative {dragFrom === i ? 'opacity-50' : ''}">
             {#if dragFrom !== null && dropAt === i}
               <div class="absolute -top-px left-2 right-2 h-0.5 bg-accent rounded-full z-10" aria-hidden="true"></div>
@@ -1012,6 +1014,18 @@
               </button>
               <button
                 type="button"
+                onclick={() => openRepoHome(project.id)}
+                title="Repo home"
+                aria-label="Repo home for {project.name}"
+                aria-current={atHome ? "page" : undefined}
+                class="w-6 h-6 rounded flex items-center justify-center hover:text-fg hover:bg-hover group-hover:opacity-100 transition-opacity shrink-0 {atHome ? 'bg-hover text-fg opacity-100' : 'text-muted opacity-0'}"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0" aria-hidden="true">
+                  <path d="M3 10.5 12 3l9 7.5M5 9v11h14V9"/>
+                </svg>
+              </button>
+              <button
+                type="button"
                 onclick={(e) => openProjectMenu(project.id, e)}
                 title="More options"
                 aria-label="More options for {project.name}"
@@ -1034,6 +1048,17 @@
                 class="fixed z-50 bg-ink-800 border border-hairline rounded shadow-xl w-36 py-1"
                 style={floatingMenuStyle(projectMenuAnchor, projectMenuFlip)}
               >
+                <button
+                  type="button"
+                  onclick={() => {
+                    closeProjectMenu();
+                    openRepoHome(project.id);
+                  }}
+                  class="w-full text-left px-3 py-1.5 text-[12px] text-ink-100 hover:bg-ink-700 flex items-center gap-2"
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 text-muted" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5M5 9v11h14V9"/></svg>
+                  Repo home
+                </button>
                 {#if !project.remote_only}
                   <button
                     type="button"

@@ -94,6 +94,9 @@ mock.module("./app.svelte", () => ({
     pushLog: log("pushLog"),
   },
 }));
+mock.module("./repoHome.svelte", () => ({
+  closeRepoHome: log("closeRepoHome"),
+}));
 mock.module("./diffSelection.svelte", () => ({
   diffSel: {
     get active() {

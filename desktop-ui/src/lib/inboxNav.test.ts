@@ -12,3 +12,10 @@ describe("inboxReturnView", () => {
     expect(inboxReturnView("overview", false)).toBe("diff");
   });
 });
+
+describe("leaving another page", () => {
+  it("goes back to the Inbox it was opened from", () => {
+    expect(inboxReturnView("inbox", true, "repo-home")).toBe("inbox");
+    expect(inboxReturnView(null, false, "repo-home")).toBe("diff");
+  });
+});
