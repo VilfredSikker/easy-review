@@ -91,6 +91,7 @@ pub fn expected_kinds() -> &'static [(&'static str, &'static str)] {
         ("panel-run.json", "panel-run"),
         ("risk-rules.json", "risk-rules"),
         ("knowledge.json", "knowledge"),
+        ("activity.json", "activity"),
         ("accepted-findings.json", "accepted-findings"),
         ("accepted-validation.json", "accepted-validation"),
         ("finding-dispositions.json", "finding-dispositions"),
