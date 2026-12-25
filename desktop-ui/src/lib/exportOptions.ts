@@ -1,4 +1,5 @@
 import { asErError } from "./protocol/client";
+import { browserCommentCount, sectionStart } from "./annotationCopy";
 import type { Ai, PageView, TabSummary } from "./pageTypes";
 
 /**
@@ -35,7 +36,7 @@ export const EXPORT_CATEGORIES: readonly { key: ExportCategory; label: string }[
   { key: "questions", label: "Questions" },
   { key: "notes", label: "Notes" },
   { key: "findings", label: "AI findings" },
-  { key: "annotations", label: "UI annotations" },
+  { key: "annotations", label: "Browser annotations" },
   { key: "checklist", label: "Review checklist" },
 ];
 
@@ -143,11 +144,9 @@ export function pickedItemIds(prefs: ExportPrefs, items: ExportItems, excluded: 
   );
 }
 
-// Item headings and UI annotation pins as `render` writes them in
-// `crates/er-core/src/review_export.rs`. Item bodies are blockquoted and titles are
-// bold, so neither can start a line that matches.
+// Item headings as `render` writes them in `crates/er-core/src/review_export.rs`.
+// Item bodies are blockquoted and titles are bold, so neither can start a line that matches.
 const ITEM_HEADING = /^### .* — (Question|Note|Comment|AI finding) \(/;
-const ANNOTATION_PIN = /^- \*\*Pin #\d+\*\*/;
 
 /**
  * Items an export carries, counted from the markdown the engine rendered: the
@@ -156,9 +155,10 @@ const ANNOTATION_PIN = /^- \*\*Pin #\d+\*\*/;
  * nothing.
  */
 export function countExportedItems(md: string): number {
-  let n = 0;
-  for (const line of md.split("\n")) {
-    if (ITEM_HEADING.test(line) || ANNOTATION_PIN.test(line)) n++;
+  let n = browserCommentCount(md);
+  const browser = sectionStart(md);
+  for (const line of (browser < 0 ? md : md.slice(0, browser)).split("\n")) {
+    if (ITEM_HEADING.test(line)) n++;
   }
   return n;
 }

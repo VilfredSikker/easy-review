@@ -5,8 +5,8 @@ use crate::settings::{
     ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
-    ArenaPlan, MemoryEdit, PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged,
-    ReviewLine, TabKey,
+    ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, BrowserDraftTarget, MemoryEdit,
+    PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine, TabKey,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -138,6 +138,22 @@ pub enum Command {
         split_ratio: Option<f32>,
     },
     CycleTabBrowserLayout {
+        tab: TabKey,
+    },
+    BrowserNavigate {
+        tab: TabKey,
+        input: String,
+    },
+    BrowserBack {
+        tab: TabKey,
+    },
+    BrowserForward {
+        tab: TabKey,
+    },
+    BrowserStop {
+        tab: TabKey,
+    },
+    BrowserReload {
         tab: TabKey,
     },
     ReorderProjects {
@@ -421,35 +437,49 @@ pub enum Command {
         view: PaintedView,
         id: String,
     },
-    AddUiAnnotation {
+    OpenBrowserDraft {
         tab: TabKey,
         view: PaintedView,
-        annotation: Box<NewUiAnnotation>,
+        #[ts(type = "number")]
+        generation: u64,
+        #[ts(type = "number")]
+        document: u64,
+        target: Box<BrowserDraftTarget>,
+        #[serde(default)]
+        replace: bool,
     },
-    SaveAnnotationScreenshot {
+    DiscardBrowserDraft {
+        tab: TabKey,
+        draft: String,
+    },
+    CaptureBrowserDraft {
+        tab: TabKey,
+        draft: String,
+    },
+    RemoveBrowserDraftImage {
+        tab: TabKey,
+        draft: String,
+    },
+    SaveBrowserDraft {
+        tab: TabKey,
+        view: PaintedView,
+        draft: String,
+        text: String,
+    },
+    DeleteBrowserAnnotation {
         tab: TabKey,
         view: PaintedView,
         id: String,
-        data_url: String,
     },
-    DeleteUiAnnotation {
+    ClearBrowserAnnotations {
         tab: TabKey,
         view: PaintedView,
-        id: String,
+        page: Option<BrowserAnnotationPage>,
     },
-    ClearUiAnnotationsForPage {
+    UpdateBrowserAnnotationAnchors {
         tab: TabKey,
         view: PaintedView,
-        page_url: String,
-    },
-    ClearUiAnnotations {
-        tab: TabKey,
-        view: PaintedView,
-    },
-    UpdateUiAnnotationAnchors {
-        tab: TabKey,
-        view: PaintedView,
-        updates: Vec<AnchorUpdate>,
+        updates: Vec<BrowserAnnotationAnchor>,
     },
     ArenaStart {
         tab: TabKey,
@@ -660,28 +690,6 @@ pub enum ReviewFlowAction {
     SaveVerdicts {
         run_id: String,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct NewUiAnnotation {
-    pub url: String,
-    pub selector: Option<String>,
-    pub bbox: [f64; 4],
-    pub viewport: [u32; 2],
-    pub text: String,
-    pub screenshot_data_url: Option<String>,
-    pub element_context: Option<String>,
-    pub dom_context_json: Option<String>,
-    pub client_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct AnchorUpdate {
-    pub id: String,
-    pub fresh: bool,
-    pub new_box: Option<[f64; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -1,6 +1,9 @@
 # A review page can only ask to delete a pin, and the host confirms
 
 _Area: front-ends._
+_Amended by ADR 0149: page messages are checked against their sender and reach only their own tab._
+_Amended by ADR 0151: the page draws no pin of its own, so it no longer asks to delete one._
+_Superseded by ADR 0152._
 
 A UI annotation's pin is drawn by the frame script inside the review page's own webview, so the click and the keys that should delete it land in the page. A page's messages reach the host as a global `browser://message` event, which any page can emit itself (ADR 0125 names the same gap). So a pin's Delete button, or ⌫ on a focused pin, only sends `__er_pin_delete` with the pin's id. The host checks that the id is a pin on the current page and shows a confirm bar in the main webview, as a row under the browser toolbar. The annotation is deleted only when that bar's Delete button is pressed.
 

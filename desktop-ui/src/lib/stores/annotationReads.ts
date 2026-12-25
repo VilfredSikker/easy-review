@@ -3,6 +3,7 @@ import type { ErError } from "$lib/protocol/generated/ErError";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { ReviewRevision } from "$lib/protocol/generated/ReviewRevision";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { annotationsResource } from "./annotationsResource.svelte";
 
 const client = resourceClient();
@@ -32,9 +33,14 @@ export async function listReviewRevisions(): Promise<ReviewRevision[]> {
   return value.kind === "review_revisions" ? value.revisions : [];
 }
 
-export async function readAnnotationScreenshot(path: string): Promise<string> {
+export async function readBrowserAsset(assetId: string): Promise<string> {
   const tab = annotationsResource.fetchedTab();
   if (tab === null) throw new Error("No tab to read the screenshot from");
-  const value = await fetchOne({ kind: "annotation_screenshot", tab, path });
-  return value.kind === "annotation_screenshot" ? value.data_url : "";
+  const value = await fetchOne({ kind: "browser_asset", tab, asset_id: assetId });
+  return value.kind === "browser_asset" ? value.dataUrl : "";
+}
+
+export async function readDraftImage(tab: TabKey, assetId: string): Promise<string> {
+  const value = await fetchOne({ kind: "browser_asset", tab, asset_id: assetId });
+  return value.kind === "browser_asset" ? value.dataUrl : "";
 }

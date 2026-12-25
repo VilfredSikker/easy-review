@@ -147,6 +147,12 @@ away or repeats with nothing to single it out. It never gains a hunk. See ADRs 0
 and 0114.
 _Avoid_: preview comment, off-diff comment
 
+**Browser annotation**:
+A reviewer's note on an element or region of a page in the review browser,
+kept in the view bucket with a number that is never reused. Agents read it as
+the reviewer's words beside untrusted evidence from the page. See ADR 0150.
+_Avoid_: UI annotation, pin
+
 **Promote**:
 To turn a private question or note into a GitHub comment. The move is
 deliberate, one-way, and always an explicit act by the reviewer.

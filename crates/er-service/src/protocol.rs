@@ -112,9 +112,9 @@ pub enum Command {
         context: TabContext,
         id: String,
     },
-    WriteUiAnnotations {
+    WriteBrowserAnnotations {
         context: TabContext,
-        write: UiAnnotationWrite,
+        write: crate::browser_annotations::BrowserAnnotationWrite,
     },
     ResolveThread {
         context: TabContext,
@@ -829,36 +829,6 @@ impl PrActionRequest {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct NewUiAnnotation {
-    pub url: String,
-    pub selector: Option<String>,
-    pub bbox: [f64; 4],
-    pub viewport: [u32; 2],
-    pub text: String,
-    pub screenshot_data_url: Option<String>,
-    pub element_context: Option<String>,
-    pub dom_context: Option<serde_json::Value>,
-    pub id: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-pub struct AnchorUpdate {
-    pub id: String,
-    pub fresh: bool,
-    #[serde(default)]
-    pub new_box: Option<[f64; 4]>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum UiAnnotationWrite {
-    Add(Box<NewUiAnnotation>),
-    Screenshot { id: String, data_url: String },
-    Delete { id: String },
-    Clear { page_url: Option<String> },
-    Anchors(Vec<AnchorUpdate>),
-}
-
 /// The actor's answer to one command. No `Eq`: an estimate carries prices.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
@@ -873,8 +843,8 @@ pub enum Reply {
     ThreadChanged {
         path: String,
     },
-    UiAnnotationsWritten {
-        created: Option<String>,
+    BrowserAnnotationsWritten {
+        row: Option<Box<er_core::browser_annotations::BrowserAnnotation>>,
     },
     NotePromoted {
         id: String,

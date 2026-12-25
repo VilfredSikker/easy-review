@@ -590,7 +590,7 @@ pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
         history: None,
         cleared: 0,
         marks_seq: None,
-        ui: crate::content::UiRows::default(),
+        browser: crate::browser_annotations::BrowserRows::default(),
     })
 }
 

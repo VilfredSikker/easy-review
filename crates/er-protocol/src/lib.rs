@@ -3,7 +3,11 @@
 mod analytics;
 mod annotations;
 mod arena;
+mod browser_annotations;
+mod browser_draft;
+mod browser_host;
 mod browser_page;
+mod browser_runtime;
 mod command;
 mod diff;
 mod direct;
@@ -28,28 +32,41 @@ pub use analytics::{
     CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
 };
 pub use annotations::{
-    AiAnnotations, AnnotationScreenshot, Annotations, Checklist, ChecklistItem, DetachedItem,
-    Diagram, DiagramPreset, FileRisk, Finding, FindingFix, FindingMark, FindingResponse,
-    OpenFindingCounts, OtherBucket, PeopleNeeded, ReviewDepth, ReviewJson, ReviewRevision,
-    ReviewRevisions, ReviewRoundKind, ReviewRoundLine, StepBackCard, Thread, ThreadMessage, Tour,
-    TourFile, TourPillar, TourRelatedFile, Triage, TriageGuard, TriagePriorityFile,
-    TriageReviewUpdate, TriageSensitiveReason, UiAnnotation, UiAnnotations,
+    AiAnnotations, Annotations, Checklist, ChecklistItem, DetachedItem, Diagram, DiagramPreset,
+    FileRisk, Finding, FindingFix, FindingMark, FindingResponse, OpenFindingCounts, OtherBucket,
+    PeopleNeeded, ReviewDepth, ReviewJson, ReviewRevision, ReviewRevisions, ReviewRoundKind,
+    ReviewRoundLine, StepBackCard, Thread, ThreadMessage, Tour, TourFile, TourPillar,
+    TourRelatedFile, Triage, TriageGuard, TriagePriorityFile, TriageReviewUpdate,
+    TriageSensitiveReason,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,
     ArenaRunProgress, ArenaRunRow, ArenaRunStatus, ArenaRuns,
 };
+pub use browser_annotations::{
+    BrowserAnnotationAnchor, BrowserAnnotationGeometry, BrowserAnnotationImage,
+    BrowserAnnotationLimitation, BrowserAnnotationList, BrowserAnnotationLocator,
+    BrowserAnnotationPage, BrowserAnnotationRect, BrowserAnnotationResolution,
+    BrowserAnnotationRow, BrowserAnnotationStatus, BrowserAnnotationTarget,
+    BrowserAnnotationTargetKind, BrowserAsset,
+};
+pub use browser_draft::{
+    BrowserDraftImage, BrowserDraftTarget, BrowserDraftView, DraftTargetError, MAX_NOTE_BYTES,
+};
+pub use browser_host::{
+    BrowserMarker, ClearCapturePayload, EmptyPayload, HostMessage, HostMessageError,
+    MarkersPayload, PrepareCapturePayload, ScrollToMarkerPayload, MAX_LOCATOR_CHAIN,
+};
 pub use browser_page::{
     decode_page_message, AnchorUpdatePayload, BrowserAnchor, BrowserAnchorState, BrowserLimitation,
     BrowserLocator, BrowserPoint, BrowserRect, BrowserSize, BrowserTarget, CaptureReadyPayload,
-    ExitAnnotatePayload, HelloPayload, HoverPayload, LegacyComposerSubmitPayload, LocationPayload,
-    PageDecodeError, PageMessage, ReadyPayload, RegionSelectPayload, SelectPayload,
-    ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_COORDINATE, MAX_DOM_CONTEXT_BYTES,
-    MAX_ENVELOPE_BYTES, MAX_REVIEWER_TEXT_BYTES, MAX_STRING_BYTES,
+    ExitAnnotatePayload, HelloPayload, HoverPayload, LocationPayload, PageDecodeError, PageMessage,
+    ReadyPayload, RegionSelectPayload, SelectPayload, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS,
+    MAX_COORDINATE, MAX_DOM_CONTEXT_BYTES, MAX_ENVELOPE_BYTES, MAX_STRING_BYTES,
 };
+pub use browser_runtime::{BrowserRuntimeMessage, RuntimeMessage};
 pub use command::{
-    Ack, AnchorUpdate, Command, Disposition, LineTarget, NewUiAnnotation,
-    ProjectReviewSettingsPatch, ReviewFlowAction,
+    Ack, Command, Disposition, LineTarget, ProjectReviewSettingsPatch, ReviewFlowAction,
 };
 pub use diff::{
     BaseBehind, BranchDivergence, CommitRow, DiffLineStats, FileRow, FilterSuggestion, ScopeStat,
@@ -90,4 +107,6 @@ pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,
     Project, ProjectPrs, Projects, Prs, Worktree, Worktrees,
 };
-pub use tabs::{BrowserLayout, BrowserView, PrOpenHint, TabKind, TabRow, TabView};
+pub use tabs::{
+    BrowserLayout, BrowserNav, BrowserNavFailure, BrowserView, PrOpenHint, TabKind, TabRow, TabView,
+};

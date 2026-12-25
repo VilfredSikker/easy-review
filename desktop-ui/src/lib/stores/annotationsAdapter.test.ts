@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AiAnnotations } from "$lib/protocol/generated/AiAnnotations";
+import type { BrowserAnnotationRow } from "$lib/protocol/generated/BrowserAnnotationRow";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import type { Ai, PageView, ThreadMessage, ThreadView } from "$lib/pageTypes";
 import type { PendingPaint } from "./annotationWrites";
-import { AnnotationsAdapter, JOBS, annotationsKey, uiAnnotationsKey } from "./annotationsAdapter";
+import { AnnotationsAdapter, JOBS, annotationsKey, browserAnnotationsKey } from "./annotationsAdapter";
 import { diffKey } from "./diffAdapter";
 import { resourceKeyId } from "./resourceStore";
 
@@ -54,7 +55,7 @@ function appSnapshot(mode = "branch"): PageView {
   joined.threads[0].replies = [{ ...pending, origin: "thread_reply" }];
   const response = { ...pending, author: "AI", origin: "finding_response" as const, editable: false, deletable: false };
   joined.findings[0].responses = [response];
-  return { mode, ai: joined, tour: null, other_bucket: null, ui_annotations: [] } as unknown as PageView;
+  return { mode, ai: joined, tour: null, other_bucket: null } as unknown as PageView;
 }
 
 function holding(values: [ResourceKey, Resource][]): { get: (key: ResourceKey) => Versioned<Resource> | undefined } {
@@ -160,18 +161,23 @@ describe("the annotations adapter", () => {
     expect(drawn(shown.overlay(appSnapshot()).ai.threads)).toEqual(expected);
   });
 
-  it("reads the browser annotations with their DOM context parsed back", () => {
-    const row = {
-      id: "ui-1", url: "/", selector: null, box_x: 0, box_y: 0, box_w: 1, box_h: 1, viewport_w: 10, viewport_h: 10,
-      text: "here", timestamp: "", author: "You", screenshot_path: null, stale: false, element_context: null,
-      dom_context_json: '{"tag":"button"}',
-    };
+  it("reads the browser annotations and their load error from browser_annotations(tab)", () => {
+    const row = { id: "ba-00000000000000a1", number: 4, text: "here" } as unknown as BrowserAnnotationRow;
+    const held: Resource = { kind: "browser_annotations", rows: [row], error: null };
     const values: [ResourceKey, Resource][] = [
       [annotationsKey(TAB), annotations],
-      [uiAnnotationsKey(TAB), { kind: "ui_annotations", rows: [row] }],
+      [browserAnnotationsKey(TAB), held],
     ];
     const shown = adapter(values).overlay(appSnapshot());
-    expect(shown.ui_annotations?.[0].dom_context).toEqual({ tag: "button" });
+    expect(shown.browser_annotations).toBe(held as never);
+    expect(adapter(values).overlay(appSnapshot()).browser_annotations).toBe(held as never);
+    expect("ui_annotations" in shown).toBe(false);
+
+    const failed = adapter([
+      [annotationsKey(TAB), annotations],
+      [browserAnnotationsKey(TAB), { kind: "browser_annotations", rows: [], error: "browser-annotations.json is damaged" }],
+    ]).overlay(appSnapshot());
+    expect(failed.browser_annotations?.error).toBe("browser-annotations.json is damaged");
   });
 
   it("leaves thread order to the server", () => {

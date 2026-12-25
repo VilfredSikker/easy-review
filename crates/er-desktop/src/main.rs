@@ -1,17 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(all(debug_assertions, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 use er_desktop::browser_native;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::Manager;
 
+use er_desktop::app_shortcuts::{self, AppShortcut};
 use er_desktop::browser_registry::BrowserRegistry;
 use er_desktop::browser_webview::BrowserWebviewState;
 #[cfg(test)]
 use er_desktop::comment_tick::comment_sync_recently_synced;
-use er_desktop::frame_script::FRAME_SCRIPT;
 use er_desktop::tab_menu::{self, TabMenuAction};
 use er_desktop::watcher::{
     run_active_branch_watcher, spawn_base_probe, WatchStatusRecord, WatchStatusState,
@@ -173,16 +173,22 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     builder = builder.item(&edit_menu);
 
+    let view_menu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &app_shortcuts::menu_item(app, AppShortcut::BrowserCycle)?,
+            &app_shortcuts::menu_item(app, AppShortcut::BrowserFullscreen)?,
+            &app_shortcuts::menu_item(app, AppShortcut::ExportReview)?,
+        ],
+    )?;
     #[cfg(target_os = "macos")]
     {
-        let view_menu = Submenu::with_items(
-            app,
-            "View",
-            true,
-            &[&PredefinedMenuItem::fullscreen(app, None)?],
-        )?;
-        builder = builder.item(&view_menu);
+        view_menu.append(&PredefinedMenuItem::separator(app)?)?;
+        view_menu.append(&PredefinedMenuItem::fullscreen(app, None)?)?;
     }
+    builder = builder.item(&view_menu);
 
     let menu = builder.item(&window_menu).build()?;
     app.set_menu(menu)?;
@@ -192,7 +198,9 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         let id = event.id().as_ref();
         if id == "er.select_all" {
             er_desktop::select_all::select_all(app_handle);
-        } else if !tab_menu::handle_menu_event(app_handle, id) {
+        } else if !tab_menu::handle_menu_event(app_handle, id)
+            && !app_shortcuts::handle_menu_event(app_handle, id)
+        {
             er_desktop::browser_menu::relay_menu_event(app_handle, id);
         }
     });
@@ -765,14 +773,26 @@ fn main() {
         )
         .manage(desktop)
         .manage(BrowserWebviewState::default())
+        .manage(er_desktop::browser_draft_capture::CaptureInbox::default())
         .manage(er_desktop::browser_menu::BrowserMenuPicks::default())
+        .manage(app_shortcuts::AppShortcutRelay::default())
         .manage(browsers)
+        .manage(er_desktop::browser_presentation::PresentationOwner::new(
+            cfg!(target_os = "macos"),
+        ))
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                er_desktop::browser_webview::shell_page_started(webview.app_handle());
+            }
+        })
         .on_window_event(move |window, event| {
             if window.label() != "main" {
                 return;
             }
             match event {
-                #[cfg(all(debug_assertions, target_os = "macos"))]
+                #[cfg(target_os = "macos")]
                 tauri::WindowEvent::Destroyed => browser_native::clear(),
                 tauri::WindowEvent::Focused(true) => {
                     er_desktop::cadence::shared().set_window(er_desktop::cadence::Window::Focused);
@@ -893,7 +913,6 @@ fn main() {
                 .disable_drag_drop_handler()
                 .visible(false)
                 .transparent(true)
-                .initialization_script_for_all_frames(FRAME_SCRIPT)
                 .on_navigation(main_webview_policy::handle_main_webview_navigation)
                 .on_new_window(|url, _features| {
                     main_webview_policy::handle_main_webview_new_window(&url)
@@ -946,9 +965,11 @@ fn main() {
             er_desktop::direct::terminal::terminal_detach,
             er_desktop::direct::terminal::terminal_close,
             er_desktop::direct::terminal::detect_dev_url,
-            browser_webview::browser_ensure,
-            #[cfg(all(debug_assertions, target_os = "macos"))]
-            browser_native::browser_probe_park,
+            browser_webview::browser_attach,
+            er_desktop::browser_presentation::browser_present,
+            er_desktop::browser_presentation::browser_lease_acquire,
+            er_desktop::browser_presentation::browser_lease_release,
+            er_desktop::browser_presentation::browser_close,
             #[cfg(all(debug_assertions, target_os = "macos"))]
             browser_native::browser_probe_focus,
             #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -957,17 +978,12 @@ fn main() {
             browser_native::browser_probe_nav,
             #[cfg(all(debug_assertions, target_os = "macos"))]
             browser_native::browser_probe_snapshot,
-            browser_webview::browser_hide,
-            browser_webview::browser_suspend_for_overlay,
-            browser_webview::browser_set_bounds,
-            browser_webview::browser_navigate,
             browser_webview::browser_host_message,
             browser_webview::browser_send_to_page,
             browser_webview::browser_set_annotate_mode,
-            browser_webview::browser_reload,
+            browser_webview::browser_focus_shell,
+            app_shortcuts::app_shortcuts_listen,
             er_desktop::browser_menu::browser_menu,
-            browser_webview::browser_back,
-            browser_webview::browser_forward,
         ])
         .build(tauri::generate_context!())
         .expect("error building tauri application");
@@ -1048,6 +1064,21 @@ mod tests {
         ] {
             assert_eq!(menu.matches(action).count(), 1, "{action}");
         }
+    }
+
+    #[test]
+    fn the_view_menu_carries_each_app_shortcut_once_before_the_browser_menu_relay() {
+        let menu = app_menu_source();
+        for shortcut in [
+            "AppShortcut::BrowserCycle",
+            "AppShortcut::BrowserFullscreen",
+            "AppShortcut::ExportReview",
+        ] {
+            assert_eq!(menu.matches(shortcut).count(), 1, "{shortcut}");
+        }
+        let shortcuts = menu.find("app_shortcuts::handle_menu_event(");
+        let browser = menu.find("browser_menu::relay_menu_event(");
+        assert!(shortcuts.is_some() && shortcuts < browser);
     }
 
     #[test]

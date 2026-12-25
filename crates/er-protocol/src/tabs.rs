@@ -38,6 +38,37 @@ pub struct BrowserView {
     pub split_ratio: f32,
     pub annotate_mode: bool,
     pub show_tooltips: bool,
+    pub nav: BrowserNav,
+    #[serde(default)]
+    pub annotation_input_isolated: bool,
+    #[serde(default)]
+    pub draft: Option<Box<crate::BrowserDraftView>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct BrowserNav {
+    #[ts(type = "number")]
+    pub generation: u64,
+    #[ts(type = "number")]
+    pub navigation: u64,
+    #[ts(type = "number")]
+    pub document: u64,
+    pub requested_url: Option<String>,
+    pub committed_url: Option<String>,
+    pub title: Option<String>,
+    pub loading: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub failure: Option<BrowserNavFailure>,
+    pub opened_externally: Option<String>,
+    #[ts(type = "number")]
+    pub popups_opened: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct BrowserNavFailure {
+    pub url: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

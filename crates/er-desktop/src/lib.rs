@@ -7,12 +7,19 @@ pub mod app_owner {
         mod wiring;
     }
 }
+pub mod app_shortcuts;
 pub mod arena_service;
+pub mod browser_capture;
+pub mod browser_capture_app;
 pub mod browser_children;
+pub mod browser_draft_capture;
+pub mod browser_drafts;
 pub mod browser_menu;
-#[cfg(all(debug_assertions, target_os = "macos"))]
+pub mod browser_messages;
+#[cfg(target_os = "macos")]
 pub mod browser_native;
 pub mod browser_nav;
+pub mod browser_presentation;
 pub mod browser_registry;
 pub mod browser_webview;
 pub mod cadence;
@@ -21,12 +28,13 @@ pub mod dev_log;
 pub mod direct;
 pub mod export;
 pub mod flow_service;
-pub mod frame_script;
 pub mod github_image;
 pub mod line_commits_cache;
+pub mod main_thread;
 pub mod main_webview_policy;
 pub mod native_notify;
 pub mod os_launch;
+pub mod page_runtime;
 pub mod profile_log;
 pub mod resources;
 pub mod revision_watcher;

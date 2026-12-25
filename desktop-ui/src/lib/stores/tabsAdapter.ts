@@ -91,6 +91,16 @@ function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | n
       };
     case "cycle_tab_browser_layout":
       return { kind: "cycle_tab_browser_layout", tab: painted(a.tab) };
+    case "browser_navigate":
+      return { kind: "browser_navigate", tab: painted(a.tab), input: String(a.input ?? "") };
+    case "browser_back":
+      return { kind: "browser_back", tab: painted(a.tab) };
+    case "browser_forward":
+      return { kind: "browser_forward", tab: painted(a.tab) };
+    case "browser_stop":
+      return { kind: "browser_stop", tab: painted(a.tab) };
+    case "browser_reload":
+      return { kind: "browser_reload", tab: painted(a.tab) };
     default:
       return undefined;
   }
@@ -165,6 +175,10 @@ export class TabsAdapter {
     return (this.held()?.tabs ?? []).flatMap((row) =>
       row.pr_number !== null && row.remote ? [{ key: row.key, remote: row.remote }] : [],
     );
+  }
+
+  get keys(): TabKey[] {
+    return (this.held()?.tabs ?? []).map((row) => row.key);
   }
 
   get tabs(): TabSummary[] {

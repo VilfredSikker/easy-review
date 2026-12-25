@@ -2,7 +2,6 @@ use er_protocol::{ErError, ErErrorKind};
 use tauri::AppHandle;
 use tauri::Manager;
 
-const FIXTURE_LABEL: &str = "parking-proof";
 const WORLD_LABEL: &str = "content-world-proof";
 const WORLD_NAME: &str = "er-annotation";
 const HANDLER_NAME: &str = "erAnnotation";
@@ -49,36 +48,6 @@ const PROBE_RUNTIME: &str = r#"(() => {
   }), true);
   post({type: 'hello', href: location.href, docId});
 })();"#;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Variant {
-    HideOnly,
-    HideAndResign,
-    Detach,
-}
-
-impl std::str::FromStr for Variant {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "HideOnly" => Ok(Self::HideOnly),
-            "HideAndResign" => Ok(Self::HideAndResign),
-            "Detach" => Ok(Self::Detach),
-            _ => Err("variant must be HideOnly, HideAndResign or Detach".into()),
-        }
-    }
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Observation {
-    label: String,
-    native_identity: String,
-    parked: bool,
-    hidden: bool,
-    attached: bool,
-}
 
 fn error(kind: ErErrorKind, message: impl std::fmt::Display) -> ErError {
     ErError {
@@ -131,125 +100,11 @@ async fn native<T: Send + 'static>(
         .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
-#[tauri::command]
-pub async fn browser_probe_park(
-    app: AppHandle,
-    caller: tauri::Webview,
-    tab_idx: usize,
-    variant: String,
-    park: bool,
-    fixture_url: Option<String>,
-    close: Option<bool>,
-) -> Result<Observation, ErError> {
-    if caller.label() != "main" {
-        return Err(error(
-            ErErrorKind::Refused,
-            "parking probe is available only to the main shell",
-        ));
-    }
-    let variant: Variant = variant
-        .parse()
-        .map_err(|e| error(ErErrorKind::Invalid, e))?;
-    let url = fixture_url
-        .as_deref()
-        .map(self::fixture_url)
-        .transpose()
-        .map_err(|e| error(ErErrorKind::Invalid, e))?;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let app_on_main = app.clone();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(prepare(&app_on_main, tab_idx, url, close.unwrap_or(false)));
-    })
-    .map_err(|e| error(ErErrorKind::Internal, e))?;
-    let Some(view) = rx.await.map_err(|e| error(ErErrorKind::Internal, e))?? else {
-        return Ok(Observation {
-            label: FIXTURE_LABEL.into(),
-            native_identity: String::new(),
-            parked: false,
-            hidden: true,
-            attached: false,
-        });
-    };
-    if park {
-        self::park(&view, variant).await
-    } else {
-        unpark(&view, variant).await
-    }
-}
-
-pub async fn park(view: &tauri::Webview, variant: Variant) -> Result<Observation, ErError> {
-    change(view, variant, true).await
-}
-
-pub async fn unpark(view: &tauri::Webview, variant: Variant) -> Result<Observation, ErError> {
-    change(view, variant, false).await
-}
-
-async fn change(
-    view: &tauri::Webview,
-    variant: Variant,
-    park: bool,
-) -> Result<Observation, ErError> {
-    let label = view.label().to_string();
-    native(view, move |platform| {
-        mac::apply(platform, &label, variant, park)
-    })
-    .await
-}
-
 fn tab_label(app: &AppHandle, tab_idx: usize) -> Option<String> {
     let desktop = app.try_state::<crate::state::DesktopState>()?;
     let key = desktop.service.registry().tabs_view().key_at(tab_idx)?;
     app.try_state::<crate::browser_registry::BrowserRegistry>()?
         .label(key)
-}
-
-fn prepare(
-    app: &AppHandle,
-    tab_idx: usize,
-    url: Option<tauri::Url>,
-    close: bool,
-) -> Result<Option<tauri::Webview>, ErError> {
-    if close {
-        if let Some(view) = app.get_webview(FIXTURE_LABEL) {
-            view.close().map_err(|e| error(ErErrorKind::Internal, e))?;
-        }
-        mac::forget(FIXTURE_LABEL);
-        return Ok(None);
-    }
-    let Some(url) = url else {
-        let label = tab_label(app, tab_idx).ok_or_else(|| {
-            error(
-                ErErrorKind::NotFound,
-                "browser child not found; parked metadata discarded",
-            )
-        })?;
-        return app.get_webview(&label).map(Some).ok_or_else(|| {
-            mac::forget(&label);
-            error(
-                ErErrorKind::NotFound,
-                "browser child not found; parked metadata discarded",
-            )
-        });
-    };
-    if let Some(view) = app.get_webview(FIXTURE_LABEL) {
-        return Ok(Some(view));
-    }
-    mac::forget(FIXTURE_LABEL);
-    let window = app
-        .get_window("main")
-        .ok_or_else(|| error(ErErrorKind::NotFound, "main window not found"))?;
-    let builder =
-        tauri::webview::WebviewBuilder::new(FIXTURE_LABEL, tauri::WebviewUrl::External(url))
-            .devtools(true);
-    window
-        .add_child(
-            builder,
-            tauri::LogicalPosition::new(240.0, 120.0),
-            tauri::LogicalSize::new(600.0, 400.0),
-        )
-        .map(Some)
-        .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
 pub async fn focus_shell(shell: &tauri::Webview) -> Result<(), ErError> {
@@ -397,6 +252,70 @@ pub async fn install_runtime(view: &tauri::Webview, script: &str) -> Result<bool
 pub async fn post_to_runtime(view: &tauri::Webview, json: &str) -> Result<(), ErError> {
     let call = runtime_call(json).map_err(|e| error(ErErrorKind::Invalid, e))?;
     native(view, move |platform| mac::post(platform, &call)).await
+}
+
+fn product_deliver(deliver: impl Fn(Option<String>, bool) + 'static) -> mac::Deliver {
+    Box::new(move |post: mac::Post| deliver(post.body, post.is_main_frame))
+}
+
+type Configuration = objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration>;
+
+pub struct MainBuilt(Option<Configuration>);
+
+// SAFETY: the configuration is built on the main thread and only moved to the creating thread, which reads nothing of it and either hands it to Tauri's builder, whose own Send makes Tauri create the webview with it and drop it on the main thread, or drops this wrapper, whose Drop releases it only on the main thread and otherwise leaks it.
+unsafe impl Send for MainBuilt {}
+
+impl MainBuilt {
+    pub fn into_configuration(mut self) -> Option<Configuration> {
+        self.0.take()
+    }
+}
+
+impl Drop for MainBuilt {
+    fn drop(&mut self) {
+        if let Some(configuration) = self.0.take() {
+            if !on_main_thread_now() {
+                // ADR 0151
+                std::mem::forget(configuration);
+            }
+        }
+    }
+}
+
+pub fn on_main_thread_now() -> bool {
+    objc2::MainThreadMarker::new().is_some()
+}
+
+pub fn runtime_configuration(
+    script: &str,
+    deliver: impl Fn(Option<String>, bool) + 'static,
+) -> Result<MainBuilt, String> {
+    mac::configuration(script, product_deliver(deliver))
+        .map(|configuration| MainBuilt(Some(configuration)))
+}
+
+pub fn attach_runtime(
+    view: &tauri::Webview,
+    script: String,
+    deliver: impl Fn(Option<String>, bool) + Send + 'static,
+) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::attach(platform, &script, product_deliver(deliver)) {
+            log::warn!(target: "er.browser", "er-desktop browser_runtime_attach_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub fn deliver_to_runtime(view: &tauri::Webview, call: String) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::deliver_to_runtime(platform, &call) {
+            log::warn!(target: "er.browser", "er-desktop browser_runtime_post_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
 }
 
 fn world_child(
@@ -582,6 +501,56 @@ pub async fn observe(
         mac::observe(platform, &label, Box::new(callback))
     })
     .await
+}
+
+pub fn watch(
+    view: &tauri::Webview,
+    callback: impl Fn(&str, serde_json::Value) + Send + 'static,
+) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::observe(platform, &label, Box::new(callback)) {
+            log::warn!(target: "er.browser", "er-desktop browser_watch_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub fn refuse_script_popups(view: &tauri::Webview) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::refuse_script_popups(&platform) {
+            log::warn!(target: "er.browser", "er-desktop browser_popup_policy_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub fn unwatch(view: &tauri::Webview) {
+    let label = view.label().to_string();
+    let _ = view.with_webview(move |_| mac::forget_observer(&label));
+}
+
+fn travel_now(view: &tauri::Webview, action: NavAction) -> Result<(), ErError> {
+    let label = view.label().to_string();
+    view.with_webview(move |platform| {
+        if let Err(message) = mac::travel(platform, action) {
+            log::warn!(target: "er.browser", "er-desktop browser_step_failed label={label} error={message}");
+        }
+    })
+    .map_err(|e| error(ErErrorKind::Internal, e))
+}
+
+pub fn go_back_now(view: &tauri::Webview) -> Result<(), ErError> {
+    travel_now(view, NavAction::Back)
+}
+
+pub fn go_forward_now(view: &tauri::Webview) -> Result<(), ErError> {
+    travel_now(view, NavAction::Forward)
+}
+
+pub fn stop_now(view: &tauri::Webview) -> Result<(), ErError> {
+    travel_now(view, NavAction::Stop)
 }
 
 pub async fn go_back(view: &tauri::Webview) -> Result<bool, ErError> {
@@ -810,11 +779,11 @@ fn snapshot_target(label: &str) -> Result<(), String> {
                     !generation.is_empty() && generation.bytes().all(|byte| byte.is_ascii_digit())
                 })
         });
-    if review || [WORLD_LABEL, FIXTURE_LABEL, NAV_LABEL].contains(&label) {
+    if review || [WORLD_LABEL, NAV_LABEL].contains(&label) {
         Ok(())
     } else {
         Err(format!(
-            "label must be {WORLD_LABEL}, {FIXTURE_LABEL}, {NAV_LABEL} or review-browser-<key>-<generation>"
+            "label must be {WORLD_LABEL}, {NAV_LABEL} or review-browser-<key>-<generation>"
         ))
     }
 }
@@ -886,23 +855,18 @@ mod mac {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
-    use objc2_app_kit::{
-        NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSResponder, NSView, NSWindow,
-        NSWindowOrderingMode,
-    };
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSResponder};
     use objc2_foundation::{
         NSDictionary, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration,
-        NSPoint, NSRect, NSSize, NSString, NSURL,
+        NSString, NSURL,
     };
     use objc2_web_kit::{
         WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKSnapshotConfiguration,
         WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView,
-        WKWebsiteDataStore,
+        WKWebViewConfiguration, WKWebsiteDataStore,
     };
 
-    use super::{
-        NavAction, NavState, Observation, Variant, HANDLER_NAME, OBSERVED_KEYS, WORLD_NAME,
-    };
+    use super::{NavAction, NavState, HANDLER_NAME, OBSERVED_KEYS, WORLD_NAME};
 
     type Callback = Box<dyn Fn(&str, serde_json::Value)>;
 
@@ -1023,6 +987,20 @@ mod mac {
             });
         });
         Ok(true)
+    }
+
+    pub(super) fn refuse_script_popups(
+        platform: &tauri::webview::PlatformWebview,
+    ) -> Result<(), String> {
+        let _main = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(platform)?;
+        // SAFETY: view is live on the main thread; the configuration's preferences object is shared with the view.
+        unsafe {
+            view.configuration()
+                .preferences()
+                .setJavaScriptCanOpenWindowsAutomatically(false);
+        }
+        Ok(())
     }
 
     pub(super) fn forget_observer(label: &str) {
@@ -1160,8 +1138,17 @@ mod mac {
         Ok(png.to_vec())
     }
 
+    pub(super) struct Post {
+        pub(super) body: Option<String>,
+        pub(super) is_main_frame: bool,
+        pub(super) frame_url: Option<String>,
+        pub(super) world_name: Option<String>,
+    }
+
+    pub(super) type Deliver = Box<dyn Fn(Post)>;
+
     struct HandlerIvars {
-        label: String,
+        deliver: Deliver,
     }
 
     define_class!(
@@ -1182,16 +1169,14 @@ mod mac {
                 _controller: &WKUserContentController,
                 message: &WKScriptMessage,
             ) {
-                receive(&self.ivars().label, message);
+                (self.ivars().deliver)(read(message));
             }
         }
     );
 
     impl RuntimeHandler {
-        fn new(mtm: MainThreadMarker, label: &str) -> Retained<Self> {
-            let this = Self::alloc(mtm).set_ivars(HandlerIvars {
-                label: label.into(),
-            });
+        fn new(mtm: MainThreadMarker, deliver: Deliver) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(HandlerIvars { deliver });
             // SAFETY: NSObject's init takes no arguments and returns the initialized receiver.
             unsafe { msg_send![super(this), init] }
         }
@@ -1208,7 +1193,7 @@ mod mac {
         static RUNTIMES: RefCell<Vec<Runtime>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn receive(label: &str, message: &WKScriptMessage) {
+    fn read(message: &WKScriptMessage) -> Post {
         // SAFETY: WebKit passes a live message to this main-thread delegate call; these getters only read it.
         let (body, frame, world) =
             unsafe { (message.body(), message.frameInfo(), message.world()) };
@@ -1220,17 +1205,60 @@ mod mac {
             .map(|url| url.to_string());
         // SAFETY: world is retained above and read on the main thread.
         let world_name = unsafe { world.name() }.map(|name| name.to_string());
-        let body_json = body
+        let body = body
             .downcast::<NSString>()
             .ok()
             .map(|text| text.to_string());
-        super::on_runtime_message(
-            label,
-            body_json.as_deref(),
+        Post {
+            body,
             is_main_frame,
-            frame_url.as_deref(),
-            world_name.as_deref(),
-        );
+            frame_url,
+            world_name,
+        }
+    }
+
+    fn probe_deliver(label: &str) -> Deliver {
+        let label = label.to_string();
+        Box::new(move |post: Post| {
+            super::on_runtime_message(
+                &label,
+                post.body.as_deref(),
+                post.is_main_frame,
+                post.frame_url.as_deref(),
+                post.world_name.as_deref(),
+            );
+        })
+    }
+
+    fn add_runtime(
+        mtm: MainThreadMarker,
+        controller: &WKUserContentController,
+        script: &str,
+        deliver: Deliver,
+    ) -> (Retained<WKContentWorld>, Retained<RuntimeHandler>) {
+        // SAFETY: called on the main thread with a valid name.
+        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
+        // SAFETY: a fresh allocation is initialized once with valid arguments on the main thread.
+        let user_script = unsafe {
+            WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(script),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+                &world,
+            )
+        };
+        let handler = RuntimeHandler::new(mtm, deliver);
+        // SAFETY: the controller is fresh from a new configuration, or its caller checked that it carries no runtime yet, so it has no erAnnotation handler and adding one cannot raise.
+        unsafe {
+            controller.addUserScript(&user_script);
+            controller.addScriptMessageHandler_contentWorld_name(
+                ProtocolObject::from_ref(&*handler),
+                &world,
+                &NSString::from_str(HANDLER_NAME),
+            );
+        }
+        (world, handler)
     }
 
     fn webview(platform: &tauri::webview::PlatformWebview) -> Result<&WKWebView, String> {
@@ -1263,28 +1291,7 @@ mod mac {
         if installed(&controller) {
             return Ok(false);
         }
-        // SAFETY: called on the main thread with a valid name.
-        let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
-        // SAFETY: a fresh allocation is initialized once with valid arguments on the main thread.
-        let user_script = unsafe {
-            WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                WKUserScript::alloc(mtm),
-                &NSString::from_str(script),
-                WKUserScriptInjectionTime::AtDocumentStart,
-                true,
-                &world,
-            )
-        };
-        let handler = RuntimeHandler::new(mtm, label);
-        // SAFETY: installed() showed this controller has no erAnnotation handler yet, so adding one cannot raise.
-        unsafe {
-            controller.addUserScript(&user_script);
-            controller.addScriptMessageHandler_contentWorld_name(
-                ProtocolObject::from_ref(&*handler),
-                &world,
-                &NSString::from_str(HANDLER_NAME),
-            );
-        }
+        let (world, handler) = add_runtime(mtm, &controller, script, probe_deliver(label));
         RUNTIMES.with_borrow_mut(|runtimes| {
             runtimes.retain(|runtime| runtime.label != label);
             runtimes.push(Runtime {
@@ -1306,6 +1313,11 @@ mod mac {
         if !installed(&controller_of(view)) {
             return Err("runtime is not installed in this webview".into());
         }
+        eval_in_world(mtm, view, call);
+        Ok(())
+    }
+
+    fn eval_in_world(mtm: MainThreadMarker, view: &WKWebView, call: &str) {
         // SAFETY: called on the main thread with a valid name.
         let world = unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) };
         // SAFETY: view is live on the main thread; a nil frame targets the main frame and no completion block is passed.
@@ -1317,6 +1329,54 @@ mod mac {
                 None,
             );
         }
+    }
+
+    fn carries_runtime(controller: &WKUserContentController, script: &str) -> bool {
+        // SAFETY: controller is live on the main thread; the getters return retained objects.
+        let scripts = unsafe { controller.userScripts() };
+        scripts
+            .to_vec()
+            .iter()
+            // SAFETY: each script is retained by the array copy and read on the main thread.
+            .any(|user_script| unsafe { user_script.source() }.to_string() == script)
+    }
+
+    pub(super) fn configuration(
+        script: &str,
+        deliver: Deliver,
+    ) -> Result<Retained<WKWebViewConfiguration>, String> {
+        let mtm = MainThreadMarker::new()
+            .ok_or("the review browser is not created on the main thread")?;
+        // SAFETY: a new configuration is created on the main thread; WebKit gives it its own content controller.
+        let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
+        // SAFETY: configuration is live on the main thread; the getter returns a retained object.
+        let controller = unsafe { configuration.userContentController() };
+        drop(add_runtime(mtm, &controller, script, deliver));
+        Ok(configuration)
+    }
+
+    pub(super) fn attach(
+        platform: tauri::webview::PlatformWebview,
+        script: &str,
+        deliver: Deliver,
+    ) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(&platform)?;
+        let controller = controller_of(view);
+        if installed(&controller) || carries_runtime(&controller, script) {
+            return Ok(());
+        }
+        drop(add_runtime(mtm, &controller, script, deliver));
+        Ok(())
+    }
+
+    pub(super) fn deliver_to_runtime(
+        platform: tauri::webview::PlatformWebview,
+        call: &str,
+    ) -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
+        let view = webview(&platform)?;
+        eval_in_world(mtm, view, call);
         Ok(())
     }
 
@@ -1326,34 +1386,8 @@ mod mac {
         }
     }
 
-    struct Parked {
-        label: String,
-        view: Retained<WKWebView>,
-        parent: Retained<NSView>,
-        window: Retained<NSWindow>,
-        above: Option<Retained<NSView>>,
-        responder: Option<Retained<NSResponder>>,
-        frame: NSRect,
-        variant: Variant,
-    }
-
-    thread_local! {
-        static PARKED: RefCell<Option<Parked>> = const { RefCell::new(None) };
-    }
-
-    pub(super) fn forget(label: &str) {
-        if MainThreadMarker::new().is_some() {
-            PARKED.with_borrow_mut(|state| {
-                if state.as_ref().is_some_and(|state| state.label == label) {
-                    *state = None;
-                }
-            });
-        }
-    }
-
     pub(super) fn clear() {
         if MainThreadMarker::new().is_some() {
-            PARKED.with_borrow_mut(|state| *state = None);
             RUNTIMES.with_borrow_mut(Vec::clear);
             let observed = OBSERVED.with_borrow_mut(std::mem::take);
             drop(observed);
@@ -1374,153 +1408,11 @@ mod mac {
             Err("window refused the shell as first responder".into())
         }
     }
-
-    pub(super) fn apply(
-        platform: tauri::webview::PlatformWebview,
-        label: &str,
-        variant: Variant,
-        park: bool,
-    ) -> Result<Observation, String> {
-        let _main = MainThreadMarker::new().ok_or("native callback is not on main thread")?;
-        let ptr = platform.inner().cast::<WKWebView>();
-        // SAFETY: Tauri's macOS PlatformWebview::inner is the live WKWebView
-        // pointer, borrowed only inside its main-thread with_webview callback.
-        let view = unsafe { ptr.as_ref() }.ok_or("null WKWebView")?;
-        PARKED.with_borrow_mut(|state| {
-            if let Some(saved) = state.as_ref() {
-                if saved.label != label {
-                    return Err("unpark the outstanding probe before parking another child".into());
-                }
-                if Retained::as_ptr(&saved.view) != ptr {
-                    *state = None;
-                    return Err("native identity changed; stale metadata discarded".into());
-                }
-                if saved.variant != variant {
-                    return Err("unpark with the variant used to park".into());
-                }
-                if park {
-                    return Err("already parked; unpark before another park".into());
-                }
-                let focused = restore(saved)?;
-                *state = None;
-                if !focused {
-                    return Err("window refused saved focus responder; record failed proof".into());
-                }
-            } else if park {
-                *state = Some(hide(view, label, variant)?);
-            }
-            // SAFETY: view is live in this callback and hierarchy reads are on
-            // the main thread, with no asynchronous work between reads and retain.
-            let attached = unsafe { view.superview() }.is_some();
-            Ok(Observation {
-                label: label.into(),
-                native_identity: format!("{ptr:p}"),
-                parked: state.is_some(),
-                hidden: view.isHidden(),
-                attached,
-            })
-        })
-    }
-
-    fn hide(view: &WKWebView, label: &str, variant: Variant) -> Result<Parked, String> {
-        // SAFETY: the callback retains a live view; this synchronous main-thread
-        // hierarchy read retains its parent before any detachment occurs.
-        let parent = unsafe { view.superview() }.ok_or("child has no superview")?;
-        let window = view.window().ok_or("child has no window")?;
-        if view.isHidden() {
-            return Err("show the child before starting the probe".into());
-        }
-        let siblings = parent.subviews().to_vec();
-        let above = siblings
-            .iter()
-            .position(|sibling| std::ptr::eq::<NSView>(&raw const **sibling, &raw const **view))
-            .and_then(|index| siblings.get(index + 1))
-            .cloned();
-        let saved = Parked {
-            label: label.into(),
-            view: view.retain(),
-            parent,
-            window,
-            above,
-            responder: view.window().and_then(|window| window.firstResponder()),
-            frame: view.frame(),
-            variant,
-        };
-        if variant != Variant::HideOnly {
-            let content = saved
-                .window
-                .contentView()
-                .ok_or("window has no content view")?;
-            if !saved.window.makeFirstResponder(Some(&content)) {
-                return Err("window refused focus resignation".into());
-            }
-        }
-        view.setHidden(true);
-        if variant != Variant::HideOnly {
-            let bounds = saved.parent.bounds();
-            view.setFrame(NSRect::new(
-                NSPoint::new(bounds.origin.x + bounds.size.width - 1.0, bounds.origin.y),
-                NSSize::new(1.0, 1.0),
-            ));
-        }
-        if variant == Variant::Detach {
-            view.removeFromSuperview();
-        }
-        Ok(saved)
-    }
-
-    fn restore(saved: &Parked) -> Result<bool, String> {
-        if !saved.view.isHidden() {
-            return Err("parked child was shown externally; record failed proof".into());
-        }
-        // SAFETY: saved retains view, parent and window throughout this
-        // synchronous main-thread restore. No borrowed hierarchy pointer escapes.
-        let parent = unsafe { saved.view.superview() };
-        if saved.variant == Variant::Detach {
-            if parent.is_some() {
-                return Err("detached child was reattached externally; record failed proof".into());
-            }
-            if saved.parent.window().as_deref() != Some(&*saved.window) {
-                return Err("saved parent left its window; close the probe".into());
-            }
-            if let Some(above) = saved.above.as_deref() {
-                // SAFETY: the saved sibling is retained and inspected on the
-                // main thread immediately before using it as a stacking anchor.
-                if unsafe { above.superview() }.as_deref() != Some(&*saved.parent) {
-                    return Err("saved stacking sibling moved; close the probe".into());
-                }
-            }
-            saved.view.setFrame(saved.frame);
-            saved.parent.addSubview_positioned_relativeTo(
-                &saved.view,
-                if saved.above.is_some() {
-                    NSWindowOrderingMode::Below
-                } else {
-                    NSWindowOrderingMode::Above
-                },
-                saved.above.as_deref(),
-            );
-        } else {
-            if parent.as_deref() != Some(&*saved.parent) {
-                return Err("child superview changed; close the probe".into());
-            }
-            saved.view.setFrame(saved.frame);
-        }
-        saved.view.setHidden(false);
-        Ok(saved.window.makeFirstResponder(saved.responder.as_deref()))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn variants_are_explicit() {
-        assert_eq!("Detach".parse::<Variant>(), Ok(Variant::Detach));
-        assert!("detach".parse::<Variant>().is_err());
-        assert!("".parse::<Variant>().is_err());
-    }
 
     #[test]
     fn fixture_urls_are_limited_to_the_fixture_server() {
@@ -1636,7 +1528,6 @@ mod tests {
     fn snapshot_targets_are_the_probe_and_review_children() {
         for label in [
             WORLD_LABEL,
-            FIXTURE_LABEL,
             NAV_LABEL,
             "review-browser-1-1",
             "review-browser-12-3",

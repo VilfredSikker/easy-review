@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import BrowserView from "$lib/components/BrowserView.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
-import type { UiAnnotation } from "$lib/pageTypes";
+import { NO_NAV } from "$lib/stores/browserView";
+import type { BrowserAnnotationRow } from "$lib/types";
 import { diagramPresetsFixture } from "./fixtures";
 
 const SAMPLE_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`
@@ -32,7 +33,34 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
+function note(id: string, number: number, selector: string, text: string, resolved = true): BrowserAnnotationRow {
+  return {
+    id,
+    number,
+    clientId: `ui-${id}`,
+    createdAt: "2026-12-24T10:00:00Z",
+    author: "You",
+    text,
+    pageUrl: "/",
+    page: { origin: "", path: "/", query: null, hashRoute: null },
+    locator: { selector, frameChain: [], shadowChain: [], fingerprint: "" },
+    target: { kind: "element", description: null, limitation: null },
+    captured: {
+      rect: { left: 24, top: 80, width: 120, height: 32 },
+      viewportWidth: 1024,
+      viewportHeight: 600,
+      scrollX: 0,
+      scrollY: 0,
+      deviceScale: 1,
+      zoom: 1,
+    },
+    domContext: null,
+    resolution: { status: resolved ? "resolved" : "missing", currentRect: null },
+    image: { status: "none" },
+  };
+}
+
+function setupAnnotations(items: BrowserAnnotationRow[], annotateMode = false) {
   pageView.current = {
     mode: "branch",
     branch: "demo",
@@ -90,13 +118,15 @@ function setupAnnotations(items: UiAnnotation[], annotateMode = false) {
     notification: null,
     tabs: [],
     active_tab: 0,
-    ui_annotations: items,
+    browser_annotations: { rows: items, error: null },
     browser: {
       url: SAMPLE_HTML,
       layout: "split",
       split_ratio: 0.45,
       annotate_mode: annotateMode,
       show_tooltips: false,
+      nav: NO_NAV,
+      annotation_input_isolated: true,
     },
   };
 }
@@ -115,54 +145,9 @@ export const WithAnnotations: Story = {
     Component: BrowserView,
     onMount: () => {
       setupAnnotations([
-        {
-          id: "ann-1",
-          url: "/",
-          selector: "button:nth-of-type(1)",
-          box_x: 24,
-          box_y: 80,
-          box_w: 120,
-          box_h: 32,
-          viewport_w: 1024,
-          viewport_h: 600,
-          text: "Primary button copy reads awkwardly — try 'Continue'.",
-          timestamp: "0",
-          author: "You",
-          screenshot_path: null,
-          stale: false,
-        },
-        {
-          id: "ann-2",
-          url: "/",
-          selector: "button:nth-of-type(2)",
-          box_x: 160,
-          box_y: 80,
-          box_w: 120,
-          box_h: 32,
-          viewport_w: 1024,
-          viewport_h: 600,
-          text: "Secondary action lacks visual hierarchy.",
-          timestamp: "0",
-          author: "You",
-          screenshot_path: null,
-          stale: false,
-        },
-        {
-          id: "ann-3",
-          url: "/",
-          selector: ".card h3",
-          box_x: 48,
-          box_y: 200,
-          box_w: 100,
-          box_h: 24,
-          viewport_w: 1024,
-          viewport_h: 600,
-          text: "Card heading needs better hierarchy.",
-          timestamp: "0",
-          author: "You",
-          screenshot_path: null,
-          stale: true,
-        },
+        note("ann-1", 1, "button:nth-of-type(1)", "Primary button copy reads awkwardly — try 'Continue'."),
+        note("ann-2", 2, "button:nth-of-type(2)", "Secondary action lacks visual hierarchy."),
+        note("ann-3", 4, ".card h3", "Card heading needs better hierarchy.", false),
       ]);
     },
   }),

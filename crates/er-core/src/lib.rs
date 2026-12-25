@@ -7,6 +7,8 @@ pub mod arbiter;
 pub mod arena;
 pub mod artifact;
 pub mod attach;
+pub mod browser_annotations;
+pub mod browser_prompt;
 pub mod change_facts;
 pub mod changed_since;
 pub mod checklist;

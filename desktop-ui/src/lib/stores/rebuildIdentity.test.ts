@@ -9,9 +9,8 @@ import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import type { Branches } from "$lib/protocol/generated/Branches";
 import type { PageView, TabSummary, ThreadView } from "$lib/pageTypes";
-import { AnnotationsAdapter, JOBS, annotationsKey, uiRows } from "./annotationsAdapter";
+import { AnnotationsAdapter, JOBS, annotationsKey } from "./annotationsAdapter";
 import type { PendingPaint } from "./annotationWrites";
-import type { UiAnnotation } from "$lib/protocol/generated/UiAnnotation";
 import { DiffAdapter, diffKey, fileFromRow, type HunkSource } from "./diffAdapter";
 import { ProjectRows } from "./projectsAdapter";
 import { PR_CACHE_TTL_MS } from "./prsAdapter";
@@ -180,18 +179,6 @@ describe("AnnotationsAdapter memo keys", () => {
     expect(painted).not.toBe(first);
     expect(painted.threads.map((t) => t.id)).toEqual(["q-1", "c-9"]);
     expect(adapter.overlay(raw).ai).toBe(painted);
-  });
-});
-
-describe("uiRows", () => {
-  const wire = (id: string) => [{ id, dom_context_json: null }] as unknown as UiAnnotation[];
-
-  it("parses the same rows once and new rows again", () => {
-    const rows = wire("u-1");
-    expect(uiRows(rows)).toBe(uiRows(rows));
-    const next = uiRows(wire("u-2"));
-    expect(next).not.toBe(uiRows(rows));
-    expect(next[0].id).toBe("u-2");
   });
 });
 

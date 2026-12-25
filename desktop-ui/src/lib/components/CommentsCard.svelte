@@ -32,7 +32,7 @@
   const commentThreads = $derived(commentThreadsFromDiff(ai.threads, files));
   const vis = $derived(app.commentVisibility);
   const visibleCommentThreads = $derived(filterVisibleComments(ai.threads, vis, files));
-  const annotationCount = $derived(pageView.current?.ui_annotations?.length ?? 0);
+  const annotationCount = $derived(pageView.current?.browser_annotations?.rows.length ?? 0);
   const refreshing = $derived(manualRefreshing);
 
   function currentAutoPullKey(): string | null {
@@ -73,7 +73,7 @@
   }
 
   function scrollToAnnotations() {
-    const el = document.getElementById("ui-annotations-card");
+    const el = document.getElementById("browser-annotations-card");
     el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -92,7 +92,7 @@
           type="button"
           onclick={scrollToAnnotations}
           class="text-[10px] mono text-muted hover:text-fg-2 px-1 py-0.5 rounded border border-hairline shrink-0"
-          title="Jump to UI annotations"
+          title="Jump to browser annotations"
         >+ {annotationCount} annotation{annotationCount === 1 ? "" : "s"}</button>
       {/if}
       <button

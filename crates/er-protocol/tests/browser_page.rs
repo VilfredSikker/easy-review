@@ -1,10 +1,9 @@
 use er_protocol::{
     decode_page_message, AnchorUpdatePayload, BrowserAnchor, BrowserAnchorState, BrowserLimitation,
     BrowserLocator, BrowserPoint, BrowserRect, BrowserSize, BrowserTarget, CaptureReadyPayload,
-    ExitAnnotatePayload, HelloPayload, HoverPayload, LegacyComposerSubmitPayload, LocationPayload,
-    PageDecodeError, PageMessage, ReadyPayload, RegionSelectPayload, SelectPayload,
-    ENVELOPE_VERSION, MAX_COLLECTION_ITEMS, MAX_DOM_CONTEXT_BYTES, MAX_ENVELOPE_BYTES,
-    MAX_REVIEWER_TEXT_BYTES, MAX_STRING_BYTES,
+    ExitAnnotatePayload, HelloPayload, HoverPayload, LocationPayload, PageDecodeError, PageMessage,
+    ReadyPayload, RegionSelectPayload, SelectPayload, ENVELOPE_VERSION, MAX_COLLECTION_ITEMS,
+    MAX_DOM_CONTEXT_BYTES, MAX_ENVELOPE_BYTES, MAX_STRING_BYTES,
 };
 
 fn assert_wire(message: &PageMessage, json: &str) -> Result<(), String> {
@@ -145,9 +144,10 @@ fn every_variant_has_a_wire_literal() -> Result<(), String> {
                     height: 10.0,
                 },
                 limitation: Some(BrowserLimitation::CrossOriginFrame),
+                scroll: Some(BrowserPoint { x: 0.0, y: 480.5 }),
             },
         },
-        r#"{"kind":"region_select","v":1,"doc":"doc-1","payload":{"rect":{"left":0.0,"top":0.0,"width":10.0,"height":10.0},"limitation":"cross_origin_frame"}}"#,
+        r#"{"kind":"region_select","v":1,"doc":"doc-1","payload":{"rect":{"left":0.0,"top":0.0,"width":10.0,"height":10.0},"limitation":"cross_origin_frame","scroll":{"x":0.0,"y":480.5}}}"#,
     )?;
     assert_wire(
         &PageMessage::AnchorUpdate {
@@ -215,22 +215,6 @@ fn every_variant_has_a_wire_literal() -> Result<(), String> {
             },
         },
         r#"{"kind":"capture_ready","v":1,"doc":"doc-1","req":"cap-1","payload":{"target_rect":{"left":1.5,"top":2.5,"width":30.0,"height":40.0},"marker_rect":{"left":2.5,"top":3.5,"width":10.0,"height":10.0},"viewport":{"width":800.0,"height":600.0},"scroll":{"x":0.0,"y":12.5},"scale":2.0,"zoom":1.25,"geometry_rev":7,"skip":null}}"#,
-    )?;
-    assert_wire(
-        &PageMessage::LegacyComposerSubmit {
-            version: ENVELOPE_VERSION,
-            doc: "doc-1".into(),
-            req: None,
-            payload: LegacyComposerSubmitPayload {
-                text: "Please check this".into(),
-                bbox: [10.0, 20.0, 30.0, 40.0],
-                viewport: [800.0, 600.0],
-                selector: Some("button.save".into()),
-                element_context: Some("button: Save".into()),
-                dom_context: Some("<button>Save</button>".into()),
-            },
-        },
-        r#"{"kind":"legacy_composer_submit","v":1,"doc":"doc-1","payload":{"text":"Please check this","box":[10.0,20.0,30.0,40.0],"viewport":[800.0,600.0],"selector":"button.save","element_context":"button: Save","dom_context":"<button>Save</button>"}}"#,
     )?;
     Ok(())
 }
@@ -304,18 +288,13 @@ fn the_dom_context_has_its_own_bound() {
 }
 
 #[test]
-fn a_reviewer_text_over_its_bound_is_rejected() {
-    let text = "x".repeat(MAX_REVIEWER_TEXT_BYTES + 1);
-    let payload = format!(r#"{{"text":"{text}","box":[0,0,10,10],"viewport":[800,600]}}"#);
-    let raw = envelope("legacy_composer_submit", &payload);
+fn the_retired_composer_submit_is_rejected() {
+    let payload = r#"{"text":"Ship it","box":[0,0,10,10],"viewport":[800,600]}"#;
+    let raw = envelope("legacy_composer_submit", payload);
     assert!(matches!(
         decode_page_message(&raw),
-        Err(PageDecodeError::StringTooLong { name: "text", .. })
+        Err(PageDecodeError::RetiredKind(kind)) if kind == "legacy_composer_submit"
     ));
-    let text = "x".repeat(MAX_REVIEWER_TEXT_BYTES);
-    let payload = format!(r#"{{"text":"{text}","box":[0,0,10,10],"viewport":[800,600]}}"#);
-    let raw = envelope("legacy_composer_submit", &payload);
-    assert!(decode_page_message(&raw).is_ok());
 }
 
 #[test]
@@ -376,4 +355,72 @@ fn a_tab_field_in_the_payload_is_ignored() {
         },
     };
     assert_eq!(decode_page_message(raw), Ok(expected));
+}
+
+fn capture_ready(payload: &str) -> String {
+    format!(r#"{{"kind":"capture_ready","v":1,"doc":"doc-1","req":"cap-1","payload":{payload}}}"#)
+}
+
+fn capture_payload(scale: &str, geometry_rev: &str, skip: &str) -> String {
+    format!(
+        r#"{{"target_rect":{},"marker_rect":{},"viewport":{{"width":800,"height":600}},"scroll":{{"x":0,"y":0}},"scale":{scale},"zoom":1,"geometry_rev":{geometry_rev},"skip":{skip}}}"#,
+        rect(1.0, 2.0, 30.0, 40.0),
+        rect(2.0, 3.0, 10.0, 10.0)
+    )
+}
+
+#[test]
+fn capture_ready_is_bounded() {
+    let good = capture_ready(&capture_payload("2", "7", "null"));
+    assert!(decode_page_message(&good).is_ok(), "{good}");
+    let skipped = capture_ready(&capture_payload("2", "7", r#""offscreen""#));
+    assert!(matches!(
+        decode_page_message(&skipped),
+        Ok(PageMessage::CaptureReady { payload, .. }) if payload.skip.as_deref() == Some("offscreen")
+    ));
+    let long_skip = format!(r#""{}""#, "x".repeat(MAX_STRING_BYTES + 1));
+    let long_req = format!(
+        r#"{{"kind":"capture_ready","v":1,"doc":"doc-1","req":"{}","payload":{}}}"#,
+        "x".repeat(MAX_STRING_BYTES + 1),
+        capture_payload("2", "7", "null")
+    );
+    for (raw, reason) in [
+        (
+            capture_ready(&capture_payload("-1", "7", "null")),
+            "negative scale",
+        ),
+        (
+            capture_ready(&capture_payload("1e9", "7", "null")),
+            "huge scale",
+        ),
+        (
+            capture_ready(&capture_payload("2", "-1", "null")),
+            "negative rev",
+        ),
+        (
+            capture_ready(&capture_payload("2", "1.5", "null")),
+            "fractional rev",
+        ),
+        (
+            capture_ready(&capture_payload("2", "7", &long_skip)),
+            "long skip",
+        ),
+        (
+            capture_ready(&capture_payload("2", "7", "3")),
+            "skip not text",
+        ),
+        (long_req, "long req"),
+        (
+            capture_ready(&capture_payload("2", "7", "null").replace(r#""zoom":1,"#, "")),
+            "no zoom",
+        ),
+        (
+            capture_ready(
+                &capture_payload("2", "7", "null").replace(r#""width":800"#, r#""width":-800"#),
+            ),
+            "negative viewport",
+        ),
+    ] {
+        assert!(decode_page_message(&raw).is_err(), "{reason}: {raw}");
+    }
 }

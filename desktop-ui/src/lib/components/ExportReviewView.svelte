@@ -15,6 +15,7 @@
   } from "$lib/exportOptions";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { detached } from "$lib/browserMarkers";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
   import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
@@ -40,7 +41,8 @@
   function rowCount(key: ExportCategory, items: ExportItem[] | null): string {
     if (items) return `${items.filter((i) => !exportOptions.isExcluded(i.id)).length}/${items.length}`;
     if (key === "annotations") {
-      return String((pageView.current?.ui_annotations ?? []).filter((a) => !(prefs.onlyUnresolved && a.stale)).length);
+      if (pageView.current?.browser_annotations?.error) return "error";
+      return String((pageView.current?.browser_annotations?.rows ?? []).filter((a) => !(prefs.onlyUnresolved && detached(a))).length);
     }
     return String(pageView.current?.ai?.checklist?.items.length ?? 0);
   }
@@ -86,7 +88,7 @@
     if (app.mainView !== "export-review") return;
     void exportOptions.current;
     void pageView.current?.ai;
-    void pageView.current?.ui_annotations;
+    void pageView.current?.browser_annotations;
     void tabsResource.active;
     void refreshPreview();
   });

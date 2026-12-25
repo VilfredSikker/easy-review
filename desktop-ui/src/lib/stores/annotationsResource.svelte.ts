@@ -1,5 +1,5 @@
 import { AiAsks } from "./aiAsks";
-import { AnnotationsAdapter, JOBS, annotationsKey, uiAnnotationsKey } from "./annotationsAdapter";
+import { AnnotationsAdapter, JOBS, annotationsKey, browserAnnotationsKey } from "./annotationsAdapter";
 import { AnnotationWrites } from "./annotationWrites";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
@@ -31,7 +31,7 @@ $effect.root(() => {
   $effect(() => {
     const key = tabsResource.activeKey;
     if (key === null) return;
-    const releases = [resources.show(annotationsKey(key)), resources.show(uiAnnotationsKey(key))];
+    const releases = [resources.show(annotationsKey(key)), resources.show(browserAnnotationsKey(key))];
     return () => {
       for (const release of releases) release();
     };

@@ -1,6 +1,5 @@
 export const GROUP_ARENA = "arena";
 export const GROUP_PROFILE = "profile";
-export const GROUP_ERP = "erp";
 export const GROUP_APP = "app";
 
 let filter: Set<string> | null = null;

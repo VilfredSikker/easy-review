@@ -15,6 +15,26 @@ pub struct BrowserEntry {
     pub generation: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sender {
+    Current { tab: TabKey, generation: u64 },
+    OldGeneration { tab: TabKey },
+    ClosedTab,
+    Unknown,
+}
+
+fn label_parts(label: &str) -> Option<(u64, u64)> {
+    let rest = label
+        .strip_prefix(REVIEW_BROWSER_LABEL_PREFIX)?
+        .strip_prefix('-')?;
+    let (key, generation) = rest.split_once('-')?;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    if !digits(key) || !digits(generation) {
+        return None;
+    }
+    Some((key.parse().ok()?, generation.parse().ok()?))
+}
+
 #[derive(Default)]
 struct Entries {
     by_key: HashMap<TabKey, BrowserEntry>,
@@ -90,6 +110,24 @@ impl BrowserRegistry {
             .map(|(key, entry)| (*key, entry.generation))
     }
 
+    pub fn sender(&self, label: &str) -> Sender {
+        let Some((key, _)) = label_parts(label) else {
+            return Sender::Unknown;
+        };
+        let entries = self.lock();
+        let Some((tab, entry)) = entries.by_key.iter().find(|(tab, _)| tab.get() == key) else {
+            return Sender::ClosedTab;
+        };
+        if entry.label == label {
+            Sender::Current {
+                tab: *tab,
+                generation: entry.generation,
+            }
+        } else {
+            Sender::OldGeneration { tab: *tab }
+        }
+    }
+
     pub fn keys(&self) -> Vec<TabKey> {
         self.lock().by_key.keys().copied().collect()
     }
@@ -163,6 +201,39 @@ mod tests {
         assert_eq!(registry.tab_for_label(&label), None);
         assert!(registry.remove(key).is_none());
         assert!(!registry.keys().contains(&key));
+    }
+
+    #[test]
+    fn a_sender_is_named_by_its_label_alone() {
+        let registry = BrowserRegistry::default();
+        let key = TabKey::next();
+        let old = registry.entry(key).label;
+        let current = registry.bump(key);
+        assert_eq!(
+            registry.sender(&current.label),
+            Sender::Current {
+                tab: key,
+                generation: current.generation
+            }
+        );
+        assert_eq!(registry.sender(&old), Sender::OldGeneration { tab: key });
+        registry.remove(key);
+        assert_eq!(registry.sender(&current.label), Sender::ClosedTab);
+        for label in [
+            "main",
+            "",
+            "review-browser",
+            "review-browser-",
+            "review-browser-1",
+            "review-browser-x-1",
+            "review-browser-1-",
+            "review-browser-1-2-3",
+            "review-browser-+1-2",
+            "review-browser-99999999999999999999999-1",
+            "xreview-browser-1-1",
+        ] {
+            assert_eq!(registry.sender(label), Sender::Unknown, "{label}");
+        }
     }
 
     #[test]

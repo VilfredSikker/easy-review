@@ -5,6 +5,7 @@
 //! from its own runtime and starts no workspace actor (ADR 0075).
 
 pub mod agent_text;
+pub mod browser_annotations;
 pub mod diagram_upload;
 pub mod item_commit;
 pub mod open_items;

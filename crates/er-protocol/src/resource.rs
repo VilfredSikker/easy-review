@@ -2,11 +2,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
-    AnnotationScreenshot, Annotations, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns,
-    AvailableBranches, AvailablePrs, Branches, DiffPaths, FileHunks, FilePreview, ImagePreview,
+    Annotations, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns, AvailableBranches, AvailablePrs,
+    Branches, BrowserAnnotationList, BrowserAsset, DiffPaths, FileHunks, FilePreview, ImagePreview,
     Inbox, Jobs, Log, Memory, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics,
     RepoSetup, ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed,
-    TabRow, TabView, TaskLog, UiAnnotations, Worktrees,
+    TabRow, TabView, TaskLog, Worktrees,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
@@ -74,8 +74,12 @@ pub enum ResourceKey {
     Annotations {
         tab: TabKey,
     },
-    UiAnnotations {
+    BrowserAnnotations {
         tab: TabKey,
+    },
+    BrowserAsset {
+        tab: TabKey,
+        asset_id: String,
     },
     Log {
         tab: TabKey,
@@ -89,10 +93,6 @@ pub enum ResourceKey {
     },
     ReviewRevisions {
         tab: TabKey,
-    },
-    AnnotationScreenshot {
-        tab: TabKey,
-        path: String,
     },
     ArenaEstimate {
         tab: TabKey,
@@ -155,13 +155,13 @@ pub enum Resource {
     ImagePreview(ImagePreview),
     DiffPaths(DiffPaths),
     Annotations(Box<Annotations>),
-    UiAnnotations(UiAnnotations),
+    BrowserAnnotations(BrowserAnnotationList),
+    BrowserAsset(BrowserAsset),
     Log(Box<Log>),
     Jobs(Jobs),
     TaskLog(TaskLog),
     ReviewJson(ReviewJson),
     ReviewRevisions(ReviewRevisions),
-    AnnotationScreenshot(AnnotationScreenshot),
     ArenaEstimate(ArenaEstimate),
     ArenaRuns(ArenaRuns),
     ArenaRun(ArenaRun),

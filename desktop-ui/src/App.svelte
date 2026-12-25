@@ -14,6 +14,8 @@
   import { followRunProgress } from "$lib/stores/arenaResource.svelte";
   import { startNotices, stopNotices } from "$lib/stores/noticeFeed.svelte";
   import { initKeyboard } from "$lib/stores/keyboard";
+  import { watchPageFocus } from "$lib/pageFocus";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import AppMark from "$lib/components/AppMark.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
@@ -58,7 +60,6 @@
   import { showFullWelcome as showFullWelcomeFor } from "$lib/welcomeVisibility";
   import { browser } from "$lib/stores/browser.svelte";
   import { resolveTabRoot } from "$lib/resolveTabRoot";
-  import { browserHide } from "$lib/stores/browserHost";
   import { installExternalLinkGuard } from "$lib/openExternalUrl";
   import { startWindowDrag } from "$lib/windowDrag";
   import { applyTheme } from "$lib/themes";
@@ -203,13 +204,8 @@
     !isSettingsView && (browserLayout === "split" || browserLayout === "fullscreen"),
   );
 
-  // Belt-and-suspenders: when the browser pane is closed in the UI, park every
-  // native child webview. BrowserView's onDestroy also hides, but unmount can
-  // race behind the layout command — a stale webview otherwise blocks modals/keys.
   $effect(() => {
-    if (!showBrowser) {
-      void browserHide();
-    }
+    if (!showBrowser) browser.concealPane();
   });
   let browserSplitRatio = $state(0.45);
   let resizingBrowserSplit = $state(false);
@@ -307,11 +303,17 @@
     void resources.start();
     startNotices();
     const cleanupKeyboard = initKeyboard();
+    const cleanupPageFocus = watchPageFocus(window, {
+      browserShown: () => browser.layout !== "hidden",
+      windowFocused: () => getCurrentWindow().isFocused(),
+      dismiss: () => refHighlight.closePopover(),
+    });
     const cleanupLinkGuard = installExternalLinkGuard();
     // A live run's progress reaches the arena page through `jobs`.
     const unlistenArena = followRunProgress(() => arena.onRevision());
     return () => {
       cleanupKeyboard();
+      cleanupPageFocus();
       cleanupLinkGuard();
       stopSwitchProfiler();
       resources.stop();

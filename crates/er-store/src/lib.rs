@@ -58,7 +58,6 @@ pub fn ignore_patterns() -> Vec<crate::registry::Pattern> {
         "flow-backups/**",
         "ui-annotations.json",
         "finding-promotions.json",
-        "browser-annotations.json",
         "browser-assets/**",
         ".lock",
         ".lease",

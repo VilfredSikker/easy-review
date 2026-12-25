@@ -121,7 +121,7 @@
   },
   "crates/er-desktop/src/browser_webview.rs": {
     "comment": {
-      "count": 16
+      "count": 7
     }
   },
   "crates/er-desktop/src/comment_tick.rs": {
@@ -231,7 +231,7 @@
   },
   "crates/er-desktop/src/resources/annotations.rs": {
     "comment": {
-      "count": 21
+      "count": 13
     }
   },
   "crates/er-desktop/src/resources/arena.rs": {
@@ -347,11 +347,6 @@
   "crates/er-desktop/src/resources/tick.rs": {
     "comment": {
       "count": 29
-    }
-  },
-  "crates/er-desktop/src/resources/ui_annotation_writes.rs": {
-    "comment": {
-      "count": 5
     }
   },
   "crates/er-desktop/src/revision_watcher.rs": {
@@ -507,11 +502,6 @@
   "crates/er-desktop/src/tests/the_split_files_are_gone.rs": {
     "comment": {
       "count": 3
-    }
-  },
-  "crates/er-desktop/src/tests/ui_annotation_write_tests.rs": {
-    "comment": {
-      "count": 4
     }
   },
   "crates/er-desktop/src/tests/workspace_key_tests.rs": {
@@ -1069,16 +1059,6 @@
       "count": 18
     }
   },
-  "crates/er-service/src/ui_annotations.rs": {
-    "comment": {
-      "count": 35
-    }
-  },
-  "crates/er-service/src/ui_annotations/tests.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
   "crates/er-service/src/uninstall.rs": {
     "comment": {
       "count": 45
@@ -1551,7 +1531,7 @@
   },
   "desktop-ui/src/App.svelte": {
     "comment": {
-      "count": 37
+      "count": 34
     }
   },
   "desktop-ui/src/app.css": {
@@ -1607,11 +1587,6 @@
   "desktop-ui/src/lib/arenaOverlayRefresh.ts": {
     "comment": {
       "count": 2
-    }
-  },
-  "desktop-ui/src/lib/browserPayload.ts": {
-    "comment": {
-      "count": 5
     }
   },
   "desktop-ui/src/lib/checkCounts.ts": {
@@ -1689,16 +1664,6 @@
       "count": 5
     }
   },
-  "desktop-ui/src/lib/components/AnnotationComposer.svelte": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/components/AnnotationOverlay.svelte": {
-    "comment": {
-      "count": 12
-    }
-  },
   "desktop-ui/src/lib/components/AppMark.svelte": {
     "comment": {
       "count": 8
@@ -1711,7 +1676,7 @@
   },
   "desktop-ui/src/lib/components/BrowserView.svelte": {
     "comment": {
-      "count": 13
+      "count": 8
     }
   },
   "desktop-ui/src/lib/components/ChecklistCard.svelte": {
@@ -2359,11 +2324,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/components/ui/ModalShell.svelte": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/composerPlacement.ts": {
     "comment": {
       "count": 33
@@ -2451,7 +2411,7 @@
   },
   "desktop-ui/src/lib/exportOptions.ts": {
     "comment": {
-      "count": 35
+      "count": 34
     }
   },
   "desktop-ui/src/lib/extToLang.ts": {
@@ -2646,7 +2606,7 @@
   },
   "desktop-ui/src/lib/pageTypes.ts": {
     "comment": {
-      "count": 280
+      "count": 278
     }
   },
   "desktop-ui/src/lib/paletteQuickActions.ts": {
@@ -2834,16 +2794,6 @@
       "count": 17
     }
   },
-  "desktop-ui/src/lib/screenshotLimit.test.ts": {
-    "comment": {
-      "count": 1
-    }
-  },
-  "desktop-ui/src/lib/screenshotLimit.ts": {
-    "comment": {
-      "count": 7
-    }
-  },
   "desktop-ui/src/lib/scrollThrottle.test.ts": {
     "comment": {
       "count": 5
@@ -3001,12 +2951,7 @@
   },
   "desktop-ui/src/lib/stores/browser.svelte.ts": {
     "comment": {
-      "count": 5
-    }
-  },
-  "desktop-ui/src/lib/stores/browserHost.ts": {
-    "comment": {
-      "count": 1
+      "count": 4
     }
   },
   "desktop-ui/src/lib/stores/browserUrl.ts": {
@@ -3126,7 +3071,7 @@
   },
   "desktop-ui/src/lib/stores/keyboard.ts": {
     "comment": {
-      "count": 33
+      "count": 32
     }
   },
   "desktop-ui/src/lib/stores/layoutPanelVisibility.ts": {
@@ -3142,11 +3087,6 @@
   "desktop-ui/src/lib/stores/lineCommits.svelte.ts": {
     "comment": {
       "count": 17
-    }
-  },
-  "desktop-ui/src/lib/stores/overlay.svelte.ts": {
-    "comment": {
-      "count": 7
     }
   },
   "desktop-ui/src/lib/stores/overviewCollapse.svelte.ts": {
@@ -3336,7 +3276,7 @@
   },
   "desktop-ui/src/lib/stores/slowCommands.test.ts": {
     "comment": {
-      "count": 13
+      "count": 11
     }
   },
   "desktop-ui/src/lib/stores/tabSeen.svelte.ts": {

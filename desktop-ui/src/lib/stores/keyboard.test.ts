@@ -26,10 +26,15 @@ const state = {
 };
 let visiblePath: string | null = null;
 
+let menuPick: { onmessage: (action: string) => void } | null = null;
 const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
-  invoke: async (cmd: string) => {
+  Channel: class {
+    onmessage: (action: string) => void = () => {};
+  },
+  invoke: async (cmd: string, args?: { onPick?: { onmessage: (action: string) => void } }) => {
+    if (cmd === "app_shortcuts_listen") menuPick = args?.onPick ?? null;
     calls.push(`invoke:${cmd}`);
     return { kind: "opened", target: "" };
   },
@@ -211,6 +216,7 @@ Object.assign(globalThis, {
     getSelection: () => null,
   },
   document: {
+    hasFocus: () => true,
     get activeElement() {
       return state.focusedField ? fieldEl : null;
     },
@@ -353,19 +359,53 @@ describe("modifier shortcuts", () => {
     });
   });
 
-  it("Cmd+B cycles the browser, but not from a field unless a modal is open", () => {
-    expect(press({ key: "b", metaKey: true }).calls).toEqual(["browser.cycleLayout"]);
-    expect(press({ key: "b", metaKey: true, inField: true }).calls).toEqual([]);
+  it("leaves Cmd+B, Cmd+Shift+B and Cmd+Shift+E to the app menu, unhandled, so they act once", () => {
+    for (const init of [
+      { key: "b", metaKey: true },
+      { key: "B", metaKey: true, shiftKey: true },
+      { key: "E", metaKey: true, shiftKey: true },
+    ]) {
+      expect(press(init)).toEqual({ calls: [], prevented: false });
+    }
+  });
+
+  it("runs the menu's pick through the same action as the key", () => {
+    calls.length = 0;
+    menuPick?.onmessage("browser-cycle");
+    menuPick?.onmessage("export-review");
+    menuPick?.onmessage("delete-everything");
+    expect(calls).toEqual(["browser.cycleLayout", "setMainView:export-review"]);
+  });
+
+  it("does nothing on the menu's Cmd+B while a field, the terminal or a contenteditable has focus", () => {
+    state.focusedField = true;
+    for (const field of [
+      { tagName: "INPUT", isContentEditable: false },
+      { tagName: "TEXTAREA", isContentEditable: false },
+      { tagName: "DIV", isContentEditable: true },
+    ]) {
+      Object.assign(fieldEl, field);
+      calls.length = 0;
+      menuPick?.onmessage("browser-cycle");
+      menuPick?.onmessage("browser-fullscreen");
+      expect(calls, field.tagName).toEqual([]);
+    }
+    Object.assign(fieldEl, { tagName: "INPUT", isContentEditable: false });
+  });
+
+  it("Ctrl+B cycles the browser, but not from a field unless a modal is open", () => {
+    expect(press({ key: "b", ctrlKey: true }).calls).toEqual(["browser.cycleLayout"]);
+    expect(press({ key: "b", ctrlKey: true, inField: true }).calls).toEqual([]);
     state.modalOpen = true;
-    expect(press({ key: "b", metaKey: true, inField: true }).calls).toEqual(["browser.cycleLayout"]);
+    expect(press({ key: "b", ctrlKey: true, inField: true }).calls).toEqual(["browser.cycleLayout"]);
   });
 
-  it("Cmd+Shift+B toggles fullscreen browser", () => {
-    expect(press({ key: "B", metaKey: true, shiftKey: true }).calls).toEqual(["browser.setLayout:fullscreen"]);
+  it("Ctrl+Shift+B toggles fullscreen browser", () => {
+    expect(press({ key: "B", ctrlKey: true, shiftKey: true }).calls).toEqual(["browser.setLayout:fullscreen"]);
   });
 
-  it("Cmd+Shift+E opens the export view", () => {
-    expect(press({ key: "e", metaKey: true, shiftKey: true }).calls).toEqual(["setMainView:export-review"]);
+  it("Ctrl+Shift+E opens the export view", () => {
+    expect(press({ key: "e", ctrlKey: true, shiftKey: true }).calls).toEqual(["setMainView:export-review"]);
   });
 
   it("Cmd+Shift+C copies the export, from a field too", () => {

@@ -67,6 +67,7 @@ pub fn act(overlay: &mut Overlay, action: OverlayAction, content: &TabContent) -
                 branch: &content.tab.current_branch,
                 ai: &content.ai.state,
                 er_dir: &content.context.er_dir,
+                published: Some(&content.browser.state),
             };
             let text = render(&source, &opts);
             let notice = format!("Copied review export ({} chars)", text.len());

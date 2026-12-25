@@ -13,6 +13,11 @@ use std::sync::{Arc, Mutex};
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 
+use er_protocol::BrowserDraftView;
+
+use crate::browser_drafts::{BrowserDrafts, CaptureTicket, DraftRefusal, HeldImage, OpenDraft};
+use crate::browser_nav::{NavEvent, NavState};
+
 /// Shared handle in `DesktopState`.
 pub type ViewStateHandle = Arc<Mutex<DesktopViewState>>;
 
@@ -26,11 +31,13 @@ pub struct DesktopViewState {
     /// written at, so `view(tab)` has a version per tab that never repeats.
     browser_clock: u64,
     browser_revisions: HashMap<TabKey, u64>,
+    navs: HashMap<TabKey, NavState>,
     /// Each tab's file filter on the service path, and the clock its writes
     /// move, which `diff(tab)`'s version adds so a filter change moves it.
     filters: HashMap<TabKey, TabFilter>,
     filter_clock: u64,
     modes_asked: HashMap<TabKey, DiffMode>,
+    drafts: BrowserDrafts,
 }
 
 impl DesktopViewState {
@@ -64,6 +71,27 @@ impl DesktopViewState {
         self.tabs.entry(key).or_default()
     }
 
+    pub fn nav(&self, key: TabKey) -> NavState {
+        self.navs.get(&key).cloned().unwrap_or_default()
+    }
+
+    pub fn apply_nav(&mut self, key: TabKey, generation: u64, event: NavEvent) -> Option<u64> {
+        let nav = self.navs.entry(key).or_default();
+        if !nav.apply(generation, event) {
+            return None;
+        }
+        self.drafts.follow_page(key, nav.generation, nav.document);
+        let page = nav
+            .committed_url
+            .clone()
+            .filter(|url| url.starts_with("http://") || url.starts_with("https://"));
+        let browser = self.browser_mut(key);
+        if let Some(page) = page {
+            browser.url = page;
+        }
+        Some(self.browser_revision(key))
+    }
+
     /// The tick `key`'s browser state was last written at; 0 when never.
     pub fn browser_revision(&self, key: TabKey) -> u64 {
         self.browser_revisions.get(&key).copied().unwrap_or(0)
@@ -81,8 +109,80 @@ impl DesktopViewState {
     pub fn retain_tabs(&mut self, live: &[TabKey]) {
         self.tabs.retain(|key, _| live.contains(key));
         self.browser_revisions.retain(|key, _| live.contains(key));
+        self.navs.retain(|key, _| live.contains(key));
         self.filters.retain(|key, _| live.contains(key));
         self.modes_asked.retain(|key, _| live.contains(key));
+        self.drafts.retain_tabs(live);
+    }
+
+    pub fn draft(&self, key: TabKey) -> Option<BrowserDraftView> {
+        self.drafts.get(key).cloned()
+    }
+
+    pub fn drafts(&self) -> &BrowserDrafts {
+        &self.drafts
+    }
+
+    pub fn open_draft(
+        &mut self,
+        key: TabKey,
+        open: OpenDraft,
+    ) -> Result<(BrowserDraftView, u64), DraftRefusal> {
+        let nav = self.nav(key);
+        let draft = self
+            .drafts
+            .open(
+                key,
+                (nav.generation, nav.document),
+                nav.committed_url.as_deref(),
+                open,
+            )?
+            .clone();
+        Ok((draft, self.touch(key)))
+    }
+
+    pub fn discard_draft(&mut self, key: TabKey, draft: &str) -> Option<u64> {
+        self.drafts.discard(key, draft).then(|| self.touch(key))
+    }
+
+    pub fn begin_capture(
+        &mut self,
+        key: TabKey,
+        draft: &str,
+        supported: bool,
+    ) -> Result<(Option<CaptureTicket>, u64), DraftRefusal> {
+        let ticket = self.drafts.begin_capture(key, draft, supported)?;
+        Ok((ticket, self.touch(key)))
+    }
+
+    pub fn finish_capture(
+        &mut self,
+        key: TabKey,
+        ticket: &CaptureTicket,
+        outcome: Result<HeldImage, String>,
+    ) -> Option<u64> {
+        self.drafts
+            .finish_capture(key, ticket, outcome)
+            .then(|| self.touch(key))
+    }
+
+    pub fn remove_draft_image(&mut self, key: TabKey, draft: &str) -> Option<u64> {
+        self.drafts
+            .remove_image(key, draft)
+            .then(|| self.touch(key))
+    }
+
+    pub fn draft_stored(&mut self, key: TabKey, stored: &BrowserDraftView) -> u64 {
+        if self.drafts.saved(key, stored) {
+            return self.touch(key);
+        }
+        self.browser_revision(key)
+    }
+
+    fn touch(&mut self, key: TabKey) -> u64 {
+        self.browser_clock += 1;
+        self.browser_revisions.insert(key, self.browser_clock);
+        self.browser_clock
     }
 
     pub fn ask_mode(&mut self, key: TabKey, mode: DiffMode) {
@@ -393,6 +493,81 @@ mod tests {
         });
         assert!(browser.annotate_mode && browser.show_tooltips);
         assert_eq!(browser.url, "http://localhost:5173/", "untouched");
+    }
+
+    #[test]
+    fn a_navigation_change_moves_the_tabs_view_version_and_its_saved_page() {
+        let (a, b) = (TabKey::next(), TabKey::next());
+        let mut view = DesktopViewState::default();
+        let page = "http://localhost:5173/landing.html";
+        let before = view.browser_revision(a);
+        let moved = view.apply_nav(
+            a,
+            1,
+            NavEvent::Requested {
+                url: "http://localhost:5173/redirect/chain".into(),
+            },
+        );
+        assert!(moved.is_some_and(|tick| tick > before), "{moved:?}");
+        assert_eq!(view.browser(a).url, "", "a request is not a page");
+        let committed = view.apply_nav(a, 1, NavEvent::Committed { url: page.into() });
+        assert_eq!(committed, Some(view.browser_revision(a)));
+        assert_eq!(view.browser(a).url, page);
+        assert_eq!(view.nav(a).committed_url.as_deref(), Some(page));
+        assert_eq!(
+            view.apply_nav(a, 1, NavEvent::Committed { url: page.into() })
+                .map(|_| ()),
+            Some(()),
+            "a second commit is a new document"
+        );
+        let tick = view.browser_revision(a);
+        assert_eq!(view.apply_nav(a, 1, NavEvent::Title { title: None }), None);
+        assert_eq!(view.browser_revision(a), tick, "no change, no new version");
+        assert_eq!(view.nav(b), NavState::default());
+        view.retain_tabs(&[b]);
+        assert_eq!(view.nav(a), NavState::default());
+    }
+
+    #[test]
+    fn a_draft_follows_its_document_and_each_change_moves_the_view_version() {
+        let tab = TabKey::next();
+        let mut view = DesktopViewState::default();
+        let page = "http://localhost:5173/form.html";
+        view.apply_nav(tab, 1, NavEvent::Committed { url: page.into() });
+        let nav = view.nav(tab);
+        let open = OpenDraft {
+            generation: nav.generation,
+            document: nav.document,
+            view: er_protocol::PaintedView::default(),
+            target: er_protocol::BrowserDraftTarget {
+                locator: None,
+                description: None,
+                rect: er_protocol::BrowserRect {
+                    left: 0.0,
+                    top: 0.0,
+                    width: 10.0,
+                    height: 10.0,
+                },
+                dom_context: None,
+                limitation: None,
+                viewport: er_protocol::BrowserSize {
+                    width: 800.0,
+                    height: 600.0,
+                },
+                scroll: None,
+            },
+            replace: false,
+        };
+        let before = view.browser_revision(tab);
+        let (draft, version) = view
+            .open_draft(tab, open)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(version > before);
+        assert_eq!(view.browser_revision(tab), version);
+        view.apply_nav(tab, 1, NavEvent::Finished { url: page.into() });
+        assert_eq!(view.draft(tab), Some(draft), "its own document loading");
+        view.apply_nav(tab, 1, NavEvent::Committed { url: page.into() });
+        assert_eq!(view.draft(tab), None, "the next document ends it");
     }
 
     #[test]

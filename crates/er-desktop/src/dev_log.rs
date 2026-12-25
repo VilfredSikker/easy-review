@@ -2,7 +2,7 @@
 
 use er_service::front_end::dev_log as engine;
 
-pub use engine::{enabled, shows_all, GROUP_APP, GROUP_ARENA, GROUP_ERP, GROUP_PROFILE};
+pub use engine::{enabled, shows_all, GROUP_APP, GROUP_ARENA, GROUP_PROFILE};
 
 /// Call once at process start (before `tauri::Builder`).
 pub fn init() {
@@ -45,9 +45,6 @@ fn log_target_group(target: &str) -> &'static str {
     if target.starts_with("er.profile") || target.contains("profile_log") {
         return GROUP_PROFILE;
     }
-    if target.starts_with("er.erp") || target.contains("browser_proxy") {
-        return GROUP_ERP;
-    }
     GROUP_APP
 }
 
@@ -69,7 +66,6 @@ mod tests {
     #[test]
     fn other_targets_still_fall_through_to_their_groups() {
         assert_eq!(log_target_group("er.arena"), GROUP_ARENA);
-        assert_eq!(log_target_group("er.erp"), GROUP_ERP);
         assert_eq!(log_target_group("er_desktop::commands"), GROUP_APP);
     }
 }

@@ -9,6 +9,10 @@ mod annotation_write_tests;
 mod annotations_resource_tests;
 mod arena_resource_tests;
 mod arena_wire_tests;
+mod browser_annotation_write_tests;
+mod browser_draft_capture_tests;
+mod browser_draft_tests;
+mod browser_messages_tests;
 mod capability_tests;
 mod content_route_tests;
 mod diff_command_tests;
@@ -37,7 +41,6 @@ mod tab_resource_tests;
 mod task_tests;
 mod terminal_tests;
 mod the_split_files_are_gone;
-mod ui_annotation_write_tests;
 mod watcher_tests;
 mod workspace_key_tests;
 
