@@ -18,6 +18,7 @@ pub enum JournalError {
     Store(StoreError),
     JournalDamaged(JournalDamage),
     Invalid(ActivityError),
+    NotDamaged,
 }
 
 impl std::fmt::Display for JournalDamage {
@@ -64,6 +65,10 @@ impl std::fmt::Display for JournalError {
                 "{damage}; no entry is written to it until a new journal is started"
             ),
             Self::Invalid(error) => write!(f, "{file}: {error}"),
+            Self::NotDamaged => write!(
+                f,
+                "{file} can be read, so it is kept; a new journal is started only over a damaged one"
+            ),
         }
     }
 }
@@ -153,6 +158,11 @@ pub fn append_journal_locked(
 pub fn start_new_journal(owner: &str, repo: &str, store: &ArtifactStore) -> Result<()> {
     let key = journal_key(owner, repo)?;
     let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
+    match strict(owner, repo, store.read(&key)?) {
+        Err(JournalError::JournalDamaged(_)) => {}
+        Err(error) => return Err(error),
+        Ok(_) => return Err(JournalError::NotDamaged),
+    }
     store.write_durable_locked(
         &guard,
         &key,

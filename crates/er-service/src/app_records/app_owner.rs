@@ -486,7 +486,11 @@ impl AppOwner {
 }
 
 impl AppOwner {
-    pub fn edit_memory(&self, remote: &str, edit: er_protocol::MemoryEdit) -> Result<(), String> {
+    pub fn edit_memory(
+        &self,
+        remote: &str,
+        edit: er_protocol::MemoryEdit,
+    ) -> Result<Option<String>, String> {
         SidebarOwner::memory(self, remote);
         crate::memory_page::edit_memory(remote, edit)
     }

@@ -1422,11 +1422,15 @@ impl ErMcp {
             .map_err(|e| McpError::internal_error(e.to_string(), None))?
             .map_err(|e| tool_err(format!("{e:#}")))?
         };
-        text_json(&json!({
+        let mut answer = json!({
             "project": project,
             "repo": format!("{owner}/{repo}"),
-            "proposed": proposed,
-        }))
+            "proposed": proposed.value,
+        });
+        if let Some(missed) = proposed.missed {
+            answer["journal"] = json!(missed);
+        }
+        text_json(&answer)
     }
 
     #[tool(description = "Pin, unpin, or list saved PRs and uploaded artifacts.")]

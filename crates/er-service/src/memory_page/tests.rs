@@ -298,3 +298,111 @@ fn an_agents_proposal_is_told_apart_from_a_persons_entry() {
         );
     });
 }
+
+fn journal() -> Vec<er_core::activity::ActivityEntry> {
+    crate::activity::tests::entries(&store(), "acme", "widgets")
+}
+
+#[test]
+fn each_memory_edit_is_journaled_as_the_user_and_a_refused_one_is_not() {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    in_storage(|_| {
+        edit_memory("acme/widgets", add("Prefer early returns")).unwrap();
+        let id = memory_resource("acme/widgets").entries[0].id.clone();
+        assert!(edit_memory("acme/widgets", add("   ")).is_err());
+        assert!(edit_memory(
+            "acme/widgets",
+            wire::MemoryEdit::Delete { id: "nope".into() }
+        )
+        .is_err());
+        let held = journal();
+        assert_eq!(held.len(), 1, "{held:#?}");
+        assert_eq!(held[0].area, ActivityArea::Memory);
+        assert_eq!(held[0].change.kind, "memory_added");
+        assert_eq!(held[0].change.subjects, std::slice::from_ref(&id));
+        assert_eq!(
+            held[0].trigger,
+            ActivityTrigger::User {
+                action: "add_memory".into()
+            }
+        );
+        assert_eq!(held[0].result, ActivityResult::Applied);
+        edit_memory(
+            "acme/widgets",
+            wire::MemoryEdit::SetEnabled {
+                id: id.clone(),
+                enabled: false,
+            },
+        )
+        .unwrap();
+        let held = journal();
+        assert_eq!(held.len(), 2);
+        assert_eq!(held[1].change.kind, "memory_disabled");
+        assert_eq!(
+            held[1].trigger,
+            ActivityTrigger::User {
+                action: "disable_memory".into()
+            }
+        );
+    });
+}
+
+#[test]
+fn dismiss_and_remember_is_journaled_as_kept() {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    in_storage(|ctx| {
+        seed_finding(ctx);
+        dismiss(
+            &er_git::CliGit,
+            ctx,
+            "f-1",
+            DispositionKind::Intentional,
+            Some("the caller checks it"),
+            true,
+        )
+        .unwrap();
+        let held = journal();
+        assert_eq!(held.len(), 1, "{held:#?}");
+        assert_eq!(held[0].area, ActivityArea::Memory);
+        assert_eq!(held[0].change.kind, "memory_added");
+        assert_eq!(
+            held[0].trigger,
+            ActivityTrigger::User {
+                action: "dismiss_finding".into()
+            }
+        );
+        assert_eq!(held[0].result, ActivityResult::Kept);
+    });
+}
+
+fn damage_journal() {
+    let key = er_store::kinds::activity::journal_key("acme", "widgets").unwrap();
+    let path = store().path(&key);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{ not json").unwrap();
+}
+
+#[test]
+fn an_edit_or_a_remembered_dismissal_reports_a_missed_journal_entry() {
+    in_storage(|ctx| {
+        assert_eq!(
+            edit_memory("acme/widgets", add("Prefer early returns")).unwrap(),
+            None
+        );
+        damage_journal();
+        let missed = edit_memory("acme/widgets", add("Keep SQL in one module")).unwrap();
+        assert!(missed.unwrap().contains("journal did not record"));
+        seed_finding(ctx);
+        let missed = dismiss(
+            &er_git::CliGit,
+            ctx,
+            "f-1",
+            DispositionKind::Intentional,
+            Some("the caller checks it"),
+            true,
+        )
+        .unwrap();
+        assert!(missed.unwrap().contains("journal did not record"));
+        assert_eq!(memory_resource("acme/widgets").entries.len(), 3);
+    });
+}

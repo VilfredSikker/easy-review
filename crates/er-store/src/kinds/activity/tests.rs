@@ -163,3 +163,50 @@ fn the_stored_ring_keeps_the_newest_entries() {
         vec!["newest"]
     );
 }
+
+#[test]
+fn a_new_journal_is_refused_over_a_readable_or_absent_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    assert!(matches!(
+        start_new_journal("northwind", "ledger", &store),
+        Err(JournalError::NotDamaged)
+    ));
+    append(&store, "posting").unwrap();
+    let before = std::fs::read(path(&store)).unwrap();
+    assert!(matches!(
+        start_new_journal("northwind", "ledger", &store),
+        Err(JournalError::NotDamaged)
+    ));
+    assert_eq!(std::fs::read(path(&store)).unwrap(), before);
+}
+
+#[test]
+fn a_ring_of_maximal_entries_fits_the_store_and_keeps_appending() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    let wide: String = std::iter::repeat_n('𝒜', er_core::agent_text::MAX_ID_CHARS - 8).collect();
+    let maximal = |n: usize| {
+        let subjects = (0..er_core::activity::MAX_SUBJECTS)
+            .map(|s| format!("{wide}{n:04}-{s:03}"))
+            .collect();
+        let mut entry = entry("posting");
+        entry.change = ActivityChange::new("doc_added", subjects);
+        entry.id = format!("j{n}");
+        entry
+    };
+    let mut full = ActivityJournal::empty("northwind/ledger");
+    full.entries = (0..er_core::activity::MAX_ENTRIES).map(maximal).collect();
+    full.append(maximal(0)).unwrap();
+    let key = journal_key("northwind", "ledger").unwrap();
+    let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT).unwrap();
+    store.write_durable_locked(&guard, &key, &full).unwrap();
+    let id = append_journal_locked(&store, &guard, "northwind", "ledger", maximal(1)).unwrap();
+    drop(guard);
+    let bytes = std::fs::metadata(path(&store)).unwrap().len();
+    assert!(bytes <= crate::MAX_ARTIFACT_BYTES, "{bytes}");
+    let journal = read_journal("northwind", "ledger", &store)
+        .unwrap()
+        .unwrap();
+    assert_eq!(journal.entries.last().unwrap().id, id);
+}

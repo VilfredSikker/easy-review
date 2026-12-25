@@ -12,6 +12,7 @@ pub const MAX_ENTRIES: usize = 1000;
 pub const MAX_SUBJECTS: usize = 50;
 pub const MAX_UNDO_BYTES: usize = 256 * 1024;
 pub const MAX_UNDO_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_JOURNAL_BYTES: usize = 8_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -266,6 +267,7 @@ impl ActivityJournal {
             id: "pending".to_string(),
             ..entry
         })?;
+        known_shape(&entry)?;
         entry.id = self.fresh_id();
         let id = entry.id.clone();
         self.entries.push(entry);
@@ -274,7 +276,29 @@ impl ActivityJournal {
             self.entries.drain(..evicted);
         }
         self.trim_undo();
+        self.trim_to_size();
         Ok(id)
+    }
+
+    pub fn stored_bytes(&self) -> usize {
+        let mut counter = ByteCount(0);
+        if serde_json::to_writer_pretty(&mut counter, self).is_err() {
+            return usize::MAX;
+        }
+        counter.0
+    }
+
+    fn trim_to_size(&mut self) {
+        loop {
+            let bytes = self.stored_bytes();
+            if bytes <= MAX_JOURNAL_BYTES || self.entries.len() <= 1 {
+                return;
+            }
+            let each = bytes / self.entries.len();
+            let over = (bytes - MAX_JOURNAL_BYTES).div_ceil(each.max(1));
+            let evicted = over.clamp(1, self.entries.len() - 1);
+            self.entries.drain(..evicted);
+        }
     }
 
     fn fresh_id(&self) -> String {
@@ -302,6 +326,45 @@ impl ActivityJournal {
             }
         }
     }
+}
+
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn known_shape(entry: &ActivityEntry) -> Result<(), ActivityError> {
+    let refuse = |what: &str| {
+        Err(invalid(
+            &entry.id,
+            format!("{what} is not one this build writes"),
+        ))
+    };
+    if matches!(entry.area, ActivityArea::Unknown(_)) {
+        return refuse("its area");
+    }
+    if matches!(entry.trigger, ActivityTrigger::Unknown(_)) {
+        return refuse("its trigger");
+    }
+    if matches!(entry.result, ActivityResult::Unknown(_)) {
+        return refuse("its result");
+    }
+    let undo_extra = entry
+        .undo
+        .as_ref()
+        .is_some_and(|undo| !undo.extra.is_empty());
+    if !entry.extra.is_empty() || !entry.change.extra.is_empty() || undo_extra {
+        return refuse("a field it carries");
+    }
+    Ok(())
 }
 
 fn invalid(id: &str, reason: impl fmt::Display) -> ActivityError {

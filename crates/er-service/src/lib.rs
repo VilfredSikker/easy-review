@@ -13,6 +13,7 @@
 //!
 //! See ADR 0067 for the crate graph and the actor's position in it.
 
+pub mod activity;
 mod actor;
 pub mod agent_jobs;
 mod ai_extras;

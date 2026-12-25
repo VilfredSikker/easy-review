@@ -7,6 +7,7 @@ use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::setup_digest::{setup_entry_id, SETUP_DIGEST_JSON_BEGIN, SETUP_DIGEST_JSON_END};
 use er_git::CliGit;
 use er_store::kinds::memory::load_memory;
+use er_store::kinds::memory::update_memory;
 use er_store::kinds::repo_profile::load_repo_profile;
 use std::collections::BTreeMap;
 use std::os::unix::process::ExitStatusExt;
@@ -784,5 +785,48 @@ fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Resul
         .instruction_files
         .iter()
         .any(|file| file.path == "AGENTS.md"));
+    Ok(())
+}
+
+#[test]
+fn a_setup_run_is_one_journal_entry_and_an_unchanged_rerun_adds_none() -> anyhow::Result<()> {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    assert_eq!(entry.area, ActivityArea::Setup);
+    assert_eq!(entry.change.kind, "setup_written");
+    assert_eq!(
+        entry.change.subjects,
+        [MEMORY_SUBJECT, PROFILE_SUBJECT, RISK_RULES_SUBJECT]
+    );
+    assert!(
+        matches!(&entry.trigger, ActivityTrigger::SetupRun { run } if run.starts_with("setup-"))
+    );
+    assert_eq!(entry.result, ActivityResult::Applied);
+    assert_eq!(setup(&fixture, &agent)?, SetupOutcome::Unchanged);
+    assert_eq!(
+        crate::activity::tests::entries(&store, OWNER, REPO).len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn clearing_an_earlier_not_now_is_journaled_with_the_run() -> anyhow::Result<()> {
+    use er_core::activity::ActivityTrigger;
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    er_store::kinds::setup_dismissal::record_setup_dismissal(OWNER, REPO, &store)?;
+    assert_eq!(setup(&fixture, &agent)?, SetupOutcome::Unchanged);
+    assert!(er_store::kinds::setup_dismissal::load_setup_dismissal(OWNER, REPO, &store).is_none());
+    let held = crate::activity::tests::entries(&store, OWNER, REPO);
+    assert_eq!(held.len(), 2, "{held:#?}");
+    assert_eq!(held[1].change.subjects, [DISMISSAL_SUBJECT]);
+    assert!(matches!(&held[1].trigger, ActivityTrigger::SetupRun { .. }));
     Ok(())
 }
