@@ -4,7 +4,7 @@ import { markOverviewRendered, reviewPageIsAvailable } from "./reviewPageAvailab
 import {
   currentReviewPage,
   reviewLayers,
-  setModeArgsFor,
+  ReviewPageSwitch,
   type ReviewLayers,
   type ReviewPage,
 } from "./reviewPageModel";
@@ -12,6 +12,12 @@ import {
 export type { ReviewPage };
 
 let overviewVisited = $state(false);
+
+const pageSwitch = new ReviewPageSwitch({
+  snap: () => pageView.current,
+  setMainView: (view) => app.setMainView(view),
+  setMode: (args) => app.cmd("set_mode", { ...args }),
+});
 
 /**
  * Overview / Tour / Diff for the active tab. Derived from `app.mainView` and
@@ -47,10 +53,6 @@ export const reviewPage = {
   },
 
   show(page: ReviewPage): void {
-    const snap = pageView.current;
-    if (!reviewPageIsAvailable(page)) return;
-    app.setMainView(page === "overview" ? "overview" : "diff");
-    const args = snap ? setModeArgsFor(page, snap) : null;
-    if (args) void app.cmd("set_mode", { ...args });
+    if (reviewPageIsAvailable(page)) pageSwitch.show(page);
   },
 };

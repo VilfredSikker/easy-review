@@ -63,6 +63,39 @@ export function setModeArgsFor(page: ReviewPage, snap: ModeView): SetModeArgs | 
   return { mode: "branch" };
 }
 
+export interface ReviewPageSwitchDeps {
+  snap: () => ModeView | null;
+  setMainView: (view: MainViewMode) => void;
+  setMode: (args: SetModeArgs) => Promise<void>;
+}
+
+interface ModeAsk {
+  tab: string | null;
+  mode: PageView["mode"];
+}
+
+export class ReviewPageSwitch {
+  private asked: ModeAsk | null = null;
+
+  constructor(private readonly deps: ReviewPageSwitchDeps) {}
+
+  show(page: ReviewPage): void {
+    const painted = this.deps.snap();
+    this.deps.setMainView(page === "overview" ? "overview" : "diff");
+    if (!painted) return;
+    const tab = reviewPageTabKey(painted);
+    const asked = this.asked?.tab === tab ? this.asked : null;
+    const snap = asked ? { ...painted, mode: asked.mode } : painted;
+    const args = setModeArgsFor(page, snap);
+    if (!args) return;
+    const ask: ModeAsk = { tab, mode: args.mode === "pr_diff" ? "pr" : args.mode };
+    this.asked = ask;
+    void this.deps.setMode(args).finally(() => {
+      if (this.asked === ask) this.asked = null;
+    });
+  }
+}
+
 /**
  * Identifies a tab across reorders and closes of its neighbours, which shift
  * `idx`. Two tabs on the same target share a key; they would also share a

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { PageView, TabSummary } from "../pageTypes";
 import {
   ReviewPageMemory,
+  ReviewPageSwitch,
   currentReviewPage,
   reviewLayers,
   reviewPageAvailable,
@@ -180,5 +181,79 @@ describe("reviewLayers", () => {
     for (const view of ["settings", "inbox", "export-review", "agent-output"] as const) {
       expect(reviewLayers(view, true)).toEqual({ diff: "absent", overview: "absent" });
     }
+  });
+});
+
+describe("ReviewPageSwitch", () => {
+  function harness(start: ModeSnap) {
+    let shown: ModeSnap = start;
+    const sent: unknown[] = [];
+    const landing: (() => void)[] = [];
+    const views: string[] = [];
+    const pages = new ReviewPageSwitch({
+      snap: () => shown,
+      setMainView: (view) => views.push(view),
+      setMode: (args) => {
+        sent.push(args);
+        return new Promise<void>((resolve) => landing.push(resolve));
+      },
+    });
+    return {
+      pages,
+      sent,
+      views,
+      paint: (over: Partial<ModeSnap>) => {
+        shown = { ...shown, ...over };
+      },
+      land: async () => {
+        landing.shift()?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      },
+    };
+  }
+
+  it("leaves a tour that has not painted yet when 3 follows 2 and 1", () => {
+    const h = harness(snap({ mode: "branch", tour: tour("branch") }));
+    h.pages.show("diff");
+    h.pages.show("tour");
+    h.pages.show("overview");
+    h.pages.show("diff");
+    expect(h.views).toEqual(["diff", "diff", "overview", "diff"]);
+    expect(h.sent).toEqual([{ mode: "tour" }, { mode: "branch" }]);
+  });
+
+  it("enters the tour again while the way back to the diff is in flight", async () => {
+    const h = harness(snap({ mode: "branch", tour: tour("branch") }));
+    h.pages.show("tour");
+    h.paint({ mode: "tour" });
+    await h.land();
+    h.pages.show("diff");
+    h.pages.show("tour");
+    expect(h.sent).toEqual([{ mode: "tour" }, { mode: "branch" }, { mode: "tour" }]);
+  });
+
+  it("leaves an unpainted PR tour for the PR diff", () => {
+    const h = harness(snap({ mode: "pr", tour: tour("pr"), detected_pr_number: 42 }));
+    h.pages.show("tour");
+    h.pages.show("diff");
+    expect(h.sent).toEqual([{ mode: "tour" }, { mode: "pr_diff", prNumber: 42 }]);
+  });
+
+  it("reads the painted mode once the switch has landed", async () => {
+    const h = harness(snap({ mode: "branch", tour: tour("branch") }));
+    h.pages.show("tour");
+    h.paint({ mode: "tour" });
+    await h.land();
+    h.pages.show("tour");
+    expect(h.sent).toEqual([{ mode: "tour" }]);
+  });
+
+  it("keeps an ask on the tab it was made on", () => {
+    const h = harness(snap({ mode: "branch", tour: tour("branch"), tabs: [tab({ is_active: true })] }));
+    h.pages.show("tour");
+    h.paint({ tabs: [tab({ branch: "ledger", is_active: true })] });
+    h.pages.show("diff");
+    expect(h.sent).toEqual([{ mode: "tour" }]);
   });
 });
