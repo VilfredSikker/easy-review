@@ -678,8 +678,16 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
     assert_wire(
         &ResourceKey::Analytics {
             remote: "acme/er".into(),
+            window_days: None,
         },
         r#"{"kind":"analytics","remote":"acme/er"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::Analytics {
+            remote: "acme/er".into(),
+            window_days: Some(30),
+        },
+        r#"{"kind":"analytics","remote":"acme/er","window_days":30}"#,
     )?;
     assert_wire(
         &Resource::Analytics(RepoAnalytics {
@@ -842,4 +850,129 @@ fn a_browser_view_without_the_isolation_flag_reads_as_not_isolated() {
         r#"{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0}}"#,
     );
     assert!(view.is_ok_and(|view| !view.annotation_input_isolated));
+}
+
+#[test]
+fn the_repo_home_keys_are_keyed_by_remote_and_root() -> serde_json::Result<()> {
+    assert_wire(
+        &ResourceKey::Knowledge {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+        },
+        r#"{"kind":"knowledge","remote":"northwind/ledger","root":"/r"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::Activity {
+            remote: "northwind/ledger".into(),
+        },
+        r#"{"kind":"activity","remote":"northwind/ledger"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::ArchMap {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+        },
+        r#"{"kind":"arch_map","remote":"northwind/ledger","root":"/r"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::ArchOverlay {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            pr: 12,
+        },
+        r#"{"kind":"arch_overlay","remote":"northwind/ledger","root":"/r","pr":12}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::RepoFindings {
+            remote: "northwind/ledger".into(),
+        },
+        r#"{"kind":"repo_findings","remote":"northwind/ledger"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::RepoHead { root: "/r".into() },
+        r#"{"kind":"repo_head","root":"/r"}"#,
+    )
+}
+
+#[test]
+fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result<()> {
+    use er_protocol::{Activity, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead};
+    assert_wire(
+        &Resource::Knowledge(Box::<Knowledge>::default()),
+        r#"{"kind":"knowledge","repo":"","docs":[],"pending":[],"staleThresholdPct":0,"head":null}"#,
+    )?;
+    assert_wire(
+        &Resource::Activity(Box::<Activity>::default()),
+        r#"{"kind":"activity","repo":"","entries":[],"byArea":[],"byTrigger":[],"damaged":false,"hasOlder":false}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchMap(Box::<ArchMap>::default()),
+        r#"{"kind":"arch_map","repo":"","root":"","commit":null,"runtime":"unknown","extracting":false,"error":null,"parts":[],"edges":[],"findings":[]}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchOverlay(Box::<ArchOverlay>::default()),
+        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"touched":[],"importing":[],"newEdges":[]}"#,
+    )?;
+    assert_wire(
+        &Resource::RepoFindings(RepoFindings::default()),
+        r#"{"kind":"repo_findings","repo":"","findings":[]}"#,
+    )?;
+    assert_wire(
+        &Resource::RepoHead(RepoHead::default()),
+        r#"{"kind":"repo_head","root":"","branch":null,"sha":null}"#,
+    )
+}
+
+#[test]
+fn the_repo_home_commands_are_tagged_and_camel_cased() -> serde_json::Result<()> {
+    use er_protocol::{KnowledgeEdit, MemoryProposalAction, RepoSetupSettingsPatch};
+    assert_wire(
+        &Command::KnowledgeEdit {
+            remote: "northwind/ledger".into(),
+            edit: KnowledgeEdit::KeepEdited {
+                pending_id: "p-1".into(),
+                body: "Ledger entries are append-only.".into(),
+            },
+        },
+        r#"{"kind":"knowledge_edit","remote":"northwind/ledger","edit":{"kind":"keep_edited","pendingId":"p-1","body":"Ledger entries are append-only."}}"#,
+    )?;
+    assert_wire(
+        &Command::ActivityPage {
+            remote: "northwind/ledger".into(),
+            before_id: "a-9".into(),
+        },
+        r#"{"kind":"activity_page","remote":"northwind/ledger","beforeId":"a-9"}"#,
+    )?;
+    assert_wire(
+        &Command::MemoryProposal {
+            remote: "northwind/ledger".into(),
+            action: MemoryProposalAction::KeepAllOwn,
+        },
+        r#"{"kind":"memory_proposal","remote":"northwind/ledger","action":{"kind":"keep_all_own"}}"#,
+    )?;
+    assert_wire(
+        &Command::CompareArch {
+            root: "/r".into(),
+            other_ref: "origin/release/v1.0.0".into(),
+        },
+        r#"{"kind":"compare_arch","root":"/r","otherRef":"origin/release/v1.0.0"}"#,
+    )?;
+    assert_wire(
+        &Command::RefreshKnowledge {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            doc_ids: vec!["d-1".into()],
+        },
+        r#"{"kind":"refresh_knowledge","remote":"northwind/ledger","root":"/r","docIds":["d-1"]}"#,
+    )?;
+    assert_wire(
+        &Command::SetRepoSetupSettings {
+            remote: "northwind/ledger".into(),
+            settings: RepoSetupSettingsPatch {
+                stale_threshold_pct: Some(40),
+                ..RepoSetupSettingsPatch::default()
+            },
+        },
+        r#"{"kind":"set_repo_setup_settings","remote":"northwind/ledger","settings":{"staleThresholdPct":40,"suggestOnInstructionFiles":null,"suggestOnOutOfDateDocs":null,"suggestOnFlaggedDocs":null}}"#,
+    )
 }

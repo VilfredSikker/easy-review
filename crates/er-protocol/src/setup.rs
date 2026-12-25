@@ -73,3 +73,12 @@ pub struct RepoSetupRiskRule {
     pub tier: String,
     pub label: Option<String>,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RepoSetupSettingsPatch {
+    pub stale_threshold_pct: Option<u32>,
+    pub suggest_on_instruction_files: Option<bool>,
+    pub suggest_on_out_of_date_docs: Option<bool>,
+    pub suggest_on_flagged_docs: Option<bool>,
+}

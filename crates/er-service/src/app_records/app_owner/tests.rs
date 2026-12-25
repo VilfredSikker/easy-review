@@ -933,7 +933,8 @@ fn analytics_moves_only_when_its_repo_bucket_moves() {
 
         assert!(changed.iter().any(|change| change.key
             == ResourceKey::Analytics {
-                remote: remote.to_string()
+                remote: remote.to_string(),
+                window_days: None,
             }));
         let (after, second) = owner.analytics(remote);
         assert!(after > before);

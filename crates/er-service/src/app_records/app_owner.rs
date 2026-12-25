@@ -617,6 +617,7 @@ impl SidebarOwner for AppOwner {
             (
                 ResourceKey::Analytics {
                     remote: remote.clone(),
+                    window_days: None,
                 },
                 stamped.version,
             )
@@ -710,7 +711,13 @@ impl Published {
             let version = self.stamp;
             self.analytics
                 .insert(remote.clone(), Stamped { version, value });
-            changed.push(moved(ResourceKey::Analytics { remote }, version));
+            changed.push(moved(
+                ResourceKey::Analytics {
+                    remote,
+                    window_days: None,
+                },
+                version,
+            ));
         }
     }
 

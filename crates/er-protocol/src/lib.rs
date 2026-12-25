@@ -1,7 +1,9 @@
 //! ADR 0072
 
+mod activity;
 mod analytics;
 mod annotations;
+mod arch;
 mod arena;
 mod browser_annotations;
 mod browser_draft;
@@ -14,11 +16,14 @@ mod direct;
 mod error;
 mod hunks;
 mod jobs;
+mod knowledge;
 mod log;
 mod memory;
 mod notice;
 mod pr;
 mod preview;
+mod repo_findings;
+mod repo_head;
 mod resource;
 mod reviewed;
 mod risk;
@@ -28,6 +33,10 @@ mod setup;
 mod sidebar;
 mod tabs;
 
+pub use activity::{
+    Activity, ActivityArea, ActivityAreaCount, ActivityChange, ActivityResult, ActivityRow,
+    ActivityTrigger, ActivityTriggerCount, ActivityTriggerKind,
+};
 pub use analytics::{
     CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
 };
@@ -38,6 +47,9 @@ pub use annotations::{
     ReviewRoundLine, StepBackCard, Thread, ThreadMessage, Tour, TourFile, TourPillar,
     TourRelatedFile, Triage, TriageGuard, TriagePriorityFile, TriageReviewUpdate,
     TriageSensitiveReason,
+};
+pub use arch::{
+    ArchEdge, ArchFinding, ArchFindingKind, ArchMap, ArchOverlay, ArchPart, ArchRuntime,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,
@@ -78,10 +90,14 @@ pub use direct::{
 pub use error::{ErError, ErErrorKind};
 pub use hunks::{FileHunks, Hunk, HunkLine};
 pub use jobs::{AiReplyJob, Jobs, ReviewFlowJob, TaskJob, TaskLog, TaskLogLine};
+pub use knowledge::{
+    Freshness, Knowledge, KnowledgeEdit, KnowledgePending, KnowledgePendingKind, KnowledgeRow,
+    KnowledgeSource,
+};
 pub use log::{
     CodeLine, Log, LogCommit, LogEntry, LogEvent, LogEventKind, LogItem, LogItemKind, LogStatus,
 };
-pub use memory::{Memory, MemoryEdit, MemoryRow, MemorySource};
+pub use memory::{Memory, MemoryEdit, MemoryProposalAction, MemoryRow, MemorySource};
 pub use notice::{Notice, NoticeLevel};
 pub use pr::{
     CheckRun, FailedCheck, GithubStatus, MergeMethod, PendingReview, PendingReviewComment,
@@ -89,6 +105,8 @@ pub use pr::{
     StatusComment, StatusReview, StatusReviewer, TabPr,
 };
 pub use preview::{DiffPaths, FilePreview, ImagePreview};
+pub use repo_findings::{RepoFindingRow, RepoFindings};
+pub use repo_head::RepoHead;
 pub use resource::{
     Resource, ResourceChanged, ResourceKey, ResourceVersion, TabKey, Tabs, Versioned,
 };
@@ -101,7 +119,8 @@ pub use settings::{
     UninstallOptions, UninstallPreview, UninstallTarget,
 };
 pub use setup::{
-    RepoSetup, RepoSetupMemory, RepoSetupPlan, RepoSetupRiskRule, RepoSetupStatus, RepoSetupSummary,
+    RepoSetup, RepoSetupMemory, RepoSetupPlan, RepoSetupRiskRule, RepoSetupSettingsPatch,
+    RepoSetupStatus, RepoSetupSummary,
 };
 pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,

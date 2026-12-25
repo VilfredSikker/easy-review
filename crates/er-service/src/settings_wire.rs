@@ -297,7 +297,18 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::RemovePendingReviewComment { .. }
         | wire::Command::SubmitPendingReview { .. }
         | wire::Command::RunGithubPrAction { .. }
-        | wire::Command::ReviewFlow { .. }) => return Err(Box::new(other)),
+        | wire::Command::ReviewFlow { .. }
+        | wire::Command::KnowledgeEdit { .. }
+        | wire::Command::ActivityPage { .. }
+        | wire::Command::MemoryProposal { .. }
+        | wire::Command::RunMemoryCondenseFor { .. }
+        | wire::Command::ExtractArch { .. }
+        | wire::Command::ImportArch { .. }
+        | wire::Command::CompareArch { .. }
+        | wire::Command::RefreshKnowledge { .. }
+        | wire::Command::UndoSetupRun { .. }
+        | wire::Command::SetRepoSetupSettings { .. }
+        | wire::Command::ResetJournal { .. }) => return Err(Box::new(other)),
     })
 }
 
