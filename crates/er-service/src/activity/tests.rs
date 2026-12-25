@@ -162,8 +162,14 @@ fn a_journaled_write_is_refused_under_a_bucket_lock_and_writes_nothing() {
         },
     );
     assert!(result.is_err());
-    let missed =
-        journal_risk_rules(&store, "northwind", "ledger", user("rank_importance")).unwrap();
+    let missed = journal_risk_rules(
+        &store,
+        "northwind",
+        "ledger",
+        user("rank_importance"),
+        Vec::new(),
+    )
+    .unwrap();
     assert!(!missed.contains(&*dir.path().to_string_lossy()), "{missed}");
     drop(guard);
     assert!(er_store::kinds::memory::load_memory("northwind", "ledger", &store).is_none());
@@ -174,7 +180,14 @@ fn a_journaled_write_is_refused_under_a_bucket_lock_and_writes_nothing() {
 fn a_risk_rule_write_is_journaled_as_setup() {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
-    assert!(journal_risk_rules(&store, "northwind", "ledger", user("rank_importance")).is_none());
+    assert!(journal_risk_rules(
+        &store,
+        "northwind",
+        "ledger",
+        user("rank_importance"),
+        Vec::new()
+    )
+    .is_none());
     let entry = only_entry(&store, "northwind", "ledger");
     assert_eq!(entry.area, ActivityArea::Setup);
     assert_eq!(entry.change.kind, "risk_rules_written");
@@ -189,7 +202,13 @@ fn a_new_journal_is_started_only_over_a_damaged_one() {
     er_store::root::with_test_storage_root(dir.path(), || {
         let store = er_store::layout::store();
         assert!(start_new_journal("northwind/ledger").is_err());
-        journal_risk_rules(&store, "northwind", "ledger", user("rank_importance"));
+        journal_risk_rules(
+            &store,
+            "northwind",
+            "ledger",
+            user("rank_importance"),
+            Vec::new(),
+        );
         let error = start_new_journal("northwind/ledger").unwrap_err();
         assert!(error.contains("only over a damaged one"), "{error}");
         assert_eq!(entries(&store, "northwind", "ledger").len(), 1);

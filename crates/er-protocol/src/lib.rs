@@ -120,8 +120,9 @@ pub use settings::{
     UninstallOptions, UninstallPreview, UninstallTarget,
 };
 pub use setup::{
-    RepoSetup, RepoSetupMemory, RepoSetupPlan, RepoSetupRiskRule, RepoSetupSettingsPatch,
-    RepoSetupStatus, RepoSetupSummary,
+    RepoSetup, RepoSetupInstruction, RepoSetupInstructionStatus, RepoSetupMemory, RepoSetupPlan,
+    RepoSetupRiskRule, RepoSetupSettingsPatch, RepoSetupStatus, RepoSetupSummary, SetupRunStep,
+    SetupRunSummary, SetupStepResult,
 };
 pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,
