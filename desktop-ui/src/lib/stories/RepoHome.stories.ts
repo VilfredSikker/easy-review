@@ -27,6 +27,8 @@ const current: RepoSetup = {
   plan: null,
   taskId: null,
   summary: null,
+  lastRun: null,
+  instructions: [],
 };
 
 const meta = {

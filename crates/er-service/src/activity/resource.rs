@@ -103,17 +103,7 @@ fn row(entry: &ActivityEntry) -> Option<(wire::ActivityTriggerKind, wire::Activi
         ActivityArea::Unknown(_) => return None,
     };
     let (kind, trigger) = trigger(&entry.trigger)?;
-    let result = match entry.result {
-        ActivityResult::Applied => wire::ActivityResult::Applied,
-        ActivityResult::Waiting => wire::ActivityResult::Waiting,
-        ActivityResult::Kept => wire::ActivityResult::Kept,
-        ActivityResult::KeptAfterEdit => wire::ActivityResult::KeptAfterEdit,
-        ActivityResult::Rejected => wire::ActivityResult::Rejected,
-        ActivityResult::MarkedOutOfDate => wire::ActivityResult::MarkedOutOfDate,
-        ActivityResult::Undone => wire::ActivityResult::Undone,
-        ActivityResult::Invalid => wire::ActivityResult::Invalid,
-        ActivityResult::Unknown(_) => return None,
-    };
+    let result = wire_result(&entry.result)?;
     let row = wire::ActivityRow {
         id: entry.id.clone(),
         at: entry.at.clone(),
@@ -127,6 +117,20 @@ fn row(entry: &ActivityEntry) -> Option<(wire::ActivityTriggerKind, wire::Activi
         can_undo: entry.undo.is_some() && result != wire::ActivityResult::Undone,
     };
     Some((kind, row))
+}
+
+pub(crate) fn wire_result(result: &ActivityResult) -> Option<wire::ActivityResult> {
+    Some(match result {
+        ActivityResult::Applied => wire::ActivityResult::Applied,
+        ActivityResult::Waiting => wire::ActivityResult::Waiting,
+        ActivityResult::Kept => wire::ActivityResult::Kept,
+        ActivityResult::KeptAfterEdit => wire::ActivityResult::KeptAfterEdit,
+        ActivityResult::Rejected => wire::ActivityResult::Rejected,
+        ActivityResult::MarkedOutOfDate => wire::ActivityResult::MarkedOutOfDate,
+        ActivityResult::Undone => wire::ActivityResult::Undone,
+        ActivityResult::Invalid => wire::ActivityResult::Invalid,
+        ActivityResult::Unknown(_) => return None,
+    })
 }
 
 fn trigger(

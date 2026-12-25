@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use er_agent::jobs::{JobSink, LocalJobSink};
 use er_agent::prompts::SETUP_TASK_KIND;
+use er_core::activity::{ActivityArea, ActivityEntry, ActivityTrigger, StepResult};
 use er_core::memory::{MemoryOrigin, MemorySource};
 use er_core::repo_profile::{RepoProfile, SetupStaleness, StaleFiles};
 use er_github::ports::Ports;
@@ -30,6 +31,7 @@ pub struct SetupFacts {
     pub staleness: SetupStaleness,
     pub dismissed: bool,
     pub summary: Option<wire::RepoSetupSummary>,
+    pub last_run: Option<wire::SetupRunSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,12 +323,95 @@ fn facts(ports: &Ports, root: &str) -> anyhow::Result<SetupFacts> {
     let summary = load_repo_profile(&request.owner, &request.repo, &store)
         .map(|profile| summary(ports, &store, request, &profile));
     let dismissed = load_setup_dismissal(&request.owner, &request.repo, &store).is_some();
+    let last_run = last_run(&store, &request.owner, &request.repo);
     Ok(SetupFacts {
         plan,
         staleness,
         dismissed,
         summary,
+        last_run,
     })
+}
+
+pub fn last_run(store: &ArtifactStore, owner: &str, repo: &str) -> Option<wire::SetupRunSummary> {
+    let journal = er_store::kinds::activity::load_journal(owner, repo, store)?;
+    journal.entries.iter().rev().find_map(run_summary)
+}
+
+fn run_summary(entry: &ActivityEntry) -> Option<wire::SetupRunSummary> {
+    let ActivityTrigger::SetupRun { run } = &entry.trigger else {
+        return None;
+    };
+    if entry.area != ActivityArea::Setup {
+        return None;
+    }
+    Some(wire::SetupRunSummary {
+        run_id: run.clone(),
+        entry_id: entry.id.clone(),
+        at: entry.at.clone(),
+        result: crate::activity::resource::wire_result(&entry.result)?,
+        wrote: entry.change.subjects.clone(),
+        steps: entry
+            .steps
+            .iter()
+            .filter_map(|step| {
+                let result = match step.result {
+                    StepResult::Done => wire::SetupStepResult::Done,
+                    StepResult::Unchanged => wire::SetupStepResult::Unchanged,
+                    StepResult::Skipped => wire::SetupStepResult::Skipped,
+                    StepResult::Failed => wire::SetupStepResult::Failed,
+                    StepResult::Unknown(_) => return None,
+                };
+                Some(wire::SetupRunStep {
+                    step: step.step.clone(),
+                    agent: step.agent.clone(),
+                    wrote: step.wrote.clone(),
+                    took_ms: step.took_ms,
+                    result,
+                })
+            })
+            .collect(),
+    })
+}
+
+fn instructions(facts: &SetupFacts) -> Vec<wire::RepoSetupInstruction> {
+    use wire::RepoSetupInstructionStatus as Status;
+    let stale = match &facts.staleness {
+        SetupStaleness::Stale(stale) => Some(stale),
+        SetupStaleness::NeverSetUp | SetupStaleness::Current => None,
+    };
+    let never = matches!(facts.staleness, SetupStaleness::NeverSetUp);
+    let named = |list: Option<&Vec<String>>, path: &str| {
+        list.is_some_and(|list| list.iter().any(|p| p == path))
+    };
+    let mut held: Vec<wire::RepoSetupInstruction> = facts
+        .plan
+        .instruction_files
+        .iter()
+        .chain(&facts.plan.left_out)
+        .map(|path| wire::RepoSetupInstruction {
+            path: path.clone(),
+            status: if never || named(stale.map(|s| &s.added), path) {
+                Status::Added
+            } else if named(stale.map(|s| &s.changed), path) {
+                Status::Changed
+            } else {
+                Status::Current
+            },
+        })
+        .collect();
+    held.extend(
+        stale
+            .map(|stale| stale.removed.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|path| wire::RepoSetupInstruction {
+                path,
+                status: Status::Removed,
+            }),
+    );
+    held.sort_by(|a, b| a.path.cmp(&b.path));
+    held
 }
 
 fn summary(
@@ -409,6 +494,8 @@ pub fn view(root: &str, state: Option<&RepoSetupState>) -> wire::RepoSetup {
         plan: facts.map(plan_wire),
         task_id,
         summary: facts.and_then(|facts| facts.summary.clone()),
+        last_run: facts.and_then(|facts| facts.last_run.clone()),
+        instructions: facts.map(instructions).unwrap_or_default(),
     }
 }
 

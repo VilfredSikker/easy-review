@@ -10,6 +10,7 @@ use std::fmt;
 
 pub const MAX_ENTRIES: usize = 1000;
 pub const MAX_SUBJECTS: usize = 50;
+pub const MAX_STEPS: usize = 20;
 pub const MAX_UNDO_BYTES: usize = 256 * 1024;
 pub const MAX_UNDO_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_JOURNAL_BYTES: usize = 8_000_000;
@@ -87,6 +88,43 @@ pub enum ActivityResult {
     Unknown(Value),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StepResult {
+    Done,
+    Unchanged,
+    Skipped,
+    Failed,
+    #[serde(untagged)]
+    Unknown(Value),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ActivityStep {
+    pub step: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub wrote: Vec<String>,
+    pub took_ms: u64,
+    pub result: StepResult,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl ActivityStep {
+    pub fn new(step: impl Into<String>, agent: Option<String>, result: StepResult) -> Self {
+        Self {
+            step: step.into(),
+            agent,
+            wrote: Vec::new(),
+            took_ms: 0,
+            result,
+            extra: Map::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UndoSnapshot {
     #[serde(default)]
@@ -103,6 +141,8 @@ pub struct ActivityEntry {
     pub change: ActivityChange,
     pub trigger: ActivityTrigger,
     pub result: ActivityResult,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ActivityStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<UndoSnapshot>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -127,6 +167,7 @@ impl ActivityEntry {
             change,
             trigger,
             result,
+            steps: Vec::new(),
             undo: None,
             undo_dropped: false,
             written_hash: None,
@@ -364,6 +405,14 @@ fn known_shape(entry: &ActivityEntry) -> Result<(), ActivityError> {
     if !entry.extra.is_empty() || !entry.change.extra.is_empty() || undo_extra {
         return refuse("a field it carries");
     }
+    for step in &entry.steps {
+        if matches!(step.result, StepResult::Unknown(_)) {
+            return refuse("a step's result");
+        }
+        if !step.extra.is_empty() {
+            return refuse("a field a step carries");
+        }
+    }
     Ok(())
 }
 
@@ -405,6 +454,25 @@ fn clean_trigger(trigger: ActivityTrigger) -> anyhow::Result<ActivityTrigger> {
     })
 }
 
+fn clean_step(step: ActivityStep) -> anyhow::Result<ActivityStep> {
+    if step.wrote.len() > MAX_SUBJECTS {
+        anyhow::bail!(
+            "a step wrote {} subjects; the limit is {MAX_SUBJECTS}",
+            step.wrote.len()
+        );
+    }
+    Ok(ActivityStep {
+        step: label(&step.step)?,
+        agent: step.agent.as_deref().map(label).transpose()?,
+        wrote: step
+            .wrote
+            .iter()
+            .map(|subject| label(subject))
+            .collect::<anyhow::Result<_>>()?,
+        ..step
+    })
+}
+
 pub fn clean_entry(mut entry: ActivityEntry) -> Result<ActivityEntry, ActivityError> {
     let at = entry.id.clone();
     let bad = |reason: anyhow::Error| invalid(&at, reason);
@@ -436,6 +504,17 @@ pub fn clean_entry(mut entry: ActivityEntry) -> Result<ActivityEntry, ActivityEr
         .collect::<anyhow::Result<_>>()
         .map_err(bad)?;
     entry.trigger = clean_trigger(entry.trigger).map_err(bad)?;
+    if entry.steps.len() > MAX_STEPS {
+        return Err(invalid(
+            &at,
+            format!("{} steps; the limit is {MAX_STEPS}", entry.steps.len()),
+        ));
+    }
+    entry.steps = std::mem::take(&mut entry.steps)
+        .into_iter()
+        .map(clean_step)
+        .collect::<anyhow::Result<_>>()
+        .map_err(bad)?;
     entry.written_hash = entry
         .written_hash
         .as_deref()
