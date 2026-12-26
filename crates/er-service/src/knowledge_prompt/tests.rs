@@ -170,7 +170,7 @@ fn an_out_of_date_doc_is_labelled_in_the_prompt_and_in_the_read_tally() {
         assert!(context
             .knowledge()
             .unwrap()
-            .contains("### Doc 1 (may be out of date)\n"));
+            .contains(&format!("### Doc 1, id `{id}` (may be out of date)\n")));
         context.record_reads(Some(42), "review_flow");
         let tallies = reads();
         assert_eq!(tallies.len(), 1);

@@ -414,8 +414,32 @@ mod tests {
         );
         assert!(prompt.contains("> Covers in this diff: src/ledger/post.rs"));
         assert!(prompt.contains(
-            "### Doc 2 (may be out of date)\n<<<ER_KNOWLEDGE_BEGIN>>>\n> Month-end close"
+            "### Doc 2, id `doc-close` (may be out of date)\n<<<ER_KNOWLEDGE_BEGIN>>>\n> Month-end close"
         ));
-        assert!(prompt.contains("### Doc 1\n<<<ER_KNOWLEDGE_BEGIN>>>\n> How postings balance"));
+        assert!(prompt.contains(
+            "### Doc 1, id `doc-posting`\n<<<ER_KNOWLEDGE_BEGIN>>>\n> How postings balance"
+        ));
+    }
+
+    #[test]
+    fn a_finder_offers_proposals_above_the_doc_ids_it_points_to() {
+        let knowledge = knowledge();
+        let finder = review_flow_finder_prompt(&FinderPromptInputs {
+            lens: "security",
+            scope: "branch",
+            er_dir: "/er",
+            base_branch: "main",
+            branch_ref: "feat",
+            diff_hash: HASH,
+            reviewed_ref_note: NOTE,
+            context: RepoSections {
+                memory: MEMORY,
+                knowledge: Some(&knowledge),
+            },
+            changes_only: None,
+        });
+        let proposals = finder.find(er_core::proposals::PROPOSALS_FILE).unwrap();
+        let doc_id = finder.find("### Doc 1, id `doc-posting`").unwrap();
+        assert!(proposals < doc_id, "{finder}");
     }
 }
