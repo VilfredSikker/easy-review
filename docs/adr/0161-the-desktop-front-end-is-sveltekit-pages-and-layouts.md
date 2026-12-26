@@ -133,8 +133,10 @@ layout exists, so the in-app dev log cannot wait for the backend's context.
 The client hook (`desktop-ui/src/hooks.client.ts`) installs a bounded buffer
 of 200 entries that writes to the plugin log at once; the root layout attaches
 the backend's log to it, which drains the buffer and forwards from then on.
-The buffer is held in one module variable with a scoped disable. The
-alternative was losing errors thrown before the first mount.
+The buffer is held in one plain module variable in
+`desktop-ui/src/lib/devlog/bootLog.ts`, which `er/no-module-state` covers and
+does not flag, because it is not reactive state. The alternative was losing
+errors thrown before the first mount.
 
 ## The effect ledger
 

@@ -28,10 +28,19 @@ describe("the route follower in the built app", () => {
     expect(app.errors).toEqual([]);
   });
 
-  it("stays on / while the active tab's page has no route yet", async () => {
+  it("replaces / with the active tab's Overview, drawn by the review block", async () => {
     app = await openApp(browser, server, "/", { scenario: { files: 3, lines: 2, tabs: 1 } });
+    await app.page.waitForURL(server.url("/pr/1/overview"));
     await app.page.locator('[data-testid="review-layer-overview"]').waitFor();
-    expect(new URL(app.page.url()).pathname).toBe("/");
+    expect(await app.page.evaluate(() => history.length)).toBe(2);
+    expect(app.errors).toEqual([]);
+  });
+
+  it("follows a tab the service selects on its own, keeping the page", async () => {
+    app = await openApp(browser, server, "/", { scenario: { files: 3, lines: 2, tabs: 2 } });
+    await app.page.waitForURL(server.url("/pr/1/overview"));
+    await app.page.evaluate(() => (Reflect.get(window, "__fakeServiceSelect") as (key: number) => void)(2));
+    await app.page.waitForURL(server.url("/pr/2/overview"));
     expect(app.errors).toEqual([]);
   });
 });

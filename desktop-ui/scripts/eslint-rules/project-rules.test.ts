@@ -63,7 +63,7 @@ describe("SvelteKit imports", () => {
     const code = script(imports("$app/navigation", "afterNavigate"));
     expect(await rules(code, "src/routes/+layout.svelte")).not.toContain("no-restricted-imports");
     expect(await rules(code, "src/routes/welcome/+page.svelte")).toContain("no-restricted-imports");
-    expect(await rules(code, "src/App.svelte")).toContain("no-restricted-imports");
+    expect(await rules(code, "src/lib/components/EmptyState.svelte")).toContain("no-restricted-imports");
   });
 
   it("bans the load functions, the root layout included", async () => {

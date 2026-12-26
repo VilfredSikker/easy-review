@@ -249,6 +249,7 @@ export default tseslint.config(
       "src/routes/**",
       "src/lib/nav/**",
       "src/lib/backend/**",
+      "src/lib/devlog/**",
       "src/lib/components/repoHome/**",
     ],
     rules: {

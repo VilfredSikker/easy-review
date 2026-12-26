@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { Project } from "$lib/protocol/generated/Project";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
+import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { RouteFollower, tabIdentity } from "./routeFollower";
 import type { AppRoute } from "./routes";
 import { fakeHistory } from "./testSupport";
@@ -32,17 +34,34 @@ const project = (id: string, over: Partial<Project> = {}): Project => ({
   ...over,
 });
 
+const push = (tabs: TabRow[], active: number | null, version = 10): Versioned<Resource> => ({
+  key: { kind: "tabs" },
+  version,
+  value: { kind: "tabs", tabs, active },
+});
+
 interface Setup {
   tabs?: TabRow[];
   active?: number | null;
   projects?: Project[];
   served?: (route: AppRoute) => boolean;
   refuse?: boolean;
+  hold?: boolean;
+  selectVersion?: number | null;
 }
 
-function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = () => true, refuse = false }: Setup = {}) {
+function start({
+  tabs = [row(1), row(2)],
+  active = 1,
+  projects = [],
+  served = () => true,
+  refuse = false,
+  hold = false,
+  selectVersion = 5,
+}: Setup = {}) {
   const h = fakeHistory();
   const sent: Command[] = [];
+  let release = () => {};
   const toasts: string[] = [];
   const load = async (key: ResourceKey): Promise<Resource | undefined> => {
     if (key.kind === "tabs") return { kind: "tabs", tabs, active };
@@ -52,9 +71,15 @@ function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = ()
   const follower = new RouteFollower({
     nav: h.nav,
     resources: { load },
-    send: async (command) => {
+    send: async (command): Promise<Ack> => {
       sent.push(command);
+      if (hold) await new Promise<void>((done) => (release = done));
       if (refuse) throw new Error("no such tab");
+      const changed =
+        command.kind === "select_tab" && selectVersion !== null
+          ? [{ key: { kind: "tabs" } as const, version: selectVersion }]
+          : [];
+      return { changed, created: null };
     },
     toasts: { error: (text) => toasts.push(text) },
     served,
@@ -65,7 +90,11 @@ function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = ()
     h.show(route);
     await settle();
   };
-  return { h, follower, sent, toasts, show, settle };
+  const resolveSend = async () => {
+    release();
+    await settle();
+  };
+  return { h, follower, sent, toasts, show, settle, resolveSend };
 }
 
 describe("RouteFollower", () => {
@@ -155,5 +184,139 @@ describe("RouteFollower", () => {
     await settle();
     expect(toasts).toEqual([]);
     expect(h.gone).toEqual([]);
+  });
+
+  it("follows the service's active tab on a tab route and keeps the page", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "diff", tab: 1 });
+    follower.accepted(push([row(1), row(2)], 2));
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
+  });
+
+  it("ignores pushes for another tab until its own select resolves", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted(push([row(1), row(2)], 1, 4));
+    expect(follower.pendingSelect).toBe(2);
+    expect(h.gone.length).toBe(before);
+    await resolveSend();
+    follower.accepted(push([row(1), row(2)], 2));
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+    follower.accepted(push([row(1), row(2)], 1));
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("follows the first push after select resolves even when the service has moved on", async () => {
+    const { h, follower, show } = start({ tabs: [row(1), row(2), row(3)] });
+    h.expecting({ to: "diff", tab: 3 });
+    await show({ to: "diff", tab: 2 });
+    expect(follower.pendingSelect).toBe(2);
+    follower.accepted(push([row(1), row(2), row(3)], 3));
+    expect(follower.pendingSelect).toBeNull();
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/3/diff", replace: true });
+  });
+
+  it("ignores an older push that lands after select resolves", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: 7 });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    await resolveSend();
+    follower.accepted(push([row(1), row(2)], 1, 6));
+    await Promise.resolve();
+    expect(follower.pendingSelect).toBe(2);
+    expect(h.gone.length).toBe(before);
+    follower.accepted(push([row(1), row(2)], 2, 7));
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+  });
+
+  it("clears the pending select when its version landed before select resolved", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: 7 });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted(push([row(1), row(2)], 2, 7));
+    expect(follower.pendingSelect).toBe(2);
+    await resolveSend();
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+    follower.accepted(push([row(1), row(2)], 1, 8));
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("keeps waiting when only an older version landed before select resolved", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: 7 });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted(push([row(1), row(2)], 1, 6));
+    await resolveSend();
+    expect(follower.pendingSelect).toBe(2);
+    expect(h.gone.length).toBe(before);
+  });
+
+  it("takes any push as the select's when its Ack names no tabs version", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: null });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    await resolveSend();
+    expect(follower.pendingSelect).toBe(2);
+    follower.accepted(push([row(1), row(2)], 2, 0));
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+  });
+
+  it("stops waiting for a pending tab that was closed", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true });
+    await show({ to: "diff", tab: 2 });
+    follower.accepted(push([row(1)], 1));
+    expect(follower.pendingSelect).toBeNull();
+    await resolveSend();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("applies a push that arrived while a navigation was settling", async () => {
+    const { h, follower, settle } = start();
+    h.expecting({ to: "diff", tab: 2 });
+    h.show({ to: "diff", tab: 1 });
+    follower.accepted(push([row(1), row(2)], 2));
+    expect(h.gone).toEqual([]);
+    await settle();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
+  });
+
+  it("goes to /welcome once the last tab is gone", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "overview", tab: 1 });
+    follower.accepted(push([], null));
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/welcome", replace: true });
+  });
+
+  it("leaves Settings open when the active tab changes", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "settings", section: "review" });
+    follower.accepted(push([row(1), row(2)], 2));
+    await Promise.resolve();
+    expect(h.gone).toEqual([]);
+  });
+
+  it("leaves /welcome for the first tab that opens", async () => {
+    const { h, follower, show } = start({ tabs: [], active: null });
+    await show({ to: "welcome" });
+    expect(h.gone).toEqual([]);
+    follower.accepted(push([row(3)], 3));
+    await Promise.resolve();
+    expect(h.gone).toEqual([{ url: "/pr/3/overview", replace: true }]);
+  });
+
+  it("replaces a visit to /welcome with the active tab's last page", async () => {
+    const { h, show } = start();
+    await show({ to: "welcome" });
+    expect(h.gone).toEqual([{ url: "/pr/1/overview", replace: true }]);
   });
 });

@@ -7,7 +7,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = join(here, "../..");
 const read = (path: string) => readFileSync(join(srcDir, path), "utf8");
 const APP_STORE = join("lib", "stores", "app.svelte.ts");
-const APP_ROOT = "App.svelte";
 const ROOT_LAYOUT = join("routes", "+layout.svelte");
 
 describe("resource source scans", () => {
@@ -20,17 +19,18 @@ describe("resource source scans", () => {
   it("the root layout creates, starts and sets the backend before the navigator, and stops it on destroy", () => {
     const shell = read(ROOT_LAYOUT);
     const order = [
-      "const backend = createBackend({ resources });",
+      "const backend = createBackend({",
       "backend.start();",
       "setBackend(backend);",
-      "onDestroy(() => backend.stop());",
       "createNavigator(",
       "new RouteFollower(",
+      "onDestroy(() => {",
+      "backend.stop();",
+      "onMount(",
     ].map((step) => shell.indexOf(step));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(shell).not.toMatch(/onMount/);
-    expect(read(APP_ROOT)).not.toMatch(/resourceStore|resources\.start|legacySnapshot/);
+    expect(shell).not.toMatch(/resources\.start|legacySnapshot/);
   });
 
   it("only the resource store's module constructs a ResourceStore", () => {
@@ -62,13 +62,12 @@ describe("resource source scans", () => {
       importsTabs,
     ];
     const clausesFor = (f: string) => {
-      if (f === APP_ROOT) return clauses.filter((c) => c !== importsTabs);
-      if (f === ROOT_LAYOUT) return clauses.filter((c) => c !== importsResourceStore);
+      if (f === ROOT_LAYOUT) return clauses.filter((c) => c !== importsResourceStore && c !== importsTabs);
       return clauses;
     };
     const holders = files.filter((f) => clauses.some((c) => c.test(read(f))));
     expect(holders).toContain(join("lib", "stores", "tabsAdapter.ts"));
-    expect(holders).toContain(APP_ROOT);
+    expect(holders).toContain(ROOT_LAYOUT);
     expect(
       files.filter((f) => {
         const text = read(f);
@@ -210,24 +209,23 @@ describe("resource source scans", () => {
     expect(sources().filter((f) => f !== join("lib", "pageTypes.ts") && field.test(stripped(f)))).toEqual([]);
   });
 
-  it("App.svelte reads only the adapter's rows, and persists its two panel sizes only", () => {
-    const code = read(APP_ROOT)
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/[^\n]*/g, "");
+  it("the root layout reads only the adapter's rows and active tab, and persists its two panel sizes only", () => {
+    const code = stripped(ROOT_LAYOUT);
     expect(new Set(code.match(/\btabsResource\b(\.\w+)?/g))).toEqual(
-      new Set(["tabsResource", "tabsResource.svelte", "tabsResource.tabs", "tabsResource.active"]),
+      new Set(["tabsResource", "tabsResource.svelte", "tabsResource.tabs", "tabsResource.active", "tabsResource.activeKey"]),
     );
-    const keys = [...code.matchAll(/\blocalStorage\.(?:getItem|setItem)\(\s*([^,)\s]+)/g)].map((m) => m[1]);
+    const keys = [...code.matchAll(/\b(?:remember|recalled)\(\s*([A-Z_]+)/g)].map((m) => m[1]);
     expect(new Set(keys)).toEqual(new Set(["RIGHT_PANEL_STORAGE_KEY", "DRAWER_STORAGE_KEY"]));
-    expect(code.replace(/\blocalStorage\.(getItem|setItem)\(/g, "")).not.toMatch(/\b(localStorage|sessionStorage)\b/);
+    expect(code.match(/\blocalStorage\.(?:getItem|setItem)\(\s*key\b/g)).toHaveLength(2);
+    expect(code.replace(/\blocalStorage\.(getItem|setItem)\(\s*key\b/g, "")).not.toMatch(/\b(localStorage|sessionStorage)\b/);
   });
 
   // With the flag on a live run's progress reaches the arena page through
   // `jobs`; followRunProgress's own test drives the feed it is handed, so these
-  // hold App.svelte to calling it and its default feed to the module's flag.
-  it("App.svelte follows a run's progress through followRunProgress and listens for no er://revision", () => {
-    expect(stripped(APP_ROOT)).toMatch(/followRunProgress\(\(\) => arena\.onRevision\(\)\)/);
-    expect(read(APP_ROOT)).not.toContain("er://revision");
+  // hold the root layout to calling it and its default feed to the module's flag.
+  it("the root layout follows a run's progress through followRunProgress and listens for no er://revision", () => {
+    expect(stripped(ROOT_LAYOUT)).toMatch(/followRunProgress\(\(\) => arena\.onRevision\(\)\)/);
+    expect(read(ROOT_LAYOUT)).not.toContain("er://revision");
   });
 
   it("the review and screenshot reads go through the annotation reads, which fetch them", () => {

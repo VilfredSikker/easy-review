@@ -17,7 +17,7 @@ let modeAsk = $state.raw<ModeAsk | null>(null);
 
 const pageSwitch = new ReviewPageSwitch({
   snap: () => pageView.current,
-  setMainView: (view) => app.setMainView(view),
+  setMainView: (view, page) => app.setMainView(view, page),
   setMode: (args) => app.cmd("set_mode", { ...args }, { throwOnError: true }),
   ask: {
     get: () => modeAsk,
