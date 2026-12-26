@@ -171,6 +171,62 @@ CI installs the Bun version named in `.bun-version`. Bump it on purpose and run 
 
 With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
 
+## Desktop UI pages
+
+`desktop-ui` is a SvelteKit single-page app, and the URL says where the window
+is. Why it is shaped this way, including what each layout owns and the ledger
+of kept effects, is [ADR 0161](adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
+
+**Routes.** The files are under `desktop-ui/src/routes/`, and they stay thin:
+they take the URL and context and hand them to components in
+`desktop-ui/src/lib/`. Layouts own what pages share, and a page holds only the
+resource keys it draws. `desktop-ui/src/lib/nav/routes.ts` is the pure mapping
+between an `AppRoute` and a URL, in both directions.
+
+**Who may import `$app`.** `desktop-ui/eslint.config.js` enforces it: nothing
+in `src/lib` imports `$app/*`, only route files read `$app/state`, and only the
+root layout imports `$app/navigation`, to build the Navigator. Everything else
+moves through the Navigator (`desktop-ui/src/lib/nav/navigator.ts`), taken
+from context: `nav.go`, `nav.leave` or a link to `nav.href(route)`.
+
+**Nothing runs a load by accident.** `desktop-ui/src/app.html` turns data and
+code preloading off on `<body>`, and the lint bans `invalidate`,
+`invalidateAll`, `refreshAll`, `preloadData` and `goto` with `invalidateAll`.
+No `load` function touches the backend; page data is pushed (ADR 0072).
+
+**The route follower.** `desktop-ui/src/lib/nav/routeFollower.ts` keeps the URL
+and the service's active tab in step, and is not an effect. After a navigation
+it checks that the tab or project exists and sends `select_tab`. When a `tabs`
+value is accepted it moves the URL to follow a tab the service changed. A new
+way to open or close a tab needs no navigation of its own: end it in a `tabs`
+push and the follower does the rest.
+
+**Adding a page.**
+
+1. Add the route file under `desktop-ui/src/routes/`, inside the layout that
+   owns what it shares.
+2. Add it to `AppRoute` and to the route tables in
+   `desktop-ui/src/lib/nav/routes.ts`, with any query param, and extend the
+   round trip in `desktop-ui/src/lib/nav/routes.test.ts`. A choice that is not
+   where the reader is stays out of the URL.
+3. Read data through the resource store or a context the layout provides, not a
+   module store: `er/no-module-state` and `er/no-effect` cover route files.
+4. Point every entry to it at the Navigator, and give it a browser test under
+   `desktop-ui/browser-tests/` that loads it, reloads it and goes Back.
+
+**A SvelteKit bump** must check `desktop-ui/src/lib/nav/routes.test.ts`, which imports Kit's own
+routing and URL decoding by a relative path into `node_modules` to prove the
+round trip. Kit does not promise those paths.
+
+**The page perf gate.** `desktop-ui/browser-tests/pagesPerf.test.ts` drives the
+built app over a fake backend. Its counters (refetches, mode sends, list mounts,
+keys held, wrong frames) and its heap ratio fail the run everywhere, CI
+included. Its Tour and Diff switch timings are printed everywhere and fail only
+under `just perf-pages`; run it on an idle machine. The budget, held in
+`TIMING_BUDGET` in that file, is a p95 of at most 50 ms from keypress to first
+visible row, at most 2 frames for every switch and no long task over 50 ms.
+Loosening a budget amends ADR 0161.
+
 ## Per-crate: release build
 
 ### `er-tui` → `er` binary

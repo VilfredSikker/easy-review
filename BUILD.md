@@ -30,14 +30,6 @@ otherwise have to dig out of a PR thread. One section per package.
 
 ## P22: Top bar, running-AI pill and jobs popover
 
-- **`TopBar` is built but not mounted yet.** `App.svelte` is outside P22, and
-  `BranchContextBar` still carries controls the top bar does not: copy branch,
-  worktree and PR links, the terminal and browser toggles, Sync for a stale
-  diff and the local/PR source toggle. Swapping the bars now would drop all of
-  them. The package that assembles the shell mounts `TopBar` in place of
-  `BranchContextBar`, rehomes those controls, and removes the floating
-  `BackgroundTasks` mount in the same change. Until then `BackgroundTasks`
-  floats the one `RunningPill`, so the pill never shows twice.
 - **No "Run standard instead" on the Deep confirmation.** The prototype offers
   it, but the engine cannot start a review at a chosen depth:
   `start_review_flow` takes only a scope and triage picks the depth, so
