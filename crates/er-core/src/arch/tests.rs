@@ -6,6 +6,8 @@ const DECLARED: &str = include_str!("fixtures/declared.er-arch.json");
 const DECLARED_LABELS: &str = include_str!("fixtures/declared.labels.json");
 const INFERRED: &str = include_str!("fixtures/inferred.er-arch.json");
 const INFERRED_LABELS: &str = include_str!("fixtures/inferred.labels.json");
+const RELEASE: &str = include_str!("fixtures/release.er-arch.json");
+const MAIN: &str = include_str!("fixtures/main.er-arch.json");
 const PINNED_EXTRACTOR: &str = "2026.12.25.1";
 
 fn parsed(json: &str) -> ArchFacts {
@@ -85,7 +87,7 @@ fn the_findings_match_what_the_map_page_labels_on_the_same_facts() {
 
 #[test]
 fn the_fixtures_come_from_the_pinned_extractor() {
-    for json in [DECLARED, INFERRED] {
+    for json in [DECLARED, INFERRED, RELEASE, MAIN] {
         assert_eq!(parsed(json).extractor_version, PINNED_EXTRACTOR);
     }
 }
@@ -309,4 +311,53 @@ fn a_change_block_names_touched_and_importing_parts_and_new_links() {
     assert_eq!(change.new_links, [link("ledger", "x-disk", 1)]);
     assert_eq!(change.new_bypasses, [link("ledger", "x-disk", 1)]);
     assert_eq!(change.merge_base.len(), 40);
+}
+
+#[test]
+fn main_against_release_names_parts_layers_links_and_bypasses_that_moved() {
+    let found = compare(&parsed(RELEASE), &parsed(MAIN));
+    assert_eq!(found.parts_added, ["audit"]);
+    assert_eq!(found.parts_removed, ["reports"]);
+    assert_eq!(
+        found.layer_moves,
+        [LayerMove {
+            part: "core".into(),
+            from: "Core".into(),
+            to: "Adapters".into(),
+        }]
+    );
+    let ends = |list: &[PartLink]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|l| (l.from.clone(), l.to.clone()))
+            .collect()
+    };
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+            .collect()
+    };
+    assert_eq!(
+        ends(&found.new_links),
+        pairs(&[("audit", "store"), ("web", "audit"), ("web", "x-disk")])
+    );
+    assert_eq!(
+        ends(&found.gone_links),
+        pairs(&[
+            ("ledger", "x-disk"),
+            ("reports", "core"),
+            ("web", "reports")
+        ])
+    );
+    assert_eq!(found.new_bypasses, [link("web", "x-disk", 1)]);
+    assert_eq!(found.gone_bypasses, [link("ledger", "x-disk", 1)]);
+    assert!(found.new_links.iter().all(|l| l.references > 0));
+}
+
+#[test]
+fn a_map_compared_with_itself_has_no_differences() {
+    assert!(compare(&parsed(MAIN), &parsed(MAIN)).is_empty());
+    assert!(compare(&parsed(DECLARED), &parsed(DECLARED)).is_empty());
+    let reversed = compare(&parsed(MAIN), &parsed(RELEASE));
+    assert_eq!(reversed.parts_added, ["reports"]);
+    assert_eq!(reversed.parts_removed, ["audit"]);
 }

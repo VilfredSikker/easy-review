@@ -1,4 +1,5 @@
 mod central;
+mod compare;
 mod facts;
 mod glob;
 mod graph;
@@ -11,6 +12,7 @@ mod view;
 mod tests;
 
 pub use central::CentralPart;
+pub use compare::{compare, Comparison, LayerMove};
 pub use facts::{ArchError, ArchFacts, FORMAT};
 pub use graph::Direction;
 pub use layering::{Layering, LayeringStatus};

@@ -57,10 +57,6 @@ fn each_repo_home_command_answers_not_available_yet() {
     let dir = ReviewFlowTestDir::new();
     let state = review_flow_test_state(&dir);
     let commands = vec![
-        Command::CompareArch {
-            root: ROOT.into(),
-            other_ref: "origin/release/v1.0.0".into(),
-        },
         Command::RefreshKnowledge {
             remote: REMOTE.into(),
             root: ROOT.into(),
