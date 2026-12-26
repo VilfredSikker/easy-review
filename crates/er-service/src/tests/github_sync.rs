@@ -687,7 +687,18 @@ fn voting_github(viewer_down: bool) -> anyhow::Result<Arc<FakeGitHub>> {
 
 #[test]
 fn the_viewers_down_votes_feed_memory_without_another_github_call() -> anyhow::Result<()> {
-    let mut calls_per_run = Vec::new();
+    let expected_calls = [
+        "fetch_pr_comment_bundle",
+        "fetch_pr_comment_bundle",
+        "invalidate_comments",
+        "invalidate_comments",
+        "overview_remote",
+        "overview_remote",
+        "pr_diff_remote",
+        "pr_diff_remote",
+        "viewer_login",
+        "viewer_login",
+    ];
     for viewer_down in [false, true] {
         let dir = tempfile::tempdir()?;
         let github = voting_github(viewer_down)?;
@@ -738,8 +749,7 @@ fn the_viewers_down_votes_feed_memory_without_another_github_call() -> anyhow::R
             .filter_map(|call| call.split('(').next().map(str::to_string))
             .collect();
         calls.sort();
-        calls_per_run.push(calls);
+        assert_eq!(calls, expected_calls, "viewer_down: {viewer_down}");
     }
-    assert_eq!(calls_per_run[0], calls_per_run[1]);
     Ok(())
 }

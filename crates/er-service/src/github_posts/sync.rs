@@ -1,12 +1,16 @@
+use std::collections::HashSet;
+
 use anyhow::Result;
 
-use er_core::annotations::GithubComment;
-use er_core::github_feedback::Vote;
+use er_core::annotations::{GithubComment, LOCAL_AUTHOR};
+use er_core::github_feedback::{Authors, Vote};
 use er_core::memory_feedback::viewer_down_roots;
 
 use er_github as github;
 use er_github::PrOverviewData;
 use er_github::ReviewThreadState;
+
+const NAMESAKE_SUFFIX: &str = " (GitHub)";
 
 pub struct CommentSyncContext {
     pub owner: String,
@@ -241,17 +245,23 @@ fn voted_down(comments: &[GithubComment]) -> Vec<GithubComment> {
 }
 
 fn newly_voted_down(pulled: &PulledComments) -> bool {
-    let after = voted_down(&pulled.stored.comments);
-    if after.is_empty() {
+    let unchanged = voted_down(&pulled.stored.comments).iter().all(|now| {
+        pulled.down_before.iter().any(|held| {
+            held.id == now.id && held.author == now.author && held.comment == now.comment
+        })
+    });
+    if unchanged {
         return false;
     }
     let authors = crate::agent_jobs::memory_condense::feedback_authors();
-    let before: std::collections::HashSet<&str> = viewer_down_roots(&pulled.down_before, &authors)
-        .map(|(root, _)| root.id.as_str())
-        .collect();
-    let newly =
-        viewer_down_roots(&after, &authors).any(|(root, _)| !before.contains(root.id.as_str()));
-    newly
+    !down_root_ids(&pulled.stored.comments, &authors)
+        .is_subset(&down_root_ids(&pulled.down_before, &authors))
+}
+
+fn down_root_ids(comments: &[GithubComment], authors: &Authors) -> HashSet<String> {
+    viewer_down_roots(comments, authors)
+        .map(|(root, _)| root.id.clone())
+        .collect()
 }
 
 fn store_pulled_comments(
@@ -368,9 +378,8 @@ pub fn fetch_comment_sync(
     });
     let (mut gh_comments, thread_state) = bundle?;
     if !gh_comments.is_empty() {
-        if let Ok(viewer) = ctx.github.viewer_login(repo_root) {
-            mark_own_comments(&mut gh_comments, &viewer);
-        }
+        let viewer = ctx.github.viewer_login(repo_root).ok();
+        mark_own_comments(&mut gh_comments, viewer.as_deref());
     }
     Ok(FetchedCommentSync {
         gh_comments,
@@ -379,10 +388,13 @@ pub fn fetch_comment_sync(
     })
 }
 
-fn mark_own_comments(comments: &mut [github::GitHubComment], viewer: &str) {
+fn mark_own_comments(comments: &mut [github::GitHubComment], viewer: Option<&str>) {
     for comment in comments {
-        if comment.user.login.eq_ignore_ascii_case(viewer) {
-            comment.user.login = er_core::annotations::LOCAL_AUTHOR.to_string();
+        let login = &mut comment.user.login;
+        if viewer.is_some_and(|viewer| login.eq_ignore_ascii_case(viewer)) {
+            *login = LOCAL_AUTHOR.to_string();
+        } else if login.eq_ignore_ascii_case(LOCAL_AUTHOR) {
+            login.push_str(NAMESAKE_SUFFIX);
         }
     }
 }
@@ -1416,6 +1428,51 @@ mod tests {
             let listed = voted(1, er_core::annotations::LOCAL_AUTHOR, MARKED, 1);
             assert!(pull(ctx, store, listed, Some(true)).new_viewer_down);
         });
+    }
+
+    #[test]
+    fn an_account_named_you_is_not_the_viewer() {
+        use er_core::memory_feedback::{bucket_events, BucketSignals, FeedbackScope};
+
+        for (login, viewer) in [
+            ("you", Some("octo-dev")),
+            ("You", Some("octo-dev")),
+            ("YOU", None),
+        ] {
+            voting(|ctx, store| {
+                let lookup = viewer
+                    .map(str::to_string)
+                    .ok_or_else(|| er_github::GhError::Local {
+                        message: "offline".into(),
+                    });
+                let state = ReviewThreadState {
+                    viewer_down: true,
+                    ..ReviewThreadState::default()
+                };
+                let fake = er_github::FakeGitHub::default()
+                    .with_pr_comment_bundle_cached(Ok(std::sync::Arc::new(
+                        er_github::PrCommentBundle {
+                            comments: vec![voted(1, login, MARKED, 1)],
+                            threads: std::collections::HashMap::from([(1, state)]),
+                        },
+                    )))
+                    .with_viewer_login(lookup);
+                let ctx = CommentSyncContext {
+                    comments_path: ctx.comments_path.clone(),
+                    ..comment_sync_context(std::sync::Arc::new(fake))
+                };
+                let fetched = fetch_comment_sync(&ctx, true).expect("fetched");
+                let pulled = apply_comment_sync(store, &ctx, fetched).expect("write");
+                assert!(!pulled.new_viewer_down, "{login}");
+                let bucket = BucketSignals {
+                    github_comments: Some(pulled.gc),
+                    authors: crate::agent_jobs::memory_condense::feedback_authors(),
+                    ..BucketSignals::default()
+                };
+                let events = bucket_events(&FeedbackScope::Pr { number: 7 }, &bucket);
+                assert!(events.is_empty(), "{login}: {events:?}");
+            });
+        }
     }
 
     #[test]
