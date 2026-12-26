@@ -7,7 +7,7 @@
   import MemoryKeptTable from "./MemoryKeptTable.svelte";
   import MemoryRejectedTable from "./MemoryRejectedTable.svelte";
   import MemoryWaitingCard from "./MemoryWaitingCard.svelte";
-  import { memoryPageView, type MemoryShow } from "./memoryPageModel";
+  import { isFromOwnReview, memoryPageView, type MemoryShow } from "./memoryPageModel";
 
   interface Props {
     memory: Memory | null;
@@ -24,6 +24,15 @@
   const view = $derived(memory ? memoryPageView(memory) : null);
 
   let adding = $state<string | null>(null);
+
+  let keptNone = $state(false);
+
+  async function keepAllOwn() {
+    keptNone = false;
+    const own = () => view?.waiting.filter(isFromOwnReview).length ?? 0;
+    const before = own();
+    if (await ondecide({ kind: "keep_all_own" })) keptNone = own() === before;
+  }
 
   async function add() {
     const text = adding?.trim() ?? "";
@@ -60,11 +69,16 @@
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class={HEADING}>Waiting for you</h2>
             {#if view.keepAllOwn}
-              <Button variant="secondary" onclick={() => void ondecide({ kind: "keep_all_own" })}>
+              <Button variant="secondary" onclick={() => void keepAllOwn()}>
                 Keep all from your own reviews
               </Button>
             {/if}
           </div>
+          {#if keptNone && view.keepAllOwn}
+            <p class="m-0 text-[12px] text-warning" role="status">
+              Nothing was kept: er does not yet know any of these pull requests as yours. Keep entries one at a time.
+            </p>
+          {/if}
           {#each view.waiting as row (row.id)}
             <MemoryWaitingCard {row} {ondecide} />
           {:else}

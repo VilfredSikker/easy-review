@@ -22,7 +22,8 @@
   const show = $derived(parseShow(page.url.searchParams.get("show")));
 
   function showOnly(next: MemoryShow) {
-    const project = page.params.project ?? "";
+    const project = home.project?.id;
+    if (project === undefined) return;
     nav.go({ to: "repo", project, page: "memory", show: next === "waiting" ? undefined : next }, { replace: true });
   }
 

@@ -16,6 +16,7 @@ export interface FakeControl {
 export interface FakeRequest {
   cmd: string;
   kinds: string[];
+  keys: string[];
   command: string | null;
   root?: string;
 }
@@ -31,7 +32,14 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
   type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string; remote?: string; action?: { kind: string; id?: string } };
+  type Command = {
+    kind: string;
+    mode?: string;
+    key?: number;
+    root?: string;
+    remote?: string;
+    action?: { kind: string; id?: string };
+  };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -101,6 +109,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed, created: "0" };
   }
 
+  function memoryCounts() {
+    const of = (status: string) => memory.filter((row) => row.status === status).length;
+    return { waiting: of("waiting"), kept: of("kept"), disabled: of("disabled"), rejected: of("rejected") };
+  }
+
   function read(key: Key): unknown {
     const tab = key.tab ?? 0;
     const known = tabKeys.includes(tab);
@@ -116,8 +129,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
         };
       case "memory":
         return {
-          kind: "memory", repo: key.remote, entries: memory, notSent: 0,
-          counts: { waiting: 0, kept: 0, disabled: 0, rejected: 0 }, waitingFromPr: 0,
+          kind: "memory", repo: key.remote, entries: memory, notSent: 0, counts: memoryCounts(),
+          waitingFromPr: memory.filter((row) => row.status === "waiting").length,
         };
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
@@ -197,6 +210,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
+    __fakeServicePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
@@ -213,6 +227,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         const keys = args?.keys ?? [];
         state.requests.push({
           cmd, kinds: keys.map((k) => k.kind), command: args?.command?.kind ?? null,
+          keys: keys.map((k) => (k.remote === undefined ? k.kind : `${k.kind}:${k.remote}`)),
           ...(args?.command?.root === undefined ? {} : { root: args.command.root }),
         });
         if (cmd === "plugin:event|listen" && args?.event !== undefined && args.handler !== undefined) {
