@@ -29,6 +29,7 @@ const current: RepoSetup = {
   summary: null,
   lastRun: null,
   instructions: [],
+  settings: null,
 };
 
 const meta = {

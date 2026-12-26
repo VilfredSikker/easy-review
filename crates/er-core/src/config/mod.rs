@@ -94,6 +94,36 @@ impl RepoSetupConfig {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
+
+    #[must_use]
+    pub fn patched(self, patch: RepoSetupPatch) -> Self {
+        Self {
+            suggest_on_instruction_files: patch
+                .suggest_on_instruction_files
+                .unwrap_or(self.suggest_on_instruction_files),
+            suggest_on_out_of_date_docs: patch
+                .suggest_on_out_of_date_docs
+                .unwrap_or(self.suggest_on_out_of_date_docs),
+            suggest_on_flagged_docs: patch
+                .suggest_on_flagged_docs
+                .unwrap_or(self.suggest_on_flagged_docs),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RepoSetupPatch {
+    pub suggest_on_instruction_files: Option<bool>,
+    pub suggest_on_out_of_date_docs: Option<bool>,
+    pub suggest_on_flagged_docs: Option<bool>,
+}
+
+impl RepoSetupPatch {
+    pub const fn is_empty(&self) -> bool {
+        self.suggest_on_instruction_files.is_none()
+            && self.suggest_on_out_of_date_docs.is_none()
+            && self.suggest_on_flagged_docs.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

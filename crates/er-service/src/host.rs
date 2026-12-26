@@ -104,9 +104,11 @@ impl ServiceHost {
             true
         });
         let events = Arc::clone(&task_events);
+        let suggest_path = settings_path.clone();
         let setups = RepoSetups::new(deps.ports().clone(), move |revision| {
             send(&events, Event::SetupChanged { revision });
-        });
+        })
+        .with_suggest(move || crate::config::load_config_from(&suggest_path).0.repo_setup);
         let (watching, rows) = (setups.clone(), tasks.clone());
         tasks.watch(move |_| {
             watching.tasks_moved(&rows.rows());
