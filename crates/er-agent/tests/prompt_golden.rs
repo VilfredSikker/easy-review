@@ -6,6 +6,8 @@
 use std::path::Path;
 
 use er_agent::prompts as p;
+use er_core::arch::prompt::render_parts_section;
+use er_core::arch::{parts_for_paths, ArchFacts};
 use er_core::experts::FindingCaps;
 use er_core::identity::finding_key;
 use er_core::knowledge::prompt::{render_knowledge_section, PromptDoc};
@@ -19,6 +21,7 @@ const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123
 const GOLDEN: &str = "tests/golden/prompts/all.txt";
 const ER_DIR: &str = "<ER_DIR>";
 const BUCKET: &str = "/er-golden/bucket";
+const MAP: &str = include_str!("../../er-core/src/arch/fixtures/declared.er-arch.json");
 
 struct Bucket {
     review: Option<ErReview>,
@@ -464,6 +467,7 @@ fn cases() -> Vec<(&'static str, String)> {
                 p::RepoSections {
                     memory: memory().as_deref(),
                     knowledge: None,
+                    parts: None,
                 },
                 None,
             ),
@@ -477,6 +481,7 @@ fn cases() -> Vec<(&'static str, String)> {
                 p::RepoSections {
                     memory: memory().as_deref(),
                     knowledge: knowledge().as_deref(),
+                    parts: None,
                 },
                 None,
             ),
@@ -494,6 +499,7 @@ fn cases() -> Vec<(&'static str, String)> {
                 context: p::RepoSections {
                     memory: None,
                     knowledge: knowledge().as_deref(),
+                    parts: None,
                 },
                 changes_only: None,
             }),
@@ -511,6 +517,39 @@ fn cases() -> Vec<(&'static str, String)> {
                 context: p::RepoSections {
                     memory: memory().as_deref(),
                     knowledge: None,
+                    parts: None,
+                },
+                changes_only: None,
+            }),
+        ),
+        (
+            "review_flow_triage_prompt with a map",
+            p::review_flow_triage_prompt(
+                "branch",
+                "/tmp/out",
+                HASH,
+                p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: knowledge().as_deref(),
+                    parts: parts().as_deref(),
+                },
+                None,
+            ),
+        ),
+        (
+            "review_flow_finder_prompt general with a map",
+            p::review_flow_finder_prompt(&p::FinderPromptInputs {
+                lens: "general",
+                scope: "branch",
+                er_dir: "/tmp/out",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: None,
+                context: p::RepoSections {
+                    memory: None,
+                    knowledge: None,
+                    parts: parts().as_deref(),
                 },
                 changes_only: None,
             }),
@@ -577,6 +616,19 @@ fn knowledge() -> Option<String> {
         },
     ])
     .map(|rendered| rendered.section)
+}
+
+fn parts() -> Option<String> {
+    let facts = ArchFacts::parse(MAP).expect("map fixture");
+    let found = parts_for_paths(
+        &facts,
+        &[
+            "src/ledger/post.ts".to_string(),
+            "src/invoices/issue.ts".to_string(),
+            "docs/notes.md".to_string(),
+        ],
+    );
+    render_parts_section(&found, &facts.commit)
 }
 
 fn render() -> String {

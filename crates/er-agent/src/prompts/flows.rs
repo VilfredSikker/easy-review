@@ -2,7 +2,8 @@ use super::{
     append_file_scope_if_present, build_arena_round1_prompt_agent, build_arena_round2_prompt,
     build_arena_round3_prompt, build_expert_review_prompt_prepared_diff,
     build_review_prompt_prepared_diff, build_triage_review_prompt_prepared_diff,
-    proposals_output_section, with_knowledge_section, with_memory_section, with_reviewed_ref_note,
+    proposals_output_section, with_knowledge_section, with_memory_section, with_parts_section,
+    with_reviewed_ref_note,
 };
 
 pub fn arena_propose_prompt(
@@ -62,11 +63,15 @@ pub fn review_flow_triage_prompt(
 pub struct RepoSections<'a> {
     pub memory: Option<&'a str>,
     pub knowledge: Option<&'a str>,
+    pub parts: Option<&'a str>,
 }
 
 impl RepoSections<'_> {
     pub fn apply(self, prompt: String) -> String {
-        with_knowledge_section(with_memory_section(prompt, self.memory), self.knowledge)
+        with_knowledge_section(
+            with_parts_section(with_memory_section(prompt, self.memory), self.parts),
+            self.knowledge,
+        )
     }
 }
 
@@ -311,7 +316,8 @@ mod tests {
                 HASH,
                 RepoSections {
                     memory: MEMORY,
-                    knowledge: None
+                    knowledge: None,
+                    parts: None,
                 },
                 NOTE
             ),
@@ -334,6 +340,7 @@ mod tests {
             context: RepoSections {
                 memory: MEMORY,
                 knowledge: None,
+                parts: None,
             },
             changes_only: Some(ChangesOnlyFinder {
                 overlay: "scoped/experts/security.json",
@@ -375,6 +382,7 @@ mod tests {
         let sections = RepoSections {
             memory: MEMORY,
             knowledge: Some(&knowledge),
+            parts: None,
         };
         let tail = format!(
             "{}\n\n{knowledge}\n\n{}",
@@ -409,6 +417,7 @@ mod tests {
             RepoSections {
                 memory: None,
                 knowledge: Some(&knowledge),
+                parts: None,
             },
             None,
         );
@@ -435,11 +444,44 @@ mod tests {
             context: RepoSections {
                 memory: MEMORY,
                 knowledge: Some(&knowledge),
+                parts: None,
             },
             changes_only: None,
         });
         let proposals = finder.find(er_core::proposals::PROPOSALS_FILE).unwrap();
         let doc_id = finder.find("### Doc 1, id `doc-posting`").unwrap();
         assert!(proposals < doc_id, "{finder}");
+    }
+
+    #[test]
+    fn the_parts_section_lands_between_memory_and_knowledge_in_triage_and_lens_prompts() {
+        let knowledge = knowledge();
+        let parts = "## Parts this change touches, and the parts that import them\nTouched parts:\n- `ledger`";
+        let sections = RepoSections {
+            memory: MEMORY,
+            knowledge: Some(&knowledge),
+            parts: Some(parts),
+        };
+        let tail = format!(
+            "{}\n\n{parts}\n\n{knowledge}\n\n{}",
+            MEMORY.unwrap_or_default(),
+            NOTE.unwrap_or_default()
+        );
+        let triage = review_flow_triage_prompt("branch", "/er", HASH, sections, NOTE);
+        assert!(triage.ends_with(&tail));
+        for lens in ["general", "security"] {
+            let finder = review_flow_finder_prompt(&FinderPromptInputs {
+                lens,
+                scope: "branch",
+                er_dir: "/er",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: NOTE,
+                context: sections,
+                changes_only: None,
+            });
+            assert!(finder.ends_with(&tail), "{lens}");
+        }
     }
 }

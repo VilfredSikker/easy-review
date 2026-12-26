@@ -4,6 +4,7 @@ mod glob;
 mod graph;
 mod layering;
 mod ports;
+pub mod prompt;
 mod unreferenced;
 mod view;
 
@@ -16,7 +17,9 @@ pub use graph::Direction;
 pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
-pub use view::{links, parts, pr_change, PartLink, PartView, PrChange};
+pub use view::{
+    links, parts, parts_for_paths, pr_change, PartLink, PartView, PathParts, PrChange, TouchedPart,
+};
 
 use graph::Graph;
 

@@ -129,3 +129,26 @@ fn a_long_path_list_is_shortened() {
     let rendered = render_knowledge_section(&[doc("many", &refs, "body", false)]).unwrap();
     assert!(rendered.section.contains("src/f4.rs and 3 more"));
 }
+
+#[test]
+fn a_smaller_budget_leaves_more_docs_out_and_never_grows_past_the_cap() {
+    let docs: Vec<PromptDoc> = (0..4)
+        .map(|n| {
+            doc(
+                &format!("d{n}"),
+                &["src/ledger/post.rs"],
+                &"b".repeat(2000),
+                false,
+            )
+        })
+        .collect();
+    let full = render_knowledge_section(&docs).unwrap();
+    assert_eq!(full.sent.len(), 4);
+    let tight = render_knowledge_section_within(&docs, 4500).unwrap();
+    assert_eq!(tight.sent.len(), 2);
+    assert!(tight.section.contains("2 more matching docs were left out"));
+    assert_eq!(
+        render_knowledge_section_within(&docs, usize::MAX),
+        render_knowledge_section(&docs)
+    );
+}

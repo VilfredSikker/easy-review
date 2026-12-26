@@ -697,6 +697,10 @@ pub fn with_knowledge_section(prompt: String, knowledge: Option<&str>) -> String
     append_section(prompt, knowledge)
 }
 
+pub fn with_parts_section(prompt: String, parts: Option<&str>) -> String {
+    append_section(prompt, parts)
+}
+
 fn append_section(prompt: String, section: Option<&str>) -> String {
     match section {
         Some(section) => format!("{prompt}\n\n{section}"),

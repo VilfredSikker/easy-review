@@ -1,6 +1,7 @@
 use super::graph::Graph;
 use super::*;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 const DECLARED: &str = include_str!("fixtures/declared.er-arch.json");
 const DECLARED_LABELS: &str = include_str!("fixtures/declared.labels.json");
@@ -300,4 +301,62 @@ fn a_change_block_names_touched_and_importing_parts_and_new_links() {
     assert_eq!(change.new_links, [link("ledger", "x-disk", 1)]);
     assert_eq!(change.new_bypasses, [link("ledger", "x-disk", 1)]);
     assert_eq!(change.merge_base.len(), 40);
+}
+
+fn paths(list: &[&str]) -> Vec<String> {
+    list.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn changed_paths_land_in_their_parts_with_every_part_that_imports_them() {
+    let found = parts_for_paths(
+        &parsed(DECLARED),
+        &paths(&[
+            "src/ledger/post.ts",
+            "src/ledger/new_rule.ts",
+            "src/invoices/issue.ts",
+            "README.md",
+        ]),
+    );
+    let touched: Vec<(&str, Vec<&str>)> = found
+        .touched
+        .iter()
+        .map(|t| {
+            (
+                t.part.id.as_str(),
+                t.paths.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        touched,
+        [
+            (
+                "ledger",
+                vec!["src/ledger/new_rule.ts", "src/ledger/post.ts"]
+            ),
+            ("billing/invoices", vec!["src/invoices/issue.ts"]),
+        ]
+    );
+    let importing: Vec<&str> = found.importing.iter().map(|p| p.id.as_str()).collect();
+    let links = links(&parsed(DECLARED));
+    let touched_ids = ["ledger".to_string(), "billing/invoices".to_string()]
+        .into_iter()
+        .collect();
+    let expected: BTreeSet<String> = view::dependents(&links, &touched_ids);
+    assert!(!importing.is_empty());
+    assert_eq!(
+        importing.iter().copied().collect::<BTreeSet<&str>>(),
+        expected.iter().map(String::as_str).collect()
+    );
+    assert!(importing.iter().all(|id| !touched_ids.contains(*id)));
+    assert_eq!(found.unowned, 1);
+}
+
+#[test]
+fn paths_outside_every_part_touch_nothing() {
+    let found = parts_for_paths(&parsed(DECLARED), &paths(&["docs/notes.md"]));
+    assert!(found.touched.is_empty());
+    assert!(found.importing.is_empty());
+    assert_eq!(found.unowned, 1);
 }
