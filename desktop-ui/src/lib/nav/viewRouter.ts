@@ -1,7 +1,7 @@
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { MainViewMode } from "$lib/viewMode";
 import type { Navigator } from "./navigator";
-import { isTabRoute, type AppRoute, type ReviewPageName, type TabPage } from "./routes";
+import { isReviewPage, isTabRoute, type AppRoute, type ReviewPageName, type TabPage } from "./routes";
 
 export type AreaView = "settings" | "inbox";
 
@@ -9,6 +9,7 @@ export interface ViewRouter {
   open(area: AreaView, section?: string): void;
   leave(): void;
   show(view: MainViewMode, page?: ReviewPageName): void;
+  routed(): MainViewMode | null;
 }
 
 export interface ViewRouterDeps {
@@ -75,11 +76,16 @@ export function createViewRouter(deps: ViewRouterDeps): ViewRouter {
       const current = nav.current;
       if (current && isTabRoute(current)) {
         if (deps.pendingSelect() !== null || current.to === to) return;
-        void nav.go({ to, tab: current.tab }, { replace: true });
+        void nav.go({ to, tab: current.tab }, { replace: isReviewPage(to) && isReviewPage(current.to) });
         return;
       }
       const tab = deps.activeTab();
       if (tab !== null && (current?.to === "settings" || current?.to === "inbox")) void nav.go({ to, tab });
+    },
+    routed() {
+      const current = nav.current;
+      if (!current || !isTabRoute(current) || !isReviewPage(current.to) || current.tab !== deps.activeTab()) return null;
+      return viewOfRoute(current);
     },
   };
 }

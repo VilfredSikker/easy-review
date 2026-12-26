@@ -77,6 +77,13 @@ hidden list reads through a list gate, which holds no keys and keeps the rows
 it last read. See [`docs/adr/0161`](./docs/adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
 _Avoid_: diff view, flat diff (the component, not the concept)
 
+**Shell slot**:
+A place in the app frame, such as the banner row or the right-hand panel,
+that a nested Layout fills with what it draws there. What fills a slot renders
+in the app frame, so it sees the app frame's context, not the filling
+Layout's.
+_Avoid_: portal, outlet
+
 **Workspace**:
 The state one actor owns for a single repo/worktree: the PR targets opened in
 it, which one is active, and the content of each tab loaded in it, by tab key.

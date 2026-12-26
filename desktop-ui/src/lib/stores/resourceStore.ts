@@ -44,7 +44,7 @@ export class ResourceStore {
   private readonly announced = new Map<string, number>();
   private readonly waiters = new Map<string, { version: number; resolve: () => void }[]>();
   private readonly lingering = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly rechecks = new Map<string, Promise<void>>();
+  private readonly rechecks = new Map<string, Promise<number>>();
   private readonly subscribers = new Map<string, () => void>();
   private readonly listeners = new Map<string, Set<(entry: Versioned<Resource>) => void>>();
   private unlisten: (() => void) | null = null;
@@ -71,6 +71,7 @@ export class ResourceStore {
       this.subscribers.set(id, subscribe);
     }
     subscribe();
+    if (!this.shown.has(id) && !this.lingering.has(id)) this.subscribers.delete(id);
     return this.values.get(id);
   }
 
@@ -78,8 +79,8 @@ export class ResourceStore {
     const id = resourceKeyId(key);
     const release = this.show(key);
     try {
-      await this.rechecks.get(id);
-      await this.whenAt(key, 0);
+      const rechecked = (await this.rechecks.get(id)) ?? 0;
+      await this.whenAt(key, Math.max(rechecked, this.announced.get(id) ?? 0));
       return this.values.get(id)?.value;
     } finally {
       release();
@@ -136,6 +137,10 @@ export class ResourceStore {
     }
     this.unlisten?.();
     this.unlisten = null;
+    for (const [id, timer] of this.lingering) {
+      clearTimeout(timer);
+      this.forget(id);
+    }
   }
 
   /**
@@ -193,7 +198,7 @@ export class ResourceStore {
   private reshow(key: ResourceKey, id: string): void {
     clearTimeout(this.lingering.get(id));
     this.lingering.delete(id);
-    const check = this.checkVersions([key]);
+    const check = this.recheckOne(key);
     this.rechecks.set(id, check);
     void check.finally(() => {
       if (this.rechecks.get(id) === check) this.rechecks.delete(id);
@@ -206,6 +211,17 @@ export class ResourceStore {
     this.held.delete(id);
     this.values.delete(id);
     this.subscribers.delete(id);
+  }
+
+  private async recheckOne(key: ResourceKey): Promise<number> {
+    try {
+      const [version] = await this.client.versions([key]);
+      await this.applyChanges([{ key, version }]);
+      return version;
+    } catch (e) {
+      this.report(e as ErError);
+      return 0;
+    }
   }
 
   private wake(id: string, version: number): void {
@@ -260,7 +276,13 @@ export class ResourceStore {
     this.held.set(id, entry.version);
     this.values.set(id, entry);
     this.wake(id, entry.version);
-    for (const listener of this.listeners.get(id) ?? []) listener(entry);
+    for (const listener of this.listeners.get(id) ?? []) {
+      try {
+        listener(entry);
+      } catch (e) {
+        this.report({ kind: "internal", message: `onAccept listener failed: ${String(e)}` });
+      }
+    }
   }
 
   private settle(asked: readonly ResourceKey[]): void {
