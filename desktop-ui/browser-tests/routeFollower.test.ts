@@ -256,6 +256,29 @@ describe("the route follower and the tab layout", () => {
     expect(app.errors).toEqual([]);
   });
 
+  it("keeps a PR tab the reader left on Tour in Tour across an Inbox round trip", async () => {
+    const page = await start("/", { files: 3, lines: 2, tabs: 2, prTabs: true });
+    await onOverview(page);
+    await page.keyboard.press("2");
+    await page.waitForURL(server.url("/pr/1/tour"));
+    await page.locator('[data-testid="view-tab-tour"][aria-selected="true"]').waitFor();
+    await page.waitForFunction(() => (Reflect.get(window, "__fakeBackend") as { modes: Record<number, string> }).modes[1] === "tour");
+    const modeSends = async () => (await sent(page)).filter((c) => c.kind === "set_diff_mode");
+    const before = await modeSends();
+    await page.locator('button[title="Inbox"]').click();
+    await page.waitForURL(server.url("/inbox"));
+    await page.locator(".wtab").nth(1).click();
+    await onOverview(page, 2);
+    await page.waitForTimeout(150);
+    await page.locator(".wtab").nth(0).click();
+    await page.waitForURL(server.url("/pr/1/tour"));
+    await page.locator('[data-testid="view-tab-tour"][aria-selected="true"]').waitFor();
+    await page.waitForTimeout(150);
+    expect(await modeSends()).toEqual(before);
+    expect(await page.evaluate(() => (Reflect.get(window, "__fakeBackend") as { modes: Record<number, string> }).modes[1])).toBe("tour");
+    expect(app.errors).toEqual([]);
+  });
+
   it("keeps one tab layout mounted across tab switches", async () => {
     const page = await start();
     await onOverview(page);

@@ -30,6 +30,7 @@
   import { watchPageFocus } from "$lib/pageFocus";
   import { createNavigator, heldTabs, openTabAt, setNavigator, type NavigatorDeps } from "$lib/nav/navigator";
   import { RouteFollower } from "$lib/nav/routeFollower";
+  import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
   import { createViewRouter, routeShowsBrowser, viewOfRoute } from "$lib/nav/viewRouter";
   import { createBackend, setBackend } from "$lib/backend/backend";
   import { bootLog } from "$lib/devlog/bootLog";
@@ -94,6 +95,17 @@
     send: (command) => backend.resources.send(command),
     toasts: { error: (text) => app.showToast("error", text) },
   });
+  setTourNormaliser(
+    new TourNormaliser({
+      resources: { load: (key) => backend.resources.load(key), send: (command) => backend.resources.send(command) },
+      onTourPage: (tab) => {
+        const shown = nav.current;
+        return shown?.to === "tour" && shown.tab === tab;
+      },
+      toasts: { error: (text) => app.showToast("error", text) },
+      log: (message) => app.pushLog("error", "set_diff_mode", message),
+    }),
+  );
   const stopFollowingTabs = backend.resources.onAccept({ kind: "tabs" }, (entry) => follower.accepted(entry));
   const detachRouter = app.attachRouter(
     createViewRouter({

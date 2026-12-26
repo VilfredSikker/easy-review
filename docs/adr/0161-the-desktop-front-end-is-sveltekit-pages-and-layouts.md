@@ -83,6 +83,17 @@ Overview is an ordinary page that unmounts; its scroll comes back from
 per-tab scroll memory on re-entry and from a route `snapshot` on Back,
 Forward and reload. Leaving the review pages unmounts both lists.
 
+The tab layout fills the app frame's banner row and right-hand panel through
+shell slots (`desktop-ui/src/lib/components/shell/shellSlots.svelte.ts`),
+because those sit outside its own markup. What it puts there renders in the
+root layout's component tree, so it cannot read the tab layout's context: a
+banner or panel that needs the tab's data takes it from the root layout's
+context or moves into the tab layout's markup. State that must outlive one
+tab layout mount lives in the root layout too. The Tour normaliser's record
+of the tabs it has seen is one: the tab layout unmounts on every Settings,
+Inbox or Welcome round trip, and a fresh record would take a tab the reader
+left in Tour for one first seen there.
+
 **Reading a key holds it, and a released key lingers 30 s.** A read in a
 template or `$derived` shows the key through `createSubscriber`. When the last
 reader goes, the key is unshown and its value kept for 30 s. A re-show inside

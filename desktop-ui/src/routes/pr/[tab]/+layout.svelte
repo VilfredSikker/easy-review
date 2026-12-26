@@ -5,9 +5,9 @@
   import { getNavigator } from "$lib/nav/navigator";
   import { isReviewPage } from "$lib/nav/routes";
   import { TabData, setTabData } from "$lib/pages/tabData";
+  import { getTourNormaliser } from "$lib/pages/tourNormaliser";
   import { getShellSlots } from "$lib/components/shell/shellSlots.svelte";
   import { browser } from "$lib/stores/browser.svelte";
-  import { app } from "$lib/stores/app.svelte";
   import ReviewArea from "$lib/components/shell/ReviewArea.svelte";
   import StaleBanner from "$lib/components/shell/StaleBanner.svelte";
   import LocalBranchBanner from "$lib/components/shell/LocalBranchBanner.svelte";
@@ -22,11 +22,7 @@
     new TabData({
       tab: tabParam,
       resources: backend.resources,
-      onTourPage: (tab) => {
-        const route = nav.current;
-        return route?.to === "tour" && route.tab === tab;
-      },
-      toasts: { error: (text) => app.showToast("error", text) },
+      normaliser: getTourNormaliser(),
     }),
   );
 

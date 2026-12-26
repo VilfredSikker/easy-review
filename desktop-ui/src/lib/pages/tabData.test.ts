@@ -6,6 +6,7 @@ import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { resourceKeyId } from "$lib/stores/resourceStore";
 import { TabData } from "./tabData";
+import { TourNormaliser } from "./tourNormaliser";
 
 const row = (key: number, prNumber: number | null): TabRow => ({
   key,
@@ -53,17 +54,24 @@ function fakeStore(tourScope: string) {
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
-function start(tourScope = "branch", onTour: number | null = null) {
-  const fake = fakeStore(tourScope);
+function normaliserOver(fake: ReturnType<typeof fakeStore>, onTour: number | null = null) {
   const toasts: string[] = [];
-  let shown = 1;
-  const data = new TabData({
-    tab: () => shown,
+  const logged: string[] = [];
+  const normaliser = new TourNormaliser({
     resources: fake.store,
     onTourPage: (tab) => tab === onTour,
     toasts: { error: (text) => toasts.push(text) },
+    log: (message) => logged.push(message),
   });
-  return { ...fake, data, toasts, show: (tab: number) => (shown = tab) };
+  return { normaliser, toasts, logged };
+}
+
+function start(tourScope = "branch", onTour: number | null = null) {
+  const fake = fakeStore(tourScope);
+  const { normaliser, toasts, logged } = normaliserOver(fake, onTour);
+  let shown = 1;
+  const data = new TabData({ tab: () => shown, resources: fake.store, normaliser });
+  return { ...fake, data, normaliser, toasts, logged, show: (tab: number) => (shown = tab) };
 }
 
 describe("TabData", () => {
@@ -104,7 +112,7 @@ describe("TabData", () => {
     const fake = fakeStore("branch");
     fake.tabs([row(3, null)]);
     fake.diff(3, "tour");
-    new TabData({ tab: () => 3, resources: fake.store, onTourPage: () => false, toasts: { error: () => {} } });
+    new TabData({ tab: () => 3, resources: fake.store, normaliser: normaliserOver(fake).normaliser });
     await settle();
     expect(fake.sent).toEqual([{ kind: "set_diff_mode", tab: 3, mode: "branch", prNumber: null }]);
   });
@@ -125,5 +133,39 @@ describe("TabData", () => {
     expect(listening()).toBe(2);
     data.stop();
     expect(listening()).toBe(0);
+  });
+
+  it("does not normalise again when the tab layout remounts over the same normaliser", async () => {
+    const { tabs, diff, sent, data, normaliser, store } = start("branch", 1);
+    tabs([row(1, null), row(2, null)]);
+    diff(1, "tour");
+    diff(2, "branch");
+    data.stop();
+    new TabData({ tab: () => 2, resources: store, normaliser });
+    await settle();
+    expect(sent).toEqual([]);
+  });
+
+  it("forgets a closed tab, so a new tab with its key is seen afresh", async () => {
+    const { tabs, diff, sent } = start();
+    tabs([row(1, null)]);
+    diff(1, "branch");
+    tabs([]);
+    diff(1, "tour", 2);
+    tabs([row(1, null)]);
+    await settle();
+    expect(sent).toEqual([{ kind: "set_diff_mode", tab: 1, mode: "branch", prNumber: null }]);
+  });
+
+  it("toasts a refused normalise without the backend's message, and logs the message", async () => {
+    const { tabs, diff, toasts, logged, store } = start();
+    store.send = async () => {
+      throw new Error("/home/dev/ledger is locked");
+    };
+    tabs([row(1, null)]);
+    diff(1, "tour");
+    await settle();
+    expect(toasts).toEqual(["The tab's diff source did not change. The log has the details."]);
+    expect(logged).toEqual(["/home/dev/ledger is locked"]);
   });
 });

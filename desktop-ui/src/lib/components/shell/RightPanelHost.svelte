@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { rightPanelTab, type RightPanelTab } from "$lib/stores/rightPanelTab.svelte";
@@ -43,6 +44,7 @@
 
   let rightPanelWidth = $state(recalledWidth());
   let resizingRightPanel = $state(false);
+  let endDrag: (() => void) | null = null;
 
   function expandRightPanelToTab(tab: RightPanelTab) {
     if (isSecondaryTab(tab)) {
@@ -59,18 +61,31 @@
     const startX = e.clientX;
     const startW = rightPanelWidth;
 
-    const onMove = (ev: MouseEvent) => {
-      rightPanelWidth = clampRightPanelWidth(startW + (startX - ev.clientX));
+    endDrag?.();
+    const drag = new AbortController();
+    endDrag = () => {
+      drag.abort();
+      endDrag = null;
     };
-    const onUp = () => {
-      resizingRightPanel = false;
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      remember(rightPanelWidth);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener(
+      "mousemove",
+      (ev: MouseEvent) => {
+        rightPanelWidth = clampRightPanelWidth(startW + (startX - ev.clientX));
+      },
+      { signal: drag.signal },
+    );
+    window.addEventListener(
+      "mouseup",
+      () => {
+        resizingRightPanel = false;
+        endDrag?.();
+        remember(rightPanelWidth);
+      },
+      { signal: drag.signal },
+    );
   }
+
+  onDestroy(() => endDrag?.());
 </script>
 
 {#key pageView.current ? rightPanelIdentity(pageView.current) : "none"}

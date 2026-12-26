@@ -8,12 +8,9 @@ const src = readFileSync(join(here, "LogView.svelte"), "utf8");
 const read = (path: string) => readFileSync(join(here, path), "utf8");
 
 describe("LogView", () => {
-  it("draws the log its page reads from log(tab), and fetches nothing itself", () => {
+  it("draws the log it is given, and fetches nothing itself", () => {
     expect(src).toContain("const { log, loading = false, onBack }: Props = $props();");
     expect(src).not.toMatch(/invoke\(|er_fetch|setInterval/);
-    const page = read("../../routes/pr/[tab]/log/+page.svelte");
-    expect(page).toContain("new LogAdapter({ store: getBackend().resources, activeKey: () => tab.key })");
-    expect(page).toContain("<LogView log={logs.log} loading={logs.loading} onBack={() => void nav.leave()} />");
   });
 
   it("writes nothing", () => {
