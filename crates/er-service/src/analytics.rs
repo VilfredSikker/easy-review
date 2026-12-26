@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::github_posts::sync::parse_iso8601_secs;
 
+pub mod memory_helping;
+
+pub type PartOwner<'a> = dyn Fn(&str) -> Option<String> + 'a;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoMetrics {
     pub reviews_by_flow: Vec<FlowStats>,
@@ -19,6 +23,16 @@ pub struct RepoMetrics {
     pub time_to_decide: TimeToDecide,
     pub dismissed_by_category: Vec<CategoryDismissals>,
     pub unreadable_buckets: u64,
+    pub by_part: Vec<PartStats>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartStats {
+    pub part: String,
+    pub prs: u64,
+    pub findings: u64,
+    pub kept: u64,
+    pub dismissed: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -101,6 +115,8 @@ pub struct Bucket {
     pub rounds: ReviewRounds,
     pub dispositions: FindingDispositions,
     pub categories: BTreeMap<String, String>,
+    pub paths: BTreeMap<String, String>,
+    pub pr: Option<u64>,
     pub unreadable: bool,
 }
 
@@ -108,32 +124,50 @@ pub fn read_bucket(store: &ArtifactStore, scope: &Scope) -> Bucket {
     let (rounds, rounds_unreadable) = read_artifact(store, scope);
     let (dispositions, dispositions_unreadable) = read_artifact(store, scope);
     let (review, _) = read_optional::<ErReview>(store, scope);
+    let (categories, paths) = review_findings(review);
     Bucket {
         rounds,
         dispositions,
-        categories: review_categories(review),
+        categories,
+        paths,
+        pr: match scope {
+            Scope::Pr { number, .. } => Some(*number),
+            _ => None,
+        },
         unreadable: rounds_unreadable || dispositions_unreadable,
     }
 }
 
-fn review_categories(review: Option<ErReview>) -> BTreeMap<String, String> {
-    review
-        .into_iter()
-        .flat_map(|review| review.files)
-        .flat_map(|(path, file)| {
-            file.findings
-                .into_iter()
-                .map(move |finding| (no_repeat_key(&path, &finding.title), finding.category))
-        })
-        .collect()
+type FindingMaps = (BTreeMap<String, String>, BTreeMap<String, String>);
+
+fn review_findings(review: Option<ErReview>) -> FindingMaps {
+    let mut categories = BTreeMap::new();
+    let mut paths = BTreeMap::new();
+    for (path, file) in review.into_iter().flat_map(|review| review.files) {
+        for finding in file.findings {
+            let key = no_repeat_key(&path, &finding.title);
+            paths.insert(key.clone(), path.clone());
+            categories.insert(key, finding.category);
+        }
+    }
+    (categories, paths)
 }
 
 pub fn repo_metrics(store: &ArtifactStore, scopes: &[Scope], since: Option<u64>) -> RepoMetrics {
+    repo_metrics_by_part(store, scopes, since, &|_| None)
+}
+
+pub fn repo_metrics_by_part(
+    store: &ArtifactStore,
+    scopes: &[Scope],
+    since: Option<u64>,
+    owner: &PartOwner<'_>,
+) -> RepoMetrics {
     let buckets: Vec<Bucket> = scopes
         .iter()
         .map(|scope| read_bucket(store, scope))
         .collect();
-    aggregate(&buckets, since)
+    aggregate_by_part(&buckets, since, owner)
 }
 
 fn read_artifact<T>(store: &ArtifactStore, scope: &Scope) -> (T, bool)
@@ -165,6 +199,16 @@ struct Totals {
     kinds: BTreeMap<String, KindTally>,
     categories: BTreeMap<String, (u64, u64)>,
     timed_ms: Vec<u64>,
+    parts: BTreeMap<String, PartTally>,
+    part_of: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Default)]
+struct PartTally {
+    prs: BTreeSet<u64>,
+    findings: u64,
+    kept: u64,
+    dismissed: u64,
 }
 
 #[derive(Default)]
@@ -189,6 +233,14 @@ struct KindTally {
 type Records<'a> = BTreeMap<String, Vec<&'a FindingDisposition>>;
 
 pub fn aggregate(buckets: &[Bucket], since: Option<u64>) -> RepoMetrics {
+    aggregate_by_part(buckets, since, &|_| None)
+}
+
+pub fn aggregate_by_part(
+    buckets: &[Bucket],
+    since: Option<u64>,
+    owner: &PartOwner<'_>,
+) -> RepoMetrics {
     let mut metrics = RepoMetrics::default();
     let mut totals = Totals::default();
     for bucket in buckets {
@@ -196,7 +248,7 @@ pub fn aggregate(buckets: &[Bucket], since: Option<u64>) -> RepoMetrics {
             metrics.unreadable_buckets += 1;
         }
         add_decisions(&mut metrics, &mut totals, bucket, since);
-        add_rounds(&mut totals, bucket, since);
+        add_rounds(&mut totals, bucket, since, owner);
     }
     finish(metrics, totals)
 }
@@ -267,7 +319,7 @@ fn add_decisions(
     }
 }
 
-fn add_rounds(totals: &mut Totals, bucket: &Bucket, since: Option<u64>) {
+fn add_rounds(totals: &mut Totals, bucket: &Bucket, since: Option<u64>, owner: &PartOwner<'_>) {
     let mut rounds: Vec<&ReviewRound> = bucket
         .rounds
         .rounds
@@ -303,18 +355,40 @@ fn add_rounds(totals: &mut Totals, bucket: &Bucket, since: Option<u64>) {
                 .filter(|category| !category.trim().is_empty())
                 .or_else(|| bucket.categories.get(key).map(String::as_str))
                 .unwrap_or_default();
+            let path = decision
+                .map(|record| record.file.as_str())
+                .filter(|file| !file.trim().is_empty())
+                .or_else(|| bucket.paths.get(key).map(String::as_str));
+            let part = path.and_then(|path| {
+                totals
+                    .part_of
+                    .entry(path.to_string())
+                    .or_insert_with(|| owner(path))
+                    .clone()
+            });
+            let mut part = part.map(|part| totals.parts.entry(part).or_default());
             let kind = totals.kinds.entry(category_name(category)).or_default();
             flow.findings += 1;
             kind.raised += 1;
+            if let Some(part) = part.as_mut() {
+                part.findings += 1;
+                part.prs.extend(bucket.pr);
+            }
             let (Some(records), Some(decision)) = (records, decision) else {
                 continue;
             };
             if decision.kind.keeps_finding() {
                 flow.kept += 1;
                 kind.kept += 1;
+                if let Some(part) = part {
+                    part.kept += 1;
+                }
             } else {
                 flow.dismissed += 1;
                 kind.dismissed += 1;
+                if let Some(part) = part {
+                    part.dismissed += 1;
+                }
                 add_reason(kind, decision);
             }
             if let Some(secs) = decided_after(bucket, records) {
@@ -385,7 +459,28 @@ fn finish(mut metrics: RepoMetrics, mut totals: Totals) -> RepoMetrics {
         metrics.time_to_decide.p90_ms = Some(totals.timed_ms[index]);
     }
     metrics.dismissed_by_category = top_categories(totals.categories);
+    metrics.by_part = part_rows(totals.parts);
     metrics
+}
+
+fn part_rows(parts: BTreeMap<String, PartTally>) -> Vec<PartStats> {
+    let mut rows: Vec<PartStats> = parts
+        .into_iter()
+        .map(|(part, tally)| PartStats {
+            part,
+            prs: tally.prs.len() as u64,
+            findings: tally.findings,
+            kept: tally.kept,
+            dismissed: tally.dismissed,
+        })
+        .collect();
+    rows.sort_by(|left, right| {
+        right
+            .findings
+            .cmp(&left.findings)
+            .then_with(|| left.part.cmp(&right.part))
+    });
+    rows
 }
 
 fn median(values: &mut [u64]) -> Option<u64> {

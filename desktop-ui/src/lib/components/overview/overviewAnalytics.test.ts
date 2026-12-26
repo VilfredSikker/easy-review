@@ -17,6 +17,14 @@ function data(over: Partial<RepoAnalytics> = {}): RepoAnalytics {
     time_to_decide: { timed: 0, not_timed: 0, median_ms: null, p90_ms: null },
     dismissed_by_category: [],
     unreadable_buckets: 0,
+    memory_helping: {
+      proposals_kept: 0,
+      proposals_rejected: 0,
+      reviews_recorded: 0,
+      reviews_with_memory: 0,
+      reviews_with_out_of_date_doc: 0,
+    },
+    by_part: [],
     ...over,
   };
 }

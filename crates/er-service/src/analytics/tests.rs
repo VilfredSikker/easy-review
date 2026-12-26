@@ -94,6 +94,8 @@ fn pure_bucket_of(rounds: ReviewRounds) -> Bucket {
         rounds,
         dispositions: FindingDispositions::default(),
         categories: BTreeMap::new(),
+        paths: BTreeMap::new(),
+        pr: None,
         unreadable: false,
     }
 }
@@ -123,6 +125,8 @@ fn pure_bucket(rounds: Vec<ReviewRound>, dispositions: Vec<FindingDisposition>) 
         },
         dispositions: FindingDispositions { dispositions },
         categories: BTreeMap::new(),
+        paths: BTreeMap::new(),
+        pr: None,
         unreadable: false,
     }
 }
@@ -693,7 +697,13 @@ fn an_absent_bucket_reads_as_empty() {
     let metrics = repo_metrics(&store, &[pr(1)], None);
 
     assert_eq!(metrics, RepoMetrics::default());
-    assert_eq!(read_bucket(&store, &pr(2)), Bucket::default());
+    assert_eq!(
+        read_bucket(&store, &pr(2)),
+        Bucket {
+            pr: Some(2),
+            ..Bucket::default()
+        }
+    );
 }
 
 #[test]
@@ -898,4 +908,107 @@ fn a_window_drops_rounds_and_decisions_before_it() {
     assert!(metrics.by_kind.is_empty());
     assert!(metrics.dismissed_by_category.is_empty());
     assert_eq!(metrics.findings, FindingDecisions::default());
+}
+
+fn decided_in(key: &str, kind: DispositionKind, file: &str) -> FindingDisposition {
+    FindingDisposition {
+        file: file.to_string(),
+        ..decided(key, kind, "", "h", "2026-03-30T00:05:00Z")
+    }
+}
+
+fn part_bucket(pr: Option<u64>, raised: &[&str], dispositions: Vec<FindingDisposition>) -> Bucket {
+    Bucket {
+        pr,
+        paths: [("k-review".to_string(), "src/pay/card.rs".to_string())].into(),
+        ..pure_bucket(
+            vec![round(
+                1,
+                FlowDepth::Standard,
+                RoundKind::Full,
+                "h",
+                "2026-03-30T00:00:00Z",
+                raised,
+            )],
+            dispositions,
+        )
+    }
+}
+
+fn ledger_parts(path: &str) -> Option<String> {
+    ["ledger", "pay"]
+        .into_iter()
+        .find(|part| path.starts_with(&format!("src/{part}/")))
+        .map(str::to_string)
+}
+
+#[test]
+fn findings_are_counted_per_part_with_the_prs_that_raised_them() {
+    let buckets = [
+        part_bucket(
+            Some(7),
+            &["k1", "k2", "k-review", "k-outside"],
+            vec![
+                decided_in("k1", DispositionKind::Fixed, "src/ledger/post.rs"),
+                decided_in("k2", DispositionKind::Wrong, "src/ledger/entry.rs"),
+                decided_in("k-outside", DispositionKind::Fixed, "docs/readme.md"),
+            ],
+        ),
+        part_bucket(
+            Some(8),
+            &["k1"],
+            vec![decided_in(
+                "k1",
+                DispositionKind::Intentional,
+                "src/ledger/post.rs",
+            )],
+        ),
+        part_bucket(
+            None,
+            &["k1"],
+            vec![decided_in(
+                "k1",
+                DispositionKind::Fixed,
+                "src/ledger/post.rs",
+            )],
+        ),
+    ];
+
+    let metrics = aggregate_by_part(&buckets, None, &ledger_parts);
+
+    assert_eq!(
+        metrics.by_part,
+        vec![
+            PartStats {
+                part: "ledger".to_string(),
+                prs: 2,
+                findings: 4,
+                kept: 2,
+                dismissed: 2,
+            },
+            PartStats {
+                part: "pay".to_string(),
+                prs: 1,
+                findings: 1,
+                kept: 0,
+                dismissed: 0,
+            },
+        ]
+    );
+}
+
+#[test]
+fn without_a_map_the_per_part_table_is_empty() {
+    let buckets = [part_bucket(
+        Some(7),
+        &["k1"],
+        vec![decided_in(
+            "k1",
+            DispositionKind::Fixed,
+            "src/ledger/post.rs",
+        )],
+    )];
+
+    assert!(aggregate(&buckets, None).by_part.is_empty());
+    assert_eq!(aggregate(&buckets, None).findings.kept, 1);
 }

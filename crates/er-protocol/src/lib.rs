@@ -39,7 +39,7 @@ pub use activity::{
 };
 pub use analytics::{
     AnalyticsFlow, CategoryDismissals, DepthReviewCount, FindingDecisions, FlowReviewCount,
-    KindStats, RepoAnalytics, TimeToDecide,
+    KindStats, MemoryHelping, PartFindings, RepoAnalytics, TimeToDecide,
 };
 pub use annotations::{
     AiAnnotations, Annotations, Checklist, ChecklistItem, DetachedItem, Diagram, DiagramPreset,
