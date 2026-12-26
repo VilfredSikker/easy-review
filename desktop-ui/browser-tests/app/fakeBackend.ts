@@ -4,6 +4,7 @@ export interface FakeScenario {
   tabs: number;
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
+  resources?: Record<string, unknown>;
 }
 
 export interface FakeControl {
@@ -30,7 +31,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
   type Key = { kind: string; tab?: number; hash?: string; root?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string };
+  type Command = { kind: string; mode?: string; key?: number; root?: string; remote?: string; action?: { kind: string; id?: string } };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -41,6 +42,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     versions.set(`${key.kind}:${key.tab ?? ""}`, next);
     return { key, version: next };
   };
+  const given = structuredClone(scenario.resources ?? {});
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
   const state: FakeBackend = { requests: [], modes: Object.fromEntries(tabKeys.map((k) => [k, "branch"])), active: 1 };
   const stat = { files: 0, additions: 0, deletions: 0 };
@@ -89,6 +91,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   function read(key: Key): unknown {
     const tab = key.tab ?? 0;
     const known = tabKeys.includes(tab);
+    if (Object.hasOwn(given, key.kind)) return given[key.kind];
     switch (key.kind) {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
@@ -162,7 +165,17 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed, created: "0" };
   }
 
+  function decide(remote: string, action: { kind: string; id?: string }) {
+    const held = given.memory as { entries: { id: string; status: string }[] } | undefined;
+    const entry = held?.entries.find((row) => row.id === action.id);
+    if (entry) entry.status = action.kind === "reject" ? "rejected" : "kept";
+    const changed = [bump({ kind: "memory", remote } as Key)];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
   function send(command: Command | undefined) {
+    if (command?.kind === "memory_proposal" && command.action) return decide(command.remote ?? "", command.action);
     if (command?.kind === "select_tab" && command.key !== undefined && tabKeys.includes(command.key)) {
       state.active = command.key;
       const changed = [bump({ kind: "tabs" })];
@@ -176,6 +189,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
+    __fakeServiceChange: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);

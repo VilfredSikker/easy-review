@@ -6,6 +6,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { repoSetupKey } from "$lib/repoSetup";
+import { RunHistory } from "$lib/repoHome/runHistory";
 import { availablePages, type RepoPageInfo } from "$lib/repoHomeModel";
 
 export interface RepoHomeReads {
@@ -13,6 +14,8 @@ export interface RepoHomeReads {
 }
 
 export class RepoHomeData {
+  readonly runs = new RunHistory();
+
   constructor(
     private readonly backend: RepoHomeReads,
     private readonly projectId: () => string | undefined,
