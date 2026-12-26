@@ -75,7 +75,7 @@ export interface ModeAsk {
 
 export interface ReviewPageSwitchDeps {
   snap: () => ModeView | null;
-  setMainView: (view: MainViewMode) => void;
+  setMainView: (view: MainViewMode, page: ReviewPage) => void;
   setMode: (args: SetModeArgs) => Promise<void>;
   ask: { get: () => ModeAsk | null; set: (ask: ModeAsk | null) => void };
   later?: (ms: number, run: () => void) => void;
@@ -94,7 +94,7 @@ export class ReviewPageSwitch {
 
   show(page: ReviewPage): void {
     const painted = this.deps.snap();
-    this.deps.setMainView(page === "overview" ? "overview" : "diff");
+    this.deps.setMainView(page === "overview" ? "overview" : "diff", page);
     if (!painted) return;
     const asked = this.standing(painted);
     const snap = asked ? { ...painted, mode: asked.mode } : painted;

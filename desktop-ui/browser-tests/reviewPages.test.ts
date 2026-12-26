@@ -1,10 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
-import { createServer, type ViteDevServer } from "vite";
-
-const root = new URL("..", import.meta.url).pathname;
+import type { FakeControl } from "./app/fakeBackend";
+import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
 
 interface Frame {
   selected: string | null;
@@ -12,53 +9,60 @@ interface Frame {
   flatDiff: boolean;
 }
 
-interface Harness {
-  frames: Frame[];
-  mode(): string;
-  hold(): void;
-  refuse(): void;
-  release(): void;
-}
-
-let server: ViteDevServer;
+let server: DistServer;
 let browser: Browser;
+let app: AppPage;
 let page: Page;
 
 beforeAll(async () => {
-  server = await createServer({
-    root,
-    configFile: `${root}vite.base.ts`,
-    cacheDir: join(tmpdir(), "er-review-pages-vite"),
-    logLevel: "silent",
-    server: { port: 0, strictPort: false, hmr: false },
-    optimizeDeps: { entries: ["browser-tests/reviewPages/index.html", "src/lib/highlightWorker.ts"] },
-  });
-  await server.listen();
+  server = serveDist(builtDist());
   browser = await chromium.launch({ headless: true });
-}, 60_000);
+}, 300_000);
 
 afterAll(async () => {
   await browser?.close();
-  await server?.close();
+  await server?.stop();
 });
 
 afterEach(async () => {
   await page?.close();
 });
 
-async function open() {
-  page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
-  const { port } = server.httpServer!.address() as { port: number };
-  await page.goto(`http://localhost:${port}/browser-tests/reviewPages/index.html`);
-  await page.waitForFunction(() => "harness" in window, null, { timeout: 30_000 });
-  await page.locator("[data-row-idx]").first().waitFor({ timeout: 10_000 });
+function watchFrames(): void {
+  const seen: Frame[] = [];
+  const visible = (selector: string) => {
+    const el = document.querySelector(selector);
+    if (!(el instanceof HTMLElement)) return false;
+    return el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true } as CheckVisibilityOptions);
+  };
+  const watch = () => {
+    seen.push({
+      selected: document.querySelector('[data-testid^="view-tab-"][aria-selected="true"]')?.getAttribute("data-testid")?.slice(9) ?? null,
+      tourEmpty: visible('[data-testid="tour-empty"]'),
+      flatDiff: visible("[data-row-idx]"),
+    });
+    requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
+  Object.assign(window, { __frames: seen });
 }
 
-const drive = async <R>(run: (h: Harness) => R): Promise<R> =>
-  (await page.evaluateHandle(() => Reflect.get(window, "harness") as Harness)).evaluate(run as (h: unknown) => R) as Promise<R>;
+async function open() {
+  app = await openApp(browser, server, "/", {
+    scenario: { files: 1, lines: 1, tabs: 1, noTour: true },
+    init: (p) => p.addInitScript(watchFrames),
+  });
+  page = app.page;
+  await page.waitForURL(server.url("/pr/1/overview"));
+  await page.locator('[data-testid="view-tab-overview"][aria-selected="true"]').waitFor({ timeout: 10_000 });
+}
+
+async function drive(name: keyof FakeControl) {
+  await page.evaluate((n) => (Reflect.get(window, "__fakeControl") as FakeControl)[n](), name);
+}
 
 async function frames(): Promise<Frame[]> {
-  return drive((h) => h.frames.splice(0));
+  return page.evaluate(() => (Reflect.get(window, "__frames") as Frame[]).splice(0));
 }
 
 async function settle() {
@@ -71,14 +75,14 @@ async function press(key: string) {
 }
 
 async function landOn(key: string, target: "tour" | "diff") {
-  await drive((h) => {
-    h.hold();
-    window.addEventListener("keydown", () => void h.frames.splice(0), { capture: true, once: true });
+  await drive("hold");
+  await page.evaluate(() => {
+    window.addEventListener("keydown", () => void (Reflect.get(window, "__frames") as Frame[]).splice(0), { capture: true, once: true });
   });
   await press(key);
   await page.waitForTimeout(150);
   const held = await frames();
-  await drive((h) => h.release());
+  await drive("release");
   await page.locator(`[data-testid="view-tab-${target}"][aria-selected="true"]`).waitFor({ timeout: 5_000 });
   await page.waitForFunction(
     (t) => {
@@ -104,6 +108,7 @@ describe("switching between the review pages", () => {
     const seen = await landOn("3", "diff");
     expect(seen.length).toBeGreaterThan(0);
     expect(wrongPage(seen, "diff")).toEqual([]);
+    expect(app.errors).toEqual([]);
   }, 40_000);
 
   it("shows the Tour, not the Diff, from the Overview after a Diff", async () => {
@@ -123,21 +128,32 @@ describe("switching between the review pages", () => {
 
   it("goes from Overview to Diff without waiting when the engine is already on the diff", async () => {
     await open();
+    await landOn("3", "diff");
     await press("1");
-    await drive((h) => h.hold());
+    await drive("hold");
     await frames();
     await press("3");
     const seen = await frames();
     expect(seen.at(-1)).toEqual({ selected: "diff", tourEmpty: false, flatDiff: true });
-    await drive((h) => h.release());
+    await drive("release");
   }, 40_000);
 
   it("falls back to the painted page when the switch is refused", async () => {
     await open();
-    await drive((h) => h.refuse());
+    await drive("refuse");
     await press("2");
     await page.locator('[data-testid="view-tab-diff"][aria-selected="true"]').waitFor({ timeout: 5_000 });
     await page.locator("[data-row-idx]").first().waitFor({ timeout: 5_000 });
     expect(await page.locator('[data-testid="review-layer-waiting"]').count()).toBe(0);
+  }, 40_000);
+
+  it("keeps the URL on the page the review block shows, with no history step", async () => {
+    await open();
+    const before = await page.evaluate(() => history.length);
+    await landOn("2", "tour");
+    await page.waitForURL(server.url("/pr/1/tour"));
+    await landOn("3", "diff");
+    await page.waitForURL(server.url("/pr/1/diff"));
+    expect(await page.evaluate(() => history.length)).toBe(before);
   }, 40_000);
 });

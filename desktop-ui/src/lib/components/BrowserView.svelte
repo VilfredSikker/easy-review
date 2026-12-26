@@ -51,6 +51,8 @@
   import type { BrowserAnnotationRow } from "$lib/protocol/generated/BrowserAnnotationRow";
   import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 
+  const { concealed = false }: { concealed?: boolean } = $props();
+
   let clearPageArmed = $state(false);
   let clearAllArmed = $state(false);
   const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
@@ -170,7 +172,7 @@
   let failure = $state<PaneFailure | null>(null);
   const shownFailure = $derived(failureFor(failure, activeTab));
 
-  const presentVisible = $derived(nativeWebviewVisible && hasPage && shownFailure === null);
+  const presentVisible = $derived(!concealed && nativeWebviewVisible && hasPage && shownFailure === null);
   let pagesPreserved = $state(true);
   let presentFrame: number | null = null;
   let presented: { tab: TabKey; bounds: PaneRect | null } | null = null;

@@ -156,4 +156,57 @@ describe("RouteFollower", () => {
     expect(toasts).toEqual([]);
     expect(h.gone).toEqual([]);
   });
+
+  it("follows the service's active tab on a tab route and keeps the page", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "diff", tab: 1 });
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
+  });
+
+  it("ignores pushes for another tab while its own select is pending", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 1 });
+    expect(follower.pendingSelect).toBe(2);
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 1 });
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("goes to /welcome once the last tab is gone", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "overview", tab: 1 });
+    follower.accepted({ kind: "tabs", tabs: [], active: null });
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/welcome", replace: true });
+  });
+
+  it("leaves Settings open when the active tab changes", async () => {
+    const { h, follower, show } = start();
+    await show({ to: "settings", section: "review" });
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    await Promise.resolve();
+    expect(h.gone).toEqual([]);
+  });
+
+  it("leaves /welcome for the first tab that opens", async () => {
+    const { h, follower, show } = start({ tabs: [], active: null });
+    await show({ to: "welcome" });
+    expect(h.gone).toEqual([]);
+    follower.accepted({ kind: "tabs", tabs: [row(3)], active: 3 });
+    await Promise.resolve();
+    expect(h.gone).toEqual([{ url: "/pr/3/overview", replace: true }]);
+  });
+
+  it("replaces a visit to /welcome with the active tab's last page", async () => {
+    const { h, show } = start();
+    await show({ to: "welcome" });
+    expect(h.gone).toEqual([{ url: "/pr/1/overview", replace: true }]);
+  });
 });

@@ -1,29 +1,22 @@
 import { describe, expect, it } from "bun:test";
-import { showFullWelcome, type WelcomeInputs } from "./welcomeVisibility";
+import { welcomeFillsWindow, type WelcomeInputs } from "./welcomeVisibility";
 
-const noRepo: WelcomeInputs = {
-  naturalEmpty: true,
-  explicitFullWelcome: false,
-  loading: false,
-  mainView: "diff",
-};
+const nothing: WelcomeInputs = { loading: false, projects: 0, asked: false };
 
-describe("showFullWelcome", () => {
-  it("shows the welcome when no repo is open", () => {
-    expect(showFullWelcome(noRepo)).toBe(true);
+describe("welcomeFillsWindow", () => {
+  it("fills the window when there is nothing to pick from", () => {
+    expect(welcomeFillsWindow(nothing)).toBe(true);
   });
 
-  it("gives way to settings opened from the welcome", () => {
-    // "App settings" and "Uninstall" switch to the settings view; with no repo
-    // the welcome used to stay on top, so both buttons did nothing.
-    expect(showFullWelcome({ ...noRepo, mainView: "settings" })).toBe(false);
+  it("stays inside the shell beside the sidebar's projects", () => {
+    expect(welcomeFillsWindow({ ...nothing, projects: 2 })).toBe(false);
   });
 
-  it("stays hidden while loading", () => {
-    expect(showFullWelcome({ ...noRepo, loading: true })).toBe(false);
+  it("fills the window when the reader asked for it", () => {
+    expect(welcomeFillsWindow({ ...nothing, projects: 2, asked: true })).toBe(true);
   });
 
-  it("stays hidden when a repo is open and the user did not ask for it", () => {
-    expect(showFullWelcome({ ...noRepo, naturalEmpty: false })).toBe(false);
+  it("waits for the project list before it decides", () => {
+    expect(welcomeFillsWindow({ ...nothing, loading: true })).toBe(false);
   });
 });

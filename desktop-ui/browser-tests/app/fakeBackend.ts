@@ -2,6 +2,13 @@ export interface FakeScenario {
   files: number;
   lines: number;
   tabs: number;
+  noTour?: boolean;
+}
+
+export interface FakeControl {
+  hold(): void;
+  release(): void;
+  refuse(): void;
 }
 
 export interface FakeRequest {
@@ -47,6 +54,9 @@ export function installFakeBackend(scenario: FakeScenario): void {
       question_count: 0, is_lazy_stub: true, source_index: i, cache_key: hashOf(tab, i), preview_key: hashOf(tab, i),
     }));
   const tourOf = (tab: number) => {
+    if (scenario.noTour) {
+      return { available: false, fresh: false, scope: "branch", title: "", overviewMarkdown: "", pillars: [], createdAt: "", diffHash: "" };
+    }
     const paths = pathsOf(tab);
     const third = Math.ceil(paths.length / 3);
     const pillar = (id: string, title: string, from: number, to: number) => ({
@@ -80,6 +90,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
     switch (key.kind) {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
+      case "projects":
+        return { kind: "projects", projects: [] };
       case "diff": {
         if (!known) return undefined;
         const rows = rowsOf(tab);
@@ -117,6 +129,30 @@ export function installFakeBackend(scenario: FakeScenario): void {
     }
   }
 
+  let gate: Promise<void> | null = null;
+  let open = () => {};
+  let refuse = false;
+  const control: FakeControl = {
+    hold() {
+      gate = new Promise<void>((resolve) => (open = resolve));
+    },
+    release() {
+      open();
+      gate = null;
+    },
+    refuse() {
+      refuse = true;
+    },
+  };
+
+  async function sendMode(command: Command) {
+    await gate;
+    if (refuse) throw Object.assign(new Error("ledger tour refused"), { kind: "internal" });
+    state.modes[state.active] = command.mode === "pr_diff" ? "pr" : String(command.mode);
+    const changed = [bump({ kind: "diff", tab: state.active }), bump({ kind: "annotations", tab: state.active })];
+    return { changed, created: "0" };
+  }
+
   function send(command: Command | undefined) {
     if (command?.kind === "select_tab" && command.key !== undefined && tabKeys.includes(command.key)) {
       state.active = command.key;
@@ -124,16 +160,13 @@ export function installFakeBackend(scenario: FakeScenario): void {
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
-    if (command?.kind === "set_diff_mode") {
-      state.modes[state.active] = command.mode === "pr_diff" ? "pr" : String(command.mode);
-      const changed = [bump({ kind: "diff", tab: state.active }), bump({ kind: "annotations", tab: state.active })];
-      return { changed, created: "0" };
-    }
+    if (command?.kind === "set_diff_mode") return sendMode(command);
     return { changed: [], created: "0" };
   }
 
   Object.assign(window, {
     __fakeBackend: state,
+    __fakeControl: control,
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
@@ -161,6 +194,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         }
         if (cmd === "er_versions") return keys.map(versionOf);
         if (cmd === "er_send") return send(args?.command);
+        if (cmd === "browser_present") return { pagesPreserved: true };
         return null;
       },
     },

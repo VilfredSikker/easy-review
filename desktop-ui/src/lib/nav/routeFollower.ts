@@ -30,6 +30,7 @@ export class RouteFollower {
   private turn = 0;
   private enteredProject: string | null = null;
   private pending: TabKey | null = null;
+  private navigating = 0;
 
   constructor(private readonly deps: FollowerDeps) {
     deps.nav.afterNavigate(() => void this.navigated());
@@ -44,10 +45,33 @@ export class RouteFollower {
     const route = this.deps.nav.current;
     if (!route) return;
     if (route.to !== "repo") this.enteredProject = null;
-    if (isTabRoute(route)) await this.onTab(route, turn);
-    else if (route.to === "repo") await this.onRepo(route, turn);
-    else if (route.to === "home") await this.fromHome(turn);
-    else this.deps.nav.record(route);
+    this.navigating += 1;
+    try {
+      if (isTabRoute(route)) await this.onTab(route, turn);
+      else if (route.to === "repo") await this.onRepo(route, turn);
+      else if (route.to === "home") await this.fromHome(turn);
+      else if (route.to === "welcome") await this.fromWelcome(route, turn);
+      else this.deps.nav.record(route);
+    } finally {
+      this.navigating -= 1;
+    }
+  }
+
+  accepted(tabs: Tabs): void {
+    if (this.pending !== null) {
+      if (tabs.active === this.pending) this.pending = null;
+      return;
+    }
+    if (this.navigating > 0) return;
+    const route = this.deps.nav.current;
+    if (!route) return;
+    const row = tabs.tabs.find((tab) => tab.key === tabs.active);
+    if (route.to === "welcome") {
+      if (row) void this.redirect({ to: this.deps.nav.lastPage(tabIdentity(row)), tab: row.key });
+      return;
+    }
+    if (!isTabRoute(route) || route.tab === tabs.active) return;
+    void this.redirect(row ? { to: route.to, tab: row.key } : { to: "welcome" });
   }
 
   private async tabs(): Promise<Tabs | null> {
@@ -121,6 +145,14 @@ export class RouteFollower {
       return;
     }
     await this.redirect({ to: this.deps.nav.lastPage(tabIdentity(row)), tab: row.key });
+  }
+
+  private async fromWelcome(route: AppRoute, turn: number): Promise<void> {
+    this.deps.nav.record(route);
+    const tabs = await this.tabs();
+    if (turn !== this.turn || !tabs) return;
+    const row = tabs.tabs.find((tab) => tab.key === tabs.active);
+    if (row) await this.redirect({ to: this.deps.nav.lastPage(tabIdentity(row)), tab: row.key });
   }
 
   private async gone(toast: string): Promise<void> {
