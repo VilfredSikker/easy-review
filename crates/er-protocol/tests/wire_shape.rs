@@ -674,7 +674,7 @@ fn the_diff_resource_is_keyed_by_its_tab() -> serde_json::Result<()> {
 fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
     use er_protocol::{
         AnalyticsFlow, CategoryDismissals, DepthReviewCount, Disposition, FindingDecisions,
-        FlowReviewCount, KindStats, RepoAnalytics, TimeToDecide,
+        FlowReviewCount, KindStats, MemoryHelping, PartFindings, RepoAnalytics, TimeToDecide,
     };
     assert_wire(
         &ResourceKey::Analytics {
@@ -731,8 +731,23 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
                 decided: 3,
             }],
             unreadable_buckets: 1,
+            memory_helping: MemoryHelping {
+                proposals_kept: 2,
+                proposals_rejected: 1,
+                reviews_recorded: 4,
+                reviews_with_memory: 3,
+                reviews_with_out_of_date_doc: 1,
+            },
+            by_part: vec![PartFindings {
+                part: "ledger-store".into(),
+                label: "Ledger store".into(),
+                prs: 2,
+                findings: 5,
+                kept: 3,
+                dismissed: 1,
+            }],
         }),
-        r#"{"kind":"analytics","reviews_by_flow":[{"flow":"default","reviews":2,"findings":3,"kept":1,"dismissed":1,"median_ms":10,"wall_ms":null}],"reviews_by_depth":[{"depth":"standard","reviews":2}],"by_kind":[{"category":"security","raised":3,"kept":1,"dismissed":1,"top_reason":null,"top_dismissal":"does_not_matter"}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
+        r#"{"kind":"analytics","reviews_by_flow":[{"flow":"default","reviews":2,"findings":3,"kept":1,"dismissed":1,"median_ms":10,"wall_ms":null}],"reviews_by_depth":[{"depth":"standard","reviews":2}],"by_kind":[{"category":"security","raised":3,"kept":1,"dismissed":1,"top_reason":null,"top_dismissal":"does_not_matter"}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1,"memory_helping":{"proposals_kept":2,"proposals_rejected":1,"reviews_recorded":4,"reviews_with_memory":3,"reviews_with_out_of_date_doc":1},"by_part":[{"part":"ledger-store","label":"Ledger store","prs":2,"findings":5,"kept":3,"dismissed":1}]}"#,
     )
 }
 
