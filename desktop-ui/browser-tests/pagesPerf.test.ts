@@ -4,7 +4,7 @@ import { builtDist, openApp, serveDist, tourModeSendCount, type AppPage, type Di
 
 type Kind = "tour" | "diff";
 
-const TIMING_BUDGET = { p95Ms: 50, frames: 2, switchesOverFrames: 2, longTasks: 0 };
+const TIMING_BUDGET = { p95Ms: 50, frames: 2, longTasks: 0 };
 const ENFORCE_TIMINGS = process.env.ER_PERF_TIMINGS === "1";
 
 interface Frame {
@@ -228,7 +228,7 @@ describe("the Tour and Diff pages on the built app", () => {
     expect(app.errors).toEqual([]);
     if (ENFORCE_TIMINGS) {
       expect(timings.p95Ms).toBeLessThanOrEqual(TIMING_BUDGET.p95Ms);
-      expect(timings.switchesOverFrames).toBeLessThanOrEqual(TIMING_BUDGET.switchesOverFrames);
+      expect(timings.switchesOverFrames).toBe(0);
       expect(timings.longTasks).toBeLessThanOrEqual(TIMING_BUDGET.longTasks);
     }
   }, 180_000);

@@ -14,7 +14,7 @@ The browser pane never creates, hides or destroys a page for a modal. [`BrowserV
 
 ## No new `$effect`
 
-`er/no-effect` makes `$effect` a lint error, and its scope in `desktop-ui/eslint.config.js` widens one PR at a time (ADR 0161, ADR 0038). Do not write a new one in a component it does not cover yet. Use what matches the job:
+`er/no-effect` makes `$effect` a lint error, and its scope in `desktop-ui/eslint.config.js` widens one PR at a time (ADR 0161, ADR 0038). Do not add one even where the rule does not reach yet. Use what matches the job:
 
 - A value computed from other values is `$derived`.
 - A reaction to something the reader or the service did is the event handler or callback: `onAccept` on the resource store, `afterNavigate` on the Navigator.

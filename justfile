@@ -172,8 +172,7 @@ test-ui:
 test-ui-browser *ARGS:
     scripts/browser-tests.sh {{ARGS}}
 
-# The Tour and Diff page gate with its timing budget enforced, for a quiet
-# local machine. CI runs the same file and only prints the timings (ADR 0161).
+# Page perf gate with timing budgets enforced, on a quiet machine (ADR 0161).
 [group('test')]
 perf-pages:
     scripts/browser-tests.sh --install-only

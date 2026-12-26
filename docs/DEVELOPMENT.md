@@ -205,9 +205,10 @@ push and the follower does the rest.
 
 1. Add the route file under `desktop-ui/src/routes/`, inside the layout that
    owns what it shares.
-2. Add it to `AppRoute` and to the route tables in `desktop-ui/src/lib/nav/routes.ts`, with any
-   query param, and extend the round trip in `desktop-ui/src/lib/nav/routes.test.ts`. A choice
-   that is not where the reader is stays out of the URL.
+2. Add it to `AppRoute` and to the route tables in
+   `desktop-ui/src/lib/nav/routes.ts`, with any query param, and extend the
+   round trip in `desktop-ui/src/lib/nav/routes.test.ts`. A choice that is not
+   where the reader is stays out of the URL.
 3. Read data through the resource store or a context the layout provides, not a
    module store: `er/no-module-state` and `er/no-effect` cover route files.
 4. Point every entry to it at the Navigator, and give it a browser test under
@@ -218,11 +219,13 @@ routing and URL decoding by a relative path into `node_modules` to prove the
 round trip. Kit does not promise those paths.
 
 **The page perf gate.** `desktop-ui/browser-tests/pagesPerf.test.ts` drives the
-built app over a fake backend. Its counters (refetches, mode sends, list
-mounts, keys held, wrong frames) and its heap ratio fail the run everywhere, CI
+built app over a fake backend. Its counters (refetches, mode sends, list mounts,
+keys held, wrong frames) and its heap ratio fail the run everywhere, CI
 included. Its Tour and Diff switch timings are printed everywhere and fail only
-under `just perf-pages`, which compares them with `TIMING_BUDGET` in that file;
-run it on an idle machine. Loosening a budget amends ADR 0161.
+under `just perf-pages`; run it on an idle machine. The budget, held in
+`TIMING_BUDGET` in that file, is a p95 of at most 50 ms from keypress to first
+visible row, at most 2 frames for every switch and no long task over 50 ms.
+Loosening a budget amends ADR 0161.
 
 ## Per-crate: release build
 
