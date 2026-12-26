@@ -2,7 +2,7 @@
 
 _Area: agents-jobs._
 
-_Amends ADRs 0112 and 0131._
+_Amends ADRs 0044, 0112, 0131 and 0134._
 
 A review job may now write an optional `proposals.json` beside its findings: memory entries with the findings or replies they came from, a knowledge doc verified at a commit, or a content change to a doc. The job reads a diff that may come from someone else's PR, so anything it writes is text an untrusted author could have steered. Memory and knowledge reach later review prompts as standing context, so a proposal stored as-is would let one PR plant an instruction for every review after it. The rules live in `er_core::proposals`.
 
@@ -15,6 +15,8 @@ A review job may now write an optional `proposals.json` beside its findings: mem
 - **Evidence must come from this run.** Each evidence item must be a repeat key or reply id the host handed the run; anything else is dropped, so a proposal cannot claim support from findings it never saw. A memory entry left with no evidence is dropped, since memory is meant to record what a person decided about a finding. A knowledge change may carry none, because a section going out of date need not come from a finding.
 - **Doc ids must exist, unknown keys are dropped, and text is cleaned.** Text goes through `er_core::agent_text`, which strips hidden and control characters; a memory scope is refused rather than cleaned, as routes are (ADR 0155).
 - **Agents stay read-only (ADR 0112).** The host parses `proposals.json` after the contract commit, outside the bucket lock, and a bad file never fails the job.
+- **A review flow commits its finders' proposals once.** Each Quick or Standard finder may stage the file. Each file is validated on its own, against the repeat keys of that finder's own findings, so one finder cannot cite another's evidence. The kept items are then merged: the same memory text or doc change (whitespace folded) or the same verification becomes one item, with its evidence joined. The flow commits the merged set in one repo transaction when it ends Done, journaled as a `review_run` with the flow `review_flow`; a flow that fails or is cancelled keeps none. Arena and Deep output is never a source. A file that fails its shape check is noted and the other finders' items are kept; only when every file fails is the run journaled as `invalid`.
+- **A headless review lists its proposals and stores none (ADR 0134).** The PR bot reviews a pull request whose author is assumed hostile, and nobody is at the keyboard to keep or reject a pending item. The memory cache would also carry a stored proposal into the next run of the same pull request. So `er review --pr` validates and merges the proposals as a flow would and prints them in its report, as text and as JSON, and writes none of them to memory, knowledge or the journal. The posted summary comment does not carry them: the post job reads only the stored review, and carrying them there would need a stored file of their own.
 
 ## Considered Options
 

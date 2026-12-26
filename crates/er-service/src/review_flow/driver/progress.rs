@@ -533,6 +533,8 @@ mod tests {
                 draining: false,
                 round: None,
                 changes_only: None,
+                proposal_handling: crate::review_flow::driver::ProposalHandling::default(),
+                finder_proposals: Vec::new(),
             };
             let controls = crate::review_flow::arena::ArenaRunControls::default();
             let control = controls.new_control("run", &bucket);
@@ -647,6 +649,8 @@ mod tests {
                 draining: false,
                 round: None,
                 changes_only: None,
+                proposal_handling: crate::review_flow::driver::ProposalHandling::default(),
+                finder_proposals: Vec::new(),
             };
             let reviewer_id = "general::provider-model";
             let mut flow = ReviewFlow::new("hash");

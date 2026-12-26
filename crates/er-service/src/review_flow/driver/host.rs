@@ -53,6 +53,14 @@ pub struct ReviewFlowInputs {
     pub view_diff_hash: String,
     pub owned_rules: OwnedRepoRules,
     pub review_md_source: ReviewMdSource,
+    pub proposals: ProposalHandling,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProposalHandling {
+    #[default]
+    Commit,
+    ListOnly,
 }
 
 pub struct StageCompletion {
@@ -60,6 +68,7 @@ pub struct StageCompletion {
     pub kind: String,
     pub done: bool,
     pub error: Option<String>,
+    pub proposals: Option<crate::agent_jobs::stage_job::StagedProposals>,
 }
 
 pub trait ReviewFlowHost {
