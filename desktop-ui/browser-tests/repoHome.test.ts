@@ -138,3 +138,20 @@ describe("repo home pages", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 });
+
+describe("repo home memory", () => {
+  it("leaves a Rejected row after Reject, and keeps the filter over a reload", async () => {
+    await open("/repo/ledger/memory", { memory: [{ id: "m-1", text: "Totals are rounded once.", fromContributor: true }] });
+    await page.getByTestId("memory-contributor").waitFor();
+    expect(await page.getByRole("button", { name: "Keep all from your own reviews" }).count()).toBe(0);
+    await page.getByRole("button", { name: "Reject", exact: true }).click();
+    await page.getByRole("button", { name: "Rejected 1" }).waitFor();
+    await page.getByTestId("memory-waiting").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Rejected 1" }).click();
+    await page.waitForURL(server.url("/repo/ledger/memory?show=rejected"));
+    await page.getByTestId("memory-rejected").getByText("Totals are rounded once.").waitFor();
+    await page.reload();
+    await page.getByTestId("memory-rejected").waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+});

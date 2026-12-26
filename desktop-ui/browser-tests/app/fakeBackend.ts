@@ -4,6 +4,7 @@ export interface FakeScenario {
   tabs: number;
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
+  memory?: { id: string; text: string; fromContributor?: boolean }[];
 }
 
 export interface FakeControl {
@@ -29,8 +30,8 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
+  type Command = { kind: string; mode?: string; key?: number; root?: string; remote?: string; action?: { kind: string; id?: string } };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -86,6 +87,20 @@ export function installFakeBackend(scenario: FakeScenario): void {
     remote: null, live_branch: null, change_token: `t${key}`,
   });
 
+  const memory = (scenario.memory ?? []).map(({ id, text, fromContributor }) => ({
+    id, text, source: "learned", enabled: false, edited: false, sent: false, updatedAt: "2026-12-20T10:00:00Z",
+    evidence: 0, status: "waiting", evidenceDetail: null, proposedBy: { flow: "review", pr: 12 },
+    fromContributor: fromContributor ?? false, used30d: null, lastUsed: null, scope: null, kind: null,
+  }));
+
+  function decideMemory(command: Command) {
+    const row = memory.find((entry) => entry.id === command.action?.id);
+    if (row) Object.assign(row, command.action?.kind === "reject" ? { status: "rejected" } : { status: "kept", enabled: true });
+    const changed = [bump({ kind: "memory", remote: command.remote })];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
   function read(key: Key): unknown {
     const tab = key.tab ?? 0;
     const known = tabKeys.includes(tab);
@@ -98,6 +113,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
           projects: (scenario.projects ?? []).map(({ id, remote }) => ({
             id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
           })),
+        };
+      case "memory":
+        return {
+          kind: "memory", repo: key.remote, entries: memory, notSent: 0,
+          counts: { waiting: 0, kept: 0, disabled: 0, rejected: 0 }, waitingFromPr: 0,
         };
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
@@ -169,6 +189,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
+    if (command?.kind === "memory_proposal") return decideMemory(command);
     if (command?.kind === "set_diff_mode") return sendMode(command);
     return { changed: [], created: "0" };
   }
