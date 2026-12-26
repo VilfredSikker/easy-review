@@ -2,7 +2,7 @@ use super::{
     append_file_scope_if_present, build_arena_round1_prompt_agent, build_arena_round2_prompt,
     build_arena_round3_prompt, build_expert_review_prompt_prepared_diff,
     build_review_prompt_prepared_diff, build_triage_review_prompt_prepared_diff,
-    with_memory_section, with_reviewed_ref_note,
+    with_knowledge_section, with_memory_section, with_reviewed_ref_note,
 };
 
 pub fn arena_propose_prompt(
@@ -47,16 +47,27 @@ pub fn review_flow_triage_prompt(
     scope: &str,
     er_dir: &str,
     diff_hash: &str,
-    memory: Option<&str>,
+    context: RepoSections<'_>,
     reviewed_ref_note: Option<&str>,
 ) -> String {
     with_reviewed_ref_note(
-        with_memory_section(
-            build_triage_review_prompt_prepared_diff(scope, er_dir, diff_hash),
-            memory,
-        ),
+        context.apply(build_triage_review_prompt_prepared_diff(
+            scope, er_dir, diff_hash,
+        )),
         reviewed_ref_note,
     )
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RepoSections<'a> {
+    pub memory: Option<&'a str>,
+    pub knowledge: Option<&'a str>,
+}
+
+impl RepoSections<'_> {
+    pub fn apply(self, prompt: String) -> String {
+        with_knowledge_section(with_memory_section(prompt, self.memory), self.knowledge)
+    }
 }
 
 pub struct FinderPromptInputs<'a> {
@@ -67,7 +78,7 @@ pub struct FinderPromptInputs<'a> {
     pub branch_ref: &'a str,
     pub diff_hash: &'a str,
     pub reviewed_ref_note: Option<&'a str>,
-    pub memory: Option<&'a str>,
+    pub context: RepoSections<'a>,
     pub changes_only: Option<ChangesOnlyFinder<'a>>,
 }
 
@@ -116,10 +127,7 @@ pub fn review_flow_finder_prompt(inputs: &FinderPromptInputs<'_>) -> String {
         }
         None => prompt,
     };
-    with_reviewed_ref_note(
-        with_memory_section(prompt, inputs.memory),
-        inputs.reviewed_ref_note,
-    )
+    with_reviewed_ref_note(inputs.context.apply(prompt), inputs.reviewed_ref_note)
 }
 
 fn prior_lines(rows: &[PriorFinding]) -> String {
@@ -177,7 +185,7 @@ mod tests {
     #[test]
     fn the_triage_prompt_is_the_prepared_diff_prompt_plus_the_note() {
         assert_eq!(
-            review_flow_triage_prompt("branch", "/er", HASH, None, NOTE),
+            review_flow_triage_prompt("branch", "/er", HASH, RepoSections::default(), NOTE),
             with_reviewed_ref_note(
                 build_triage_review_prompt_prepared_diff("branch", "/er", HASH),
                 NOTE
@@ -195,7 +203,7 @@ mod tests {
             branch_ref: "feat",
             diff_hash: HASH,
             reviewed_ref_note: NOTE,
-            memory: None,
+            context: RepoSections::default(),
             changes_only: None,
         };
         assert_eq!(
@@ -249,7 +257,7 @@ mod tests {
             branch_ref: "feat",
             diff_hash: HASH,
             reviewed_ref_note: None,
-            memory: None,
+            context: RepoSections::default(),
             changes_only: Some(ChangesOnlyFinder {
                 overlay: "scoped/general.json",
                 prior: &prior,
@@ -265,7 +273,7 @@ mod tests {
     #[test]
     fn no_memory_leaves_the_triage_and_finder_prompts_unchanged() {
         assert_eq!(
-            review_flow_triage_prompt("branch", "/er", HASH, None, None),
+            review_flow_triage_prompt("branch", "/er", HASH, RepoSections::default(), None),
             build_triage_review_prompt_prepared_diff("branch", "/er", HASH)
         );
         for lens in ["general", "security"] {
@@ -283,7 +291,7 @@ mod tests {
                     branch_ref: "feat",
                     diff_hash: HASH,
                     reviewed_ref_note: None,
-                    memory: None,
+                    context: RepoSections::default(),
                     changes_only: None,
                 }),
                 base
@@ -294,7 +302,16 @@ mod tests {
     #[test]
     fn memory_lands_before_the_reviewed_ref_note_in_triage_and_finder_prompts() {
         assert_eq!(
-            review_flow_triage_prompt("branch", "/er", HASH, MEMORY, NOTE),
+            review_flow_triage_prompt(
+                "branch",
+                "/er",
+                HASH,
+                RepoSections {
+                    memory: MEMORY,
+                    knowledge: None
+                },
+                NOTE
+            ),
             format!(
                 "{}\n\n{}\n\n{}",
                 build_triage_review_prompt_prepared_diff("branch", "/er", HASH),
@@ -311,7 +328,10 @@ mod tests {
             branch_ref: "feat",
             diff_hash: HASH,
             reviewed_ref_note: NOTE,
-            memory: MEMORY,
+            context: RepoSections {
+                memory: MEMORY,
+                knowledge: None,
+            },
             changes_only: Some(ChangesOnlyFinder {
                 overlay: "scoped/experts/security.json",
                 prior: &prior,
@@ -323,5 +343,76 @@ mod tests {
             MEMORY.unwrap_or_default(),
             NOTE.unwrap_or_default()
         )));
+    }
+
+    fn knowledge() -> String {
+        er_core::knowledge::prompt::render_knowledge_section(&[
+            er_core::knowledge::prompt::PromptDoc {
+                id: "doc-posting".to_string(),
+                title: "How postings balance".to_string(),
+                body: "Postings sum to zero.".to_string(),
+                paths: vec!["src/ledger/post.rs".to_string()],
+                out_of_date: false,
+            },
+            er_core::knowledge::prompt::PromptDoc {
+                id: "doc-close".to_string(),
+                title: "Month-end close".to_string(),
+                body: "Closing locks the period.".to_string(),
+                paths: vec!["src/ledger/close.rs".to_string()],
+                out_of_date: true,
+            },
+        ])
+        .map(|rendered| rendered.section)
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn knowledge_lands_after_memory_and_before_the_note_in_triage_and_lens_prompts() {
+        let knowledge = knowledge();
+        let sections = RepoSections {
+            memory: MEMORY,
+            knowledge: Some(&knowledge),
+        };
+        let tail = format!(
+            "{}\n\n{knowledge}\n\n{}",
+            MEMORY.unwrap_or_default(),
+            NOTE.unwrap_or_default()
+        );
+        let triage = review_flow_triage_prompt("branch", "/er", HASH, sections, NOTE);
+        assert!(triage.ends_with(&tail));
+        for lens in ["general", "security", "performance"] {
+            let finder = review_flow_finder_prompt(&FinderPromptInputs {
+                lens,
+                scope: "branch",
+                er_dir: "/er",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: NOTE,
+                context: sections,
+                changes_only: None,
+            });
+            assert!(finder.ends_with(&tail), "{lens}");
+        }
+    }
+
+    #[test]
+    fn the_knowledge_section_names_the_matching_route_and_labels_the_out_of_date_doc() {
+        let knowledge = knowledge();
+        let prompt = review_flow_triage_prompt(
+            "branch",
+            "/er",
+            HASH,
+            RepoSections {
+                memory: None,
+                knowledge: Some(&knowledge),
+            },
+            None,
+        );
+        assert!(prompt.contains("> Covers in this diff: src/ledger/post.rs"));
+        assert!(prompt.contains(
+            "### Doc 2 (may be out of date)\n<<<ER_KNOWLEDGE_BEGIN>>>\n> Month-end close"
+        ));
+        assert!(prompt.contains("### Doc 1\n<<<ER_KNOWLEDGE_BEGIN>>>\n> How postings balance"));
     }
 }

@@ -511,7 +511,7 @@ mod tests {
                 raw_diff: String::new(),
                 view_diff_hash: String::new(),
                 review_md: None,
-                memory: None,
+                repo_sections: Default::default(),
                 config: ErConfig::default(),
                 model_pools: ResolvedReviewModels {
                     fast: Vec::new(),
@@ -625,7 +625,7 @@ mod tests {
                 raw_diff: String::new(),
                 view_diff_hash: String::new(),
                 review_md: None,
-                memory: None,
+                repo_sections: Default::default(),
                 config: ErConfig::default(),
                 model_pools: ResolvedReviewModels {
                     fast: Vec::new(),

@@ -1,10 +1,32 @@
 use er_git::Git;
 
-pub fn memory_section(git: &dyn Git, repo_root: &str, remote_repo: Option<&str>) -> Option<String> {
-    let (owner, repo) = owner_repo(git, repo_root, remote_repo)?;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryPrompt {
+    pub section: String,
+    pub sent: Vec<String>,
+}
+
+pub fn memory_prompt(owner: &str, repo: &str, paths: &[String]) -> Option<MemoryPrompt> {
     let store = er_store::ArtifactStore::new(er_store::root::storage_root());
-    let memory = er_store::kinds::memory::load_memory(&owner, &repo, &store)?;
-    er_core::memory::render_memory_section(&memory.entries)
+    let memory = er_store::kinds::memory::load_memory(owner, repo, &store)?;
+    let entries = er_core::memory::in_scope(&memory.entries, paths);
+    let section = er_core::memory::render_memory_section(&entries)?;
+    let sent = er_core::memory::sent_entry_ids(&entries)
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    Some(MemoryPrompt { section, sent })
+}
+
+#[cfg(test)]
+fn memory_section(
+    git: &dyn Git,
+    repo_root: &str,
+    remote_repo: Option<&str>,
+    paths: &[String],
+) -> Option<String> {
+    let (owner, repo) = owner_repo(git, repo_root, remote_repo)?;
+    memory_prompt(&owner, &repo, paths).map(|prompt| prompt.section)
 }
 
 pub(crate) fn owner_repo(
@@ -58,7 +80,7 @@ mod tests {
         let root = tempfile::TempDir::new().unwrap();
         er_store::root::with_test_storage_root(root.path(), || {
             assert_eq!(
-                memory_section(&er_git::CliGit, "", Some("acme/widgets")),
+                memory_section(&er_git::CliGit, "", Some("acme/widgets"), &[]),
                 None
             );
         });
@@ -72,11 +94,11 @@ mod tests {
                 entry("on", "kept convention", true),
                 entry("off", "switched off", false),
             ]);
-            let section = memory_section(&er_git::CliGit, "", Some("acme/widgets")).unwrap();
+            let section = memory_section(&er_git::CliGit, "", Some("acme/widgets"), &[]).unwrap();
             assert!(section.contains("kept convention"));
             assert!(!section.contains("switched off"));
             assert_eq!(
-                memory_section(&er_git::CliGit, "", Some("other/widgets")),
+                memory_section(&er_git::CliGit, "", Some("other/widgets"), &[]),
                 None
             );
         });
@@ -100,8 +122,28 @@ mod tests {
         let repo_root = repo.path().to_str().unwrap();
         er_store::root::with_test_storage_root(root.path(), || {
             remember(vec![entry("on", "kept convention", true)]);
-            let section = memory_section(&er_git::CliGit, repo_root, None).unwrap();
+            let section = memory_section(&er_git::CliGit, repo_root, None, &[]).unwrap();
             assert!(section.contains("kept convention"));
+        });
+    }
+
+    #[test]
+    fn a_scoped_entry_reaches_only_a_diff_inside_its_scope() {
+        let root = tempfile::TempDir::new().unwrap();
+        er_store::root::with_test_storage_root(root.path(), || {
+            let mut scoped = entry("ledger", "postings balance", true);
+            scoped
+                .extra
+                .insert("scope".to_string(), serde_json::json!("src/ledger"));
+            remember(vec![entry("on", "kept convention", true), scoped]);
+            let inside =
+                memory_prompt("acme", "widgets", &["src/ledger/post.rs".to_string()]).unwrap();
+            assert!(inside.section.contains("postings balance"));
+            assert_eq!(inside.sent, ["ledger", "on"]);
+            let outside =
+                memory_prompt("acme", "widgets", &["src/billing/vat.rs".to_string()]).unwrap();
+            assert!(!outside.section.contains("postings balance"));
+            assert_eq!(outside.sent, ["on"]);
         });
     }
 
@@ -111,7 +153,7 @@ mod tests {
         er_store::root::with_test_storage_root(root.path(), || {
             remember(vec![entry("off", "switched off", false)]);
             assert_eq!(
-                memory_section(&er_git::CliGit, "", Some("acme/widgets")),
+                memory_section(&er_git::CliGit, "", Some("acme/widgets"), &[]),
                 None
             );
         });

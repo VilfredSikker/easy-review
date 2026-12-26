@@ -421,31 +421,34 @@ impl<'a> KnowledgeRepo<'a> {
     }
 
     pub fn docs_for_paths(&self, paths: &[String]) -> Result<Vec<RoutedDoc>> {
-        let artifact = self.read()?;
-        let table: Vec<(usize, &[String])> = artifact
-            .docs
-            .iter()
-            .enumerate()
-            .map(|(index, doc)| (index, doc.routes.as_slice()))
-            .collect();
-        let mut owned: Vec<Vec<String>> = vec![Vec::new(); artifact.docs.len()];
-        for path in paths {
-            if let Some(&index) = routes::owner_of(path, &table) {
-                if let Some(held) = owned.get_mut(index) {
-                    if !held.contains(path) {
-                        held.push(path.clone());
-                    }
+        Ok(routed_docs(self.read()?, paths))
+    }
+}
+
+pub fn routed_docs(artifact: KnowledgeArtifact, paths: &[String]) -> Vec<RoutedDoc> {
+    let table: Vec<(usize, &[String])> = artifact
+        .docs
+        .iter()
+        .enumerate()
+        .map(|(index, doc)| (index, doc.routes.as_slice()))
+        .collect();
+    let mut owned: Vec<Vec<String>> = vec![Vec::new(); artifact.docs.len()];
+    for path in paths {
+        if let Some(&index) = routes::owner_of(path, &table) {
+            if let Some(held) = owned.get_mut(index) {
+                if !held.contains(path) {
+                    held.push(path.clone());
                 }
             }
         }
-        Ok(artifact
-            .docs
-            .into_iter()
-            .zip(owned)
-            .filter(|(_, paths)| !paths.is_empty())
-            .map(|(doc, paths)| RoutedDoc { doc, paths })
-            .collect())
     }
+    artifact
+        .docs
+        .into_iter()
+        .zip(owned)
+        .filter(|(_, paths)| !paths.is_empty())
+        .map(|(doc, paths)| RoutedDoc { doc, paths })
+        .collect()
 }
 
 #[cfg(test)]

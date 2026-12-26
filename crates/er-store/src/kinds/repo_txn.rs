@@ -1,4 +1,4 @@
-use er_core::activity::{ActivityEntry, ActivityJournal};
+use er_core::activity::{ActivityEntry, ActivityJournal, ReadTally};
 use er_core::arch_map::{ArchMapCache, ArchRun};
 use er_core::knowledge::{KnowledgeArtifact, KnowledgeError};
 use er_core::memory::MemoryEntry;
@@ -125,6 +125,10 @@ impl RepoTxn<'_> {
 
     pub fn journal(&self, entry: ActivityEntry) -> Result<String, JournalError> {
         activity::append_journal_locked(self.store, &self.guard, self.owner, self.repo, entry)
+    }
+
+    pub fn record_reads(&self, tally: ReadTally) -> Result<(), JournalError> {
+        activity::record_reads_locked(self.store, &self.guard, self.owner, self.repo, tally)
     }
 }
 

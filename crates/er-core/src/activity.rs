@@ -8,6 +8,10 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::fmt;
 
+pub mod reads;
+
+pub use reads::{DocRead, ReadRow, ReadTally, MAX_READS};
+
 pub const MAX_ENTRIES: usize = 1000;
 pub const MAX_SUBJECTS: usize = 50;
 pub const MAX_STEPS: usize = 20;
@@ -193,6 +197,8 @@ impl ActivityEntry {
 pub struct ActivityJournal {
     pub repo: String,
     pub entries: Vec<ActivityEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<ReadRow>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
     #[serde(skip)]
@@ -212,6 +218,8 @@ struct RawJournal {
     repo: String,
     #[serde(default)]
     entries: Vec<Value>,
+    #[serde(default)]
+    reads: Vec<Value>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -235,6 +243,7 @@ impl<'de> Deserialize<'de> for ActivityJournal {
         Ok(Self {
             repo: raw.repo,
             entries,
+            reads: reads::read_rows(raw.reads),
             extra: raw.extra,
             unread,
         })
@@ -275,6 +284,7 @@ impl ActivityJournal {
         Self {
             repo: repo.into(),
             entries: Vec::new(),
+            reads: Vec::new(),
             extra: Map::new(),
             unread: Vec::new(),
         }
@@ -319,6 +329,28 @@ impl ActivityJournal {
         self.trim_undo();
         self.trim_to_size();
         Ok(id)
+    }
+
+    pub fn tallies(&self) -> impl Iterator<Item = &ReadTally> {
+        self.reads.iter().filter_map(ReadRow::tally)
+    }
+
+    pub fn record_reads(&mut self, tally: ReadTally) -> Result<(), ActivityError> {
+        let tally = reads::clean_read(tally).map_err(|reason| ActivityError::Invalid {
+            entry: "reads".to_string(),
+            reason: reason.to_string(),
+        })?;
+        if !tally.extra.is_empty() || tally.docs.iter().any(|doc| !doc.extra.is_empty()) {
+            return Err(invalid(
+                "reads",
+                "a field it carries is not one this build writes",
+            ));
+        }
+        self.reads.push(ReadRow::Tally(tally));
+        let over = self.reads.len().saturating_sub(MAX_READS);
+        self.reads.drain(..over);
+        self.trim_to_size();
+        Ok(())
     }
 
     pub fn stored_bytes(&self) -> usize {

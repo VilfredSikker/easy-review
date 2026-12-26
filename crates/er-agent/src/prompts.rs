@@ -18,7 +18,7 @@ mod setup;
 pub use flows::{
     arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, changes_only_appendix,
     review_flow_finder_prompt, review_flow_triage_prompt, ChangesOnlyFinder, ChangesOnlyPrior,
-    FinderPromptInputs, PriorFinding,
+    FinderPromptInputs, PriorFinding, RepoSections,
 };
 pub use setup::{build_setup_digest_prompt, SETUP_DIGEST_TASK_KIND, SETUP_TASK_KIND};
 
@@ -636,6 +636,10 @@ pub fn with_reviewed_ref_note(prompt: String, note: Option<&str>) -> String {
 
 pub fn with_memory_section(prompt: String, memory: Option<&str>) -> String {
     append_section(prompt, memory)
+}
+
+pub fn with_knowledge_section(prompt: String, knowledge: Option<&str>) -> String {
+    append_section(prompt, knowledge)
 }
 
 fn append_section(prompt: String, section: Option<&str>) -> String {

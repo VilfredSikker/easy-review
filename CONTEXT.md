@@ -337,6 +337,12 @@ the watcher) and the result. Repo Home's Activity tab shows it, and may be
 labelled "Activity"; it is not the Log.
 _Avoid_: log (see **Log**), history, audit trail, activity feed
 
+**Read tally**:
+The journal's note of what one review run was given: the knowledge docs, with
+whether each was out of date, and the memory entries its prompt carried. It is
+not a journal entry, because nothing was written.
+_Avoid_: usage log, read receipt, hit
+
 **er Map**:
 The architecture map of a repo, built from the facts the er-arch extractor
 writes at a commit, with no agent. Repo Home's Architecture tab shows it.

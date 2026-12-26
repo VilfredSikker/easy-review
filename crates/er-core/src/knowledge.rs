@@ -1,4 +1,5 @@
 pub mod freshness;
+pub mod prompt;
 
 use crate::agent_text;
 use crate::artifact::Artifact;
