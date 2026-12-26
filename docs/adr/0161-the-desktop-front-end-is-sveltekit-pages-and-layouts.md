@@ -233,6 +233,6 @@ runners make absolute timings flaky; loosening a constant amends this ADR.
   Tour mode.
 - The backend part of #1260 (`still_asked` while a mode switch is in flight)
   stays, because the source toggle still sends `set_mode`. The front-end
-  waits it and #1262 added go with the review page store.
+  waits that #1260 and #1262 added are deleted with the review page store.
 - Each singleton that becomes per-list or context state takes its stories,
   harnesses and module mocks with it in the same PR.
