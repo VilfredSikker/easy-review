@@ -16,6 +16,7 @@
   } from "./activityModel";
   import type { ActivityData } from "./activityReader";
   import ActivityTable from "./ActivityTable.svelte";
+  import { dayClock } from "./dayClock";
   import ResetJournalModal from "./ResetJournalModal.svelte";
   import SetupRunDetail from "./SetupRunDetail.svelte";
   import UndoRunModal from "./UndoRunModal.svelte";
@@ -35,12 +36,13 @@
 
   const activity = $derived(data.activity);
   const rows = $derived(activity?.entries ?? []);
+  const clock = dayClock(() => now());
   const today = $derived.by(() => {
     void activity;
-    return now();
+    return clock();
   });
   const days = $derived(groupByDay(filterRows(rows, trigger, area), today));
-  const selected = $derived(run ?? latestRun(rows));
+  const selected = $derived(run !== null && setupRunView(rows, run) ? run : latestRun(rows));
   const detail = $derived(selected === null ? null : setupRunView(rows, selected));
   const oldest = $derived(rows.at(-1)?.id);
 
@@ -76,6 +78,7 @@
   }
 
   function close() {
+    if (busy) return;
     dialog = null;
     error = null;
   }

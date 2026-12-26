@@ -30,7 +30,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
   type Command = { kind: string; mode?: string; key?: number; root?: string; runId?: string };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
@@ -43,6 +43,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { key, version: next };
   };
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
+  const activityKey = { kind: "activity", remote: "northwind/ledger" };
   const state: FakeBackend = { requests: [], modes: Object.fromEntries(tabKeys.map((k) => [k, "branch"])), active: 1 };
   const stat = { files: 0, additions: 0, deletions: 0 };
   const journal = { damaged: scenario.journal === "damaged", undone: false };
@@ -202,7 +203,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {
       if (command.kind === "undo_setup_run") journal.undone = true;
       else journal.damaged = false;
-      const changed = [bump({ kind: "activity" })];
+      const changed = [bump(activityKey)];
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
@@ -216,6 +217,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       state.active = key;
       push([bump({ kind: "tabs" })]);
     },
+    __fakeServiceJournal: () => push([bump(activityKey)]),
     __TAURI_INTERNALS__: {
       transformCallback(cb: Handler) {
         const id = nextId++;

@@ -9,7 +9,6 @@ export interface ActivityBackend {
   readonly resources: {
     read(key: ResourceKey): Versioned<Resource> | undefined;
     send(command: Command): Promise<Ack>;
-    recheck(keys: readonly ResourceKey[]): void;
   };
 }
 
@@ -34,22 +33,18 @@ export class ActivityReader implements ActivityData {
   }
 
   showOlder(beforeId: string): Promise<void> {
-    const remote = this.remote();
-    return this.send(remote, { kind: "activity_page", remote, beforeId });
+    return this.send({ kind: "activity_page", remote: this.remote(), beforeId });
   }
 
   undoRun(runId: string): Promise<void> {
-    const remote = this.remote();
-    return this.send(remote, { kind: "undo_setup_run", remote, runId });
+    return this.send({ kind: "undo_setup_run", remote: this.remote(), runId });
   }
 
   startNewJournal(): Promise<void> {
-    const remote = this.remote();
-    return this.send(remote, { kind: "reset_journal", remote });
+    return this.send({ kind: "reset_journal", remote: this.remote() });
   }
 
-  private async send(remote: string, command: Command): Promise<void> {
+  private async send(command: Command): Promise<void> {
     await this.backend.resources.send(command);
-    this.backend.resources.recheck([{ kind: "activity", remote }]);
   }
 }

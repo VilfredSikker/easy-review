@@ -19,7 +19,7 @@
     <p class="m-0 text-fg-2">The damaged journal is replaced by an empty one. Its history and undo snapshots are lost. Knowledge, memory, the map and setup stay as they are.</p>
     {#if error}<p class="m-0 text-error" role="alert">{error}</p>{/if}
     <div class="flex justify-end gap-2">
-      <Button variant="ghost" onclick={onclose}>Cancel</Button>
+      <Button variant="ghost" disabled={busy} onclick={onclose}>Cancel</Button>
       <Button variant="danger" disabled={busy} onclick={onconfirm}>Start a new journal</Button>
     </div>
   </div>

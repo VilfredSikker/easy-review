@@ -12,7 +12,13 @@
   const { view, now, onundo }: Props = $props();
 
   const when = $derived(`${groupByDay([view.written], now)[0]?.label ?? ""} ${timeOfDay(view.written.at)}`);
-  const STATES = { written: "written", restored: "put back", kept: "kept as it is" } as const;
+  const STATES = {
+    written: "written",
+    restored: "put back",
+    restored_unchanged: "unchanged items put back",
+    not_restored: "not put back",
+    kept: "kept as it is",
+  } as const;
 </script>
 
 <Card class="flex min-w-0 flex-col gap-3">

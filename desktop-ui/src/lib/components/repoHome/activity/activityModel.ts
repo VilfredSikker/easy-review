@@ -217,7 +217,7 @@ const UNDOABLE = ["memory", "repo_profile", "risk_rules", "knowledge"];
 export interface RunArea {
   subject: string;
   label: string;
-  state: "written" | "restored" | "kept";
+  state: "written" | "restored" | "restored_unchanged" | "not_restored" | "kept";
 }
 
 export interface SkippedArea {
@@ -225,9 +225,10 @@ export interface SkippedArea {
   reason: string;
 }
 
-function areaState(subject: string, undo: ActivityRow | undefined): RunArea["state"] {
+function areaState(subject: string, undo: ActivityRow | undefined, canRetry: boolean): RunArea["state"] {
   if (!undo) return "written";
-  return undo.change.subjects.includes(subject) ? "restored" : "kept";
+  if (undo.change.subjects.includes(subject)) return PARTIAL.includes(subject) ? "restored_unchanged" : "restored";
+  return canRetry && UNDOABLE.includes(subject) ? "not_restored" : "kept";
 }
 
 export interface SetupRunView {
@@ -276,7 +277,7 @@ export function setupRunView(rows: ActivityRow[], runId: string): SetupRunView |
     areas: subjects.map((subject) => ({
       subject,
       label: subjectLabel(subject),
-      state: areaState(subject, undo),
+      state: areaState(subject, undo, written.canUndo),
     })),
     undone: !!undo && !written.canUndo,
     canUndo: written.canUndo,

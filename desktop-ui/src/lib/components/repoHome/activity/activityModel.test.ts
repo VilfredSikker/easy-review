@@ -52,7 +52,8 @@ describe("day grouping", () => {
         [expect.stringMatching(/^Sun,? 20 Dec$/), ["d"]],
       ]);
     } finally {
-      process.env.TZ = before;
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
     }
   });
 });
@@ -128,5 +129,16 @@ describe("setup run", () => {
     expect(view?.undone).toBe(true);
     expect(view?.areas.map((area) => [area.label, area.state]).slice(0, 2)).toEqual([["Memory", "kept"], ["Repo profile", "restored"]]);
     expect(latestRun([undo, written])).toBe("run-1");
+  });
+
+  it("claims neither kept nor put back after an undo that can be retried", () => {
+    const undo = row("z", {
+      area: "setup",
+      change: { kind: "setup_undone", subjects: ["memory"] },
+      trigger: setup,
+      result: "undone",
+    });
+    const view = setupRunView([undo, written], "run-1");
+    expect(view?.areas.map((area) => area.state)).toEqual(["restored_unchanged", "not_restored", "not_restored", "kept"]);
   });
 });

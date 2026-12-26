@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
-import type { FakeScenario } from "./app/fakeBackend";
+import type { FakeBackend, FakeScenario } from "./app/fakeBackend";
 
 let server: DistServer;
 let browser: Browser;
@@ -30,6 +30,8 @@ async function open(path: string, scenario: Partial<FakeScenario> = {}) {
 }
 
 const fetches = async () => (await app.backend()).requests.filter((r) => r.cmd === "er_fetch" && r.kinds.includes("activity")).length;
+const fetchedKinds = async () => [...new Set((await app.backend()).requests.filter((r) => r.cmd === "er_fetch").flatMap((r) => r.kinds))];
+const journalChanges = () => page.evaluate(() => (window as unknown as { __fakeServiceJournal(): void }).__fakeServiceJournal());
 const results = () => page.locator("[data-result]").allTextContents();
 
 describe("repo home activity", () => {
@@ -46,6 +48,17 @@ describe("repo home activity", () => {
     expect(await page.locator("[data-result='undone']").textContent()).toBe("Undone");
     expect(await page.getByRole("button", { name: "Undo this run" }).count()).toBe(0);
     expect((await app.backend()).requests.map((r) => r.command)).toContain("undo_setup_run");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("moves the day headings on at midnight", async () => {
+    await open("/repo/ledger/activity");
+    await page.clock.install({ time: new Date(2026, 11, 25, 12, 0) });
+    await page.reload();
+    await page.getByRole("heading", { name: "Today" }).waitFor();
+    await page.clock.fastForward("13:00:00");
+    await page.getByRole("heading", { name: "Yesterday" }).waitFor();
+    expect(await page.getByRole("heading", { name: "Today" }).count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 
@@ -75,16 +88,26 @@ describe("repo home activity", () => {
     await open("/repo/ledger/setup");
     await page.getByTestId("repo-home-panel-setup").waitFor();
     expect(await fetches()).toBe(0);
+    const layout = new Set(await fetchedKinds());
     await page.getByTestId("repo-tab-activity").click();
     await page.getByRole("button", { name: "Setup ran" }).waitFor();
-    const held = await fetches();
-    expect(held).toBeGreaterThan(0);
+    expect((await fetchedKinds()).filter((kind) => !layout.has(kind))).toEqual(["activity"]);
+    const shown = await fetches();
+    await journalChanges();
+    await page.waitForFunction(
+      (before) =>
+        (window as unknown as { __fakeBackend: FakeBackend }).__fakeBackend.requests.filter(
+          (r) => r.cmd === "er_fetch" && r.kinds.includes("activity"),
+        ).length > before,
+      shown,
+    );
     await page.getByTestId("repo-tab-setup").click();
     await page.getByTestId("repo-home-panel-setup").waitFor();
-    await page.evaluate(() => (window as unknown as { __fakeServiceSelect(key: number): void }).__fakeServiceSelect(1));
+    const left = await fetches();
+    await journalChanges();
     await page.getByTestId("repo-tab-memory").click();
     await page.getByTestId("repo-home-panel-memory").waitFor();
-    expect(await fetches()).toBe(held);
+    expect(await fetches()).toBe(left);
     expect(app.errors).toEqual([]);
   }, 60_000);
 });

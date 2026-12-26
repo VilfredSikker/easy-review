@@ -35,7 +35,7 @@
       </div>
       {#if error}<p class="m-0 text-error" role="alert">{error}</p>{/if}
       <div class="flex justify-end gap-2">
-        <Button variant="ghost" onclick={onclose}>Cancel</Button>
+        <Button variant="ghost" disabled={busy} onclick={onclose}>Cancel</Button>
         <Button variant="danger" disabled={busy} onclick={onconfirm}>Undo run</Button>
       </div>
     </div>
