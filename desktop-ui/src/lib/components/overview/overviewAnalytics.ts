@@ -58,7 +58,24 @@ export interface AnalyticsView {
   findings: { label: string; count: number }[];
   time: { median: string; p90: string; timed: number; notTimed: number };
   categories: { category: string; dismissed: number; decided: number }[];
+  parts: { part: string; label: string; prs: number; findings: number; kept: string; dismissed: string }[];
+  memory: { measure: string; value: string }[];
   unreadable: number;
+}
+
+function outOf(part: number, whole: number): string {
+  return whole === 0 ? "—" : `${part} of ${whole}`;
+}
+
+function memoryRows(helping: RepoAnalytics["memory_helping"]): AnalyticsView["memory"] {
+  return [
+    { measure: "Reviews that used a memory entry", value: outOf(helping.reviews_with_memory, helping.reviews_recorded) },
+    {
+      measure: "Reviews that read an out-of-date doc",
+      value: outOf(helping.reviews_with_out_of_date_doc, helping.reviews_recorded),
+    },
+    { measure: "Proposals kept / rejected", value: `${helping.proposals_kept} / ${helping.proposals_rejected}` },
+  ];
 }
 
 export function analyticsView(data: RepoAnalytics | null): AnalyticsView | null {
@@ -99,6 +116,15 @@ export function analyticsView(data: RepoAnalytics | null): AnalyticsView | null 
       dismissed: row.dismissed,
       decided: row.decided,
     })),
+    parts: data.by_part.map((row) => ({
+      part: row.part,
+      label: row.label,
+      prs: row.prs,
+      findings: row.findings,
+      kept: share(row.kept, row.findings),
+      dismissed: share(row.dismissed, row.findings),
+    })),
+    memory: memoryRows(data.memory_helping),
     unreadable: data.unreadable_buckets,
   };
 }

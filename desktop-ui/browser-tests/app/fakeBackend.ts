@@ -17,6 +17,7 @@ export interface FakeRequest {
   kinds: string[];
   command: string | null;
   root?: string;
+  windowDays?: number;
 }
 
 export interface FakeBackend {
@@ -29,7 +30,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; window_days?: number };
   type Command = { kind: string; mode?: string; key?: number; root?: string };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
@@ -101,6 +102,21 @@ export function installFakeBackend(scenario: FakeScenario): void {
         };
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
+      case "analytics": {
+        const days = key.window_days ?? 30;
+        return {
+          kind: "analytics",
+          reviews_by_flow: [{ flow: "default", reviews: days, findings: 8, kept: 6, dismissed: 2, median_ms: 360000, wall_ms: 7200000 }],
+          reviews_by_depth: [{ depth: "standard", reviews: days }],
+          by_kind: [{ category: "correctness", raised: 8, kept: 6, dismissed: 2, top_reason: "Handled by the caller", top_dismissal: "wrong" }],
+          findings: { kept: 6, dismissed_wrong: 2, dismissed_intentional: 0, dismissed_does_not_matter: 0 },
+          time_to_decide: { timed: 8, not_timed: 0, median_ms: 360000, p90_ms: 720000 },
+          dismissed_by_category: [{ category: "correctness", dismissed: 2, decided: 8 }],
+          unreadable_buckets: 0,
+          memory_helping: { proposals_kept: 3, proposals_rejected: 1, reviews_recorded: days, reviews_with_memory: 4, reviews_with_out_of_date_doc: 1 },
+          by_part: [{ part: "ledger", label: "ledger-store", prs: 2, findings: 8, kept: 6, dismissed: 2 }],
+        };
+      }
       case "diff": {
         if (!known) return undefined;
         const rows = rowsOf(tab);
@@ -130,6 +146,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
       default:
         return undefined;
     }
+  }
+
+  function windowOf(keys: Key[]) {
+    const days = keys.find((key) => key.kind === "analytics")?.window_days;
+    return days === undefined ? {} : { windowDays: days };
   }
 
   function push(changed: { key: Key; version: number }[]) {
@@ -176,6 +197,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
+    __fakeTouch: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
@@ -193,6 +215,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         state.requests.push({
           cmd, kinds: keys.map((k) => k.kind), command: args?.command?.kind ?? null,
           ...(args?.command?.root === undefined ? {} : { root: args.command.root }),
+          ...windowOf(keys),
         });
         if (cmd === "plugin:event|listen" && args?.event !== undefined && args.handler !== undefined) {
           listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
