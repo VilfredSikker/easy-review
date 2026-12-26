@@ -41,7 +41,7 @@
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
   import { browser } from "$lib/stores/browser.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
+  import { DiffLists, setDiffLists } from "$lib/diffList/diffLists.svelte";
   import { resolveTabRoot } from "$lib/resolveTabRoot";
   import { installExternalLinkGuard } from "$lib/openExternalUrl";
   import { applyTheme } from "$lib/themes";
@@ -74,6 +74,7 @@
   });
   backend.start();
   setBackend(backend);
+  const diffLists = setDiffLists(new DiffLists());
   const detachBootLog = bootLog()?.attach(backend.log);
   const shownTabs = () => heldTabs(backend.resources);
 
@@ -260,11 +261,11 @@
     untrack(() => {
       const stopSwitchProfiler = viewSwitchProfiler.start();
       startNotices();
-      const cleanupKeyboard = initKeyboard({ openTab });
+      const cleanupKeyboard = initKeyboard({ activeDiff: () => diffLists.activeDiff(), openTab });
       const cleanupPageFocus = watchPageFocus(window, {
         browserShown: () => browser.layout !== "hidden",
         windowFocused: () => getCurrentWindow().isFocused(),
-        dismiss: () => refHighlight.closePopover(),
+        dismiss: () => diffLists.activeDiff().highlight.closePopover(),
       });
       const cleanupLinkGuard = installExternalLinkGuard();
       const unlistenArena = followRunProgress(() => arena.onRevision());

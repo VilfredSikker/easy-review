@@ -6,7 +6,7 @@ import type { Confidence } from "$lib/pageTypes";
 // diff shows before anyone has looked at it, and a remembered gate hides
 // findings in a review it was never set for — the same reason the engine's
 // layer toggles reset per tab (`.scratch/finding-gating/spec.md`).
-class FindingsVisibilityStore {
+export class FindingsVisibilityStore {
   showResolved = $state(false);
 
   // A gate the reader set by hand. `null` follows the review: the snapshot
@@ -25,5 +25,3 @@ class FindingsVisibilityStore {
     return this.minTrustOverride ?? fallback;
   }
 }
-
-export const findingsVisibility = new FindingsVisibilityStore();

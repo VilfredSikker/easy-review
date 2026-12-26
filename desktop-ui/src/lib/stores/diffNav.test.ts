@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { diffNav, type DiffNavigator } from "./diffNav.svelte";
+import { DiffNavStore, type DiffNavigator } from "./diffNav.svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import type { FileView } from "$lib/pageTypes";
 
@@ -44,10 +44,11 @@ interface DocStub {
 }
 
 let origDocument: unknown;
+let diffNav = new DiffNavStore();
 
 beforeEach(() => {
   origDocument = (globalThis as { document?: unknown }).document;
-  diffNav.unregister();
+  diffNav = new DiffNavStore();
 });
 
 afterEach(() => {
@@ -56,7 +57,6 @@ afterEach(() => {
   } else {
     (globalThis as { document?: unknown }).document = origDocument;
   }
-  diffNav.unregister();
 });
 
 function installDocStub(): DocStub {

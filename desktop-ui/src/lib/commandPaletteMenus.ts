@@ -8,7 +8,7 @@ import { pageView } from "$lib/stores/pageView.svelte";
 import { tabsResource } from "$lib/stores/tabsResource.svelte";
 import { arena } from "$lib/stores/arena.svelte";
 import { browser } from "$lib/stores/browser.svelte";
-import { diffNav } from "$lib/stores/diffNav.svelte";
+import type { DiffListState } from "$lib/diffList/diffListState";
 import { exportOptions } from "$lib/stores/exportOptions.svelte";
 import { inboxResource } from "$lib/stores/inboxResource.svelte";
 import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
@@ -53,6 +53,7 @@ export interface PaletteRunners {
   /** Close, let the palette paint away, then run an IPC-heavy action. */
   dismissAndRun: (fn: () => unknown) => void;
   dismissLocal: (fn: () => void) => void;
+  activeDiff: () => DiffListState;
 }
 
 function activeTabOf(): TabSummary | undefined {
@@ -259,7 +260,7 @@ export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): Comm
             id: "next-pillar",
             label: "Next pillar",
             group: "Navigate" as const,
-            run: () => r.dismissLocal(() => void diffNav.scrollToNextPillar()),
+            run: () => r.dismissLocal(() => void r.activeDiff().nav.scrollToNextPillar()),
           },
         ]
       : []),
@@ -453,7 +454,7 @@ export function filesMenu(snapshot: PageView | null, r: PaletteRunners): Command
     file: { path: file.path, additions: file.additions, deletions: file.deletions },
     run: () => r.dismissAndRun(() => {
       // Mirror FileTree.jumpToFile: select + scroll the flat diff to the file.
-      void diffNav.scrollToFile(file.path);
+      void r.activeDiff().nav.scrollToFile(file.path);
       return app.cmd("select_file", { idx: file.source_index });
     }),
   }));

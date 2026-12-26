@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick, untrack } from "svelte";
   import { riskTarget } from "$lib/riskRequests";
   import { riskResource } from "$lib/stores/settingsResource.svelte";
   import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
   import { baseName, shortFileName } from "$lib/shortFileName";
   import {
     groupRiskRows,
@@ -18,6 +18,8 @@
     type RiskTier,
   } from "$lib/risksPanel";
   import PanelActions from "./PanelActions.svelte";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     ai: Ai | null;
@@ -93,7 +95,7 @@
     if (!file) return;
     await app.cmd("select_file", { idx: file.source_index });
     await tick();
-    await diffNav.scrollToFile(path);
+    await diffLists.activeDiff().nav.scrollToFile(path);
   }
 
   function toggleReviewed(path: string, reviewed: boolean) {

@@ -2969,11 +2969,6 @@
       "count": 2
     }
   },
-  "desktop-ui/src/lib/stores/diffFileCollapse.svelte.ts": {
-    "comment": {
-      "count": 8
-    }
-  },
   "desktop-ui/src/lib/stores/diffNav.svelte.ts": {
     "comment": {
       "count": 18
@@ -3061,7 +3056,7 @@
   },
   "desktop-ui/src/lib/stores/keyboard.test.ts": {
     "comment": {
-      "count": 5
+      "count": 2
     }
   },
   "desktop-ui/src/lib/stores/keyboard.ts": {
@@ -3077,11 +3072,6 @@
   "desktop-ui/src/lib/stores/layoutPanels.svelte.ts": {
     "comment": {
       "count": 4
-    }
-  },
-  "desktop-ui/src/lib/stores/lineCommits.svelte.ts": {
-    "comment": {
-      "count": 17
     }
   },
   "desktop-ui/src/lib/stores/overviewCollapse.svelte.ts": {

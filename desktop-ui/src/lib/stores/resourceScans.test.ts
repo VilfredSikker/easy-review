@@ -260,7 +260,7 @@ describe("resource source scans", () => {
     for (const [from, scroll] of [["navigateToThread", "scrollToThread"], ["navigateToFinding", "scrollToFinding"]]) {
       const start = dom.indexOf(`export async function ${from}(`);
       const body = dom.slice(start, dom.indexOf("\n}\n", start));
-      expect(body).toMatch(new RegExp(`await loadStub\\(fileSnap\\);[\\s\\S]*diffNav\\.${scroll}\\(`));
+      expect(body).toMatch(new RegExp(`await loadStub\\(fileSnap\\);[\\s\\S]*nav\\.${scroll}\\(`));
     }
   });
 });

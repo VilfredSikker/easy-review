@@ -251,6 +251,9 @@ export default tseslint.config(
       "src/lib/backend/**",
       "src/lib/devlog/**",
       "src/lib/components/repoHome/**",
+      "src/lib/diffList/**",
+      "src/lib/testing/**",
+      "src/lib/stores/{diffNav,diffScroll,diffFileCollapse,expandedLines,referenceHighlight,diffSelection,lineCommits,findingsVisibility}.svelte.ts",
     ],
     rules: {
       "er/no-effect": "error",
