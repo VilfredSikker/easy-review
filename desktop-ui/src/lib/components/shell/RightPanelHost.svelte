@@ -4,6 +4,7 @@
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { rightPanelTab, type RightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import { showOverviewSection, type OverviewSection } from "$lib/components/overview/overviewNav";
+  import { getNavigator } from "$lib/nav/navigator";
   import { isSecondaryTab, type SecondaryRightPanelTab } from "$lib/rightPanelTabs";
   import { rightPanelIdentity } from "$lib/viewIdentity";
   import RightPanel from "$lib/components/RightPanel.svelte";
@@ -42,13 +43,14 @@
     }
   }
 
+  const nav = getNavigator();
   let rightPanelWidth = $state(recalledWidth());
   let resizingRightPanel = $state(false);
   let endDrag: (() => void) | null = null;
 
   function expandRightPanelToTab(tab: RightPanelTab) {
     if (isSecondaryTab(tab)) {
-      void showOverviewSection(OVERVIEW_HOME[tab]);
+      void showOverviewSection(nav, OVERVIEW_HOME[tab]);
       return;
     }
     rightRail.expand();

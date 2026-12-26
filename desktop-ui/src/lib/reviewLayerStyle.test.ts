@@ -16,9 +16,9 @@ describe("hidden review layer", () => {
     expect(hiddenLayerStyle(false)).toBeUndefined();
   });
 
-  it("is what both review layers in the shell use", () => {
+  it("is what the diff layer under the Overview page uses", () => {
     expect(app).not.toContain("class:invisible={hidden}");
-    expect(app.match(/style=\{hiddenLayerStyle\(hidden\)\}/g)?.length).toBe(2);
+    expect(app.match(/style=\{hiddenLayerStyle\(hidden\)\}/g)?.length).toBe(1);
   });
 });
 

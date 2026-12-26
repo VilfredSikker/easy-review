@@ -7,6 +7,8 @@
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { showDiagrams } from "$lib/components/overview/overviewNav";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { reviewScopeFromMode, scopeDescriptionFromMode } from "$lib/reviewScope";
@@ -30,6 +32,7 @@
   import { openRepoSetup, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
 
   const diffLists = getDiffLists();
+  const nav = getNavigator();
 
   let query = $state("");
   let selectedIdx = $state(0);
@@ -160,7 +163,7 @@
         kbd: "d",
         run: guard(() => {
           close();
-          showDiagrams();
+          showDiagrams(nav, () => tabsResource.activeKey);
         }),
       },
       {

@@ -2099,11 +2099,6 @@
       "count": 34
     }
   },
-  "desktop-ui/src/lib/components/overview/overviewNav.ts": {
-    "comment": {
-      "count": 3
-    }
-  },
   "desktop-ui/src/lib/components/rpanel/CommentsTab.svelte": {
     "comment": {
       "count": 7
@@ -3169,19 +3164,9 @@
       "count": 1
     }
   },
-  "desktop-ui/src/lib/stores/reviewPage.svelte.ts": {
-    "comment": {
-      "count": 12
-    }
-  },
-  "desktop-ui/src/lib/stores/reviewPageModel.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
   "desktop-ui/src/lib/stores/reviewPageModel.ts": {
     "comment": {
-      "count": 44
+      "count": 16
     }
   },
   "desktop-ui/src/lib/stores/reviewedAdapter.test.ts": {

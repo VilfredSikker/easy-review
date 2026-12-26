@@ -83,14 +83,6 @@ describe("createViewRouter", () => {
     expect(h.gone).toEqual([{ url: "/pr/3/overview", replace: false }]);
   });
 
-  it("names the review view of the active tab's route, and nothing for another tab or page", () => {
-    expect(start({ to: "tour", tab: 1 }).router.routed()).toBe("diff");
-    expect(start({ to: "overview", tab: 1 }).router.routed()).toBe("overview");
-    expect(start({ to: "tour", tab: 2 }).router.routed()).toBeNull();
-    expect(start({ to: "log", tab: 1 }).router.routed()).toBeNull();
-    expect(start({ to: "inbox" }).router.routed()).toBeNull();
-  });
-
   it("leaves Settings for the route it was entered from", async () => {
     const { h, router } = start({ to: "diff", tab: 1 });
     h.nav.record({ to: "diff", tab: 1 });

@@ -8,7 +8,6 @@
   import { getTourNormaliser } from "$lib/pages/tourNormaliser";
   import { getShellSlots } from "$lib/components/shell/shellSlots.svelte";
   import { browser } from "$lib/stores/browser.svelte";
-  import ReviewArea from "$lib/components/shell/ReviewArea.svelte";
   import StaleBanner from "$lib/components/shell/StaleBanner.svelte";
   import LocalBranchBanner from "$lib/components/shell/LocalBranchBanner.svelte";
   import RightPanelHost from "$lib/components/shell/RightPanelHost.svelte";
@@ -54,6 +53,5 @@
 {/snippet}
 
 <div class="contents" data-testid="tab-layout" data-tab={tabData.key}>
-  <ReviewArea />
   {@render children()}
 </div>
