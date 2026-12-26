@@ -47,7 +47,7 @@ interface Setup {
   served?: (route: AppRoute) => boolean;
   refuse?: boolean;
   hold?: boolean;
-  selectVersion?: number;
+  selectVersion?: number | null;
 }
 
 function start({
@@ -75,7 +75,10 @@ function start({
       sent.push(command);
       if (hold) await new Promise<void>((done) => (release = done));
       if (refuse) throw new Error("no such tab");
-      const changed = command.kind === "select_tab" ? [{ key: { kind: "tabs" } as const, version: selectVersion }] : [];
+      const changed =
+        command.kind === "select_tab" && selectVersion !== null
+          ? [{ key: { kind: "tabs" } as const, version: selectVersion }]
+          : [];
       return { changed, created: null };
     },
     toasts: { error: (text) => toasts.push(text) },
@@ -195,7 +198,7 @@ describe("RouteFollower", () => {
     const { h, follower, show, resolveSend } = start({ hold: true });
     await show({ to: "diff", tab: 2 });
     const before = h.gone.length;
-    follower.accepted(push([row(1), row(2)], 1));
+    follower.accepted(push([row(1), row(2)], 1, 4));
     expect(follower.pendingSelect).toBe(2);
     expect(h.gone.length).toBe(before);
     await resolveSend();
@@ -228,6 +231,41 @@ describe("RouteFollower", () => {
     expect(follower.pendingSelect).toBe(2);
     expect(h.gone.length).toBe(before);
     follower.accepted(push([row(1), row(2)], 2, 7));
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+  });
+
+  it("clears the pending select when its version landed before select resolved", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: 7 });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted(push([row(1), row(2)], 2, 7));
+    expect(follower.pendingSelect).toBe(2);
+    await resolveSend();
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+    follower.accepted(push([row(1), row(2)], 1, 8));
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("keeps waiting when only an older version landed before select resolved", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: 7 });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted(push([row(1), row(2)], 1, 6));
+    await resolveSend();
+    expect(follower.pendingSelect).toBe(2);
+    expect(h.gone.length).toBe(before);
+  });
+
+  it("takes any push as the select's when its Ack names no tabs version", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: null });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    await resolveSend();
+    expect(follower.pendingSelect).toBe(2);
+    follower.accepted(push([row(1), row(2)], 2, 0));
     expect(follower.pendingSelect).toBeNull();
     expect(h.gone.length).toBe(before);
   });

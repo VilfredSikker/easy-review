@@ -38,6 +38,7 @@ export class RouteFollower {
   private pending: TabKey | null = null;
   private selectedAt: number | null = null;
   private held: Versioned<Resource> | null = null;
+  private newest: Versioned<Resource> | null = null;
   private navigating = 0;
 
   constructor(private readonly deps: FollowerDeps) {
@@ -68,6 +69,7 @@ export class RouteFollower {
 
   accepted(entry: Versioned<Resource>): void {
     if (entry.value.kind !== "tabs") return;
+    if (this.newest === null || entry.version >= this.newest.version) this.newest = entry;
     const tabs = entry.value;
     if (this.pending !== null) {
       const open = tabs.tabs.some((tab) => tab.key === this.pending);
@@ -96,6 +98,11 @@ export class RouteFollower {
     const entry = this.held;
     this.held = null;
     this.accepted(entry);
+  }
+
+  private catchUp(version: number): void {
+    const seen = this.newest;
+    if (seen !== null && seen.version >= version) this.accepted(seen);
   }
 
   private async tabs(): Promise<Tabs | null> {
@@ -128,9 +135,12 @@ export class RouteFollower {
     this.pending = tab;
     this.selectedAt = null;
     this.held = null;
+    this.newest = null;
     try {
       const ack = await this.deps.send({ kind: "select_tab", key: tab });
-      if (this.pending === tab) this.selectedAt = tabsVersion(ack);
+      if (this.pending !== tab) return;
+      this.selectedAt = tabsVersion(ack);
+      this.catchUp(this.selectedAt);
     } catch (e) {
       if (this.pending !== tab) return;
       this.pending = null;
