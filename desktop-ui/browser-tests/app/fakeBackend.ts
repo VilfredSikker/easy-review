@@ -1,3 +1,5 @@
+import type { Knowledge } from "../../src/lib/protocol/generated/Knowledge";
+
 export interface FakeScenario {
   files: number;
   lines: number;
@@ -5,6 +7,11 @@ export interface FakeScenario {
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
   setups?: Record<string, unknown>;
+  arch?: { map: object; overlays: Record<number, object> };
+  journal?: "entries" | "damaged";
+  knowledge?: Knowledge;
+  resources?: Record<string, unknown>;
+  memory?: { id: string; text: string; fromContributor?: boolean }[];
 }
 
 export interface FakeControl {
@@ -16,9 +23,11 @@ export interface FakeControl {
 export interface FakeRequest {
   cmd: string;
   kinds: string[];
+  keys: string[];
   command: string | null;
   root?: string;
   keyRoots?: string[];
+  windowDays?: number;
 }
 
 export interface FakeBackend {
@@ -31,8 +40,19 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number; window_days?: number; remote?: string };
+  type Command = {
+    kind: string;
+    mode?: string;
+    key?: number;
+    root?: string;
+    remote?: string;
+    runId?: string;
+    action?: { kind: string; id?: string };
+    edit?: { kind: string; id?: string };
+  };
+  const knowledge = scenario.knowledge;
+  let knowledgeKey: Key = { kind: "knowledge" };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -43,9 +63,37 @@ export function installFakeBackend(scenario: FakeScenario): void {
     versions.set(`${key.kind}:${key.tab ?? ""}`, next);
     return { key, version: next };
   };
+  const given = structuredClone(scenario.resources ?? {});
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
+  const activityKey = { kind: "activity", remote: "northwind/ledger" };
   const state: FakeBackend = { requests: [], modes: Object.fromEntries(tabKeys.map((k) => [k, "branch"])), active: 1 };
   const stat = { files: 0, additions: 0, deletions: 0 };
+  const journal = { damaged: scenario.journal === "damaged", undone: false };
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const activityEntries = () => {
+    const setup = { kind: "setup_run", run: "run-1" };
+    const entry = (id: string, hours: number, area: string, [kind, ...subjects]: string[], trigger: unknown) => ({
+      id, at: hoursAgo(hours), area, change: { kind, subjects }, trigger, result: "applied", canUndo: false,
+    });
+    return [
+      ...(journal.undone ? [{ ...entry("e5", 0, "setup", ["setup_undone", "repo_profile", "memory"], setup), result: "undone" }] : []),
+      entry("e4", 1, "setup", ["risk_rules_written", "risk_rules"], { kind: "user", action: "rank_importance" }),
+      entry("e3", 2, "knowledge", ["knowledge_doc_checked", "storage-layer"], { kind: "review_run", run: "r-9", pr: 421, flow: "deep" }),
+      { ...entry("e2", 3, "setup", ["setup_written", "memory", "repo_profile", "risk_rules"], setup), canUndo: !journal.undone },
+      entry("e1", 4, "map", ["map_extracted", "warnings:0"], { kind: "watcher", reason: "head_moved" }),
+    ];
+  };
+  const activityOf = () => {
+    const entries = journal.damaged ? [] : activityEntries();
+    const count = (pick: (e: ReturnType<typeof activityEntries>[number]) => string, value: string) => entries.filter((e) => pick(e) === value).length;
+    return {
+      kind: "activity", repo: "northwind/ledger", entries, damaged: journal.damaged, hasOlder: false,
+      byArea: ["knowledge", "memory", "map", "setup"].map((area) => ({ area, entries: count((e) => e.area, area) })),
+      byTrigger: ["review_run", "user", "setup_run", "watcher", "map_extract", "mcp"].map((trigger) => ({
+        trigger, entries: count((e) => (e.trigger as { kind: string }).kind, trigger),
+      })),
+    };
+  };
   const areas = ["ledger", "invoices", "payouts"];
   const area = (tab: number) => areas[(tab - 1) % areas.length];
   const pathsOf = (tab: number) =>
@@ -88,25 +136,36 @@ export function installFakeBackend(scenario: FakeScenario): void {
     remote: null, live_branch: null, change_token: `t${key}`,
   });
 
+  const memory = (scenario.memory ?? []).map(({ id, text, fromContributor }) => ({
+    id, text, source: "learned", enabled: false, edited: false, sent: false, updatedAt: "2026-12-20T10:00:00Z",
+    evidence: 0, status: "waiting", evidenceDetail: null, proposedBy: { flow: "review", pr: 12 },
+    fromContributor: fromContributor ?? false, used30d: null, lastUsed: null, scope: null, kind: null,
+  }));
+
+  function decideMemory(command: Command) {
+    const status = command.action?.kind === "reject" ? "rejected" : "kept";
+    const row = memory.find((entry) => entry.id === command.action?.id);
+    if (row) Object.assign(row, status === "rejected" ? { status } : { status, enabled: true });
+    const held = given.memory as { entries: { id: string; status: string }[] } | undefined;
+    const entry = held?.entries.find((candidate) => candidate.id === command.action?.id);
+    if (entry) entry.status = status;
+    const changed = [bump({ kind: "memory", remote: command.remote ?? "" } as Key)];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
+  function memoryCounts() {
+    const of = (status: string) => memory.filter((row) => row.status === status).length;
+    return { waiting: of("waiting"), kept: of("kept"), disabled: of("disabled"), rejected: of("rejected") };
+  }
+
   function read(key: Key): unknown {
     const tab = key.tab ?? 0;
     const known = tabKeys.includes(tab);
+    if (Object.hasOwn(given, key.kind)) return given[key.kind];
     switch (key.kind) {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
-      case "projects":
-        return {
-          kind: "projects",
-          projects: (scenario.projects ?? []).map(({ id, remote }) => ({
-            id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
-          })),
-        };
-      case "repo_head":
-        return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
-      case "repo_setup": {
-        const held = scenario.setups?.[key.root ?? ""];
-        return held === undefined ? undefined : { kind: "repo_setup", ...(held as object) };
-      }
       case "diff": {
         if (!known) return undefined;
         const rows = rowsOf(tab);
@@ -134,8 +193,64 @@ export function installFakeBackend(scenario: FakeScenario): void {
         };
       }
       default:
+        return readRepo(key);
+    }
+  }
+
+  function readRepo(key: Key): unknown {
+    switch (key.kind) {
+      case "projects":
+        return {
+          kind: "projects",
+          projects: (scenario.projects ?? []).map(({ id, remote }) => ({
+            id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
+          })),
+        };
+      case "activity":
+        return activityOf();
+      case "knowledge":
+        knowledgeKey = key;
+        return knowledge && structuredClone({ kind: "knowledge", ...knowledge });
+      case "memory":
+        return {
+          kind: "memory", repo: key.remote, entries: memory, notSent: 0, counts: memoryCounts(),
+          waitingFromPr: memory.filter((row) => row.status === "waiting").length,
+        };
+      case "repo_head":
+        return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
+      case "repo_setup": {
+        const held = scenario.setups?.[key.root ?? ""];
+        return held === undefined ? undefined : { kind: "repo_setup", ...(held as object) };
+      }
+      case "arch_map":
+        return scenario.arch ? { kind: "arch_map", ...scenario.arch.map } : undefined;
+      case "arch_overlay": {
+        const overlay = scenario.arch?.overlays[key.pr ?? 0];
+        return overlay ? { kind: "arch_overlay", ...overlay } : undefined;
+      }
+      case "analytics": {
+        const days = key.window_days ?? 30;
+        return {
+          kind: "analytics",
+          reviews_by_flow: [{ flow: "default", reviews: days, findings: 8, kept: 6, dismissed: 2, median_ms: 360000, wall_ms: 7200000 }],
+          reviews_by_depth: [{ depth: "standard", reviews: days }],
+          by_kind: [{ category: "correctness", raised: 8, kept: 6, dismissed: 2, top_reason: "Handled by the caller", top_dismissal: "wrong" }],
+          findings: { kept: 6, dismissed_wrong: 2, dismissed_intentional: 0, dismissed_does_not_matter: 0 },
+          time_to_decide: { timed: 8, not_timed: 0, median_ms: 360000, p90_ms: 720000 },
+          dismissed_by_category: [{ category: "correctness", dismissed: 2, decided: 8 }],
+          unreadable_buckets: 0,
+          memory_helping: { proposals_kept: 3, proposals_rejected: 1, reviews_recorded: days, reviews_with_memory: 4, reviews_with_out_of_date_doc: 1 },
+          by_part: [{ part: "ledger", label: "ledger-store", prs: 2, findings: 8, kept: 6, dismissed: 2 }],
+        };
+      }
+      default:
         return undefined;
     }
+  }
+
+  function windowOf(keys: Key[]) {
+    const days = keys.find((key) => key.kind === "analytics")?.window_days;
+    return days === undefined ? {} : { windowDays: days };
   }
 
   function push(changed: { key: Key; version: number }[]) {
@@ -168,6 +283,15 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed, created: "0" };
   }
 
+  function markChecked(id: string | undefined) {
+    if (refuse) throw Object.assign(new Error("ledger knowledge refused"), { kind: "internal" });
+    const doc = knowledge?.docs.find((row) => row.id === id);
+    if (doc) Object.assign(doc, { freshness: "current", changedPct: 0, newFiles: [], mostChanged: [] });
+    const changed = [bump(knowledgeKey)];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
   function send(command: Command | undefined) {
     if (command?.kind === "select_tab" && command.key !== undefined && tabKeys.includes(command.key)) {
       state.active = command.key;
@@ -176,6 +300,19 @@ export function installFakeBackend(scenario: FakeScenario): void {
       return { changed, created: "0" };
     }
     if (command?.kind === "set_diff_mode") return sendMode(command);
+    return sendRepo(command);
+  }
+
+  function sendRepo(command: Command | undefined) {
+    if (command?.kind === "knowledge_edit" && command.edit?.kind === "mark_checked") return markChecked(command.edit.id);
+    if (command?.kind === "memory_proposal") return decideMemory(command);
+    if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {
+      if (command.kind === "undo_setup_run") journal.undone = true;
+      else journal.damaged = false;
+      const changed = [bump(activityKey)];
+      setTimeout(() => push(changed), 0);
+      return { changed, created: "0" };
+    }
     return { changed: [], created: "0" };
   }
 
@@ -183,10 +320,15 @@ export function installFakeBackend(scenario: FakeScenario): void {
     __fakeBackend: state,
     __fakeControl: control,
     __fakeSetupPush: (root: string) => push([bump({ kind: "repo_setup", root })]),
+    __fakePush: (key: Key) => push([bump(key)]),
+    __fakeTouch: (key: Key) => push([bump(key)]),
+    __fakeServiceChange: (key: Key) => push([bump(key)]),
+    __fakeServicePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
     },
+    __fakeServiceJournal: () => push([bump(activityKey)]),
     __TAURI_INTERNALS__: {
       transformCallback(cb: Handler) {
         const id = nextId++;
@@ -200,7 +342,9 @@ export function installFakeBackend(scenario: FakeScenario): void {
         state.requests.push({
           cmd, kinds: keys.map((k) => k.kind), command: args?.command?.kind ?? null,
           keyRoots: keys.flatMap((k) => (k.root === undefined ? [] : [k.root])),
+          keys: keys.map((k) => (k.remote === undefined ? k.kind : `${k.kind}:${k.remote}`)),
           ...(args?.command?.root === undefined ? {} : { root: args.command.root }),
+          ...windowOf(keys),
         });
         if (cmd === "plugin:event|listen" && args?.event !== undefined && args.handler !== undefined) {
           listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);

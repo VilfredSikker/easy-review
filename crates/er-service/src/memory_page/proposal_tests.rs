@@ -272,3 +272,20 @@ fn keep_all_own_with_no_provenance_writes_nothing() {
         assert_eq!(journal().len(), before);
     });
 }
+
+#[test]
+fn keep_all_own_skips_entries_from_a_contributor() {
+    let mut entries = Vec::new();
+    apply_rule(&mut entries, &[group(3)], "2026-12-23T10:00:00Z");
+    from_pr(&mut entries[0], 12);
+    entries[0].proposal.as_mut().unwrap().from_contributor = true;
+
+    decide(
+        &mut entries,
+        MemoryProposalAction::KeepAllOwn,
+        &BTreeSet::from([12]),
+    )
+    .unwrap();
+
+    assert_eq!(status(&entries[0]), MemoryStatus::Waiting);
+}

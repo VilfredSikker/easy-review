@@ -182,7 +182,10 @@ pub fn start_new_journal(remote: &str) -> Result<(), String> {
         &slug.repo,
         &er_store::layout::store(),
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| {
+        log::warn!("Starting a new journal failed: {error}");
+        shown_reason(&error)
+    })
 }
 
 #[cfg(test)]

@@ -138,3 +138,64 @@ describe("repo home pages", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 });
+
+describe("repo home memory", () => {
+  it("leaves a Rejected row after Reject, and keeps the filter over a reload", async () => {
+    await open("/repo/ledger/memory", { memory: [{ id: "m-1", text: "Totals are rounded once.", fromContributor: true }] });
+    await page.getByTestId("memory-contributor").waitFor();
+    expect(await page.getByRole("button", { name: "Keep all from your own reviews" }).count()).toBe(0);
+    await page.getByRole("button", { name: "Reject", exact: true }).click();
+    await page.getByRole("button", { name: "Rejected 1" }).waitFor();
+    await page.getByTestId("memory-waiting").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Rejected 1" }).click();
+    await page.waitForURL(server.url("/repo/ledger/memory?show=rejected"));
+    await page.getByTestId("memory-rejected").getByText("Totals are rounded once.").waitFor();
+    await page.reload();
+    await page.getByTestId("memory-rejected").waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+});
+
+const requestCount = async () => (await app.backend()).requests.length;
+const keysSince = async (from: number, cmd: string) =>
+  (await app.backend()).requests.slice(from).filter((request) => request.cmd === cmd).flatMap((request) => request.keys);
+
+describe("repo home memory subscriptions", () => {
+  it("reads only memory beyond what the Setup page holds, and releases it on leaving", async () => {
+    app = await openApp(browser, server, "/repo/ledger/setup", {
+      scenario: { files: 3, lines: 2, tabs: 1, projects: PROJECTS },
+      init: (opened) => opened.clock.install(),
+    });
+    page = app.page;
+    await page.getByTestId("repo-home-panel-setup").waitFor();
+    await page.clock.runFor(31_000);
+    const beforeMemory = new Set(await keysSince(0, "er_fetch"));
+    expect([...beforeMemory]).toEqual(expect.arrayContaining(["repo_head", "repo_setup"]));
+    const onArrival = await requestCount();
+
+    await page.getByTestId("repo-tab-memory").click();
+    await page.getByRole("region", { name: "Kept" }).waitFor();
+    await page.clock.runFor(31_000);
+    const added = (await keysSince(onArrival, "er_fetch")).filter((key) => !beforeMemory.has(key));
+    expect(added).toEqual(["memory:northwind/ledger"]);
+    expect(await keysSince(onArrival, "er_versions")).toContain("memory:northwind/ledger");
+
+    await page.getByTestId("repo-tab-setup").click();
+    await page.getByTestId("repo-home-panel-setup").waitFor();
+    await page.clock.runFor(31_000);
+    const left = await requestCount();
+    await page.evaluate(() => Reflect.get(window, "__fakeServicePush")({ kind: "memory", remote: "northwind/ledger" }));
+    await page.clock.runFor(31_000);
+    expect(await keysSince(left, "er_versions")).toContain("projects");
+    expect(await keysSince(left, "er_versions")).not.toContain("memory:northwind/ledger");
+    expect(await keysSince(left, "er_fetch")).not.toContain("memory:northwind/ledger");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("says so when the bulk keep matched nothing", async () => {
+    await open("/repo/ledger/memory", { memory: [{ id: "m-1", text: "Totals are rounded once." }] });
+    await page.getByRole("button", { name: "Keep all from your own reviews" }).click();
+    await page.getByRole("status").filter({ hasText: "Nothing was kept" }).waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+});
