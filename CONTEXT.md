@@ -335,9 +335,9 @@ _Avoid_: harvest, sweep, GitHub sync
 
 **Vote**:
 A 👍 or 👎 on a comment er posted to GitHub. It counts only when it is the
-viewer's own or from a login GitHub reports as owner, member or collaborator,
-never a bot's, and a PR author's vote on their own PR does not count toward
-Skip. The viewer's own 👎 on a PR bot finding counts as a "doesn't matter"
+viewer's own or from a login seen commenting as owner, member or
+collaborator, never a bot's, and a PR author's vote on their own PR does not
+count toward Skip unless the author is the viewer. The viewer's own 👎 on a PR bot finding counts as a "doesn't matter"
 Disposition.
 _Avoid_: reaction, like, upvote, rating
 

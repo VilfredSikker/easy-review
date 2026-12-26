@@ -135,10 +135,10 @@ entry that is disabled and edited. An agent proposal whose text matches a
 rejected entry once whitespace is folded is skipped rather than added, so a
 rejected rule is not proposed back into the queue.
 
-*2026-12-26:* GitHub-trusted feedback events now exist (ADR 0162). A vote or
-reply from the viewer, or from a login GitHub reports as `OWNER`, `MEMBER` or
-`COLLABORATOR`, on a comment er itself posted, is trusted; every other value
-still never counts. Setup's GitHub feedback step turns trusted votes into
+*2026-12-26:* GitHub-trusted feedback events now exist (ADR 0162). On a comment
+er itself posted, a reply is trusted when GitHub reports its author as `OWNER`,
+`MEMBER` or `COLLABORATOR`, and a vote when it is the viewer's own or from a
+login seen commenting with one of those; every other value still never counts. Setup's GitHub feedback step turns trusted votes into
 learned entries written disabled, by its own vote rule rather than the condense
 rule, and with no comment text in them. The one GitHub signal the condense rule
 reads is the viewer's own 👎 on a PR bot finding, counted as a local "doesn't
