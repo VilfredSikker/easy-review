@@ -161,7 +161,7 @@ const keysSince = async (from: number, cmd: string) =>
   (await app.backend()).requests.slice(from).filter((request) => request.cmd === cmd).flatMap((request) => request.keys);
 
 describe("repo home memory subscriptions", () => {
-  it("reads only memory beyond the layout's keys, and releases it on leaving", async () => {
+  it("reads only memory beyond what the Setup page holds, and releases it on leaving", async () => {
     app = await openApp(browser, server, "/repo/ledger/setup", {
       scenario: { files: 3, lines: 2, tabs: 1, projects: PROJECTS },
       init: (opened) => opened.clock.install(),

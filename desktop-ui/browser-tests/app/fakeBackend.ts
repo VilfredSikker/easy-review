@@ -40,26 +40,19 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number };
-  type Key = { kind: string; tab?: number; hash?: string; root?: string; window_days?: number };
-  type Command = { kind: string; mode?: string; key?: number; root?: string };
-  type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string; runId?: string };
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string; edit?: { kind: string; id?: string } };
-  const knowledge = scenario.knowledge;
-  let knowledgeKey: Key = { kind: "knowledge" };
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string; remote?: string; action?: { kind: string; id?: string } };
-  type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number; window_days?: number; remote?: string };
   type Command = {
     kind: string;
     mode?: string;
     key?: number;
     root?: string;
     remote?: string;
+    runId?: string;
     action?: { kind: string; id?: string };
+    edit?: { kind: string; id?: string };
   };
+  const knowledge = scenario.knowledge;
+  let knowledgeKey: Key = { kind: "knowledge" };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
