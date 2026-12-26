@@ -29,9 +29,26 @@ describe("repoLinks", () => {
     expect(links?.memory).toBe("/repo/ledger-copy/memory");
   });
 
-  it("answers nothing without a remote or a listed project", () => {
+  it("matches the remote whatever its spelling", () => {
+    const registered = [project("ledger", "Northwind/Ledger")];
+    for (const remote of ["northwind/ledger", "git@github.com:northwind/ledger.git", "https://github.com/NORTHWIND/Ledger/"]) {
+      expect(repoLinks(registered, { remote, repo_root: "/elsewhere" }, href)?.memory).toBe("/repo/ledger/memory");
+    }
+  });
+
+  it("links a remote-only project by its remote, never by its root", () => {
+    const remoteOnly = [{ ...project("hosted", "northwind/ledger", ""), remoteOnly: true }];
+    expect(repoLinks(remoteOnly, { remote: "Northwind/Ledger", repo_root: "" }, href)?.memory).toBe("/repo/hosted/memory");
+    expect(repoLinks(remoteOnly, { remote: null, repo_root: "" }, href)).toBeNull();
+  });
+
+  it("links the project at the tab's checkout when the tab names no remote", () => {
+    expect(repoLinks(projects, { remote: null, repo_root: "/src/scratch" }, href)?.memory).toBe("/repo/scratch/memory");
+  });
+
+  it("answers nothing without a tab or a listed project", () => {
     expect(repoLinks(projects, undefined, href)).toBeNull();
-    expect(repoLinks(projects, { remote: null, repo_root: "/src/scratch" }, href)).toBeNull();
+    expect(repoLinks(projects, { remote: null, repo_root: "/src/other" }, href)).toBeNull();
     expect(repoLinks(projects, { remote: "northwind/other", repo_root: "/src/other" }, href)).toBeNull();
   });
 });

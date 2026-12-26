@@ -1,6 +1,8 @@
 <script lang="ts">
+  import type { RepoLinks } from "./repoLinks";
+
   interface Props {
-    name: "analytics" | "memory";
+    name: keyof RepoLinks;
     href: string;
     text: string;
   }

@@ -1,6 +1,7 @@
 import type { RepoRoute } from "$lib/nav/routes";
 import type { Project } from "$lib/protocol/generated/Project";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
+import { remoteKey } from "$lib/stores/projectsAdapter";
 
 export interface RepoLinks {
   analytics: string;
@@ -12,9 +13,11 @@ export function repoLinks(
   row: Pick<TabRow, "remote" | "repo_root"> | undefined,
   href: (route: RepoRoute) => string,
 ): RepoLinks | null {
-  if (!row?.remote) return null;
-  const sameRemote = projects.filter((project) => project.remote === row.remote);
-  const project = sameRemote.find((candidate) => candidate.rootPath === row.repo_root) ?? sameRemote[0];
+  if (!row) return null;
+  const remote = remoteKey(row.remote);
+  const project =
+    projects.find((candidate) => !candidate.remoteOnly && candidate.rootPath === row.repo_root) ??
+    (remote === null ? undefined : projects.find((candidate) => remoteKey(candidate.remote) === remote));
   if (!project) return null;
   const to = (page: "analytics" | "memory") => href({ to: "repo", project: project.id, page });
   return { analytics: to("analytics"), memory: to("memory") };
