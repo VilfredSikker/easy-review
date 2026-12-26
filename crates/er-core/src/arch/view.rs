@@ -29,7 +29,10 @@ pub struct PrChange {
 
 #[must_use]
 pub fn parts(facts: &ArchFacts) -> Vec<PartView> {
-    let graph = Graph::new(facts);
+    parts_of(facts, &Graph::new(facts))
+}
+
+fn parts_of(facts: &ArchFacts, graph: &Graph) -> Vec<PartView> {
     let mut files: BTreeMap<&str, u64> = BTreeMap::new();
     for file in &facts.files {
         *files.entry(file.part.as_str()).or_default() += 1;
@@ -38,7 +41,7 @@ pub fn parts(facts: &ArchFacts) -> Vec<PartView> {
         .parts
         .iter()
         .map(|part| {
-            let (rank, layer) = layer_of(facts, &graph, part);
+            let (rank, layer) = layer_of(facts, graph, part);
             PartView {
                 id: graph
                     .full_ids
@@ -224,7 +227,7 @@ pub fn parts_for_paths(facts: &ArchFacts, paths: &[String]) -> PathParts {
             None => unowned += 1,
         }
     }
-    let views: BTreeMap<String, PartView> = parts(facts)
+    let views: BTreeMap<String, PartView> = parts_of(facts, &graph)
         .into_iter()
         .map(|view| (view.id.clone(), view))
         .collect();

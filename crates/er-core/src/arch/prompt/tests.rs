@@ -97,6 +97,41 @@ fn the_section_stays_within_its_caps() {
 }
 
 #[test]
+fn the_cap_holds_when_files_outside_every_part_follow_a_cut_list() {
+    let mut cut = 0;
+    for path_len in (20..=MAX_PATH_CHARS + 20).step_by(7) {
+        for unowned in [1, 7, 12_345] {
+            let found = PathParts {
+                touched: (0..12)
+                    .map(|n| {
+                        let paths: Vec<String> = (0..6)
+                            .map(|f| format!("src/{n:02}/{f}/{}", "p".repeat(path_len)))
+                            .collect();
+                        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+                        touched(&format!("ledger/area-{n:02}"), &refs)
+                    })
+                    .collect(),
+                importing: (0..30)
+                    .map(|n| view(&format!("web/page-{n:02}"), "Front", 0))
+                    .collect(),
+                unowned,
+            };
+            let section = render_parts_section(&found, COMMIT).unwrap();
+            assert!(
+                section.len() <= PARTS_PROMPT_MAX_BYTES,
+                "{path_len} {unowned}: {}",
+                section.len()
+            );
+            assert!(section.contains("changed files are in no part.") || unowned == 1);
+            if section.contains("more touched parts were left out") {
+                cut += 1;
+            }
+        }
+    }
+    assert!(cut > 0);
+}
+
+#[test]
 fn names_and_paths_cannot_break_out_of_their_line() {
     let found = PathParts {
         touched: vec![TouchedPart {
