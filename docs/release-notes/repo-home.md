@@ -19,7 +19,7 @@
 
 ### Overview
 
-A summary of the other pages, each card linking to its page:
+A summary of the other pages, in cards:
 
 - **Pull requests** you opened here and the ones waiting for your review.
 - **Needs a decision**: findings across this repository's PRs that still
