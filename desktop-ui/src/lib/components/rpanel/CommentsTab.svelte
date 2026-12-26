@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -31,9 +34,13 @@
   import { rightPanelFilters } from "./panelFilters.svelte";
   import { commentsAuthorFilter } from "./commentsAuthorFilter.svelte";
   import { threadsByAuthor } from "./commentsAuthor";
-  import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
+  import { viewTabIdentity } from "$lib/nav/tabIdentity";
   import PanelActions from "./PanelActions.svelte";
   import DetachedSection from "./DetachedSection.svelte";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
 
   interface Props {
     ai: Ai | null;
@@ -60,7 +67,7 @@
 
   // Set from the Overview's reviewer popover. It narrows the counts too, so the
   // chips describe the list on screen.
-  const author = $derived(commentsAuthorFilter.authorFor(reviewPageTabKey(pageView.current)));
+  const author = $derived(commentsAuthorFilter.authorFor(viewTabIdentity(pageView.current)));
   const threads = $derived(threadsByAuthor(panelThreads(ai?.threads, app.commentVisibility, files), author));
   // Under an author filter the gap is that filter's doing, not resolved threads.
   const hiddenGithub = $derived(
@@ -148,7 +155,7 @@
     {@const tally = replyTally(thread)}
     <button
       type="button"
-      onclick={() => navigateToThread(thread)}
+      onclick={() => navigateToThread(thread, diffLists)}
       class="relative grid gap-[3px] px-2 py-[7px] rounded-[7px] text-left hover:bg-hover {KIND_EDGE[thread.kind]}
         {here ? 'bg-accent/8' : ''} {thread.resolved ? 'opacity-50' : ''}"
     >
@@ -184,8 +191,8 @@
   actions={[
     { glyph: "↻", label: "Pull GitHub comments", disabled: manualPulling, run: () => void pull() },
     { glyph: "⧉", label: "Quick copy export", title: "Copy this list as markdown, ready to paste into a coding agent", run: quickCopy },
-    { glyph: "↗", label: "Open export…", run: () => app.setMainView("export-review") },
-    { glyph: "≡", label: "Open the Log", run: () => app.setMainView("log") },
+    { glyph: "↗", label: "Open export…", run: () => void showPage(nav, "export") },
+    { glyph: "≡", label: "Open the Log", run: () => void showPage(nav, "log") },
   ]}
 />
 

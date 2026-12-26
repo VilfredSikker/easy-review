@@ -40,6 +40,8 @@ _Avoid_: view mode, screen
 
 **Tab**:
 One independent review target, with its own diff, selection, and artifacts.
+In a Route, `pr/[tab]` names a Tab by its Tab key, whatever the Tab's kind;
+the route's name does not narrow the term.
 _Avoid_: session, workspace, pane
 
 **Tab key**:
@@ -47,6 +49,40 @@ A tab's identity for the life of the process, given when the tab is built and
 never saved. Two open tabs on the same target have different keys, and a
 restored tab gets a new one.
 _Avoid_: tab id, tab index
+
+**Route**:
+A URL the desktop app can be at. It names the area, the Tab or project, the
+Page and that Page's params, and it is where the reader is: nothing else
+records it. See [`docs/adr/0161`](./docs/adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
+_Avoid_: view, screen, main view
+
+**Page**:
+What one Route draws, such as a Tab's Overview, Tour or Diff, the Log, or
+Settings. A Page holds only the resource keys it reads itself. Not a web
+page loaded in the review browser.
+_Avoid_: view, screen, main view
+
+**Layout**:
+The frame that the Pages under one Route prefix share, and what it keeps
+mounted between them: the app frame around every Page, a Tab's banners and
+panel, the Diff and Tour lists of the review Pages.
+_Avoid_: view, screen, main view
+
+**Diff list**:
+One drawn list of a Tab's files and hunks: the Diff Page's or the Tour Page's.
+Each keeps its own scroll, collapsed files, selection, search highlight and
+finding filters, so the two never share a cursor. The **active diff** is the
+list shown now; keys, the palette and jumps from other Pages act on it. A
+hidden list reads through a list gate, which holds no keys and keeps the rows
+it last read. See [`docs/adr/0161`](./docs/adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
+_Avoid_: diff view, flat diff (the component, not the concept)
+
+**Shell slot**:
+A place in the app frame, such as the banner row or the right-hand panel,
+that a nested Layout fills with what it draws there. What fills a slot renders
+in the app frame, so it sees the app frame's context, not the filling
+Layout's.
+_Avoid_: portal, outlet
 
 **Workspace**:
 The state one actor owns for a single repo/worktree: the PR targets opened in
@@ -169,7 +205,9 @@ Said of an artifact whose diff has moved since it was produced: a *finding* or
 a tour generated against a diff that no longer matches, or an approval whose
 commit is older than the PR head. It says nothing about whether an anchor can
 still be found; that is Detached. The stored anchor value `lost` and the wire
-field `stale` keep their names.
+field `stale` keep their names. It does not cover a knowledge doc, whose age is
+its Freshness. Repo Home's filter for those docs reads "Out of date"; "Stale"
+appears there only as the name of the out-of-date threshold.
 _Avoid_: outdated, invalid, expired
 
 **Detached**:
@@ -180,7 +218,7 @@ lands with the ER-188 PRs.
 _Avoid_: outdated, lost, orphaned
 
 **Log**:
-A tab's review items and the commits between them, shown in time order: each item with its status, code at the time and events since. Closed items stay, dimmed. Statuses are open, changed since, resolved, dismissed and detached; dismissed is a finding with a Disposition other than fixed, and no new term is added for it. It is a main view; the Overview's activity timeline keeps its own name. See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+A tab's review items and the commits between them, shown in time order: each item with its status, code at the time and events since. Closed items stay, dimmed. Statuses are open, changed since, resolved, dismissed and detached; dismissed is a finding with a Disposition other than fixed, and no new term is added for it. It is a Page of its Tab; the Overview's activity timeline keeps its own name. It records review items; the Journal, which records a repo's writes, is a different thing. See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
 _Avoid_: history, timeline, activity
 
 **Changed since**:
@@ -260,16 +298,28 @@ A repo-scoped set of short entries that reviews read as input: what repo setup
 took from the repo's instruction files, what repeated dismissals taught, and
 what a person wrote. It is rendered into a prompt in a fixed order and
 capped, and a learned entry, like an entry an agent proposes, stays disabled
-until a person enables it. See
+until a person enables it. Each entry may carry a Memory kind. It holds no
+docs about the code: those are knowledge docs. See
 [`docs/adr/0131-repo-memory.md`](./docs/adr/0131-repo-memory.md).
 _Avoid_: preferences, rules (see **Risk rule**), lessons, profile (see **Repo profile**)
 
+**Memory kind**:
+What a memory entry asks of a review, labelled Check (look for this), Skip
+(do not report this) or Fact (know this). The labels are never "Review rule"
+or any other "rule", because a rule is a Risk rule.
+_Avoid_: rule type, review rule, category (see **Category**)
+
 **Repo setup**:
 The run that reads a repo's instruction files from the default branch and
-writes its repo profile, risk rules and setup memory entries. A re-run replaces
-the setup memory entries the previous run made; user and learned entries, and
-any entry a person edited, are left alone. It is offered, never started unasked.
-See [`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md).
+writes its repo profile, risk rules, setup memory entries and setup knowledge
+docs. A re-run replaces the setup memory entries and docs the previous run made;
+user and learned entries, docs from other sources, and any entry or doc a person
+edited, are left alone. It is offered, never started unasked.
+A run is one Journal entry, which lists its steps: what each read or wrote, the
+agent it ran, how long it took and its result. A run can be undone: each area
+it wrote goes back to what it was before the run, unless it changed since. See
+[`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md) and
+[`docs/adr/0159`](./docs/adr/0159-setup-writes-knowledge-and-the-map-records-its-run-and-a-run-can-be-undone.md).
 _Avoid_: onboarding, initialization, index
 
 **Repo profile**:
@@ -277,6 +327,85 @@ The facts repo setup scanned about a repo: its languages, frameworks, build and
 test commands, and its instruction files with their hashes. See
 [`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md).
 _Avoid_: repo metadata, manifest, settings
+
+**Repo Home**:
+The desktop's pages for one repository: Overview, Architecture, Knowledge,
+Memory, Analytics, Activity and Setup. Each is a Page under the project's
+Route, `repo/[project]`, keyed by project and never by a Tab, and it shows only
+what belongs to the repo, never to one branch or PR. It is for one person: there are no teams, members or roles. See
+[`docs/adr/0154`](./docs/adr/0154-repo-home-is-a-main-view-keyed-by-project.md).
+_Avoid_: dashboard, repo overview, project page
+
+**Knowledge doc**:
+A repo-scoped note about how part of the code works, with its routes, stamped
+with the commit it was written or last checked at. Reviews read the docs whose
+routes match the files they review. Unlike an instruction file, it lives in
+managed storage, not in the repo.
+_Avoid_: wiki page, doc file, knowledge file
+
+**Doc route**:
+A path glob that ties a knowledge doc to the files it describes. Where several
+docs route the same file, the most specific route wins. The Knowledge page
+labels them Routes and the knowledge ADRs call them routes; it is not a
+**Route**, which is a desktop URL.
+_Avoid_: path, scope, mapping
+
+**Freshness**:
+How much of a knowledge doc's routed code has changed since its stamp, as the
+share of routed lines changed: current, aging, out of date, or unknown when it
+cannot be computed. The engine works it out from git with no agent, and an out
+of date doc is offered a refresh.
+_Avoid_: staleness (see **Stale**), age, drift
+
+**Proposal**:
+A change an agent suggests to memory or knowledge from a review: a new memory
+entry with the findings or replies it came from, a doc verified at a commit, or
+a section that no longer matches the code. The host checks and stores it;
+agents never write it themselves.
+_Avoid_: suggestion (a finding's prose field), patch, draft
+
+**Pending queue**:
+The proposals waiting for a person to keep, edit or reject them. A proposal's
+text reaches no prompt until a person keeps it, so text from an untrusted PR
+cannot become a standing instruction. Repo Home labels it "Waiting for you" on
+the Memory page and shows it per doc on the Knowledge page. The Overview's PR
+list uses the same words for PRs waiting for your review, which is not this.
+_Avoid_: inbox (see the Inbox view), review queue, backlog
+
+**Journal**:
+The repo's record of every write to knowledge, memory, the map and setup: what
+changed, in which area, what triggered it (a review, the user, a setup run or
+the watcher) and the result. Repo Home's Activity page shows it, and may be
+labelled "Activity"; it is not the Log.
+_Avoid_: log (see **Log**), history, audit trail, activity feed
+
+**Read tally**:
+The journal's note of what one review run was given: the knowledge docs, with
+whether each was out of date, and the memory entries its prompt carried. It is
+not a journal entry, because nothing was written.
+_Avoid_: usage log, read receipt, hit
+
+**er Map**:
+The architecture map of a repo, built from the facts the er-arch extractor
+writes at a commit, with no agent. Repo Home's Architecture page shows it.
+_Avoid_: architecture graph, dependency graph, code index (see **Code index**)
+
+**Part**:
+A named group of a repo's files on the er Map, given by its paths. A part's
+importing parts are the parts that hold an Importer of one of its files. Its
+paths can serve as the routes of its knowledge doc.
+_Avoid_: module, component, layer, dependent
+
+**Central part**:
+A part that depends on most of the other parts and starts a large share of the
+references between them. It is too big when it also holds a large share of the
+code.
+_Avoid_: hub (see **Hub**), core, god module
+
+**Port bypass**:
+A call to git, the disk or an outside service from a part other than the one
+the repo's model names as the port for it, unless an exception allows it.
+_Avoid_: layering violation, leak, shortcut
 
 **Review round**:
 One counted Review of a view, from the flow's start to its end. Rounds are the
@@ -403,7 +532,8 @@ _Avoid_: todo list, tasks, steps
 
 **Hub**:
 A modal list of actions or settings opened from a key. Distinct from an overlay
-that displays information rather than offering choices.
+that displays information rather than offering choices. A part many others
+import is a Central part, never a hub.
 _Avoid_: menu, dialog, palette
 
 **Base hint**:

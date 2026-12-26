@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use crate::ai_state::{project_visible_findings, AiState};
 use crate::pr_bot_post::{PrBotFindingInput, SummaryInput};
+use crate::proposals::{KnowledgeProposal, Proposals};
 use crate::relocate::Side;
 use crate::review::{Confidence, FindingMark};
 use crate::review_flow::{plan_for_triage, FlowDepth};
@@ -342,6 +343,8 @@ pub struct PrBotReport {
     pub findings: Vec<ReportFinding>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub posted: Option<PostedCounts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proposals: Option<Proposals>,
 }
 
 impl PrBotReport {
@@ -383,7 +386,17 @@ impl PrBotReport {
                 })
                 .collect(),
             posted: None,
+            proposals: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_proposals(mut self, proposals: Proposals) -> Self {
+        let any = !proposals.memory.is_empty()
+            || !proposals.knowledge.is_empty()
+            || !proposals.dropped.is_empty();
+        self.proposals = any.then_some(proposals);
+        self
     }
 
     pub fn exit_code(&self) -> u8 {
@@ -411,6 +424,9 @@ impl PrBotReport {
             };
             lines.push(format!("  [{}] {location} {}", finding.mark, finding.title));
         }
+        if let Some(proposals) = &self.proposals {
+            lines.extend(proposal_lines(proposals));
+        }
         if let Some(posted) = &self.posted {
             lines.push(format!(
                 "Posted: {} created, {} updated, {} unchanged, {} no longer raised, {} duplicates deleted; summary {}",
@@ -424,6 +440,44 @@ impl PrBotReport {
         }
         lines.join("\n")
     }
+}
+
+fn proposal_lines(proposals: &Proposals) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Proposals, listed and not stored: {} memory, {} knowledge",
+        proposals.memory.len(),
+        proposals.knowledge.len()
+    )];
+    lines.extend(
+        proposals
+            .memory
+            .iter()
+            .map(|memory| format!("  memory: {}", memory.text)),
+    );
+    lines.extend(proposals.knowledge.iter().map(|knowledge| match knowledge {
+        KnowledgeProposal::Verify { doc_id } => format!("  knowledge: {doc_id} still holds"),
+        KnowledgeProposal::Change(change) => {
+            let title = change
+                .body
+                .lines()
+                .map(|line| line.trim_start_matches('#').trim())
+                .find(|line| !line.is_empty())
+                .unwrap_or_default();
+            let target = match (&change.doc_id, &change.section) {
+                (Some(doc_id), Some(section)) => format!("{doc_id}, section {section}"),
+                (Some(doc_id), None) => doc_id.clone(),
+                (None, _) => format!("new doc \"{title}\""),
+            };
+            format!("  knowledge: {target}: {}", change.reason)
+        }
+    }));
+    lines.extend(
+        proposals
+            .dropped
+            .iter()
+            .map(|note| format!("  left out: {note}")),
+    );
+    lines
 }
 
 #[cfg(test)]
@@ -840,5 +894,74 @@ mod tests {
             ]
         );
         assert!(missing_provider_keys(&providers, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_report_lists_the_proposals_it_did_not_store() {
+        use crate::proposals::{KnowledgeChange, MemoryProposal};
+        let outcome = ReviewOutcome {
+            recorded: true,
+            complete: true,
+            ..ReviewOutcome::default()
+        };
+        let report = PrBotReport::new("northwind/ledger".into(), 7, &outcome, &[]).with_proposals(
+            Proposals {
+                memory: vec![MemoryProposal {
+                    text: "Ledger amounts are integer cents".into(),
+                    kind: None,
+                    scope: None,
+                    evidence: vec!["key".into()],
+                }],
+                knowledge: vec![
+                    KnowledgeProposal::Verify {
+                        doc_id: "ledger-posting".into(),
+                    },
+                    KnowledgeProposal::Change(KnowledgeChange {
+                        doc_id: None,
+                        section: None,
+                        body: "# Refunds\nRefunds reverse a posted transfer.".into(),
+                        reason: "No doc covers refunds".into(),
+                        evidence: Vec::new(),
+                    }),
+                ],
+                dropped: vec!["security: memory[0]: no evidence from this run".into()],
+            },
+        );
+
+        let text = report.text();
+        assert!(
+            text.contains("Proposals, listed and not stored: 1 memory, 2 knowledge"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  memory: Ledger amounts are integer cents"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  knowledge: ledger-posting still holds"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  knowledge: new doc \"Refunds\": No doc covers refunds"),
+            "{text}"
+        );
+        assert!(text.contains("  left out: security: memory[0]"), "{text}");
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            json["proposals"]["memory"][0]["text"],
+            "Ledger amounts are integer cents"
+        );
+    }
+
+    #[test]
+    fn a_report_with_nothing_proposed_says_nothing_about_proposals() {
+        let report = PrBotReport::new("northwind/ledger".into(), 7, &ReviewOutcome::missing(), &[])
+            .with_proposals(Proposals::default());
+
+        assert!(!report.text().contains("Proposals"));
+        assert!(serde_json::to_value(&report)
+            .unwrap()
+            .get("proposals")
+            .is_none());
     }
 }

@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::ArenaRunJob;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct Jobs {
     pub ai_replies: Vec<AiReplyJob>,
     pub arena_runs: Vec<ArenaRunJob>,
@@ -13,7 +13,7 @@ pub struct Jobs {
     pub pr_list_refresh: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct TaskJob {
     pub id: String,
     pub kind: String,
@@ -32,6 +32,7 @@ pub struct TaskJob {
     pub started_at_ms: u64,
     #[ts(type = "number | null")]
     pub finished_at_ms: Option<u64>,
+    pub cost_usd_est: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

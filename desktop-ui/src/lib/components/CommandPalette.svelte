@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -6,6 +7,9 @@
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { showDiagrams } from "$lib/components/overview/overviewNav";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { reviewScopeFromMode, scopeDescriptionFromMode } from "$lib/reviewScope";
@@ -26,7 +30,19 @@
   import { resolveContextTitle } from "$lib/contextIdentity";
   import { baseName } from "$lib/shortFileName";
   import { setupRowDescription } from "$lib/repoSetup";
-  import { openRepoSetup, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
+  import { activeRepoSetup } from "$lib/stores/activeRepoSetup";
+  import { getRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
+
+  const repoSetupPanel = getRepoSetupPanel();
+  const repoSetup = activeRepoSetup();
+
+  function openRepoSetup() {
+    repoSetupPanel.open = true;
+    void repoSetup.recheck();
+  }
+
+  const diffLists = getDiffLists();
+  const nav = getNavigator();
 
   let query = $state("");
   let selectedIdx = $state(0);
@@ -81,8 +97,10 @@
   }
 
   const runners: PaletteRunners = {
+    nav,
     dismissAndRun: (fn) => { void dismissAndRun(fn); },
     dismissLocal,
+    activeDiff: () => diffLists.activeDiff(),
   };
 
   function buildAiItems(): CommandItem[] {
@@ -156,7 +174,7 @@
         kbd: "d",
         run: guard(() => {
           close();
-          showDiagrams();
+          showDiagrams(nav, () => tabsResource.activeKey);
         }),
       },
       {
@@ -186,7 +204,7 @@
           : "View the agent log from the last run",
         group: "AI" as const,
         kbd: "o",
-        run: () => { dismissLocal(() => { app.setMainView("agent-output"); }); },
+        run: () => { dismissLocal(() => { void showPage(nav, "agent-output"); }); },
       },
       {
         id: "ai-copy-context",
@@ -207,7 +225,7 @@
       {
         id: "ai-repo-setup",
         label: "Repo setup",
-        description: setupRowDescription(repoSetupResource.setup),
+        description: setupRowDescription(repoSetup.setup),
         group: "AI" as const,
         kbd: "u",
         run: () => { dismissLocal(openRepoSetup); },

@@ -83,7 +83,7 @@ describe("footerScopeLabel", () => {
     expect(footerScopeLabel("branch", false, null)).toBe("Local branch");
     expect(footerScopeLabel("pr", true, null)).toBe("PR Diff");
     expect(footerScopeLabel("staged", false, null)).toBe("Staged");
-    expect(footerScopeLabel("tour", true, null)).toBe("Tour · PR Diff");
+    expect(footerScopeLabel("tour", true, null)).toBe("PR Diff");
   });
 
   it("names the commit in History, whose marks are its own bucket", () => {

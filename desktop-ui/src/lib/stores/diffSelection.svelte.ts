@@ -6,7 +6,7 @@ export type SelectionSide = "old" | "new" | null;
 
 export { DRAG_SLOP_PX };
 
-class DiffSelection {
+export class DiffSelection {
   start = $state<number | null>(null);
   end = $state<number | null>(null);
   kind = $state<SelectionKind>("comment");
@@ -131,5 +131,3 @@ class DiffSelection {
     return this.hasSelection;
   }
 }
-
-export const diffSel = new DiffSelection();

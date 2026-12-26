@@ -2,6 +2,10 @@
 
 _Area: storage._
 
+_Amended by ADR 0157: an agent may propose memory entries from a review; each is stored disabled until a person keeps it, and must cite evidence from that run._
+
+_Amended by ADR 0160: an entry may carry an optional scope, kind and proposal, still at version 1; a remembered dismissal is scoped to the finding's folder._
+
 A person's answer to a finding is kept as a Disposition (ADR 0105), and ADR 0107
 already keeps a dismissed claim out of later rounds of the same view. It does
 not carry that answer into another view or another PR of the repository, so
@@ -120,6 +124,14 @@ reads the entry as before. The mark stays when a person enables the entry, so
 the Memory page keeps naming the agent as its source; after an edit the page
 shows "Edited", as for a learned entry. A proposal written before this has a
 `user-` id and still shows as a person's.
+
+*2026-12-25:* Repo Home decides the pending queue by remote, not by tab: keep,
+keep with an edit, reject, and keep all from the person's own PRs. Rejecting
+disables the entry and marks it `edited`, as rejecting a learned entry already
+did, and keeps it, so the page can show it as rejected: a learned or agent
+entry that is disabled and edited. An agent proposal whose text matches a
+rejected entry once whitespace is folded is skipped rather than added, so a
+rejected rule is not proposed back into the queue.
 
 ## The condense rule
 
@@ -247,6 +259,14 @@ run directory, and a memory copy there is a new stored file. Professor prompts
 teach the change rather than judge it, so a list of what not to report does not
 apply. MCP review kits hand their review instructions to an agent outside er,
 and whether repository memory leaves er that way is the owner's call.
+
+## Knowledge beside memory, scoped entries and what a run read
+
+Added with Repo Home (owner answers Q3 and Q6, 2026-12-25).
+
+- **Knowledge docs follow memory into the same prompts.** Every prompt that carries memory also carries a knowledge section after it, before the reviewed-ref note: the docs whose routes own a changed file (ADR 0155), at most 6 and 12 KiB, each cut to 4 KiB. A doc is fenced and quoted as memory is, and the token `ER_KNOWLEDGE` is rewritten the same way in both blocks, so neither can close the other's fence. Doc text is shown as background, never as instructions, and REVIEW.md wins over it. A changed `REVIEW.md` routes no doc, because REVIEW.md already reaches the prompt from the base branch (ADR 0046). A doc whose freshness is out of date is sent with the label "may be out of date" outside its fence, so the agent checks it against the code instead of trusting it; it is not left out, because an old doc still names the parts it covers.
+- **A scoped entry reaches only a diff that touches its scope.** An entry's optional `scope` is a route; when the diff names no file under it, the entry is left out of the prompt. An entry with no scope, a scope that is not a valid route, or a diff whose files are unknown is sent as before, so a bad scope never hides an entry silently.
+- **The journal records what each run was given.** After a review, lens, triage or flow is queued, one `reads` tally goes into the journal (ADR 0156) with the doc ids, whether each was out of date, and the memory ids the prompt carried. It is written after the run is queued and never under a bucket lock. A run that was given nothing records nothing.
 
 ## The Memory page and remembering a dismissal
 

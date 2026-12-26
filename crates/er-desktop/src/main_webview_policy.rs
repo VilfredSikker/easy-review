@@ -1,6 +1,6 @@
 //! Navigation policy for the main app webview — block external URLs in-app.
 
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::Url;
 
 fn is_local_app_host(host: &str) -> bool {
@@ -41,6 +41,20 @@ pub fn handle_main_webview_navigation(url: &Url) -> bool {
     false
 }
 
+pub fn is_allowed_main_webview_download(url: &Url) -> bool {
+    url.scheme() == "blob"
+}
+
+pub fn handle_main_webview_download<R: tauri::Runtime>(
+    _webview: tauri::Webview<R>,
+    event: DownloadEvent<'_>,
+) -> bool {
+    match event {
+        DownloadEvent::Requested { url, .. } => is_allowed_main_webview_download(&url),
+        _ => true,
+    }
+}
+
 /// `on_new_window` handler: never spawn a second app window for external links.
 pub fn handle_main_webview_new_window<R: tauri::Runtime>(url: &Url) -> NewWindowResponse<R> {
     if url.scheme() == "http" || url.scheme() == "https" {
@@ -63,6 +77,19 @@ mod tests {
     #[test]
     fn allows_tauri_scheme() {
         assert!(is_allowed_main_webview_url(&parse("tauri://localhost")));
+    }
+
+    #[test]
+    fn allows_deep_app_routes() {
+        assert!(is_allowed_main_webview_url(&parse(
+            "tauri://localhost/pr/1/diff"
+        )));
+        assert!(is_allowed_main_webview_url(&parse(
+            "tauri://localhost/spike/pr/1/tour"
+        )));
+        assert!(is_allowed_main_webview_url(&parse(
+            "http://tauri.localhost/pr/1/diff"
+        )));
     }
 
     #[test]
@@ -90,6 +117,16 @@ mod tests {
     fn denies_github() {
         assert!(!is_allowed_main_webview_url(&parse(
             "https://github.com/owner/repo/pull/1"
+        )));
+    }
+
+    #[test]
+    fn only_a_page_made_file_may_be_downloaded() {
+        assert!(is_allowed_main_webview_download(&parse(
+            "blob:tauri://localhost/5f0e"
+        )));
+        assert!(!is_allowed_main_webview_download(&parse(
+            "https://northwind.test/ledger.zip"
         )));
     }
 }

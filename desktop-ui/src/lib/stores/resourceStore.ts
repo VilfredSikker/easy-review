@@ -1,4 +1,4 @@
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, createSubscriber } from "svelte/reactivity";
 import { resourceClient, type ResourceClient } from "$lib/protocol/client";
 import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Command } from "$lib/protocol/generated/Command";
@@ -14,6 +14,8 @@ import type { Versioned } from "$lib/protocol/generated/Versioned";
  * one can leave the page stale (ADR 0072).
  */
 export const SAFETY_NET_MS = 30_000;
+
+export const LINGER_MS = 30_000;
 
 /** One string per key, so keys that are equal as values share an entry. */
 export function resourceKeyId(key: ResourceKey): string {
@@ -41,6 +43,10 @@ export class ResourceStore {
   private readonly inFlight = new Set<string>();
   private readonly announced = new Map<string, number>();
   private readonly waiters = new Map<string, { version: number; resolve: () => void }[]>();
+  private readonly lingering = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly rechecks = new Map<string, Promise<number>>();
+  private readonly subscribers = new Map<string, () => void>();
+  private readonly listeners = new Map<string, Set<(entry: Versioned<Resource>) => void>>();
   private unlisten: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
@@ -50,10 +56,46 @@ export class ResourceStore {
     private readonly safetyNetMs = SAFETY_NET_MS,
     private readonly report: (e: ErError) => void = (e) =>
       console.warn(`[resources] ${e.kind}: ${e.message}`),
+    private readonly lingerMs = LINGER_MS,
   ) {}
 
   get(key: ResourceKey): Versioned<Resource> | undefined {
     return this.values.get(resourceKeyId(key));
+  }
+
+  read(key: ResourceKey): Versioned<Resource> | undefined {
+    const id = resourceKeyId(key);
+    let subscribe = this.subscribers.get(id);
+    if (!subscribe) {
+      subscribe = createSubscriber(() => this.show(key));
+      this.subscribers.set(id, subscribe);
+    }
+    subscribe();
+    if (!this.shown.has(id) && !this.lingering.has(id)) this.subscribers.delete(id);
+    return this.values.get(id);
+  }
+
+  async load(key: ResourceKey): Promise<Resource | undefined> {
+    const id = resourceKeyId(key);
+    const release = this.show(key);
+    try {
+      const rechecked = (await this.rechecks.get(id)) ?? 0;
+      await this.whenAt(key, Math.max(rechecked, this.announced.get(id) ?? 0));
+      return this.values.get(id)?.value;
+    } finally {
+      release();
+    }
+  }
+
+  onAccept(key: ResourceKey, listener: (entry: Versioned<Resource>) => void): () => void {
+    const id = resourceKeyId(key);
+    const listeners = this.listeners.get(id) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(id, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0 && this.listeners.get(id) === listeners) this.listeners.delete(id);
+    };
   }
 
   show(key: ResourceKey): () => void {
@@ -63,7 +105,8 @@ export class ResourceStore {
       entry.holders += 1;
     } else {
       this.shown.set(id, { key, holders: 1 });
-      void this.refetch([key]);
+      if (this.lingering.has(id)) this.reshow(key, id);
+      else void this.refetch([key]);
     }
     let released = false;
     return () => {
@@ -76,7 +119,7 @@ export class ResourceStore {
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    const unlisten = await this.client.onChanged((changed) => this.applyChanges(changed));
+    const unlisten = await this.client.onChanged((changed) => void this.applyChanges(changed));
     if (!this.running) {
       unlisten();
       return;
@@ -94,6 +137,10 @@ export class ResourceStore {
     }
     this.unlisten?.();
     this.unlisten = null;
+    for (const [id, timer] of this.lingering) {
+      clearTimeout(timer);
+      this.forget(id);
+    }
   }
 
   /**
@@ -114,7 +161,7 @@ export class ResourceStore {
 
   async send(command: Command): Promise<Ack> {
     const ack = await this.client.send(command);
-    this.applyChanges(ack.changed);
+    void this.applyChanges(ack.changed);
     return ack;
   }
 
@@ -122,7 +169,7 @@ export class ResourceStore {
     void this.checkVersions(keys);
   }
 
-  applyChanges(changed: readonly ResourceChanged[]): void {
+  applyChanges(changed: readonly ResourceChanged[]): Promise<void> {
     const due: ResourceKey[] = [];
     for (const { key, version } of changed) {
       const id = resourceKeyId(key);
@@ -134,7 +181,7 @@ export class ResourceStore {
       const held = this.held.get(id);
       if (held === undefined || version > held) due.push(key);
     }
-    void this.refetch(due);
+    return this.refetch(due);
   }
 
   private release(id: string): void {
@@ -143,10 +190,38 @@ export class ResourceStore {
     entry.holders -= 1;
     if (entry.holders > 0) return;
     this.shown.delete(id);
-    this.held.delete(id);
     this.announced.delete(id);
-    this.values.delete(id);
     this.wake(id, Number.POSITIVE_INFINITY);
+    this.lingering.set(id, setTimeout(() => this.forget(id), this.lingerMs));
+  }
+
+  private reshow(key: ResourceKey, id: string): void {
+    clearTimeout(this.lingering.get(id));
+    this.lingering.delete(id);
+    const check = this.recheckOne(key);
+    this.rechecks.set(id, check);
+    void check.finally(() => {
+      if (this.rechecks.get(id) === check) this.rechecks.delete(id);
+    });
+  }
+
+  private forget(id: string): void {
+    this.lingering.delete(id);
+    if (this.shown.has(id)) return;
+    this.held.delete(id);
+    this.values.delete(id);
+    this.subscribers.delete(id);
+  }
+
+  private async recheckOne(key: ResourceKey): Promise<number> {
+    try {
+      const [version] = await this.client.versions([key]);
+      await this.applyChanges([{ key, version }]);
+      return version;
+    } catch (e) {
+      this.report(e as ErError);
+      return 0;
+    }
   }
 
   private wake(id: string, version: number): void {
@@ -172,7 +247,7 @@ export class ResourceStore {
     if (keys.length === 0) return;
     try {
       const versions = await this.client.versions([...keys]);
-      this.applyChanges(keys.map((key, i) => ({ key, version: versions[i] })));
+      await this.applyChanges(keys.map((key, i) => ({ key, version: versions[i] })));
     } catch (e) {
       this.report(e as ErError);
     }
@@ -201,6 +276,13 @@ export class ResourceStore {
     this.held.set(id, entry.version);
     this.values.set(id, entry);
     this.wake(id, entry.version);
+    for (const listener of this.listeners.get(id) ?? []) {
+      try {
+        listener(entry);
+      } catch (e) {
+        this.report({ kind: "internal", message: `onAccept listener failed: ${String(e)}` });
+      }
+    }
   }
 
   private settle(asked: readonly ResourceKey[]): void {
@@ -212,7 +294,7 @@ export class ResourceStore {
       this.announced.delete(id);
       if (version !== undefined) again.push({ key, version });
     }
-    if (again.length > 0) this.applyChanges(again);
+    if (again.length > 0) void this.applyChanges(again);
   }
 }
 

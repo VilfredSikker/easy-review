@@ -75,11 +75,15 @@ pub fn run(desktop: &DesktopState) {
 pub fn run_for(desktop: &DesktopState, window: Window) {
     reload_loaded_tabs(desktop);
     crate::task_hooks::poll(desktop);
+    crate::resources::repo_findings::wake_if_moved(desktop);
     if window != Window::Hidden {
         if let Some((root, base)) = warm_target(desktop) {
             hold_worktrees(desktop, &root, &base);
         }
     }
+    desktop
+        .app_owner
+        .watch_heads(&*desktop.ports.git, desktop.service.repo_setups());
     desktop.app_owner.publish();
 }
 

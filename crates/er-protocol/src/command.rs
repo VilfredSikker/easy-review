@@ -5,8 +5,9 @@ use crate::settings::{
     ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
-    ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, BrowserDraftTarget, MemoryEdit,
-    PaintedView, Panel, PrAction, PrOpenHint, PrTarget, ResourceChanged, ReviewLine, TabKey,
+    ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, BrowserDraftTarget, KnowledgeEdit,
+    MemoryEdit, MemoryProposalAction, PaintedView, Panel, PrAction, PrOpenHint, PrTarget,
+    RepoSetupSettingsPatch, ResourceChanged, ReviewLine, TabKey,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -663,6 +664,48 @@ pub enum Command {
         tab: TabKey,
         er_dir: String,
         action: ReviewFlowAction,
+    },
+    KnowledgeEdit {
+        remote: String,
+        edit: KnowledgeEdit,
+    },
+    ActivityPage {
+        remote: String,
+        before_id: String,
+    },
+    MemoryProposal {
+        remote: String,
+        action: MemoryProposalAction,
+    },
+    RunMemoryCondenseFor {
+        remote: String,
+    },
+    ExtractArch {
+        root: String,
+    },
+    ImportArch {
+        root: String,
+        json: String,
+    },
+    CompareArch {
+        root: String,
+        other_ref: String,
+    },
+    RefreshKnowledge {
+        remote: String,
+        root: String,
+        doc_ids: Vec<String>,
+    },
+    UndoSetupRun {
+        remote: String,
+        run_id: String,
+    },
+    SetRepoSetupSettings {
+        remote: String,
+        settings: RepoSetupSettingsPatch,
+    },
+    ResetJournal {
+        remote: String,
     },
 }
 

@@ -49,18 +49,19 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
         &raw,
     )?;
     let target = target(content, er_dir, scope);
-    let prompt = prompts::with_memory_section(
-        prompts::build_review_prompt_prepared_diff(
-            &target.scope,
-            &target.er_dir,
-            &target.base_branch,
-            &target.branch_label,
-            &diff_hash,
-            None,
-        ),
-        memory(&run.hooks.ports, content).as_deref(),
-    );
-    queue(run, "review", "review", target, prompt, None)
+    let sections = repo_sections(&run.hooks.ports, content, &raw);
+    let prompt = sections.apply(prompts::build_review_prompt_prepared_diff(
+        &target.scope,
+        &target.er_dir,
+        &target.base_branch,
+        &target.branch_label,
+        &diff_hash,
+        None,
+    ));
+    let pr = target.pr_number;
+    queue(run, "review", "review", target, prompt, None)?;
+    sections.record_reads(pr, "review");
+    Ok(())
 }
 
 pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
@@ -189,23 +190,25 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
         &er_dir,
         &raw,
     )?;
-    let prompt = prompts::with_memory_section(
-        prompts::build_expert_review_prompt_prepared_diff(
-            &scope, &er_dir, expert_id, &diff_hash, None,
-        ),
-        memory(&run.hooks.ports, content).as_deref(),
-    );
+    let sections = repo_sections(&run.hooks.ports, content, &raw);
+    let prompt = sections.apply(prompts::build_expert_review_prompt_prepared_diff(
+        &scope, &er_dir, expert_id, &diff_hash, None,
+    ));
     let reviewer = ReviewerKind::Expert(expert_id.to_string());
+    let target = target(content, er_dir, scope);
+    let pr = target.pr_number;
     spawn_reviewer(
         run.host,
         run.hooks,
         &reviewer,
-        target(content, er_dir, scope),
+        target,
         prompt,
         ScopedLaunch::default(),
         false,
     )
-    .map_err(refused)
+    .map_err(refused)?;
+    sections.record_reads(pr, "expert");
+    Ok(())
 }
 
 pub fn professor(run: &RunTab<'_>) -> Result<(), ErError> {
@@ -221,7 +224,7 @@ pub fn professor(run: &RunTab<'_>) -> Result<(), ErError> {
     ) {
         return Err(refused("Professor not available in this mode"));
     }
-    let (er_dir, diff_hash) = prepared_view(run)?;
+    let (er_dir, diff_hash, _) = prepared_view(run)?;
     let prompt = prompts::build_professor_review_prompt_prepared_diff(
         mode.git_mode(),
         &er_dir,
@@ -238,16 +241,20 @@ pub fn triage(run: &RunTab<'_>) -> Result<(), ErError> {
             "Triage is local-only in v1 — checkout the PR first",
         ));
     }
-    let (er_dir, diff_hash) = prepared_view(run)?;
+    let (er_dir, diff_hash, raw) = prepared_view(run)?;
     let mode = run.content.tab.mode;
-    let prompt = prompts::with_memory_section(
-        prompts::build_triage_review_prompt_prepared_diff(mode.git_mode(), &er_dir, &diff_hash),
-        memory(&run.hooks.ports, run.content).as_deref(),
-    );
-    lens(run, &ReviewerKind::Triage, er_dir, prompt)
+    let sections = repo_sections(&run.hooks.ports, run.content, &raw);
+    let prompt = sections.apply(prompts::build_triage_review_prompt_prepared_diff(
+        mode.git_mode(),
+        &er_dir,
+        &diff_hash,
+    ));
+    lens(run, &ReviewerKind::Triage, er_dir, prompt)?;
+    sections.record_reads(run.content.tab.identity().pr_number, "triage");
+    Ok(())
 }
 
-fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
+fn prepared_view(run: &RunTab<'_>) -> Result<(String, String, String), ErError> {
     let content = run.content;
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
@@ -260,7 +267,7 @@ fn prepared_view(run: &RunTab<'_>) -> Result<(String, String), ErError> {
     }
     let config = (run.hooks.config)();
     let hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &raw)?;
-    Ok((er_dir, hash))
+    Ok((er_dir, hash, raw))
 }
 
 fn lens(
@@ -700,9 +707,13 @@ pub fn filtered(raw: String, content: &TabContent) -> String {
     }
 }
 
-fn memory(ports: &Ports, content: &TabContent) -> Option<String> {
+fn repo_sections(
+    ports: &Ports,
+    content: &TabContent,
+    raw: &str,
+) -> crate::knowledge_prompt::ReviewContext {
     let id = content.tab.identity();
-    crate::memory_prompt::memory_section(&*ports.git, id.repo_root, id.remote_repo)
+    crate::knowledge_prompt::review_context(&*ports.git, id.repo_root, id.remote_repo, raw)
 }
 
 pub fn review_inputs(

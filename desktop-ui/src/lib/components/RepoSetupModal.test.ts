@@ -10,9 +10,9 @@ const palette = readFileSync(join(here, "CommandPalette.svelte"), "utf8");
 
 describe("RepoSetupModal", () => {
   it("opens on its own only for an offer, and Not now closes it at once and dismisses it", () => {
-    expect(modal).toContain("repoSetupPanel.open || offered");
+    expect(modal).toContain("panel.open || offered");
     expect(modal).toContain("hidden = setup.root;");
-    expect(modal).toContain("void repoSetupResource.dismiss();");
+    expect(modal).toContain("void setups.dismiss();");
   });
 
   it("focuses Not now, never Run setup, so Enter or Space after an auto-open queues no task", () => {
@@ -24,8 +24,8 @@ describe("RepoSetupModal", () => {
   });
 
   it("rechecks the repo when the panel is opened from the palette", () => {
-    const store = readFileSync(join(here, "../stores/repoSetupResource.svelte.ts"), "utf8");
-    expect(store).toContain("void repoSetupResource.recheck();");
+    expect(palette).toContain("repoSetupPanel.open = true;");
+    expect(palette).toContain("void repoSetup.recheck();");
   });
 
   it("follows a running setup through the task log plumbing", () => {
@@ -34,7 +34,7 @@ describe("RepoSetupModal", () => {
   });
 
   it("edits risk rules in the existing Settings editor", () => {
-    expect(modal).toContain('app.openSettings("risk-rules")');
+    expect(modal).toContain('openSettings(nav, "risk-rules")');
   });
 
   it("shows the cost on the start button and the memory as read-only", () => {
@@ -45,6 +45,6 @@ describe("RepoSetupModal", () => {
 
   it("is a row of the command palette's AI hub", () => {
     expect(palette).toContain('id: "ai-repo-setup"');
-    expect(palette).toContain("setupRowDescription(repoSetupResource.setup)");
+    expect(palette).toContain("setupRowDescription(repoSetup.setup)");
   });
 });

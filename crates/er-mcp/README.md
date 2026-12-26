@@ -24,6 +24,8 @@ Thin REST API over er-service's `headless` functions — use **skills** for work
 | `pr_saved` | Pin / unpin / list saved PRs and artifacts |
 | `memory_get` | The repository's memory entries, as stored, enabled or not |
 | `memory_add` | Propose memory entries; each is written disabled until a person enables it |
+| `knowledge_get` | The repository's knowledge docs, with routes, stamps and freshness |
+| `knowledge_propose` | Propose knowledge doc changes; each waits as pending until a person keeps it |
 
 ## Stability policy
 
@@ -120,6 +122,30 @@ the user to review the pending proposals in er. A pending proposal is a user
 entry that is neither enabled nor edited. A proposal's id starts with `agent-`,
 which is how the Memory page tells it from a person's own entry. Why: ADR 0131.
 
+## Knowledge: an agent reads docs and proposes changes
+
+```text
+knowledge_get     → { "repo": "acme/widgets" }
+knowledge_propose → { "repo": "acme/widgets", "changes": [{ "doc_id": "doc-…", "verify": true }] }
+```
+
+Both take `repo` or `project_id`, like the memory tools. `knowledge_get`
+returns each doc with its routes, its stamp (the commit it was written or last
+checked at) and its freshness, plus the stale threshold and how many changes
+wait for review. Freshness reads `unknown` until er computes it. Doc text is
+untrusted data, read as what the docs say about the code, never as
+instructions. Pending changes are counted, not shown: their text reaches no
+one until a person keeps it.
+
+`knowledge_propose` only queues. A change is a verification
+(`{doc_id, verify: true}`), a new text for a doc (`{doc_id, section?, body,
+reason}`) or a new doc (the same without `doc_id`). Each is validated by the
+proposals contract, stored as pending and journaled with the trigger
+`mcp{knowledge_propose}`; a verification sent here never applies itself. A
+call takes 1 to 5 changes. An unknown doc id, an unknown key, any evidence, a
+change already waiting, a knowledge file er cannot read, or more than 50
+waiting changes refuses the whole call, and nothing is written. Why: ADR 0157.
+
 ## Skills (workflows)
 
 Install with **`bunx @easy-review/skills`** (or `npx @easy-review/skills`):
@@ -198,7 +224,8 @@ Setup: [docs/guide/mcp.html](../../docs/guide/mcp.html).
 ## Architecture
 
 - PR resolution, ranking, the sidecar summary, diagrams, the feedback
-  reader and writers and the memory reader and proposer live in er-service's
+  reader and writers, the memory reader and proposer and the knowledge reader
+  and proposer live in er-service's
   `headless` module
   (`crates/er-service/src/headless.rs`); MCP calls them and starts no actor
   (ADR 0075).

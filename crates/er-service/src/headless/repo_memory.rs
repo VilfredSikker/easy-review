@@ -1,7 +1,8 @@
 use anyhow::{bail, Context, Result};
+use er_core::activity::ActivityResult;
 use er_core::clock::now_rfc3339;
 use er_core::memory::{fresh_agent_entry_id, MemoryEntry, MemoryOrigin, MemorySource};
-use er_store::kinds::memory::{read_memory, try_update_memory};
+use er_store::kinds::memory::read_memory;
 use er_store::ArtifactStore;
 
 use super::agent_text;
@@ -31,7 +32,7 @@ pub fn propose_memory_entries(
     owner: &str,
     repo: &str,
     texts: &[String],
-) -> Result<Vec<MemoryEntry>> {
+) -> Result<crate::activity::Journaled<Vec<MemoryEntry>>> {
     if texts.is_empty() {
         bail!("propose at least one entry");
     }
@@ -62,35 +63,66 @@ pub fn propose_memory_entries(
             created_at: now.clone(),
             updated_at: now.clone(),
             edited: false,
+            scope: None,
+            kind: None,
+            proposal: None,
             extra: serde_json::Map::new(),
         })
         .collect();
-    let written = proposed.clone();
-    try_update_memory(owner, repo, store, move |entries| {
-        let pending = entries
+    let mut written = Vec::new();
+    let journaled = crate::activity::update_memory_journaled(
+        store,
+        owner,
+        repo,
+        crate::activity::mcp("memory_add"),
+        ActivityResult::Waiting,
+        |entries| {
+            written = admit_memory_proposals(entries, proposed)?;
+            Ok(())
+        },
+    )?;
+    Ok(crate::activity::Journaled {
+        value: written,
+        missed: journaled.missed,
+    })
+}
+
+pub fn admit_memory_proposals(
+    entries: &mut Vec<MemoryEntry>,
+    proposed: Vec<MemoryEntry>,
+) -> Result<Vec<MemoryEntry>> {
+    let rejected: Vec<String> = entries
+        .iter()
+        .filter(|held| crate::memory_page::status(held) == er_protocol::MemoryStatus::Rejected)
+        .map(|held| folded(&held.text))
+        .collect();
+    let proposed: Vec<MemoryEntry> = proposed
+        .into_iter()
+        .filter(|entry| !rejected.contains(&folded(&entry.text)))
+        .collect();
+    let pending = entries
+        .iter()
+        .filter(|held| is_pending_proposal(held))
+        .count();
+    if pending + proposed.len() > MAX_PENDING_PROPOSALS {
+        bail!(
+            "memory already holds {pending} pending proposals and the limit is \
+             {MAX_PENDING_PROPOSALS}; ask the user to review the pending proposals in er \
+             before proposing more"
+        );
+    }
+    if let Some(repeat) = proposed.iter().find(|entry| {
+        entries
             .iter()
-            .filter(|held| is_pending_proposal(held))
-            .count();
-        if pending + proposed.len() > MAX_PENDING_PROPOSALS {
-            bail!(
-                "memory already holds {pending} pending proposals and the limit is \
-                 {MAX_PENDING_PROPOSALS}; ask the user to review the pending proposals in er \
-                 before proposing more"
-            );
-        }
-        if let Some(repeat) = proposed
-            .iter()
-            .find(|entry| entries.iter().any(|held| folded(&held.text) == entry.text))
-        {
-            bail!(
-                "memory already holds an entry with the text {}",
-                agent_text::shown(&repeat.text)
-            );
-        }
-        entries.extend(proposed);
-        Ok(())
-    })?;
-    Ok(written)
+            .any(|held| folded(&held.text) == folded(&entry.text))
+    }) {
+        bail!(
+            "memory already holds an entry with the text {}",
+            agent_text::shown(&repeat.text)
+        );
+    }
+    entries.extend(proposed.iter().cloned());
+    Ok(proposed)
 }
 
 #[cfg(test)]

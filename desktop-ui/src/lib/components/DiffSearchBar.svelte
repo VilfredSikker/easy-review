@@ -9,8 +9,10 @@
    * navigate matches with wrap-around; Esc closes the bar and clears the
    * highlight.
    */
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { onMount } from "svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
+
+  const { highlight: refHighlight } = getDiffList();
 
   interface Props {
     total: number;

@@ -5,8 +5,8 @@ use er_core::config::{
     settings_fields_grouped, AgentConfig, AiHubConfig, AiModelConfig, AiProviderConfig,
     CommandsConfig, ConfigHubFieldDto, DisplayConfig, ErConfig, FeatureFlags, FileKindsConfig,
     HintConfig, InboxConfig, InboxKindToggles, PackageConfig, PackagesConfig, PeopleNeededConfig,
-    PeopleNeededRepoConfig, ReviewModelGroups, ReviewModelRef, RiskConfig, RiskRuleTable,
-    SummaryConfig, WatchedConfig,
+    PeopleNeededRepoConfig, RepoSetupConfig, ReviewModelGroups, ReviewModelRef, RiskConfig,
+    RiskRuleTable, SummaryConfig, WatchedConfig,
 };
 use er_core::file_kinds::FileKindRepoConfig;
 use er_core::risk_rules::RiskRule;
@@ -27,6 +27,7 @@ const NON_FORM: &[&str] = &[
     "features.arena",
     "file_kinds",
     "people_needed",
+    "repo_setup",
 ];
 
 fn rule(tier: &str, label: &str) -> RiskRule {
@@ -186,6 +187,11 @@ pub(super) fn full_config() -> ErConfig {
                     always_human: BTreeMap::from([("db/**".to_string(), "two".to_string())]),
                 },
             )]),
+        },
+        repo_setup: RepoSetupConfig {
+            suggest_on_instruction_files: false,
+            suggest_on_out_of_date_docs: false,
+            suggest_on_flagged_docs: false,
         },
     }
 }

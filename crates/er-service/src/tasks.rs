@@ -17,6 +17,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::agent_jobs::cost::estimate_prompt_cost_usd;
 use crate::agent_jobs::job_staging::JobStaging;
 use crate::agent_jobs::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
 use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
@@ -160,6 +161,17 @@ impl TaskHost {
         })
     }
 
+    pub(crate) fn price(&self, id: &str, cost_usd_est: Option<f32>) {
+        let priced = self
+            .lock()
+            .iter_mut()
+            .find(|task| task.row.id == id)
+            .map(|task| task.row.cost_usd_est = cost_usd_est);
+        if priced.is_some() {
+            self.clock.bump();
+        }
+    }
+
     pub fn rows(&self) -> Vec<TaskJob> {
         self.lock().iter().map(|task| task.row.clone()).collect()
     }
@@ -250,6 +262,7 @@ pub(crate) fn enqueue(
     }
     let (staging, prompt) =
         staging_for(&launch.kind, launch.prompt, &target.er_dir).map_err(|e| e.to_string())?;
+    let prompt_bytes = prompt.len();
     let launch = Launch { prompt, ..launch };
     let id = task_id(&launch.kind, &target);
     let row = TaskJob {
@@ -267,6 +280,7 @@ pub(crate) fn enqueue(
         error: None,
         started_at_ms: er_core::clock::now_epoch_ms(),
         finished_at_ms: None,
+        cost_usd_est: estimate_prompt_cost_usd(&launch.config, &launch.selection, prompt_bytes),
     };
     let command_name = launch.command_name.clone();
     let quiet = launch.quiet;
@@ -408,6 +422,7 @@ fn hold(
         error: None,
         started_at_ms: er_core::clock::now_epoch_ms(),
         finished_at_ms: None,
+        cost_usd_est: started.cost_usd_est,
     };
     tasks.push(Task {
         row,
@@ -526,7 +541,8 @@ fn launch(
         &hooks.ports.git,
         &hooks.ports.github,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())?
+    .committing_proposals(Arc::clone(&hooks.notify));
     let limits = er_agent::jobs::JobLimits {
         slot_cap: launch.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: launch.config.ai_hub.effective_max_concurrent_agents(),

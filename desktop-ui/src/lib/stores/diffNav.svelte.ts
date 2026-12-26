@@ -2,6 +2,8 @@ import { tick } from "svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import { nextPillarId, pillarOrder } from "$lib/tourModel";
 import type { FileView } from "$lib/pageTypes";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
+import type { PendingFile } from "$lib/diffList/pendingTarget";
 
 /**
  * Adapter the DiffView component registers with this store so external callers
@@ -23,6 +25,7 @@ export interface DiffNavigator {
   /** The file under the reading line, which `r` marks; null over a pillar header. */
   getVisibleFilePath?(): string | null;
   getActivePillarId?(): string | null;
+  releaseFile?(): void;
 }
 
 function domFlash(id: string): void {
@@ -36,16 +39,31 @@ function domFlash(id: string): void {
   setTimeout(() => el.classList.remove("flash"), 1300);
 }
 
-class DiffNavStore {
+export class DiffNavStore {
   private nav: DiffNavigator | null = null;
   /** Set by scrollToFile/scrollToHunk to override the next snapshot-key restore. */
   pendingScrollPx: number | null = null;
+  pendingFile = $state.raw<PendingFile | null>(null);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping nothing draws; reactive, an attach that aims would depend on its own write
+  #actedOn = new Map<TabKey, string>();
+
+  aimAtFile(tab: TabKey, path: string): void {
+    if (this.#actedOn.get(tab) === path) return;
+    this.#actedOn.set(tab, path);
+    this.pendingFile = { tab, path };
+  }
+
+  wroteFile(tab: TabKey, path: string): void {
+    this.#actedOn.set(tab, path);
+    this.pendingFile = null;
+  }
 
   register(n: DiffNavigator): void {
     this.nav = n;
   }
 
-  unregister(): void {
+  unregister(n?: DiffNavigator): void {
+    if (n !== undefined && this.nav !== n) return;
     this.nav = null;
   }
 
@@ -54,7 +72,9 @@ class DiffNavStore {
   }
 
   async scrollToFile(path: string): Promise<void> {
+    this.pendingFile = null;
     if (!this.nav) return;
+    this.nav.releaseFile?.();
     const model = this.nav.getModel();
     if (model) {
       const row = model.fileStartRow.get(path);
@@ -220,5 +240,3 @@ class DiffNavStore {
     domFlash(flashId);
   }
 }
-
-export const diffNav = new DiffNavStore();

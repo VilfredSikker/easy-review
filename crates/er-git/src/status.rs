@@ -16,6 +16,21 @@ pub struct Worktree {
 
 pub use er_core::status::FileStatus;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumStat {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub added: u64,
+    pub removed: u64,
+    pub binary: bool,
+}
+
+const NUMSTAT_MAX_BYTES: usize = 16 * 1024 * 1024;
+const BLOBS_PER_BATCH: usize = 256;
+const LINE_COUNT_MAX_BLOB_BYTES: usize = 4 * 1024 * 1024;
+const LINE_COUNT_BATCH_BYTES: usize = 32 * 1024 * 1024;
+const BINARY_SNIFF_BYTES: usize = 8000;
+
 pub(crate) fn get_repo_root() -> Result<String, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -1236,11 +1251,28 @@ pub(crate) fn git_blob_oids_at(
     rev: &str,
     paths: &[String],
 ) -> Result<std::collections::HashMap<String, String>, GitError> {
+    Ok(git_tree_entries_at(root, rev, paths)?
+        .into_iter()
+        .map(|entry| (entry.path, entry.oid))
+        .collect())
+}
+
+pub(crate) struct TreeEntry {
+    pub(crate) path: String,
+    pub(crate) kind: String,
+    pub(crate) oid: String,
+}
+
+pub(crate) fn git_tree_entries_at(
+    root: &str,
+    rev: &str,
+    paths: &[String],
+) -> Result<Vec<TreeEntry>, GitError> {
     if rev.is_empty() || rev.starts_with('-') {
         return Err(invalid(format!("Invalid revision: {rev}")));
     }
     if paths.is_empty() {
-        return Ok(std::collections::HashMap::new());
+        return Ok(Vec::new());
     }
     let output = crate::proc::run_with_bounded_stdout(
         Command::new("git")
@@ -1269,10 +1301,214 @@ pub(crate) fn git_blob_oids_at(
         .split('\0')
         .filter_map(|record| {
             let (meta, path) = record.split_once('\t')?;
-            let oid = meta.split_whitespace().nth(2)?;
-            Some((path.to_string(), oid.to_string()))
+            let mut columns = meta.split_whitespace().skip(1);
+            Some(TreeEntry {
+                path: path.to_string(),
+                kind: columns.next()?.to_string(),
+                oid: columns.next()?.to_string(),
+            })
         })
         .collect())
+}
+
+fn checked_revision(rev: &str) -> Result<&str, GitError> {
+    if rev.is_empty() || rev.starts_with('-') {
+        return Err(invalid(format!("Invalid revision: {rev}")));
+    }
+    Ok(rev)
+}
+
+pub(crate) fn git_diff_numstat(
+    root: &str,
+    from: &str,
+    to: &str,
+    pathspecs: &[String],
+) -> Result<Vec<NumStat>, GitError> {
+    let output = crate::proc::run_with_bounded_stdout(
+        Command::new("git")
+            .current_dir(root)
+            .args([
+                "diff",
+                "--numstat",
+                "-z",
+                "-M",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-relative",
+                checked_revision(from)?,
+                checked_revision(to)?,
+                "--",
+            ])
+            .args(pathspecs),
+        crate::proc::GIT_LOCAL_TIMEOUT,
+        NUMSTAT_MAX_BYTES,
+    )
+    .map_err(|e| spawn_error("Failed to run git diff --numstat", e))?;
+    if !output.status.success() {
+        return Err(failed(format!("git diff --numstat {from} {to} failed"), ""));
+    }
+    parse_numstat(&output.stdout)
+}
+
+fn parse_numstat(bytes: &[u8]) -> Result<Vec<NumStat>, GitError> {
+    let unreadable = || invalid("Unreadable git diff --numstat output");
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    let mut fields = bytes.split(|byte| *byte == 0);
+    let mut stats = Vec::new();
+    while let Some(record) = fields.next().filter(|record| !record.is_empty()) {
+        let mut columns = record.splitn(3, |byte| *byte == b'\t');
+        let (Some(added), Some(removed), Some(path)) =
+            (columns.next(), columns.next(), columns.next())
+        else {
+            return Err(unreadable());
+        };
+        let binary = added == b"-" && removed == b"-";
+        let count = |column: &[u8]| {
+            if binary {
+                return Ok(0);
+            }
+            text(column).parse::<u64>().map_err(|_| unreadable())
+        };
+        let (old_path, path) = if path.is_empty() {
+            let mut name = || fields.next().filter(|name| !name.is_empty());
+            let (Some(old), Some(new)) = (name(), name()) else {
+                return Err(unreadable());
+            };
+            (Some(text(old)), text(new))
+        } else {
+            (None, text(path))
+        };
+        stats.push(NumStat {
+            path,
+            old_path,
+            added: count(added)?,
+            removed: count(removed)?,
+            binary,
+        });
+    }
+    Ok(stats)
+}
+
+pub(crate) fn git_line_counts_of_blobs(
+    root: &str,
+    oids: &[&str],
+) -> Result<std::collections::HashMap<String, Option<u64>>, GitError> {
+    let mut counts = std::collections::HashMap::new();
+    let mut batches: Vec<Vec<&str>> = Vec::new();
+    let mut batch_bytes = 0;
+    for chunk in oids.chunks(BLOBS_PER_BATCH) {
+        let sizes = git_blob_sizes(root, chunk)?;
+        for (oid, size) in chunk.iter().zip(sizes) {
+            if size > LINE_COUNT_MAX_BLOB_BYTES {
+                counts.insert((*oid).to_string(), None);
+                continue;
+            }
+            match batches.last_mut() {
+                Some(batch)
+                    if batch.len() < BLOBS_PER_BATCH
+                        && batch_bytes + size <= LINE_COUNT_BATCH_BYTES =>
+                {
+                    batch.push(oid);
+                    batch_bytes += size;
+                }
+                _ => {
+                    batches.push(vec![oid]);
+                    batch_bytes = size;
+                }
+            }
+        }
+    }
+    for batch in batches {
+        let output = git_cat_file(root, "--batch", &batch)?;
+        let mut rest = output.as_slice();
+        for oid in batch {
+            let (lines, tail) = read_batch_entry(rest).ok_or_else(|| unreadable_blob(oid))?;
+            counts.insert(oid.to_string(), lines);
+            rest = tail;
+        }
+    }
+    Ok(counts)
+}
+
+fn git_blob_sizes(root: &str, oids: &[&str]) -> Result<Vec<usize>, GitError> {
+    let output = git_cat_file(root, "--batch-check", oids)?;
+    let text = String::from_utf8_lossy(&output);
+    let mut lines = text.lines();
+    oids.iter()
+        .map(|oid| {
+            lines
+                .next()
+                .and_then(|line| line.split(' ').nth(2)?.parse().ok())
+                .ok_or_else(|| unreadable_blob(oid))
+        })
+        .collect()
+}
+
+fn git_cat_file(root: &str, mode: &str, oids: &[&str]) -> Result<Vec<u8>, GitError> {
+    let mut input = oids.join("\n");
+    input.push('\n');
+    let output = crate::proc::run_with_input(
+        Command::new("git")
+            .current_dir(root)
+            .args(["cat-file", mode]),
+        input.into_bytes(),
+        crate::proc::GIT_LOCAL_TIMEOUT,
+    )
+    .map_err(|e| spawn_error("Failed to run git cat-file", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(failed("git cat-file failed", &stderr));
+    }
+    Ok(output.stdout)
+}
+
+fn unreadable_blob(oid: &str) -> GitError {
+    failed(format!("Blob could not be read: {oid}"), "")
+}
+
+fn read_batch_entry(bytes: &[u8]) -> Option<(Option<u64>, &[u8])> {
+    let end = bytes.iter().position(|byte| *byte == b'\n')?;
+    let header = std::str::from_utf8(bytes.get(..end)?).ok()?;
+    let mut fields = header.split(' ').skip(1);
+    let kind = fields.next()?;
+    let size: usize = fields.next()?.parse().ok()?;
+    let body = bytes.get(end + 1..)?;
+    let content = body.get(..size)?;
+    let tail = body.get(size + 1..)?;
+    (kind == "blob").then(|| (line_count(content), tail))
+}
+
+fn line_count(content: &[u8]) -> Option<u64> {
+    if content
+        .iter()
+        .take(BINARY_SNIFF_BYTES)
+        .any(|byte| *byte == 0)
+    {
+        return None;
+    }
+    Some(content.split_inclusive(|byte| *byte == b'\n').count() as u64)
+}
+
+pub(crate) fn git_is_ancestor(root: &str, a: &str, b: &str) -> Result<bool, GitError> {
+    let output = Command::new("git")
+        .args([
+            "merge-base",
+            "--is-ancestor",
+            checked_revision(a)?,
+            checked_revision(b)?,
+        ])
+        .current_dir(root)
+        .output_timed(crate::proc::GIT_LOCAL_TIMEOUT)
+        .map_err(|e| spawn_error("Failed to run git merge-base", e))?;
+
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Err(failed("git merge-base --is-ancestor failed", &stderr))
+        }
+    }
 }
 
 pub(crate) fn git_remote_url(root: &str, name: &str) -> Result<String, GitError> {

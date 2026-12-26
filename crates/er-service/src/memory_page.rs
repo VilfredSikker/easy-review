@@ -1,13 +1,21 @@
-use er_core::memory::{self, MemoryEntry, MemorySource};
-use er_core::memory_edits::{self, EditRefused};
+use er_core::activity::ActivityResult;
+use er_core::dispositions::DispositionKind;
+use er_core::memory::{self, MemoryEntry, MemoryKind, MemorySource};
+use er_core::memory_edits;
 use er_git::Git;
 use er_github::ports::Ports;
 use er_protocol as wire;
-use er_store::kinds::memory::{load_memory, update_memory};
+use er_store::kinds::memory::load_memory;
 use er_store::ArtifactStore;
 
+use crate::activity::Journaled;
 use crate::error::WorkspaceError;
 use crate::protocol::TabContext;
+
+mod proposal;
+mod usage;
+
+pub use proposal::decide_memory_proposal;
 
 fn store() -> ArtifactStore {
     ArtifactStore::new(er_store::root::storage_root())
@@ -29,13 +37,86 @@ pub fn memory_resource(remote: &str) -> wire::Memory {
     let Ok((owner, repo)) = owner_repo(remote) else {
         return wire::Memory::default();
     };
-    let entries = load_memory(&owner, &repo, &store())
+    let store = store();
+    let entries = load_memory(&owner, &repo, &store)
         .map(|memory| memory.entries)
         .unwrap_or_default();
-    wire_memory(er_core::slug::repo_name(&owner, &repo), &entries)
+    let reads = usage::journal_reads(&store, &owner, &repo);
+    wire_memory(
+        er_core::slug::repo_name(&owner, &repo),
+        &entries,
+        reads.as_deref(),
+    )
 }
 
-fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
+fn wire_disposition(kind: DispositionKind) -> wire::Disposition {
+    match kind {
+        DispositionKind::Fixed => wire::Disposition::Fixed,
+        DispositionKind::Wrong => wire::Disposition::Wrong,
+        DispositionKind::Intentional => wire::Disposition::Intentional,
+        DispositionKind::DoesNotMatter => wire::Disposition::DoesNotMatter,
+    }
+}
+
+fn evidence_detail(entry: &MemoryEntry) -> Option<Vec<wire::MemoryEvidenceItem>> {
+    if entry.evidence.is_empty() {
+        return None;
+    }
+    Some(
+        entry
+            .evidence
+            .iter()
+            .map(|evidence| wire::MemoryEvidenceItem {
+                pr: evidence.pr,
+                repeat_key: evidence.repeat_key.clone(),
+                disposition: wire_disposition(evidence.kind),
+                recorded_at: evidence.recorded_at.clone(),
+            })
+            .collect(),
+    )
+}
+
+fn wire_kind(entry: &MemoryEntry) -> Option<wire::MemoryKind> {
+    match entry.kind.as_ref()? {
+        MemoryKind::Check => Some(wire::MemoryKind::Check),
+        MemoryKind::Skip => Some(wire::MemoryKind::Skip),
+        MemoryKind::Fact => Some(wire::MemoryKind::Fact),
+        MemoryKind::Unknown(_) => None,
+    }
+}
+
+pub(crate) fn status(entry: &MemoryEntry) -> wire::MemoryStatus {
+    let proposal = entry.source == MemorySource::Learned || entry.proposed_by_agent();
+    match (entry.enabled, entry.edited) {
+        (true, _) => wire::MemoryStatus::Kept,
+        (false, false) if matches!(entry.source, MemorySource::Learned | MemorySource::User) => {
+            wire::MemoryStatus::Waiting
+        }
+        (false, true) if proposal => wire::MemoryStatus::Rejected,
+        (false, _) => wire::MemoryStatus::Disabled,
+    }
+}
+
+fn count(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+fn counts(rows: &[wire::MemoryRow]) -> wire::MemoryCounts {
+    let of = |status| count(rows.iter().filter(|row| row.status == status).count());
+    wire::MemoryCounts {
+        waiting: of(wire::MemoryStatus::Waiting),
+        kept: of(wire::MemoryStatus::Kept),
+        disabled: of(wire::MemoryStatus::Disabled),
+        rejected: of(wire::MemoryStatus::Rejected),
+    }
+}
+
+fn wire_memory(
+    repo: String,
+    entries: &[MemoryEntry],
+    reads: Option<&usage::ReadsById>,
+) -> wire::Memory {
+    let now = usage::now();
     let sent = memory::sent_entry_ids(entries);
     let not_sent = memory::enabled_entries(entries).omitted;
     let mut rows: Vec<wire::MemoryRow> = entries
@@ -54,7 +135,26 @@ fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
             edited: entry.edited,
             sent: sent.contains(&entry.id.as_str()),
             updated_at: entry.updated_at.clone(),
-            evidence: u64::try_from(entry.evidence.len()).unwrap_or(u64::MAX),
+            evidence: count(entry.evidence.len()),
+            status: status(entry),
+            evidence_detail: evidence_detail(entry),
+            proposed_by: entry
+                .proposal
+                .as_ref()
+                .map(|proposal| wire::MemoryProposedBy {
+                    flow: proposal.flow.clone(),
+                    pr: proposal.pr,
+                }),
+            from_contributor: entry
+                .proposal
+                .as_ref()
+                .map(|proposal| proposal.from_contributor),
+            used_30d: reads.map(|reads| usage::usage_at(reads, &entry.id, now).used_30d),
+            last_used: reads
+                .and_then(|reads| usage::usage_at(reads, &entry.id, now).last_used)
+                .map(str::to_string),
+            scope: entry.scope().map(str::to_string),
+            kind: wire_kind(entry),
         })
         .collect();
     rows.sort_by(|a, b| {
@@ -62,10 +162,17 @@ fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
             .cmp(&a.updated_at)
             .then_with(|| a.id.cmp(&b.id))
     });
+    let waiting_from_pr = entries
+        .iter()
+        .filter(|entry| status(entry) == wire::MemoryStatus::Waiting)
+        .filter(|entry| proposal::source_pr(entry).is_some())
+        .count();
     wire::Memory {
         repo,
+        counts: counts(&rows),
         entries: rows,
-        not_sent: u64::try_from(not_sent).unwrap_or(u64::MAX),
+        not_sent: count(not_sent),
+        waiting_from_pr: count(waiting_from_pr),
     }
 }
 
@@ -80,26 +187,49 @@ fn core_edit(edit: wire::MemoryEdit) -> memory_edits::MemoryEdit {
     }
 }
 
-fn changed(
+fn changed<E: std::fmt::Display>(
     remote: &str,
-    change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), EditRefused>,
-) -> Result<(), String> {
+    action: &str,
+    result: ActivityResult,
+    change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), E>,
+) -> Result<Option<String>, String> {
     let (owner, repo) = owner_repo(remote)?;
     let mut refused = None;
-    update_memory(&owner, &repo, &store(), |entries| {
-        let mut next = entries.clone();
-        match change(&mut next) {
-            Ok(()) => *entries = next,
-            Err(error) => refused = Some(error),
-        }
-    })
+    let written = crate::activity::update_memory_journaled(
+        &store(),
+        &owner,
+        &repo,
+        crate::activity::user(action),
+        result,
+        |entries| {
+            let mut next = entries.clone();
+            match change(&mut next) {
+                Ok(()) => *entries = next,
+                Err(error) => refused = Some(error),
+            }
+            Ok(())
+        },
+    )
     .map_err(|error| format!("Failed to write memory: {error:#}"))?;
-    refused.map_or(Ok(()), |error| Err(error.to_string()))
+    refused.map_or(Ok(written.missed), |error| Err(error.to_string()))
 }
 
-pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<(), String> {
+fn edit_action(edit: &wire::MemoryEdit) -> &'static str {
+    match edit {
+        wire::MemoryEdit::Add { .. } => "add_memory",
+        wire::MemoryEdit::Edit { .. } => "edit_memory",
+        wire::MemoryEdit::SetEnabled { enabled: true, .. } => "enable_memory",
+        wire::MemoryEdit::SetEnabled { enabled: false, .. } => "disable_memory",
+        wire::MemoryEdit::Delete { .. } => "delete_memory",
+    }
+}
+
+pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<Option<String>, String> {
+    let action = edit_action(&edit);
     let edit = core_edit(edit);
-    changed(remote, |entries| memory_edits::apply(entries, edit))
+    changed(remote, action, ActivityResult::Applied, |entries| {
+        memory_edits::apply(entries, edit)
+    })
 }
 
 pub(crate) fn dismiss(
@@ -109,7 +239,7 @@ pub(crate) fn dismiss(
     disposition: er_core::dispositions::DispositionKind,
     reason: Option<&str>,
     remember: bool,
-) -> Result<(), WorkspaceError> {
+) -> Result<Option<String>, WorkspaceError> {
     if !remember {
         return crate::finding_writes::dismiss_finding_recorded(
             context,
@@ -117,7 +247,7 @@ pub(crate) fn dismiss(
             disposition,
             reason,
         )
-        .map(drop);
+        .map(|_| None);
     }
     let reason = reason.filter(|why| !memory_edits::visible_text(why).trim().is_empty());
     let (Some(reason), false) = (reason, disposition.keeps_finding()) else {
@@ -134,22 +264,30 @@ pub(crate) fn dismiss(
         ));
     }
     let mut dismissed = None;
-    let written = update_memory(&owner, &repo, &store(), |entries| {
-        dismissed = Some(remembered(
-            context,
-            finding_id,
-            disposition,
-            reason,
-            entries,
-        ));
-    });
+    let written = crate::activity::update_memory_journaled(
+        &store(),
+        &owner,
+        &repo,
+        crate::activity::user("dismiss_finding"),
+        ActivityResult::Kept,
+        |entries| {
+            dismissed = Some(remembered(
+                context,
+                finding_id,
+                disposition,
+                reason,
+                entries,
+            ));
+            Ok(())
+        },
+    );
     match (dismissed, written) {
         (Some(Err(error)), _) => Err(error),
         (None, Err(error)) => Err(WorkspaceError::Failed(format!(
             "Memory could not be read, so nothing was dismissed: {error:#}"
         ))),
         (Some(Ok(())), Err(error)) => Err(not_written(format!("{error:#}"))),
-        (_, Ok(_)) => Ok(()),
+        (_, Ok(written)) => Ok(written.missed),
     }
 }
 
@@ -187,7 +325,7 @@ pub(crate) fn dismiss_for_tab(
     disposition: er_core::dispositions::DispositionKind,
     reason: Option<&str>,
     remember: bool,
-) -> Result<(), WorkspaceError> {
+) -> Result<Option<String>, WorkspaceError> {
     dismiss(
         &*ports.git,
         context,
@@ -207,15 +345,22 @@ pub(crate) fn edit_for_tab(
     ports: &Ports,
     context: &TabContext,
     edit: wire::MemoryEdit,
-) -> Result<wire::Memory, WorkspaceError> {
+) -> Result<Journaled<wire::Memory>, WorkspaceError> {
     let remote = tab_remote(&*ports.git, context).ok_or_else(no_repo)?;
-    edit_memory(&remote, edit).map_err(WorkspaceError::Failed)?;
-    Ok(memory_resource(&remote))
+    let missed = edit_memory(&remote, edit).map_err(WorkspaceError::Failed)?;
+    Ok(Journaled {
+        value: memory_resource(&remote),
+        missed,
+    })
 }
 
 pub(crate) fn no_repo() -> WorkspaceError {
     WorkspaceError::Failed("This tab has no GitHub repository to remember for".into())
 }
 
+#[cfg(test)]
+mod proposal_tests;
+#[cfg(test)]
+mod provenance_tests;
 #[cfg(test)]
 mod tests;

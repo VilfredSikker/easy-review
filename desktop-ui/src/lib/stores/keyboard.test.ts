@@ -1,4 +1,7 @@
-import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
+import type { DiffListState } from "$lib/diffList/diffListState";
+import type { Navigator } from "$lib/nav/navigator";
+import type { AppRoute } from "$lib/nav/routes";
 
 // Characterisation of the global keydown handler: which action each key
 // reaches, in precedence order, and whether it calls preventDefault.
@@ -18,9 +21,8 @@ const state = {
   terminalOpen: false,
   modalOpen: false,
   focusedField: false,
-  overviewRendered: false,
   arenaOverlayOpen: false,
-  inTour: false,
+  route: { to: "diff", tab: 1 } as AppRoute,
   annotateMode: false,
   browserVisible: false,
 };
@@ -88,35 +90,10 @@ mock.module("./app.svelte", () => ({
       return Promise.resolve();
     },
     togglePanel: (p: string) => calls.push(`togglePanel:${p}`),
-    setMainView: (v: string) => calls.push(`setMainView:${v}`),
     toggleDiffViewMode: log("toggleDiffViewMode"),
     showToast: log("showToast"),
     pushLog: log("pushLog"),
-  },
-}));
-mock.module("./diffSelection.svelte", () => ({
-  diffSel: {
-    get active() {
-      return state.selectionActive;
-    },
-    clear: log("diffSel.clear"),
-  },
-}));
-mock.module("./referenceHighlight.svelte", () => ({
-  refHighlight: {
-    get popoverOpen() {
-      return state.popoverOpen;
-    },
-    get searchOpen() {
-      return state.searchOpen;
-    },
-    get active() {
-      return state.highlightActive;
-    },
-    closePopover: log("refHighlight.closePopover"),
-    closeSearch: log("refHighlight.closeSearch"),
-    clear: log("refHighlight.clear"),
-    openSearch: (prefill: string | null) => calls.push(`refHighlight.openSearch:${prefill}`),
+    showEmptyState: false,
   },
 }));
 mock.module("./terminal.svelte", () => ({
@@ -160,30 +137,50 @@ const collapsed = new Set<string>();
 mock.module("$lib/stores/fileTreeCollapse.svelte", () => ({
   fileTreeCollapse: { collapsed },
 }));
-// Spied, not module-mocked: bun keeps a module mock for the whole run, which
-// left diffNav.test.ts holding this stub. Spies are restored in afterAll.
-const { diffNav } = await import("$lib/stores/diffNav.svelte");
-spyOn(diffNav, "scrollToFile").mockImplementation(async (p: string) => {
-  calls.push(`diffNav.scrollToFile:${p}`);
-});
-spyOn(diffNav, "scrollToNextPillar").mockImplementation(() => {
-  calls.push("diffNav.scrollToNextPillar");
-  return true;
-});
-// The Tour has drawn only a.ts, so j there stays put where the tree would move on.
 let drawnPaths = ["a.ts"];
-spyOn(diffNav, "drawnFilePaths").mockImplementation(() => drawnPaths);
-spyOn(diffNav, "visibleFilePath").mockImplementation(() => visiblePath);
-mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
-mock.module("./reviewPage.svelte", () => ({
-  reviewPage: {
-    get current() {
-      return state.inTour ? "tour" : "diff";
+const list = {
+  selection: {
+    get active() {
+      return state.selectionActive;
     },
-    available: (page: string) => page !== "overview" || state.overviewRendered,
-    show: (page: string) => calls.push(`reviewPage.show:${page}`),
+    clear: log("diffSel.clear"),
   },
-}));
+  highlight: {
+    get popoverOpen() {
+      return state.popoverOpen;
+    },
+    get searchOpen() {
+      return state.searchOpen;
+    },
+    get active() {
+      return state.highlightActive;
+    },
+    closePopover: log("refHighlight.closePopover"),
+    closeSearch: log("refHighlight.closeSearch"),
+    clear: log("refHighlight.clear"),
+    openSearch: (prefill: string | null) => calls.push(`refHighlight.openSearch:${prefill}`),
+  },
+  nav: {
+    scrollToFile: async (p: string) => {
+      calls.push(`diffNav.scrollToFile:${p}`);
+    },
+    drawnFilePaths: () => drawnPaths,
+    visibleFilePath: () => visiblePath,
+  },
+} as unknown as DiffListState;
+mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
+const nav = {
+  get current() {
+    return state.route;
+  },
+  go: async (route: { to: string }) => {
+    calls.push(`nav.go:${route.to}`);
+  },
+  leave: async () => {
+    calls.push("nav.leave");
+  },
+  pageAvailable: () => true,
+} as unknown as Navigator;
 mock.module("./quickExport", () => ({ copyReviewExport: log("copyReviewExport") }));
 mock.module("./arena.svelte", () => ({
   arena: {
@@ -229,7 +226,7 @@ Object.assign(globalThis, {
 });
 
 const { initKeyboard, fileStep } = await import("./keyboard");
-initKeyboard();
+initKeyboard({ nav, activeDiff: () => list });
 
 interface KeyInit {
   key: string;
@@ -269,7 +266,8 @@ function press(init: KeyInit): { calls: string[]; prevented: boolean } {
 }
 
 beforeEach(() => {
-  for (const k of Object.keys(state) as (keyof typeof state)[]) state[k] = false;
+  for (const k of Object.keys(state) as (keyof typeof state)[]) if (k !== "route") Object.assign(state, { [k]: false });
+  state.route = { to: "diff", tab: 1 };
   visiblePath = null;
   collapsed.clear();
   drawnPaths = ["a.ts"];
@@ -343,6 +341,15 @@ describe("Escape precedence", () => {
   });
 });
 
+describe("Repo Home", () => {
+  it("leaves it on Escape and keeps the review's bare keys off it", () => {
+    state.route = { to: "repo", project: "ledger", page: "overview" };
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal", "nav.leave"], prevented: true });
+    expect(press({ key: "3" })).toEqual({ calls: [], prevented: false });
+    expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
+  });
+});
+
 describe("modifier shortcuts", () => {
   it("Ctrl+Q closes the window without preventDefault", () => {
     expect(press({ key: "q", ctrlKey: true })).toEqual({ calls: ["window.close"], prevented: false });
@@ -374,7 +381,7 @@ describe("modifier shortcuts", () => {
     menuPick?.onmessage("browser-cycle");
     menuPick?.onmessage("export-review");
     menuPick?.onmessage("delete-everything");
-    expect(calls).toEqual(["browser.cycleLayout", "setMainView:export-review"]);
+    expect(calls).toEqual(["browser.cycleLayout", "nav.go:export"]);
   });
 
   it("does nothing on the menu's Cmd+B while a field, the terminal or a contenteditable has focus", () => {
@@ -405,7 +412,7 @@ describe("modifier shortcuts", () => {
   });
 
   it("Ctrl+Shift+E opens the export view", () => {
-    expect(press({ key: "e", ctrlKey: true, shiftKey: true }).calls).toEqual(["setMainView:export-review"]);
+    expect(press({ key: "e", ctrlKey: true, shiftKey: true }).calls).toEqual(["nav.go:export"]);
   });
 
   it("Cmd+Shift+C copies the export, from a field too", () => {
@@ -490,7 +497,7 @@ describe("panel toggles", () => {
   });
 
   it("] and [ toggle the panels in the Tour too, never stepping pillars", () => {
-    state.inTour = true;
+    state.route = { to: "tour", tab: 1 };
     expect(press({ key: "]" })).toEqual({ calls: ["rightRail.toggle"], prevented: true });
     expect(press({ key: "]", metaKey: true }).calls).toEqual(["rightRail.toggle"]);
     expect(press({ key: "[" }).calls).toEqual(["togglePanel:left"]);
@@ -516,7 +523,7 @@ describe("bare keys", () => {
   });
 
   it("j/k follow the drawn pillar order in the Tour", () => {
-    state.inTour = true;
+    state.route = { to: "tour", tab: 1 };
     expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:0"]);
   });
 
@@ -534,16 +541,11 @@ describe("bare keys", () => {
   });
 
   it("1, 2 and 3 pick Overview, Tour and Diff", () => {
-    state.overviewRendered = true;
-    expect(press({ key: "1" })).toEqual({ calls: ["reviewPage.show:overview"], prevented: true });
-    expect(press({ key: "2" })).toEqual({ calls: ["reviewPage.show:tour"], prevented: true });
-    expect(press({ key: "3" })).toEqual({ calls: ["reviewPage.show:diff"], prevented: true });
+    state.route = { to: "log", tab: 1 };
+    expect(press({ key: "1" })).toEqual({ calls: ["nav.go:overview"], prevented: true });
+    expect(press({ key: "2" })).toEqual({ calls: ["nav.go:tour"], prevented: true });
+    expect(press({ key: "3" })).toEqual({ calls: ["nav.go:diff"], prevented: true });
     expect(press({ key: "4" })).toEqual({ calls: [], prevented: false });
-  });
-
-  it("1 does nothing while no Overview page is registered", () => {
-    expect(press({ key: "1" })).toEqual({ calls: [], prevented: false });
-    expect(press({ key: "2" }).calls).toEqual(["reviewPage.show:tour"]);
   });
 
   it("leave digits to fields and modals, and Cmd+digit to tab selection", () => {
@@ -555,7 +557,6 @@ describe("bare keys", () => {
 
   it("leave j/k and page digits to the arena overlay while it is open", () => {
     state.arenaOverlayOpen = true;
-    state.overviewRendered = true;
     expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "k" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "1" })).toEqual({ calls: [], prevented: false });

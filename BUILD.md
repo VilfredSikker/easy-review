@@ -30,14 +30,6 @@ otherwise have to dig out of a PR thread. One section per package.
 
 ## P22: Top bar, running-AI pill and jobs popover
 
-- **`TopBar` is built but not mounted yet.** `App.svelte` is outside P22, and
-  `BranchContextBar` still carries controls the top bar does not: copy branch,
-  worktree and PR links, the terminal and browser toggles, Sync for a stale
-  diff and the local/PR source toggle. Swapping the bars now would drop all of
-  them. The package that assembles the shell mounts `TopBar` in place of
-  `BranchContextBar`, rehomes those controls, and removes the floating
-  `BackgroundTasks` mount in the same change. Until then `BackgroundTasks`
-  floats the one `RunningPill`, so the pill never shows twice.
 - **No "Run standard instead" on the Deep confirmation.** The prototype offers
   it, but the engine cannot start a review at a chosen depth:
   `start_review_flow` takes only a scope and triage picks the depth, so
@@ -67,7 +59,7 @@ otherwise have to dig out of a PR thread. One section per package.
   diff.** When the other view of a local PR tab has a tour (`other_bucket`),
   the copy names it and offers to switch; switching lands on that view's Tour,
   not its Diff.
-- **Settings has a deep link**: `app.openSettings("risk-rules")` opens a tab
+- **Settings has a deep link**: the `/settings/risk-rules` route opens a tab
   and scrolls to a named section once the config hub has loaded. It replaced
   the `er.focusUninstall` localStorage flag, and the right panel's Edit risk
   rules and the jobs popover's Concurrency… use it.

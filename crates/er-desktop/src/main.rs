@@ -279,6 +279,8 @@ fn main() {
             .flatten()
             .unwrap_or_default(),
     );
+    let arch_queue = er_service::arch::ArchQueue::for_app();
+    app_owner.set_map_queue(move |moved| arch_queue.queue(moved));
     let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusRecord::default()));
     let tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
 
@@ -370,6 +372,9 @@ fn main() {
         auto_triage_in_flight: Arc::new(Mutex::new(std::collections::HashSet::new())),
         line_commits_cache: Arc::default(),
         log_cache: Default::default(),
+        repo_findings: Default::default(),
+        knowledge_freshness: Arc::default(),
+        arch: Arc::new(er_service::arch::resource::ArchResources::for_app()),
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),
@@ -891,14 +896,11 @@ fn main() {
                 app.set_activation_policy(ActivationPolicy::Regular);
             }
 
-            let window_builder = tauri::WebviewWindowBuilder::new(
-                app,
-                "main",
-                tauri::WebviewUrl::App("index.html".into()),
-            )
-            .title("Easy Review")
-            .inner_size(1400.0, 900.0)
-            .min_inner_size(900.0, 600.0);
+            let window_builder =
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("".into()))
+                    .title("Easy Review")
+                    .inner_size(1400.0, 900.0)
+                    .min_inner_size(900.0, 600.0);
             #[cfg(target_os = "macos")]
             let window_builder = window_builder
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -914,6 +916,7 @@ fn main() {
                 .visible(false)
                 .transparent(true)
                 .on_navigation(main_webview_policy::handle_main_webview_navigation)
+                .on_download(main_webview_policy::handle_main_webview_download)
                 .on_new_window(|url, _features| {
                     main_webview_policy::handle_main_webview_new_window(&url)
                 })

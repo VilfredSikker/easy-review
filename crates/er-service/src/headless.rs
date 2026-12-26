@@ -11,6 +11,7 @@ pub mod item_commit;
 pub mod open_items;
 pub mod pr_resolve;
 pub mod pr_review_feedback;
+pub mod repo_knowledge;
 pub mod repo_memory;
 pub mod review_queue;
 pub mod sidecar_summary;

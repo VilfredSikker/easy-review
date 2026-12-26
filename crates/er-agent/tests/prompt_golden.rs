@@ -6,8 +6,11 @@
 use std::path::Path;
 
 use er_agent::prompts as p;
+use er_core::arch::prompt::render_parts_section;
+use er_core::arch::{parts_for_paths, ArchFacts};
 use er_core::experts::FindingCaps;
 use er_core::identity::finding_key;
+use er_core::knowledge::prompt::{render_knowledge_section, PromptDoc};
 use er_core::memory::{render_memory_section, MemoryEntry, MemoryOrigin, MemorySource};
 use er_core::review::ErReview;
 use er_core::scoped::{apply_scoped_review, ScopedReview};
@@ -18,6 +21,7 @@ const HASH: &str = "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123
 const GOLDEN: &str = "tests/golden/prompts/all.txt";
 const ER_DIR: &str = "<ER_DIR>";
 const BUCKET: &str = "/er-golden/bucket";
+const MAP: &str = include_str!("../../er-core/src/arch/fixtures/declared.er-arch.json");
 
 struct Bucket {
     review: Option<ErReview>,
@@ -131,6 +135,27 @@ fn cases() -> Vec<(&'static str, String)> {
             p::build_setup_digest_prompt(
                 "acme/widgets",
                 &["CLAUDE.md".to_string(), "docs/adr/0001-it's.md".to_string()],
+                &p::SetupDocsBrief::default(),
+            ),
+        ),
+        (
+            "build_setup_digest_prompt/with_facts_and_parts",
+            p::build_setup_digest_prompt(
+                "northwind/ledger",
+                &["CLAUDE.md".to_string()],
+                &p::SetupDocsBrief {
+                    facts: &[
+                        "Language: Rust".to_string(),
+                        "Test command: cargo test (from Cargo.toml)".to_string(),
+                    ],
+                    parts: &[
+                        ("app/core".to_string(), vec!["crates/core".to_string()]),
+                        (
+                            "app/api".to_string(),
+                            (0..10).map(|n| format!("crates/api{n}")).collect(),
+                        ),
+                    ],
+                },
             ),
         ),
         (
@@ -291,7 +316,7 @@ fn cases() -> Vec<(&'static str, String)> {
                 branch_ref: "feat",
                 diff_hash: HASH,
                 reviewed_ref_note: None,
-                memory: None,
+                context: p::RepoSections::default(),
                 changes_only: Some(p::ChangesOnlyFinder {
                     overlay: "scoped/experts/security.json",
                     prior: &changes_only_prior(),
@@ -456,7 +481,49 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "review_flow_triage_prompt with memory",
-            p::review_flow_triage_prompt("branch", "/tmp/out", HASH, memory().as_deref(), None),
+            p::review_flow_triage_prompt(
+                "branch",
+                "/tmp/out",
+                HASH,
+                p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: None,
+                    parts: None,
+                },
+                None,
+            ),
+        ),
+        (
+            "review_flow_triage_prompt with memory and knowledge",
+            p::review_flow_triage_prompt(
+                "branch",
+                "/tmp/out",
+                HASH,
+                p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: knowledge().as_deref(),
+                    parts: None,
+                },
+                None,
+            ),
+        ),
+        (
+            "review_flow_finder_prompt security with knowledge",
+            p::review_flow_finder_prompt(&p::FinderPromptInputs {
+                lens: "security",
+                scope: "branch",
+                er_dir: "/tmp/out",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: None,
+                context: p::RepoSections {
+                    memory: None,
+                    knowledge: knowledge().as_deref(),
+                    parts: None,
+                },
+                changes_only: None,
+            }),
         ),
         (
             "review_flow_finder_prompt general with memory",
@@ -468,7 +535,43 @@ fn cases() -> Vec<(&'static str, String)> {
                 branch_ref: "feat",
                 diff_hash: HASH,
                 reviewed_ref_note: None,
-                memory: memory().as_deref(),
+                context: p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: None,
+                    parts: None,
+                },
+                changes_only: None,
+            }),
+        ),
+        (
+            "review_flow_triage_prompt with a map",
+            p::review_flow_triage_prompt(
+                "branch",
+                "/tmp/out",
+                HASH,
+                p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: knowledge().as_deref(),
+                    parts: parts().as_deref(),
+                },
+                None,
+            ),
+        ),
+        (
+            "review_flow_finder_prompt general with a map",
+            p::review_flow_finder_prompt(&p::FinderPromptInputs {
+                lens: "general",
+                scope: "branch",
+                er_dir: "/tmp/out",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: None,
+                context: p::RepoSections {
+                    memory: None,
+                    knowledge: None,
+                    parts: parts().as_deref(),
+                },
                 changes_only: None,
             }),
         ),
@@ -486,6 +589,9 @@ fn memory_entry(id: &str, text: &str, source: MemorySource, enabled: bool) -> Me
         created_at: "2026-12-01T00:00:00Z".to_string(),
         updated_at: "2026-12-01T00:00:00Z".to_string(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     }
 }
@@ -511,6 +617,39 @@ fn memory() -> Option<String> {
             true,
         ),
     ])
+}
+
+fn knowledge() -> Option<String> {
+    render_knowledge_section(&[
+        PromptDoc {
+            id: "doc-posting".to_string(),
+            title: "How postings balance".to_string(),
+            body: "Every posting in src/ledger/ sums to zero across its lines.".to_string(),
+            paths: vec!["src/ledger/post.rs".to_string()],
+            out_of_date: false,
+        },
+        PromptDoc {
+            id: "doc-close".to_string(),
+            title: "Month-end close".to_string(),
+            body: "Closing locks the period; later postings go to the next one.".to_string(),
+            paths: vec!["src/ledger/close.rs".to_string()],
+            out_of_date: true,
+        },
+    ])
+    .map(|rendered| rendered.section)
+}
+
+fn parts() -> Option<String> {
+    let facts = ArchFacts::parse(MAP).expect("map fixture");
+    let found = parts_for_paths(
+        &facts,
+        &[
+            "src/ledger/post.ts".to_string(),
+            "src/invoices/issue.ts".to_string(),
+            "docs/notes.md".to_string(),
+        ],
+    );
+    render_parts_section(&found, &facts.commit)
 }
 
 fn render() -> String {

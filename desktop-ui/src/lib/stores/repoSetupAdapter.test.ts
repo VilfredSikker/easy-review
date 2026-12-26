@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { resourceClient, type Invoke } from "$lib/protocol/client";
 import type { Command } from "$lib/protocol/generated/Command";
-import type { TabSummary } from "$lib/pageTypes";
+import { repoSetupKey } from "$lib/repoSetup";
 import { setup } from "$lib/repoSetupFixture";
 import { ResourceStore } from "./resourceStore";
 import { RepoSetupAdapter } from "./repoSetupAdapter";
@@ -25,13 +25,14 @@ function adapter(fail: string | null = null) {
     return keys.map((key) => ({ key, version, value: { kind: "repo_setup", ...setup({ root: key.root }) } })) as T;
   };
   const store = new ResourceStore(resourceClient(run, async () => () => {}), 60_000);
-  let active: Pick<TabSummary, "repo_root"> | null = { repo_root: "/a" };
-  const setups = new RepoSetupAdapter({ store, activeTab: () => active, report: (m) => reported.push(m) });
+  let active = "/a";
+  const setups = new RepoSetupAdapter({ store, root: () => active, report: (m) => reported.push(m) });
   const activate = (root: string | null) => {
-    active = root === null ? null : { repo_root: root };
-    setups.follow();
+    active = root ?? "";
+    if (root) store.show(repoSetupKey(root));
+    setups.check();
   };
-  return { activate, reported, sent, setups };
+  return { activate, reported, sent, setups, store };
 }
 
 describe("RepoSetupAdapter", () => {
@@ -78,5 +79,39 @@ describe("RepoSetupAdapter", () => {
     await settle();
     expect(await refused.setups.start()).toBe(false);
     expect(refused.reported).toEqual(["Repo setup: still checking"]);
+  });
+
+  it("is keyed by the root it is given, with no tab open", async () => {
+    const sent: Command[] = [];
+    const root = "/work/northwind/ledger";
+    const run: Invoke = async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {
+      if (command === "er_send") {
+        sent.push(args.command as Command);
+        return { changed: [], created: null } as T;
+      }
+      const keys = args.keys as { kind: string; root: string }[];
+      return keys.map((key) => ({ key, version: 1, value: { kind: "repo_setup", ...setup({ root: key.root }) } })) as T;
+    };
+    const store = new ResourceStore(resourceClient(run, async () => () => {}), 60_000);
+    const setups = new RepoSetupAdapter({ store, root: () => root, report: () => {} });
+    store.show(repoSetupKey(root));
+    await settle();
+
+    expect(setups.setup?.root).toBe(root);
+    expect(await setups.setSettings("northwind/ledger", { staleThresholdPct: 40 })).toBe(true);
+    expect(await setups.start()).toBe(true);
+    expect(sent).toEqual([
+      {
+        kind: "set_repo_setup_settings",
+        remote: "northwind/ledger",
+        settings: {
+          staleThresholdPct: 40,
+          suggestOnInstructionFiles: null,
+          suggestOnOutOfDateDocs: null,
+          suggestOnFlaggedDocs: null,
+        },
+      },
+      { kind: "start_repo_setup", root, commit: "0123456789ab" },
+    ]);
   });
 });

@@ -1,13 +1,16 @@
 pub mod accepted_findings;
+pub mod activity;
 pub mod annotation_cleanup;
 pub mod annotation_store;
 pub mod arbiter;
+pub mod arch_map;
 pub mod browser_annotations;
 pub mod checklist_store;
 pub mod diagrams;
 pub mod experts;
 pub mod finding_cleanup;
 pub mod finding_responses;
+pub mod knowledge;
 pub mod loader;
 pub mod memory;
 pub mod memory_feedback;
@@ -19,6 +22,7 @@ pub mod projects_pins;
 pub mod promotions;
 pub mod release_update;
 pub mod repo_profile;
+pub mod repo_txn;
 pub mod review;
 pub mod review_cleanup;
 pub mod review_rounds;
@@ -62,6 +66,9 @@ fn register_ai_kinds(registry: &mut Registry) -> Result<(), StoreError> {
     registry.register::<er_core::accepted_validation::AcceptedValidation>()?;
     registry.register::<er_core::config::RiskRulesArtifact>()?;
     registry.register::<er_core::memory::MemoryArtifact>()?;
+    registry.register::<er_core::knowledge::KnowledgeArtifact>()?;
+    registry.register::<er_core::activity::ActivityJournal>()?;
+    registry.register::<er_core::arch_map::ArchMapCache>()?;
     registry.register::<er_core::repo_profile::RepoProfile>()?;
     registry.register::<er_core::setup_dismissal::SetupDismissal>()?;
     registry.register_text("summary", "summary.md")?;
@@ -183,6 +190,21 @@ mod tests {
             er_core::memory::MemoryArtifact,
             (),
             serde_json::json!({"repo": "acme/widgets", "entries": []})
+        );
+        check!(
+            er_core::knowledge::KnowledgeArtifact,
+            (),
+            serde_json::json!({"repo": "northwind/ledger", "docs": [], "pending": []})
+        );
+        check!(
+            er_core::activity::ActivityJournal,
+            (),
+            serde_json::json!({"repo": "northwind/ledger", "entries": []})
+        );
+        check!(
+            er_core::arch_map::ArchMapCache,
+            (),
+            serde_json::json!({"repo": "northwind/ledger", "runs": []})
         );
         check!(
             er_core::repo_profile::RepoProfile,

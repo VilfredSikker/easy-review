@@ -12,9 +12,11 @@ pub mod flow_providers;
 pub mod job;
 pub mod job_staging;
 pub mod jobs;
+pub mod knowledge_refresh_prompt;
 pub mod memory_condense_prompt;
 pub mod models_command;
 pub mod prompts;
 pub mod provider;
+pub mod script_run;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

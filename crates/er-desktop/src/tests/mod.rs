@@ -4,9 +4,11 @@ use std::sync::atomic::AtomicU64;
 
 use crate::state::DesktopState;
 
+mod activity_resource_tests;
 mod ai_ask_tests;
 mod annotation_write_tests;
 mod annotations_resource_tests;
+mod arch_resource_tests;
 mod arena_resource_tests;
 mod arena_wire_tests;
 mod browser_annotation_write_tests;
@@ -23,13 +25,18 @@ mod flow_resource_tests;
 mod flow_wire_tests;
 mod github_sender_tests;
 mod hunks_tests;
+mod knowledge_resource_tests;
 mod log_resource_tests;
+mod memory_proposal_tests;
 mod pr_resource_tests;
 mod preview_tests;
+mod repo_home_stub_tests;
+mod repo_setup_settings_tests;
 mod resource_tests;
 mod reviewed_resource_tests;
 mod session_resource_tests;
 mod settings_resource_tests;
+mod setup_undo_tests;
 mod sidebar_inbox_tests;
 mod sidebar_pr_tests;
 mod sidebar_tests;
@@ -102,6 +109,14 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         auto_triage_in_flight: Arc::new(Mutex::new(std::collections::HashSet::new())),
         line_commits_cache: Arc::default(),
         log_cache: Default::default(),
+        repo_findings: Default::default(),
+        knowledge_freshness: Arc::default(),
+        arch: Arc::new(er_service::arch::resource::ArchResources::new(
+            er_service::arch::ArchRunner::on_path(
+                dir.path().join("arch-tools"),
+                std::env::var_os("PATH").unwrap_or_default(),
+            ),
+        )),
         session: Default::default(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),

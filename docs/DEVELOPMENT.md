@@ -161,7 +161,7 @@ bun run check        # svelte-check on TypeScript 7
 bun test src         # unit tests
 ```
 
-The type check runs on TypeScript 7 (`@typescript/native`), which takes about a third of the time. The `typescript` package stays on 5 because typescript-eslint does not accept 7 yet. Move it, and drop the alias, once it does. `svelte-check` calls its TypeScript 7 support experimental: if a result looks wrong, compare it with `bunx svelte-check --tsconfig tsconfig.json`.
+The type check runs on TypeScript 7 (`@typescript/native`), which takes about a third of the time. The `typescript` package is on 6.0, the major SvelteKit 3 requires; typescript-eslint accepts up to 6.0 and not 7 yet. Move it to 7, and drop the alias, once typescript-eslint accepts 7. `bun run check` runs `svelte-kit sync` first, because the `tsconfig.json` extends the `$app/tsconfig` that SvelteKit generates. `svelte-check` calls its TypeScript 7 support experimental: if a result looks wrong, compare it with `bunx svelte-check --tsconfig tsconfig.json`.
 
 CI installs the Bun version named in `.bun-version`. Bump it on purpose and run `bun run test` under the new version first: Bun 1.5 started setting `import.meta.env.DEV` in tests, which broke tests that passed under 1.4.
 
@@ -170,6 +170,62 @@ CI installs the Bun version named in `.bun-version`. Bump it on purpose and run 
 `just test-er-map` runs the er Map tests in `tools/er-arch-map/test` with `node --test` (Node 22). The page tests launch a local Chrome through the Playwright package that `desktop-ui` pins, so the script installs `desktop-ui` first if it has no `node_modules/playwright`; `ER_PLAYWRIGHT_FROM` points them at another folder that has it. CI runs them in the `er Map` job when `tools/er-arch-map` changes.
 
 With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
+
+## Desktop UI pages
+
+`desktop-ui` is a SvelteKit single-page app, and the URL says where the window
+is. Why it is shaped this way, including what each layout owns and the ledger
+of kept effects, is [ADR 0161](adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
+
+**Routes.** The files are under `desktop-ui/src/routes/`, and they stay thin:
+they take the URL and context and hand them to components in
+`desktop-ui/src/lib/`. Layouts own what pages share, and a page holds only the
+resource keys it draws. `desktop-ui/src/lib/nav/routes.ts` is the pure mapping
+between an `AppRoute` and a URL, in both directions.
+
+**Who may import `$app`.** `desktop-ui/eslint.config.js` enforces it: nothing
+in `src/lib` imports `$app/*`, only route files read `$app/state`, and only the
+root layout imports `$app/navigation`, to build the Navigator. Everything else
+moves through the Navigator (`desktop-ui/src/lib/nav/navigator.ts`), taken
+from context: `nav.go`, `nav.leave` or a link to `nav.href(route)`.
+
+**Nothing runs a load by accident.** `desktop-ui/src/app.html` turns data and
+code preloading off on `<body>`, and the lint bans `invalidate`,
+`invalidateAll`, `refreshAll`, `preloadData` and `goto` with `invalidateAll`.
+No `load` function touches the backend; page data is pushed (ADR 0072).
+
+**The route follower.** `desktop-ui/src/lib/nav/routeFollower.ts` keeps the URL
+and the service's active tab in step, and is not an effect. After a navigation
+it checks that the tab or project exists and sends `select_tab`. When a `tabs`
+value is accepted it moves the URL to follow a tab the service changed. A new
+way to open or close a tab needs no navigation of its own: end it in a `tabs`
+push and the follower does the rest.
+
+**Adding a page.**
+
+1. Add the route file under `desktop-ui/src/routes/`, inside the layout that
+   owns what it shares.
+2. Add it to `AppRoute` and to the route tables in
+   `desktop-ui/src/lib/nav/routes.ts`, with any query param, and extend the
+   round trip in `desktop-ui/src/lib/nav/routes.test.ts`. A choice that is not
+   where the reader is stays out of the URL.
+3. Read data through the resource store or a context the layout provides, not a
+   module store: `er/no-module-state` and `er/no-effect` cover route files.
+4. Point every entry to it at the Navigator, and give it a browser test under
+   `desktop-ui/browser-tests/` that loads it, reloads it and goes Back.
+
+**A SvelteKit bump** must check `desktop-ui/src/lib/nav/routes.test.ts`, which imports Kit's own
+routing and URL decoding by a relative path into `node_modules` to prove the
+round trip. Kit does not promise those paths.
+
+**The page perf gate.** `desktop-ui/browser-tests/pagesPerf.test.ts` drives the
+built app over a fake backend. Its counters (refetches, mode sends, list mounts,
+keys held, wrong frames) and its heap ratio fail the run everywhere, CI
+included. Its Tour and Diff switch timings are printed everywhere and fail only
+under `just perf-pages`; run it on an idle machine. The budget, held in
+`TIMING_BUDGET` in that file, is a p95 of at most 50 ms from keypress to first
+visible row, at most 2 frames for every switch and no long task over 50 ms.
+Loosening a budget amends ADR 0161.
 
 ## Per-crate: release build
 
@@ -347,8 +403,10 @@ Reference: [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/).
 
 ```bash
 cd desktop-ui
-bun run build        # dist/ for Vite production bundle
+bun run build        # dist/, the SvelteKit single-page build
 ```
+
+The build fails when SvelteKit or Svelte prints a warning, and CI runs it in the `Desktop UI lint` job. The harness pages under `browser-tests/` and Storybook load `vite.base.ts`, which has no SvelteKit plugin, because SvelteKit's dev server does not serve a plain `.html` page and Storybook refuses the plugin.
 
 ## Whole workspace
 
