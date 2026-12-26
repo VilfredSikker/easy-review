@@ -1,0 +1,159 @@
+import { describe, expect, it } from "bun:test";
+import type { Command } from "$lib/protocol/generated/Command";
+import type { Project } from "$lib/protocol/generated/Project";
+import type { Resource } from "$lib/protocol/generated/Resource";
+import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
+import type { TabRow } from "$lib/protocol/generated/TabRow";
+import { RouteFollower, tabIdentity } from "./routeFollower";
+import type { AppRoute } from "./routes";
+import { fakeHistory } from "./testSupport";
+
+const row = (key: number, over: Partial<TabRow> = {}): TabRow => ({
+  key,
+  kind: "local_pr",
+  label: `ledger ${key}`,
+  repo_root: "/home/dev/ledger",
+  branch: "feature/invoices",
+  pr_number: 40 + key,
+  remote: "northwind/ledger",
+  live_branch: null,
+  change_token: "t",
+  ...over,
+});
+
+const project = (id: string, over: Partial<Project> = {}): Project => ({
+  id,
+  name: id,
+  rootPath: `/home/dev/${id}`,
+  remote: null,
+  remoteOnly: false,
+  autoTriageMaxDiffKb: 100,
+  reviewIgnoreGlobs: [],
+  ...over,
+});
+
+interface Setup {
+  tabs?: TabRow[];
+  active?: number | null;
+  projects?: Project[];
+  served?: (route: AppRoute) => boolean;
+  refuse?: boolean;
+}
+
+function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = () => true, refuse = false }: Setup = {}) {
+  const h = fakeHistory();
+  const sent: Command[] = [];
+  const toasts: string[] = [];
+  const load = async (key: ResourceKey): Promise<Resource | undefined> => {
+    if (key.kind === "tabs") return { kind: "tabs", tabs, active };
+    if (key.kind === "projects") return { kind: "projects", projects } as Resource;
+    return undefined;
+  };
+  const follower = new RouteFollower({
+    nav: h.nav,
+    resources: { load },
+    send: async (command) => {
+      sent.push(command);
+      if (refuse) throw new Error("no such tab");
+    },
+    toasts: { error: (text) => toasts.push(text) },
+    served,
+  });
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  const show = async (route: AppRoute) => {
+    h.expecting(route);
+    h.show(route);
+    await settle();
+  };
+  return { h, follower, sent, toasts, show, settle };
+}
+
+describe("RouteFollower", () => {
+  it("replaces / with the active tab's last page, the Overview on a first visit", async () => {
+    const { h, show } = start({ active: 2 });
+    h.expecting({ to: "overview", tab: 2 });
+    await show({ to: "home" });
+    expect(h.gone).toEqual([{ url: "/pr/2/overview", replace: true }]);
+  });
+
+  it("returns to the page the tab's identity was left on", async () => {
+    const { h, show } = start();
+    await show({ to: "diff", tab: 1 });
+    expect(h.nav.lastPage(tabIdentity(row(1)))).toBe("diff");
+    await show({ to: "home" });
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("replaces / with /welcome when there is no active tab", async () => {
+    const { h, show } = start({ tabs: [], active: null });
+    await show({ to: "home" });
+    expect(h.gone).toEqual([{ url: "/welcome", replace: true }]);
+  });
+
+  it("stays put when the target has no page yet", async () => {
+    const { h, show } = start({ served: (route) => route.to === "welcome" });
+    await show({ to: "home" });
+    expect(h.gone).toEqual([]);
+  });
+
+  it("toasts and redirects a URL naming a closed tab", async () => {
+    const { h, toasts, sent, show } = start({ served: (route) => route.to === "home" });
+    await show({ to: "log", tab: 99 });
+    expect(toasts).toEqual(["That tab is closed"]);
+    expect(h.gone).toEqual([{ url: "/", replace: true }]);
+    expect(sent).toEqual([]);
+  });
+
+  it("mirrors the URL's tab with select_tab only when it is not active", async () => {
+    const { follower, sent, show } = start({ active: 1 });
+    await show({ to: "diff", tab: 1 });
+    expect(sent).toEqual([]);
+    await show({ to: "diff", tab: 2 });
+    expect(sent).toEqual([{ kind: "select_tab", key: 2 }]);
+    expect(follower.pendingSelect).toBe(2);
+  });
+
+  it("toasts and goes home when select_tab is refused", async () => {
+    const { h, follower, toasts, show } = start({ refuse: true, served: (route) => route.to === "home" });
+    await show({ to: "diff", tab: 2 });
+    expect(toasts).toEqual(["The tab did not open: no such tab"]);
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone).toEqual([{ url: "/", replace: true }]);
+  });
+
+  it("toasts and redirects a removed project", async () => {
+    const { h, toasts, show } = start({ served: (route) => route.to === "home" });
+    await show({ to: "repo", project: "gone", page: "setup" });
+    expect(toasts).toEqual(["That project was removed"]);
+    expect(h.gone).toEqual([{ url: "/", replace: true }]);
+  });
+
+  it("checks repo setup on entering a project, not on page switches or remote-only projects", async () => {
+    const { sent, show } = start({ projects: [project("ledger"), project("remote", { remoteOnly: true })] });
+    await show({ to: "repo", project: "ledger", page: "overview" });
+    await show({ to: "repo", project: "ledger", page: "setup" });
+    await show({ to: "repo", project: "remote", page: "setup" });
+    await show({ to: "inbox" });
+    await show({ to: "repo", project: "ledger", page: "setup" });
+    expect(sent).toEqual([
+      { kind: "check_repo_setup", root: "/home/dev/ledger", fresh: false },
+      { kind: "check_repo_setup", root: "/home/dev/ledger", fresh: false },
+    ]);
+  });
+
+  it("replaces a bare project URL with its last repo page", async () => {
+    const { h, show } = start({ projects: [project("ledger")] });
+    await show({ to: "repo", project: "ledger", page: "activity" });
+    await show({ to: "repo", project: "ledger" });
+    expect(h.gone.at(-1)).toEqual({ url: "/repo/ledger/activity", replace: true });
+  });
+
+  it("drops a validation that a later navigation overtook", async () => {
+    const { h, toasts, settle } = start();
+    h.show({ to: "log", tab: 99 });
+    h.show({ to: "inbox" });
+    await settle();
+    expect(toasts).toEqual([]);
+    expect(h.gone).toEqual([]);
+  });
+});
