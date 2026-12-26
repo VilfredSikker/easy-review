@@ -58,6 +58,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     edit?: { kind: string; id?: string };
     tab?: number;
     prNumber?: number;
+    replace?: boolean;
   };
   const knowledge = scenario.knowledge;
   let knowledgeKey: Key = { kind: "knowledge" };
@@ -188,14 +189,23 @@ export function installFakeBackend(scenario: FakeScenario): void {
     switch (key.kind) {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
+      case "branches":
+        if (!scenario.sidebarPr) return undefined;
+        return {
+          kind: "branches", currentBranch: "ledger", autoBranches: [],
+          localBranches: [{ name: "ledger", upstream: null, isMerged: false, worktreePath: null, prNumber: null }],
+        };
       case "prs":
         return {
           kind: "prs", fetchedAtMs: Date.now(),
           rows: [{
             number: 77, title: "Post ledger entries", headRef: "posting", baseRef: "main", headOid: "a1b2c3", state: "OPEN", isDraft: false,
             author: "ada", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "", approvedByMe: false,
+          }, {
+            number: 78, title: "Close ledger periods", headRef: "closing", baseRef: "main", headOid: "d4e5f6", state: "OPEN", isDraft: false,
+            author: "ada", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "", approvedByMe: false,
           }],
-          projects: [{ project: "ledger", mine: [77], toReview: [], recentlyMerged: [], saved: [], recent: [], dismissed: [] }],
+          projects: [{ project: "ledger", mine: [77, 78], toReview: [], recentlyMerged: [], saved: [], recent: [], dismissed: [] }],
         };
       case "settings":
         if (!scenario.tourOff) return undefined;
@@ -349,6 +359,22 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed, created: "0" };
   }
 
+  async function openPr(prNumber: number, replace: boolean) {
+    const key = Math.max(...tabKeys) + 1;
+    const at = tabKeys.indexOf(state.active);
+    if (replace && at >= 0) tabKeys.splice(at, 1, key);
+    else tabKeys.push(key);
+    opened.set(key, prNumber);
+    state.modes[key] = "branch";
+    state.active = key;
+    const listed = [bump({ kind: "tabs" })];
+    setTimeout(() => push(listed), 0);
+    await gate;
+    const changed = [bump({ kind: "tabs" })];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
   function markChecked(id: string | undefined) {
     if (refuse) throw Object.assign(new Error("ledger knowledge refused"), { kind: "internal" });
     const doc = knowledge?.docs.find((row) => row.id === id);
@@ -368,16 +394,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
-    if (command?.kind === "open_pr_review" && command.prNumber !== undefined) {
-      const key = Math.max(...tabKeys) + 1;
-      tabKeys.push(key);
-      opened.set(key, command.prNumber);
-      state.modes[key] = "branch";
-      state.active = key;
-      const changed = [bump({ kind: "tabs" })];
-      setTimeout(() => push(changed), 0);
-      return { changed, created: "0" };
-    }
+    if (command?.kind === "open_pr_review" && command.prNumber !== undefined) return openPr(command.prNumber, command.replace === true);
     if (command?.kind === "set_diff_mode") return sendMode(command);
     return sendRepo(command);
   }

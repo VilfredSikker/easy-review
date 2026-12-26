@@ -283,7 +283,7 @@
       class="h-screen flex flex-col bg-ink-900 text-ink-50 overflow-hidden"
       style="--shell-bottom-chrome: {terminal.open ? '12px' : '28px'}"
     >
-      <TabStrip onSelect={openTab} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
+      <TabStrip onSelect={openTab} noneActive={route?.to === "repo"} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
 
       <div class="flex-1 flex min-h-0 relative">
         {#if showDiff}
@@ -291,8 +291,8 @@
         {/if}
 
         <div class="flex-1 flex flex-col min-w-0 min-h-0">
-          <TopBar />
           {#if route?.to !== "repo"}
+            <TopBar />
             <ViewBar />
           {/if}
           <ConfigLoadBanner />
