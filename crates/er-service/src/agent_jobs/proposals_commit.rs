@@ -4,7 +4,9 @@ use er_core::activity::{
     ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityTrigger,
 };
 use er_core::clock;
-use er_core::knowledge::{KnowledgeArtifact, ProposalFrom, ProposalTrigger, MAX_PENDING};
+use er_core::knowledge::{
+    KnowledgeArtifact, PendingKind, ProposalFrom, ProposalTrigger, MAX_PENDING,
+};
 use er_core::memory::{
     fresh_agent_entry_id, MemoryEntry, MemoryOrigin, MemoryProposal as Provenance, MemorySource,
 };
@@ -20,6 +22,7 @@ use er_store::ArtifactStore;
 use crate::activity::journal_in;
 use crate::headless::repo_memory::admit_memory_proposals;
 use crate::knowledge::parts::{part_route, part_routes, PartRoutes};
+use crate::knowledge::suggest::{refresh_suggestion, FLAGGED};
 use crate::knowledge::{
     default_branch_head, proposed_entry, queue_proposal_in, KnowledgeEditError, KnowledgeRepo,
 };
@@ -42,6 +45,7 @@ pub struct ProposalRun<'a> {
     pub label: &'a str,
     pub diff: Option<&'a str>,
     pub evidence: &'a BTreeSet<String>,
+    pub suggest_flagged: bool,
 }
 
 pub struct RunFacts<'a> {
@@ -54,6 +58,7 @@ pub struct RunFacts<'a> {
     pub merge_base: Option<String>,
     pub parts: Option<PartRoutes>,
     pub is_ancestor: &'a dyn Fn(&str, &str) -> anyhow::Result<bool>,
+    pub suggest_flagged: bool,
 }
 
 impl RunFacts<'_> {
@@ -185,6 +190,7 @@ fn run_facts<'a>(
         merge_base: None,
         parts: None,
         is_ancestor,
+        suggest_flagged: run.suggest_flagged,
     };
     let (Some(number), Some(proposals)) = (run.pr, proposals.filter(|p| has_items(p))) else {
         return facts;
@@ -447,6 +453,13 @@ fn knowledge_in(
         match queue_proposal_in(&mut artifact, proposal, &from, &now) {
             Ok(item) => {
                 entries.push(proposed_entry(facts.trigger(), &item));
+                if let Some(doc_id) = item
+                    .doc_id
+                    .as_deref()
+                    .filter(|_| facts.suggest_flagged && item.kind == PendingKind::Content)
+                {
+                    entries.push(refresh_suggestion(FLAGGED, doc_id, &item.id));
+                }
                 pending.push(item.id);
             }
             Err(error) => out.notices.push(format!(

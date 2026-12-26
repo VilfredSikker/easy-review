@@ -95,6 +95,7 @@ pub struct StageJob {
     pr_number: Option<u64>,
     proposals: Option<ProposalNotify>,
     captured: Option<ProposalCapture>,
+    suggest_flagged: bool,
 }
 
 pub type ProposalNotify = Arc<dyn Fn(String, bool) + Send + Sync>;
@@ -309,6 +310,7 @@ impl StageJob {
             pr_number: target.pr_number,
             proposals: None,
             captured: None,
+            suggest_flagged: config.repo_setup.suggest_on_flagged_docs,
         })
     }
 
@@ -379,6 +381,7 @@ impl StageJob {
             pr_number,
             proposals,
             captured,
+            suggest_flagged,
         } = self;
         let is_remote = remote_repo.is_some();
         let is_cache_er_dir = !er_dir.starts_with(&repo_root);
@@ -655,6 +658,7 @@ impl StageJob {
                             label: &command_name,
                             diff: diff.as_deref(),
                             evidence: &report.evidence,
+                            suggest_flagged,
                         },
                         &staging.path(),
                     );
@@ -739,6 +743,9 @@ pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
         er_agent::prompts::IMPORTANCE_TASK_KIND => Some("Importance"),
         er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND => Some("Memory condense"),
         er_agent::prompts::SETUP_DIGEST_TASK_KIND => Some("Setup digest"),
+        er_agent::knowledge_refresh_prompt::KNOWLEDGE_REFRESH_TASK_KIND => {
+            Some("Knowledge refresh")
+        }
         _ => None,
     }
 }

@@ -38,6 +38,7 @@ pub(super) fn settle(
         label: LABEL,
         diff: Some(&context.raw_diff),
         evidence: &evidence,
+        suggest_flagged: context.config.repo_setup.suggest_on_flagged_docs,
     };
     match context.proposal_handling {
         ProposalHandling::ListOnly => Some(listed(&run, finders)),

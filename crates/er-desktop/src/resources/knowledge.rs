@@ -1,10 +1,10 @@
 use er_protocol::{ErError, ErErrorKind, KnowledgeEdit, Resource};
 use er_service::app_records::SidebarOwner;
+use er_service::knowledge::refresh::{start_refresh, RefreshRequest};
 use er_service::knowledge::resource::{apply_knowledge_edit, knowledge_resource, HeadAt};
 use er_service::knowledge::KnowledgeEditError;
 use er_service::repo_marks::read_head;
 
-use super::host::not_available_yet;
 use crate::state::DesktopState;
 
 pub fn knowledge(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Resource) {
@@ -52,10 +52,20 @@ fn edit_error(error: KnowledgeEditError) -> ErError {
 }
 
 pub fn refresh(
-    _desktop: &DesktopState,
-    _remote: &str,
-    _root: &str,
-    _doc_ids: &[String],
+    desktop: &DesktopState,
+    remote: &str,
+    root: &str,
+    doc_ids: &[String],
 ) -> Result<(), ErError> {
-    Err(not_available_yet("knowledge refresh"))
+    let hooks = crate::task_hooks::hooks(desktop);
+    start_refresh(
+        desktop.service.tasks(),
+        &hooks,
+        RefreshRequest {
+            remote: remote.to_string(),
+            root: root.to_string(),
+            doc_ids: doc_ids.to_vec(),
+        },
+    )
+    .map(drop)
 }

@@ -68,6 +68,32 @@ pub struct ErConfig {
     pub inbox: InboxConfig,
     #[serde(default, skip_serializing_if = "PeopleNeededConfig::is_empty")]
     pub people_needed: PeopleNeededConfig,
+    #[serde(default, skip_serializing_if = "RepoSetupConfig::is_default")]
+    pub repo_setup: RepoSetupConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RepoSetupConfig {
+    pub suggest_on_instruction_files: bool,
+    pub suggest_on_out_of_date_docs: bool,
+    pub suggest_on_flagged_docs: bool,
+}
+
+impl Default for RepoSetupConfig {
+    fn default() -> Self {
+        Self {
+            suggest_on_instruction_files: true,
+            suggest_on_out_of_date_docs: true,
+            suggest_on_flagged_docs: true,
+        }
+    }
+}
+
+impl RepoSetupConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
