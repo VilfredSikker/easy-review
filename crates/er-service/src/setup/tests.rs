@@ -321,6 +321,9 @@ fn user_edited_and_user_owned_entries_survive_a_rerun() -> anyhow::Result<()> {
         created_at: "2026-12-01T00:00:00Z".into(),
         updated_at: "2026-12-01T00:00:00Z".into(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     };
     update_memory(OWNER, REPO, &store, |entries| {

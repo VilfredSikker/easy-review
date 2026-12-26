@@ -76,7 +76,7 @@ fn add_doc(title: &str, routes: &[&str], commit: Option<&str>) -> String {
 fn remember(scope: Option<&str>) {
     let store = ArtifactStore::new(er_store::root::storage_root());
     er_store::kinds::memory::update_memory("northwind", "ledger", &store, |held| {
-        let mut entry = er_core::memory::MemoryEntry {
+        let entry = er_core::memory::MemoryEntry {
             id: "mem-ledger".to_string(),
             text: "Postings are never edited in place.".to_string(),
             source: er_core::memory::MemorySource::User,
@@ -86,13 +86,11 @@ fn remember(scope: Option<&str>) {
             created_at: "2026-12-01T00:00:00Z".to_string(),
             updated_at: "2026-12-01T00:00:00Z".to_string(),
             edited: false,
+            scope: scope.map(str::to_string),
+            kind: None,
+            proposal: None,
             extra: serde_json::Map::new(),
         };
-        if let Some(scope) = scope {
-            entry
-                .extra
-                .insert("scope".to_string(), serde_json::json!(scope));
-        }
         *held = vec![entry];
     })
     .unwrap();

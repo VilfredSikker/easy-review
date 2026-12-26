@@ -134,6 +134,15 @@ fn dismiss_and_remember_records_the_disposition_and_an_enabled_entry() {
             row.text,
             "Do not report \"Missing check\" in src/a.rs: dismissed as intentional. Reason given: the caller checks it"
         );
+        assert_eq!(row.scope.as_deref(), Some("src/**"));
+        let detail = row.evidence_detail.as_ref().unwrap();
+        assert_eq!(detail.len(), 1);
+        assert_eq!(detail[0].pr, Some(42));
+        assert_eq!(detail[0].disposition, wire::Disposition::Intentional);
+        assert_eq!(row.proposed_by, None);
+        assert_eq!(row.from_contributor, None);
+        assert_eq!(row.used_30d, Some(0));
+        assert_eq!(row.last_used, None);
     });
 }
 

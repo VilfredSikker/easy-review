@@ -4,6 +4,8 @@ _Area: storage._
 
 _Amended by ADR 0157: an agent may propose memory entries from a review; each is stored disabled until a person keeps it, and must cite evidence from that run._
 
+_Amended by ADR 0160: an entry may carry an optional scope, kind and proposal, still at version 1; a remembered dismissal is scoped to the finding's folder._
+
 A person's answer to a finding is kept as a Disposition (ADR 0105), and ADR 0107
 already keeps a dismissed claim out of later rounds of the same view. It does
 not carry that answer into another view or another PR of the repository, so

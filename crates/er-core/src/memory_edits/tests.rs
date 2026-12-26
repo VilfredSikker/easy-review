@@ -12,6 +12,9 @@ fn held(id: &str, source: MemorySource, enabled: bool) -> MemoryEntry {
         created_at: "2026-12-01T00:00:00Z".to_string(),
         updated_at: "2026-12-01T00:00:00Z".to_string(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     }
 }
@@ -171,6 +174,28 @@ fn a_remembered_dismissal_is_an_enabled_user_entry_keyed_by_its_repeat_key() {
         }]
     );
     assert_eq!(sent_entry_ids(&entries), vec![entry.id.as_str()]);
+    assert_eq!(entry.scope.as_deref(), Some("src/**"));
+    assert_eq!(entry.kind, None);
+    assert_eq!(entry.proposal, None);
+}
+
+#[test]
+fn a_remembered_dismissal_is_scoped_to_the_findings_folder() {
+    assert_eq!(
+        folder_scope("crates/ledger-store/src/post.rs").as_deref(),
+        Some("crates/ledger-store/src/**")
+    );
+    assert_eq!(folder_scope("./gen/api.rs").as_deref(), Some("gen/**"));
+    assert_eq!(folder_scope("Cargo.toml"), None);
+    assert_eq!(folder_scope("/root.rs"), None);
+    assert_eq!(folder_scope("src/{a,b}/c.rs"), None);
+    assert_eq!(folder_scope("src/*/c.rs"), None);
+    let mut entries = Vec::new();
+    let mut at_root = record(DispositionKind::Wrong, Some("generated"));
+    at_root.file = "build.rs".into();
+    remember_dismissal(&mut entries, &at_root, None).unwrap();
+    assert_eq!(entries[0].scope, None);
+    assert!(entries[0].covers_any(&["src/ledger.rs".to_string()]));
 }
 
 #[test]

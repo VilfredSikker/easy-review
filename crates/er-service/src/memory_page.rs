@@ -1,5 +1,6 @@
 use er_core::activity::ActivityResult;
-use er_core::memory::{self, MemoryEntry, MemorySource};
+use er_core::dispositions::DispositionKind;
+use er_core::memory::{self, MemoryEntry, MemoryKind, MemorySource};
 use er_core::memory_edits;
 use er_git::Git;
 use er_github::ports::Ports;
@@ -12,6 +13,7 @@ use crate::error::WorkspaceError;
 use crate::protocol::TabContext;
 
 mod proposal;
+mod usage;
 
 pub use proposal::decide_memory_proposal;
 
@@ -35,10 +37,52 @@ pub fn memory_resource(remote: &str) -> wire::Memory {
     let Ok((owner, repo)) = owner_repo(remote) else {
         return wire::Memory::default();
     };
-    let entries = load_memory(&owner, &repo, &store())
+    let store = store();
+    let entries = load_memory(&owner, &repo, &store)
         .map(|memory| memory.entries)
         .unwrap_or_default();
-    wire_memory(er_core::slug::repo_name(&owner, &repo), &entries)
+    let reads = usage::journal_reads(&store, &owner, &repo);
+    wire_memory(
+        er_core::slug::repo_name(&owner, &repo),
+        &entries,
+        reads.as_deref(),
+    )
+}
+
+fn wire_disposition(kind: DispositionKind) -> wire::Disposition {
+    match kind {
+        DispositionKind::Fixed => wire::Disposition::Fixed,
+        DispositionKind::Wrong => wire::Disposition::Wrong,
+        DispositionKind::Intentional => wire::Disposition::Intentional,
+        DispositionKind::DoesNotMatter => wire::Disposition::DoesNotMatter,
+    }
+}
+
+fn evidence_detail(entry: &MemoryEntry) -> Option<Vec<wire::MemoryEvidenceItem>> {
+    if entry.evidence.is_empty() {
+        return None;
+    }
+    Some(
+        entry
+            .evidence
+            .iter()
+            .map(|evidence| wire::MemoryEvidenceItem {
+                pr: evidence.pr,
+                repeat_key: evidence.repeat_key.clone(),
+                disposition: wire_disposition(evidence.kind),
+                recorded_at: evidence.recorded_at.clone(),
+            })
+            .collect(),
+    )
+}
+
+fn wire_kind(entry: &MemoryEntry) -> Option<wire::MemoryKind> {
+    match entry.kind.as_ref()? {
+        MemoryKind::Check => Some(wire::MemoryKind::Check),
+        MemoryKind::Skip => Some(wire::MemoryKind::Skip),
+        MemoryKind::Fact => Some(wire::MemoryKind::Fact),
+        MemoryKind::Unknown(_) => None,
+    }
 }
 
 pub(crate) fn status(entry: &MemoryEntry) -> wire::MemoryStatus {
@@ -67,7 +111,12 @@ fn counts(rows: &[wire::MemoryRow]) -> wire::MemoryCounts {
     }
 }
 
-fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
+fn wire_memory(
+    repo: String,
+    entries: &[MemoryEntry],
+    reads: Option<&usage::ReadsById>,
+) -> wire::Memory {
+    let now = usage::now();
     let sent = memory::sent_entry_ids(entries);
     let not_sent = memory::enabled_entries(entries).omitted;
     let mut rows: Vec<wire::MemoryRow> = entries
@@ -88,6 +137,24 @@ fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
             updated_at: entry.updated_at.clone(),
             evidence: count(entry.evidence.len()),
             status: status(entry),
+            evidence_detail: evidence_detail(entry),
+            proposed_by: entry
+                .proposal
+                .as_ref()
+                .map(|proposal| wire::MemoryProposedBy {
+                    flow: proposal.flow.clone(),
+                    pr: proposal.pr,
+                }),
+            from_contributor: entry
+                .proposal
+                .as_ref()
+                .map(|proposal| proposal.from_contributor),
+            used_30d: reads.map(|reads| usage::usage_at(reads, &entry.id, now).used_30d),
+            last_used: reads
+                .and_then(|reads| usage::usage_at(reads, &entry.id, now).last_used)
+                .map(str::to_string),
+            scope: entry.scope().map(str::to_string),
+            kind: wire_kind(entry),
         })
         .collect();
     rows.sort_by(|a, b| {
@@ -293,5 +360,7 @@ pub(crate) fn no_repo() -> WorkspaceError {
 
 #[cfg(test)]
 mod proposal_tests;
+#[cfg(test)]
+mod provenance_tests;
 #[cfg(test)]
 mod tests;

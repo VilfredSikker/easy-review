@@ -791,7 +791,10 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
 
 #[test]
 fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
-    use er_protocol::{Memory, MemoryCounts, MemoryRow, MemorySource, MemoryStatus};
+    use er_protocol::{
+        Disposition, Memory, MemoryCounts, MemoryEvidenceItem, MemoryKind, MemoryProposedBy,
+        MemoryRow, MemorySource, MemoryStatus,
+    };
     assert_wire(
         &ResourceKey::Memory {
             remote: "acme/er".into(),
@@ -811,6 +814,21 @@ fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
                 updated_at: "2026-12-19T10:00:00Z".into(),
                 evidence: 3,
                 status: MemoryStatus::Rejected,
+                evidence_detail: Some(vec![MemoryEvidenceItem {
+                    pr: Some(412),
+                    repeat_key: "src/ledger.rs::lock".into(),
+                    disposition: Disposition::DoesNotMatter,
+                    recorded_at: "2026-12-18T10:00:00Z".into(),
+                }]),
+                proposed_by: Some(MemoryProposedBy {
+                    flow: "deep".into(),
+                    pr: Some(421),
+                }),
+                from_contributor: Some(true),
+                used_30d: Some(9),
+                last_used: Some("2026-12-19T09:00:00Z".into()),
+                scope: Some("src/ledger/**".into()),
+                kind: Some(MemoryKind::Skip),
             }],
             not_sent: 1,
             counts: MemoryCounts {
@@ -819,13 +837,15 @@ fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
             },
             waiting_from_pr: 0,
         }),
-        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3,"status":"rejected"}],"notSent":1,"counts":{"waiting":0,"kept":0,"disabled":0,"rejected":1},"waitingFromPr":0}"#,
+        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3,"status":"rejected","evidenceDetail":[{"pr":412,"repeatKey":"src/ledger.rs::lock","disposition":"does_not_matter","recordedAt":"2026-12-18T10:00:00Z"}],"proposedBy":{"flow":"deep","pr":421},"fromContributor":true,"used30d":9,"lastUsed":"2026-12-19T09:00:00Z","scope":"src/ledger/**","kind":"skip"}],"notSent":1,"counts":{"waiting":0,"kept":0,"disabled":0,"rejected":1},"waitingFromPr":0}"#,
     )?;
     let cfg = Config::new();
     assert!(Memory::decl(&cfg).contains("notSent: number"));
     assert!(Memory::decl(&cfg).contains("waitingFromPr: number"));
     assert!(MemoryCounts::decl(&cfg).contains("rejected: number"));
     assert!(MemoryRow::decl(&cfg).contains("evidence: number"));
+    assert!(MemoryRow::decl(&cfg).contains("used30d: number | null"));
+    assert!(MemoryRow::decl(&cfg).contains("kind: MemoryKind | null"));
     Ok(())
 }
 
