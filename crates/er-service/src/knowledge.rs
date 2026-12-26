@@ -23,6 +23,7 @@ use er_store::{ArtifactStore, StoreError};
 use crate::activity::{journal_in, Journaled};
 
 mod propose;
+pub mod resource;
 
 pub use propose::VERIFY_REASON;
 

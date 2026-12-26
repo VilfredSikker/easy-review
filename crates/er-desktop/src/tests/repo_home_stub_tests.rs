@@ -1,6 +1,6 @@
 use er_protocol::{
-    ArchMap, ArchOverlay, Command, ErErrorKind, Knowledge, KnowledgeEdit, MemoryProposalAction,
-    RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
+    ArchMap, ArchOverlay, Command, ErErrorKind, KnowledgeEdit, MemoryProposalAction, RepoHead,
+    RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
 };
 use er_service::test_support::er_store;
 
@@ -12,10 +12,6 @@ const ROOT: &str = "/work/ledger";
 
 fn keys() -> Vec<ResourceKey> {
     vec![
-        ResourceKey::Knowledge {
-            remote: REMOTE.into(),
-            root: ROOT.into(),
-        },
         ResourceKey::ArchMap {
             remote: REMOTE.into(),
             root: ROOT.into(),
@@ -31,10 +27,6 @@ fn keys() -> Vec<ResourceKey> {
 
 fn empty(key: &ResourceKey) -> Resource {
     match key {
-        ResourceKey::Knowledge { .. } => Resource::Knowledge(Box::new(Knowledge {
-            repo: REMOTE.into(),
-            ..Knowledge::default()
-        })),
         ResourceKey::ArchMap { .. } => Resource::ArchMap(Box::new(ArchMap {
             repo: REMOTE.into(),
             root: ROOT.into(),
@@ -90,7 +82,7 @@ fn each_repo_home_command_answers_not_available_yet() {
     let commands = vec![
         Command::KnowledgeEdit {
             remote: REMOTE.into(),
-            edit: KnowledgeEdit::Delete { id: "d-1".into() },
+            edit: KnowledgeEdit::FollowPart { id: "d-1".into() },
         },
         Command::MemoryProposal {
             remote: REMOTE.into(),

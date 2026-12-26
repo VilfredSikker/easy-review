@@ -24,6 +24,7 @@ mod flow_resource_tests;
 mod flow_wire_tests;
 mod github_sender_tests;
 mod hunks_tests;
+mod knowledge_resource_tests;
 mod log_resource_tests;
 mod pr_resource_tests;
 mod preview_tests;
@@ -105,6 +106,7 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         line_commits_cache: Arc::default(),
         log_cache: Default::default(),
         repo_findings: Default::default(),
+        knowledge_freshness: Arc::default(),
         session: Default::default(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),

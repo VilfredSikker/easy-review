@@ -9,6 +9,7 @@ pub struct Knowledge {
     pub pending: Vec<KnowledgePending>,
     pub stale_threshold_pct: u32,
     pub head: Option<String>,
+    pub damaged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -25,6 +26,29 @@ pub struct KnowledgeRow {
     pub edited: bool,
     pub follows_part: bool,
     pub freshness: Freshness,
+    pub changed_pct: u8,
+    pub approximate: bool,
+    pub unknown_reason: Option<String>,
+    pub new_files: Vec<String>,
+    pub most_changed: Vec<KnowledgeChangedFile>,
+    pub last_flag: Option<KnowledgeFlag>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeChangedFile {
+    pub path: String,
+    pub lines: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeFlag {
+    pub pending_id: String,
+    pub reason: String,
+    pub pr: Option<u64>,
+    pub run: Option<String>,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -55,6 +79,9 @@ pub struct KnowledgePending {
     pub kind: KnowledgePendingKind,
     pub body: Option<String>,
     pub reason: String,
+    pub pr: Option<u64>,
+    pub run: Option<String>,
+    pub from_contributor: bool,
     pub created_at: String,
 }
 
@@ -102,5 +129,8 @@ pub enum KnowledgeEdit {
     },
     Reject {
         pending_id: String,
+    },
+    SetThreshold {
+        pct: u8,
     },
 }

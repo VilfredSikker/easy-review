@@ -373,6 +373,7 @@ fn main() {
         line_commits_cache: Arc::default(),
         log_cache: Default::default(),
         repo_findings: Default::default(),
+        knowledge_freshness: Arc::default(),
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),

@@ -563,6 +563,13 @@ impl AppOwner {
         crate::memory_page::edit_memory(remote, edit)
     }
 
+    pub fn knowledge_root(&self, remote: &str) -> Option<String> {
+        lock(&self.published)
+            .repo_files
+            .get(remote)
+            .and_then(HeldRepoFiles::knowledge_root)
+    }
+
     pub fn activity_floor(&self, remote: &str) -> Option<String> {
         lock(&self.published)
             .repo_files

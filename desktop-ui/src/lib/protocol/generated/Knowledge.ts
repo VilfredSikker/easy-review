@@ -2,4 +2,4 @@
 import type { KnowledgePending } from "./KnowledgePending";
 import type { KnowledgeRow } from "./KnowledgeRow";
 
-export type Knowledge = { repo: string, docs: Array<KnowledgeRow>, pending: Array<KnowledgePending>, staleThresholdPct: number, head: string | null, };
+export type Knowledge = { repo: string, docs: Array<KnowledgeRow>, pending: Array<KnowledgePending>, staleThresholdPct: number, head: string | null, damaged: boolean, };

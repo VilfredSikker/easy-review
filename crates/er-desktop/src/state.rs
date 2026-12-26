@@ -36,6 +36,7 @@ pub struct DesktopState {
     pub line_commits_cache: LineCommitsCache,
     pub log_cache: er_service::LogCache,
     pub repo_findings: er_service::RepoFindingsCache,
+    pub knowledge_freshness: Arc<er_service::knowledge::resource::KnowledgeFreshness>,
     /// The desktop's writes to `session` and `panels`.
     pub session: SessionClock,
     /// How many times the live runs `jobs` lists have moved.
