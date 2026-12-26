@@ -21,6 +21,7 @@ export interface RepoRoute {
   trigger?: string;
   area?: string;
   run?: string;
+  filter?: string;
 }
 
 export type AppRoute =
@@ -110,7 +111,8 @@ export function href(route: AppRoute, resolve: Resolve): string {
     const part = route.page === "architecture" ? route.part : undefined;
     const doc = route.page === "knowledge" ? route.doc : undefined;
     const { trigger, area, run } = route.page === "activity" ? route : ({} as Partial<RepoRoute>);
-    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, trigger, area, run });
+    const filter = route.page === "knowledge" ? route.filter : undefined;
+    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, trigger, area, run, filter });
   }
   if (route.to === "settings") return resolve(id, encoded({ section: route.section }));
   return resolve(id, {});
@@ -148,6 +150,7 @@ function parseRepoRoute(page: RepoPage | undefined, { params, url }: LocationPar
     ...optional("doc", params.doc),
     ...optional("range", url.searchParams.get("range")),
     ...(page === "activity" ? activityQuery(url) : {}),
+    ...optional("filter", url.searchParams.get("filter")),
   };
 }
 

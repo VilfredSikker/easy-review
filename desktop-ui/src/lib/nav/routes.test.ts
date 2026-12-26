@@ -23,6 +23,7 @@ const variants: AppRoute[] = [
   { to: "repo", project: PROJECT, page: "knowledge", doc: AWKWARD },
   { to: "repo", project: PROJECT, page: "analytics", range: "30" },
   { to: "repo", project: PROJECT, page: "activity", trigger: "automatic", area: "map", run: "run-1" },
+  { to: "repo", project: PROJECT, page: "knowledge", doc: "storage-layer", filter: "aging" },
 ];
 
 function visit(path: string, routeId: string) {
@@ -47,6 +48,10 @@ describe("route round trip", () => {
     expect(href({ to: "repo", project: "northwind/ledger", page: "setup" }, resolve_route)).toBe(
       "/repo/northwind%2Fledger/setup",
     );
+  });
+
+  it("writes the filter for the knowledge page only", () => {
+    expect(href({ to: "repo", project: "ledger", page: "memory", filter: "aging" }, resolve_route)).toBe("/repo/ledger/memory");
   });
 
   it("is null for a route the app does not know and for a bad tab", () => {
