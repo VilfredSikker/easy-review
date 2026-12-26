@@ -309,6 +309,20 @@ describe("repo home as its own space", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("leaves Home for the active tab's page when its branch row is clicked, sending no open", async () => {
+    await onSidebarPr();
+    await page.keyboard.press("3");
+    await page.waitForURL(server.url("/pr/1/diff"));
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    const entries = await historyLength();
+    await page.locator('button[title="ledger"]').click();
+    await page.waitForURL(server.url("/pr/1/diff"));
+    expect(await historyLength()).toBe(entries + 1);
+    expect((await app.backend()).sent.filter((command) => command.kind === "open_local_branch")).toEqual([]);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("opens the active tab's pages on 1, 2 and 3 from Home, and Back returns to Home", async () => {
     await onOverview();
     await goHome("ledger");
@@ -323,16 +337,18 @@ describe("repo home as its own space", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
-  it("sends one open while a sidebar open loads, so the service never refuses a second", async () => {
+  it("sends a second sidebar open while one loads, and shows the later one with no error", async () => {
     await onSidebarPr();
     await goHome("ledger");
     await page.waitForURL(server.url("/repo/ledger/overview"));
     await page.evaluate(() => (Reflect.get(window, "__fakeControl") as { hold(): void }).hold());
     await sidebarPr().click({ modifiers: ["ControlOrMeta"] });
     await page.getByRole("button", { name: /Close ledger periods/ }).first().click({ modifiers: ["ControlOrMeta"] });
+    await page.waitForFunction(() =>
+      (Reflect.get(window, "__fakeBackend") as { sent: { kind: string }[] }).sent.filter((command) => command.kind === "open_pr_review").length === 2,
+    );
     await page.evaluate(() => (Reflect.get(window, "__fakeControl") as { release(): void }).release());
-    await page.waitForURL(server.url("/pr/2/overview"));
-    expect(await opens()).toBe(1);
+    await page.waitForURL(server.url("/pr/3/overview"));
     expect(await movedToast().count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);

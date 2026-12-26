@@ -748,20 +748,18 @@
     if (landed && (route === "inbox" || route === "repo")) await openActiveTab(nav);
   }
 
-  const opening = $derived(pendingPrKey !== null || pendingBranchKey !== null);
-
   function isBranchShown(project: ProjectView, name: string): boolean {
     return activeTab?.branch === name && activeTab?.repo_root === project.root_path;
   }
 
   async function openBranch(project: ProjectView, name: string, e: MouseEvent) {
     const projectId = project.id;
-    if (opening) return;
     if (onRepoHome && isBranchShown(project, name)) {
       await openActiveTab(nav);
       return;
     }
     const branchKey = `${projectId}:${name}`;
+    if (pendingBranchKey === branchKey) return;
     pendingBranchKey = branchKey;
     try {
       await yieldForPendingPaint();
@@ -785,7 +783,6 @@
   async function openPr(project: ProjectView, prNumber: number, headRef: string, e: MouseEvent, hint?: PrInfo) {
     // Clear any pending hover-prefetch timer for this PR — the click supersedes it.
     cancelPrPrefetch(project.id, prNumber);
-    if (opening) return;
     if (onRepoHome && isPrShownInTab(project, { number: prNumber, head_ref: headRef }, activeTab)) {
       await openActiveTab(nav);
       return;
@@ -828,7 +825,7 @@
   async function openPrIn(project: ProjectView, prNumber: number, replace: boolean, hint?: PrInfo) {
     const projectId = project.id;
     const prKey = `${projectId}:${prNumber}`;
-    if (opening) return;
+    if (pendingPrKey === prKey) return;
     pendingPrKey = prKey;
     try {
       await yieldForPendingPaint();
