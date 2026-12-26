@@ -10,6 +10,7 @@ import {
   isReviewPage,
   isTabRoute,
   parseRoute,
+  reviewPageAvailable,
   type AppRoute,
   type Query,
   type RepoPage,
@@ -31,6 +32,7 @@ export interface NavigatorDeps {
   afterNavigate: (callback: () => void) => void;
   resolve: Resolve;
   tabs?: () => Tabs | null;
+  features?: () => { readonly viewTour?: boolean } | null;
 }
 
 export interface Navigator {
@@ -45,6 +47,7 @@ export interface Navigator {
   lastRepoPage(project: string): RepoPage;
   tabRoute(row: TabRow): TabRoute;
   activeTab(): TabRow | null;
+  pageAvailable(page: ReviewPageName): boolean;
 }
 
 export const [getNavigator, setNavigator] = createContext<Navigator>();
@@ -157,5 +160,6 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
     lastRepoPage: (project) => repoPages.get(project) ?? "overview",
     tabRoute,
     activeTab,
+    pageAvailable: (page) => reviewPageAvailable(page, deps.features?.()),
   };
 }

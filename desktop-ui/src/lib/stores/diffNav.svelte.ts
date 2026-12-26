@@ -1,5 +1,4 @@
 import { tick } from "svelte";
-import { SvelteMap } from "svelte/reactivity";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import { nextPillarId, pillarOrder } from "$lib/tourModel";
 import type { FileView } from "$lib/pageTypes";
@@ -26,6 +25,7 @@ export interface DiffNavigator {
   /** The file under the reading line, which `r` marks; null over a pillar header. */
   getVisibleFilePath?(): string | null;
   getActivePillarId?(): string | null;
+  releaseFile?(): void;
 }
 
 function domFlash(id: string): void {
@@ -43,18 +43,9 @@ export class DiffNavStore {
   private nav: DiffNavigator | null = null;
   /** Set by scrollToFile/scrollToHunk to override the next snapshot-key restore. */
   pendingScrollPx: number | null = null;
-  #pending = new SvelteMap<"file", PendingFile>();
+  pendingFile = $state.raw<PendingFile | null>(null);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping nothing draws; reactive, an attach that aims would depend on its own write
   #actedOn = new Map<TabKey, string>();
-
-  get pendingFile(): PendingFile | null {
-    return this.#pending.get("file") ?? null;
-  }
-
-  set pendingFile(next: PendingFile | null) {
-    if (next === null) this.#pending.delete("file");
-    else this.#pending.set("file", next);
-  }
 
   aimAtFile(tab: TabKey, path: string): void {
     if (this.#actedOn.get(tab) === path) return;
@@ -83,6 +74,7 @@ export class DiffNavStore {
   async scrollToFile(path: string): Promise<void> {
     this.pendingFile = null;
     if (!this.nav) return;
+    this.nav.releaseFile?.();
     const model = this.nav.getModel();
     if (model) {
       const row = model.fileStartRow.get(path);

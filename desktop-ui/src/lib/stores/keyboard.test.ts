@@ -168,7 +168,6 @@ const list = {
   },
 } as unknown as DiffListState;
 mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
-mock.module("./reviewPageAvailability.svelte", () => ({ reviewPageIsAvailable: () => true }));
 const nav = {
   get current() {
     return state.route;
@@ -176,6 +175,7 @@ const nav = {
   go: async (route: { to: string }) => {
     calls.push(`nav.go:${route.to}`);
   },
+  pageAvailable: () => true,
 } as unknown as Navigator;
 mock.module("./quickExport", () => ({ copyReviewExport: log("copyReviewExport") }));
 mock.module("./arena.svelte", () => ({

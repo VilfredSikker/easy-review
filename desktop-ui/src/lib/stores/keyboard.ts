@@ -20,7 +20,6 @@ import { rightRail } from "$lib/stores/rightRail.svelte";
 import type { Navigator } from "$lib/nav/navigator";
 import type { ReviewPageName } from "$lib/nav/routes";
 import { showPage, shownReviewPage } from "$lib/nav/entryPoints";
-import { reviewPageIsAvailable } from "./reviewPageAvailability.svelte";
 import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
 import { isAppShortcutAction, isMenuOwnedKey, type AppShortcutAction } from "$lib/menuOwnedKeys";
@@ -348,7 +347,7 @@ function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListSta
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
   const page = REVIEW_PAGE_KEYS[e.key];
-  if (page && reviewPageIsAvailable(page)) {
+  if (page && nav.pageAvailable(page)) {
     e.preventDefault();
     void showPage(nav, page);
     return;

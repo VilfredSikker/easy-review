@@ -158,6 +158,27 @@ describe("pages and the URL", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("leaves Settings for the tab the reader clicks", async () => {
+    await onDiff();
+    await openSettings();
+    await page.getByText("northwind invoices").first().click();
+    await page.waitForURL(server.url("/pr/2/overview"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("opens a Settings section from a panel action, and its Back button returns to the review", async () => {
+    await onDiff();
+    await page.getByRole("tab", { name: /Risks/ }).first().click();
+    await page.getByRole("button", { name: /Edit risk rules/ }).click();
+    await page.waitForURL(server.url("/settings/risk-rules"));
+    await page.locator("#settings-risk-rules").waitFor();
+    await page.waitForFunction(() => document.getElementById("settings-risk-rules") !== null);
+    expect(await sectionInView("settings-risk-rules")).toBe(true);
+    await page.getByRole("button", { name: "‹ Back to review" }).click();
+    await page.waitForURL(server.url("/pr/1/diff"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("opens Export from its shortcut and the Log from the palette, and each Back button returns", async () => {
     await onDiff();
     await page.keyboard.press("ControlOrMeta+Shift+E");

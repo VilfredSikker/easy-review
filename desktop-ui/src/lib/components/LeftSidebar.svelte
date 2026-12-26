@@ -733,11 +733,12 @@
 
   const { schedulePrPrefetch, scheduleRemotePrPrefetch, cancelPrPrefetch } = createPrPrefetch();
 
-  async function leaveInboxFor(open: () => Promise<void>, alreadyShown = false): Promise<void> {
+  async function leaveAreaFor(open: () => Promise<void>, alreadyShown = false): Promise<void> {
     const before = tabsResource.activeKey;
     await open();
     const landed = alreadyShown || tabsResource.activeKey !== before;
-    if (landed && nav.current?.to === "inbox") await openActiveTab(nav);
+    const area = nav.current?.to;
+    if (landed && (area === "inbox" || area === "settings")) await openActiveTab(nav);
   }
 
   async function openBranch(projectId: string, name: string, e: MouseEvent) {
@@ -746,7 +747,7 @@
     pendingBranchKey = branchKey;
     try {
       await yieldForPendingPaint();
-      await leaveInboxFor(() =>
+      await leaveAreaFor(() =>
         app.cmd("open_local_branch", {
           projectId,
           name,
@@ -769,7 +770,7 @@
     const tabs = tabsResource.tabs;
     const existing = findPrTab(project, prNumber, tabs);
     if (existing) {
-      await leaveInboxFor(async () => {
+      await leaveAreaFor(async () => {
         if (!existing.is_active) await app.cmd("select_tab", { idx: existing.idx });
       }, true);
       return;
@@ -805,7 +806,7 @@
       await yieldForPendingPaint();
       const parts = project.remote_only ? remoteParts(project) : null;
       if (project.remote_only && !parts) return;
-      await leaveInboxFor(() =>
+      await leaveAreaFor(() =>
         parts
           ? app.cmd("open_remote_pr", { owner: parts.owner, repo: parts.repo, number: prNumber, replace })
           : app.cmd("open_pr_review", { projectId, prNumber, replace, hint: hint ? buildPrHint(hint) : undefined }),

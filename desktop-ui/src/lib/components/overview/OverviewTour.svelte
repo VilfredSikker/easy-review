@@ -12,9 +12,10 @@
 
   interface Props {
     tour?: TourView | null;
+    onpillar?: (id: string) => void;
   }
 
-  const { tour: tourOverride }: Props = $props();
+  const { tour: tourOverride, onpillar }: Props = $props();
   const tour = $derived(tourOverride !== undefined ? tourOverride : (pageView.current?.tour ?? null));
   const pillars = $derived(tour?.available ? tour.pillars : []);
   const age = $derived(tour?.createdAt ? shortAge(tour.createdAt) : "");
@@ -86,6 +87,7 @@
           data-testid="overview-tour-row"
           href={tourHref(pillar.id)}
           aria-disabled={!tourAvailable}
+          onclick={() => onpillar?.(pillar.id)}
         >
           <span class="mono text-[11px] text-fg-3">{i + 1} / {pillars.length}</span>
           <span class="min-w-0">
