@@ -19,6 +19,8 @@ const base = {
   selectable: true,
   onSelectCommit: noop,
   onAllChanges: noop,
+  open: true,
+  onToggle: noop,
   reviewedCount: 3,
   totalCount: 10,
 };
@@ -67,5 +69,12 @@ export const MarkLinesOn: Story = {
     scopeLabel: "PR Diff",
     markLines: true,
     onMarkLines: noop,
+  },
+};
+
+export const Collapsed: Story = {
+  args: {
+    ...CommitSelected.args,
+    open: false,
   },
 };

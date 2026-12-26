@@ -22,6 +22,8 @@
     totalCount: number;
     onSelectCommit: (sha: string) => void;
     onAllChanges: () => void;
+    open: boolean;
+    onToggle: () => void;
     /** Mark lines state and setter; default to the saved view preference, so
      *  the host only passes them to override it (stories). */
     markLines?: boolean;
@@ -41,10 +43,14 @@
     totalCount,
     onSelectCommit,
     onAllChanges,
+    open,
+    onToggle,
     markLines,
     onMarkLines,
   }: Props = $props();
 
+  const listId = $props.id();
+  const selectedIndex = $derived(commits.findIndex((c) => c.sha === selectedSha));
   const markOn = $derived(markLines ?? app.markLines);
   function toggleMarkLines() {
     if (onMarkLines) onMarkLines(!markOn);
@@ -77,7 +83,34 @@
     </button>
 
     <div class="flex items-center justify-between px-2 pt-2 pb-[2px] text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted">
-      <span>Commits {commits.length}</span>
+      <button
+        type="button"
+        class="flex min-w-0 items-center gap-1.5 uppercase tracking-[0.06em] hover:text-fg-2"
+        aria-expanded={open}
+        aria-controls={listId}
+        onclick={onToggle}
+      >
+        <svg
+          width="8"
+          height="8"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          class="shrink-0 transition-transform motion-reduce:transition-none"
+          class:rotate-90={open}
+          aria-hidden="true"
+        >
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+        <span>Commits {commits.length}</span>
+        {#if !open && selectedIndex >= 0}
+          <span class="flex items-center gap-1 normal-case tracking-normal font-normal" style="--cc: {commitColorVar(selectedIndex)}" data-testid="selected-commit">
+            <span class="w-2 h-2 rounded-full bg-[var(--cc)]" aria-hidden="true"></span>
+            <span class="mono text-[var(--cc)]">{commits[selectedIndex].sha.slice(0, 7)}</span>
+          </span>
+        {/if}
+      </button>
       <button
         type="button"
         class="toggle"
@@ -90,7 +123,7 @@
       </button>
     </div>
 
-    <div class="grid gap-[2px] max-h-[240px] overflow-y-auto">
+    <div id={listId} class="grid gap-[2px] max-h-[240px] overflow-y-auto" hidden={!open}>
       {#each commits as commit, i (commit.sha)}
         {@const on = commit.sha === selectedSha}
         {@const stat = commitDiffstat(commit)}
