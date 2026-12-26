@@ -14,6 +14,36 @@ pub struct RepoAnalytics {
     pub dismissed_by_category: Vec<CategoryDismissals>,
     #[ts(type = "number")]
     pub unreadable_buckets: u64,
+    pub memory_helping: MemoryHelping,
+    pub by_part: Vec<PartFindings>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct MemoryHelping {
+    #[ts(type = "number")]
+    pub proposals_kept: u64,
+    #[ts(type = "number")]
+    pub proposals_rejected: u64,
+    #[ts(type = "number")]
+    pub reviews_recorded: u64,
+    #[ts(type = "number")]
+    pub reviews_with_memory: u64,
+    #[ts(type = "number")]
+    pub reviews_with_out_of_date_doc: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PartFindings {
+    pub part: String,
+    pub label: String,
+    #[ts(type = "number")]
+    pub prs: u64,
+    #[ts(type = "number")]
+    pub findings: u64,
+    #[ts(type = "number")]
+    pub kept: u64,
+    #[ts(type = "number")]
+    pub dismissed: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

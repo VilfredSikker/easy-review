@@ -1,6 +1,5 @@
 use er_protocol::{
-    Command, ErErrorKind, KnowledgeEdit, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey,
-    ResourceVersion,
+    Command, ErErrorKind, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
 };
 use er_service::test_support::er_store;
 
@@ -58,10 +57,6 @@ fn each_repo_home_command_answers_not_available_yet() {
     let dir = ReviewFlowTestDir::new();
     let state = review_flow_test_state(&dir);
     let commands = vec![
-        Command::KnowledgeEdit {
-            remote: REMOTE.into(),
-            edit: KnowledgeEdit::FollowPart { id: "d-1".into() },
-        },
         Command::RefreshKnowledge {
             remote: REMOTE.into(),
             root: ROOT.into(),

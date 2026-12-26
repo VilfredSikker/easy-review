@@ -202,7 +202,7 @@ fn mark_as_checked_stamps_the_default_branch_head() {
 }
 
 #[test]
-fn an_edit_of_a_missing_doc_is_not_found_and_following_a_part_is_not_available() {
+fn an_edit_or_a_follow_of_a_missing_doc_is_not_found() {
     let ledger = ledger();
     in_storage(&ledger, |state| {
         fetch(state, &ledger.root);
@@ -221,6 +221,6 @@ fn an_edit_of_a_missing_doc_is_not_found_and_following_a_part_is_not_available()
         let follow = send(KnowledgeEdit::FollowPart { id: "d-1".into() });
 
         assert_eq!(missing.kind, ErErrorKind::NotFound);
-        assert_eq!(follow.kind, ErErrorKind::Unsupported);
+        assert_eq!(follow.kind, ErErrorKind::NotFound);
     });
 }
