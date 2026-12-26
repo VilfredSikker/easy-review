@@ -18,6 +18,7 @@ beforeAll(async () => {
     cacheDir: join(tmpdir(), "er-flat-diff-vite"),
     logLevel: "silent",
     server: { port: 0, strictPort: false, hmr: false },
+    optimizeDeps: { entries: ["browser-tests/flatDiff/index.html", "src/lib/highlightWorker.ts"] },
   });
   await server.listen();
   browser = await chromium.launch({ headless: true });

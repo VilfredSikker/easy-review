@@ -31,6 +31,7 @@ beforeAll(async () => {
     cacheDir: join(tmpdir(), "er-review-pages-vite"),
     logLevel: "silent",
     server: { port: 0, strictPort: false, hmr: false },
+    optimizeDeps: { entries: ["browser-tests/reviewPages/index.html", "src/lib/highlightWorker.ts"] },
   });
   await server.listen();
   browser = await chromium.launch({ headless: true });
@@ -70,8 +71,10 @@ async function press(key: string) {
 }
 
 async function landOn(key: string, target: "tour" | "diff") {
-  await frames();
-  await drive((h) => h.hold());
+  await drive((h) => {
+    h.hold();
+    window.addEventListener("keydown", () => void h.frames.splice(0), { capture: true, once: true });
+  });
   await press(key);
   await page.waitForTimeout(150);
   const held = await frames();
