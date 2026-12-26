@@ -12,12 +12,19 @@ Route every modal through [`ui/ModalShell.svelte`](ui/ModalShell.svelte). It own
 
 The browser pane never creates, hides or destroys a page for a modal. [`BrowserView.svelte`](BrowserView.svelte) attaches its tab's page once and presents the pane's bounds, at most once per frame; the desktop decides what is shown.
 
-## `$effect`
+## No new `$effect`
 
-- Track **one dependency** per effect (`open`, `visible`). Read unstable prop callbacks outside the body: `onClose={close}` is fine, `onClose={() => …}` read in the body is not.
-- Wrap writes to external stores and overlay acquires in **`untrack()`**. An effect that reads the state it writes depends on its own side effect and reschedules itself: for [`diffFileCollapse.svelte.ts`](../stores/diffFileCollapse.svelte.ts) it wedges Svelte's reactive flush, so chevrons, checkboxes and sticky headers stop updating until remount. The collapse mutators untrack internally so callers need not; `ModalShell` untracks acquire/register for the same reason.
-- `onMount`/`onDestroy` for one-time global listeners, `$effect` when dependencies change. Always clean up: `removeEventListener`, `clearInterval`, `clearTimeout`, abort flags, `ResizeObserver.disconnect`.
-- Keep non-reactive stacks/maps for modal ids and dismiss callbacks; `$state` only what renders.
+`er/no-effect` makes `$effect` a lint error, and its scope in `desktop-ui/eslint.config.js` widens one PR at a time (ADR 0161, ADR 0038). Do not write a new one in a component it does not cover yet. Use what matches the job:
+
+- A value computed from other values is `$derived`.
+- A reaction to something the reader or the service did is the event handler or callback: `onAccept` on the resource store, `afterNavigate` on the Navigator.
+- Work that needs a DOM node is an attachment (`{@attach}`), which returns its own cleanup.
+- An external source that should be live only while read is `createSubscriber`.
+- One-time setup and teardown is `onMount`/`onDestroy`.
+
+A site with no other way carries `// eslint-disable-next-line er/no-effect -- <why>` and is listed in the effect ledger in ADR 0161.
+
+The reactive trap the old effects had applies to attachments and `$derived` too: a run that reads the state it writes depends on its own side effect and reschedules itself. Wrap external writes and overlay acquires in **`untrack()`**. For [`diffFileCollapse.svelte.ts`](../stores/diffFileCollapse.svelte.ts) a missed one wedges Svelte's flush, so chevrons, checkboxes and sticky headers stop updating until remount; its mutators untrack internally, and `ModalShell` untracks acquire and register for the same reason. Keep non-reactive stacks and maps for modal ids and dismiss callbacks; `$state` only what renders.
 
 ## State traps
 

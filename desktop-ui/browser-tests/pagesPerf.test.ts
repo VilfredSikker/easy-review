@@ -4,6 +4,9 @@ import { builtDist, openApp, serveDist, tourModeSendCount, type AppPage, type Di
 
 type Kind = "tour" | "diff";
 
+const TIMING_BUDGET = { p95Ms: 50, frames: 2, switchesOverFrames: 2, longTasks: 0 };
+const ENFORCE_TIMINGS = process.env.ER_PERF_TIMINGS === "1";
+
 interface Frame {
   t: number;
   path: string;
@@ -201,11 +204,15 @@ describe("the Tour and Diff pages on the built app", () => {
     const setMode = during.filter((r) => r.command === "set_diff_mode");
     const { mounts } = await probe();
     const ms = switches.map((s) => s.ms);
+    const timings = {
+      p95Ms: p95(ms),
+      switchesOverFrames: switches.filter((s) => s.frames > TIMING_BUDGET.frames).length,
+      longTasks: switches.reduce((n, s) => n + s.longTasks, 0),
+    };
+    console.info(JSON.stringify({ perf_pages_timings: timings, budget: TIMING_BUDGET, enforced: ENFORCE_TIMINGS }));
     console.info(JSON.stringify({
       c5_frames: switches.map((s) => s.frames),
       c5_ms: ms.map((m) => Math.round(m * 10) / 10),
-      c5_p95_ms: p95(ms),
-      c5_long_tasks: switches.reduce((n, s) => n + s.longTasks, 0),
       c5_hidden_keys: switches.map((s) => s.hiddenKeys),
       c5_shown_keys: switches.map((s) => s.shownKeys),
       c5_mounts: mounts,
@@ -219,6 +226,11 @@ describe("the Tour and Diff pages on the built app", () => {
     expect(setMode).toEqual([]);
     expect(switches.map((s) => s.wrong)).toEqual(Array(20).fill(0));
     expect(app.errors).toEqual([]);
+    if (ENFORCE_TIMINGS) {
+      expect(timings.p95Ms).toBeLessThanOrEqual(TIMING_BUDGET.p95Ms);
+      expect(timings.switchesOverFrames).toBeLessThanOrEqual(TIMING_BUDGET.switchesOverFrames);
+      expect(timings.longTasks).toBeLessThanOrEqual(TIMING_BUDGET.longTasks);
+    }
   }, 180_000);
 
   it("leaves the Overview holding no hunks and no browser annotations after the Diff was shown", async () => {
