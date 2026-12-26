@@ -62,6 +62,8 @@ fn review_comment(id: u64, author: &str, body: &str) -> GitHubComment {
         updated_at: String::new(),
         diff_hunk: None,
         outdated: false,
+        reactions: None,
+        author_association: None,
     }
 }
 

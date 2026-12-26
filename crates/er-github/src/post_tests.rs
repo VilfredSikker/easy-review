@@ -173,7 +173,7 @@ fn a_failed_thread_read_fails_the_bundle() {
 fn threads_past_the_first_page_are_read() {
     let page = |id: u64, next: &str| {
         format!(
-            r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{{next}"nodes":[{{"isResolved":true,"isOutdated":false,"comments":{{"nodes":[{{"databaseId":{id}}}]}}}}]}}}}}}}}}}"#
+            r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{{next}"nodes":[{{"isResolved":true,"isOutdated":false,"comments":{{"nodes":[{{"fullDatabaseId":"{id}"}}]}}}}]}}}}}}}}}}"#
         )
     };
     let first = page(1, r#""pageInfo":{"hasNextPage":true,"endCursor":"CUR"},"#);
