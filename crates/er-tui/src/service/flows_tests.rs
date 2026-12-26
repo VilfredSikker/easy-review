@@ -216,9 +216,9 @@ fn the_flow_rows_cancel_and_decline() {
         flow_until(&mut shell, "triage runs", |live| {
             live.flow.state == FlowState::Triaging
         });
+        shell.told.clear();
         choose(&mut shell, 'a', "Cancel review");
-        settle(&mut shell, |shell| notice(shell) != "Review started");
-        assert_eq!(notice(&shell), "Review stopping");
+        settle(&mut shell, |shell| told(shell, "Review stopping"));
         open_gate(&agent.first);
         let over = |shell: &Shell| live(shell).is_none_or(|live| !live.draining);
         assert!(
