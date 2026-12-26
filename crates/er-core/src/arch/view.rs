@@ -1,5 +1,5 @@
 use super::facts::{ArchFacts, Part, Target};
-use super::graph::{top, Graph};
+use super::graph::{full_id, top, Graph};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +86,15 @@ fn layer_of(facts: &ArchFacts, graph: &Graph, part: &Part) -> (usize, String) {
         return (rank, name);
     }
     (declared(&part.layer), part.layer.clone())
+}
+
+#[must_use]
+pub fn part_paths(facts: &ArchFacts) -> BTreeMap<String, Vec<String>> {
+    facts
+        .parts
+        .iter()
+        .map(|part| (full_id(facts, part), part.paths.clone()))
+        .collect()
 }
 
 #[must_use]

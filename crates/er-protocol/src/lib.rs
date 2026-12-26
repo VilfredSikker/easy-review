@@ -39,7 +39,7 @@ pub use activity::{
 };
 pub use analytics::{
     AnalyticsFlow, CategoryDismissals, DepthReviewCount, FindingDecisions, FlowReviewCount,
-    KindStats, RepoAnalytics, TimeToDecide,
+    KindStats, MemoryHelping, PartFindings, RepoAnalytics, TimeToDecide,
 };
 pub use annotations::{
     AiAnnotations, Annotations, Checklist, ChecklistItem, DetachedItem, Diagram, DiagramPreset,
@@ -50,8 +50,8 @@ pub use annotations::{
     TriageSensitiveReason,
 };
 pub use arch::{
-    ArchEdge, ArchFinding, ArchFindingKind, ArchMap, ArchOverlay, ArchPart, ArchPrChoice,
-    ArchRuntime,
+    ArchCompare, ArchEdge, ArchFinding, ArchFindingKind, ArchLayerMove, ArchMap, ArchOverlay,
+    ArchPart, ArchPrChoice, ArchRuntime,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,

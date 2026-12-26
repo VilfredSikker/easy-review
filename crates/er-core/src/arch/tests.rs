@@ -7,6 +7,8 @@ const DECLARED: &str = include_str!("fixtures/declared.er-arch.json");
 const DECLARED_LABELS: &str = include_str!("fixtures/declared.labels.json");
 const INFERRED: &str = include_str!("fixtures/inferred.er-arch.json");
 const INFERRED_LABELS: &str = include_str!("fixtures/inferred.labels.json");
+const RELEASE: &str = include_str!("fixtures/release.er-arch.json");
+const MAIN: &str = include_str!("fixtures/main.er-arch.json");
 const PINNED_EXTRACTOR: &str = "2026.12.25.1";
 
 fn parsed(json: &str) -> ArchFacts {
@@ -86,7 +88,7 @@ fn the_findings_match_what_the_map_page_labels_on_the_same_facts() {
 
 #[test]
 fn the_fixtures_come_from_the_pinned_extractor() {
-    for json in [DECLARED, INFERRED] {
+    for json in [DECLARED, INFERRED, RELEASE, MAIN] {
         assert_eq!(parsed(json).extractor_version, PINNED_EXTRACTOR);
     }
 }
@@ -271,6 +273,15 @@ fn parts_come_by_layer_with_their_file_counts() {
 }
 
 #[test]
+fn part_paths_are_keyed_by_the_full_part_id() {
+    let paths = part_paths(&parsed(DECLARED));
+    assert_eq!(paths["billing/invoices"], ["src/invoices/**"]);
+    assert_eq!(paths["web"], ["src/web/**"]);
+    assert!(!paths.contains_key("invoices"));
+    assert_eq!(paths.len(), parts(&parsed(DECLARED)).len());
+}
+
+#[test]
 fn links_sum_the_references_between_two_parts() {
     let links = links(&parsed(CHANGE_FACTS));
     assert!(links.contains(&link("ledger", "core", 2)));
@@ -359,4 +370,53 @@ fn paths_outside_every_part_touch_nothing() {
     assert!(found.touched.is_empty());
     assert!(found.importing.is_empty());
     assert_eq!(found.unowned, 1);
+}
+
+#[test]
+fn main_against_release_names_parts_layers_links_and_bypasses_that_moved() {
+    let found = compare(&parsed(RELEASE), &parsed(MAIN));
+    assert_eq!(found.parts_added, ["audit"]);
+    assert_eq!(found.parts_removed, ["reports"]);
+    assert_eq!(
+        found.layer_moves,
+        [LayerMove {
+            part: "core".into(),
+            from: "Core".into(),
+            to: "Adapters".into(),
+        }]
+    );
+    let ends = |list: &[PartLink]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|l| (l.from.clone(), l.to.clone()))
+            .collect()
+    };
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+            .collect()
+    };
+    assert_eq!(
+        ends(&found.new_links),
+        pairs(&[("audit", "store"), ("web", "audit"), ("web", "x-disk")])
+    );
+    assert_eq!(
+        ends(&found.gone_links),
+        pairs(&[
+            ("ledger", "x-disk"),
+            ("reports", "core"),
+            ("web", "reports")
+        ])
+    );
+    assert_eq!(found.new_bypasses, [link("web", "x-disk", 1)]);
+    assert_eq!(found.gone_bypasses, [link("ledger", "x-disk", 1)]);
+    assert!(found.new_links.iter().all(|l| l.references > 0));
+}
+
+#[test]
+fn a_map_compared_with_itself_has_no_differences() {
+    assert!(compare(&parsed(MAIN), &parsed(MAIN)).is_empty());
+    assert!(compare(&parsed(DECLARED), &parsed(DECLARED)).is_empty());
+    let reversed = compare(&parsed(MAIN), &parsed(RELEASE));
+    assert_eq!(reversed.parts_added, ["reports"]);
+    assert_eq!(reversed.parts_removed, ["audit"]);
 }

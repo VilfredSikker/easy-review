@@ -4,6 +4,8 @@ import type { DepthReviewCount } from "./DepthReviewCount";
 import type { FindingDecisions } from "./FindingDecisions";
 import type { FlowReviewCount } from "./FlowReviewCount";
 import type { KindStats } from "./KindStats";
+import type { MemoryHelping } from "./MemoryHelping";
+import type { PartFindings } from "./PartFindings";
 import type { TimeToDecide } from "./TimeToDecide";
 
-export type RepoAnalytics = { reviews_by_flow: Array<FlowReviewCount>, reviews_by_depth: Array<DepthReviewCount>, by_kind: Array<KindStats>, findings: FindingDecisions, time_to_decide: TimeToDecide, dismissed_by_category: Array<CategoryDismissals>, unreadable_buckets: number, };
+export type RepoAnalytics = { reviews_by_flow: Array<FlowReviewCount>, reviews_by_depth: Array<DepthReviewCount>, by_kind: Array<KindStats>, findings: FindingDecisions, time_to_decide: TimeToDecide, dismissed_by_category: Array<CategoryDismissals>, unreadable_buckets: number, memory_helping: MemoryHelping, by_part: Array<PartFindings>, };

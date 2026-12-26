@@ -1,4 +1,5 @@
 mod central;
+mod compare;
 mod facts;
 mod glob;
 mod graph;
@@ -12,13 +13,15 @@ mod view;
 mod tests;
 
 pub use central::CentralPart;
+pub use compare::{compare, Comparison, LayerMove};
 pub use facts::{ArchError, ArchFacts, FORMAT};
 pub use graph::Direction;
 pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
 pub use view::{
-    links, parts, parts_for_paths, pr_change, PartLink, PartView, PathParts, PrChange, TouchedPart,
+    links, part_paths, parts, parts_for_paths, pr_change, PartLink, PartView, PathParts, PrChange,
+    TouchedPart,
 };
 
 use graph::Graph;

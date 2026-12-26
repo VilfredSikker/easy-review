@@ -5,11 +5,11 @@ use er_protocol::{ArchPrChoice, ErError, ErErrorKind, Resource, ResourceKey};
 use er_service::app_records::sidebar::PrInfo;
 use er_service::app_records::SidebarOwner;
 use er_service::arch::resource::{
-    arch_map, overlay_point, overlay_target, OverlayKey, PartDoc, PrTip, PrTipOwned, Wake,
+    arch_map, overlay_point, overlay_target, release_here, CompareError, OverlayKey, PartDoc,
+    PrTip, PrTipOwned, Wake,
 };
 use er_service::arch::ArchError;
 
-use super::host::not_available_yet;
 use super::Watched;
 use crate::state::DesktopState;
 
@@ -57,6 +57,9 @@ fn docs(desktop: &DesktopState, remote: &str, root: &str) -> Vec<PartDoc> {
 
 fn choices(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Vec<ArchPrChoice>) {
     desktop.arch.hold_root(remote, root);
+    desktop
+        .arch
+        .see_release(remote, release_here(&*desktop.ports.git, root));
     let prs = open_prs(desktop, remote);
     let heads: Vec<&str> = prs.iter().map(|pr| pr.head_oid.as_str()).collect();
     let here = desktop.arch.heads_here(&*desktop.ports.git, root, &heads);
@@ -92,6 +95,7 @@ pub fn map(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Resource) 
     value.extracting = held.extracting;
     value.error = held.error.or(value.error);
     value.prs = prs;
+    (value.release, value.compare) = desktop.arch.release_held(remote, value.commit.as_deref());
     (version, Resource::ArchMap(Box::new(value)))
 }
 
@@ -205,6 +209,17 @@ fn import_error(error: ArchError) -> ErError {
     }
 }
 
-pub fn compare(_desktop: &DesktopState, _root: &str, _other_ref: &str) -> Result<(), ErError> {
-    Err(not_available_yet("map compare"))
+pub fn compare(desktop: &DesktopState, root: &str, other_ref: &str) -> Result<(), ErError> {
+    let remote = remote_of(desktop, root)?;
+    desktop
+        .arch
+        .compare(&*desktop.ports.git, &remote, root, other_ref, wake(desktop))
+        .map_err(|error| ErError {
+            kind: match error {
+                CompareError::NoRelease => ErErrorKind::NotFound,
+                CompareError::NotTheRelease { .. } => ErErrorKind::Invalid,
+            },
+            message: error.to_string(),
+        })?;
+    Ok(())
 }

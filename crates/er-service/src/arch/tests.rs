@@ -55,7 +55,12 @@ impl World {
     }
 
     fn map_of(&self, commit: &str) -> PathBuf {
+        self.map_with(commit, |_| {})
+    }
+
+    fn map_with(&self, commit: &str, change: impl FnOnce(&mut Value)) -> PathBuf {
         let mut map: Value = serde_json::from_str(FIXTURE).unwrap();
+        change(&mut map);
         map["repo"]["commit"] = Value::from(commit);
         map["extractor"]["sha"] = Value::from(ArchRunner::extractor_sha());
         map["warnings"] = serde_json::json!(["one"]);
@@ -237,6 +242,139 @@ fn an_import_is_validated_stored_and_journaled() {
         Err(ArchError::NotGithub(_))
     ));
     assert_eq!(map_entries(&world).len(), 1);
+}
+
+const LATER: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
+fn invoices_doc(repo: &crate::knowledge::KnowledgeRepo<'_>, title: &str) -> String {
+    let new = crate::knowledge::NewDoc {
+        title: title.to_string(),
+        body: "Invoices post to the ledger once a day.".to_string(),
+        routes: vec!["src/invoices/**".to_string()],
+        part: Some("billing/invoices".to_string()),
+        follows_part: true,
+        source: er_core::knowledge::KnowledgeSource::Map,
+        commit: None,
+    };
+    repo.create_doc(crate::activity::user("knowledge_test"), new)
+        .unwrap()
+        .value
+}
+
+fn rename_invoices(map: &mut Value) {
+    for part in map["parts"].as_array_mut().unwrap() {
+        if part["id"] == "invoices" {
+            part["paths"] = serde_json::json!(["src/billing/invoices/**"]);
+        }
+    }
+}
+
+fn knowledge_entries(world: &World, kind: &str) -> Vec<ActivityEntry> {
+    world
+        .entries()
+        .into_iter()
+        .filter(|entry| entry.area == ActivityArea::Knowledge && entry.change.kind == kind)
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_renamed_part_path_moves_a_following_doc_and_leaves_an_edited_one_until_followed_again() {
+    use crate::knowledge::parts::{PART_FOLLOWED, ROUTES_FOLLOWED};
+    use crate::knowledge::{DocEdit, KnowledgeEditError, KnowledgeRepo};
+
+    let world = World::new();
+    let repo = KnowledgeRepo::new(&world.store, "northwind", "ledger");
+    let follower = invoices_doc(&repo, "Invoices");
+    let edited = invoices_doc(&repo, "Invoices by hand");
+    let refused = repo.follow_part(crate::activity::user("knowledge_test"), &edited);
+    assert!(matches!(refused, Err(KnowledgeEditError::Refused(_))));
+    repo.edit_doc(
+        crate::activity::user("knowledge_test"),
+        &edited,
+        DocEdit {
+            title: "Invoices by hand".to_string(),
+            body: "Invoices post to the ledger at noon.".to_string(),
+            routes: vec!["src/invoices/**".to_string()],
+        },
+    )
+    .unwrap();
+
+    let bin = world.path("bin");
+    let map = world.map_with(LATER, rename_invoices);
+    fake_node(&bin, &format!("cp '{}' \"$out\"", map.display()));
+    let runner = world.runner(&bin, TIMEOUT);
+    let stored = runner
+        .extract_arch_at(&world.store, REMOTE, "/ledger", LATER)
+        .unwrap();
+    assert!(matches!(stored, Extracted::Stored(_)), "{stored:?}");
+
+    let held = repo.read().unwrap();
+    let routes = |id: &str| held.doc(id).unwrap().routes.clone();
+    assert_eq!(routes(&follower), ["src/billing/invoices/**"]);
+    assert_eq!(routes(&edited), ["src/invoices/**"]);
+    assert!(held.doc(&edited).unwrap().edited);
+    let followed = knowledge_entries(&world, ROUTES_FOLLOWED);
+    assert_eq!(followed.len(), 1);
+    assert_eq!(followed[0].change.subjects, [follower.as_str()]);
+    assert_eq!(
+        followed[0].trigger,
+        ActivityTrigger::MapExtract {
+            commit: LATER.to_string()
+        }
+    );
+    assert_eq!(followed[0].result, ActivityResult::Applied);
+
+    let again = repo
+        .follow_part(crate::activity::user("follow_knowledge_part"), &edited)
+        .unwrap();
+    assert!(again.value);
+    let held = repo.read().unwrap();
+    let doc = held.doc(&edited).unwrap();
+    assert_eq!(doc.routes, ["src/billing/invoices/**"]);
+    assert!(doc.follows_part && !doc.edited);
+    let kept = knowledge_entries(&world, PART_FOLLOWED);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].change.subjects, [edited.as_str()]);
+    assert_eq!(kept[0].result, ActivityResult::Applied);
+    let twice = repo
+        .follow_part(crate::activity::user("follow_knowledge_part"), &edited)
+        .unwrap();
+    assert!(!twice.value);
+    assert_eq!(knowledge_entries(&world, PART_FOLLOWED).len(), 1);
+}
+
+#[test]
+fn an_unchanged_map_journals_no_route_change_and_a_doc_with_no_part_cannot_follow_one() {
+    use crate::knowledge::parts::ROUTES_FOLLOWED;
+    use crate::knowledge::{KnowledgeEditError, KnowledgeRepo, NewDoc};
+
+    let world = World::new();
+    let repo = KnowledgeRepo::new(&world.store, "northwind", "ledger");
+    invoices_doc(&repo, "Invoices");
+    let plain = repo
+        .create_doc(
+            crate::activity::user("knowledge_test"),
+            NewDoc {
+                title: "Tax rules".to_string(),
+                body: "Rates come from the tax table.".to_string(),
+                routes: vec!["src/tax/**".to_string()],
+                part: None,
+                follows_part: false,
+                source: er_core::knowledge::KnowledgeSource::User,
+                commit: None,
+            },
+        )
+        .unwrap()
+        .value;
+    let text = std::fs::read_to_string(world.map_of(COMMIT)).unwrap();
+    import_arch(&world.store, REMOTE, &text).unwrap();
+
+    assert!(knowledge_entries(&world, ROUTES_FOLLOWED).is_empty());
+    let refused = repo.follow_part(crate::activity::user("knowledge_test"), &plain);
+    assert!(matches!(refused, Err(KnowledgeEditError::Refused(_))));
+    let missing = repo.follow_part(crate::activity::user("knowledge_test"), "doc-none");
+    assert!(matches!(missing, Err(KnowledgeEditError::NoDoc(_))));
 }
 
 #[cfg(unix)]

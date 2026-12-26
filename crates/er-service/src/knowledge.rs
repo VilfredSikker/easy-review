@@ -22,6 +22,7 @@ use er_store::{ArtifactStore, StoreError};
 
 use crate::activity::{journal_in, Journaled};
 
+pub mod parts;
 mod propose;
 pub mod resource;
 
@@ -312,6 +313,40 @@ impl<'a> KnowledgeRepo<'a> {
         self.change(trigger, |artifact| {
             restamp(doc_mut(artifact, id)?, &head, &clock::now_rfc3339());
             Ok((head, applied("knowledge_doc_checked", id)))
+        })
+    }
+
+    pub fn follow_part(&self, trigger: ActivityTrigger, id: &str) -> Result<Journaled<bool>> {
+        let held = self.read()?;
+        let part = held
+            .doc(id)
+            .ok_or_else(|| KnowledgeEditError::NoDoc(id.to_string()))?
+            .part
+            .clone()
+            .ok_or_else(|| KnowledgeEditError::Refused("This doc names no part".to_string()))?;
+        let routes = er_store::kinds::arch_map::load_arch_map(&self.owner, &self.repo, self.store)
+            .and_then(|cache| cache.latest().and_then(|run| parts::part_routes(&run.map)))
+            .and_then(|map| parts::part_route(&map, &part))
+            .ok_or_else(|| {
+                KnowledgeEditError::Refused(format!(
+                    "The part {} is not in the stored map",
+                    agent_text::shown(&part)
+                ))
+            })?;
+        self.change(trigger, |artifact| {
+            let doc = doc_mut(artifact, id)?;
+            if doc.part.as_deref() != Some(part.as_str()) {
+                return Err(KnowledgeEditError::Refused(
+                    "The doc's part changed while following it".to_string(),
+                ));
+            }
+            if doc.follows_part && !doc.edited && doc.routes == routes {
+                return Ok((false, None));
+            }
+            doc.follows_part = true;
+            doc.edited = false;
+            doc.routes = routes;
+            Ok((true, applied(parts::PART_FOLLOWED, id)))
         })
     }
 
