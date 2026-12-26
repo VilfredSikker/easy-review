@@ -37,6 +37,9 @@ use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
 use crate::tasks::{self, refused, TaskHooks, TaskHost};
 
 pub mod offer;
+pub mod undo;
+
+use undo::SetupBefore;
 
 const PROGRESS_CAPACITY: usize = 256;
 
@@ -103,6 +106,7 @@ pub struct SetupWrites {
     pub dropped: usize,
     pub memory: bool,
     pub profile: bool,
+    pub before: Box<SetupBefore>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -439,7 +443,14 @@ pub(crate) fn run_setup_at(run: &SetupRun<'_>, oid: &str) -> anyhow::Result<Setu
             let cleared = clear_dismissal(run, txn);
             let wrote: Vec<&str> = cleared.then_some(DISMISSAL_SUBJECT).into_iter().collect();
             steps.add(STEP_CLEAR, None, started, changed_or_not(&wrote), &wrote);
-            journal_setup(run, txn, &run_id, wrote, std::mem::take(&mut steps.0));
+            journal_setup(
+                run,
+                txn,
+                &run_id,
+                wrote,
+                std::mem::take(&mut steps.0),
+                &SetupBefore::default(),
+            );
             anyhow::Ok(())
         })
         .unwrap_or_else(|error| {
@@ -468,6 +479,7 @@ fn journal_setup<'a>(
     run_id: &str,
     changed: impl IntoIterator<Item = &'a str>,
     steps: Vec<ActivityStep>,
+    before: &SetupBefore,
 ) {
     let subjects: Vec<String> = changed.into_iter().map(str::to_string).collect();
     if subjects.is_empty() {
@@ -475,6 +487,8 @@ fn journal_setup<'a>(
     }
     let entry = ActivityEntry {
         steps,
+        undo: undoable(run, before),
+        written_hash: (!before.is_empty()).then(|| before.written_hash()),
         ..ActivityEntry::new(
             ActivityArea::Setup,
             ActivityChange::new("setup_written", subjects),
@@ -485,6 +499,17 @@ fn journal_setup<'a>(
     if let Some(missed) = crate::activity::journal_in(txn, entry) {
         status(run.log, format!("setup: {missed}"));
     }
+}
+
+fn undoable(run: &SetupRun<'_>, before: &SetupBefore) -> Option<er_core::activity::UndoSnapshot> {
+    if before.past_cap() {
+        status(
+            run.log,
+            "setup: this run can't be undone: what it replaced is past the undo snapshot's size cap"
+                .to_string(),
+        );
+    }
+    before.snapshot()
 }
 
 fn write_setup(
@@ -589,7 +614,8 @@ fn write_setup(
     let rules_before = crate::activity::risk_rules_snapshot(run.store, &rules_key);
     let started = std::time::Instant::now();
     execute(run, prompts::IMPORTANCE_TASK_KIND, importance_job)?;
-    let rules = rules_before != crate::activity::risk_rules_snapshot(run.store, &rules_key);
+    let risk_rules = undo::risk_restore(&rules_key, rules_before, run.store, run.config);
+    let rules = risk_rules.is_some();
     let ranked: Vec<&str> = rules.then_some(RISK_RULES_SUBJECT).into_iter().collect();
     steps.add(
         STEP_RANK,
@@ -601,10 +627,31 @@ fn write_setup(
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
     let started = std::time::Instant::now();
     let written = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
+        let memory_was = undo::memory_entries(txn)?;
+        let profile_was = undo::profile_value(run.store, &request.owner, &request.repo);
+        let docs_was = undo::knowledge_docs(txn);
         let memory = txn.update_memory(|held| {
             replace_source(held, &MemorySource::Setup, digest.entries);
         })?;
         let profile = txn.store_repo_profile(profile)?;
+        let before = SetupBefore {
+            rules_key: rules_key.clone(),
+            memory: undo::diff(
+                &memory_was,
+                &undo::memory_entries(txn).unwrap_or_else(|_| memory_was.clone()),
+                |entry| &entry.id,
+            ),
+            profile: undo::whole(
+                PROFILE_SUBJECT,
+                profile_was,
+                undo::profile_value(run.store, &request.owner, &request.repo).as_ref(),
+            ),
+            risk_rules: risk_rules.clone(),
+            docs: match (docs_was, undo::knowledge_docs(txn)) {
+                (Some(was), Some(now)) => undo::diff(&was, &now, |doc| &doc.id),
+                _ => Vec::new(),
+            },
+        };
         let cleared = clear_dismissal(run, txn);
         let wrote: Vec<&str> = [
             (memory, MEMORY_SUBJECT),
@@ -621,22 +668,30 @@ fn write_setup(
             run_id,
             wrote.iter().copied().chain(ranked.iter().copied()),
             std::mem::take(&mut steps.0),
+            &before,
         );
         Ok(SetupOutcome::Written(SetupWrites {
             entries,
             dropped,
             memory,
             profile,
+            before: Box::new(before),
         }))
     });
     if written.is_err() && rules {
         steps.add(STEP_WRITE, None, started, StepResult::Failed, &[]);
-        if let Some(missed) = crate::activity::journal_risk_rules(
+        let before = SetupBefore {
+            rules_key: rules_key.clone(),
+            risk_rules,
+            ..SetupBefore::default()
+        };
+        if let Some(missed) = crate::activity::journal_risk_rules_undoable(
             run.store,
             &request.owner,
             &request.repo,
             crate::activity::setup_run(run_id),
             std::mem::take(&mut steps.0),
+            undoable(run, &before),
         ) {
             status(run.log, format!("setup: {missed}"));
         }

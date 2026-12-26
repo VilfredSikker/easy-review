@@ -137,6 +137,26 @@ impl RepoSetups {
         }
     }
 
+    pub fn recheck_repo(&self, owner: &str, repo: &str) {
+        let wanted = er_core::slug::repo_name(owner, repo);
+        let roots: Vec<String> = self
+            .lock()
+            .repos
+            .iter()
+            .filter(|(_, state)| match &state.check {
+                SetupCheck::Ready(facts) => {
+                    let request = &facts.plan.request;
+                    er_core::slug::repo_name(&request.owner, &request.repo) == wanted
+                }
+                SetupCheck::Checking | SetupCheck::Unavailable { .. } => false,
+            })
+            .map(|(root, _)| root.clone())
+            .collect();
+        for root in roots {
+            self.recheck(&root);
+        }
+    }
+
     fn settle(&self, root: &str, generation: u64, check: SetupCheck) {
         let mut held = self.lock();
         if held.checks.get(root) != Some(&generation) {

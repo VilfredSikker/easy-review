@@ -1,6 +1,6 @@
 use er_protocol::{
-    Ack, Command, ErError, RepoSetupSettingsPatch, Resource, ResourceChanged, ResourceKey,
-    ResourceVersion,
+    Ack, Command, ErError, ErErrorKind, RepoSetupSettingsPatch, Resource, ResourceChanged,
+    ResourceKey, ResourceVersion,
 };
 
 use super::routed::Routed;
@@ -56,8 +56,20 @@ pub fn repo_setup(desktop: &DesktopState, root: &str) -> (u64, Resource) {
     (version, Resource::RepoSetup(Box::new(setups.view(root))))
 }
 
-pub fn undo_run(_desktop: &DesktopState, _remote: &str, _run_id: &str) -> Result<(), ErError> {
-    Err(super::host::not_available_yet("undoing a setup run"))
+pub fn undo_run(desktop: &DesktopState, remote: &str, run_id: &str) -> Result<(), ErError> {
+    let config = crate::arena_service::config(desktop);
+    let (owner, repo, outcome) = er_service::setup::undo::undo_setup_run_for(
+        remote, run_id, &config,
+    )
+    .map_err(|message| ErError {
+        kind: ErErrorKind::Refused,
+        message,
+    })?;
+    if let Some(missed) = outcome.missed {
+        super::notice::tell_error(desktop, missed);
+    }
+    desktop.service.repo_setups().recheck_repo(&owner, &repo);
+    Ok(())
 }
 
 pub fn set_settings(

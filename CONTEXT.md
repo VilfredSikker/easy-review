@@ -279,7 +279,8 @@ writes its repo profile, risk rules and setup memory entries. A re-run replaces
 the setup memory entries the previous run made; user and learned entries, and
 any entry a person edited, are left alone. It is offered, never started unasked.
 A run is one Journal entry, which lists its steps: what each read or wrote, the
-agent it ran, how long it took and its result. See
+agent it ran, how long it took and its result. A run can be undone: each area
+it wrote goes back to what it was before the run, unless it changed since. See
 [`docs/adr/0132-repo-setup.md`](./docs/adr/0132-repo-setup.md) and
 [`docs/adr/0159`](./docs/adr/0159-setup-writes-knowledge-and-the-map-records-its-run-and-a-run-can-be-undone.md).
 _Avoid_: onboarding, initialization, index

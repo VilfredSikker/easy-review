@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use er_core::activity::{
     ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityStep, ActivityTrigger,
-    MAX_SUBJECTS,
+    UndoSnapshot, MAX_SUBJECTS,
 };
 use er_core::memory::MemoryEntry;
 use er_store::kinds::activity::JournalError;
@@ -15,6 +15,7 @@ pub const RISK_RULES_SUBJECT: &str = "risk_rules";
 pub const PROFILE_SUBJECT: &str = "repo_profile";
 pub const MEMORY_SUBJECT: &str = "memory";
 pub const DISMISSAL_SUBJECT: &str = "setup_dismissal";
+pub const KNOWLEDGE_SUBJECT: &str = "knowledge";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Journaled<T> {
@@ -147,8 +148,20 @@ pub fn journal_risk_rules(
     trigger: ActivityTrigger,
     steps: Vec<ActivityStep>,
 ) -> Option<String> {
+    journal_risk_rules_undoable(store, owner, repo, trigger, steps, None)
+}
+
+pub fn journal_risk_rules_undoable(
+    store: &ArtifactStore,
+    owner: &str,
+    repo: &str,
+    trigger: ActivityTrigger,
+    steps: Vec<ActivityStep>,
+    undo: Option<UndoSnapshot>,
+) -> Option<String> {
     let entry = ActivityEntry {
         steps,
+        undo,
         ..ActivityEntry::new(
             ActivityArea::Setup,
             ActivityChange::new("risk_rules_written", vec![RISK_RULES_SUBJECT.to_string()]),
