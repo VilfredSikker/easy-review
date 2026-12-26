@@ -1,6 +1,4 @@
-use er_protocol::{
-    Command, ErErrorKind, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
-};
+use er_protocol::{Command, ErErrorKind, RepoHead, Resource, ResourceKey, ResourceVersion};
 use er_service::test_support::er_store;
 
 use super::{review_flow_test_state, ReviewFlowTestDir};
@@ -50,22 +48,6 @@ fn an_analytics_key_with_a_window_reads_the_repo_analytics() {
         assert!(matches!(fetched.value, Resource::Analytics(_)));
         assert!(resources::version(&state, key).is_ok());
     });
-}
-
-#[test]
-fn each_repo_home_command_answers_not_available_yet() {
-    let dir = ReviewFlowTestDir::new();
-    let state = review_flow_test_state(&dir);
-    let commands = vec![Command::SetRepoSetupSettings {
-        remote: REMOTE.into(),
-        settings: RepoSetupSettingsPatch::default(),
-    }];
-    for command in commands {
-        assert!(er_service::settings_command(command.clone()).is_err());
-        let error = resources::send(&state, command.clone()).unwrap_err();
-        assert_eq!(error.kind, ErErrorKind::Unsupported, "{command:?}");
-        assert!(error.message.ends_with("not available yet"), "{command:?}");
-    }
 }
 
 #[test]

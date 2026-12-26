@@ -33,7 +33,8 @@ pub struct SetupFacts {
     pub dismissed: bool,
     pub summary: Option<wire::RepoSetupSummary>,
     pub last_run: Option<wire::SetupRunSummary>,
-    pub suggest_again: bool,
+    pub suggest: RepoSetupConfig,
+    pub stale_threshold_pct: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +164,38 @@ impl RepoSetups {
             };
             self.settle(root, generation, check);
         }
+    }
+
+    pub fn settings_moved(&self) {
+        let suggest = self.suggest_again();
+        let requests: Vec<(String, SetupRequest)> = self
+            .lock()
+            .repos
+            .iter()
+            .filter_map(|(root, state)| match &state.check {
+                SetupCheck::Ready(facts) => Some((root.clone(), facts.plan.request.clone())),
+                SetupCheck::Checking | SetupCheck::Unavailable { .. } => None,
+            })
+            .collect();
+        let store = er_store::layout::store();
+        let thresholds: HashMap<String, u8> = requests
+            .into_iter()
+            .map(|(root, request)| {
+                let pct = stale_threshold_pct(&store, &request.owner, &request.repo);
+                (root, pct)
+            })
+            .collect();
+        let mut held = self.lock();
+        for (root, state) in &mut held.repos {
+            let SetupCheck::Ready(facts) = &mut state.check else {
+                continue;
+            };
+            facts.suggest = suggest;
+            if let Some(pct) = thresholds.get(root) {
+                facts.stale_threshold_pct = *pct;
+            }
+        }
+        self.moved(held);
     }
 
     pub fn recheck_repo(&self, owner: &str, repo: &str) {
@@ -376,7 +409,7 @@ impl RepoSetups {
 fn suggests(facts: &SetupFacts) -> bool {
     match facts.staleness {
         SetupStaleness::NeverSetUp => true,
-        SetupStaleness::Stale(_) => facts.suggest_again,
+        SetupStaleness::Stale(_) => facts.suggest.suggest_on_instruction_files,
         SetupStaleness::Current => false,
     }
 }
@@ -386,7 +419,7 @@ fn suggestion(facts: &SetupFacts) -> Option<(SetupRequest, ActivityEntry)> {
     let SetupStaleness::Stale(stale) = &facts.staleness else {
         return None;
     };
-    if !facts.suggest_again {
+    if !facts.suggest.suggest_on_instruction_files {
         return None;
     }
     let subjects = suggest::ids(
@@ -434,14 +467,32 @@ fn facts(ports: &Ports, root: &str, suggest: RepoSetupConfig) -> anyhow::Result<
         .map(|profile| summary(ports, &store, request, &profile));
     let dismissed = load_setup_dismissal(&request.owner, &request.repo, &store).is_some();
     let last_run = last_run(&store, &request.owner, &request.repo);
+    let stale_threshold_pct = stale_threshold_pct(&store, &request.owner, &request.repo);
     Ok(SetupFacts {
         plan,
         staleness,
         dismissed,
         summary,
         last_run,
-        suggest_again: suggest.suggest_on_instruction_files,
+        suggest,
+        stale_threshold_pct,
     })
+}
+
+fn stale_threshold_pct(store: &ArtifactStore, owner: &str, repo: &str) -> u8 {
+    er_store::kinds::knowledge::load_knowledge(owner, repo, store).map_or(
+        er_core::knowledge::DEFAULT_STALE_THRESHOLD_PCT,
+        |knowledge| knowledge.settings.stale_threshold_pct,
+    )
+}
+
+fn settings_wire(facts: &SetupFacts) -> wire::RepoSetupSettings {
+    wire::RepoSetupSettings {
+        stale_threshold_pct: u32::from(facts.stale_threshold_pct),
+        suggest_on_instruction_files: facts.suggest.suggest_on_instruction_files,
+        suggest_on_out_of_date_docs: facts.suggest.suggest_on_out_of_date_docs,
+        suggest_on_flagged_docs: facts.suggest.suggest_on_flagged_docs,
+    }
 }
 
 pub fn last_run(store: &ArtifactStore, owner: &str, repo: &str) -> Option<wire::SetupRunSummary> {
@@ -611,6 +662,7 @@ pub fn view(root: &str, state: Option<&RepoSetupState>) -> wire::RepoSetup {
         summary: facts.and_then(|facts| facts.summary.clone()),
         last_run: facts.and_then(|facts| facts.last_run.clone()),
         instructions: facts.map(instructions).unwrap_or_default(),
+        settings: facts.map(settings_wire),
     }
 }
 

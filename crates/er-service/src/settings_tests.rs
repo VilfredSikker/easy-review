@@ -463,3 +463,62 @@ fn risk_rules_written_by_settings_load_back_without_a_notice() -> anyhow::Result
         Ok(())
     })
 }
+
+fn set_repo_setup(
+    handle: &SettingsHandle,
+    patch: er_core::config::RepoSetupPatch,
+) -> anyhow::Result<()> {
+    handle.send_and_wait_with(SettingsCommand::SetRepoSetup { patch }, DEADLINE)?;
+    Ok(())
+}
+
+#[test]
+fn a_repo_setup_toggle_round_trip_keeps_the_live_config() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        let path = dir.join("config.toml");
+        let handle = actor(dir);
+        patch(&handle, "display.theme", text("ledger-theme"))?;
+        let off = er_core::config::RepoSetupPatch {
+            suggest_on_flagged_docs: Some(false),
+            ..er_core::config::RepoSetupPatch::default()
+        };
+        set_repo_setup(&handle, off)?;
+
+        let (saved, error) = crate::config::load_config_from(&path);
+        assert!(error.is_none());
+        assert_eq!(saved.display.theme, "ledger-theme");
+        assert!(!saved.repo_setup.suggest_on_flagged_docs);
+        assert!(saved.repo_setup.suggest_on_instruction_files);
+        assert!(saved.repo_setup.suggest_on_out_of_date_docs);
+        assert_eq!(handle.view().config.repo_setup, saved.repo_setup);
+
+        let on = er_core::config::RepoSetupPatch {
+            suggest_on_flagged_docs: Some(true),
+            ..er_core::config::RepoSetupPatch::default()
+        };
+        set_repo_setup(&handle, on)?;
+        let written = std::fs::read_to_string(&path)?;
+        assert!(!written.contains("repo_setup"), "{written}");
+        assert!(written.contains("ledger-theme"), "{written}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_repo_setup_toggle_over_a_broken_config_writes_nothing() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        let path = dir.join("config.toml");
+        let handle = actor(dir);
+        patch(&handle, "display.theme", text("ledger-theme"))?;
+        std::fs::write(&path, "not = = toml")?;
+
+        let off = er_core::config::RepoSetupPatch {
+            suggest_on_instruction_files: Some(false),
+            ..er_core::config::RepoSetupPatch::default()
+        };
+        assert!(set_repo_setup(&handle, off).is_err());
+        assert_eq!(std::fs::read_to_string(&path)?, "not = = toml");
+        assert!(handle.view().config.repo_setup.suggest_on_instruction_files);
+        Ok(())
+    })
+}

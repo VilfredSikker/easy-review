@@ -1,7 +1,7 @@
 use er_protocol::{ErError, ErErrorKind, KnowledgeEdit, Resource};
 use er_service::app_records::SidebarOwner;
 use er_service::knowledge::refresh::{start_refresh, RefreshRequest};
-use er_service::knowledge::resource::{apply_knowledge_edit, knowledge_resource, HeadAt};
+use er_service::knowledge::resource::{knowledge_resource, HeadAt};
 use er_service::knowledge::KnowledgeEditError;
 use er_service::repo_marks::read_head;
 
@@ -29,7 +29,9 @@ pub fn version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
 
 pub fn edit(desktop: &DesktopState, remote: &str, edit: KnowledgeEdit) -> Result<(), ErError> {
     let root = desktop.app_owner.knowledge_root(remote);
-    let missed = apply_knowledge_edit(&*desktop.ports.git, root.as_deref(), remote, edit)
+    let missed = desktop
+        .service
+        .knowledge_edit(&*desktop.ports.git, root.as_deref(), remote, edit)
         .map_err(edit_error)?;
     if let Some(missed) = missed {
         super::notice::tell_error(desktop, missed);

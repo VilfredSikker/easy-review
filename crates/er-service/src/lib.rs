@@ -129,6 +129,7 @@ pub use diff_resource::{
 };
 pub use effect::{descriptor_bucket, tab_bucket};
 pub use er_core::clock;
+pub use er_core::config::RepoSetupPatch;
 pub use er_core::freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
 pub use error::{WorkspaceError, REPLY_TIMEOUT};
 pub use flow_view::{

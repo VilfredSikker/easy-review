@@ -199,6 +199,7 @@ export type { RepoSetupInstructionStatus } from "./protocol/generated/RepoSetupI
 export type { RepoSetupMemory } from "./protocol/generated/RepoSetupMemory";
 export type { RepoSetupPlan } from "./protocol/generated/RepoSetupPlan";
 export type { RepoSetupRiskRule } from "./protocol/generated/RepoSetupRiskRule";
+export type { RepoSetupSettings } from "./protocol/generated/RepoSetupSettings";
 export type { RepoSetupSettingsPatch } from "./protocol/generated/RepoSetupSettingsPatch";
 export type { RepoSetupStatus } from "./protocol/generated/RepoSetupStatus";
 export type { RepoSetupSummary } from "./protocol/generated/RepoSetupSummary";

@@ -125,8 +125,8 @@ pub use settings::{
 };
 pub use setup::{
     RepoSetup, RepoSetupInstruction, RepoSetupInstructionStatus, RepoSetupMemory, RepoSetupPlan,
-    RepoSetupRiskRule, RepoSetupSettingsPatch, RepoSetupStatus, RepoSetupSummary, SetupRunStep,
-    SetupRunSummary, SetupStepResult,
+    RepoSetupRiskRule, RepoSetupSettings, RepoSetupSettingsPatch, RepoSetupStatus,
+    RepoSetupSummary, SetupRunStep, SetupRunSummary, SetupStepResult,
 };
 pub use sidebar::{
     AvailableBranches, AvailablePrs, Branch, Branches, Inbox, InboxItem, InboxTarget, PrRow,

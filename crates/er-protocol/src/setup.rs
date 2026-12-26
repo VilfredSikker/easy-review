@@ -28,6 +28,16 @@ pub struct RepoSetup {
     pub summary: Option<RepoSetupSummary>,
     pub last_run: Option<SetupRunSummary>,
     pub instructions: Vec<RepoSetupInstruction>,
+    pub settings: Option<RepoSetupSettings>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSetupSettings {
+    pub stale_threshold_pct: u32,
+    pub suggest_on_instruction_files: bool,
+    pub suggest_on_out_of_date_docs: bool,
+    pub suggest_on_flagged_docs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

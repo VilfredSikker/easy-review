@@ -30,6 +30,7 @@ export function setup(over: Partial<RepoSetup> = {}): RepoSetup {
     summary: null,
     lastRun: null,
     instructions: [],
+    settings: null,
     ...over,
   };
 }

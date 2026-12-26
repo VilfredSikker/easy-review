@@ -558,13 +558,6 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
     Ok(Ack { changed, created })
 }
 
-pub(super) fn not_available_yet(what: &str) -> ErError {
-    ErError {
-        kind: ErErrorKind::Unsupported,
-        message: format!("{what}: not available yet"),
-    }
-}
-
 fn refused(message: String) -> ErError {
     ErError {
         kind: ErErrorKind::Refused,

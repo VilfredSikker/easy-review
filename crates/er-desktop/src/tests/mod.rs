@@ -31,6 +31,7 @@ mod memory_proposal_tests;
 mod pr_resource_tests;
 mod preview_tests;
 mod repo_home_stub_tests;
+mod repo_setup_settings_tests;
 mod resource_tests;
 mod reviewed_resource_tests;
 mod session_resource_tests;

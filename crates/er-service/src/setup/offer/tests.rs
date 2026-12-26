@@ -568,3 +568,43 @@ fn with_every_toggle_off_a_repo_never_set_up_is_still_offered() {
         assert!(view.offer);
     });
 }
+
+fn settings(pct: u32, out_of_date_docs: bool) -> Option<wire::RepoSetupSettings> {
+    Some(wire::RepoSetupSettings {
+        stale_threshold_pct: pct,
+        suggest_on_instruction_files: true,
+        suggest_on_out_of_date_docs: out_of_date_docs,
+        suggest_on_flagged_docs: true,
+    })
+}
+
+#[test]
+fn a_settings_change_reaches_the_view_without_a_recheck() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let toggles = Arc::new(Mutex::new(RepoSetupConfig::default()));
+        let read = Arc::clone(&toggles);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || *read.lock().unwrap());
+        setups.check(&root);
+        let view = checked(&setups, &root);
+        assert_eq!(view.settings, settings(30, true), "{view:#?}");
+
+        let before = setups.revision();
+        *toggles.lock().unwrap() = RepoSetupConfig {
+            suggest_on_out_of_date_docs: false,
+            ..RepoSetupConfig::default()
+        };
+        let store = er_store::layout::store();
+        crate::knowledge::KnowledgeRepo::new(&store, OWNER, REPO)
+            .set_threshold(crate::activity::user("setup_settings_test"), 45)
+            .unwrap();
+        setups.settings_moved();
+
+        let view = setups.view(&root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp);
+        assert_eq!(view.settings, settings(45, false));
+        assert!(setups.revision() > before);
+    });
+}

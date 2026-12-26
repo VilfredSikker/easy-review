@@ -798,9 +798,28 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
         ..er_protocol::RepoSetup::default()
     };
     assert_wire(
-        &Resource::RepoSetup(Box::new(setup)),
-        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[]}"#,
+        &Resource::RepoSetup(Box::new(setup.clone())),
+        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[],"settings":null}"#,
     )?;
+    let configured = er_protocol::RepoSetup {
+        settings: Some(er_protocol::RepoSetupSettings {
+            stale_threshold_pct: 45,
+            suggest_on_instruction_files: true,
+            suggest_on_out_of_date_docs: false,
+            suggest_on_flagged_docs: true,
+        }),
+        ..setup
+    };
+    let wire = serde_json::to_value(Resource::RepoSetup(Box::new(configured)))?;
+    assert_eq!(
+        wire["settings"],
+        serde_json::json!({
+            "staleThresholdPct": 45,
+            "suggestOnInstructionFiles": true,
+            "suggestOnOutOfDateDocs": false,
+            "suggestOnFlaggedDocs": true,
+        })
+    );
     Ok(())
 }
 
