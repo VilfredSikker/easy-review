@@ -1,3 +1,4 @@
+import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { Project } from "$lib/protocol/generated/Project";
 import type { Resource } from "$lib/protocol/generated/Resource";
@@ -5,13 +6,14 @@ import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
+import type { Versioned } from "$lib/protocol/generated/Versioned";
 import type { Navigator } from "./navigator";
 import { isTabRoute, type AppRoute, type RepoRoute, type TabRoute } from "./routes";
 
 export interface FollowerDeps {
   nav: Navigator;
   resources: { load: (key: ResourceKey) => Promise<Resource | undefined> };
-  send: (command: Command) => Promise<unknown>;
+  send: (command: Command) => Promise<Ack>;
   toasts: { error: (message: string) => void };
   served: (route: AppRoute) => boolean;
 }
@@ -19,6 +21,10 @@ export interface FollowerDeps {
 export function tabIdentity(row: TabRow): string {
   const kind = row.kind === "local_pr" ? "local_branch" : row.kind;
   return `${row.repo_root}|${kind}|${row.pr_number ?? row.branch ?? ""}`;
+}
+
+function tabsVersion(ack: Ack): number {
+  return ack.changed.find((change) => change.key.kind === "tabs")?.version ?? 0;
 }
 
 function message(e: unknown): string {
@@ -30,8 +36,8 @@ export class RouteFollower {
   private turn = 0;
   private enteredProject: string | null = null;
   private pending: TabKey | null = null;
-  private selected = false;
-  private held: Tabs | null = null;
+  private selectedAt: number | null = null;
+  private held: Versioned<Resource> | null = null;
   private navigating = 0;
 
   constructor(private readonly deps: FollowerDeps) {
@@ -60,15 +66,17 @@ export class RouteFollower {
     this.release();
   }
 
-  accepted(tabs: Tabs): void {
+  accepted(entry: Versioned<Resource>): void {
+    if (entry.value.kind !== "tabs") return;
+    const tabs = entry.value;
     if (this.pending !== null) {
       const open = tabs.tabs.some((tab) => tab.key === this.pending);
-      if (!this.selected && open) return;
+      if (open && (this.selectedAt === null || entry.version < this.selectedAt)) return;
       this.pending = null;
-      this.selected = false;
+      this.selectedAt = null;
     }
     if (this.navigating > 0) {
-      this.held = tabs;
+      this.held = entry;
       return;
     }
     this.held = null;
@@ -85,9 +93,9 @@ export class RouteFollower {
 
   private release(): void {
     if (this.navigating > 0 || this.held === null) return;
-    const tabs = this.held;
+    const entry = this.held;
     this.held = null;
-    this.accepted(tabs);
+    this.accepted(entry);
   }
 
   private async tabs(): Promise<Tabs | null> {
@@ -118,15 +126,15 @@ export class RouteFollower {
 
   private async select(tab: TabKey): Promise<void> {
     this.pending = tab;
-    this.selected = false;
+    this.selectedAt = null;
     this.held = null;
     try {
-      await this.deps.send({ kind: "select_tab", key: tab });
-      if (this.pending === tab) this.selected = true;
+      const ack = await this.deps.send({ kind: "select_tab", key: tab });
+      if (this.pending === tab) this.selectedAt = tabsVersion(ack);
     } catch (e) {
       if (this.pending !== tab) return;
       this.pending = null;
-      this.selected = false;
+      this.selectedAt = null;
       this.deps.toasts.error(`The tab did not open: ${message(e)}`);
       await this.redirect({ to: "home" });
     }

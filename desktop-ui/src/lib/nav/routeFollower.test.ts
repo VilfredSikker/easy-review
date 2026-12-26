@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import type { Ack } from "$lib/protocol/generated/Ack";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { Project } from "$lib/protocol/generated/Project";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
+import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { RouteFollower, tabIdentity } from "./routeFollower";
 import type { AppRoute } from "./routes";
 import { fakeHistory } from "./testSupport";
@@ -32,6 +34,12 @@ const project = (id: string, over: Partial<Project> = {}): Project => ({
   ...over,
 });
 
+const push = (tabs: TabRow[], active: number | null, version = 10): Versioned<Resource> => ({
+  key: { kind: "tabs" },
+  version,
+  value: { kind: "tabs", tabs, active },
+});
+
 interface Setup {
   tabs?: TabRow[];
   active?: number | null;
@@ -39,6 +47,7 @@ interface Setup {
   served?: (route: AppRoute) => boolean;
   refuse?: boolean;
   hold?: boolean;
+  selectVersion?: number;
 }
 
 function start({
@@ -48,6 +57,7 @@ function start({
   served = () => true,
   refuse = false,
   hold = false,
+  selectVersion = 5,
 }: Setup = {}) {
   const h = fakeHistory();
   const sent: Command[] = [];
@@ -61,10 +71,12 @@ function start({
   const follower = new RouteFollower({
     nav: h.nav,
     resources: { load },
-    send: async (command) => {
+    send: async (command): Promise<Ack> => {
       sent.push(command);
       if (hold) await new Promise<void>((done) => (release = done));
       if (refuse) throw new Error("no such tab");
+      const changed = command.kind === "select_tab" ? [{ key: { kind: "tabs" } as const, version: selectVersion }] : [];
+      return { changed, created: null };
     },
     toasts: { error: (text) => toasts.push(text) },
     served,
@@ -174,7 +186,7 @@ describe("RouteFollower", () => {
   it("follows the service's active tab on a tab route and keeps the page", async () => {
     const { h, follower, show } = start();
     await show({ to: "diff", tab: 1 });
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    follower.accepted(push([row(1), row(2)], 2));
     await Promise.resolve();
     expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
   });
@@ -183,14 +195,14 @@ describe("RouteFollower", () => {
     const { h, follower, show, resolveSend } = start({ hold: true });
     await show({ to: "diff", tab: 2 });
     const before = h.gone.length;
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 1 });
+    follower.accepted(push([row(1), row(2)], 1));
     expect(follower.pendingSelect).toBe(2);
     expect(h.gone.length).toBe(before);
     await resolveSend();
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    follower.accepted(push([row(1), row(2)], 2));
     expect(follower.pendingSelect).toBeNull();
     expect(h.gone.length).toBe(before);
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 1 });
+    follower.accepted(push([row(1), row(2)], 1));
     await Promise.resolve();
     expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
   });
@@ -200,16 +212,30 @@ describe("RouteFollower", () => {
     h.expecting({ to: "diff", tab: 3 });
     await show({ to: "diff", tab: 2 });
     expect(follower.pendingSelect).toBe(2);
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2), row(3)], active: 3 });
+    follower.accepted(push([row(1), row(2), row(3)], 3));
     expect(follower.pendingSelect).toBeNull();
     await Promise.resolve();
     expect(h.gone.at(-1)).toEqual({ url: "/pr/3/diff", replace: true });
   });
 
+  it("ignores an older push that lands after select resolves", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true, selectVersion: 7 });
+    await show({ to: "diff", tab: 2 });
+    const before = h.gone.length;
+    await resolveSend();
+    follower.accepted(push([row(1), row(2)], 1, 6));
+    await Promise.resolve();
+    expect(follower.pendingSelect).toBe(2);
+    expect(h.gone.length).toBe(before);
+    follower.accepted(push([row(1), row(2)], 2, 7));
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+  });
+
   it("stops waiting for a pending tab that was closed", async () => {
     const { h, follower, show, resolveSend } = start({ hold: true });
     await show({ to: "diff", tab: 2 });
-    follower.accepted({ kind: "tabs", tabs: [row(1)], active: 1 });
+    follower.accepted(push([row(1)], 1));
     expect(follower.pendingSelect).toBeNull();
     await resolveSend();
     expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
@@ -219,7 +245,7 @@ describe("RouteFollower", () => {
     const { h, follower, settle } = start();
     h.expecting({ to: "diff", tab: 2 });
     h.show({ to: "diff", tab: 1 });
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    follower.accepted(push([row(1), row(2)], 2));
     expect(h.gone).toEqual([]);
     await settle();
     expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
@@ -228,7 +254,7 @@ describe("RouteFollower", () => {
   it("goes to /welcome once the last tab is gone", async () => {
     const { h, follower, show } = start();
     await show({ to: "overview", tab: 1 });
-    follower.accepted({ kind: "tabs", tabs: [], active: null });
+    follower.accepted(push([], null));
     await Promise.resolve();
     expect(h.gone.at(-1)).toEqual({ url: "/welcome", replace: true });
   });
@@ -236,7 +262,7 @@ describe("RouteFollower", () => {
   it("leaves Settings open when the active tab changes", async () => {
     const { h, follower, show } = start();
     await show({ to: "settings", section: "review" });
-    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    follower.accepted(push([row(1), row(2)], 2));
     await Promise.resolve();
     expect(h.gone).toEqual([]);
   });
@@ -245,7 +271,7 @@ describe("RouteFollower", () => {
     const { h, follower, show } = start({ tabs: [], active: null });
     await show({ to: "welcome" });
     expect(h.gone).toEqual([]);
-    follower.accepted({ kind: "tabs", tabs: [row(3)], active: 3 });
+    follower.accepted(push([row(3)], 3));
     await Promise.resolve();
     expect(h.gone).toEqual([{ url: "/pr/3/overview", replace: true }]);
   });

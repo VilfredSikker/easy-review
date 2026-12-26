@@ -104,9 +104,7 @@
     toasts: { error: (text) => app.showToast("error", text) },
     served: (route) => pageRoutes.has(routeIdOf(route)),
   });
-  const stopFollowingTabs = backend.resources.onAccept({ kind: "tabs" }, ({ value }) => {
-    if (value.kind === "tabs") follower.accepted(value);
-  });
+  const stopFollowingTabs = backend.resources.onAccept({ kind: "tabs" }, (entry) => follower.accepted(entry));
   const detachRouter = app.attachRouter(
     createViewRouter({
       nav,
