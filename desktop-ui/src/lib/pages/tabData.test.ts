@@ -54,21 +54,20 @@ function fakeStore(tourScope: string) {
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
-function normaliserOver(fake: ReturnType<typeof fakeStore>, onTour: number | null = null) {
+function normaliserOver(fake: ReturnType<typeof fakeStore>) {
   const toasts: string[] = [];
   const logged: string[] = [];
   const normaliser = new TourNormaliser({
     resources: fake.store,
-    onTourPage: (tab) => tab === onTour,
     toasts: { error: (text) => toasts.push(text) },
     log: (message) => logged.push(message),
   });
   return { normaliser, toasts, logged };
 }
 
-function start(tourScope = "branch", onTour: number | null = null) {
+function start(tourScope = "branch") {
   const fake = fakeStore(tourScope);
-  const { normaliser, toasts, logged } = normaliserOver(fake, onTour);
+  const { normaliser, toasts, logged } = normaliserOver(fake);
   let shown = 1;
   const data = new TabData({ tab: () => shown, resources: fake.store, normaliser });
   return { ...fake, data, normaliser, toasts, logged, show: (tab: number) => (shown = tab) };
@@ -117,12 +116,12 @@ describe("TabData", () => {
     expect(fake.sent).toEqual([{ kind: "set_diff_mode", tab: 3, mode: "branch", prNumber: null }]);
   });
 
-  it("leaves the tab the reader has open on its Tour page", async () => {
-    const { tabs, diff, sent } = start("branch", 1);
-    tabs([row(1, null)]);
+  it("normalises the tab the reader has open on its Tour page too", async () => {
+    const { tabs, diff, sent } = start("pr");
+    tabs([row(1, 42)]);
     diff(1, "tour");
     await settle();
-    expect(sent).toEqual([]);
+    expect(sent).toEqual([{ kind: "set_diff_mode", tab: 1, mode: "pr_diff", prNumber: 42 }]);
   });
 
   it("stops listening for closed tabs and on stop", () => {
@@ -136,14 +135,15 @@ describe("TabData", () => {
   });
 
   it("does not normalise again when the tab layout remounts over the same normaliser", async () => {
-    const { tabs, diff, sent, data, normaliser, store } = start("branch", 1);
+    const { tabs, diff, sent, data, normaliser, store } = start("branch");
     tabs([row(1, null), row(2, null)]);
     diff(1, "tour");
     diff(2, "branch");
     data.stop();
     new TabData({ tab: () => 2, resources: store, normaliser });
+    diff(1, "tour", 2);
     await settle();
-    expect(sent).toEqual([]);
+    expect(sent).toEqual([{ kind: "set_diff_mode", tab: 1, mode: "branch", prNumber: null }]);
   });
 
   it("forgets a closed tab, so a new tab with its key is seen afresh", async () => {

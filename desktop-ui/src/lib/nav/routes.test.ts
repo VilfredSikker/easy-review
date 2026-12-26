@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { exec, parse_route_id, resolve_route } from "../../../node_modules/@sveltejs/kit/src/utils/routing.js";
 import { decode_pathname } from "../../../node_modules/@sveltejs/kit/src/utils/url.js";
-import { href, parseRoute, routeIdOf, type AppRoute, type RepoPage, type TabPage } from "./routes";
+import { href, parseRoute, reviewPageAvailable, routeIdOf, routeShowsBrowser, type AppRoute, type RepoPage, type TabPage } from "./routes";
 
 const TAB_PAGES: TabPage[] = ["overview", "tour", "diff", "log", "export", "agent-output"];
 const REPO_PAGES: RepoPage[] = ["overview", "architecture", "knowledge", "memory", "analytics", "activity", "setup"];
@@ -62,5 +62,27 @@ describe("route round trip", () => {
     expect(parseRoute({ routeId: null, params: {}, url })).toBeNull();
     expect(parseRoute({ routeId: "/spike/pr/[tab]", params: { tab: "1" }, url })).toBeNull();
     expect(parseRoute({ routeId: "/pr/[tab]/log", params: { tab: "x" }, url })).toBeNull();
+  });
+});
+
+describe("reviewPageAvailable", () => {
+  it("hides Tour only when the view is disabled", () => {
+    expect(reviewPageAvailable("tour", { viewTour: false })).toBe(false);
+    expect(reviewPageAvailable("diff", { viewTour: false })).toBe(true);
+    expect(reviewPageAvailable("tour", undefined)).toBe(true);
+    expect(reviewPageAvailable("tour", null)).toBe(true);
+  });
+
+  it("always offers the Overview, which is a page of its own", () => {
+    expect(reviewPageAvailable("overview", null)).toBe(true);
+  });
+});
+
+describe("routeShowsBrowser", () => {
+  it("shows the browser beside every shell route but Settings", () => {
+    expect(routeShowsBrowser({ to: "diff", tab: 1 })).toBe(true);
+    expect(routeShowsBrowser({ to: "inbox" })).toBe(true);
+    expect(routeShowsBrowser({ to: "settings" })).toBe(false);
+    expect(routeShowsBrowser(null)).toBe(false);
   });
 });

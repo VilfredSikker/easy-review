@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app } from "$lib/stores/app.svelte";
+  import { setNavigator } from "$lib/nav/navigator";
+  import { fakeHistory } from "$lib/nav/testSupport";
   import { pageView } from "$lib/stores/pageView.svelte";
   import LeftSidebar from "$lib/components/LeftSidebar.svelte";
   import InboxView from "$lib/components/InboxView.svelte";
@@ -14,7 +15,11 @@
 
   const { inboxItems = [], projects = [], page = false }: Props = $props();
 
+  const history = fakeHistory();
+  setNavigator(history.nav);
+
   $effect(() => {
+    history.show(page ? { to: "inbox" } : { to: "diff", tab: 1 });
     pageView.current = {
       ...richSnapshot,
       projects,
@@ -22,7 +27,6 @@
       inbox_unread_count: inboxItems.filter((i) => i.read_at_ms == null).length,
       inbox_last_refresh_ms: inboxItems.length > 0 ? Date.now() - 2 * 60 * 1000 : 0,
     };
-    app.setMainView(page ? "inbox" : "diff");
   });
 </script>
 

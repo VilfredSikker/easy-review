@@ -4,11 +4,13 @@ import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
+import { tabIdentity } from "./tabIdentity";
 import {
   href,
   isReviewPage,
   isTabRoute,
   parseRoute,
+  reviewPageAvailable,
   type AppRoute,
   type Query,
   type RepoPage,
@@ -24,17 +26,18 @@ export interface NavigatorPage {
 }
 
 export interface NavigatorDeps {
-  goto: (url: string, options?: { replace?: boolean }) => Promise<unknown>;
+  goto: (url: string, options?: { replace?: boolean; reset?: boolean }) => Promise<unknown>;
   page: NavigatorPage;
   preloadCode: (url: string) => Promise<unknown>;
   afterNavigate: (callback: () => void) => void;
   resolve: Resolve;
   tabs?: () => Tabs | null;
+  features?: () => { readonly viewTour?: boolean } | null;
 }
 
 export interface Navigator {
   readonly current: AppRoute | null;
-  go(route: AppRoute, options?: { replace?: boolean }): Promise<void>;
+  go(route: AppRoute, options?: { replace?: boolean; reset?: boolean }): Promise<void>;
   href(route: AppRoute): string;
   leave(): Promise<void>;
   preload(route: AppRoute): Promise<void>;
@@ -43,14 +46,11 @@ export interface Navigator {
   lastPage(tabIdentity: string): ReviewPageName;
   lastRepoPage(project: string): RepoPage;
   tabRoute(row: TabRow): TabRoute;
+  activeTab(): TabRow | null;
+  pageAvailable(page: ReviewPageName): boolean;
 }
 
 export const [getNavigator, setNavigator] = createContext<Navigator>();
-
-export function tabIdentity(row: TabRow): string {
-  const kind = row.kind === "local_pr" ? "local_branch" : row.kind;
-  return `${row.repo_root}|${kind}|${row.pr_number ?? row.branch ?? ""}`;
-}
 
 type Area = "settings" | "inbox" | "repo" | "log" | "export" | "agent-output";
 
@@ -112,8 +112,9 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
   const repoPages = new Map<string, RepoPage>();
   const current = () => parseRoute({ routeId: deps.page.route.id, params: deps.page.params, url: deps.page.url });
   const pathOf = (route: AppRoute) => href(route, deps.resolve);
-  const go = async (route: AppRoute, options: { replace?: boolean } = {}) => {
-    await deps.goto(pathOf(route), { replace: options.replace ?? false });
+  const go = async (route: AppRoute, options: { replace?: boolean; reset?: boolean } = {}) => {
+    const kept = options.reset === false ? { reset: false } : {};
+    await deps.goto(pathOf(route), { replace: options.replace ?? false, ...kept });
   };
   const lastPage = (identity: string) => tabPages.get(identity) ?? "overview";
   const tabRoute = (row: TabRow): TabRoute => {
@@ -125,9 +126,12 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
     const tabs = deps.tabs?.();
     return !!tabs && isTabRoute(route) && !tabs.tabs.some((row) => row.key === route.tab);
   };
-  const fallback = (): AppRoute => {
+  const activeTab = () => {
     const tabs = deps.tabs?.();
-    const row = tabs?.tabs.find((tab) => tab.key === tabs.active);
+    return tabs?.tabs.find((tab) => tab.key === tabs.active) ?? null;
+  };
+  const fallback = (): AppRoute => {
+    const row = activeTab();
     return row ? { to: lastPage(tabIdentity(row)), tab: row.key } : { to: "home" };
   };
 
@@ -155,5 +159,7 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
     lastPage,
     lastRepoPage: (project) => repoPages.get(project) ?? "overview",
     tabRoute,
+    activeTab,
+    pageAvailable: (page) => reviewPageAvailable(page, deps.features?.()),
   };
 }

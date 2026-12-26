@@ -2,7 +2,9 @@
   import type { Snapshot } from "@sveltejs/kit";
   import type { Attachment } from "svelte/attachments";
   import { getBackend } from "$lib/backend/backend";
-  import { getNavigator, heldTabs, tabIdentity } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import { getNavigator, heldTabs } from "$lib/nav/navigator";
+  import { tabIdentity } from "$lib/nav/tabIdentity";
   import { getScrollMemory, scrollMemoryKey } from "$lib/nav/scrollMemory";
   import { scrollSnapshot } from "$lib/nav/scrollSnapshot";
   import { getTabData } from "$lib/pages/tabData";
@@ -15,6 +17,7 @@
   const nav = getNavigator();
   const tab = getTabData();
   const memory = getScrollMemory();
+  const tourScroll = getDiffLists().list("tour").scroll;
   let scroller: HTMLElement | null = null;
 
   const row = $derived(heldTabs(backend.resources)?.tabs.find((shown) => shown.key === tab.key));
@@ -39,9 +42,13 @@
     };
   }
 
+  function forgetPillar(): void {
+    if (tab.key !== null) tourScroll.forgetPillar(tab.key);
+  }
+
   export const snapshot: Snapshot<number> = scrollSnapshot(() => scroller);
 </script>
 
 <div class="[grid-area:1/1] flex min-w-0 min-h-0" data-testid="review-layer-overview">
-  <OverviewView scroll={keepScroll(memoryKey, section)} repoLinks={links} />
+  <OverviewView scroll={keepScroll(memoryKey, section)} repoLinks={links} onpillar={forgetPillar} />
 </div>

@@ -12,7 +12,9 @@ import type { DiffListState } from "$lib/diffList/diffListState";
 import { exportOptions } from "$lib/stores/exportOptions.svelte";
 import { inboxResource } from "$lib/stores/inboxResource.svelte";
 import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
-import { reviewPage, type ReviewPage } from "$lib/stores/reviewPage.svelte";
+import type { Navigator } from "$lib/nav/navigator";
+import type { ReviewPageName } from "$lib/nav/routes";
+import { openInbox, openRepoHome, openSettings, showPage, shownReviewPage } from "$lib/nav/entryPoints";
 import { terminal } from "$lib/stores/terminal.svelte";
 import { copyToClipboard } from "$lib/clipboard";
 import { githubCallLogOn, githubUsageReport, toggleGithubCallLog } from "$lib/githubUsage";
@@ -24,7 +26,7 @@ import { resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
 import { resolveTabRoot } from "$lib/resolveTabRoot";
 import { sidebarProjects } from "$lib/sidebarReads";
 import { sourceToggleState } from "$lib/sourceToggle";
-import { openPagePreview } from "$lib/pages/previewNav";
+import { sourceOfView } from "$lib/diffSource";
 import { recentPrs, type PaletteGroup } from "$lib/commandPaletteView";
 import {
   copyBranchName,
@@ -54,32 +56,33 @@ export interface PaletteRunners {
   dismissAndRun: (fn: () => unknown) => void;
   dismissLocal: (fn: () => void) => void;
   activeDiff: () => DiffListState;
+  nav: Navigator;
 }
 
 function activeTabOf(): TabSummary | undefined {
   return tabsResource.activeTab ?? undefined;
 }
 
-function openExportReviewView() {
-  app.setMainView("export-review");
+function openExportReviewView(nav: Navigator) {
+  void showPage(nav, "export");
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
 }
 
-function openLogView() {
-  app.setMainView("log");
+function openLogView(nav: Navigator) {
+  void showPage(nav, "log");
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
 }
 
-function showRepoHome(projectId: string) {
+function showRepoHome(nav: Navigator, projectId: string) {
   app.showEmptyState = false;
-  app.view.openRepo(projectId);
+  void openRepoHome(nav, projectId);
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
 }
 
 function repoHomeItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   const projects = sidebarProjects(snapshot);
   if (projects.length === 0) return [];
-  const run = (id: string) => () => r.dismissLocal(() => showRepoHome(id));
+  const run = (id: string) => () => r.dismissLocal(() => showRepoHome(r.nav, id));
   const item: CommandItem = { id: "open-repo-home", label: "Repo home", group: "Navigate", run: () => {} };
   if (projects.length === 1) return [{ ...item, description: projects[0].name, run: run(projects[0].id) }];
   return [
@@ -114,7 +117,7 @@ function exportItems(r: PaletteRunners): CommandItem[] {
       description: "choose what to include",
       group: "Actions",
       kbd: "⌘⇧E",
-      run: () => r.dismissLocal(openExportReviewView),
+      run: () => r.dismissLocal(() => openExportReviewView(r.nav)),
     },
     {
       id: "export-review-file",
@@ -240,13 +243,13 @@ export function actionsMenu(snapshot: PageView | null, r: PaletteRunners): Comma
       label: "Open settings",
       group: "Actions",
       kbd: ",",
-      run: () => r.dismissLocal(() => app.setMainView("settings")),
+      run: () => r.dismissLocal(() => void openSettings(r.nav)),
     },
     ...logItems(r),
   ];
 }
 
-const PAGES: { page: ReviewPage; key: string; label: string }[] = [
+const PAGES: { page: ReviewPageName; key: string; label: string }[] = [
   { page: "overview", key: "1", label: "Go to Overview" },
   { page: "tour", key: "2", label: "Go to Tour" },
   { page: "diff", key: "3", label: "Go to Diff" },
@@ -254,35 +257,21 @@ const PAGES: { page: ReviewPage; key: string; label: string }[] = [
 
 /** Only pages the shell can draw are listed: an unavailable page's key does nothing. */
 function pageItems(r: PaletteRunners): CommandItem[] {
-  return PAGES.filter(({ page }) => reviewPage.available(page)).map(({ page, key, label }) => ({
+  const shown = shownReviewPage(r.nav.current);
+  return PAGES.filter(({ page }) => r.nav.pageAvailable(page)).map(({ page, key, label }) => ({
     id: `go-${page}`,
     label,
-    description: reviewPage.current === page ? "current" : undefined,
+    description: shown === page ? "current" : undefined,
     group: "Navigate" as const,
     kbd: key,
-    run: () => r.dismissAndRun(() => reviewPage.show(page)),
+    run: () => r.dismissAndRun(() => showPage(r.nav, page)),
   }));
-}
-
-function previewItems(r: PaletteRunners): CommandItem[] {
-  const tab = tabsResource.activeKey;
-  if (tab === null) return [];
-  return [
-    {
-      id: "preview-pages",
-      label: "Preview new page structure",
-      description: "Tour and Diff as their own pages",
-      group: "Navigate",
-      run: () => r.dismissLocal(() => openPagePreview(tab)),
-    },
-  ];
 }
 
 export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     ...pageItems(r),
-    ...previewItems(r),
-    ...(reviewPage.current === "tour"
+    ...(shownReviewPage(r.nav.current) === "tour"
       ? [
           {
             id: "next-pillar",
@@ -298,14 +287,14 @@ export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): Comm
       description: `${inboxResource.unreadCount} unread`,
       group: "Navigate",
       kbd: "i",
-      run: () => r.dismissLocal(() => app.setMainView("inbox")),
+      run: () => r.dismissLocal(() => void openInbox(r.nav)),
     },
     {
       id: "open-log",
       label: "Open the Log",
       description: "items and commits in time order",
       group: "Navigate",
-      run: () => r.dismissLocal(openLogView),
+      run: () => r.dismissLocal(() => openLogView(r.nav)),
     },
     ...repoHomeItems(snapshot, r),
     {
@@ -347,7 +336,7 @@ function sourceItem(snapshot: PageView | null, r: PaletteRunners): CommandItem |
     tabKind: tab.kind,
     localBranchCheckedOut: snapshot.local_branch_checked_out,
   });
-  const prActive = snapshot.mode === "pr" || (snapshot.mode === "tour" && snapshot.tour?.scope === "pr");
+  const prActive = sourceOfView(snapshot) === "pr";
   const available = prActive ? toggle.localAvailable : toggle.prAvailable;
   const reason = prActive ? toggle.localReason : toggle.prReason;
   return {

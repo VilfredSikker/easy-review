@@ -5,6 +5,8 @@
 </script>
 
 <script lang="ts">
+  import { openSettings, shownReviewPage } from "$lib/nav/entryPoints";
+  import type { ReviewPageName as ReviewPage } from "$lib/nav/routes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -14,7 +16,8 @@
   import { terminal } from "$lib/stores/terminal.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
-  import { reviewPage, type ReviewPage } from "$lib/stores/reviewPage.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { isTabRoute } from "$lib/nav/routes";
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
@@ -28,9 +31,14 @@
   const snapshot = $derived(pageView.current);
   const activeTab = $derived(tabsResource.activeTab ?? undefined);
 
-  const page = $derived(reviewPage.current);
+  const nav = getNavigator();
+  const page = $derived(shownReviewPage(nav.current));
+  const shownTab = $derived.by(() => {
+    const route = nav.current;
+    return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;
+  });
   const rightPanelText = $derived(rightPanelToggleText(page));
-  const pages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
+  const allPages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
     { id: "overview", label: "Overview", key: "1", count: null },
     {
       id: "tour",
@@ -40,6 +48,7 @@
     },
     { id: "diff", label: "Diff", key: "3", count: snapshot ? snapshot.total_count : null },
   ]);
+  const pages = $derived(allPages.filter((p) => nav.pageAvailable(p.id)));
 
   const prNumber = $derived(resolveActivePrNumber(snapshot));
   const source = $derived(activeDiffSource(snapshot?.mode, snapshot?.tour?.scope));
@@ -78,7 +87,7 @@
   // keeps the click instant; the next snapshot carries the same name.
   async function toggleTheme(e: MouseEvent) {
     if (e.altKey) {
-      app.setMainView("settings");
+      void openSettings(nav);
       return;
     }
     const from = themeName;
@@ -110,21 +119,21 @@
 <div class="flex min-w-0 shrink-0 items-center gap-2 border-b border-line bg-bg px-3.5 py-2" data-testid="view-bar">
   <div class="flex gap-0.5 rounded-lg bg-card p-0.5" role="tablist" aria-label="Review views">
     {#each pages as p (p.id)}
-      {@const available = reviewPage.available(p.id)}
-      <button
-        type="button"
+      <a
         role="tab"
         class="inline-flex items-center gap-1.5 rounded-md px-[11px] py-1 text-[13px] font-medium text-fg-3 hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-[0_0_0_1px_var(--color-border)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-fg-3"
+        href={shownTab === null ? undefined : nav.href({ to: p.id, tab: shownTab })}
         aria-selected={page === p.id}
-        aria-disabled={!available}
-        title={available ? `${p.label} (${p.key})` : `${p.label} is not available here`}
+        aria-disabled={shownTab === null}
+        aria-current={page === p.id ? "page" : undefined}
+        data-sveltekit-replacestate={page === p.id ? "" : undefined}
+        title="{p.label} ({p.key})"
         data-testid="view-tab-{p.id}"
-        onclick={() => available && reviewPage.show(p.id)}
       >
         {p.label}
         {#if p.count != null}<span class="font-mono text-[11px] text-muted">{p.count}</span>{/if}
         <kbd class="font-mono text-[10px] text-muted max-[880px]:hidden">{p.key}</kbd>
-      </button>
+      </a>
     {/each}
   </div>
 

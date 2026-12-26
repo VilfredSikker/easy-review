@@ -12,7 +12,6 @@
   import { resolve } from "$app/paths";
   import { afterNavigate, goto, preloadCode } from "$app/navigation";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { isSpikeRoute } from "$lib/pages/prTab";
   import { resources } from "$lib/stores/resourceStore";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -32,7 +31,7 @@
   import { RouteFollower } from "$lib/nav/routeFollower";
   import { ScrollMemory, setScrollMemory } from "$lib/nav/scrollMemory";
   import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
-  import { createViewRouter, routeShowsBrowser, viewOfRoute } from "$lib/nav/viewRouter";
+  import { routeShowsBrowser } from "$lib/nav/routes";
   import { createBackend, setBackend } from "$lib/backend/backend";
   import { RepoSetupPanel, setRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
   import { bootLog } from "$lib/devlog/bootLog";
@@ -89,6 +88,7 @@
       afterNavigate,
       resolve: resolve as NavigatorDeps["resolve"],
       tabs: shownTabs,
+      features: () => sessionResource.features,
     }),
   );
   const slots = setShellSlots(new ShellSlots());
@@ -103,27 +103,14 @@
   setTourNormaliser(
     new TourNormaliser({
       resources: { load: (key) => backend.resources.load(key), send: (command) => backend.resources.send(command) },
-      onTourPage: (tab) => {
-        const shown = nav.current;
-        return shown?.to === "tour" && shown.tab === tab;
-      },
       toasts: { error: (text) => app.showToast("error", text) },
       log: (message) => app.pushLog("error", "set_diff_mode", message),
     }),
   );
   const stopFollowingTabs = backend.resources.onAccept({ kind: "tabs" }, (entry) => follower.accepted(entry));
-  const detachRouter = app.attachRouter(
-    createViewRouter({
-      nav,
-      activeTab: () => tabsResource.activeKey,
-      inTour: () => pageView.current?.mode === "tour",
-      pendingSelect: () => follower.pendingSelect,
-    }),
-  );
   const viewSwitchProfiler = createViewSwitchProfiler();
   nav.afterNavigate(() => {
     const route = nav.current;
-    app.followRoute(viewOfRoute(route));
     viewSwitchProfiler.observe({ view: route?.to ?? "none", mode: pageView.current?.mode ?? "" });
   });
   const stopPerfMonitor = startPerfMonitor({
@@ -136,7 +123,6 @@
 
   onDestroy(() => {
     stopPerfMonitor();
-    detachRouter();
     stopFollowingTabs();
     detachBootLog?.();
     backend.stop();
@@ -265,7 +251,7 @@
     untrack(() => {
       const stopSwitchProfiler = viewSwitchProfiler.start();
       startNotices();
-      const cleanupKeyboard = initKeyboard({ activeDiff: () => diffLists.activeDiff(), openTab });
+      const cleanupKeyboard = initKeyboard({ nav, activeDiff: () => diffLists.activeDiff(), openTab });
       const cleanupPageFocus = watchPageFocus(window, {
         browserShown: () => browser.layout !== "hidden",
         windowFocused: () => getCurrentWindow().isFocused(),
@@ -284,134 +270,130 @@
     });
 </script>
 
-{#if isSpikeRoute(page.route.id)}
-  {@render children()}
-{:else}
-  <div class="contents" {@attach shellListeners}>
-    <PrUrlModal />
-    <RepoSetupModal />
+<div class="contents" {@attach shellListeners}>
+  <PrUrlModal />
+  <RepoSetupModal />
 
-    {#if chromeless}
-      {@render children()}
-    {:else if pageView.current === null}
-      <LoadingScreen />
-    {:else}
-      <div
-        class="h-screen flex flex-col bg-ink-900 text-ink-50 overflow-hidden"
-        style="--shell-bottom-chrome: {terminal.open ? '12px' : '28px'}"
-      >
-        <TabStrip onSelect={openTab} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
+  {#if chromeless}
+    {@render children()}
+  {:else if pageView.current === null}
+    <LoadingScreen />
+  {:else}
+    <div
+      class="h-screen flex flex-col bg-ink-900 text-ink-50 overflow-hidden"
+      style="--shell-bottom-chrome: {terminal.open ? '12px' : '28px'}"
+    >
+      <TabStrip onSelect={openTab} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
 
-        <div class="flex-1 flex min-h-0 relative">
-          {#if showDiff}
-            <LeftSidebar collapsed={!layoutPanels.left} />
+      <div class="flex-1 flex min-h-0 relative">
+        {#if showDiff}
+          <LeftSidebar collapsed={!layoutPanels.left} />
+        {/if}
+
+        <div class="flex-1 flex flex-col min-w-0 min-h-0">
+          <TopBar />
+          {#if route?.to !== "repo"}
+            <ViewBar />
           {/if}
+          <ConfigLoadBanner />
+          {@render slots.banners?.()}
 
-          <div class="flex-1 flex flex-col min-w-0 min-h-0">
-            <TopBar />
-            {#if route?.to !== "repo"}
-              <ViewBar />
-            {/if}
-            <ConfigLoadBanner />
-            {@render slots.banners?.()}
-
-            <div class="flex-1 flex min-h-0">
-              <main class="flex-1 flex min-w-0 min-h-0">
-                <div class="flex flex-1 min-w-0 min-h-0 flex-row">
-                  {#if showPage}
-                    <div class="flex flex-1 min-w-0 min-h-0" style="flex: {diffColumnFlex};">
-                      {@render children()}
-                    </div>
-                  {/if}
-                  {#if browserSplitWithDiff && showPage}
-                    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mouse-only drag handle; keyboard resizing is not implemented) -->
-                    <div
-                      class="w-1 shrink-0 cursor-col-resize hover:bg-accent/40 {resizingBrowserSplit ? 'bg-accent/60' : 'bg-ink-650'}"
-                      onmousedown={onBrowserSplitResizeStart}
-                      role="separator"
-                      aria-orientation="vertical"
-                      aria-label="Resize browser split"
-                    ></div>
-                  {/if}
-                  <div
-                    class="flex flex-col min-w-0 min-h-0"
-                    class:hidden={browserConcealed}
-                    style="flex: {showPage ? 1 - browserSplitRatio : 1} 1 0%; min-width: 12rem;"
-                  >
-                    <BrowserView concealed={browserConcealed} />
+          <div class="flex-1 flex min-h-0">
+            <main class="flex-1 flex min-w-0 min-h-0">
+              <div class="flex flex-1 min-w-0 min-h-0 flex-row">
+                {#if showPage}
+                  <div class="flex flex-1 min-w-0 min-h-0" style="flex: {diffColumnFlex};">
+                    {@render children()}
                   </div>
+                {/if}
+                {#if browserSplitWithDiff && showPage}
+                  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mouse-only drag handle; keyboard resizing is not implemented) -->
+                  <div
+                    class="w-1 shrink-0 cursor-col-resize hover:bg-accent/40 {resizingBrowserSplit ? 'bg-accent/60' : 'bg-ink-650'}"
+                    onmousedown={onBrowserSplitResizeStart}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize browser split"
+                  ></div>
+                {/if}
+                <div
+                  class="flex flex-col min-w-0 min-h-0"
+                  class:hidden={browserConcealed}
+                  style="flex: {showPage ? 1 - browserSplitRatio : 1} 1 0%; min-width: 12rem;"
+                >
+                  <BrowserView concealed={browserConcealed} />
                 </div>
-              </main>
+              </div>
+            </main>
 
-              {#if showDiff}
-                {@render slots.aside?.()}
-              {/if}
-            </div>
+            {#if showDiff}
+              {@render slots.aside?.()}
+            {/if}
           </div>
         </div>
-
-        {#if terminal.everOpened && browserLayout !== "fullscreen"}
-          <div
-            class="relative border-t border-hairline bg-ink-900 shrink-0 overflow-hidden"
-            style="height: {terminal.open ? drawerHeight : 0}px"
-          >
-            <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mouse-only drag handle; keyboard resizing is not implemented) -->
-            <div
-              class="absolute -top-[2px] left-0 right-0 h-1 cursor-row-resize z-10 hover:bg-accent/40 {dragging ? 'bg-accent/60' : ''}"
-              onmousedown={onResizeStart}
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label="Resize terminal drawer"
-            ></div>
-            <Terminal cwd={activeTabRoot} visible={terminal.open} refitToken={terminalRefitToken} />
-          </div>
-        {/if}
-
-        {#if app.error}
-          <div class="fixed bottom-12 left-1/2 -translate-x-1/2 bg-[color-mix(in_srgb,var(--color-error)_18%,var(--color-bg))] border border-error/70 text-error text-xs font-mono px-4 py-2 rounded shadow-lg z-50 max-w-[80vw] truncate">
-            ⚠ {app.error}
-          </div>
-        {/if}
-        <CommandPalette />
-        <AiReviewFilesModal />
-        <ProfessorFocusModal />
-
-        <ArenaLauncher open={arena.launcherOpen} onClose={() => arena.closeLauncher()} preset={arena.lastConfig?.reviewers} />
-        <ArenaRunningPanel
-          open={arena.runningOpen}
-          minimized={arena.runningMinimized}
-          config={arena.lastConfig}
-          liveRuns={arena.liveRuns}
-          liveRunStates={arena.liveRunStates}
-          snapshot={arena.liveSnapshot}
-          progress={arena.progress}
-          startedAt={arena.runStartedAt}
-          onMinimize={() => arena.minimizeRunning()}
-          onRestore={() => arena.restoreRunning()}
-          onCancel={() => void arena.cancelRun()}
-          onComplete={() => {}}
-        />
-        {#if arena.overlayOpen && arena.overlaySnapshot}
-          <ArenaOverlay
-            open={true}
-            snapshot={arena.overlaySnapshot}
-            flowAcceptance={arena.flowAcceptanceOrigin?.runId === arena.overlayRunId}
-            bind:layoutMode={arena.layoutMode}
-            onClose={() => arena.closeOverlay()}
-            onNewRun={() => {
-              arena.closeOverlay();
-              arena.openLauncher();
-            }}
-          />
-        {/if}
-
-        {#if showWelcomeOverlay}
-          <div class="fixed inset-0 z-[200]">
-            <EmptyState overlay />
-          </div>
-        {/if}
       </div>
-    {/if}
-    <Toast toasts={app.toasts} />
-  </div>
-{/if}
+
+      {#if terminal.everOpened && browserLayout !== "fullscreen"}
+        <div
+          class="relative border-t border-hairline bg-ink-900 shrink-0 overflow-hidden"
+          style="height: {terminal.open ? drawerHeight : 0}px"
+        >
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mouse-only drag handle; keyboard resizing is not implemented) -->
+          <div
+            class="absolute -top-[2px] left-0 right-0 h-1 cursor-row-resize z-10 hover:bg-accent/40 {dragging ? 'bg-accent/60' : ''}"
+            onmousedown={onResizeStart}
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize terminal drawer"
+          ></div>
+          <Terminal cwd={activeTabRoot} visible={terminal.open} refitToken={terminalRefitToken} />
+        </div>
+      {/if}
+
+      {#if app.error}
+        <div class="fixed bottom-12 left-1/2 -translate-x-1/2 bg-[color-mix(in_srgb,var(--color-error)_18%,var(--color-bg))] border border-error/70 text-error text-xs font-mono px-4 py-2 rounded shadow-lg z-50 max-w-[80vw] truncate">
+          ⚠ {app.error}
+        </div>
+      {/if}
+      <CommandPalette />
+      <AiReviewFilesModal />
+      <ProfessorFocusModal />
+
+      <ArenaLauncher open={arena.launcherOpen} onClose={() => arena.closeLauncher()} preset={arena.lastConfig?.reviewers} />
+      <ArenaRunningPanel
+        open={arena.runningOpen}
+        minimized={arena.runningMinimized}
+        config={arena.lastConfig}
+        liveRuns={arena.liveRuns}
+        liveRunStates={arena.liveRunStates}
+        snapshot={arena.liveSnapshot}
+        progress={arena.progress}
+        startedAt={arena.runStartedAt}
+        onMinimize={() => arena.minimizeRunning()}
+        onRestore={() => arena.restoreRunning()}
+        onCancel={() => void arena.cancelRun()}
+        onComplete={() => {}}
+      />
+      {#if arena.overlayOpen && arena.overlaySnapshot}
+        <ArenaOverlay
+          open={true}
+          snapshot={arena.overlaySnapshot}
+          flowAcceptance={arena.flowAcceptanceOrigin?.runId === arena.overlayRunId}
+          bind:layoutMode={arena.layoutMode}
+          onClose={() => arena.closeOverlay()}
+          onNewRun={() => {
+            arena.closeOverlay();
+            arena.openLauncher();
+          }}
+        />
+      {/if}
+
+      {#if showWelcomeOverlay}
+        <div class="fixed inset-0 z-[200]">
+          <EmptyState overlay />
+        </div>
+      {/if}
+    </div>
+  {/if}
+  <Toast toasts={app.toasts} />
+</div>

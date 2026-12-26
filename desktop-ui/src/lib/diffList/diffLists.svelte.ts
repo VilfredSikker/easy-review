@@ -1,7 +1,7 @@
 import { createContext } from "svelte";
-import { DiffListState } from "./diffListState";
+import { DiffListState, type DiffListName } from "./diffListState";
 
-export type DiffListName = "diff" | "tour";
+export type { DiffListName };
 
 interface Mounted {
   name: DiffListName;
@@ -9,7 +9,7 @@ interface Mounted {
 }
 
 export class DiffLists {
-  readonly #states: Record<DiffListName, DiffListState> = { diff: new DiffListState(), tour: new DiffListState() };
+  readonly #states: Record<DiffListName, DiffListState> = { diff: new DiffListState("diff"), tour: new DiffListState("tour") };
   #mounted = $state.raw<readonly Mounted[]>([]);
 
   list(name: DiffListName): DiffListState {

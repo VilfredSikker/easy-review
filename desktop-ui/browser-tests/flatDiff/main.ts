@@ -105,7 +105,7 @@ Object.assign(window, {
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
 });
 
-const [{ mount }, { default: FlatDiffView }, { default: TestContexts }, { DiffLists }, { resources }, { arena }, { aiReviewFilter }] =
+const [{ mount }, { default: FlatDiffView }, { default: TestContexts }, { DiffLists }, { resources }, { arena }, { aiReviewFilter }, { visibility }] =
   await Promise.all([
     import("svelte"),
     import("$lib/components/FlatDiffView.svelte"),
@@ -114,6 +114,7 @@ const [{ mount }, { default: FlatDiffView }, { default: TestContexts }, { DiffLi
     import("$lib/stores/resourceStore"),
     import("$lib/stores/arena.svelte"),
     import("$lib/stores/aiReviewFilter.svelte"),
+    import("./visibility.svelte"),
   ]);
 const lists = new DiffLists();
 const refHighlight = lists.list("diff").highlight;
@@ -159,9 +160,15 @@ const harness: Harness = {
     arena.onRevision();
   },
   reviewerFilter: () => aiReviewFilter.filter,
+  show(shown) {
+    visibility.shown = shown;
+  },
 };
 
 const target = document.getElementById("app");
 if (!target) throw new Error("no #app");
-mount(TestContexts, { target, props: { lists, component: FlatDiffView } });
+mount(TestContexts, {
+  target,
+  props: { lists, component: FlatDiffView, visible: () => visibility.shown, keys: [{ kind: "diff", tab: 1 }] },
+});
 Object.assign(window, { harness });

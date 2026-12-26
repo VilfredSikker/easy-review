@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadView } from "$lib/pageTypes";
-  import { app } from "$lib/stores/app.svelte";
   import { navigateToThread } from "$lib/dom";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
@@ -16,6 +17,8 @@
     type ReviewerEntry,
   } from "$lib/reviewerComments";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
+
+  const nav = getNavigator();
 
   const diffLists = getDiffLists();
 
@@ -82,7 +85,7 @@
       return;
     }
     if (!thread) return;
-    app.setMainView("diff");
+    void showPage(nav, "diff");
     void navigateToThread(thread, diffLists);
   }
 
@@ -92,7 +95,7 @@
       onShowInPanel(reviewer);
       return;
     }
-    app.setMainView("diff");
+    void showPage(nav, "diff");
     rightRail.expand();
     rightPanelTab.set("comments");
     rightPanelFilters.setKind("comment");
