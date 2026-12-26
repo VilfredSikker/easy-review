@@ -4,6 +4,7 @@ export interface FakeScenario {
   tabs: number;
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
+  arch?: { map: object; overlays: Record<number, object> };
 }
 
 export interface FakeControl {
@@ -29,7 +30,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number };
   type Command = { kind: string; mode?: string; key?: number; root?: string };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
@@ -101,6 +102,12 @@ export function installFakeBackend(scenario: FakeScenario): void {
         };
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
+      case "arch_map":
+        return scenario.arch ? { kind: "arch_map", ...scenario.arch.map } : undefined;
+      case "arch_overlay": {
+        const overlay = scenario.arch?.overlays[key.pr ?? 0];
+        return overlay ? { kind: "arch_overlay", ...overlay } : undefined;
+      }
       case "diff": {
         if (!known) return undefined;
         const rows = rowsOf(tab);
@@ -176,6 +183,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
+    __fakePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
