@@ -138,6 +138,41 @@ describe("review pages from the Overview", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  for (const warm of [false, true]) {
+    it(`puts a later pillar's header at the top of the ${warm ? "visited" : "fresh"} Tour list`, async () => {
+      await open(warm ? "/pr/1/tour" : "/pr/1/overview", { files: 30, lines: 50, tabs: 1 });
+      if (warm) {
+        await shows("tour");
+        await framesAfter("1", "overview");
+      }
+      await shows("overview");
+      const row = page.locator('[data-testid="overview-tour-row"]').nth(1);
+      expect(await row.getAttribute("href")).toMatch(/\/pr\/1\/tour\?pillar=p-balance$/);
+      await row.click();
+      await shows("tour");
+      await page.waitForTimeout(500);
+      await settle();
+      const offset = await page.evaluate(() => {
+        const list = document.querySelector('[data-list="tour"]')!;
+        const view = list.querySelector(".vscroll")!;
+        const head = [...list.querySelectorAll(".pillar-row")].find((el) => el.querySelector("h2")?.textContent?.trim() === "Balances");
+        return head ? Math.round(head.getBoundingClientRect().top - view.getBoundingClientRect().top) : null;
+      });
+      expect(offset).not.toBeNull();
+      expect(Math.abs(offset!)).toBeLessThanOrEqual(60);
+      const away = await page.evaluate(() => {
+        const view = document.querySelector('[data-list="tour"] .vscroll')!;
+        view.scrollTop -= 3_000;
+        return Math.round(view.scrollTop);
+      });
+      await page.waitForTimeout(500);
+      await settle();
+      const now = await page.evaluate(() => Math.round(document.querySelector('[data-list="tour"] .vscroll')!.scrollTop));
+      expect(Math.abs(now - away)).toBeLessThanOrEqual(60);
+      expect(app.errors).toEqual([]);
+    }, 60_000);
+  }
+
   it("draws the page tabs as links to each page", async () => {
     await open("/pr/1/overview");
     await shows("overview");

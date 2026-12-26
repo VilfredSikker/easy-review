@@ -11,6 +11,7 @@ export class ListGate {
   #held = new Map<string, unknown>();
   #pass = new Map<string, unknown>();
   #wasShown = false;
+  #passFor = "";
   readonly #holding = new SvelteSet<string>();
   readonly #trackers = new Map<string, () => void>();
 
@@ -56,7 +57,11 @@ export class ListGate {
 
   #visible(): boolean {
     const shown = this.shown();
-    if (shown && !this.#wasShown) this.#pass = new Map();
+    if (shown) {
+      const keys = this.listKeys().map(resourceKeyId).join("\0");
+      if (!this.#wasShown || keys !== this.#passFor) this.#pass = new Map();
+      this.#passFor = keys;
+    }
     if (!shown && this.#wasShown) this.#held = this.#pass;
     this.#wasShown = shown;
     return shown;

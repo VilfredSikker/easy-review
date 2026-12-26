@@ -588,6 +588,7 @@
   const _updateScrollTop = makeScrollThrottle((top) => { scrollTopPx = top; });
 
   let lastViewKey: string | null = null;
+  let pillarHeldTop: number | null = null;
   let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let treeFollowTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -606,6 +607,7 @@
     const top = scrollEl.scrollTop;
     scrollTopLivePx = top;
     _updateScrollTop(top);
+    releasePillar(top);
     if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
     const curKey = snapshotKey;
     scrollSaveTimer = setTimeout(() => {
@@ -620,8 +622,30 @@
     }, 200);
   }
 
+  function pillarTargetTop(): number | null {
+    const pillar = diffScroll.pendingPillar;
+    if (pillar === null) return null;
+    const row = crossFileModel.pillarStartRow.get(pillar);
+    return row === undefined ? null : (effectiveGeometry.cumulativeOffsets[row] ?? 0);
+  }
+
+  function holdPillar(top: number): void {
+    if (!scrollEl) return;
+    applyScrollTop(top);
+    pillarHeldTop = scrollEl.scrollTop;
+  }
+
+  function releasePillar(top: number): void {
+    if (diffScroll.pendingPillar === null || pillarHeldTop === null) return;
+    if (Math.abs(top - pillarHeldTop) <= 1) return;
+    diffScroll.pendingPillar = null;
+    pillarHeldTop = null;
+  }
+
   $effect(() => {
     if (!scrollEl) return;
+    const pillarTop = pillarTargetTop();
+    if (lastViewKey === snapshotKey && pillarTop !== null) tick().then(() => holdPillar(pillarTop));
     if (lastViewKey === snapshotKey) return;
     // Consume pending scroll override (e.g. file-tree click that also triggers select_file).
     const pending = diffNav.pendingScrollPx;
@@ -634,7 +658,10 @@
     _spanOverlay.clear();
     _deadStubs.clear();
     lastViewKey = snapshotKey;
-    tick().then(() => { if (scrollEl) scrollEl.scrollTop = top; });
+    tick().then(() => {
+      if (pillarTop !== null) holdPillar(pillarTop);
+      else if (scrollEl) scrollEl.scrollTop = top;
+    });
   });
 
   // ── In-panel horizontal scroll (word wrap off) ────────────────────────────

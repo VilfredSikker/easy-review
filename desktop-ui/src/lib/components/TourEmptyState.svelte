@@ -14,6 +14,7 @@
 
   const snapshot = $derived(pageView.current);
   const copy = $derived(tourEmptyCopy(snapshot?.other_bucket));
+  const sourceDiff = $derived(snapshot?.tour?.scope === "pr" ? "PR diff" : "branch diff");
   let generating = $state(false);
 
   async function generate() {
@@ -53,12 +54,12 @@
       </div>
     {:else if kind === "source"}
       <div>
-        <b class="text-[14px] font-semibold text-fg">This tour covers the branch diff</b>
+        <b class="text-[14px] font-semibold text-fg">This tour covers the {sourceDiff}</b>
         <p class="mt-1 max-w-[60ch] text-[13px] leading-relaxed text-fg-3">The tab shows {snapshot?.mode ?? "other"} changes. Show the diff the tour was written for to read it.</p>
       </div>
       <div class="flex flex-wrap justify-center gap-2">
         <button type="button" class={primary} onclick={showSource}>
-          {snapshot?.tour?.scope === "pr" ? "Show the PR diff" : "Show the branch diff"}
+          Show the {sourceDiff}
         </button>
       </div>
     {:else}

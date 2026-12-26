@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Attachment } from "svelte/attachments";
   import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
   import { getNavigator } from "$lib/nav/navigator";
@@ -31,12 +32,13 @@
   const tourReady = $derived(tourPageState(pageView.current, sessionResource.features) === "ready");
   const shown = $derived<DiffListName | null>(page === "tour" && !tourReady ? null : page);
 
-  let visited: readonly DiffListName[] = [];
-  const mounted = $derived.by(() => {
-    const now = shown;
-    if (now !== null && !visited.includes(now)) visited = [...visited, now];
-    return visited;
-  });
+  const kept = $state<Record<DiffListName, boolean>>({ diff: false, tour: false });
+
+  function keep(name: DiffListName): Attachment {
+    return () => {
+      kept[name] = true;
+    };
+  }
 
   function listKeys(name: DiffListName, key: TabKey | null): readonly ResourceKey[] {
     if (key === null) return [];
@@ -48,7 +50,7 @@
 
 <div class="grid flex-1 min-w-0 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]" data-testid="review-layout">
   {#each LISTS as name (name)}
-    {#if mounted.includes(name)}
+    {#if kept[name] || shown === name}
       {@const hidden = shown !== name}
       <div
         class="[grid-area:1/1] flex min-w-0 min-h-0"
@@ -56,6 +58,7 @@
         inert={hidden}
         aria-hidden={hidden}
         data-testid="review-layer-{name}"
+        {@attach keep(name)}
       >
         <DiffList {name} visible={!hidden} keys={keys[name]}>
           {#if name === "diff"}

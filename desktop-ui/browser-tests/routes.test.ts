@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
-import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
+import { builtDist, openApp, serveDist, tourModeSendCount, type AppPage, type DistServer } from "./app/harness";
 
 let server: DistServer;
 let browser: Browser;
@@ -13,6 +13,7 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
+  expect(tourModeSendCount()).toBe(0);
   await browser?.close();
   await server?.stop();
 });
