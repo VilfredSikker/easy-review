@@ -288,12 +288,17 @@ fn store_run(
     let entry = ActivityEntry::new(
         ActivityArea::Map,
         ActivityChange::new(kind, vec![warnings_subject(run.warnings)]),
-        trigger,
+        trigger.clone(),
         ActivityResult::Applied,
     );
+    let parts = crate::knowledge::parts::part_routes(&run.map);
     let missed = with_repo_lock(store, owner, repo, |txn| {
         txn.store_arch_run(run)?;
-        Ok::<_, anyhow::Error>(journal_in(txn, entry))
+        let missed = journal_in(txn, entry);
+        let followed = parts
+            .as_ref()
+            .and_then(|parts| crate::knowledge::parts::follow_in(txn, parts, trigger));
+        Ok::<_, anyhow::Error>(missed.or(followed))
     })
     .map_err(|error| ArchError::Store(format!("{error:#}")))?;
     Ok(ArchStored { missed, ..stored })

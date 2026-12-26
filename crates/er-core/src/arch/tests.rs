@@ -270,6 +270,15 @@ fn parts_come_by_layer_with_their_file_counts() {
 }
 
 #[test]
+fn part_paths_are_keyed_by_the_full_part_id() {
+    let paths = part_paths(&parsed(DECLARED));
+    assert_eq!(paths["billing/invoices"], ["src/invoices/**"]);
+    assert_eq!(paths["web"], ["src/web/**"]);
+    assert!(!paths.contains_key("invoices"));
+    assert_eq!(paths.len(), parts(&parsed(DECLARED)).len());
+}
+
+#[test]
 fn links_sum_the_references_between_two_parts() {
     let links = links(&parsed(CHANGE_FACTS));
     assert!(links.contains(&link("ledger", "core", 2)));
