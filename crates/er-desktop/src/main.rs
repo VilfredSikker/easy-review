@@ -916,6 +916,7 @@ fn main() {
                 .visible(false)
                 .transparent(true)
                 .on_navigation(main_webview_policy::handle_main_webview_navigation)
+                .on_download(main_webview_policy::handle_main_webview_download)
                 .on_new_window(|url, _features| {
                     main_webview_policy::handle_main_webview_new_window(&url)
                 })
