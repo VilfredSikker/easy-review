@@ -3,7 +3,6 @@
 // own provider picker and reviewer view.
 
 import { app } from "$lib/stores/app.svelte";
-import { openRepoHome } from "$lib/stores/repoHome.svelte";
 import { runPerfToggle, windowPerfHook } from "$lib/perf/monitor";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -25,6 +24,7 @@ import { resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
 import { resolveTabRoot } from "$lib/resolveTabRoot";
 import { sidebarProjects } from "$lib/sidebarReads";
 import { sourceToggleState } from "$lib/sourceToggle";
+import { openPagePreview } from "$lib/pages/previewNav";
 import { recentPrs, type PaletteGroup } from "$lib/commandPaletteView";
 import {
   copyBranchName,
@@ -70,7 +70,8 @@ function openLogView() {
 }
 
 function showRepoHome(projectId: string) {
-  openRepoHome(projectId);
+  app.showEmptyState = false;
+  app.view.openRepo(projectId);
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
 }
 
@@ -262,9 +263,24 @@ function pageItems(r: PaletteRunners): CommandItem[] {
   }));
 }
 
+function previewItems(r: PaletteRunners): CommandItem[] {
+  const tab = tabsResource.activeKey;
+  if (tab === null) return [];
+  return [
+    {
+      id: "preview-pages",
+      label: "Preview new page structure",
+      description: "Tour and Diff as their own pages",
+      group: "Navigate",
+      run: () => r.dismissLocal(() => openPagePreview(tab)),
+    },
+  ];
+}
+
 export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     ...pageItems(r),
+    ...previewItems(r),
     ...(reviewPage.current === "tour"
       ? [
           {

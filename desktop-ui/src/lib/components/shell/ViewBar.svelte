@@ -16,10 +16,6 @@
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
   import { reviewPage, type ReviewPage } from "$lib/stores/reviewPage.svelte";
   import { resolveActivePrNumber } from "$lib/prUrl";
-  import { repoHome } from "$lib/stores/repoHome.svelte";
-  import { shownTab } from "$lib/repoHomeModel";
-  import { sidebarProjects } from "$lib/sidebarReads";
-  import { repoHomeTabs } from "../repoHome/repoHomeTabs";
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
   import { rightPanelToggleText, themeToggleTarget } from "$lib/viewBarModel";
@@ -44,14 +40,6 @@
     },
     { id: "diff", label: "Diff", key: "3", count: snapshot ? snapshot.total_count : null },
   ]);
-
-  const inRepoHome = $derived(app.mainView === "repo-home");
-  const repoProject = $derived(
-    inRepoHome ? sidebarProjects(snapshot).find((p) => p.id === repoHome.projectId) : undefined,
-  );
-  const repoTabs = $derived(repoProject ? repoHomeTabs(repoProject) : []);
-  const repoTab = $derived(repoProject ? shownTab(repoHome.tab, repoProject) : null);
-  const badgeTone = { error: "text-error", warning: "text-warning", accent: "text-accent" } as const;
 
   const prNumber = $derived(resolveActivePrNumber(snapshot));
   const source = $derived(activeDiffSource(snapshot?.mode, snapshot?.tour?.scope));
@@ -120,48 +108,29 @@
 </script>
 
 <div class="flex min-w-0 shrink-0 items-center gap-2 border-b border-line bg-bg px-3.5 py-2" data-testid="view-bar">
-  {#if inRepoHome}
-    <div class="flex min-w-0 gap-0.5 overflow-x-auto rounded-lg bg-card p-0.5" role="tablist" aria-label="Repo sections">
-      {#each repoTabs as t (t.id)}
-        {@const badge = repoProject ? t.badge?.(repoProject) : null}
-        <button
-          type="button"
-          role="tab"
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-md px-[11px] py-1 text-[13px] font-medium text-fg-3 hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-[0_0_0_1px_var(--color-border)]"
-          aria-selected={repoTab === t.id}
-          data-testid="repo-tab-{t.id}"
-          onclick={() => (repoHome.tab = t.id)}
-        >
-          {t.label}
-          {#if badge}<span class="text-[11px] {badgeTone[badge.tone]}">{badge.text}</span>{/if}
-        </button>
-      {/each}
-    </div>
-  {:else}
-    <div class="flex gap-0.5 rounded-lg bg-card p-0.5" role="tablist" aria-label="Review views">
-      {#each pages as p (p.id)}
-        {@const available = reviewPage.available(p.id)}
-        <button
-          type="button"
-          role="tab"
-          class="inline-flex items-center gap-1.5 rounded-md px-[11px] py-1 text-[13px] font-medium text-fg-3 hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-[0_0_0_1px_var(--color-border)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-fg-3"
-          aria-selected={page === p.id}
-          aria-disabled={!available}
-          title={available ? `${p.label} (${p.key})` : `${p.label} is not available here`}
-          data-testid="view-tab-{p.id}"
-          onclick={() => available && reviewPage.show(p.id)}
-        >
-          {p.label}
-          {#if p.count != null}<span class="font-mono text-[11px] text-muted">{p.count}</span>{/if}
-          <kbd class="font-mono text-[10px] text-muted max-[880px]:hidden">{p.key}</kbd>
-        </button>
-      {/each}
-    </div>
-  {/if}
+  <div class="flex gap-0.5 rounded-lg bg-card p-0.5" role="tablist" aria-label="Review views">
+    {#each pages as p (p.id)}
+      {@const available = reviewPage.available(p.id)}
+      <button
+        type="button"
+        role="tab"
+        class="inline-flex items-center gap-1.5 rounded-md px-[11px] py-1 text-[13px] font-medium text-fg-3 hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-[0_0_0_1px_var(--color-border)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-fg-3"
+        aria-selected={page === p.id}
+        aria-disabled={!available}
+        title={available ? `${p.label} (${p.key})` : `${p.label} is not available here`}
+        data-testid="view-tab-{p.id}"
+        onclick={() => available && reviewPage.show(p.id)}
+      >
+        {p.label}
+        {#if p.count != null}<span class="font-mono text-[11px] text-muted">{p.count}</span>{/if}
+        <kbd class="font-mono text-[10px] text-muted max-[880px]:hidden">{p.key}</kbd>
+      </button>
+    {/each}
+  </div>
 
   <div class="flex-1"></div>
 
-  {#if diffStale && !inRepoHome}
+  {#if diffStale}
     <div
       class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--color-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-warning)_14%,transparent)] pl-2 pr-[3px] text-[10.5px] font-semibold uppercase tracking-[0.05em] text-warning"
       title={diffStale.message}
@@ -192,7 +161,7 @@
     </div>
   {/if}
 
-  {#if activeTab && !inRepoHome}
+  {#if activeTab}
     <div class="inline-flex shrink-0 rounded-[7px] bg-card p-0.5 max-[880px]:hidden" role="group" aria-label="Diff source">
       <button
         type="button"
@@ -218,7 +187,7 @@
     </div>
   {/if}
 
-  {#if page !== "overview" && !inRepoHome}
+  {#if page !== "overview"}
     <DisplayMenu />
   {/if}
 
@@ -236,20 +205,18 @@
       <circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" />
     </svg>
   </button>
-  {#if !inRepoHome}
-    <button
-      type="button"
-      class="{iconBtn} text-fg-3"
-      aria-label={rightPanelText.label}
-      aria-pressed={!rightRail.collapsed}
-      title={rightPanelText.title}
-      onclick={() => rightRail.toggle()}
-    >
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-        <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" /><path d="M10 2.5v11" />
-      </svg>
-    </button>
-  {/if}
+  <button
+    type="button"
+    class="{iconBtn} text-fg-3"
+    aria-label={rightPanelText.label}
+    aria-pressed={!rightRail.collapsed}
+    title={rightPanelText.title}
+    onclick={() => rightRail.toggle()}
+  >
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+      <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" /><path d="M10 2.5v11" />
+    </svg>
+  </button>
   <button
     type="button"
     class="{iconBtn} text-fg-3"
@@ -288,34 +255,32 @@
     </svg>
   </button>
 
-  {#if !inRepoHome}
-    <button
-      type="button"
-      bind:this={reviewButton}
-      class="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-accent px-2.5 font-medium text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-      disabled={!review.enabled}
-      aria-haspopup="dialog"
-      aria-expanded={pendingReview.open}
-      title={review.reason ??
-        (pendingReview.count
-          ? `${pendingReview.count} pending comment${pendingReview.count === 1 ? "" : "s"} · submit your review`
-          : "Comment, approve or request changes")}
-      data-testid="review-button"
-      onclick={() => pendingReview.toggle()}
-    >
-      Review
-      {#if pendingReview.count > 0}
-        <span
-          class="inline-grid h-[17px] min-w-[17px] place-items-center rounded-[9px] bg-on-accent px-1 font-mono text-[10.5px] text-accent"
-          data-testid="review-count">{pendingReview.count}</span
-        >
-      {/if}
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <path d="M4 6l4 4 4-4" />
-      </svg>
-    </button>
-    {#if review.enabled && prNumber != null}
-      <ReviewSubmitPopover {prNumber} anchor={reviewButton} />
+  <button
+    type="button"
+    bind:this={reviewButton}
+    class="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-accent px-2.5 font-medium text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+    disabled={!review.enabled}
+    aria-haspopup="dialog"
+    aria-expanded={pendingReview.open}
+    title={review.reason ??
+      (pendingReview.count
+        ? `${pendingReview.count} pending comment${pendingReview.count === 1 ? "" : "s"} · submit your review`
+        : "Comment, approve or request changes")}
+    data-testid="review-button"
+    onclick={() => pendingReview.toggle()}
+  >
+    Review
+    {#if pendingReview.count > 0}
+      <span
+        class="inline-grid h-[17px] min-w-[17px] place-items-center rounded-[9px] bg-on-accent px-1 font-mono text-[10.5px] text-accent"
+        data-testid="review-count">{pendingReview.count}</span
+      >
     {/if}
+    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  </button>
+  {#if review.enabled && prNumber != null}
+    <ReviewSubmitPopover {prNumber} anchor={reviewButton} />
   {/if}
 </div>

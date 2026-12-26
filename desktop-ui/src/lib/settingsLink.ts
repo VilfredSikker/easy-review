@@ -25,10 +25,14 @@ export function isSettingsSection(to: string): to is SettingsSectionId {
 }
 
 /** Resolve a link to a tab or a section; null for a plain open, which lands on Settings' first tab. */
-export function resolveSettingsTarget(to: SettingsTab | SettingsSectionId | null | undefined): SettingsTarget | null {
+export function resolveSettingsTarget(to: string | null | undefined): SettingsTarget | null {
   if (!to) return null;
   if (isSettingsSection(to)) return { tab: SECTION_TAB[to], section: to };
-  return TABS.includes(to) ? { tab: to, section: null } : null;
+  return isSettingsTab(to) ? { tab: to, section: null } : null;
+}
+
+function isSettingsTab(to: string): to is SettingsTab {
+  return (TABS as readonly string[]).includes(to);
 }
 
 /** The DOM id a linked section renders under, so the page can scroll it into view. */

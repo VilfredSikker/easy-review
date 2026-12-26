@@ -328,14 +328,31 @@ pub(crate) fn set_tab_mode(
         return Err(format!("'{name}' view is disabled in settings"));
     }
     let entry = listed(state, key)?;
+    let overtakes = state
+        .view
+        .lock()
+        .is_ok_and(|mut view| view.ask_mode(key, mode));
+    let switched = switch_tab(state, &entry, mode, pr_number, overtakes);
     if let Ok(mut view) = state.view.lock() {
-        view.ask_mode(key, mode);
+        view.switch_settled(key);
     }
+    switched
+}
+
+fn switch_tab(
+    state: &DesktopState,
+    entry: &Active,
+    mode: DiffMode,
+    pr_number: Option<u64>,
+    mut overtakes: bool,
+) -> Result<(), String> {
+    let key = entry.key;
     let mut tries = 0;
     loop {
-        if content_of(state, &entry)?.tab.mode == mode {
+        if content_of(state, entry)?.tab.mode == mode && !overtakes {
             return Ok(());
         }
+        overtakes = false;
         let command = Command::SetDiffMode {
             key,
             mode,

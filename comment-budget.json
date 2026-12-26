@@ -1529,11 +1529,6 @@
       "count": 31
     }
   },
-  "desktop-ui/src/App.svelte": {
-    "comment": {
-      "count": 34
-    }
-  },
   "desktop-ui/src/app.css": {
     "comment": {
       "count": 69
@@ -2211,7 +2206,7 @@
   },
   "desktop-ui/src/lib/components/settings/SettingsPage.svelte": {
     "comment": {
-      "count": 14
+      "count": 10
     }
   },
   "desktop-ui/src/lib/components/settings/SettingsRow.svelte": {
@@ -2921,7 +2916,7 @@
   },
   "desktop-ui/src/lib/stores/app.svelte.ts": {
     "comment": {
-      "count": 21
+      "count": 20
     }
   },
   "desktop-ui/src/lib/stores/arena.svelte.ts": {
@@ -3166,7 +3161,7 @@
   },
   "desktop-ui/src/lib/stores/resourceScans.test.ts": {
     "comment": {
-      "count": 23
+      "count": 20
     }
   },
   "desktop-ui/src/lib/stores/resourceStore.test.ts": {
@@ -3221,7 +3216,7 @@
   },
   "desktop-ui/src/lib/stores/rightRail.svelte.ts": {
     "comment": {
-      "count": 7
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/riskAdapter.test.ts": {
@@ -3311,7 +3306,7 @@
   },
   "desktop-ui/src/lib/stores/terminal.svelte.ts": {
     "comment": {
-      "count": 8
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/viewPrefs.ts": {
@@ -3444,16 +3439,6 @@
       "count": 71
     }
   },
-  "desktop-ui/src/lib/welcomeVisibility.test.ts": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "desktop-ui/src/lib/welcomeVisibility.ts": {
-    "comment": {
-      "count": 8
-    }
-  },
   "desktop-ui/src/lib/wordDiff.test.ts": {
     "comment": {
       "count": 3
@@ -3462,11 +3447,6 @@
   "desktop-ui/src/lib/wordDiff.ts": {
     "comment": {
       "count": 16
-    }
-  },
-  "desktop-ui/src/main.ts": {
-    "comment": {
-      "count": 5
     }
   },
   "scripts/comments-check.sh": {

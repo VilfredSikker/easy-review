@@ -8,9 +8,12 @@ import {
 } from "../commentVisibility";
 import { DEFAULT_SYNTAX_THEME_ID } from "../syntaxThemes";
 import type { PageView, SettingsTab } from "../pageTypes";
-import { resolveSettingsTarget, type SettingsSectionId, type SettingsTarget } from "../settingsLink";
+import type { SettingsSectionId } from "../settingsLink";
 import { viewIdentity } from "../viewIdentity";
 import type { MainViewMode } from "../viewMode";
+import type { ReviewPageName } from "../nav/routes";
+import type { ViewRouter } from "../nav/viewRouter";
+import { MainView } from "./mainView.svelte";
 import { aiReviewFilter } from "./aiReviewFilter.svelte";
 import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
@@ -25,11 +28,11 @@ import {
   loadFlag,
   saveFlag,
 } from "./viewPrefs";
-import { inboxReturnView } from "../inboxNav";
 import { errorText } from "./settingsAdapter";
 
 export type { CommentVisibility };
 export type { MainViewMode };
+
 
 export interface ToastMessage {
   id: number;
@@ -121,10 +124,13 @@ class AppStore {
   lineNumbers = $state<boolean>(loadFlag(LINE_NUMBERS_KEY, true));
   markLines = $state<boolean>(loadFlag(MARK_LINES_KEY, false));
   currentSyntaxTheme = $state(DEFAULT_SYNTAX_THEME_ID);
-  mainView = $state<MainViewMode>("diff");
-  private viewBeforeInbox: MainViewMode | null = null;
-  /** Where the next Settings mount should land; the page takes it and clears it. */
-  settingsTarget = $state<SettingsTarget | null>(null);
+  readonly view = new MainView();
+  get mainView(): MainViewMode {
+    return this.view.current;
+  }
+  set mainView(mode: MainViewMode) {
+    this.view.current = mode;
+  }
   private reviewPages = new ReviewPageMemory();
   /** The review view the page showed last, so a switch resets the AI filter once. */
   private shownIdentity: string | null = null;
@@ -274,14 +280,16 @@ class AppStore {
     });
   }
 
-  setMainView(mode: MainViewMode) {
-    if (mode === "inbox" && this.mainView !== "inbox") this.viewBeforeInbox = this.mainView;
-    this.mainView = mode;
+  attachRouter(router: ViewRouter): () => void {
+    return this.view.attach(router);
+  }
+
+  setMainView(mode: MainViewMode, page?: ReviewPageName) {
+    this.view.set(mode, page);
   }
 
   closeInbox() {
-    if (this.mainView !== "inbox") return;
-    this.mainView = inboxReturnView(this.viewBeforeInbox, reviewPageIsAvailable("overview"));
+    this.view.closeInbox();
   }
 
   toggleInbox() {
@@ -290,13 +298,16 @@ class AppStore {
   }
 
   openSettings(to?: SettingsTab | SettingsSectionId) {
-    this.settingsTarget = resolveSettingsTarget(to);
-    this.mainView = "settings";
+    this.view.openSettings(to);
+  }
+
+  followRoute(view: MainViewMode | null): void {
+    this.view.followRoute(view);
   }
 
   followView(view: PageView | null): void {
     const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPageIsAvailable("overview"));
-    if (next) this.mainView = next;
+    if (next) this.view.follow(next);
     const identity = view && viewIdentity(view);
     if (identity !== this.shownIdentity) {
       if (this.shownIdentity !== null) aiReviewFilter.reset();

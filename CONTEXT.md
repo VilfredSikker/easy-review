@@ -40,6 +40,8 @@ _Avoid_: view mode, screen
 
 **Tab**:
 One independent review target, with its own diff, selection, and artifacts.
+In a Route, `pr/[tab]` names a Tab by its Tab key, whatever the Tab's kind;
+the route's name does not narrow the term.
 _Avoid_: session, workspace, pane
 
 **Tab key**:
@@ -47,6 +49,24 @@ A tab's identity for the life of the process, given when the tab is built and
 never saved. Two open tabs on the same target have different keys, and a
 restored tab gets a new one.
 _Avoid_: tab id, tab index
+
+**Route**:
+A URL the desktop app can be at. It names the area, the Tab or project, the
+Page and that Page's params, and it is where the reader is: nothing else
+records it. See [`docs/adr/0161`](./docs/adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
+_Avoid_: view, screen, main view
+
+**Page**:
+What one Route draws, such as a Tab's Overview, Tour or Diff, the Log, or
+Settings. A Page holds only the resource keys it reads itself. Not a web
+page loaded in the review browser.
+_Avoid_: view, screen, main view
+
+**Layout**:
+The frame that the Pages under one Route prefix share, and what it keeps
+mounted between them: the app frame around every Page, a Tab's banners and
+panel, the Diff and Tour lists of the review Pages.
+_Avoid_: view, screen, main view
 
 **Workspace**:
 The state one actor owns for a single repo/worktree: the PR targets opened in
@@ -182,7 +202,7 @@ lands with the ER-188 PRs.
 _Avoid_: outdated, lost, orphaned
 
 **Log**:
-A tab's review items and the commits between them, shown in time order: each item with its status, code at the time and events since. Closed items stay, dimmed. Statuses are open, changed since, resolved, dismissed and detached; dismissed is a finding with a Disposition other than fixed, and no new term is added for it. It is a main view; the Overview's activity timeline keeps its own name. It is per tab and records review items; the Journal, which records a repo's writes, is a different thing. See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
+A tab's review items and the commits between them, shown in time order: each item with its status, code at the time and events since. Closed items stay, dimmed. Statuses are open, changed since, resolved, dismissed and detached; dismissed is a finding with a Disposition other than fixed, and no new term is added for it. It is a Page of its Tab; the Overview's activity timeline keeps its own name. It records review items; the Journal, which records a repo's writes, is a different thing. See [`docs/adr/0135`](./docs/adr/0135-the-log.md).
 _Avoid_: history, timeline, activity
 
 **Changed since**:
@@ -293,10 +313,10 @@ test commands, and its instruction files with their hashes. See
 _Avoid_: repo metadata, manifest, settings
 
 **Repo Home**:
-The desktop's page for one repository, with the tabs Overview, Architecture,
-Knowledge, Memory, Analytics, Activity and Setup. It is a main view keyed by
-project, not a tab, and it shows only what belongs to the repo, never to one
-branch or PR. It is for one person: there are no teams, members or roles. See
+The desktop's pages for one repository: Overview, Architecture, Knowledge,
+Memory, Analytics, Activity and Setup. Each is a Page under the project's
+Route, `repo/[project]`, keyed by project and never by a Tab, and it shows only
+what belongs to the repo, never to one branch or PR. It is for one person: there are no teams, members or roles. See
 [`docs/adr/0154`](./docs/adr/0154-repo-home-is-a-main-view-keyed-by-project.md).
 _Avoid_: dashboard, repo overview, project page
 
@@ -335,7 +355,7 @@ _Avoid_: inbox (see the Inbox view), review queue, backlog
 **Journal**:
 The repo's record of every write to knowledge, memory, the map and setup: what
 changed, in which area, what triggered it (a review, the user, a setup run or
-the watcher) and the result. Repo Home's Activity tab shows it, and may be
+the watcher) and the result. Repo Home's Activity page shows it, and may be
 labelled "Activity"; it is not the Log.
 _Avoid_: log (see **Log**), history, audit trail, activity feed
 
@@ -347,7 +367,7 @@ _Avoid_: usage log, read receipt, hit
 
 **er Map**:
 The architecture map of a repo, built from the facts the er-arch extractor
-writes at a commit, with no agent. Repo Home's Architecture tab shows it.
+writes at a commit, with no agent. Repo Home's Architecture page shows it.
 _Avoid_: architecture graph, dependency graph, code index (see **Code index**)
 
 **Part**:

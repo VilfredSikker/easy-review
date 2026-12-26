@@ -1,25 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import RepoHomeHeader from "$lib/components/repoHome/RepoHomeHeader.svelte";
-import type { ProjectView } from "$lib/pageTypes";
+import type { Project } from "$lib/protocol/generated/Project";
 import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
 
-const ledger: ProjectView = {
+const ledger: Project = {
   id: "ledger",
   name: "ledger",
-  root_path: "/work/northwind/ledger",
+  rootPath: "/work/northwind/ledger",
   remote: "northwind/ledger",
-  is_active: true,
-  local_branches: [],
-  auto_branches: [],
-  saved_prs: [],
-  my_prs: [],
-  prs_to_review: [],
-  recent_prs: [],
-  recently_merged: [],
+  remoteOnly: false,
+  autoTriageMaxDiffKb: 0,
+  reviewIgnoreGlobs: [],
 };
 
 const current: RepoSetup = {
-  root: ledger.root_path,
+  root: ledger.rootPath,
   status: "current",
   reason: null,
   detail: null,
@@ -42,7 +37,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const WithRemote: Story = {
-  args: { project: ledger, head: { root: ledger.root_path, branch: "main", sha: "4f2c9a1d8e" }, setup: current },
+  args: { project: ledger, head: { root: ledger.rootPath, branch: "main", sha: "4f2c9a1d8e" }, setup: current },
 };
 
 export const WithoutRemote: Story = {

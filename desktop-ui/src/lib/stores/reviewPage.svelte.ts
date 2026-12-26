@@ -4,7 +4,8 @@ import { markOverviewRendered, reviewPageIsAvailable } from "./reviewPageAvailab
 import {
   currentReviewPage,
   reviewLayers,
-  setModeArgsFor,
+  ReviewPageSwitch,
+  type ModeAsk,
   type ReviewLayers,
   type ReviewPage,
 } from "./reviewPageModel";
@@ -12,20 +13,33 @@ import {
 export type { ReviewPage };
 
 let overviewVisited = $state(false);
+let modeAsk = $state.raw<ModeAsk | null>(null);
+
+const pageSwitch = new ReviewPageSwitch({
+  snap: () => pageView.current,
+  setMainView: (view, page) => app.setMainView(view, page),
+  setMode: (args) => app.cmd("set_mode", { ...args }, { throwOnError: true }),
+  ask: {
+    get: () => modeAsk,
+    set: (ask) => {
+      modeAsk = ask;
+    },
+  },
+});
 
 /**
- * Overview / Tour / Diff for the active tab. Derived from `app.mainView` and
- * the engine's mode rather than stored, so a mode change made anywhere else
+ * Overview / Tour / Diff for the active tab. Derived from `app.mainView`, the
+ * engine's mode and the mode last asked for, so a mode change made anywhere else
  * (the palette, a Tour link) shows up here without a second source of truth.
  * The per-tab memory lives in `ReviewPageMemory`, driven by the app store.
  */
 export const reviewPage = {
   get current(): ReviewPage | null {
-    return currentReviewPage(app.mainView, pageView.current?.mode);
+    return currentReviewPage(app.mainView, pageView.current?.mode, pageSwitch.waitingFor(pageView.current));
   },
 
   get layers(): ReviewLayers {
-    return reviewLayers(app.mainView, overviewVisited);
+    return reviewLayers(app.mainView, overviewVisited, pageSwitch.waitingFor(pageView.current) !== null);
   },
 
   available(page: ReviewPage): boolean {
@@ -47,10 +61,6 @@ export const reviewPage = {
   },
 
   show(page: ReviewPage): void {
-    const snap = pageView.current;
-    if (!reviewPageIsAvailable(page)) return;
-    app.setMainView(page === "overview" ? "overview" : "diff");
-    const args = snap ? setModeArgsFor(page, snap) : null;
-    if (args) void app.cmd("set_mode", { ...args });
+    if (reviewPageIsAvailable(page)) pageSwitch.show(page);
   },
 };

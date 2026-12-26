@@ -10,6 +10,8 @@ _Amended by ADR 0149: page messages from the review browser go out on a second e
 
 _Amended by ADR 0154: repo-scoped files (`knowledge.json`, `activity.json`, the map cache) have no store watcher; the publish tick compares each held repo's file marks and moves the key whose file moved._
 
+_Amended by ADR 0161: a key whose last reader goes is unshown and its value lingers 30 s; a re-show paints the held value and checks its version at once._
+
 ## Context
 
 The desktop renders from one `AppSnapshot` the backend rebuilds from the App

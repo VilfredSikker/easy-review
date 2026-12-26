@@ -63,7 +63,7 @@ describe("projects source scans", () => {
     expect(reads).toMatch(
       /\bdetectedPrNumber:\s*\(snapshot,\s*tab\)\s*=>\s*detectPrNumber\(tab,\s*snapshot\.branch,\s*projectsResource\.heldPrs\)\s*,/,
     );
-    expect(read("main.ts")).toContain('import "$lib/stores/projectsResource.svelte";');
+    expect(read("hooks.client.ts")).toContain('import "$lib/stores/projectsResource.svelte";');
   });
 
   it("the page reads the projects, the worktrees and the detected PR through the sidebar reads", () => {

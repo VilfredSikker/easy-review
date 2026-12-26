@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { HIDDEN_LAYER_STYLE, hiddenLayerStyle, tourTreeStyle } from "./reviewLayerStyle";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const app = readFileSync(join(here, "..", "App.svelte"), "utf8");
+const app = readFileSync(join(here, "components", "shell", "ReviewArea.svelte"), "utf8");
+const layout = readFileSync(join(here, "..", "routes", "+layout.svelte"), "utf8");
 
 describe("hidden review layer", () => {
   it("skips layout and paint of the hidden layer and keeps visibility as the fallback", () => {
@@ -43,7 +44,7 @@ describe("file tree under the Tour", () => {
   });
 
   it("keys the right panel on an identity that ignores the Tour", () => {
-    expect(app).toContain("{#key pageView.current ? rightPanelIdentity(pageView.current) : \"none\"}");
-    expect(app).not.toContain("viewIdentity(pageView.current)");
+    expect(layout).toContain("{#key pageView.current ? rightPanelIdentity(pageView.current) : \"none\"}");
+    expect(layout).not.toContain("viewIdentity(pageView.current)");
   });
 });

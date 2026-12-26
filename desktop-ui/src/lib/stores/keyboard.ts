@@ -1,6 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { closeRepoHome } from "./repoHome.svelte";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
 import { tabsResource } from "./tabsResource.svelte";
@@ -339,11 +338,10 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
 function handleBareKey(e: KeyboardEvent) {
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
-  if (app.mainView === "repo-home") {
+  if (app.view.repoProject !== null) {
     if (e.key === "Escape" && !app.showEmptyState) {
       e.preventDefault();
-      e.stopPropagation();
-      closeRepoHome();
+      app.view.leaveRepo();
     }
     return;
   }

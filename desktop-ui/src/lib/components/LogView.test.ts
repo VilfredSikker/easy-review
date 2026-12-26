@@ -62,9 +62,10 @@ describe("LogView", () => {
 
   it("is a main view the app draws, with the diff's bare keys off while it shows", () => {
     expect(read("../viewMode.ts")).toContain('| "log"');
-    const app = read("../../App.svelte");
-    expect(app).toContain('{:else if app.mainView === "log"}');
-    expect(app).toContain("<LogView />");
+    const area = read("shell/ReviewArea.svelte");
+    expect(area).toContain('{:else if app.mainView === "log"}');
+    expect(area).toContain("<LogView />");
+    expect(read("../../routes/pr/[tab]/+layout.svelte")).toContain("<ReviewArea />");
     expect(read("../stores/keyboard.ts")).toContain('if (app.mainView === "inbox" || app.mainView === "log") return;');
   });
 
