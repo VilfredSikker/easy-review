@@ -355,7 +355,7 @@ fn in_diff(
     Some((start, (first == last).then_some(end)))
 }
 
-pub(crate) fn comment_title(body: &str) -> String {
+pub fn comment_title(body: &str) -> String {
     let first = body
         .lines()
         .map(str::trim)

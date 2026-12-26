@@ -96,6 +96,7 @@ pub struct RepoSetupPlan {
     pub default_branch: String,
     pub commit: String,
     pub agent_calls: u32,
+    pub github_calls: u32,
     pub instruction_files: Vec<String>,
     pub left_out: Vec<String>,
     pub added: Vec<String>,

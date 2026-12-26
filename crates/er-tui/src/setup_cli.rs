@@ -1,7 +1,8 @@
 use anyhow::Result;
 use clap::Args;
 use er_service::front_end::Ports;
-use er_service::setup::{self, SetupOutcome, SetupPlan, SetupWrites};
+use er_service::setup::{self, FeedbackChoice, SetupOutcome, SetupPlan, SetupWrites};
+use er_service::RepoSetupConfig;
 use std::io::{BufRead, IsTerminal, Write};
 
 pub const EXIT_OK: u8 = 0;
@@ -18,6 +19,37 @@ pub struct SetupArgs {
         help = "Run without asking; required where there is no terminal"
     )]
     pub yes: bool,
+    #[arg(
+        long,
+        conflicts_with_all = ["no_github_feedback", "github_feedback_only"],
+        help = "Read GitHub feedback from past pull requests in this run, even on a re-run"
+    )]
+    pub github_feedback: bool,
+    #[arg(
+        long,
+        conflicts_with = "github_feedback_only",
+        help = "Do not read GitHub feedback in this run"
+    )]
+    pub no_github_feedback: bool,
+    #[arg(
+        long,
+        help = "Read GitHub feedback again and run nothing else (the Setup page's Read again)"
+    )]
+    pub github_feedback_only: bool,
+}
+
+impl SetupArgs {
+    pub fn feedback(&self, unchanged: bool) -> FeedbackChoice {
+        if self.github_feedback_only || (self.github_feedback && unchanged) {
+            FeedbackChoice::Only
+        } else if self.github_feedback {
+            FeedbackChoice::On
+        } else if self.no_github_feedback {
+            FeedbackChoice::Off
+        } else {
+            FeedbackChoice::Config
+        }
+    }
 }
 
 pub struct Io<'a> {
@@ -38,17 +70,19 @@ pub fn run(args: &SetupArgs) -> u8 {
     };
     let stdin = std::io::stdin();
     let tty = stdin.is_terminal();
+    let setup_config = er_service::config::load_global_config().repo_setup;
     execute(
         args,
         &plan,
+        &setup_config,
         Io {
             tty,
             input: &mut stdin.lock(),
             out: &mut std::io::stdout(),
             err: &mut std::io::stderr(),
         },
-        || {
-            setup::run_headless(&ports, &plan, &|line| {
+        |feedback| {
+            setup::run_headless(&ports, &plan, feedback, &|line| {
                 let _ = writeln!(std::io::stderr(), "{line}");
             })
         },
@@ -58,8 +92,9 @@ pub fn run(args: &SetupArgs) -> u8 {
 pub fn execute(
     args: &SetupArgs,
     plan: &SetupPlan,
+    setup_config: &RepoSetupConfig,
     io: Io<'_>,
-    run: impl FnOnce() -> Result<SetupOutcome>,
+    run: impl FnOnce(FeedbackChoice) -> Result<SetupOutcome>,
 ) -> u8 {
     let Io {
         tty,
@@ -67,8 +102,9 @@ pub fn execute(
         out,
         err,
     } = io;
-    let _ = out.write_all(describe(plan).as_bytes());
-    if plan.unchanged {
+    let feedback = args.feedback(plan.unchanged);
+    let _ = out.write_all(describe(plan, setup_config, feedback).as_bytes());
+    if plan.unchanged && feedback != FeedbackChoice::Only {
         let _ = writeln!(out, "{}", report(&SetupOutcome::Unchanged));
         return EXIT_OK;
     }
@@ -88,7 +124,7 @@ pub fn execute(
             return EXIT_NOT_RUN;
         }
     }
-    match run() {
+    match run(feedback) {
         Ok(outcome) => {
             let _ = writeln!(out, "{}", report(&outcome));
             EXIT_OK
@@ -104,13 +140,23 @@ fn confirmed(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-fn describe(plan: &SetupPlan) -> String {
+fn describe(plan: &SetupPlan, setup_config: &RepoSetupConfig, feedback: FeedbackChoice) -> String {
     let request = &plan.request;
     let commit = plan.commit.get(..12).unwrap_or(&plan.commit);
     let mut text = format!(
         "Repo setup for {}/{} at {} ({commit})\n",
         request.owner, request.repo, request.default_branch
     );
+    let github_calls = plan.github_calls(setup_config, feedback);
+    let github = format!(
+        "Reads GitHub feedback from up to {} closed pull requests: about {github_calls} GraphQL points; the memory entries it writes stay off until you turn them on.\n",
+        setup_config.feedback_prs()
+    );
+    if feedback == FeedbackChoice::Only {
+        text.push_str("Runs only the GitHub feedback step: no agent runs.\n");
+        text.push_str(&github);
+        return text;
+    }
     if plan.instruction_files.is_empty() {
         text.push_str("No instruction files are read.\n");
     } else {
@@ -137,6 +183,9 @@ fn describe(plan: &SetupPlan) -> String {
             "Spends {} agent call(s) and writes the repo profile, risk rules and memory entries.\n",
             plan.agent_calls()
         ));
+        if github_calls > 0 {
+            text.push_str(&github);
+        }
     }
     text
 }
@@ -152,9 +201,10 @@ fn report(outcome: &SetupOutcome) -> String {
             docs,
             memory,
             profile,
+            feedback,
             ..
         }) => format!(
-            "Written: {entries} memory entries ({dropped} dropped), {docs} knowledge docs; memory {}, profile {}.",
+            "Written: {entries} memory entries ({dropped} dropped), {feedback} from GitHub feedback, {docs} knowledge docs; memory {}, profile {}.",
             if *memory { "written" } else { "unchanged" },
             if *profile { "written" } else { "unchanged" },
         ),

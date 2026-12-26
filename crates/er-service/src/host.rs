@@ -339,6 +339,11 @@ impl ServiceHost {
             .start(root, commit, &self.tasks, &self.task_hooks())
     }
 
+    pub fn read_github_feedback(&self, root: &str) -> Result<String, er_protocol::ErError> {
+        self.setups
+            .read_again(root, &self.tasks, &self.task_hooks())
+    }
+
     /// What a task on this host reads and tells: the settings view's config,
     /// and `TaskNotice` events for its messages. A committed importance or setup
     /// run reloads its repo's risk rules and refreshes the loaded tabs on it.

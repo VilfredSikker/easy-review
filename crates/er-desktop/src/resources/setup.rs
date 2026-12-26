@@ -23,6 +23,11 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             let ran = setups.start(&root, &commit, desktop.service.tasks(), &hooks);
             (root, ran.map(|_| true))
         }
+        Command::ReadGithubFeedback { root } => {
+            let hooks = crate::task_hooks::hooks(desktop);
+            let ran = setups.read_again(&root, desktop.service.tasks(), &hooks);
+            (root, ran.map(|_| true))
+        }
         Command::DismissRepoSetup { root } => {
             let ran = setups.dismiss(&root);
             (root, ran.map(|()| false))

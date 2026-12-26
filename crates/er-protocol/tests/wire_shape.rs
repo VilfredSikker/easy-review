@@ -780,6 +780,10 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
             Command::AcceptRepoSetup { root: "/r".into() },
             "accept_repo_setup",
         ),
+        (
+            Command::ReadGithubFeedback { root: "/r".into() },
+            "read_github_feedback",
+        ),
     ] {
         assert_wire(&command, &format!(r#"{{"kind":"{kind}","root":"/r"}}"#))?;
     }
@@ -792,6 +796,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
             default_branch: "main".into(),
             commit: "0123456789ab".into(),
             agent_calls: 2,
+            github_calls: 111,
             instruction_files: vec!["CLAUDE.md".into()],
             ..er_protocol::RepoSetupPlan::default()
         }),
@@ -799,7 +804,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
     };
     assert_wire(
         &Resource::RepoSetup(Box::new(setup.clone())),
-        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[],"settings":null}"#,
+        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"githubCalls":111,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[],"settings":null}"#,
     )?;
     let configured = er_protocol::RepoSetup {
         settings: Some(er_protocol::RepoSetupSettings {
