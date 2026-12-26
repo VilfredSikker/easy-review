@@ -2566,7 +2566,7 @@
   },
   "desktop-ui/src/lib/mermaidClient.ts": {
     "comment": {
-      "count": 18
+      "count": 16
     }
   },
   "desktop-ui/src/lib/navigation.test.ts": {

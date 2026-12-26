@@ -8,6 +8,7 @@
  */
 
 import type { MermaidConfig } from "mermaid";
+import { renderWithRepair } from "./mermaidRepair";
 import type { AppTheme } from "./themes";
 
 type Mermaid = typeof import("mermaid").default;
@@ -101,9 +102,7 @@ export async function renderMermaid(source: string, theme: AppTheme): Promise<st
   if (cached) return cached;
 
   const mermaid = await ensureInitialized(theme);
-  // mermaid.render needs a unique id per call; it appends temp nodes to the
-  // document and removes them itself.
-  const { svg } = await mermaid.render(`er-mmd-${renderSeq++}`, source);
+  const { svg } = await renderWithRepair(source, (s) => mermaid.render(`er-mmd-${renderSeq++}`, s));
   cacheSet(cacheKey, svg);
   return svg;
 }
