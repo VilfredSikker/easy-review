@@ -94,9 +94,28 @@ pub struct StageJob {
     github: Arc<dyn GitHub>,
     pr_number: Option<u64>,
     proposals: Option<ProposalNotify>,
+    captured: Option<ProposalCapture>,
 }
 
 pub type ProposalNotify = Arc<dyn Fn(String, bool) + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedProposals {
+    pub raw: Result<String, String>,
+    pub evidence: std::collections::BTreeSet<String>,
+}
+
+pub type ProposalCapture = Arc<std::sync::Mutex<Option<StagedProposals>>>;
+
+fn capture(slot: &ProposalCapture, staging: &str, evidence: std::collections::BTreeSet<String>) {
+    let Some(raw) = super::job_commit::staged_proposals(staging) else {
+        return;
+    };
+    *slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some(StagedProposals { raw, evidence });
+}
 
 fn offers_proposals(kind: &str) -> bool {
     super::job_commit::job_contract(kind)
@@ -289,7 +308,14 @@ impl StageJob {
             github: Arc::clone(github),
             pr_number: target.pr_number,
             proposals: None,
+            captured: None,
         })
+    }
+
+    #[must_use]
+    pub fn capturing_proposals(mut self, slot: ProposalCapture) -> Self {
+        self.captured = Some(slot);
+        self
     }
 
     #[must_use]
@@ -352,6 +378,7 @@ impl StageJob {
             github,
             pr_number,
             proposals,
+            captured,
         } = self;
         let is_remote = remote_repo.is_some();
         let is_cache_er_dir = !er_dir.starts_with(&repo_root);
@@ -591,6 +618,13 @@ impl StageJob {
                     &er_dir,
                     &store,
                 )?;
+                if let Some(slot) = &captured {
+                    capture(
+                        slot,
+                        &staging.path(),
+                        super::job_commit::scoped_evidence(command_name.as_ref(), &staging.path()),
+                    );
+                }
             } else {
                 let report = super::job_commit::commit_staged(
                     &kind,
@@ -599,6 +633,9 @@ impl StageJob {
                     baseline.as_ref(),
                     &store,
                 )?;
+                if let Some(slot) = captured.as_ref().filter(|_| offers_proposals(&kind)) {
+                    capture(slot, &staging.path(), report.evidence.clone());
+                }
                 if let Some(notify) = proposals.filter(|_| offers_proposals(&kind)) {
                     let diff = std::fs::read_to_string(
                         std::path::Path::new(&staging.path())

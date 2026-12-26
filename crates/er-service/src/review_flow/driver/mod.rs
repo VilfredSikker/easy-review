@@ -1,5 +1,6 @@
 mod changes_only;
 mod deep;
+mod finder_proposals;
 mod host;
 mod notices;
 mod output;
@@ -10,7 +11,9 @@ mod rounds;
 mod standard;
 mod view;
 
-pub use host::{ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease, StageCompletion};
+pub use host::{
+    ProposalHandling, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease, StageCompletion,
+};
 pub use record::{flow_from_record, holder_of, rerun_plan, task_from_stage};
 pub use results::{
     earlier_deep_runs, flow_run_results, run_target, EarlierDeepRun, FlowAcceptance,
@@ -85,6 +88,8 @@ pub struct ReviewFlowContext {
     draining: bool,
     round: Option<rounds::StartedRound>,
     changes_only: Option<changes_only::ChangesOnlyRun>,
+    proposal_handling: ProposalHandling,
+    finder_proposals: Vec<finder_proposals::FinderProposals>,
 }
 
 #[derive(Default)]
@@ -149,6 +154,7 @@ impl ReviewFlows {
             view_diff_hash,
             owned_rules,
             review_md_source,
+            proposals,
         } = host.review_flow_inputs(scope)?;
 
         let model_pools = resolve_review_models(&host.config().ai_hub)?;
@@ -282,6 +288,8 @@ impl ReviewFlows {
                 draining: false,
                 round: None,
                 changes_only: None,
+                proposal_handling: proposals,
+                finder_proposals: Vec::new(),
             };
             for lens in &record_lenses {
                 if !rerun_lenses.contains(lens) {
@@ -364,6 +372,8 @@ impl ReviewFlows {
                 draining: false,
                 round,
                 changes_only: None,
+                proposal_handling: proposals,
+                finder_proposals: Vec::new(),
             };
             let started = self.start_changes_only(host, context, plan, &diff_hash, holder);
             if started.is_ok() {
@@ -477,6 +487,8 @@ impl ReviewFlows {
                 draining: false,
                 round,
                 changes_only: None,
+                proposal_handling: proposals,
+                finder_proposals: Vec::new(),
             },
         );
         if let Some(flow) = self.flows.get(&key) {
@@ -680,6 +692,16 @@ impl ReviewFlows {
                 }
                 Stage::Finder => {
                     if let Some(lens) = owned.lens {
+                        if let Some(staged) =
+                            task.proposals.filter(|_| owned.producer.offers_proposals())
+                        {
+                            context
+                                .finder_proposals
+                                .push(finder_proposals::FinderProposals {
+                                    lens: lens.clone(),
+                                    staged,
+                                });
+                        }
                         progress::set_background_result(&mut flow, &id, FlowTaskStatus::Done, None);
                         context.successful_lenses.insert(lens.clone());
                         record_successful_finder_provider(&mut context, &lens);
@@ -857,6 +879,18 @@ impl ReviewFlows {
             };
             if let Some(outcome) = outcome {
                 Self::finish_workflow_record(key, outcome);
+            }
+            let finders = std::mem::take(&mut context.finder_proposals);
+            let done = self
+                .flows
+                .get(key)
+                .is_some_and(|flow| matches!(flow.state, FlowState::Done { .. }));
+            if done && !finders.is_empty() {
+                let listed = finder_proposals::settle(host, &context, &finders);
+                if let Some(flow) = self.flows.get_mut(key).filter(|_| listed.is_some()) {
+                    flow.listed_proposals = listed;
+                    self.bump_review_flow_revision();
+                }
             }
             if let (Some(outcome), Some(started)) = (outcome, context.round.take()) {
                 if outcome == er_store::kinds::workflow_record::WorkflowOutcome::Complete {
@@ -1504,6 +1538,8 @@ mod tests {
             draining: false,
             round: None,
             changes_only: None,
+            proposal_handling: ProposalHandling::default(),
+            finder_proposals: Vec::new(),
         };
         (context, guard)
     }

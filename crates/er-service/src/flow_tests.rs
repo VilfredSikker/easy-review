@@ -129,6 +129,7 @@ fn view_of(repo: &str, bucket: &str) -> ReviewFlowInputs {
             repo_root: repo.into(),
             base_ref: "main".into(),
         },
+        proposals: Default::default(),
     }
 }
 

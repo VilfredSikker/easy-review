@@ -20,7 +20,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-use crate::agent_jobs::stage_job::{staging_for, StageJob, StageJobRequest};
+use crate::agent_jobs::stage_job::{staging_for, ProposalCapture, StageJob, StageJobRequest};
 use anyhow::{anyhow, bail, Context, Result};
 use er_agent::jobs::{JobLimits, JobSink};
 use er_core::arena::model::RunStatus;
@@ -566,6 +566,8 @@ impl ReviewFlowHost for ServiceFlowHost {
             &self.deps.ports().git,
             &self.deps.ports().github,
         )?;
+        let captured: ProposalCapture = Arc::default();
+        let job = job.capturing_proposals(Arc::clone(&captured));
         let limits = JobLimits {
             slot_cap: self.config.ai_hub.effective_max_concurrent_reviews(),
             ceiling: self.config.ai_hub.effective_max_concurrent_agents(),
@@ -580,6 +582,7 @@ impl ReviewFlowHost for ServiceFlowHost {
             kind: kind.clone(),
             done: false,
             error: None,
+            proposals: None,
         };
         let task_id = id.clone();
         let run = er_agent::agent_run::AgentRunHandle::new();
@@ -591,6 +594,10 @@ impl ReviewFlowHost for ServiceFlowHost {
                 let completion = StageCompletion {
                     done: result.is_ok(),
                     error: result.err().map(|error| error.to_string()),
+                    proposals: captured
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take(),
                     ..completion
                 };
                 finished

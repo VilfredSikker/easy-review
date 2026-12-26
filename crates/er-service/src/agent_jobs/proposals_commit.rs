@@ -98,17 +98,48 @@ pub fn commit_proposals(run: &ProposalRun<'_>, staging: &str) -> ProposalsCommit
     let Some(raw) = super::job_commit::staged_proposals(staging) else {
         return ProposalsCommitted::default();
     };
-    let Some((owner, repo)) =
-        crate::memory_prompt::owner_repo(run.git, run.repo_root, run.remote_repo)
-    else {
+    commit_checked(run, |doc_ids| {
+        raw.and_then(|raw| {
+            validate(
+                &raw,
+                &ProposalContext {
+                    doc_ids,
+                    run_evidence: run.evidence,
+                },
+            )
+            .map_err(|error| error.to_string())
+        })
+    })
+}
+
+pub fn repo_of(run: &ProposalRun<'_>) -> Option<(String, String)> {
+    crate::memory_prompt::owner_repo(run.git, run.repo_root, run.remote_repo)
+}
+
+pub fn known_doc_ids(
+    store: &ArtifactStore,
+    owner: &str,
+    repo: &str,
+) -> Result<BTreeSet<String>, String> {
+    KnowledgeRepo::new(store, owner, repo)
+        .read()
+        .map(|artifact| artifact.docs.into_iter().map(|doc| doc.id).collect())
+        .map_err(|error| error.to_string())
+}
+
+pub fn commit_checked(
+    run: &ProposalRun<'_>,
+    check: impl FnOnce(&BTreeSet<String>) -> Result<Proposals, String>,
+) -> ProposalsCommitted {
+    let Some((owner, repo)) = repo_of(run) else {
         return told(format!(
             "{}: its proposals were not kept, because memory and knowledge are kept per GitHub \
              repository and this one has no GitHub remote",
             run.label
         ));
     };
-    let doc_ids: BTreeSet<String> = match KnowledgeRepo::new(run.store, &owner, &repo).read() {
-        Ok(artifact) => artifact.docs.into_iter().map(|doc| doc.id).collect(),
+    let doc_ids = match known_doc_ids(run.store, &owner, &repo) {
+        Ok(doc_ids) => doc_ids,
         Err(error) => {
             return told(format!(
                 "{}: its proposals were not kept: {error}",
@@ -116,16 +147,7 @@ pub fn commit_proposals(run: &ProposalRun<'_>, staging: &str) -> ProposalsCommit
             ))
         }
     };
-    let checked = raw.and_then(|raw| {
-        validate(
-            &raw,
-            &ProposalContext {
-                doc_ids: &doc_ids,
-                run_evidence: run.evidence,
-            },
-        )
-        .map_err(|error| error.to_string())
-    });
+    let checked = check(&doc_ids);
     let is_ancestor = |a: &str, b: &str| {
         run.git
             .is_ancestor(run.work_dir, a, b)

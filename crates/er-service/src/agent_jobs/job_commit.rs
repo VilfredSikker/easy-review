@@ -598,6 +598,33 @@ fn staged_diff(staging: &str) -> Result<String> {
     staged_diff_at(staging, "diff-tmp")
 }
 
+pub fn scoped_evidence(command_name: &str, staging: &str) -> std::collections::BTreeSet<String> {
+    let Some(overlay) = er_store::kinds::scoped_stamp::scoped_overlay_path(command_name) else {
+        return std::collections::BTreeSet::new();
+    };
+    let value = read_text(staging, &overlay)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let Some(files) = value
+        .as_ref()
+        .and_then(|value| value.get("files"))
+        .and_then(serde_json::Value::as_object)
+    else {
+        return std::collections::BTreeSet::new();
+    };
+    files
+        .iter()
+        .flat_map(|(path, file)| {
+            file.get("findings")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|finding| finding.get("title").and_then(serde_json::Value::as_str))
+                .map(move |title| er_core::identity::no_repeat_key(path, title))
+        })
+        .collect()
+}
+
 pub fn staged_proposals(staging: &str) -> Option<Result<String, String>> {
     use std::io::Read;
     let file = er_core::proposals::PROPOSALS_FILE;
