@@ -175,7 +175,7 @@ describe("the route follower and the tab layout", () => {
     await page.evaluate(() => (Reflect.get(window, "__fakeControl") as { hold(): void }).hold());
     await page.locator(".wtab").nth(1).click();
     await page.waitForURL(server.url("/pr/2/overview"));
-    await call(page, "__fakeServiceChange", "tabs");
+    await call(page, "__fakeServiceChange", { kind: "tabs" });
     await page.waitForTimeout(150);
     expect(new URL(page.url()).pathname).toBe("/pr/2/overview");
     await page.evaluate(() => (Reflect.get(window, "__fakeControl") as { release(): void }).release());
@@ -233,7 +233,7 @@ describe("the route follower and the tab layout", () => {
     await page.getByRole("button", { name: "‹ Back" }).click();
     await onOverview(page);
     await page.waitForTimeout(50);
-    await call(page, "__fakeServiceChange", "log", 1);
+    await call(page, "__fakeServiceChange", { kind: "log", tab: 1 });
     await page.waitForTimeout(150);
     expect((await fetchedKinds(page)).filter((k) => k === "log")).toEqual(["log"]);
     expect(app.errors).toEqual([]);

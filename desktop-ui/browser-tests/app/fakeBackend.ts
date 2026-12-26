@@ -353,10 +353,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     __fakeSetupPush: (root: string) => push([bump({ kind: "repo_setup", root })]),
     __fakePush: (key: Key) => push([bump(key)]),
     __fakeTouch: (key: Key) => push([bump(key)]),
-    __fakeServiceChange: (key: Key | string, tab?: number) => {
-      const named = typeof key === "string" ? { kind: key, ...(tab === undefined ? {} : { tab }) } : key;
-      push([bump(named)]);
-    },
+    __fakeServiceChange: (key: Key) => push([bump(key)]),
     __fakeServicePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
