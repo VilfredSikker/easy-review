@@ -28,9 +28,6 @@ pub fn version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
 }
 
 pub fn edit(desktop: &DesktopState, remote: &str, edit: KnowledgeEdit) -> Result<(), ErError> {
-    if matches!(edit, KnowledgeEdit::FollowPart { .. }) {
-        return Err(not_available_yet("following a part again"));
-    }
     let root = desktop.app_owner.knowledge_root(remote);
     let missed = apply_knowledge_edit(&*desktop.ports.git, root.as_deref(), remote, edit)
         .map_err(edit_error)?;

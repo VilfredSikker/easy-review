@@ -344,7 +344,7 @@ fn group_path(facts: &ArchFacts, id: &str) -> String {
     chain.join("/")
 }
 
-fn full_id(facts: &ArchFacts, part: &Part) -> String {
+pub(super) fn full_id(facts: &ArchFacts, part: &Part) -> String {
     if facts.groups.iter().any(|g| g.id == part.group) {
         format!("{}/{}", group_path(facts, &part.group), part.id)
     } else {

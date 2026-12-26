@@ -16,7 +16,7 @@ pub use graph::Direction;
 pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
-pub use view::{links, parts, pr_change, PartLink, PartView, PrChange};
+pub use view::{links, part_paths, parts, pr_change, PartLink, PartView, PrChange};
 
 use graph::Graph;
 

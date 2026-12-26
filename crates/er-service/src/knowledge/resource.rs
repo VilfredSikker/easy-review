@@ -249,11 +249,7 @@ fn apply_knowledge_edit_in(
             repo.mark_checked(user("mark_knowledge_checked"), git, root, &id)?
                 .missed
         }
-        Edit::FollowPart { .. } => {
-            return Err(KnowledgeEditError::Refused(
-                "Following a part again is not available yet".to_string(),
-            ))
-        }
+        Edit::FollowPart { id } => repo.follow_part(user("follow_knowledge_part"), &id)?.missed,
         Edit::Keep { pending_id } => {
             let trigger = user("keep_knowledge_pending");
             repo.accept_pending(trigger, git, root, &pending_id, None)?
