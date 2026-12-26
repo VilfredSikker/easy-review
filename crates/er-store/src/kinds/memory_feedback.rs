@@ -2,6 +2,7 @@ use er_core::accepted_findings::{AcceptedFinding, AcceptedFindings};
 use er_core::annotations::ErGithubComments;
 use er_core::dispositions::FindingDispositions;
 use er_core::experts::ExpertReview;
+use er_core::github_feedback::Authors;
 use er_core::identity::finding_key;
 use er_core::memory_feedback::{fold, BucketSignals, FeedbackEvent, FeedbackScope};
 use er_core::professor::ProfessorReview;
@@ -104,6 +105,7 @@ fn read_bucket(store: &ArtifactStore, scope: &Scope) -> BucketSignals {
         findings,
         github_comments: found::<ErGithubComments>(store, scope, ()),
         projected_keys,
+        authors: Authors::default(),
     }
 }
 

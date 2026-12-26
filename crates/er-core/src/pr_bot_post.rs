@@ -231,19 +231,53 @@ fn push_notes(lines: &mut Vec<String>, notes: &[String]) {
     }
 }
 
-pub fn parse_marker(body: &str) -> Option<String> {
-    let key = last_line(body)?
-        .strip_prefix("<!-- er-finding:v1:")?
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FindingMarker {
+    pub key: String,
+    pub lens: Option<String>,
+    pub category: Option<String>,
+}
+
+const MARKER_TOKEN_MAX_CHARS: usize = 64;
+
+pub fn parse_marker(body: &str) -> Option<FindingMarker> {
+    let inner = last_line(body)?
+        .strip_prefix("<!-- er-finding:")?
         .strip_suffix(" -->")?;
-    if key.len() == 40
+    if let Some(key) = inner.strip_prefix("v1:") {
+        return is_marker_key(key).then(|| FindingMarker {
+            key: key.to_string(),
+            lens: None,
+            category: None,
+        });
+    }
+    let mut parts = inner.strip_prefix("v2:")?.split(':');
+    let (key, lens, category) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || !is_marker_key(key) {
+        return None;
+    }
+    if !is_marker_token(lens) || !is_marker_token(category) {
+        return None;
+    }
+    Some(FindingMarker {
+        key: key.to_string(),
+        lens: (!lens.is_empty()).then(|| lens.to_string()),
+        category: (!category.is_empty()).then(|| category.to_string()),
+    })
+}
+
+fn is_marker_key(key: &str) -> bool {
+    key.len() == 40
         && key
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
-        Some(key.to_string())
-    } else {
-        None
-    }
+}
+
+fn is_marker_token(raw: &str) -> bool {
+    raw.len() <= MARKER_TOKEN_MAX_CHARS
+        && raw
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
 }
 
 fn finding_key(finding: &PrBotFindingInput) -> String {
@@ -273,7 +307,7 @@ fn in_diff(
     Some((start, (first == last).then_some(end)))
 }
 
-fn comment_title(body: &str) -> String {
+pub(crate) fn comment_title(body: &str) -> String {
     let first = body
         .lines()
         .map(str::trim)
@@ -365,7 +399,7 @@ pub fn plan_posts(
     let mut duplicates = Vec::new();
     let mut canonical = Vec::new();
     for comment in by_id {
-        let Some(key) = parse_marker(&comment.body) else {
+        let Some(FindingMarker { key, .. }) = parse_marker(&comment.body) else {
             continue;
         };
         if existing_by_key.contains_key(&key) {
@@ -429,6 +463,10 @@ pub fn plan_posts(
 mod tests {
     use super::*;
     use crate::diff::parse_diff;
+
+    fn marker_key(body: &str) -> Option<String> {
+        parse_marker(body).map(|marker| marker.key)
+    }
 
     fn diff() -> DiffLineSet {
         let mut set = DiffLineSet::new();
@@ -621,7 +659,7 @@ mod tests {
                 "{}",
                 case.name
             );
-            assert_eq!(parse_marker(&plan.summary_body), None, "{}", case.name);
+            assert_eq!(marker_key(&plan.summary_body), None, "{}", case.name);
             for expected in case.summary_contains {
                 assert!(
                     plan.summary_body.contains(expected),
@@ -649,7 +687,7 @@ mod tests {
             )
         );
         assert_eq!(
-            parse_marker(&plan.create[0].body),
+            marker_key(&plan.create[0].body),
             Some(no_repeat_key("src/a.rs", "Title"))
         );
     }
@@ -659,29 +697,88 @@ mod tests {
         let key = no_repeat_key("src/a.rs", "Title");
         let marker = format!("<!-- er-finding:v1:{key} -->");
         assert_eq!(
-            parse_marker(&format!("body\n\n{marker}\n")),
+            marker_key(&format!("body\n\n{marker}\n")),
             Some(key.clone())
         );
-        assert_eq!(parse_marker(&format!("{marker}\nbody")), None);
-        assert_eq!(parse_marker(&format!("> {marker}\n\nThanks, fixed.")), None);
+        assert_eq!(marker_key(&format!("{marker}\nbody")), None);
+        assert_eq!(marker_key(&format!("> {marker}\n\nThanks, fixed.")), None);
         assert_eq!(
-            parse_marker(&format!("body\n\n{marker}\n\n")),
+            marker_key(&format!("body\n\n{marker}\n\n")),
             Some(key.clone())
         );
-        assert_eq!(parse_marker(&format!("{marker} ")), Some(key.clone()));
-        assert_eq!(parse_marker(SUMMARY_MARKER), None);
+        assert_eq!(marker_key(&format!("{marker} ")), Some(key.clone()));
+        assert_eq!(marker_key(SUMMARY_MARKER), None);
         assert_eq!(
-            parse_marker(&format!("<!-- er-finding:v1:{} -->", "A".repeat(40))),
+            marker_key(&format!("<!-- er-finding:v1:{} -->", "A".repeat(40))),
             None
         );
         assert_eq!(
-            parse_marker(&format!("<!-- er-finding:v1:{} -->", "0".repeat(39))),
+            marker_key(&format!("<!-- er-finding:v1:{} -->", "0".repeat(39))),
             None
         );
         assert_eq!(
-            parse_marker(&format!("<!-- er-finding:v1:{} -->", "g".repeat(40))),
+            marker_key(&format!("<!-- er-finding:v1:{} -->", "g".repeat(40))),
             None
         );
+    }
+
+    #[test]
+    fn parse_marker_reads_v1_with_no_lens_or_category() {
+        let key = no_repeat_key("src/ledger.rs", "Unchecked overflow");
+        assert_eq!(
+            parse_marker(&format!("body\n\n<!-- er-finding:v1:{key} -->")),
+            Some(FindingMarker {
+                key,
+                lens: None,
+                category: None,
+            })
+        );
+    }
+
+    #[test]
+    fn parse_marker_reads_v2_with_its_lens_and_category() {
+        let key = no_repeat_key("src/ledger.rs", "Unchecked overflow");
+        assert_eq!(
+            parse_marker(&format!(
+                "**Important** Unchecked overflow\n\nbody\n\n<!-- er-finding:v2:{key}:security:input_validation -->"
+            )),
+            Some(FindingMarker {
+                key: key.clone(),
+                lens: Some("security".to_string()),
+                category: Some("input_validation".to_string()),
+            })
+        );
+        assert_eq!(
+            parse_marker(&format!("<!-- er-finding:v2:{key}::bug-risk -->")),
+            Some(FindingMarker {
+                key: key.clone(),
+                lens: None,
+                category: Some("bug-risk".to_string()),
+            })
+        );
+        assert_eq!(
+            parse_marker(&format!(
+                "<!-- er-finding:v2:{key}:security:bug -->\nThanks"
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_marker_refuses_a_malformed_v2() {
+        let key = no_repeat_key("src/ledger.rs", "Unchecked overflow");
+        for body in [
+            format!("<!-- er-finding:v2:{key}:security -->"),
+            format!("<!-- er-finding:v2:{key}:security:bug:extra -->"),
+            format!("<!-- er-finding:v2:{key}:Security:bug -->"),
+            format!("<!-- er-finding:v2:{key}:sec urity:bug -->"),
+            format!("<!-- er-finding:v2:{key}:security:bug{} -->", '\u{200B}'),
+            format!("<!-- er-finding:v2:{key}:{}:bug -->", "a".repeat(65)),
+            format!("<!-- er-finding:v2:{}:security:bug -->", "A".repeat(40)),
+            format!("<!-- er-finding:v3:{key}:security:bug -->"),
+        ] {
+            assert_eq!(parse_marker(&body), None, "{body}");
+        }
     }
 
     #[test]
@@ -759,7 +856,7 @@ mod tests {
             plan.summary_body
         );
         assert_eq!(
-            parse_marker(created),
+            marker_key(created),
             Some(no_repeat_key("src/a.rs", "Ping @octocat"))
         );
         assert_eq!(neutralize_mentions(created), *created);
@@ -778,7 +875,7 @@ mod tests {
             SummaryInput::default(),
         );
         assert_eq!(
-            parse_marker(&plan.create[0].body),
+            marker_key(&plan.create[0].body),
             Some(no_repeat_key("src/a.rs", "Title"))
         );
     }
@@ -834,7 +931,7 @@ mod tests {
         assert!(body.contains("incomplete"), "{body}");
         assert!(body.contains("The arbiter did not finish."), "{body}");
         assert!(is_summary(&body));
-        assert_eq!(parse_marker(&body), None);
+        assert_eq!(marker_key(&body), None);
     }
 
     #[test]
@@ -947,7 +1044,7 @@ mod tests {
             body.len()
         );
         assert!(body.contains("truncated"));
-        assert_eq!(parse_marker(body), Some(no_repeat_key("src/a.rs", "Title")));
+        assert_eq!(marker_key(body), Some(no_repeat_key("src/a.rs", "Title")));
         assert!(plan.summary_body.chars().count() < MAX_BODY_CHARS + 200);
         assert!(is_summary(&plan.summary_body));
     }

@@ -154,6 +154,10 @@ pub fn rebuild_comment_store(
             .unwrap_or_default();
         let outdated = merged_outdated_state(state, gh.outdated);
         github_entries.push(er_core::annotations::GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id,
             timestamp: gh.created_at.clone(),
             file: file_path,
@@ -969,6 +973,10 @@ mod tests {
             diff_hash: "hash".to_string(),
             github: None,
             comments: vec![er_core::annotations::GithubComment {
+                votes_up: None,
+                votes_down: None,
+                viewer_vote: None,
+                author_association: None,
                 resolved: true,
                 outdated: true,
                 ..stored_comment("gh-1", "github", Some(1))

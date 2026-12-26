@@ -18,6 +18,20 @@ struct OldBuildEntry {
     extra: serde_json::Map<String, serde_json::Value>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct OldBuildProposal {
+    run: String,
+    #[serde(default)]
+    pr: Option<u64>,
+    flow: String,
+    #[serde(default)]
+    from_contributor: bool,
+    #[serde(default)]
+    finding_keys: Vec<String>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
+}
+
 fn proposed() -> MemoryEntry {
     MemoryEntry {
         id: "agent-1".to_string(),
@@ -37,6 +51,9 @@ fn proposed() -> MemoryEntry {
             flow: "deep".to_string(),
             from_contributor: true,
             finding_keys: vec!["crates/ledger-store/post.rs::update".to_string()],
+            votes_up: None,
+            votes_down: None,
+            prs: Vec::new(),
             extra: serde_json::Map::new(),
         }),
         extra: serde_json::Map::new(),
@@ -106,4 +123,45 @@ fn the_scope_is_trimmed_and_a_blank_one_is_no_scope() {
     assert_eq!(entry.scope(), Some("src/ledger/**"));
     entry.scope = Some("   ".to_string());
     assert_eq!(entry.scope(), None);
+}
+
+fn voted() -> MemoryEntry {
+    let mut entry = proposed();
+    entry.id = entry_id(&MemorySource::Learned, "gh:northwind-key");
+    entry.source = MemorySource::Learned;
+    entry.kind = Some(MemoryKind::Skip);
+    if let Some(proposal) = entry.proposal.as_mut() {
+        proposal.run = "setup-1766700000000".to_string();
+        proposal.pr = None;
+        proposal.flow = "setup_github_feedback".to_string();
+        proposal.from_contributor = false;
+        proposal.votes_up = Some(1);
+        proposal.votes_down = Some(4);
+        proposal.prs = vec![12, 19];
+    }
+    entry
+}
+
+#[test]
+fn an_old_build_keeps_the_vote_fields_of_a_proposal_through_extra() {
+    let written = serde_json::to_value(voted()).unwrap();
+    let old: OldBuildProposal = serde_json::from_value(written["proposal"].clone()).unwrap();
+    assert_eq!(old.extra["votes_up"], 1);
+    assert_eq!(old.extra["votes_down"], 4);
+    assert_eq!(old.extra["prs"], serde_json::json!([12, 19]));
+    let mut rewritten = written.clone();
+    rewritten["proposal"] = serde_json::to_value(&old).unwrap();
+    assert_eq!(rewritten, written);
+    let back: MemoryEntry = serde_json::from_value(rewritten).unwrap();
+    assert_eq!(back, voted());
+    assert!(back.proposal.unwrap().extra.is_empty());
+}
+
+#[test]
+fn a_proposal_without_votes_writes_none_of_the_vote_fields() {
+    let written = serde_json::to_value(proposed()).unwrap();
+    let proposal = written["proposal"].as_object().unwrap();
+    assert!(!proposal.contains_key("votes_up"));
+    assert!(!proposal.contains_key("votes_down"));
+    assert!(!proposal.contains_key("prs"));
 }

@@ -83,7 +83,7 @@ fn seed_pr(store: &ArtifactStore, number: u64) {
         json!({"version": 1, "diff_hash": "h", "comments": [
             {"id": "gh-1", "file": "src/ledger.rs", "hunk_index": 0, "line_start": 3,
              "line_end": null, "comment": er_post_body("src/ledger.rs", "Unchecked overflow"),
-             "source": "github", "author": "er-bot", "timestamp": "2026-12-01T00:00:00Z"},
+             "source": "github", "author": "github-actions[bot]", "timestamp": "2026-12-01T00:00:00Z"},
             {"id": "gh-2", "file": "src/ledger.rs", "hunk_index": 0, "line_start": 3,
              "line_end": null, "comment": "We cap amounts upstream.", "in_reply_to": "gh-1",
              "source": "github", "author": "maintainer-ada", "timestamp": "2026-12-06T00:00:00Z"}
