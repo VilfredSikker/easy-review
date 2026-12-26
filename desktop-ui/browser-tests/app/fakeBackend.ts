@@ -4,6 +4,7 @@ export interface FakeScenario {
   tabs: number;
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
+  setups?: Record<string, unknown>;
 }
 
 export interface FakeControl {
@@ -17,6 +18,7 @@ export interface FakeRequest {
   kinds: string[];
   command: string | null;
   root?: string;
+  keyRoots?: string[];
 }
 
 export interface FakeBackend {
@@ -101,6 +103,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
         };
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
+      case "repo_setup": {
+        const held = scenario.setups?.[key.root ?? ""];
+        return held === undefined ? undefined : { kind: "repo_setup", ...(held as object) };
+      }
       case "diff": {
         if (!known) return undefined;
         const rows = rowsOf(tab);
@@ -176,6 +182,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
+    __fakeSetupPush: (root: string) => push([bump({ kind: "repo_setup", root })]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
@@ -192,6 +199,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         const keys = args?.keys ?? [];
         state.requests.push({
           cmd, kinds: keys.map((k) => k.kind), command: args?.command?.kind ?? null,
+          keyRoots: keys.flatMap((k) => (k.root === undefined ? [] : [k.root])),
           ...(args?.command?.root === undefined ? {} : { root: args.command.root }),
         });
         if (cmd === "plugin:event|listen" && args?.event !== undefined && args.handler !== undefined) {
