@@ -368,7 +368,8 @@ _Avoid_: suggestion (a finding's prose field), patch, draft
 The proposals waiting for a person to keep, edit or reject them. A proposal's
 text reaches no prompt until a person keeps it, so text from an untrusted PR
 cannot become a standing instruction. Repo Home labels it "Waiting for you" on
-the Memory page and shows it per doc on the Knowledge page.
+the Memory page and shows it per doc on the Knowledge page. The Overview's PR
+list uses the same words for PRs waiting for your review, which is not this.
 _Avoid_: inbox (see the Inbox view), review queue, backlog
 
 **Journal**:

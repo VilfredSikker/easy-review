@@ -113,7 +113,7 @@ repository's folder of er's managed storage. Neither is in your repository.
   you. A person's docs cannot be rebuilt, so a damaged file is never written
   over: the Knowledge page says it can't be read and nothing there can be
   changed until the file is fixed or moved.
-- **`activity.json`** holds the Journal. It keeps the newest 1,000 entries.
+- **`activity.json`** holds the Journal. It keeps up to the newest 1,000 entries.
   A damaged journal never blocks a change: the change goes through, the
   missed entry is reported, and the Activity page offers **Start a new
   journal**, which is the only way past the damage.
@@ -133,7 +133,8 @@ proposal and stores it.
   review prompt until you keep them. This is what stops text in someone
   else's PR from becoming a standing instruction for every later review.
 - **A doc check applies itself only on your own PR,** when the PR touches
-  none of the doc's routes and its merge base comes after the doc's commit.
+  none of the doc's routes and the doc's commit is in the PR's history (at or
+  before its merge base).
   The doc is then restamped at the merge base. A contributor's PR, a review
   of a local branch with no PR, and every other case wait. A proposal from a
   contributor's PR says so.
