@@ -55,6 +55,7 @@ pub struct RepoSetups {
     held: Arc<Mutex<Held>>,
     ports: Ports,
     changed: Changed,
+    arch: Option<crate::arch::ArchRunner>,
 }
 
 #[derive(Default)]
@@ -70,7 +71,14 @@ impl RepoSetups {
             held: Arc::default(),
             ports,
             changed: Arc::new(changed),
+            arch: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_arch(mut self, arch: crate::arch::ArchRunner) -> Self {
+        self.arch = Some(arch);
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, Held> {
@@ -239,7 +247,14 @@ impl RepoSetups {
                 "Repo setup: the plan changed; look again before starting",
             ));
         }
-        let id = super::start_with(host, hooks, request, Some(oid), sink)?;
+        let id = super::start_with(
+            host,
+            hooks,
+            request,
+            Some(oid),
+            sink,
+            self.arch.clone().unwrap_or_default(),
+        )?;
         let mut held = self.lock();
         if let Some(state) = held.repos.get_mut(root) {
             state.run = Some(SetupRunState::Running(id.clone()));
@@ -382,7 +397,11 @@ fn run_summary(entry: &ActivityEntry) -> Option<wire::SetupRunSummary> {
                     StepResult::Failed => wire::SetupStepResult::Failed,
                     StepResult::Unknown(_) => return None,
                 };
+                let runtime_missing =
+                    step.step == super::STEP_MAP && result == wire::SetupStepResult::Skipped;
                 Some(wire::SetupRunStep {
+                    note: runtime_missing.then(|| super::MAP_RUNTIME_NOTE.to_string()),
+                    action: runtime_missing.then(|| crate::arch::IMPORT_ACTION.to_string()),
                     step: step.step.clone(),
                     agent: step.agent.clone(),
                     wrote: step.wrote.clone(),

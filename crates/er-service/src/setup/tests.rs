@@ -174,6 +174,15 @@ pub(super) fn setup_with(
     agent: &Agent,
     config: &ErConfig,
 ) -> anyhow::Result<SetupOutcome> {
+    setup_on(fixture, agent, config, &no_map())
+}
+
+pub(super) fn setup_on(
+    fixture: &Fixture,
+    agent: &Agent,
+    config: &ErConfig,
+    arch: &crate::arch::ArchRunner,
+) -> anyhow::Result<SetupOutcome> {
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let git: Arc<dyn Git> = Arc::new(CliGit);
         let github = er_github::ports::Ports::for_test().github;
@@ -184,6 +193,7 @@ pub(super) fn setup_with(
             git: &git,
             github: &github,
             store: &er_store::layout::store(),
+            arch,
             config,
             selection: &AiSelection::default(),
             sink: agent,
@@ -191,6 +201,10 @@ pub(super) fn setup_with(
             log: &log,
         })
     })
+}
+
+pub(super) fn no_map() -> crate::arch::ArchRunner {
+    crate::arch::ArchRunner::on_path(std::env::temp_dir(), std::ffi::OsString::new())
 }
 
 pub(super) fn memory(fixture: &Fixture) -> Vec<MemoryEntry> {
@@ -600,8 +614,15 @@ fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
         };
         let agent = Arc::new(Agent::new(two_rules("")));
 
-        let id = start_with(&host, &hooks, fixture.request.clone(), None, agent.clone())
-            .map_err(|error| anyhow::anyhow!(error.message))?;
+        let id = start_with(
+            &host,
+            &hooks,
+            fixture.request.clone(),
+            None,
+            agent.clone(),
+            no_map(),
+        )
+        .map_err(|error| anyhow::anyhow!(error.message))?;
 
         let row = finished.recv_timeout(Duration::from_secs(20))?;
         assert_eq!(row.id, id);
@@ -631,9 +652,16 @@ fn headless(fixture: &Fixture, agent: &Agent) -> anyhow::Result<(SetupOutcome, V
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let lines = Mutex::new(Vec::new());
         let plan = plan(&ports(), fixture.repo.to_str().unwrap())?;
-        let outcome = run_headless_with(&ports(), &plan, &claude_config(), agent, &|line| {
-            lines.lock().unwrap().push(line.to_string());
-        })?;
+        let outcome = run_headless_with(
+            &ports(),
+            &plan,
+            &claude_config(),
+            agent,
+            &no_map(),
+            &|line| {
+                lines.lock().unwrap().push(line.to_string());
+            },
+        )?;
         Ok((outcome, lines.into_inner().unwrap()))
     })
 }
@@ -786,7 +814,14 @@ fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Resul
     git(&fixture.repo, &["commit", "-q", "-m", "moved"]);
 
     er_store::root::with_test_storage_root(&fixture.storage, || {
-        run_headless_with(&ports(), &planned, &claude_config(), &agent, &|_| {})
+        run_headless_with(
+            &ports(),
+            &planned,
+            &claude_config(),
+            &agent,
+            &no_map(),
+            &|_| {},
+        )
     })?;
 
     let store = ArtifactStore::new(&fixture.storage);
@@ -858,18 +893,19 @@ fn a_cli_run_is_one_journal_entry_with_a_row_per_step() -> anyhow::Result<()> {
         steps,
         [
             (STEP_READ, None, &StepResult::Done),
+            (STEP_MAP, None, &StepResult::Skipped),
             (STEP_DIGEST, Some("claude"), &StepResult::Done),
             (STEP_RANK, Some("claude"), &StepResult::Done),
             (STEP_WRITE, None, &StepResult::Done),
         ]
     );
-    assert_eq!(entry.steps[3].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
+    assert_eq!(entry.steps[4].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
     let shown = er_store::root::with_test_storage_root(&fixture.storage, || {
         offer::last_run(&er_store::layout::store(), OWNER, REPO)
     })
     .expect("the run is shown as the last run");
     assert_eq!(shown.entry_id, entry.id);
-    assert_eq!(shown.steps.len(), 4);
+    assert_eq!(shown.steps.len(), 5);
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::setup::tests::{
-    claude_config, fixture, git, ports, two_rules, write, Agent, Fixture, OWNER, REPO,
+    claude_config, fixture, git, no_map, ports, two_rules, write, Agent, Fixture, OWNER, REPO,
 };
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,8 @@ fn setups() -> (RepoSetups, std::sync::mpsc::Receiver<u64>) {
     let tx = Mutex::new(tx);
     let setups = RepoSetups::new(ports(), move |revision| {
         let _ = tx.lock().unwrap().send(revision);
-    });
+    })
+    .with_arch(no_map());
     (setups, rx)
 }
 
@@ -403,6 +404,7 @@ fn a_desktop_run_is_one_journal_entry_with_step_rows_shown_as_the_last_run() {
             steps,
             [
                 ("read_repo", None, wire::SetupStepResult::Done),
+                ("extract_map", None, wire::SetupStepResult::Skipped),
                 (
                     "digest_instructions",
                     Some("claude"),
@@ -416,8 +418,8 @@ fn a_desktop_run_is_one_journal_entry_with_step_rows_shown_as_the_last_run() {
                 ("write_results", None, wire::SetupStepResult::Done),
             ]
         );
-        assert_eq!(last.steps[2].wrote, ["risk_rules"]);
-        assert_eq!(last.steps[3].wrote, ["memory", "repo_profile"]);
+        assert_eq!(last.steps[3].wrote, ["risk_rules"]);
+        assert_eq!(last.steps[4].wrote, ["memory", "repo_profile"]);
         assert_eq!(last.wrote, ["memory", "repo_profile", "risk_rules"]);
     });
 }

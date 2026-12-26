@@ -50,6 +50,8 @@ pub struct SetupRunStep {
     #[ts(type = "number")]
     pub took_ms: u64,
     pub result: SetupStepResult,
+    pub note: Option<String>,
+    pub action: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

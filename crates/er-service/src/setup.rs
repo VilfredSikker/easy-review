@@ -36,6 +36,7 @@ use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use crate::agent_jobs::cost::estimate_prompt_cost_usd;
 use crate::agent_jobs::job_staging::JobStaging;
 use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
+use crate::arch::{ArchRunner, Extracted};
 use crate::knowledge::parts::part_routes;
 use crate::knowledge::setup_docs::{
     holds_replaceable, listed_parts, parse_setup_docs, profile_facts, replace_setup_docs, SetupDocs,
@@ -51,10 +52,13 @@ use undo::SetupBefore;
 const PROGRESS_CAPACITY: usize = 256;
 
 pub const STEP_READ: &str = "read_repo";
+pub const STEP_MAP: &str = "extract_map";
 pub const STEP_DIGEST: &str = "digest_instructions";
 pub const STEP_RANK: &str = "rank_risk_rules";
 pub const STEP_WRITE: &str = "write_results";
 pub const STEP_CLEAR: &str = "clear_not_now";
+pub const MAP_SUBJECT: &str = "arch_map";
+pub const MAP_RUNTIME_NOTE: &str = "needs Node 18+ or Bun";
 
 #[derive(Debug, Default)]
 struct Steps(Vec<ActivityStep>);
@@ -143,6 +147,7 @@ pub struct SetupRun<'a> {
     pub git: &'a Arc<dyn Git>,
     pub github: &'a Arc<dyn GitHub>,
     pub store: &'a ArtifactStore,
+    pub arch: &'a ArchRunner,
     pub config: &'a ErConfig,
     pub selection: &'a AiSelection,
     pub sink: &'a dyn JobSink,
@@ -295,7 +300,14 @@ pub fn run_headless(
     if let Some(error) = load_error {
         anyhow::bail!("{}", error.banner());
     }
-    run_headless_with(ports, plan, &config, &LocalJobSink, progress)
+    run_headless_with(
+        ports,
+        plan,
+        &config,
+        &LocalJobSink,
+        &ArchRunner::new(),
+        progress,
+    )
 }
 
 pub(crate) fn run_headless_with(
@@ -303,6 +315,7 @@ pub(crate) fn run_headless_with(
     plan: &SetupPlan,
     config: &ErConfig,
     sink: &dyn JobSink,
+    arch: &ArchRunner,
     progress: &(dyn Fn(&str) + Sync),
 ) -> anyhow::Result<SetupOutcome> {
     let selection = crate::runs::selection(config);
@@ -322,6 +335,7 @@ pub(crate) fn run_headless_with(
                 git: &ports.git,
                 github: &ports.github,
                 store: &store,
+                arch,
                 config,
                 selection: &selection,
                 sink,
@@ -337,7 +351,15 @@ pub(crate) fn run_headless_with(
 }
 
 pub fn start(host: &TaskHost, hooks: &TaskHooks, request: SetupRequest) -> Result<String, ErError> {
-    start_with(host, hooks, request, None, Arc::new(LocalJobSink))
+    request.check()?;
+    start_with(
+        host,
+        hooks,
+        request,
+        None,
+        Arc::new(LocalJobSink),
+        ArchRunner::new(),
+    )
 }
 
 pub(crate) fn start_with(
@@ -346,6 +368,7 @@ pub(crate) fn start_with(
     request: SetupRequest,
     oid: Option<String>,
     sink: Arc<dyn JobSink>,
+    arch: ArchRunner,
 ) -> Result<String, ErError> {
     request.check()?;
     let config = (hooks.config)();
@@ -372,6 +395,7 @@ pub(crate) fn start_with(
                     git: &ports.git,
                     github: &ports.github,
                     store: &store,
+                    arch: &arch,
                     config: &config,
                     selection: &selection,
                     sink: &*sink,
@@ -553,6 +577,8 @@ fn write_setup(
         return Ok(SetupOutcome::Unchanged);
     }
     steps.add(STEP_READ, None, started, StepResult::Done, &[]);
+    let mapped = extract_map(run, oid, steps);
+    stop_if_cancelled(run)?;
     let agent = agent_name(run);
     let sent: Vec<InstructionFile> = profile
         .instruction_files
@@ -577,7 +603,7 @@ fn write_setup(
         );
     }
     let staging = stage_instruction_files(&scanned.instruction_texts)?;
-    let parts = map_parts(run);
+    let parts = map_parts(run, oid);
     let facts = profile_facts(&profile);
     let mut prompt_bytes = 0;
     let digest_job = match &staging {
@@ -689,7 +715,11 @@ fn write_setup(
             run,
             txn,
             run_id,
-            wrote.iter().copied().chain(ranked.iter().copied()),
+            mapped
+                .iter()
+                .copied()
+                .chain(wrote.iter().copied())
+                .chain(ranked.iter().copied()),
             std::mem::take(&mut steps.0),
             &before,
         );
@@ -791,9 +821,53 @@ fn digest(
     Ok((digest, docs))
 }
 
-fn map_parts(run: &SetupRun<'_>) -> Vec<(String, Vec<String>)> {
-    er_store::kinds::arch_map::load_arch_map(&run.request.owner, &run.request.repo, run.store)
-        .and_then(|cache| cache.latest().and_then(|latest| part_routes(&latest.map)))
+fn extract_map(run: &SetupRun<'_>, oid: &str, steps: &mut Steps) -> Vec<&'static str> {
+    let request = run.request;
+    let started = std::time::Instant::now();
+    let extracted =
+        run.arch
+            .extract_arch_at(run.store, &request.name(), &request.repo_root, oid.trim());
+    match extracted {
+        Ok(Extracted::Stored(stored)) => {
+            if let Some(missed) = stored.missed {
+                status(run.log, format!("setup: {missed}"));
+            }
+            steps.add(STEP_MAP, None, started, StepResult::Done, &[MAP_SUBJECT]);
+            vec![MAP_SUBJECT]
+        }
+        Ok(Extracted::Cached { .. }) => {
+            steps.add(STEP_MAP, None, started, StepResult::Unchanged, &[]);
+            Vec::new()
+        }
+        Ok(Extracted::RuntimeMissing) => {
+            status(
+                run.log,
+                format!("setup: the architecture map {MAP_RUNTIME_NOTE}; import a map instead"),
+            );
+            steps.add(STEP_MAP, None, started, StepResult::Skipped, &[]);
+            Vec::new()
+        }
+        Err(error) => {
+            status(
+                run.log,
+                format!("setup: the architecture map was not extracted: {error}"),
+            );
+            steps.add(STEP_MAP, None, started, StepResult::Failed, &[]);
+            Vec::new()
+        }
+    }
+}
+
+fn map_parts(run: &SetupRun<'_>, oid: &str) -> Vec<(String, Vec<String>)> {
+    let Some(cache) =
+        er_store::kinds::arch_map::load_arch_map(&run.request.owner, &run.request.repo, run.store)
+    else {
+        return Vec::new();
+    };
+    cache
+        .find(oid.trim(), &ArchRunner::extractor_sha())
+        .or_else(|| cache.latest())
+        .and_then(|held| part_routes(&held.map))
         .map(|parts| listed_parts(&parts))
         .unwrap_or_default()
 }
@@ -909,5 +983,7 @@ fn short(oid: &str) -> &str {
 
 #[cfg(test)]
 mod docs_tests;
+#[cfg(test)]
+mod map_tests;
 #[cfg(test)]
 mod tests;
