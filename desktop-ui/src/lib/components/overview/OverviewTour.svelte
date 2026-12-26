@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { reviewPageIsAvailable } from "$lib/stores/reviewPageAvailability.svelte";
   import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -37,7 +36,7 @@
     return p.totalCount > 0 ? Math.min(1, p.reviewedCount / p.totalCount) : 0;
   }
 
-  const tourAvailable = $derived(reviewPageIsAvailable("tour"));
+  const tourAvailable = $derived(nav.pageAvailable("tour"));
   const tab = $derived.by(() => {
     const route = nav.current;
     return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;
@@ -87,7 +86,9 @@
           data-testid="overview-tour-row"
           href={tourHref(pillar.id)}
           aria-disabled={!tourAvailable}
-          onclick={() => onpillar?.(pillar.id)}
+          onclick={(e) => {
+            if (tourAvailable && e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) onpillar?.(pillar.id);
+          }}
         >
           <span class="mono text-[11px] text-fg-3">{i + 1} / {pillars.length}</span>
           <span class="min-w-0">

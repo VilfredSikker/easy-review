@@ -72,10 +72,11 @@ URL's tab is not active, and resolves `/`. When a new `tabs` value is
 accepted, it follows the service: a gone tab is replaced, silently, with the
 active tab's last page; an active tab that moved is pushed to; a non-tab route
 (Settings, Inbox, Repo Home) stays where it is. A tab the reader picks there
-(the tab strip, a sidebar PR or branch) is a navigation to that tab. While its own `select_tab` is
-in flight it ignores any other `active`, so a stale push cannot bounce the
-URL. A URL the reader asked for that names a closed tab or a removed project
-is replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:
+from the tab strip, or a sidebar PR or branch from the Inbox (Settings hides
+the sidebar), is a navigation to that tab. While its own `select_tab` is in
+flight it ignores any other `active`, so a stale push cannot bounce the URL.
+A URL the reader asked for that names a closed tab or a removed project is
+replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:
 every open path ends in a `tabs` push whose `active` is the new tab, and the
 follower navigates to it. The follower is two callbacks, `afterNavigate` and
 the store's accept hook, not an `$effect`.

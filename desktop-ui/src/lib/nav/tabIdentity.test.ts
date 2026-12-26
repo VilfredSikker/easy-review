@@ -51,7 +51,7 @@ describe("tabIdentity", () => {
     change_token: "t4",
   };
 
-  it("keys a local PR tab the same from its row and from the view's summary", () => {
+  it("agrees with viewTabIdentity on a local PR tab, which the tabs adapter folds into a branch", () => {
     const view = tabsFromResource({ active: 4, tabs: [localPr] });
     const fromView = viewTabIdentity({ tabs: view.tabs, active_tab: view.active });
     expect(fromView).toBe(tabIdentity(localPr));

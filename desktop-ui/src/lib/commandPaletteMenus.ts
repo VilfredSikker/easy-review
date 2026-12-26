@@ -15,7 +15,6 @@ import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
 import type { Navigator } from "$lib/nav/navigator";
 import type { ReviewPageName } from "$lib/nav/routes";
 import { openInbox, openSettings, showPage, shownReviewPage } from "$lib/nav/entryPoints";
-import { reviewPageIsAvailable } from "$lib/stores/reviewPageAvailability.svelte";
 import { terminal } from "$lib/stores/terminal.svelte";
 import { copyToClipboard } from "$lib/clipboard";
 import { githubCallLogOn, githubUsageReport, toggleGithubCallLog } from "$lib/githubUsage";
@@ -231,7 +230,7 @@ const PAGES: { page: ReviewPageName; key: string; label: string }[] = [
 /** Only pages the shell can draw are listed: an unavailable page's key does nothing. */
 function pageItems(r: PaletteRunners): CommandItem[] {
   const shown = shownReviewPage(r.nav.current);
-  return PAGES.filter(({ page }) => reviewPageIsAvailable(page)).map(({ page, key, label }) => ({
+  return PAGES.filter(({ page }) => r.nav.pageAvailable(page)).map(({ page, key, label }) => ({
     id: `go-${page}`,
     label,
     description: shown === page ? "current" : undefined,

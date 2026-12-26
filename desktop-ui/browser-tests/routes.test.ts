@@ -158,13 +158,15 @@ describe("pages and the URL", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
-  it("leaves Settings for the tab the reader clicks", async () => {
-    await onDiff();
+  it("hides the sidebar on Settings, and leaves Settings for the tab the reader clicks", async () => {
+    await onDiffWithSidebar();
     await openSettings();
-    await page.getByText("northwind invoices").first().click();
+    expect(await sidebarPr().count()).toBe(0);
+    await page.locator('[data-testid="tab-strip"]').getByText("northwind invoices").click();
     await page.waitForURL(server.url("/pr/2/overview"));
     expect(app.errors).toEqual([]);
   }, 60_000);
+
 
   it("opens a Settings section from a panel action, and its Back button returns to the review", async () => {
     await onDiff();
