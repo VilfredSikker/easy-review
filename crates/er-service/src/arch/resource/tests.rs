@@ -106,6 +106,18 @@ fn the_map_holds_parts_by_layer_edges_findings_and_doc_state() {
         "{}",
         central.summary
     );
+    let bypass = map
+        .findings
+        .iter()
+        .find(|f| f.kind == wire::ArchFindingKind::PortBypass)
+        .unwrap();
+    let (from, port) = (&bypass.parts[0], &bypass.parts[1]);
+    assert!(
+        map.edges.iter().any(|e| &e.from == from
+            && bypass.summary == format!("Reaches {} without going through {port}", e.to)),
+        "desktop-ui archLayout.ts bypassKeys reads this wording: {}",
+        bypass.summary
+    );
 }
 
 #[test]
