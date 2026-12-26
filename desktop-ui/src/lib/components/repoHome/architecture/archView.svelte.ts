@@ -66,6 +66,14 @@ export class ArchView {
     this.pr = choice?.available ? choice.number : null;
   }
 
+  get canCompare(): boolean {
+    const map = this.map;
+    if (!this.compareOn || !map?.release) return false;
+    const compare = map.compare;
+    if (compare) return compare.error !== null && !compare.extracting;
+    return !this.compareAsked;
+  }
+
   toggleDocs(): void {
     this.docs = !this.docs;
   }
@@ -77,27 +85,30 @@ export class ArchView {
     return this.compareAgain();
   }
 
-  compareAgain(): Promise<void> {
+  async compareAgain(): Promise<void> {
     const map = this.map;
-    if (!map?.release) return Promise.resolve();
+    if (!map?.release) return;
     this.comparedAt = map.commit;
-    return this.run({ kind: "compare_arch", root: this.where().root, otherRef: map.release });
+    const sent = await this.run({ kind: "compare_arch", root: this.where().root, otherRef: map.release });
+    if (!sent) this.comparedAt = null;
   }
 
-  extract(): Promise<void> {
-    return this.run({ kind: "extract_arch", root: this.where().root });
+  async extract(): Promise<void> {
+    await this.run({ kind: "extract_arch", root: this.where().root });
   }
 
-  importJson(json: string): Promise<void> {
-    return this.run({ kind: "import_arch", root: this.where().root, json });
+  async importJson(json: string): Promise<void> {
+    await this.run({ kind: "import_arch", root: this.where().root, json });
   }
 
-  private async run(command: Command): Promise<void> {
+  private async run(command: Command): Promise<boolean> {
     this.failure = null;
     try {
       await this.backend.resources.send(command);
+      return true;
     } catch (error) {
       this.failure = errorText(error);
+      return false;
     }
   }
 }

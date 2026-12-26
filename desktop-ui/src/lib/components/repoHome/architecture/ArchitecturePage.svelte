@@ -98,7 +98,7 @@
       {#each notes as note, index (index)}
         <p class="m-0 text-[12px] text-fg-3" data-testid="arch-note">{note}</p>
       {/each}
-      {#if view.compareOn && map.release && !compare && !view.compareAsked}
+      {#if view.canCompare}
         <div><Button onclick={() => view.compareAgain()}>Compare with {map.release}</Button></div>
       {/if}
       {#if layout && layout.rows.length > 0}

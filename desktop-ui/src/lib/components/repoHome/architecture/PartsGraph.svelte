@@ -18,7 +18,7 @@
   const lineLook = (line: { bypass: boolean; added: boolean }) => {
     if (line.bypass) return { stroke: "var(--color-error)", marker: "url(#arch-arrow-bypass)" };
     if (line.added) return { stroke: "var(--color-emphasis)", marker: "url(#arch-arrow-added)" };
-    return { stroke: "var(--color-ink-300)", marker: "url(#arch-arrow)" };
+    return { stroke: "var(--color-muted)", marker: "url(#arch-arrow)" };
   };
 </script>
 
@@ -34,7 +34,7 @@
     >
       <defs>
         <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M0 0 L8 4 L0 8 Z" fill="var(--color-ink-300)" />
+          <path d="M0 0 L8 4 L0 8 Z" fill="var(--color-muted)" />
         </marker>
         <marker id="arch-arrow-bypass" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0 0 L8 4 L0 8 Z" fill="var(--color-error)" />
