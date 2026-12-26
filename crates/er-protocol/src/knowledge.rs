@@ -38,6 +38,7 @@ pub struct KnowledgeRow {
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeChangedFile {
     pub path: String,
+    #[ts(type = "number")]
     pub lines: u64,
 }
 
@@ -46,6 +47,7 @@ pub struct KnowledgeChangedFile {
 pub struct KnowledgeFlag {
     pub pending_id: String,
     pub reason: String,
+    #[ts(type = "number | null")]
     pub pr: Option<u64>,
     pub run: Option<String>,
     pub created_at: String,
@@ -79,6 +81,7 @@ pub struct KnowledgePending {
     pub kind: KnowledgePendingKind,
     pub body: Option<String>,
     pub reason: String,
+    #[ts(type = "number | null")]
     pub pr: Option<u64>,
     pub run: Option<String>,
     pub from_contributor: bool,

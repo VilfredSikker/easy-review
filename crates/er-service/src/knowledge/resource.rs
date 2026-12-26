@@ -256,12 +256,11 @@ fn apply_knowledge_edit_in(
         }
         Edit::Keep { pending_id } => {
             let trigger = user("keep_knowledge_pending");
-            repo.accept_pending(trigger, git, root.unwrap_or_default(), &pending_id, None)?
+            repo.accept_pending(trigger, git, root, &pending_id, None)?
                 .missed
         }
         Edit::KeepEdited { pending_id, body } => {
             let trigger = user("keep_knowledge_pending");
-            let root = root.unwrap_or_default();
             repo.accept_pending(trigger, git, root, &pending_id, Some(body))?
                 .missed
         }

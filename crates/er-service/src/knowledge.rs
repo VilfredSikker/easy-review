@@ -329,7 +329,7 @@ impl<'a> KnowledgeRepo<'a> {
         &self,
         trigger: ActivityTrigger,
         git: &dyn Git,
-        root: &str,
+        root: Option<&str>,
         id: &str,
         edited_body: Option<String>,
     ) -> Result<Journaled<String>> {
@@ -340,7 +340,15 @@ impl<'a> KnowledgeRepo<'a> {
             .find(|item| item.id == id)
             .ok_or_else(|| KnowledgeEditError::NoPending(id.to_string()))?;
         let head = match item.kind {
-            PendingKind::Verify | PendingKind::NewDoc => Some(default_branch_head(git, root)?),
+            PendingKind::Verify | PendingKind::NewDoc => {
+                let root = root.ok_or_else(|| {
+                    KnowledgeEditError::NoHead(format!(
+                        "no checkout of {}/{} is open",
+                        self.owner, self.repo
+                    ))
+                })?;
+                Some(default_branch_head(git, root)?)
+            }
             PendingKind::Content | PendingKind::Unknown(_) => None,
         };
         self.change(trigger, |artifact| {
