@@ -51,6 +51,11 @@ pub fn classify_at(
         Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
             return Err(GhError::Timeout);
         }
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            return Err(GhError::TooLarge {
+                message: error.to_string(),
+            });
+        }
         Err(error) => {
             return Err(GhError::Tool {
                 status: -1,

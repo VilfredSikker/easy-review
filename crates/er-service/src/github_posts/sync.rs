@@ -96,6 +96,7 @@ pub fn rebuild_comment_store(
             let state = ReviewThreadState {
                 resolved: comment.resolved,
                 outdated: comment.outdated,
+                ..ReviewThreadState::default()
             };
             Some((comment.github_id?, state))
         })
@@ -572,6 +573,7 @@ mod tests {
         let state = ReviewThreadState {
             resolved: false,
             outdated: true,
+            ..Default::default()
         };
 
         assert!(merged_outdated_state(state, false));
@@ -582,6 +584,7 @@ mod tests {
         let state = ReviewThreadState {
             resolved: false,
             outdated: false,
+            ..Default::default()
         };
 
         assert!(merged_outdated_state(state, true));
@@ -592,6 +595,7 @@ mod tests {
         let state = ReviewThreadState {
             resolved: true,
             outdated: false,
+            ..Default::default()
         };
 
         assert!(!merged_outdated_state(state, false));
@@ -943,6 +947,7 @@ mod tests {
             ReviewThreadState {
                 resolved: false,
                 outdated: true,
+                ..Default::default()
             },
         )]);
         let gc = rebuild_comment_store(&ctx, gc, &[listed(7), listed(8)], &threads);
@@ -1058,6 +1063,7 @@ mod tests {
             er_github::ReviewThreadState {
                 resolved: true,
                 outdated: false,
+                ..Default::default()
             },
         );
         let fake = std::sync::Arc::new(
