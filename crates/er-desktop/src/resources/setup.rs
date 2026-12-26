@@ -87,13 +87,24 @@ pub fn set_settings(
         suggest_on_out_of_date_docs: settings.suggest_on_out_of_date_docs,
         suggest_on_flagged_docs: settings.suggest_on_flagged_docs,
     };
-    let saved = threshold
-        .map_or(Ok(()), |pct| {
-            super::knowledge::edit(desktop, remote, KnowledgeEdit::SetThreshold { pct })
-        })
-        .and_then(|()| save_suggest(desktop, patch));
-    desktop.service.repo_setups().settings_moved();
-    saved
+    let toggles = !patch.is_empty();
+    save_suggest(desktop, patch)?;
+    threshold.map_or(Ok(()), |pct| {
+        super::knowledge::edit(desktop, remote, KnowledgeEdit::SetThreshold { pct }).map_err(
+            |error| ErError {
+                message: threshold_unsaved(&error.message, toggles),
+                ..error
+            },
+        )
+    })
+}
+
+fn threshold_unsaved(error: &str, toggles: bool) -> String {
+    if toggles {
+        format!("The suggest-again toggles were saved, but the stale threshold was not: {error}")
+    } else {
+        error.to_string()
+    }
 }
 
 fn save_suggest(desktop: &DesktopState, patch: RepoSetupPatch) -> Result<(), ErError> {
@@ -104,7 +115,7 @@ fn save_suggest(desktop: &DesktopState, patch: RepoSetupPatch) -> Result<(), ErE
         .service
         .settings()
         .send_and_wait(SettingsCommand::SetRepoSetup { patch })
-        .map(drop)
+        .map(|_| desktop.service.repo_setups().settings_moved())
         .map_err(|error| ErError {
             kind: ErErrorKind::Refused,
             message: format!("Repo setup settings were not saved: {error}"),

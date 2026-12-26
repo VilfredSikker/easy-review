@@ -37,6 +37,8 @@ use crate::content::TabContent;
 use crate::deps::WorkspaceDeps;
 use crate::error::{WorkspaceError, REPLY_TIMEOUT};
 use crate::handle::WorkspaceHandle;
+use crate::knowledge::resource::apply_knowledge_edit;
+use crate::knowledge::KnowledgeEditError;
 use crate::protocol::{Command, Event, Reply};
 use crate::run_worker::{self, FlowInputs, FlowRequest, RunReceiver, RunRequest, Worker};
 use crate::settings::{spawn_settings, SettingsHandle};
@@ -50,7 +52,7 @@ pub struct ServiceHost {
     deps: WorkspaceDeps,
     registry: Arc<AppRegistry>,
     handles: Arc<Mutex<HashMap<String, WorkspaceHandle>>>,
-    settings: OnceLock<SettingsHandle>,
+    settings: Arc<OnceLock<SettingsHandle>>,
     settings_path: PathBuf,
     events: Option<Sender<Event>>,
     tasks: TaskHost,
@@ -104,11 +106,17 @@ impl ServiceHost {
             true
         });
         let events = Arc::clone(&task_events);
-        let suggest_path = settings_path.clone();
+        let settings: Arc<OnceLock<SettingsHandle>> = Arc::default();
+        let (live, suggest_path) = (Arc::clone(&settings), settings_path.clone());
         let setups = RepoSetups::new(deps.ports().clone(), move |revision| {
             send(&events, Event::SetupChanged { revision });
         })
-        .with_suggest(move || crate::config::load_config_from(&suggest_path).0.repo_setup);
+        .with_suggest(move || {
+            live.get().map_or_else(
+                || crate::config::load_config_from(&suggest_path).0.repo_setup,
+                |handle| handle.view().config.repo_setup,
+            )
+        });
         let (watching, rows) = (setups.clone(), tasks.clone());
         tasks.watch(move |_| {
             watching.tasks_moved(&rows.rows());
@@ -120,7 +128,7 @@ impl ServiceHost {
                 .with_tasks(tasks.clone()),
             registry,
             handles: Arc::default(),
-            settings: OnceLock::new(),
+            settings,
             settings_path,
             events: None,
             tasks,
@@ -305,6 +313,21 @@ impl ServiceHost {
 
     pub fn repo_setups(&self) -> &RepoSetups {
         &self.setups
+    }
+
+    pub fn knowledge_edit(
+        &self,
+        git: &dyn er_git::Git,
+        root: Option<&str>,
+        remote: &str,
+        edit: er_protocol::KnowledgeEdit,
+    ) -> Result<Option<String>, KnowledgeEditError> {
+        let threshold = matches!(edit, er_protocol::KnowledgeEdit::SetThreshold { .. });
+        let missed = apply_knowledge_edit(git, root, remote, edit)?;
+        if threshold {
+            self.setups.settings_moved();
+        }
+        Ok(missed)
     }
 
     pub fn start_repo_setup(
@@ -774,6 +797,72 @@ mod tests {
             let published = std::iter::from_fn(|| events.recv_timeout(WAIT).ok())
                 .any(|event| matches!(event, Event::ViewPublished { .. }));
             assert!(published, "the actor's events did not reach the sender");
+            Ok(())
+        })
+    }
+
+    fn ledger_git(root: &std::path::Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(root)
+            .env("GIT_AUTHOR_NAME", "Ledger Dev")
+            .env("GIT_AUTHOR_EMAIL", "dev@northwind.test")
+            .env("GIT_COMMITTER_NAME", "Ledger Dev")
+            .env("GIT_COMMITTER_EMAIL", "dev@northwind.test")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn a_threshold_knowledge_edit_moves_the_repo_setup_settings() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let repo = dir.path().join("ledger");
+        std::fs::create_dir_all(&repo)?;
+        ledger_git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("CLAUDE.md"), "post through ledger::post")?;
+        ledger_git(&repo, &["add", "-A"]);
+        ledger_git(&repo, &["commit", "-q", "-m", "base"]);
+        let root = repo.to_string_lossy().into_owned();
+        let ports = Ports {
+            git: Arc::new(er_git::CliGit),
+            github: Arc::new(
+                er_github::FakeGitHub::default()
+                    .with_get_repo_info(Ok(("northwind".into(), "ledger".into()))),
+            ),
+        };
+        er_store::root::with_process_test_storage_root(dir.path().join("storage"), || {
+            let host = ServiceHost::new(ports, dir.path().join("config.toml"));
+            let setups = host.repo_setups();
+            setups.check(&root);
+            let deadline = Instant::now() + WAIT;
+            let threshold = |setups: &RepoSetups| {
+                setups
+                    .view(&root)
+                    .settings
+                    .map(|settings| settings.stale_threshold_pct)
+            };
+            while threshold(setups).is_none() {
+                assert!(Instant::now() < deadline, "{:#?}", setups.view(&root));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(threshold(setups), Some(30));
+            let before = setups.revision();
+
+            host.knowledge_edit(
+                &er_git::CliGit,
+                Some(&root),
+                "northwind/ledger",
+                er_protocol::KnowledgeEdit::SetThreshold { pct: 45 },
+            )?;
+
+            assert!(setups.revision() > before);
+            assert_eq!(threshold(setups), Some(45));
             Ok(())
         })
     }
