@@ -107,6 +107,20 @@ describe("the Overview page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("hands analytics and memory to the Repo Home pages", async () => {
+    app = await openApp(browser, server, "/", {
+      scenario: { files: 2, lines: 2, tabs: 1, prTabs: true, projects: [{ id: "ledger", remote: "northwind/ledger" }] },
+    });
+    page = app.page;
+    await onOverview(1);
+    const analytics = page.getByTestId("overview-repo-analytics");
+    expect(await analytics.getAttribute("href")).toBe("/repo/ledger/analytics");
+    await page.getByTestId("overview-repo-memory").click();
+    await page.waitForURL(server.url("/repo/ledger/memory"));
+    await page.getByTestId("repo-home").waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("opens a tab seen for the first time on its Overview", async () => {
     await start();
     await page.keyboard.press("3");

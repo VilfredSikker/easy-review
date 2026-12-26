@@ -9,6 +9,7 @@
   import { scrollToOverviewSection } from "$lib/components/overview/overviewNav";
   import { overviewSectionOf, type OverviewSection } from "$lib/components/overview/overviewSection";
   import OverviewView from "$lib/components/overview/OverviewView.svelte";
+  import { repoLinks } from "$lib/components/overview/repoLinks";
 
   const backend = getBackend();
   const nav = getNavigator();
@@ -16,8 +17,12 @@
   const memory = getScrollMemory();
   let scroller: HTMLElement | null = null;
 
+  const row = $derived(heldTabs(backend.resources)?.tabs.find((shown) => shown.key === tab.key));
+  const links = $derived.by(() => {
+    const held = backend.resources.read({ kind: "projects" })?.value;
+    return repoLinks(held?.kind === "projects" ? held.projects : [], row, (route) => nav.href(route));
+  });
   const memoryKey = $derived.by(() => {
-    const row = heldTabs(backend.resources)?.tabs.find((shown) => shown.key === tab.key);
     return row ? scrollMemoryKey(tabIdentity(row), "overview") : null;
   });
   const section = $derived.by(() => {
@@ -38,5 +43,5 @@
 </script>
 
 <div class="[grid-area:1/1] flex min-w-0 min-h-0" data-testid="review-layer-overview">
-  <OverviewView scroll={keepScroll(memoryKey, section)} />
+  <OverviewView scroll={keepScroll(memoryKey, section)} repoLinks={links} />
 </div>
