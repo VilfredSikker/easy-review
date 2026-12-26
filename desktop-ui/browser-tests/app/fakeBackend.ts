@@ -17,6 +17,8 @@ export interface FakeScenario {
   prTabs?: boolean;
   tourOff?: boolean;
   sidebarPr?: boolean;
+  commits?: number;
+  selectedCommit?: number;
 }
 
 export interface FakeControl {
@@ -108,6 +110,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
       })),
     };
   };
+  const commitsOf = () =>
+    Array.from({ length: scenario.commits ?? 0 }, (_, i) => ({
+      sha: `${i + 1}a2b3c4d5e`, title: `Post ledger batch ${i + 1}`, author: "ada", committed_at: hoursAgo(i + 1),
+    }));
   const latePillars = new Map<number, string[]>();
   const areas = ["ledger", "invoices", "payouts"];
   const area = (tab: number) => areas[(tab - 1) % areas.length];
@@ -215,7 +221,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
           diff_stats: { total: { files: rows.length, additions: rows.length * scenario.lines, deletions: 0 }, code: { files: rows.length, additions: rows.length * scenario.lines, deletions: 0 } }, filter: null, filter_suggestions: [],
           preview_context_key: "", review_bucket_er_dir: "", local_branch: null, local_branch_checked_out: false,
           unstaged_stat: stat, staged_stat: stat, built_from_head_oid: null, pr_diff_head_oid: null, base_behind: null,
-          local_branch_divergence: null, load_error: null, commits: [], selected_commit_sha: null,
+          local_branch_divergence: null, load_error: null, commits: commitsOf(), selected_commit_sha: commitsOf()[scenario.selectedCommit ?? -1]?.sha ?? null,
         };
       }
       case "annotations":
@@ -395,6 +401,13 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed: [], created: "0" };
   }
 
+  function answer(cmd: string, args: { path?: string; cacheKey?: string } | undefined) {
+    if (cmd === "line_commits") return { path: args?.path, cache_key: args?.cacheKey, commits: [], added: [], deleted: [] };
+    if (cmd === "browser_present") return { pagesPreserved: true };
+    if (cmd === "browser_lease_acquire") return { lease: 1, pagesPreserved: true };
+    return null;
+  }
+
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
@@ -435,7 +448,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
       convertFileSrc: (path: string) => path,
-      async invoke(cmd: string, args: { keys?: Key[]; command?: Command; event?: string; handler?: number } | undefined) {
+      async invoke(cmd: string, args: { keys?: Key[]; command?: Command; event?: string; handler?: number; path?: string; cacheKey?: string } | undefined) {
         const keys = args?.keys ?? [];
         state.requests.push({
           cmd, kinds: keys.map((k) => k.kind), command: args?.command?.kind ?? null,
@@ -456,9 +469,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         }
         if (cmd === "er_versions") return keys.map(versionOf);
         if (cmd === "er_send") return send(args?.command);
-        if (cmd === "browser_present") return { pagesPreserved: true };
-        if (cmd === "browser_lease_acquire") return { lease: 1, pagesPreserved: true };
-        return null;
+        return answer(cmd, args);
       },
     },
     __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },

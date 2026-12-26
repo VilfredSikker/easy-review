@@ -545,6 +545,7 @@
       mode={diff.mode}
       total_count={diff.total_count}
       reviewed_count={snapshot.reviewed_count}
+      commitList={diffList.commits}
     />
   {/if}
 </div>
