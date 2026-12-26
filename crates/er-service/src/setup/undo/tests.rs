@@ -300,3 +300,133 @@ fn docs_are_restored_per_doc_and_an_edited_doc_stays() -> anyhow::Result<()> {
     assert_eq!(docs[1].body, "The ledger has four layers.");
     Ok(())
 }
+
+fn damage_knowledge(store: &ArtifactStore) -> std::path::PathBuf {
+    let path = store.path(&er_store::kinds::knowledge::knowledge_key(OWNER, REPO).unwrap());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{ \"kind\": \"knowledge\", \"payload\": [").unwrap();
+    path
+}
+
+#[test]
+fn an_area_that_fails_reaches_the_caller_and_the_run_can_be_undone_again() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let store = store(&fixture);
+    let now = vec![doc("posting", "Entries post through `ledger::post`.")];
+    let before = SetupBefore {
+        rules_key: REPO.to_string(),
+        docs: diff(&[], &now, |doc| &doc.id),
+        ..SetupBefore::default()
+    };
+    let path = damage_knowledge(&store);
+    journal_run(&fixture, "setup-5", &before);
+
+    let outcome = undo(&fixture, "setup-5", &claude_config())?;
+
+    assert!(outcome.restored.is_empty(), "{outcome:?}");
+    assert_eq!(outcome.failed.len(), 1);
+    assert_eq!(outcome.failed[0].area, KNOWLEDGE_SUBJECT);
+    assert!(!outcome.failed[0].reason.is_empty());
+    let told = outcome.failed_message().expect("a failure to tell");
+    assert!(told.contains(KNOWLEDGE_SUBJECT), "{told}");
+    let entries = journal(&fixture);
+    assert_eq!(
+        rows(entries.last().unwrap()),
+        [(STEP_UNDO_DOCS, &StepResult::Failed, Vec::<&str>::new())]
+    );
+    let shown = er_store::root::with_test_storage_root(&fixture.storage, || {
+        crate::activity::resource::activity_resource(&format!("{OWNER}/{REPO}"), None)
+    });
+    assert!(shown.entries.iter().any(|row| row.can_undo));
+
+    std::fs::remove_file(&path)?;
+    let mut held = KnowledgeArtifact::empty(format!("{OWNER}/{REPO}"));
+    held.docs.clone_from(&now);
+    with_repo_lock(&store, OWNER, REPO, |txn| {
+        txn.write_knowledge(held.clone())
+            .map_err(|error| anyhow::anyhow!("{error}"))
+    })?;
+    let retried = undo(&fixture, "setup-5", &claude_config())?;
+
+    assert_eq!(retried.restored, [KNOWLEDGE_SUBJECT]);
+    assert!(retried.failed.is_empty());
+    assert_eq!(retried.failed_message(), None);
+    let docs = with_repo_lock(&store, OWNER, REPO, |txn| anyhow::Ok(knowledge_docs(txn)))?.unwrap();
+    assert!(docs.is_empty(), "{docs:#?}");
+    let again = undo(&fixture, "setup-5", &claude_config()).unwrap_err();
+    assert!(again.to_string().contains("already undone"), "{again}");
+    Ok(())
+}
+
+#[test]
+fn risk_rules_already_put_back_count_as_restored() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let config = claude_config();
+    setup_with(&fixture, &Agent::new(two_rules("")), &config)?;
+    er_store::kinds::risk_rules::restore_risk_rules(REPO, &store(&fixture), None)?;
+
+    let outcome = undo(&fixture, &last_run(&fixture), &config)?;
+
+    assert!(outcome.kept.is_empty(), "{outcome:?}");
+    assert!(outcome
+        .restored
+        .iter()
+        .any(|area| area == RISK_RULES_SUBJECT));
+    assert!(load_risk_rules_artifact(REPO, &store(&fixture)).is_none());
+    Ok(())
+}
+
+#[test]
+fn a_snapshot_naming_another_repos_risk_rules_leaves_them_alone() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let config = claude_config();
+    setup_with(&fixture, &Agent::new(two_rules("")), &config)?;
+    let mut other = load_risk_rules_artifact(REPO, &store(&fixture)).unwrap();
+    other.repo = "gadgets".to_string();
+    er_store::kinds::risk_rules::restore_risk_rules("gadgets", &store(&fixture), Some(other))?;
+    let before = SetupBefore {
+        rules_key: "gadgets".to_string(),
+        risk_rules: Some(Restore {
+            id: RISK_RULES_SUBJECT.to_string(),
+            before: None,
+            written: state_hash(Some(&risk_state(&store(&fixture), "gadgets", &config))),
+        }),
+        ..SetupBefore::default()
+    };
+    journal_run(&fixture, "setup-6", &before);
+
+    let outcome = undo(&fixture, "setup-6", &config)?;
+
+    assert_eq!(outcome.failed.len(), 1);
+    assert_eq!(outcome.failed[0].area, RISK_RULES_SUBJECT);
+    assert!(load_risk_rules_artifact("gadgets", &store(&fixture)).is_some());
+    assert!(load_risk_rules_artifact(REPO, &store(&fixture)).is_some());
+    Ok(())
+}
+
+#[test]
+fn the_snapshot_keeps_its_field_names() -> anyhow::Result<()> {
+    let restore = |id: &str| Restore {
+        id: id.to_string(),
+        before: None,
+        written: ABSENT.to_string(),
+    };
+    let before = SetupBefore {
+        rules_key: REPO.to_string(),
+        memory: vec![restore("m-1")],
+        profile: Some(restore(PROFILE_SUBJECT)),
+        risk_rules: Some(restore(RISK_RULES_SUBJECT)),
+        docs: vec![restore("posting")],
+    };
+    let stored = serde_json::json!({
+        "rules_key": REPO,
+        "memory": [{"id": "m-1", "before": null, "written": ABSENT}],
+        "profile": {"id": PROFILE_SUBJECT, "before": null, "written": ABSENT},
+        "risk_rules": {"id": RISK_RULES_SUBJECT, "before": null, "written": ABSENT},
+        "docs": [{"id": "posting", "before": null, "written": ABSENT}],
+    });
+    let snapshot = before.snapshot().expect("a snapshot");
+    assert_eq!(Value::Object(snapshot.before.clone()), stored);
+    assert_eq!(SetupBefore::from_snapshot(&snapshot)?, before);
+    Ok(())
+}

@@ -138,3 +138,55 @@ fn undoing_a_run_the_journal_does_not_hold_is_refused() {
         assert_eq!(error.kind, ErErrorKind::Refused);
     });
 }
+
+#[test]
+fn an_undo_whose_knowledge_fails_tells_the_person_and_stays_undoable() {
+    in_storage(|state| {
+        let store = store();
+        let path =
+            store.path(&er_store::kinds::knowledge::knowledge_key("northwind", "ledger").unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{ \"kind\": \"knowledge\", \"payload\": [").unwrap();
+        let before = SetupBefore {
+            rules_key: "ledger".to_string(),
+            docs: vec![er_service::setup::undo::Restore {
+                id: "posting".to_string(),
+                before: None,
+                written: "absent".to_string(),
+            }],
+            ..SetupBefore::default()
+        };
+        with_repo_lock(&store, "northwind", "ledger", |txn| {
+            txn.journal(ActivityEntry {
+                undo: before.snapshot(),
+                ..ActivityEntry::new(
+                    ActivityArea::Setup,
+                    ActivityChange::new("setup_written", vec!["knowledge".to_string()]),
+                    ActivityTrigger::SetupRun {
+                        run: "setup-2".to_string(),
+                    },
+                    StoredResult::Applied,
+                )
+            })
+        })
+        .unwrap();
+        let _ = crate::resources::notice::told(state);
+
+        resources::send(
+            state,
+            Command::UndoSetupRun {
+                remote: REMOTE.into(),
+                run_id: "setup-2".into(),
+            },
+        )
+        .unwrap();
+
+        let told = crate::resources::notice::told(state);
+        assert!(
+            told.iter()
+                .any(|message| message.contains("could not put back knowledge")),
+            "{told:?}"
+        );
+        assert!(activity(state).entries.iter().any(|row| row.can_undo));
+    });
+}

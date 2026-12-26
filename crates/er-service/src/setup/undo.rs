@@ -46,12 +46,49 @@ pub struct Restore {
     pub written: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoFailure {
+    pub area: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UndoOutcome {
     pub restored: Vec<String>,
     pub kept: Vec<String>,
-    pub failed: Vec<String>,
+    pub failed: Vec<UndoFailure>,
     pub missed: Option<String>,
+}
+
+impl UndoOutcome {
+    pub fn failed_message(&self) -> Option<String> {
+        if self.failed.is_empty() {
+            return None;
+        }
+        let reasons: Vec<String> = self
+            .failed
+            .iter()
+            .map(|failure| format!("{}: {}", failure.area, failure.reason))
+            .collect();
+        let areas: Vec<&str> = self
+            .failed
+            .iter()
+            .map(|failure| failure.area.as_str())
+            .collect();
+        Some(format!(
+            "Undo could not put back {}. Undo the run again to retry.\n{}",
+            areas.join(", "),
+            reasons.join("\n")
+        ))
+    }
+}
+
+pub fn completes_undo(entry: &ActivityEntry) -> bool {
+    entry.result == ActivityResult::Undone
+        && !entry
+            .steps
+            .iter()
+            .any(|step| step.result == StepResult::Failed)
 }
 
 pub fn state_hash(value: Option<&Value>) -> String {
@@ -188,15 +225,11 @@ fn runs_entry<'a>(journal: &'a ActivityJournal, run_id: &str) -> anyhow::Result<
         entry.area == ActivityArea::Setup
             && matches!(&entry.trigger, ActivityTrigger::SetupRun { run } if run == run_id)
     };
-    let mut held = journal.entries.iter().filter(of_run).peekable();
-    if held.peek().is_none() {
+    let held: Vec<&ActivityEntry> = journal.entries.iter().filter(of_run).collect();
+    if held.is_empty() {
         anyhow::bail!("The journal holds no setup run {run_id}");
     }
-    let held: Vec<&ActivityEntry> = held.collect();
-    if held
-        .iter()
-        .any(|entry| entry.result == ActivityResult::Undone)
-    {
+    if held.iter().any(|entry| completes_undo(entry)) {
         anyhow::bail!("That setup run was already undone");
     }
     if let Some(entry) = held.iter().rev().find(|entry| entry.undo.is_some()) {
@@ -250,7 +283,10 @@ impl Rows {
 
     fn failed(&mut self, step: &str, subject: &str, error: &anyhow::Error) {
         log::warn!("Undoing setup's {subject} failed: {error:#}");
-        self.outcome.failed.push(subject.to_string());
+        self.outcome.failed.push(UndoFailure {
+            area: subject.to_string(),
+            reason: format!("{error:#}"),
+        });
         self.row(step, StepResult::Failed, Vec::new());
     }
 
@@ -271,9 +307,10 @@ fn split(
     restores: &[Restore],
     current: impl Fn(&str) -> Option<Value>,
 ) -> (Vec<&Restore>, Vec<String>) {
-    let (back, kept): (Vec<&Restore>, Vec<&Restore>) = restores
-        .iter()
-        .partition(|restore| state_hash(current(&restore.id).as_ref()) == restore.written);
+    let (back, kept): (Vec<&Restore>, Vec<&Restore>) = restores.iter().partition(|restore| {
+        let now = current(&restore.id);
+        state_hash(now.as_ref()) == restore.written || now == restore.before
+    });
     (
         back,
         kept.into_iter().map(|restore| restore.id.clone()).collect(),
@@ -342,7 +379,7 @@ fn undo_profile(
         return;
     };
     let current = profile_value(store, owner, repo);
-    if state_hash(current.as_ref()) != restore.written {
+    if state_hash(current.as_ref()) != restore.written && current != restore.before {
         rows.area(
             STEP_UNDO_PROFILE,
             PROFILE_SUBJECT,
@@ -402,6 +439,7 @@ fn undo_docs(txn: &RepoTxn<'_>, restores: &[Restore], rows: &mut Rows) {
 
 fn undo_risk_rules(
     store: &ArtifactStore,
+    repo: &str,
     before: &SetupBefore,
     config: &ErConfig,
     rows: &mut Rows,
@@ -409,8 +447,21 @@ fn undo_risk_rules(
     let Some(restore) = &before.risk_rules else {
         return;
     };
-    let current = risk_state(store, &before.rules_key, config);
-    if state_hash(Some(&current)) != restore.written {
+    let rules_key = er_core::slug::slugify(repo);
+    if before.rules_key != rules_key {
+        rows.failed(
+            STEP_UNDO_RISK_RULES,
+            RISK_RULES_SUBJECT,
+            &anyhow::anyhow!(
+                "the run's snapshot names the risk rules of {:?}, not {rules_key:?}",
+                before.rules_key
+            ),
+        );
+        return;
+    }
+    let current = risk_state(store, &rules_key, config);
+    let put_back = crate::activity::risk_rules_snapshot(store, &rules_key) == restore.before;
+    if state_hash(Some(&current)) != restore.written && !put_back {
         rows.area(
             STEP_UNDO_RISK_RULES,
             RISK_RULES_SUBJECT,
@@ -426,7 +477,7 @@ fn undo_risk_rules(
         .transpose()
         .context("the earlier risk rules cannot be read back")
         .and_then(|artifact| {
-            er_store::kinds::risk_rules::restore_risk_rules(&before.rules_key, store, artifact)
+            er_store::kinds::risk_rules::restore_risk_rules(&rules_key, store, artifact)
         });
     match done {
         Ok(()) => rows.area(
@@ -448,7 +499,7 @@ pub fn undo_setup_run(
 ) -> anyhow::Result<UndoOutcome> {
     let before = read_before(store, owner, repo, run_id)?;
     let mut rows = Rows::default();
-    undo_risk_rules(store, &before, config, &mut rows);
+    undo_risk_rules(store, repo, &before, config, &mut rows);
     with_repo_lock(store, owner, repo, |txn| {
         runs_entry(&held_journal(store, owner, repo)?, run_id)?;
         undo_memory(txn, &before.memory, &mut rows);

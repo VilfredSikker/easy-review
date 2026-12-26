@@ -65,6 +65,9 @@ pub fn undo_run(desktop: &DesktopState, remote: &str, run_id: &str) -> Result<()
         kind: ErErrorKind::Refused,
         message,
     })?;
+    if let Some(failed) = outcome.failed_message() {
+        super::notice::tell_error(desktop, failed);
+    }
     if let Some(missed) = outcome.missed {
         super::notice::tell_error(desktop, missed);
     }

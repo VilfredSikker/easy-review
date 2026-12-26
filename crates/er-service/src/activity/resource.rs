@@ -94,7 +94,7 @@ fn shown_entries(journal: &ActivityJournal) -> Vec<(wire::ActivityTriggerKind, w
     let undone: Vec<&str> = journal
         .entries
         .iter()
-        .filter(|entry| entry.result == ActivityResult::Undone)
+        .filter(|entry| crate::setup::undo::completes_undo(entry))
         .filter_map(|entry| match &entry.trigger {
             ActivityTrigger::SetupRun { run } => Some(run.as_str()),
             _ => None,
