@@ -1,5 +1,9 @@
 use anyhow::Result;
 
+use er_core::annotations::GithubComment;
+use er_core::github_feedback::Vote;
+use er_core::memory_feedback::viewer_down_roots;
+
 use er_github as github;
 use er_github::PrOverviewData;
 use er_github::ReviewThreadState;
@@ -23,6 +27,7 @@ pub struct CommentSyncResult {
     pub pr_data: Option<PrOverviewData>,
     pub github_count: usize,
     pub local_count: usize,
+    pub new_viewer_down: bool,
     pub is_remote: bool,
     pub comments_path: String,
     pub tab_key: (String, Option<u64>, bool),
@@ -96,7 +101,8 @@ pub fn rebuild_comment_store(
             let state = ReviewThreadState {
                 resolved: comment.resolved,
                 outdated: comment.outdated,
-                ..ReviewThreadState::default()
+                viewer_up: comment.viewer_vote == Some(Vote::Up),
+                viewer_down: comment.viewer_vote == Some(Vote::Down),
             };
             Some((comment.github_id?, state))
         })
@@ -155,10 +161,10 @@ pub fn rebuild_comment_store(
             .unwrap_or_default();
         let outdated = merged_outdated_state(state, gh.outdated);
         github_entries.push(er_core::annotations::GithubComment {
-            votes_up: None,
-            votes_down: None,
-            viewer_vote: None,
-            author_association: None,
+            votes_up: gh.reactions.map(|votes| votes.plus_one),
+            votes_down: gh.reactions.map(|votes| votes.minus_one),
+            viewer_vote: viewer_vote(state),
+            author_association: gh.author_association.clone(),
             id,
             timestamp: gh.created_at.clone(),
             file: file_path,
@@ -196,6 +202,14 @@ pub fn rebuild_comment_store(
     gc
 }
 
+fn viewer_vote(state: ReviewThreadState) -> Option<Vote> {
+    if state.viewer_down {
+        Some(Vote::Down)
+    } else {
+        state.viewer_up.then_some(Vote::Up)
+    }
+}
+
 pub fn write_pulled_comments(
     ctx: &CommentSyncContext,
     gh_comments: &[github::GitHubComment],
@@ -210,6 +224,42 @@ pub fn write_pulled_comments_in(
     gh_comments: &[github::GitHubComment],
     thread_state: &std::collections::HashMap<u64, ReviewThreadState>,
 ) -> Result<er_core::annotations::ErGithubComments> {
+    Ok(store_pulled_comments(store, ctx, gh_comments, thread_state)?.stored)
+}
+
+struct PulledComments {
+    stored: er_core::annotations::ErGithubComments,
+    down_before: Vec<GithubComment>,
+}
+
+fn voted_down(comments: &[GithubComment]) -> Vec<GithubComment> {
+    comments
+        .iter()
+        .filter(|comment| comment.viewer_vote == Some(Vote::Down))
+        .cloned()
+        .collect()
+}
+
+fn newly_voted_down(pulled: &PulledComments) -> bool {
+    let after = voted_down(&pulled.stored.comments);
+    if after.is_empty() {
+        return false;
+    }
+    let authors = crate::agent_jobs::memory_condense::feedback_authors();
+    let before: std::collections::HashSet<&str> = viewer_down_roots(&pulled.down_before, &authors)
+        .map(|(root, _)| root.id.as_str())
+        .collect();
+    let newly =
+        viewer_down_roots(&after, &authors).any(|(root, _)| !before.contains(root.id.as_str()));
+    newly
+}
+
+fn store_pulled_comments(
+    store: &er_store::ArtifactStore,
+    ctx: &CommentSyncContext,
+    gh_comments: &[github::GitHubComment],
+    thread_state: &std::collections::HashMap<u64, ReviewThreadState>,
+) -> Result<PulledComments> {
     let comments_path = std::path::Path::new(&ctx.comments_path);
     let comments_dir = comments_path
         .parent()
@@ -217,8 +267,13 @@ pub fn write_pulled_comments_in(
     #[cfg(any(test, feature = "test-support"))]
     write_recorder::record(&ctx.comments_path);
     let scope = er_store::Scope::dir(comments_dir)?;
+    let mut down_before = Vec::new();
     let updated =
         er_store::kinds::annotation_store::update_github_comments(store, &scope, |current| {
+            down_before = current
+                .as_ref()
+                .map(|held| voted_down(&held.comments))
+                .unwrap_or_default();
             Ok::<_, std::convert::Infallible>(rebuild_comment_store(
                 ctx,
                 current.unwrap_or_else(|| er_core::annotations::ErGithubComments {
@@ -232,7 +287,10 @@ pub fn write_pulled_comments_in(
             ))
         })
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    Ok(updated.value)
+    Ok(PulledComments {
+        stored: updated.value,
+        down_before,
+    })
 }
 
 pub(crate) const fn merged_outdated_state(
@@ -334,7 +392,9 @@ pub fn apply_comment_sync(
     ctx: &CommentSyncContext,
     fetched: FetchedCommentSync,
 ) -> Result<CommentSyncResult> {
-    let gc = write_pulled_comments_in(store, ctx, &fetched.gh_comments, &fetched.thread_state)?;
+    let pulled = store_pulled_comments(store, ctx, &fetched.gh_comments, &fetched.thread_state)?;
+    let new_viewer_down = newly_voted_down(&pulled);
+    let gc = pulled.stored;
     let github_count = gc.comments.iter().filter(|c| c.source == "github").count();
     let local_count = gc.comments.iter().filter(|c| keep_on_pull(c)).count();
 
@@ -343,6 +403,7 @@ pub fn apply_comment_sync(
         pr_data: fetched.pr_data,
         github_count,
         local_count,
+        new_viewer_down,
         is_remote: ctx.is_remote,
         comments_path: ctx.comments_path.clone(),
         tab_key: (
@@ -1267,5 +1328,113 @@ mod tests {
             );
             assert!(on_disk.comments.iter().any(|c| c.github_id == Some(42)));
         });
+    }
+
+    fn voted(id: u64, author: &str, body: &str, down: u32) -> er_github::GitHubComment {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "body": body, "path": "src/ledger.rs", "line": 2,
+            "user": { "login": author }, "author_association": "MEMBER",
+            "reactions": { "+1": 1, "-1": down, "total_count": down + 1 },
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+        }))
+        .unwrap()
+    }
+
+    const MARKED: &str =
+        "**Important** Unchecked overflow\n\n<!-- er-finding:v2:0123456789abcdef0123456789abcdef01234567:correctness:arithmetic -->";
+
+    fn pull(
+        ctx: &CommentSyncContext,
+        store: &er_store::ArtifactStore,
+        comment: er_github::GitHubComment,
+        viewer_down: Option<bool>,
+    ) -> CommentSyncResult {
+        let thread_state = viewer_down
+            .map(|viewer_down| {
+                let state = ReviewThreadState {
+                    viewer_down,
+                    ..ReviewThreadState::default()
+                };
+                (comment.id, state)
+            })
+            .into_iter()
+            .collect();
+        let fetched = FetchedCommentSync {
+            gh_comments: vec![comment],
+            thread_state,
+            pr_data: None,
+        };
+        apply_comment_sync(store, ctx, fetched).expect("write")
+    }
+
+    fn voting(test: impl FnOnce(&CommentSyncContext, &er_store::ArtifactStore)) {
+        let dir = tempfile::tempdir().unwrap();
+        er_store::root::with_test_storage_root(dir.path(), || {
+            let store = er_store::ArtifactStore::new(dir.path());
+            let mut ctx =
+                comment_sync_context(std::sync::Arc::new(er_github::FakeGitHub::default()));
+            ctx.comments_path = dir
+                .path()
+                .join("github-comments.json")
+                .to_string_lossy()
+                .into_owned();
+            test(&ctx, &store);
+        });
+    }
+
+    #[test]
+    fn a_pull_stores_the_votes_and_keeps_the_viewers_vote_when_the_thread_is_unread() {
+        voting(|ctx, store| {
+            let listed = || voted(1, "github-actions[bot]", MARKED, 2);
+            let read = pull(ctx, store, listed(), Some(true));
+            let row = &read.gc.comments[0];
+            assert_eq!((row.votes_up, row.votes_down), (Some(1), Some(2)));
+            assert_eq!(row.viewer_vote, Some(Vote::Down));
+            assert_eq!(row.author_association.as_deref(), Some("MEMBER"));
+            let unread = pull(ctx, store, listed(), None);
+            assert_eq!(unread.gc.comments[0].viewer_vote, Some(Vote::Down));
+            assert!(!unread.new_viewer_down);
+        });
+    }
+
+    #[test]
+    fn a_down_vote_is_new_once_and_taking_it_back_is_not() {
+        voting(|ctx, store| {
+            let listed = || voted(1, "github-actions[bot]", MARKED, 1);
+            assert!(!pull(ctx, store, listed(), Some(false)).new_viewer_down);
+            assert!(pull(ctx, store, listed(), Some(true)).new_viewer_down);
+            assert!(!pull(ctx, store, listed(), Some(true)).new_viewer_down);
+            let taken_back = pull(ctx, store, listed(), Some(false));
+            assert!(!taken_back.new_viewer_down);
+            assert_eq!(taken_back.gc.comments[0].viewer_vote, None);
+        });
+    }
+
+    #[test]
+    fn a_down_vote_on_a_finding_the_viewer_posted_is_new() {
+        voting(|ctx, store| {
+            let listed = voted(1, er_core::annotations::LOCAL_AUTHOR, MARKED, 1);
+            assert!(pull(ctx, store, listed, Some(true)).new_viewer_down);
+        });
+    }
+
+    #[test]
+    fn a_down_vote_off_a_bot_finding_is_ignored() {
+        for (author, body) in [
+            ("outsider-test", MARKED),
+            ("github-actions[bot]", "Coverage fell by 2%"),
+        ] {
+            voting(|ctx, store| {
+                let pulled = pull(ctx, store, voted(1, author, body, 1), Some(true));
+                assert!(!pulled.new_viewer_down, "{author}: {body}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_stored_comment_without_the_vote_fields_loads() {
+        let row = stored_comment("gh-1", "github", Some(1));
+        assert_eq!((row.votes_up, row.votes_down), (None, None));
+        assert_eq!((row.viewer_vote, row.author_association), (None, None));
     }
 }

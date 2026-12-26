@@ -454,6 +454,8 @@ fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
         CommentRef::GithubComment(g) => {
             let you = g.author.is_empty() || g.author == "You";
             let row = Root {
+                votes_up: g.votes_up,
+                votes_down: g.votes_down,
                 id: &g.id,
                 file: &g.file,
                 side: &g.side,
@@ -499,6 +501,8 @@ fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
             editable: None,
             deletable: None,
             ai_action: None,
+            votes_up: row.votes_up,
+            votes_down: row.votes_down,
         },
         replies: replies(ai, row.id),
         promoted_to: row.promoted_to,
@@ -520,6 +524,8 @@ struct Root<'a> {
     text: &'a str,
     promoted_to: Option<String>,
     github_id: Option<u64>,
+    votes_up: Option<u32>,
+    votes_down: Option<u32>,
 }
 
 impl<'a> Root<'a> {
@@ -536,6 +542,8 @@ impl<'a> Root<'a> {
             text: &q.text,
             promoted_to: q.promoted_to.clone(),
             github_id: None,
+            votes_up: None,
+            votes_down: None,
         }
     }
 }
@@ -568,8 +576,10 @@ fn replies(ai: &AiState, root: &str) -> Vec<wire::ThreadMessage> {
         .iter()
         .flat_map(|gc| &gc.comments)
         .filter(|c| c.in_reply_to.as_deref() == Some(root))
-        .map(|c| {
-            message(
+        .map(|c| wire::ThreadMessage {
+            votes_up: c.votes_up,
+            votes_down: c.votes_down,
+            ..message(
                 &c.id,
                 &c.author,
                 &c.timestamp,
@@ -608,6 +618,8 @@ fn message(
         deletable: Some(true),
         ai_action,
         author,
+        votes_up: None,
+        votes_down: None,
     }
 }
 

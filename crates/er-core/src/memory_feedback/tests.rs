@@ -593,3 +593,23 @@ fn viewer_down_votes_across_prs_feed_the_condense_rule_once_per_comment() {
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].dismissed, 3);
 }
+
+#[test]
+fn a_down_voted_comment_held_in_two_buckets_counts_once() {
+    let bucket = |id: &str| BucketSignals {
+        github_comments: Some(comments(json!([voted_post(
+            id,
+            "Unchecked overflow",
+            "github-actions[bot]",
+            "down"
+        )]))),
+        ..BucketSignals::default()
+    };
+    let events = fold([
+        (pr(3), bucket("gh-1")),
+        (pr(4), bucket("gh-1")),
+        (pr(5), bucket("gh-2")),
+    ]);
+    let now = parse_rfc3339_secs("2026-12-26T00:00:00Z").unwrap();
+    assert!(crate::memory_condense::rule_groups(&events, now).is_empty());
+}

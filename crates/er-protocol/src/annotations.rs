@@ -173,6 +173,12 @@ pub struct ThreadMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ai_action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub votes_up: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub votes_down: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

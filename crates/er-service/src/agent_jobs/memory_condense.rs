@@ -38,7 +38,7 @@ pub fn rule_input(events: &[FeedbackEvent]) -> Vec<CondenseGroup> {
 pub(crate) fn feedback_authors() -> Authors {
     Authors {
         bot_logins: crate::config::load_global_config().pr_bot.logins,
-        viewer: None,
+        viewer: Some(er_core::annotations::LOCAL_AUTHOR.to_string()),
     }
 }
 

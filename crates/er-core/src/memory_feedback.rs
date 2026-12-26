@@ -343,22 +343,27 @@ fn er_marker(comment: &GithubComment, authors: &Authors) -> Option<FindingMarker
     }
 }
 
+pub fn viewer_down_roots<'a>(
+    comments: &'a [GithubComment],
+    authors: &'a Authors,
+) -> impl Iterator<Item = (&'a GithubComment, FindingMarker)> {
+    comments
+        .iter()
+        .filter(|root| {
+            root.source == "github"
+                && root.in_reply_to.is_none()
+                && root.viewer_vote == Some(Vote::Down)
+        })
+        .filter_map(|root| Some((root, er_marker(root, authors)?)))
+}
+
 fn viewer_vote_events(
     scope: &FeedbackScope,
     comments: &[GithubComment],
     authors: &Authors,
     events: &mut Vec<FeedbackEvent>,
 ) {
-    for root in comments {
-        if root.source != "github"
-            || root.in_reply_to.is_some()
-            || root.viewer_vote != Some(Vote::Down)
-        {
-            continue;
-        }
-        let Some(marker) = er_marker(root, authors) else {
-            continue;
-        };
+    for (root, marker) in viewer_down_roots(comments, authors) {
         let subject = FeedbackSubject::Comment {
             id: capped(&root.id),
         };
