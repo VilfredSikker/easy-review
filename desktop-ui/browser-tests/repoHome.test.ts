@@ -162,12 +162,12 @@ const keysSince = async (from: number, cmd: string) =>
 
 describe("repo home memory subscriptions", () => {
   it("reads only memory beyond the layout's keys, and releases it on leaving", async () => {
-    app = await openApp(browser, server, "/repo/ledger/overview", {
+    app = await openApp(browser, server, "/repo/ledger/setup", {
       scenario: { files: 3, lines: 2, tabs: 1, projects: PROJECTS },
       init: (opened) => opened.clock.install(),
     });
     page = app.page;
-    await page.getByTestId("repo-home-panel-overview").waitFor();
+    await page.getByTestId("repo-home-panel-setup").waitFor();
     await page.clock.runFor(31_000);
     const beforeMemory = new Set(await keysSince(0, "er_fetch"));
     expect([...beforeMemory]).toEqual(expect.arrayContaining(["repo_head", "repo_setup"]));
@@ -180,8 +180,8 @@ describe("repo home memory subscriptions", () => {
     expect(added).toEqual(["memory:northwind/ledger"]);
     expect(await keysSince(onArrival, "er_versions")).toContain("memory:northwind/ledger");
 
-    await page.getByTestId("repo-tab-overview").click();
-    await page.getByTestId("repo-home-panel-overview").waitFor();
+    await page.getByTestId("repo-tab-setup").click();
+    await page.getByTestId("repo-home-panel-setup").waitFor();
     await page.clock.runFor(31_000);
     const left = await requestCount();
     await page.evaluate(() => Reflect.get(window, "__fakeServicePush")({ kind: "memory", remote: "northwind/ledger" }));

@@ -150,9 +150,13 @@ export function installFakeBackend(scenario: FakeScenario): void {
   }));
 
   function decideMemory(command: Command) {
+    const status = command.action?.kind === "reject" ? "rejected" : "kept";
     const row = memory.find((entry) => entry.id === command.action?.id);
-    if (row) Object.assign(row, command.action?.kind === "reject" ? { status: "rejected" } : { status: "kept", enabled: true });
-    const changed = [bump({ kind: "memory", remote: command.remote })];
+    if (row) Object.assign(row, status === "rejected" ? { status } : { status, enabled: true });
+    const held = given.memory as { entries: { id: string; status: string }[] } | undefined;
+    const entry = held?.entries.find((candidate) => candidate.id === command.action?.id);
+    if (entry) entry.status = status;
+    const changed = [bump({ kind: "memory", remote: command.remote ?? "" } as Key)];
     setTimeout(() => push(changed), 0);
     return { changed, created: "0" };
   }
@@ -169,6 +173,39 @@ export function installFakeBackend(scenario: FakeScenario): void {
     switch (key.kind) {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
+      case "diff": {
+        if (!known) return undefined;
+        const rows = rowsOf(tab);
+        return {
+          kind: "diff", mode: state.modes[tab], branch: area(tab), base: "main", files: rows, total_count: rows.length,
+          diff_stats: { total: { files: rows.length, additions: rows.length * scenario.lines, deletions: 0 }, code: { files: rows.length, additions: rows.length * scenario.lines, deletions: 0 } }, filter: null, filter_suggestions: [],
+          preview_context_key: "", review_bucket_er_dir: "", local_branch: null, local_branch_checked_out: false,
+          unstaged_stat: stat, staged_stat: stat, built_from_head_oid: null, pr_diff_head_oid: null, base_behind: null,
+          local_branch_divergence: null, load_error: null, commits: [], selected_commit_sha: null,
+        };
+      }
+      case "annotations":
+        if (!known) return undefined;
+        return {
+          kind: "annotations", ai, tour: tourOf(tab), other_bucket: null,
+          view: { repo_root: "/northwind", pr_number: null, branch: area(tab), mode: state.modes[tab] },
+        };
+      case "hunks": {
+        const lines = Array.from({ length: scenario.lines }, (_, i) => ({
+          old_num: null, new_num: i + 1, kind: "add", text: `const entry${i} = post(${area(tab)}, ${i});`,
+        }));
+        return {
+          kind: "hunks", hash: key.hash,
+          hunks: [{ header: `@@ -0,0 +1,${scenario.lines} @@`, old_start: 0, old_count: 0, new_start: 1, new_count: scenario.lines, lines }],
+        };
+      }
+      default:
+        return readRepo(key);
+    }
+  }
+
+  function readRepo(key: Key): unknown {
+    switch (key.kind) {
       case "projects":
         return {
           kind: "projects",
@@ -211,32 +248,6 @@ export function installFakeBackend(scenario: FakeScenario): void {
           unreadable_buckets: 0,
           memory_helping: { proposals_kept: 3, proposals_rejected: 1, reviews_recorded: days, reviews_with_memory: 4, reviews_with_out_of_date_doc: 1 },
           by_part: [{ part: "ledger", label: "ledger-store", prs: 2, findings: 8, kept: 6, dismissed: 2 }],
-        };
-      }
-      case "diff": {
-        if (!known) return undefined;
-        const rows = rowsOf(tab);
-        return {
-          kind: "diff", mode: state.modes[tab], branch: area(tab), base: "main", files: rows, total_count: rows.length,
-          diff_stats: { total: { files: rows.length, additions: rows.length * scenario.lines, deletions: 0 }, code: { files: rows.length, additions: rows.length * scenario.lines, deletions: 0 } }, filter: null, filter_suggestions: [],
-          preview_context_key: "", review_bucket_er_dir: "", local_branch: null, local_branch_checked_out: false,
-          unstaged_stat: stat, staged_stat: stat, built_from_head_oid: null, pr_diff_head_oid: null, base_behind: null,
-          local_branch_divergence: null, load_error: null, commits: [], selected_commit_sha: null,
-        };
-      }
-      case "annotations":
-        if (!known) return undefined;
-        return {
-          kind: "annotations", ai, tour: tourOf(tab), other_bucket: null,
-          view: { repo_root: "/northwind", pr_number: null, branch: area(tab), mode: state.modes[tab] },
-        };
-      case "hunks": {
-        const lines = Array.from({ length: scenario.lines }, (_, i) => ({
-          old_num: null, new_num: i + 1, kind: "add", text: `const entry${i} = post(${area(tab)}, ${i});`,
-        }));
-        return {
-          kind: "hunks", hash: key.hash,
-          hunks: [{ header: `@@ -0,0 +1,${scenario.lines} @@`, old_start: 0, old_count: 0, new_start: 1, new_count: scenario.lines, lines }],
         };
       }
       default:
@@ -284,26 +295,24 @@ export function installFakeBackend(scenario: FakeScenario): void {
     const doc = knowledge?.docs.find((row) => row.id === id);
     if (doc) Object.assign(doc, { freshness: "current", changedPct: 0, newFiles: [], mostChanged: [] });
     const changed = [bump(knowledgeKey)];
-  function decide(remote: string, action: { kind: string; id?: string }) {
-    const held = given.memory as { entries: { id: string; status: string }[] } | undefined;
-    const entry = held?.entries.find((row) => row.id === action.id);
-    if (entry) entry.status = action.kind === "reject" ? "rejected" : "kept";
-    const changed = [bump({ kind: "memory", remote } as Key)];
     setTimeout(() => push(changed), 0);
     return { changed, created: "0" };
   }
 
   function send(command: Command | undefined) {
-    if (command?.kind === "knowledge_edit" && command.edit?.kind === "mark_checked") return markChecked(command.edit.id);
-    if (command?.kind === "memory_proposal" && command.action) return decide(command.remote ?? "", command.action);
     if (command?.kind === "select_tab" && command.key !== undefined && tabKeys.includes(command.key)) {
       state.active = command.key;
       const changed = [bump({ kind: "tabs" })];
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
-    if (command?.kind === "memory_proposal") return decideMemory(command);
     if (command?.kind === "set_diff_mode") return sendMode(command);
+    return sendRepo(command);
+  }
+
+  function sendRepo(command: Command | undefined) {
+    if (command?.kind === "knowledge_edit" && command.edit?.kind === "mark_checked") return markChecked(command.edit.id);
+    if (command?.kind === "memory_proposal") return decideMemory(command);
     if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {
       if (command.kind === "undo_setup_run") journal.undone = true;
       else journal.damaged = false;
@@ -320,7 +329,6 @@ export function installFakeBackend(scenario: FakeScenario): void {
     __fakeSetupPush: (root: string) => push([bump({ kind: "repo_setup", root })]),
     __fakePush: (key: Key) => push([bump(key)]),
     __fakeTouch: (key: Key) => push([bump(key)]),
-    __fakePush: (key: Key) => push([bump(key)]),
     __fakeServiceChange: (key: Key) => push([bump(key)]),
     __fakeServicePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
