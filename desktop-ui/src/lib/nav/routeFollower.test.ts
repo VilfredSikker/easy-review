@@ -38,11 +38,20 @@ interface Setup {
   projects?: Project[];
   served?: (route: AppRoute) => boolean;
   refuse?: boolean;
+  hold?: boolean;
 }
 
-function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = () => true, refuse = false }: Setup = {}) {
+function start({
+  tabs = [row(1), row(2)],
+  active = 1,
+  projects = [],
+  served = () => true,
+  refuse = false,
+  hold = false,
+}: Setup = {}) {
   const h = fakeHistory();
   const sent: Command[] = [];
+  let release = () => {};
   const toasts: string[] = [];
   const load = async (key: ResourceKey): Promise<Resource | undefined> => {
     if (key.kind === "tabs") return { kind: "tabs", tabs, active };
@@ -54,6 +63,7 @@ function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = ()
     resources: { load },
     send: async (command) => {
       sent.push(command);
+      if (hold) await new Promise<void>((done) => (release = done));
       if (refuse) throw new Error("no such tab");
     },
     toasts: { error: (text) => toasts.push(text) },
@@ -65,7 +75,11 @@ function start({ tabs = [row(1), row(2)], active = 1, projects = [], served = ()
     h.show(route);
     await settle();
   };
-  return { h, follower, sent, toasts, show, settle };
+  const resolveSend = async () => {
+    release();
+    await settle();
+  };
+  return { h, follower, sent, toasts, show, settle, resolveSend };
 }
 
 describe("RouteFollower", () => {
@@ -165,18 +179,50 @@ describe("RouteFollower", () => {
     expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
   });
 
-  it("ignores pushes for another tab while its own select is pending", async () => {
-    const { h, follower, show } = start();
+  it("ignores pushes for another tab until its own select resolves", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true });
     await show({ to: "diff", tab: 2 });
     const before = h.gone.length;
     follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 1 });
     expect(follower.pendingSelect).toBe(2);
+    expect(h.gone.length).toBe(before);
+    await resolveSend();
     follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
     expect(follower.pendingSelect).toBeNull();
     expect(h.gone.length).toBe(before);
     follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 1 });
     await Promise.resolve();
     expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("follows the first push after select resolves even when the service has moved on", async () => {
+    const { h, follower, show } = start({ tabs: [row(1), row(2), row(3)] });
+    h.expecting({ to: "diff", tab: 3 });
+    await show({ to: "diff", tab: 2 });
+    expect(follower.pendingSelect).toBe(2);
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2), row(3)], active: 3 });
+    expect(follower.pendingSelect).toBeNull();
+    await Promise.resolve();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/3/diff", replace: true });
+  });
+
+  it("stops waiting for a pending tab that was closed", async () => {
+    const { h, follower, show, resolveSend } = start({ hold: true });
+    await show({ to: "diff", tab: 2 });
+    follower.accepted({ kind: "tabs", tabs: [row(1)], active: 1 });
+    expect(follower.pendingSelect).toBeNull();
+    await resolveSend();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: true });
+  });
+
+  it("applies a push that arrived while a navigation was settling", async () => {
+    const { h, follower, settle } = start();
+    h.expecting({ to: "diff", tab: 2 });
+    h.show({ to: "diff", tab: 1 });
+    follower.accepted({ kind: "tabs", tabs: [row(1), row(2)], active: 2 });
+    expect(h.gone).toEqual([]);
+    await settle();
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: true });
   });
 
   it("goes to /welcome once the last tab is gone", async () => {

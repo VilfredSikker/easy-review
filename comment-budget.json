@@ -3216,7 +3216,7 @@
   },
   "desktop-ui/src/lib/stores/rightRail.svelte.ts": {
     "comment": {
-      "count": 7
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/riskAdapter.test.ts": {
@@ -3306,7 +3306,7 @@
   },
   "desktop-ui/src/lib/stores/terminal.svelte.ts": {
     "comment": {
-      "count": 8
+      "count": 1
     }
   },
   "desktop-ui/src/lib/stores/viewPrefs.ts": {

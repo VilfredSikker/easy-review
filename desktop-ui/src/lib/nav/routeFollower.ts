@@ -30,6 +30,8 @@ export class RouteFollower {
   private turn = 0;
   private enteredProject: string | null = null;
   private pending: TabKey | null = null;
+  private selected = false;
+  private held: Tabs | null = null;
   private navigating = 0;
 
   constructor(private readonly deps: FollowerDeps) {
@@ -55,14 +57,21 @@ export class RouteFollower {
     } finally {
       this.navigating -= 1;
     }
+    this.release();
   }
 
   accepted(tabs: Tabs): void {
     if (this.pending !== null) {
-      if (tabs.active === this.pending) this.pending = null;
+      const open = tabs.tabs.some((tab) => tab.key === this.pending);
+      if (!this.selected && open) return;
+      this.pending = null;
+      this.selected = false;
+    }
+    if (this.navigating > 0) {
+      this.held = tabs;
       return;
     }
-    if (this.navigating > 0) return;
+    this.held = null;
     const route = this.deps.nav.current;
     if (!route) return;
     const row = tabs.tabs.find((tab) => tab.key === tabs.active);
@@ -72,6 +81,13 @@ export class RouteFollower {
     }
     if (!isTabRoute(route) || route.tab === tabs.active) return;
     void this.redirect(row ? { to: route.to, tab: row.key } : { to: "welcome" });
+  }
+
+  private release(): void {
+    if (this.navigating > 0 || this.held === null) return;
+    const tabs = this.held;
+    this.held = null;
+    this.accepted(tabs);
   }
 
   private async tabs(): Promise<Tabs | null> {
@@ -102,11 +118,15 @@ export class RouteFollower {
 
   private async select(tab: TabKey): Promise<void> {
     this.pending = tab;
+    this.selected = false;
+    this.held = null;
     try {
       await this.deps.send({ kind: "select_tab", key: tab });
+      if (this.pending === tab) this.selected = true;
     } catch (e) {
       if (this.pending !== tab) return;
       this.pending = null;
+      this.selected = false;
       this.deps.toasts.error(`The tab did not open: ${message(e)}`);
       await this.redirect({ to: "home" });
     }
