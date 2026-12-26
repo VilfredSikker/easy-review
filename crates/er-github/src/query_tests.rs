@@ -474,13 +474,14 @@ fn voters_are_read_fifty_comments_at_a_time_and_say_when_cut() {
     let answer = r#"{"data":{"nodes":[{"fullDatabaseId":"7",
 "up":{"totalCount":1,"nodes":[{"user":null}]},
 "down":{"totalCount":1,"nodes":[{"user":{"login":"ada-test"}}]}},
-{"fullDatabaseId":"8","up":{"totalCount":21,"nodes":[]},"down":{"totalCount":0,"nodes":[]}},null,{}]}}"#;
+{"fullDatabaseId":"8","up":{"totalCount":21,"nodes":[]},"down":{"totalCount":0,"nodes":[]}},
+{"fullDatabaseId":"9","up":{"totalCount":1,"nodes":[{"user":{"login":"bo-test"}}]},"down":null},null,{}]}}"#;
     let (runner, github) = scripted(&[answer, r#"{"data":{"nodes":[]}}"#]);
     let ids: Vec<String> = (0..51).map(|n| format!("IC_{n}")).collect();
 
     let reacted = github.reactors(&ids).expect("two batches");
 
-    assert_eq!(reacted.len(), 2);
+    assert_eq!(reacted.len(), 3);
     assert_eq!((reacted[0].id, reacted[0].truncated), (7, false));
     assert_eq!(
         reacted[0].voters,
@@ -490,6 +491,13 @@ fn voters_are_read_fifty_comments_at_a_time_and_say_when_cut() {
         }]
     );
     assert_eq!((reacted[1].id, reacted[1].truncated), (8, true));
+    assert_eq!(
+        reacted[2].voters,
+        vec![Voter {
+            login: "bo-test".to_string(),
+            vote: Vote::Up
+        }]
+    );
     let calls = runner.calls();
     let sent = |call: &[String]| call.iter().filter(|a| a.starts_with("ids[]=")).count();
     assert_eq!((sent(&calls[0]), sent(&calls[1])), (50, 1));

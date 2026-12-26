@@ -375,7 +375,7 @@ struct RawReacted {
     down: Option<VoteList>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VoteList {
     total_count: u64,
@@ -521,7 +521,9 @@ impl CliGitHub {
 fn reacted(raw: RawReacted) -> Option<CommentVoters> {
     let mut voters = Vec::new();
     let mut truncated = false;
-    for (list, vote) in [(raw.up?, Vote::Up), (raw.down?, Vote::Down)] {
+    let lists = [(raw.up, Vote::Up), (raw.down, Vote::Down)];
+    for (list, vote) in lists {
+        let list = list.unwrap_or_default();
         truncated |= list.total_count > list.nodes.len() as u64;
         voters.extend(list.nodes.into_iter().flatten().filter_map(|node| {
             let login = node.user?.login;
