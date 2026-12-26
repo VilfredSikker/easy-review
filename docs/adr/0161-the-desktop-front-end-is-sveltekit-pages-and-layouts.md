@@ -51,6 +51,15 @@ down by context, is the only caller of `goto` and `preloadCode`. The last page
 is remembered per tab identity (repo, kind and PR or branch), not per Tab key,
 so a reopened or replaced PR tab comes back to its page.
 
+**A page param is applied once, then the reader's scroll wins.** `?file=` and
+`?pillar=` are written by a tree or rail click and applied by the list that
+draws them. A list remembers the last value it acted on for each tab, so Back
+to a URL whose value it already applied keeps the scroll the reader left, and a
+reload, where nothing is remembered, lands on the value. The Overview's pillar
+links are a fresh request, so visiting the Overview forgets the Tour list's
+pillar. A target the list does not have is dropped, because kept it would fire
+on a later diff the reader never asked it of.
+
 **The registry's active tab mirrors the URL, and a route follower keeps the
 two in step.** The service still needs `active`: it is saved in `tabs.json`
 for restart, the native menu changes it in Rust

@@ -6,7 +6,7 @@
   import { getNavigator } from "$lib/nav/navigator";
   import { getTabData } from "$lib/pages/tabData";
   import { tourPageState } from "$lib/pages/tourPage";
-  import type { DiffListName } from "$lib/diffList/diffLists.svelte";
+  import { getDiffLists, type DiffListName } from "$lib/diffList/diffLists.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
@@ -24,6 +24,21 @@
 
   const nav = getNavigator();
   const tab = getTabData();
+  const lists = getDiffLists();
+
+  function writeFile(path: string): void {
+    const key = tab.key;
+    if (key === null) return;
+    lists.list("diff").nav.wroteFile(key, path);
+    void nav.go({ to: "diff", tab: key, file: path }, { replace: true, reset: false });
+  }
+
+  function writePillar(id: string): void {
+    const key = tab.key;
+    if (key === null) return;
+    lists.list("tour").scroll.wrotePillar(key, id);
+    void nav.go({ to: "tour", tab: key, pillar: id }, { replace: true, reset: false });
+  }
 
   const page = $derived.by(() => {
     const route = nav.current;
@@ -62,9 +77,9 @@
       >
         <DiffList {name} visible={!hidden} keys={keys[name]}>
           {#if name === "diff"}
-            <FileTree collapsed={!layoutPanels.tree} />
+            <FileTree collapsed={!layoutPanels.tree} onjump={writeFile} />
           {/if}
-          <FlatDiffView view={name} />
+          <FlatDiffView view={name} onpillar={writePillar} />
         </DiffList>
       </div>
     {/if}

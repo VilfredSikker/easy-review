@@ -296,3 +296,26 @@ describe("Tour pillars", () => {
     expect(diffNav.visibleFilePath()).toBeNull();
   });
 });
+
+describe("the pending ?file= target", () => {
+  it("is taken once, and not again for a value the list already acted on", () => {
+    const nav = new DiffNavStore();
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    expect(nav.pendingFile).toEqual({ tab: 1, path: "src/ledger/posting.ts" });
+    nav.pendingFile = null;
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    expect(nav.pendingFile).toBeNull();
+    nav.aimAtFile(2, "src/ledger/posting.ts");
+    expect(nav.pendingFile?.tab).toBe(2);
+  });
+
+  it("is not taken for a value the tree wrote, and a later jump clears it", async () => {
+    const nav = new DiffNavStore();
+    nav.wroteFile(1, "src/ledger/balance.ts");
+    nav.aimAtFile(1, "src/ledger/balance.ts");
+    expect(nav.pendingFile).toBeNull();
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    await nav.scrollToFile("src/ledger/balance.ts");
+    expect(nav.pendingFile).toBeNull();
+  });
+});

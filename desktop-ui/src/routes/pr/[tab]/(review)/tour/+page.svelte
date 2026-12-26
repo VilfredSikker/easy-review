@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
+  import type { TabKey } from "$lib/protocol/generated/TabKey";
   import { getNavigator } from "$lib/nav/navigator";
   import { getTabData } from "$lib/pages/tabData";
   import { tourPageState } from "$lib/pages/tourPage";
@@ -20,9 +21,9 @@
   const diffHref = $derived(tab.key === null ? undefined : nav.href({ to: "diff", tab: tab.key }));
   const settingsHref = $derived(nav.href({ to: "settings", section: "terminal" }));
 
-  function toPillar(id: string | null, ready: boolean): Attachment {
+  function toPillar(id: string | null, key: TabKey | null, ready: boolean): Attachment {
     return () => {
-      if (id !== null && ready) lists.list("tour").scroll.pendingPillar = id;
+      if (id !== null && key !== null && ready) lists.list("tour").scroll.aimAtPillar(key, id);
     };
   }
 </script>
@@ -32,5 +33,5 @@
     <TourEmptyState kind={tourState} {diffHref} {settingsHref} />
   </div>
 {:else}
-  <div class="hidden" {@attach toPillar(pillar, tourState === "ready")}></div>
+  <div class="hidden" {@attach toPillar(pillar, tab.key, tourState === "ready")}></div>
 {/if}
