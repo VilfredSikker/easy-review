@@ -316,7 +316,6 @@
       cleanupPageFocus();
       cleanupLinkGuard();
       stopSwitchProfiler();
-      resources.stop();
       stopNotices();
       unlistenArena();
     };

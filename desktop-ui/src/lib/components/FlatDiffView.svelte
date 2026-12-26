@@ -12,7 +12,7 @@
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
   import { imagePreview } from "$lib/stores/imagePreview.svelte";
   import DocumentPreviewRow from "./DocumentPreviewRow.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
+  import { diffNav, type DiffNavigator } from "$lib/stores/diffNav.svelte";
   import { aiFindingFilter } from "$lib/stores/aiFindingFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
@@ -157,12 +157,13 @@
   interface Props {
     viewModeOverride?: DiffViewMode | null;
     view?: PageView | null;
+    active?: boolean;
   }
-  const { viewModeOverride = null, view = null }: Props = $props();
+  const { viewModeOverride = null, view = null, active = true }: Props = $props();
 
   const snapshot = $derived(view ?? pageView.current);
-  $effect(() => { diffPreview.sync(snapshot); });
-  $effect(() => { imagePreview.sync(snapshot); });
+  $effect(() => { if (active) diffPreview.sync(snapshot); });
+  $effect(() => { if (active) imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
   // folder chains collapsed). Reuses the memoized buildTree + flattenForNav
   // already used by keyboard nav (`j`/`k`), so tree and diff render in lockstep.
@@ -926,6 +927,7 @@
   const REQUEST_FILE_BATCH = 12;
 
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
+    if (!active) return;
     const fresh = (snapshot?.files ?? []).filter(
       (f) => sourceIndices.includes(f.source_index) && !_requestingFiles.has(f.cache_key),
     );
@@ -1699,7 +1701,8 @@
   }
 
   $effect(() => {
-    diffNav.register({
+    if (!active) return;
+    const navigator: DiffNavigator = {
       scrollToRow: (rowIdx, align) => {
         if (!scrollEl) return;
         const top = effectiveGeometry.cumulativeOffsets[rowIdx] ?? 0;
@@ -1723,8 +1726,9 @@
       ensureRaw: async (path) => {
         if (snapshot && diffPreview.ensureRaw(snapshot, path)) await tick();
       },
-    });
-    return () => diffNav.unregister();
+    };
+    diffNav.register(navigator);
+    return () => diffNav.unregister(navigator);
   });
 
   let dragGeometry: EffectiveGeometry | null = $state(null);

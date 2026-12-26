@@ -1,16 +1,24 @@
 import { describe, expect, it } from "bun:test";
 import type { PageView, TourView } from "$lib/pageTypes";
-import { PageVisits, diffSourceOf, pageViewFor, parseTab, prPageOf, tourDrawable } from "./prTab";
+import { diffSourceOf, isSpikeRoute, keptPages, pageViewFor, parseTab, prPageOf, prTabState, tourDrawable, visitKey } from "./prTab";
 
 const ledger = (mode: PageView["mode"], scope: TourView["scope"] = "branch") =>
   ({ mode, branch: "ledger", tour: { scope } }) as unknown as PageView;
 
-describe("the PR page routes", () => {
-  it("names the page of each PR route and nothing else", () => {
-    expect(prPageOf("/pr/[tab]/tour")).toBe("tour");
-    expect(prPageOf("/pr/[tab]/diff")).toBe("diff");
+describe("the spike's page routes", () => {
+  it("names the page of each review route and nothing else", () => {
+    expect(prPageOf("/spike/pr/[tab]/(review)/tour")).toBe("tour");
+    expect(prPageOf("/spike/pr/[tab]/(review)/diff")).toBe("diff");
+    expect(prPageOf("/spike/pr/[tab]")).toBeNull();
     expect(prPageOf("/")).toBeNull();
     expect(prPageOf(null)).toBeNull();
+  });
+
+  it("counts the bare tab route as the spike's, so the root layout leaves the app out", () => {
+    expect(isSpikeRoute("/spike/pr/[tab]")).toBe(true);
+    expect(isSpikeRoute("/spike/pr/[tab]/(review)/diff")).toBe(true);
+    expect(isSpikeRoute("/")).toBe(false);
+    expect(isSpikeRoute(null)).toBe(false);
   });
 
   it("reads a tab key only from digits", () => {
@@ -18,6 +26,25 @@ describe("the PR page routes", () => {
     expect(parseTab("ledger")).toBeNull();
     expect(parseTab("4.5")).toBeNull();
     expect(parseTab(undefined)).toBeNull();
+  });
+});
+
+describe("the tab the URL names", () => {
+  const tabs = (activeKey: number | null, loaded = true) => ({ loaded, keys: [1, 2], activeKey });
+
+  it("waits for the tab list, then says a closed tab is not open", () => {
+    expect(prTabState(1, tabs(1, false), null)).toEqual({ kind: "loading" });
+    expect(prTabState(9, tabs(1), null)).toEqual({ kind: "missing" });
+    expect(prTabState(null, tabs(1), null)).toEqual({ kind: "missing" });
+  });
+
+  it("selects a tab the URL names that the service has behind another", () => {
+    expect(prTabState(2, tabs(1), null)).toEqual({ kind: "selecting", idx: 1 });
+    expect(prTabState(2, tabs(2), null)).toEqual({ kind: "open", tab: 2 });
+  });
+
+  it("follows the service once the two agreed and the service moved on", () => {
+    expect(prTabState(2, tabs(1), 2)).toEqual({ kind: "followed", active: 1 });
   });
 });
 
@@ -38,13 +65,11 @@ describe("the view each page draws", () => {
 });
 
 describe("the pages a tab keeps", () => {
-  it("keeps each page once seen, in the order seen, and forgets them on another tab", () => {
-    const visits = new PageVisits();
-    expect(visits.see(1, "tour")).toEqual(["tour"]);
-    const both = visits.see(1, "diff");
-    expect(both).toEqual(["tour", "diff"]);
-    expect(visits.see(1, "tour")).toBe(both);
-    expect(visits.see(1, null)).toBe(both);
-    expect(visits.see(2, "diff")).toEqual(["diff"]);
+  it("keeps the pages visited on this tab and none from another", () => {
+    const visited = new Set([visitKey(1, "diff"), visitKey(2, "tour")]);
+    expect(keptPages(1, visited)).toEqual(["diff"]);
+    visited.add(visitKey(1, "tour"));
+    expect(keptPages(1, visited)).toEqual(["tour", "diff"]);
+    expect(keptPages(3, visited)).toEqual([]);
   });
 });

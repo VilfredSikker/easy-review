@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 import type { Harness, Scenario, ScenarioFile } from "./flatDiff/scenario";
-import { harnessHtml } from "./harnessHtml";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -15,8 +14,7 @@ let page: Page;
 beforeAll(async () => {
   server = await createServer({
     root,
-    configFile: `${root}vite.config.ts`,
-    plugins: [harnessHtml(root)],
+    configFile: `${root}vite.base.ts`,
     cacheDir: join(tmpdir(), "er-flat-diff-vite"),
     logLevel: "silent",
     server: { port: 0, strictPort: false, hmr: false },

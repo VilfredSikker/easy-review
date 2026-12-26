@@ -1,11 +1,14 @@
 import type { ClientInit } from "@sveltejs/kit/hooks";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
+import { reviewPage } from "$lib/stores/reviewPage.svelte";
 import "$lib/stores/projectsResource.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
 import { startPerfMonitor } from "$lib/perf/monitor";
 import { applyGithubCallLog } from "$lib/githubUsage";
 import { formatConsoleArgs } from "$lib/consoleFormat";
+
+reviewPage.registerOverview();
 
 export const init: ClientInit = () => {
   attachConsole().catch(() => {});

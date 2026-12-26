@@ -6,15 +6,21 @@
   import "@fontsource/jetbrains-mono/400.css";
   import "@fontsource/jetbrains-mono/500.css";
   import "../app.css";
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { page } from "$app/state";
   import App from "../App.svelte";
-  import { prPageOf } from "$lib/pages/prTab";
+  import { isSpikeRoute } from "$lib/pages/prTab";
+  import { resources } from "$lib/stores/resourceStore";
 
   const { children }: { children: Snippet } = $props();
+
+  onMount(() => {
+    void resources.start();
+    return () => resources.stop();
+  });
 </script>
 
-{#if prPageOf(page.route.id) !== null}
+{#if isSpikeRoute(page.route.id)}
   {@render children()}
 {:else}
   <App />

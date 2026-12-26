@@ -72,6 +72,26 @@ function installDocStub(): DocStub {
 }
 
 describe("diffNav store", () => {
+  it("keeps the shown list's navigator when a hidden list unregisters its own", () => {
+    const list = (path: string): DiffNavigator => ({
+      scrollToRow: () => {},
+      scrollToEdge: () => {},
+      scrollAfterCollapse: async () => {},
+      requestFileContent: async () => {},
+      getModel: () => null,
+      getFiles: () => [makeFile(path)],
+      getVisibleFilePath: () => path,
+    });
+    const tour = list("src/ledger/post.js");
+    const diff = list("src/ledger/balance.js");
+    diffNav.register(tour);
+    diffNav.register(diff);
+    diffNav.unregister(tour);
+    expect(diffNav.visibleFilePath()).toBe("src/ledger/balance.js");
+    diffNav.unregister(diff);
+    expect(diffNav.visibleFilePath()).toBeNull();
+  });
+
   it("scrollToFile with no registered navigator is a silent no-op", async () => {
     const doc = installDocStub();
     await expect(diffNav.scrollToFile("a.ts")).resolves.toBeUndefined();

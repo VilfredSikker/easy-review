@@ -244,7 +244,7 @@ function previewItems(r: PaletteRunners): CommandItem[] {
       label: "Preview new page structure",
       description: "Tour and Diff as their own pages",
       group: "Navigate",
-      run: () => r.dismissLocal(() => void openPagePreview(tab)),
+      run: () => r.dismissLocal(() => openPagePreview(tab)),
     },
   ];
 }

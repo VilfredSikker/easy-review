@@ -894,7 +894,7 @@ fn main() {
             let window_builder = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
-                tauri::WebviewUrl::App("index.html".into()),
+                tauri::WebviewUrl::App("".into()),
             )
             .title("Easy Review")
             .inner_size(1400.0, 900.0)
