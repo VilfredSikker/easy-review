@@ -105,6 +105,19 @@ fn links_of(graph: &Graph) -> Vec<PartLink> {
         .collect()
 }
 
+pub(super) fn dependents(links: &[PartLink], touched: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut reached: BTreeSet<String> = BTreeSet::new();
+    let mut frontier: Vec<&str> = touched.iter().map(String::as_str).collect();
+    while let Some(part) = frontier.pop() {
+        for link in links.iter().filter(|link| link.to == part) {
+            if !touched.contains(&link.from) && reached.insert(link.from.clone()) {
+                frontier.push(&link.from);
+            }
+        }
+    }
+    reached
+}
+
 #[must_use]
 pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
     let change = facts.change.as_ref()?;
@@ -124,11 +137,7 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
         })
         .collect();
     let links = links_of(&graph);
-    let importing: BTreeSet<String> = links
-        .iter()
-        .filter(|link| touched.contains(&link.to) && !touched.contains(&link.from))
-        .map(|link| link.from.clone())
-        .collect();
+    let importing = dependents(&links, &touched);
     let mut delta: BTreeMap<(String, String), i64> = BTreeMap::new();
     for dep in change.deps.iter().filter(|dep| !dep.non_functional) {
         let Some(from) = graph.part_of_file(dep.from) else {

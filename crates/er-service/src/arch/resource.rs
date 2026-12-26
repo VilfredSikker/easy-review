@@ -43,6 +43,21 @@ pub struct OverlayAt {
 }
 
 pub type OverlayTarget = Result<OverlayAt, String>;
+pub type OverlayPoint = Result<(String, String), String>;
+type Probe = (Option<PrTipOwned>, u64);
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PrTipOwned {
+    pub head_oid: String,
+    pub base_ref: String,
+}
+
+fn point_of(target: &OverlayTarget) -> OverlayPoint {
+    target
+        .as_ref()
+        .map(|at| (at.head.clone(), at.merge_base.clone()))
+        .map_err(Clone::clone)
+}
 
 pub fn arch_map(remote: &str, root: &str, docs: &[PartDoc]) -> wire::ArchMap {
     map_in(&er_store::layout::store(), remote, root, docs)
@@ -209,7 +224,7 @@ pub fn head_here(git: &dyn Git, root: &str, head_oid: &str) -> bool {
     is_commit(head_oid) && commit_here(git, root, head_oid).is_some()
 }
 
-pub fn overlay_target(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> OverlayTarget {
+pub fn overlay_point(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> OverlayPoint {
     let tip = tip.ok_or_else(|| NOT_LISTED.to_string())?;
     if !head_here(git, root, tip.head_oid) {
         return Err(FETCH_IT.to_string());
@@ -235,6 +250,11 @@ pub fn overlay_target(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> Over
                 shown(tip.base_ref)
             )
         })?;
+    Ok((tip.head_oid.to_string(), merge_base))
+}
+
+pub fn overlay_target(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> OverlayTarget {
+    let (head, merge_base) = overlay_point(git, root, tip)?;
     let model = MODELS
         .iter()
         .find_map(|file| {
@@ -243,7 +263,7 @@ pub fn overlay_target(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> Over
         })
         .unwrap_or_else(|| EMPTY_MODEL.to_vec());
     Ok(OverlayAt {
-        head: tip.head_oid.to_string(),
+        head,
         merge_base,
         model,
     })
@@ -259,7 +279,14 @@ pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, Strin
             shown(&at.head)
         ));
     }
-    let change = arch::pr_change(&facts).unwrap_or_default();
+    let change = arch::pr_change(&facts).ok_or_else(|| {
+        let mut why = "No change was computed for this PR".to_string();
+        if let Some(warning) = facts.warnings.first() {
+            why.push_str(": ");
+            why.push_str(warning);
+        }
+        why
+    })?;
     Ok(wire::ArchOverlay {
         available: true,
         head: Some(at.head.clone()),
@@ -275,16 +302,27 @@ pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, Strin
 #[derive(Default)]
 struct MapState {
     version: u64,
+    runs: u64,
     extracting: bool,
     error: Option<String>,
+    choices: Option<Vec<(u64, bool)>>,
 }
 
 #[derive(Default)]
 struct OverlayEntry {
     version: u64,
-    seen: Option<OverlayTarget>,
-    value: Option<(OverlayTarget, wire::ArchOverlay)>,
-    running: Option<OverlayAt>,
+    seen: Option<OverlayPoint>,
+    probed: Option<Probe>,
+    value: Option<(OverlayPoint, wire::ArchOverlay)>,
+    failed_at: Option<u64>,
+    running: Option<OverlayPoint>,
+}
+
+#[derive(Default)]
+struct HeadsSeen {
+    refs: Option<u64>,
+    here: BTreeSet<String>,
+    missing: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -294,6 +332,7 @@ struct Held {
     runtime: Option<wire::ArchRuntime>,
     maps: BTreeMap<String, MapState>,
     overlays: BTreeMap<OverlayKey, OverlayEntry>,
+    heads: BTreeMap<String, HeadsSeen>,
 }
 
 impl Held {
@@ -306,6 +345,42 @@ impl Held {
         let stamp = self.bump();
         self.maps.entry(remote.to_string()).or_default().version = stamp;
     }
+
+    fn ran(&mut self, remote: &str) {
+        self.maps.entry(remote.to_string()).or_default().runs += 1;
+        self.bump_map(remote);
+    }
+
+    fn runs(&self, remote: &str) -> u64 {
+        self.maps.get(remote).map_or(0, |state| state.runs)
+    }
+
+    fn retry_failed(&mut self, key: &OverlayKey) {
+        let runs = self.runs(&key.0);
+        let stale = self
+            .overlays
+            .get(key)
+            .and_then(|entry| entry.failed_at)
+            .is_some_and(|at| at != runs);
+        if stale {
+            let stamp = self.bump();
+            if let Some(entry) = self.overlays.get_mut(key) {
+                entry.value = None;
+                entry.failed_at = None;
+                entry.version = stamp;
+            }
+        }
+    }
+}
+
+pub fn refs_signal(git: &dyn Git, root: &str) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let refs = git
+        .for_each_ref(root, "%(objectname) %(refname)", None, "refs/")
+        .ok()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    refs.hash(&mut hasher);
+    Some(hasher.finish())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -347,14 +422,18 @@ impl ArchResources {
         self.held().roots.get(root).cloned()
     }
 
+    fn runtime_kind(&self) -> wire::ArchRuntime {
+        match self.runner.runtime().map(|runtime| runtime.kind) {
+            Some(RuntimeKind::Node) => wire::ArchRuntime::Node,
+            Some(RuntimeKind::Bun) => wire::ArchRuntime::Bun,
+            None => wire::ArchRuntime::Missing,
+        }
+    }
+
     pub fn map_held(&self, remote: &str) -> MapHeld {
         let known = self.held().runtime;
         let runtime = known.unwrap_or_else(|| {
-            let found = match self.runner.runtime().map(|runtime| runtime.kind) {
-                Some(RuntimeKind::Node) => wire::ArchRuntime::Node,
-                Some(RuntimeKind::Bun) => wire::ArchRuntime::Bun,
-                None => wire::ArchRuntime::Missing,
-            };
+            let found = self.runtime_kind();
             self.held().runtime = Some(found);
             found
         });
@@ -411,6 +490,10 @@ impl ArchResources {
         let (remote, root) = (remote.to_string(), root.to_string());
         std::thread::spawn(move || {
             let result = this.runner.extract_arch(&*git, &store, &remote, &root);
+            let runtime_found = match &result {
+                Ok(Extracted::RuntimeMissing) => wire::ArchRuntime::Missing,
+                _ => this.runtime_kind(),
+            };
             {
                 let mut held = this.held();
                 let state = held.maps.entry(remote.clone()).or_default();
@@ -420,9 +503,8 @@ impl ArchResources {
                     Ok(_) => None,
                     Err(error) => Some(error.to_string()),
                 };
-                held.runtime = matches!(result, Ok(Extracted::RuntimeMissing))
-                    .then_some(wire::ArchRuntime::Missing);
-                held.bump_map(&remote);
+                held.runtime = Some(runtime_found);
+                held.ran(&remote);
             }
             wake();
         });
@@ -440,8 +522,61 @@ impl ArchResources {
         if let Some(state) = held.maps.get_mut(remote) {
             state.error = None;
         }
-        held.bump_map(remote);
+        held.ran(remote);
         Ok(stored.missed)
+    }
+
+    pub fn heads_here(&self, git: &dyn Git, root: &str, heads: &[&str]) -> Vec<bool> {
+        let refs = refs_signal(git, root);
+        let (here, missing) = {
+            let mut held = self.held();
+            let seen = held.heads.entry(root.to_string()).or_default();
+            if refs.is_none() || seen.refs != refs {
+                seen.missing.clear();
+                seen.refs = refs;
+            }
+            seen.here.retain(|head| heads.contains(&head.as_str()));
+            seen.missing.retain(|head| heads.contains(&head.as_str()));
+            (seen.here.clone(), seen.missing.clone())
+        };
+        let found: Vec<(String, bool)> = heads
+            .iter()
+            .map(|head| {
+                let known = if here.contains(*head) {
+                    true
+                } else if missing.contains(*head) {
+                    false
+                } else {
+                    head_here(git, root, head)
+                };
+                ((*head).to_string(), known)
+            })
+            .collect();
+        let mut held = self.held();
+        let seen = held.heads.entry(root.to_string()).or_default();
+        for (head, known) in &found {
+            if *known {
+                seen.missing.remove(head);
+                seen.here.insert(head.clone());
+            } else {
+                seen.missing.insert(head.clone());
+            }
+        }
+        found.into_iter().map(|(_, known)| known).collect()
+    }
+
+    pub fn see_choices(&self, remote: &str, choices: Vec<(u64, bool)>) -> u64 {
+        let mut held = self.held();
+        let moved = held
+            .maps
+            .get(remote)
+            .and_then(|state| state.choices.as_ref())
+            != Some(&choices);
+        if moved {
+            held.bump_map(remote);
+            held.maps.entry(remote.to_string()).or_default().choices = Some(choices);
+        }
+        held.maps.get(remote).map_or(0, |state| state.version)
     }
 
     pub fn overlay(
@@ -456,11 +591,13 @@ impl ArchResources {
             pr: key.2,
             ..wire::ArchOverlay::default()
         };
+        let point = point_of(&target);
         let mut held = self.held();
-        let version = Self::see(&mut held, key, &target);
+        held.retry_failed(key);
+        let version = Self::see(&mut held, key, &point);
         let entry = held.overlays.entry(key.clone()).or_default();
         if let Some((built, value)) = &entry.value {
-            if *built == target {
+            if *built == point {
                 return (version, value.clone());
             }
         }
@@ -471,6 +608,7 @@ impl ArchResources {
                     ..base
                 };
                 entry.value = Some((Err(reason), value.clone()));
+                entry.failed_at = None;
                 (version, value)
             }
             Ok(at) => {
@@ -481,8 +619,8 @@ impl ArchResources {
                     merge_base: Some(at.merge_base.clone()),
                     ..base.clone()
                 };
-                if entry.running.as_ref() != Some(&at) {
-                    entry.running = Some(at.clone());
+                if entry.running.as_ref() != Some(&point) {
+                    entry.running = Some(point);
                     drop(held);
                     self.spawn_overlay(key.clone(), at, base, wake);
                 }
@@ -491,19 +629,62 @@ impl ArchResources {
         }
     }
 
-    fn see(held: &mut Held, key: &OverlayKey, target: &OverlayTarget) -> u64 {
-        let seen = held.overlays.get(key).and_then(|entry| entry.seen.as_ref()) == Some(target);
+    fn see(held: &mut Held, key: &OverlayKey, point: &OverlayPoint) -> u64 {
+        let seen = held.overlays.get(key).and_then(|entry| entry.seen.as_ref()) == Some(point);
         if !seen {
             let stamp = held.bump();
             let entry = held.overlays.entry(key.clone()).or_default();
-            entry.seen = Some(target.clone());
+            entry.seen = Some(point.clone());
             entry.version = stamp;
         }
         held.overlays.get(key).map_or(0, |entry| entry.version)
     }
 
-    pub fn overlay_version(&self, key: &OverlayKey, target: &OverlayTarget) -> u64 {
-        Self::see(&mut self.held(), key, target)
+    pub fn overlay_version(&self, key: &OverlayKey, point: &OverlayPoint) -> u64 {
+        let mut held = self.held();
+        held.retry_failed(key);
+        Self::see(&mut held, key, point)
+    }
+
+    pub fn watch_overlays(
+        &self,
+        git: &dyn Git,
+        mut tip_of: impl FnMut(&OverlayKey) -> Option<PrTipOwned>,
+    ) -> Vec<(OverlayKey, u64)> {
+        let held: Vec<(OverlayKey, Option<Probe>)> = self
+            .held()
+            .overlays
+            .iter()
+            .map(|(key, entry)| (key.clone(), entry.probed.clone()))
+            .collect();
+        let mut refs: BTreeMap<String, Option<u64>> = BTreeMap::new();
+        for (key, probed) in held {
+            let tip = tip_of(&key);
+            let signal = *refs
+                .entry(key.1.clone())
+                .or_insert_with(|| refs_signal(git, &key.1));
+            let unchanged = signal.is_some_and(|signal| probed == Some((tip.clone(), signal)));
+            let mut held = self.held();
+            held.retry_failed(&key);
+            if unchanged {
+                continue;
+            }
+            drop(held);
+            let point = overlay_point(
+                git,
+                &key.1,
+                tip.as_ref().map(|tip| PrTip {
+                    head_oid: &tip.head_oid,
+                    base_ref: &tip.base_ref,
+                }),
+            );
+            let mut held = self.held();
+            Self::see(&mut held, &key, &point);
+            if let Some(entry) = held.overlays.get_mut(&key) {
+                entry.probed = signal.map(|signal| (tip, signal));
+            }
+        }
+        self.overlay_versions()
     }
 
     fn spawn_overlay(
@@ -525,6 +706,7 @@ impl ArchResources {
                 Ok(None) => Err(NO_RUNTIME.to_string()),
                 Err(error) => Err(error.to_string()),
             };
+            let failed = built.is_err();
             let value = match built {
                 Ok(value) => wire::ArchOverlay {
                     repo: base.repo.clone(),
@@ -543,11 +725,14 @@ impl ArchResources {
             {
                 let mut held = this.held();
                 let stamp = held.bump();
+                let runs = held.runs(&key.0);
                 let entry = held.overlays.entry(key).or_default();
-                if entry.running.as_ref() == Some(&at) {
+                let point = Ok((at.head, at.merge_base));
+                if entry.running.as_ref() == Some(&point) {
                     entry.running = None;
                 }
-                entry.value = Some((Ok(at), value));
+                entry.value = Some((point, value));
+                entry.failed_at = failed.then_some(runs);
                 entry.version = stamp;
             }
             wake();

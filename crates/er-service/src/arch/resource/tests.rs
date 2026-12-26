@@ -240,7 +240,8 @@ fn a_head_that_does_not_resolve_here_is_unavailable_and_not_an_error() {
     assert!(bad_base.unwrap_err().starts_with("The base branch"));
 
     let bin = world.path("bin");
-    fake_node(&bin, "echo ran > \"$out.ran\"");
+    let marker = world.dir.path().join("node.ran");
+    fake_node(&bin, &format!("echo ran > '{}'", marker.display()));
     let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
     let (wake, _rx) = waker();
     let target = overlay_target(&CliGit, &root, tip(&missing));
@@ -250,7 +251,134 @@ fn a_head_that_does_not_resolve_here_is_unavailable_and_not_an_error() {
     assert_eq!(overlay.error, None);
     let (again, _) = resources.overlay(&key(&root, 7), target.clone(), wake);
     assert_eq!(again, version);
-    assert_eq!(resources.overlay_version(&key(&root, 7), &target), version);
+    assert_eq!(
+        resources.overlay_version(&key(&root, 7), &point_of(&target)),
+        version
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!marker.exists(), "an unavailable head started an extract");
+}
+
+fn fork_commit(world: &World, root: &Path) -> String {
+    let fork = world.path("fork");
+    git(
+        world.dir.path(),
+        &[
+            "clone",
+            "-q",
+            &root.to_string_lossy(),
+            &fork.to_string_lossy(),
+        ],
+    );
+    git(&fork, &["checkout", "-q", "pr"]);
+    write(&fork, "src/core/clock.ts", "export const clock = 2;\n");
+    git(&fork, &["commit", "-q", "-am", "clock two"]);
+    git(&fork, &["rev-parse", "HEAD"])
+}
+
+fn owned(head: &str) -> PrTipOwned {
+    PrTipOwned {
+        head_oid: head.into(),
+        base_ref: "main".into(),
+    }
+}
+
+fn watched_version(resources: &ArchResources, root: &str, head: &str) -> u64 {
+    resources
+        .watch_overlays(&CliGit, |_| Some(owned(head)))
+        .into_iter()
+        .find(|(held, _)| *held == key(root, 7))
+        .map(|(_, version)| version)
+        .unwrap()
+}
+
+#[test]
+fn a_head_that_becomes_local_or_moves_moves_the_watched_version_with_no_fetch() {
+    let world = World::new();
+    let (root, head) = ledger(&world);
+    let fetched = fork_commit(&world, &root);
+    let root_text = root.to_string_lossy().into_owned();
+    let resources = Arc::new(ArchResources::new(no_runtime(&world)));
+    let (wake, _rx) = waker();
+    let target = overlay_target(&CliGit, &root_text, tip(&fetched));
+    assert_eq!(target, Err(FETCH_IT.to_string()));
+    assert_eq!(
+        resources.heads_here(&CliGit, &root_text, &[&fetched, &head]),
+        [false, true]
+    );
+    let (fetched_version, _) = resources.overlay(&key(&root_text, 7), target, wake);
+    let missing = watched_version(&resources, &root_text, &fetched);
+    assert_eq!(missing, fetched_version);
+    assert_eq!(watched_version(&resources, &root_text, &fetched), missing);
+
+    let fork = world.path("fork");
+    git(
+        &root,
+        &[
+            "fetch",
+            "-q",
+            &fork.to_string_lossy(),
+            "pr:refs/er/pr/7/head",
+        ],
+    );
+
+    let local = watched_version(&resources, &root_text, &fetched);
+    assert!(local > missing);
+    assert_eq!(
+        resources.heads_here(&CliGit, &root_text, &[&fetched, &head]),
+        [true, true]
+    );
+    let moved = watched_version(&resources, &root_text, &head);
+    assert!(moved > local);
+    assert_eq!(watched_version(&resources, &root_text, &head), moved);
+}
+
+#[test]
+fn the_pr_choices_move_the_map_version_only_when_they_change() {
+    let world = World::new();
+    let resources = ArchResources::new(no_runtime(&world));
+    let first = resources.see_choices(REMOTE, vec![(7, false)]);
+    assert_eq!(resources.see_choices(REMOTE, vec![(7, false)]), first);
+    assert!(resources.see_choices(REMOTE, vec![(7, true)]) > first);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_overlay_is_kept_until_the_next_map_run_then_retried() {
+    let world = World::new();
+    let (root, head) = ledger(&world);
+    let root = root.to_string_lossy().into_owned();
+    let bin = world.path("bin");
+    fake_node(&bin, "echo broken >&2; exit 3");
+    let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+    let (wake, rx) = waker();
+    let target = overlay_target(&CliGit, &root, tip(&head));
+    resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    rx.recv_timeout(WAIT).unwrap();
+
+    let (failed, overlay) = resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    assert!(overlay.error.is_some() && !overlay.extracting);
+    let (still, _) = resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    assert_eq!(still, failed);
+    assert!(rx.try_recv().is_err());
+
+    resources.import(&world.store, REMOTE, DECLARED).unwrap();
+    let retried = watched_version(&resources, &root, &head);
+    assert!(retried > failed);
+    let (_, again) = resources.overlay(&key(&root, 7), target, wake);
+    assert!(again.extracting && again.error.is_none());
+    rx.recv_timeout(WAIT).unwrap();
+}
+
+#[test]
+fn an_extract_with_no_change_block_is_an_error_not_an_empty_overlay() {
+    let at = OverlayAt {
+        head: commit_of(DECLARED),
+        merge_base: "a".repeat(40),
+        model: EMPTY_MODEL.to_vec(),
+    };
+    let error = overlay_of(DECLARED, &at).unwrap_err();
+    assert!(error.starts_with("No change was computed"), "{error}");
 }
 
 #[cfg(unix)]

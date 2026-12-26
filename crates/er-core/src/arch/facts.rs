@@ -85,6 +85,7 @@ pub struct ArchFacts {
     pub(super) ports: Vec<(String, String)>,
     pub(super) exceptions: Vec<Exception>,
     pub(super) change: Option<Change>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -170,6 +171,7 @@ impl ArchFacts {
                 .get("change")
                 .filter(|change| change.is_object())
                 .map(|change| parse_change(change, files.len())),
+            warnings: strings(doc.get("warnings")),
             files,
         })
     }

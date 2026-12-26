@@ -1,10 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError};
 
 use er_protocol::{ArchPrChoice, ErError, ErErrorKind, Resource, ResourceKey};
 use er_service::app_records::sidebar::PrInfo;
 use er_service::app_records::SidebarOwner;
 use er_service::arch::resource::{
-    arch_map, head_here, overlay_target, OverlayKey, OverlayTarget, PartDoc, PrTip, Wake,
+    arch_map, overlay_point, overlay_target, OverlayKey, PartDoc, PrTip, PrTipOwned, Wake,
 };
 use er_service::arch::ArchError;
 
@@ -54,41 +55,64 @@ fn docs(desktop: &DesktopState, remote: &str, root: &str) -> Vec<PartDoc> {
         .collect()
 }
 
+fn choices(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Vec<ArchPrChoice>) {
+    desktop.arch.hold_root(remote, root);
+    let prs = open_prs(desktop, remote);
+    let heads: Vec<&str> = prs.iter().map(|pr| pr.head_oid.as_str()).collect();
+    let here = desktop.arch.heads_here(&*desktop.ports.git, root, &heads);
+    let choices: Vec<ArchPrChoice> = prs
+        .iter()
+        .zip(here)
+        .map(|(pr, available)| ArchPrChoice {
+            available,
+            number: pr.number,
+            title: pr.title.clone(),
+        })
+        .collect();
+    let held = desktop.arch.see_choices(
+        remote,
+        choices
+            .iter()
+            .map(|choice| (choice.number, choice.available))
+            .collect(),
+    );
+    let owner = sidebar(desktop);
+    let version = owner.arch_map_version(remote, root)
+        + owner.knowledge_version(remote, root)
+        + owner.prs(remote).0
+        + held;
+    (version, choices)
+}
+
 pub fn map(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Resource) {
-    let version = map_version(desktop, remote, root);
+    let (version, prs) = choices(desktop, remote, root);
     let held = desktop.arch.map_held(remote);
-    let git = &*desktop.ports.git;
     let mut value = arch_map(remote, root, &docs(desktop, remote, root));
     value.runtime = held.runtime;
     value.extracting = held.extracting;
     value.error = held.error.or(value.error);
-    value.prs = open_prs(desktop, remote)
-        .into_iter()
-        .map(|pr| ArchPrChoice {
-            available: head_here(git, root, &pr.head_oid),
-            number: pr.number,
-            title: pr.title,
-        })
-        .collect();
+    value.prs = prs;
     (version, Resource::ArchMap(Box::new(value)))
 }
 
 pub fn map_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
-    desktop.arch.hold_root(remote, root);
-    let owner = sidebar(desktop);
-    owner.arch_map_version(remote, root)
-        + owner.knowledge_version(remote, root)
-        + owner.prs(remote).0
-        + desktop.arch.map_version(remote)
+    choices(desktop, remote, root).0
 }
 
-fn target(desktop: &DesktopState, remote: &str, root: &str, pr: u64) -> OverlayTarget {
-    let prs = open_prs(desktop, remote);
-    let tip = prs.iter().find(|row| row.number == pr).map(|row| PrTip {
-        head_oid: &row.head_oid,
-        base_ref: &row.base_ref,
-    });
-    overlay_target(&*desktop.ports.git, root, tip)
+fn tip_of(prs: &[PrInfo], pr: u64) -> Option<PrTipOwned> {
+    prs.iter()
+        .find(|row| row.number == pr)
+        .map(|row| PrTipOwned {
+            head_oid: row.head_oid.clone(),
+            base_ref: row.base_ref.clone(),
+        })
+}
+
+fn borrowed(tip: Option<&PrTipOwned>) -> Option<PrTip<'_>> {
+    tip.map(|tip| PrTip {
+        head_oid: &tip.head_oid,
+        base_ref: &tip.base_ref,
+    })
 }
 
 fn overlay_key(remote: &str, root: &str, pr: u64) -> OverlayKey {
@@ -96,7 +120,8 @@ fn overlay_key(remote: &str, root: &str, pr: u64) -> OverlayKey {
 }
 
 pub fn overlay(desktop: &DesktopState, remote: &str, root: &str, pr: u64) -> (u64, Resource) {
-    let target = target(desktop, remote, root, pr);
+    let tip = tip_of(&open_prs(desktop, remote), pr);
+    let target = overlay_target(&*desktop.ports.git, root, borrowed(tip.as_ref()));
     let (version, value) =
         desktop
             .arch
@@ -105,21 +130,27 @@ pub fn overlay(desktop: &DesktopState, remote: &str, root: &str, pr: u64) -> (u6
 }
 
 pub fn overlay_version(desktop: &DesktopState, remote: &str, root: &str, pr: u64) -> u64 {
-    let target = target(desktop, remote, root, pr);
+    let tip = tip_of(&open_prs(desktop, remote), pr);
+    let point = overlay_point(&*desktop.ports.git, root, borrowed(tip.as_ref()));
     desktop
         .arch
-        .overlay_version(&overlay_key(remote, root, pr), &target)
+        .overlay_version(&overlay_key(remote, root, pr), &point)
 }
 
 pub fn watched(desktop: &DesktopState) -> impl Iterator<Item = (Watched, u64)> {
-    desktop
+    let mut prs: BTreeMap<String, Vec<PrInfo>> = BTreeMap::new();
+    let versions = desktop
         .arch
-        .overlay_versions()
-        .into_iter()
-        .map(|((remote, root, pr), version)| {
-            let key = ResourceKey::ArchOverlay { remote, root, pr };
-            (Watched::Sidebar(key), version)
-        })
+        .watch_overlays(&*desktop.ports.git, |(remote, _, pr)| {
+            let listed = prs
+                .entry(remote.clone())
+                .or_insert_with(|| open_prs(desktop, remote));
+            tip_of(listed, *pr)
+        });
+    versions.into_iter().map(|((remote, root, pr), version)| {
+        let key = ResourceKey::ArchOverlay { remote, root, pr };
+        (Watched::Sidebar(key), version)
+    })
 }
 
 fn remote_of(desktop: &DesktopState, root: &str) -> Result<String, ErError> {

@@ -279,6 +279,20 @@ fn links_sum_the_references_between_two_parts() {
 }
 
 #[test]
+fn the_importing_parts_are_every_part_that_reaches_a_touched_one() {
+    let links = [
+        link("web", "api", 3),
+        link("api", "ledger", 2),
+        link("cli", "web", 1),
+        link("ledger", "core", 4),
+        link("store", "core", 1),
+    ];
+    let touched = ["ledger".to_string()].into_iter().collect();
+    let found: Vec<String> = view::dependents(&links, &touched).into_iter().collect();
+    assert_eq!(found, ["api", "cli", "web"]);
+}
+
+#[test]
 fn a_change_block_names_touched_and_importing_parts_and_new_links() {
     let change = pr_change(&parsed(CHANGE_FACTS)).unwrap();
     assert_eq!(change.touched, ["core", "ledger"]);

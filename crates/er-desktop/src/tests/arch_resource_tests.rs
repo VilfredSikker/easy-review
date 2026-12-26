@@ -265,3 +265,66 @@ fn a_pr_whose_head_is_not_here_is_unavailable_and_not_an_error() {
         assert!(unlisted.unavailable_reason.is_some());
     });
 }
+
+fn watched_at(state: &DesktopState, key: &ResourceKey) -> Option<u64> {
+    resources::watched(state)
+        .get(&resources::Watched::Sidebar(key.clone()))
+        .copied()
+}
+
+#[test]
+fn a_head_fetched_or_moved_moves_the_watched_overlay_and_map_with_no_fetch() {
+    let ledger = ledger();
+    let root = Path::new(&ledger.root);
+    let fork = ledger.dir.path().join("fork");
+    git(
+        ledger.dir.path(),
+        &["clone", "-q", &ledger.root, &fork.to_string_lossy()],
+    );
+    git(&fork, &["checkout", "-q", "pr"]);
+    std::fs::write(fork.join("src/post.ts"), "export const post = 3;\n").unwrap();
+    git(&fork, &["commit", "-q", "-am", "post three"]);
+    let pushed = git(&fork, &["rev-parse", "HEAD"]);
+    in_storage(&ledger, |state| {
+        let set_head = |head: &str| {
+            state
+                .app_owner
+                .pr_cache()
+                .lock()
+                .unwrap()
+                .insert(REMOTE.into(), vec![pr(7, head)]);
+        };
+        set_head(&pushed);
+        let overlay_key = ResourceKey::ArchOverlay {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            pr: 7,
+        };
+        let (_, map) = fetch_map(state, &ledger.root);
+        assert!(!map.prs[0].available);
+        let (_, overlay) = fetch_overlay(state, &ledger.root, 7);
+        assert_eq!(overlay.unavailable_reason.as_deref(), Some(FETCH_IT));
+        let overlay_before = watched_at(state, &overlay_key).unwrap();
+        let map_before = resources::arch::map_version(state, REMOTE, &ledger.root);
+
+        git(
+            root,
+            &[
+                "fetch",
+                "-q",
+                &fork.to_string_lossy(),
+                "pr:refs/er/pr/7/head",
+            ],
+        );
+
+        let overlay_local = watched_at(state, &overlay_key).unwrap();
+        assert!(overlay_local > overlay_before);
+        let map_local = resources::arch::map_version(state, REMOTE, &ledger.root);
+        assert!(map_local > map_before);
+        let (_, map) = fetch_map(state, &ledger.root);
+        assert!(map.prs[0].available);
+
+        set_head(&ledger.pr_head);
+        assert!(watched_at(state, &overlay_key).unwrap() > overlay_local);
+    });
+}
