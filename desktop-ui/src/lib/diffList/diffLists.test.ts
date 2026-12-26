@@ -5,7 +5,7 @@ import { compileModule } from "svelte/compiler";
 plugin({
   name: "diff-list-runes",
   setup(build) {
-    build.onLoad({ filter: /src\/lib\/(diffList\/diffLists|stores\/(diffFileCollapse|diffNav|diffScroll|diffSelection|expandedLines|findingsVisibility|referenceHighlight))\.svelte\.ts$/ }, async ({ path }) => {
+    build.onLoad({ filter: /src\/lib\/(diffList\/diffLists|stores\/(commitList|diffFileCollapse|diffNav|diffScroll|diffSelection|expandedLines|findingsVisibility|referenceHighlight))\.svelte\.ts$/ }, async ({ path }) => {
       const ts = await Bun.file(path).text();
       const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
       return { contents: compileModule(js, { generate: "client", filename: path }).js.code, loader: "js" };
@@ -18,6 +18,16 @@ void mock.module("svelte/reactivity", () => import("../../../node_modules/svelte
 const { DiffLists } = await import("./diffLists.svelte");
 
 describe("DiffLists", () => {
+  it("keeps each list's commit list open until it is toggled", () => {
+    const lists = new DiffLists();
+    expect(lists.list("diff").commits.open).toBe(true);
+    lists.list("diff").commits.toggle();
+    expect(lists.list("diff").commits.open).toBe(false);
+    expect(lists.list("tour").commits.open).toBe(true);
+    lists.list("diff").commits.toggle();
+    expect(lists.list("diff").commits.open).toBe(true);
+  });
+
   it("keeps separate collapse, selection and scroll for each list", () => {
     const lists = new DiffLists();
     const diff = lists.list("diff");
