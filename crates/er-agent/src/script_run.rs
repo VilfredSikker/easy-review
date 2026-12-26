@@ -147,6 +147,12 @@ impl RunDir {
         &self.path
     }
 
+    pub fn write(&self, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+        let path = self.path.join(name);
+        write_atomic(&path, bytes)?;
+        Ok(path)
+    }
+
     pub fn read_capped(&self, name: &str, limit: u64) -> Result<String, ScriptError> {
         let path = self.path.join(name);
         let meta = std::fs::symlink_metadata(&path)

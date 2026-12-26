@@ -240,3 +240,64 @@ fn only_er_arch_files_are_read() {
     let junk = r#"{"format":"er-arch/1","parts":[1],"files":[1,["a.ts"]],"edges":[[9,0],"x"]}"#;
     assert_eq!(parsed(junk).files.len(), 2);
 }
+
+const CHANGE_FACTS: &str = include_str!("fixtures/change.er-arch.json");
+
+fn link(from: &str, to: &str, references: u64) -> PartLink {
+    PartLink {
+        from: from.into(),
+        to: to.into(),
+        references,
+    }
+}
+
+#[test]
+fn parts_come_by_layer_with_their_file_counts() {
+    let parts = parts(&parsed(DECLARED));
+    let layers: Vec<&str> = parts.iter().map(|p| p.layer.as_str()).collect();
+    let mut sorted = parts.clone();
+    sorted.sort_by_key(|p| p.rank);
+    assert_eq!(parts, sorted);
+    assert_eq!(layers.first(), Some(&"Front"));
+    assert_eq!(layers.last(), Some(&"Core"));
+    let invoices = parts.iter().find(|p| p.id == "billing/invoices").unwrap();
+    assert_eq!(invoices.layer, "Service");
+    assert_eq!(invoices.name, "invoices");
+    assert_eq!(invoices.files, 3);
+    let inferred = super::parts(&parsed(INFERRED));
+    assert_eq!(inferred[0].layer, "Entry points");
+    assert_eq!(inferred.last().unwrap().layer, "Foundation");
+}
+
+#[test]
+fn links_sum_the_references_between_two_parts() {
+    let links = links(&parsed(CHANGE_FACTS));
+    assert!(links.contains(&link("ledger", "core", 2)));
+    assert!(links.contains(&link("ledger", "x-disk", 1)));
+    assert!(links.contains(&link("web", "ledger", 1)));
+    assert_eq!(pr_change(&parsed(DECLARED)), None);
+}
+
+#[test]
+fn the_importing_parts_are_every_part_that_reaches_a_touched_one() {
+    let links = [
+        link("web", "api", 3),
+        link("api", "ledger", 2),
+        link("cli", "web", 1),
+        link("ledger", "core", 4),
+        link("store", "core", 1),
+    ];
+    let touched = ["ledger".to_string()].into_iter().collect();
+    let found: Vec<String> = view::dependents(&links, &touched).into_iter().collect();
+    assert_eq!(found, ["api", "cli", "web"]);
+}
+
+#[test]
+fn a_change_block_names_touched_and_importing_parts_and_new_links() {
+    let change = pr_change(&parsed(CHANGE_FACTS)).unwrap();
+    assert_eq!(change.touched, ["core", "ledger"]);
+    assert_eq!(change.importing, ["store", "web"]);
+    assert_eq!(change.new_links, [link("ledger", "x-disk", 1)]);
+    assert_eq!(change.new_bypasses, [link("ledger", "x-disk", 1)]);
+    assert_eq!(change.merge_base.len(), 40);
+}

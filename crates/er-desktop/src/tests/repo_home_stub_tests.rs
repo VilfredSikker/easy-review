@@ -1,6 +1,6 @@
 use er_protocol::{
-    ArchMap, ArchOverlay, Command, ErErrorKind, KnowledgeEdit, RepoHead, RepoSetupSettingsPatch,
-    Resource, ResourceKey, ResourceVersion,
+    Command, ErErrorKind, KnowledgeEdit, RepoHead, RepoSetupSettingsPatch, Resource, ResourceKey,
+    ResourceVersion,
 };
 use er_service::test_support::er_store;
 
@@ -11,33 +11,11 @@ const REMOTE: &str = "northwind/ledger";
 const ROOT: &str = "/work/ledger";
 
 fn keys() -> Vec<ResourceKey> {
-    vec![
-        ResourceKey::ArchMap {
-            remote: REMOTE.into(),
-            root: ROOT.into(),
-        },
-        ResourceKey::ArchOverlay {
-            remote: REMOTE.into(),
-            root: ROOT.into(),
-            pr: 7,
-        },
-        ResourceKey::RepoHead { root: ROOT.into() },
-    ]
+    vec![ResourceKey::RepoHead { root: ROOT.into() }]
 }
 
 fn empty(key: &ResourceKey) -> Resource {
     match key {
-        ResourceKey::ArchMap { .. } => Resource::ArchMap(Box::new(ArchMap {
-            repo: REMOTE.into(),
-            root: ROOT.into(),
-            ..ArchMap::default()
-        })),
-        ResourceKey::ArchOverlay { .. } => Resource::ArchOverlay(Box::new(ArchOverlay {
-            repo: REMOTE.into(),
-            root: ROOT.into(),
-            pr: 7,
-            ..ArchOverlay::default()
-        })),
         ResourceKey::RepoHead { .. } => Resource::RepoHead(RepoHead {
             root: ROOT.into(),
             ..RepoHead::default()
@@ -83,11 +61,6 @@ fn each_repo_home_command_answers_not_available_yet() {
         Command::KnowledgeEdit {
             remote: REMOTE.into(),
             edit: KnowledgeEdit::FollowPart { id: "d-1".into() },
-        },
-        Command::ExtractArch { root: ROOT.into() },
-        Command::ImportArch {
-            root: ROOT.into(),
-            json: "{}".into(),
         },
         Command::CompareArch {
             root: ROOT.into(),

@@ -151,7 +151,7 @@ impl<'a> Graph<'a> {
         id
     }
 
-    fn part_of_file(&self, file: usize) -> Option<String> {
+    pub(super) fn part_of_file(&self, file: usize) -> Option<String> {
         let part = self.facts.files.get(file)?.part.as_str();
         Some(
             self.full_ids
@@ -193,7 +193,7 @@ impl<'a> Graph<'a> {
                 .lines += size;
         }
         let outside = match self.facts.declared_layers.len() {
-            0 => self.facts.inferred_layer_count.max(1),
+            0 => self.facts.inferred_layers.len().max(1),
             declared => declared,
         };
         for id in &self.facts.externals {

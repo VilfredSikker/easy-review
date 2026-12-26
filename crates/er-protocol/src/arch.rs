@@ -15,6 +15,16 @@ pub struct ArchMap {
     pub parts: Vec<ArchPart>,
     pub edges: Vec<ArchEdge>,
     pub findings: Vec<ArchFinding>,
+    pub prs: Vec<ArchPrChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchPrChoice {
+    #[ts(type = "number")]
+    pub number: u64,
+    pub title: String,
+    pub available: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -52,8 +62,10 @@ pub struct ArchEdge {
 #[serde(rename_all = "camelCase")]
 pub struct ArchFinding {
     pub kind: ArchFindingKind,
+    pub summary: String,
     pub parts: Vec<String>,
     pub paths: Vec<String>,
+    pub check_first: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -73,7 +85,13 @@ pub struct ArchOverlay {
     #[ts(type = "number")]
     pub pr: u64,
     pub available: bool,
+    pub unavailable_reason: Option<String>,
+    pub extracting: bool,
+    pub error: Option<String>,
+    pub head: Option<String>,
+    pub merge_base: Option<String>,
     pub touched: Vec<String>,
     pub importing: Vec<String>,
     pub new_edges: Vec<ArchEdge>,
+    pub new_bypasses: Vec<ArchEdge>,
 }

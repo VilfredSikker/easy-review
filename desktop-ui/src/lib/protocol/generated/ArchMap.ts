@@ -2,6 +2,7 @@
 import type { ArchEdge } from "./ArchEdge";
 import type { ArchFinding } from "./ArchFinding";
 import type { ArchPart } from "./ArchPart";
+import type { ArchPrChoice } from "./ArchPrChoice";
 import type { ArchRuntime } from "./ArchRuntime";
 
-export type ArchMap = { repo: string, root: string, commit: string | null, runtime: ArchRuntime, extracting: boolean, error: string | null, parts: Array<ArchPart>, edges: Array<ArchEdge>, findings: Array<ArchFinding>, };
+export type ArchMap = { repo: string, root: string, commit: string | null, runtime: ArchRuntime, extracting: boolean, error: string | null, parts: Array<ArchPart>, edges: Array<ArchEdge>, findings: Array<ArchFinding>, prs: Array<ArchPrChoice>, };

@@ -8,6 +8,7 @@ mod activity_resource_tests;
 mod ai_ask_tests;
 mod annotation_write_tests;
 mod annotations_resource_tests;
+mod arch_resource_tests;
 mod arena_resource_tests;
 mod arena_wire_tests;
 mod browser_annotation_write_tests;
@@ -109,6 +110,12 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
         log_cache: Default::default(),
         repo_findings: Default::default(),
         knowledge_freshness: Arc::default(),
+        arch: Arc::new(er_service::arch::resource::ArchResources::new(
+            er_service::arch::ArchRunner::on_path(
+                dir.path().join("arch-tools"),
+                std::env::var_os("PATH").unwrap_or_default(),
+            ),
+        )),
         session: Default::default(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),

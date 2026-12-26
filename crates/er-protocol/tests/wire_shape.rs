@@ -952,11 +952,11 @@ fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result
     )?;
     assert_wire(
         &Resource::ArchMap(Box::<ArchMap>::default()),
-        r#"{"kind":"arch_map","repo":"","root":"","commit":null,"runtime":"unknown","extracting":false,"error":null,"parts":[],"edges":[],"findings":[]}"#,
+        r#"{"kind":"arch_map","repo":"","root":"","commit":null,"runtime":"unknown","extracting":false,"error":null,"parts":[],"edges":[],"findings":[],"prs":[]}"#,
     )?;
     assert_wire(
         &Resource::ArchOverlay(Box::<ArchOverlay>::default()),
-        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"touched":[],"importing":[],"newEdges":[]}"#,
+        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"unavailableReason":null,"extracting":false,"error":null,"head":null,"mergeBase":null,"touched":[],"importing":[],"newEdges":[],"newBypasses":[]}"#,
     )?;
     assert_wire(
         &Resource::RepoFindings(RepoFindings::default()),

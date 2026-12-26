@@ -50,7 +50,8 @@ pub use annotations::{
     TriageSensitiveReason,
 };
 pub use arch::{
-    ArchEdge, ArchFinding, ArchFindingKind, ArchMap, ArchOverlay, ArchPart, ArchRuntime,
+    ArchEdge, ArchFinding, ArchFindingKind, ArchMap, ArchOverlay, ArchPart, ArchPrChoice,
+    ArchRuntime,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,

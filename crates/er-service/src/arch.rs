@@ -18,12 +18,14 @@ use er_store::ArtifactStore;
 use crate::activity::journal_in;
 
 mod queue;
+pub mod resource;
 
 pub use queue::ArchQueue;
 
 pub const EXTRACTOR: &str = include_str!("../../../tools/er-arch-map/er-arch-extract.mjs");
 const EXTRACTOR_FILE: &str = "er-arch-extract.mjs";
 const OUT_FILE: &str = "map.er-arch.json";
+const MODEL_FILE: &str = "architecture.json";
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_MAP_BYTES: u64 = 8_000_000;
 pub const MAX_LOG_BYTES: u64 = 1_000_000;
@@ -42,6 +44,13 @@ pub enum Extracted {
     Stored(ArchStored),
     Cached { commit: String, extractor: String },
     RuntimeMissing,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ChangeAt<'a> {
+    pub head: &'a str,
+    pub merge_base: &'a str,
+    pub model: &'a [u8],
 }
 
 #[derive(Debug)]
@@ -91,6 +100,17 @@ impl ArchRunner {
                 .join("tools")
                 .join("er-arch-extract"),
             std::env::var_os("PATH").unwrap_or_default(),
+            ScriptLimits {
+                timeout: TIMEOUT,
+                max_output: MAX_LOG_BYTES,
+            },
+        )
+    }
+
+    pub fn on_path(home: PathBuf, path_env: OsString) -> Self {
+        Self::with(
+            home,
+            path_env,
             ScriptLimits {
                 timeout: TIMEOUT,
                 max_output: MAX_LOG_BYTES,
@@ -174,17 +194,48 @@ impl ArchRunner {
         }
     }
 
+    pub fn extract_change(
+        &self,
+        root: &str,
+        at: ChangeAt<'_>,
+    ) -> Result<Option<String>, ArchError> {
+        let Some(runtime) = self.runtime() else {
+            return Ok(None);
+        };
+        self.run_with(&runtime, root, at.head, Some(at)).map(Some)
+    }
+
     fn run(&self, runtime: &ScriptRuntime, root: &str, commit: &str) -> Result<String, ArchError> {
-        let home = install_script(&self.home, EXTRACTOR_FILE, EXTRACTOR.as_bytes())
-            .map_err(|error| ArchError::Install(error.to_string()))?;
-        let dir = RunDir::new(&home).map_err(|error| ArchError::Install(error.to_string()))?;
-        let args = [
+        self.run_with(runtime, root, commit, None)
+    }
+
+    fn run_with(
+        &self,
+        runtime: &ScriptRuntime,
+        root: &str,
+        commit: &str,
+        change: Option<ChangeAt<'_>>,
+    ) -> Result<String, ArchError> {
+        let install = |error: std::io::Error| ArchError::Install(error.to_string());
+        let home =
+            install_script(&self.home, EXTRACTOR_FILE, EXTRACTOR.as_bytes()).map_err(install)?;
+        let dir = RunDir::new(&home).map_err(install)?;
+        let mut args = vec![
             OsString::from(root),
             OsString::from("--rev"),
             OsString::from(commit),
             OsString::from("-o"),
             dir.path().join(OUT_FILE).into_os_string(),
         ];
+        if let Some(change) = change {
+            let model = dir.write(MODEL_FILE, change.model).map_err(install)?;
+            args.extend([
+                OsString::from("--base"),
+                OsString::from(change.merge_base),
+                OsString::from("--model"),
+                model.into_os_string(),
+            ]);
+        }
         run_script(runtime, &home, &args, &self.path_env, self.limits)
             .map_err(ArchError::Script)?;
         dir.read_capped(OUT_FILE, MAX_MAP_BYTES)
