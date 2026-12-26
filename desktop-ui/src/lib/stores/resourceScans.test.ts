@@ -8,6 +8,7 @@ const srcDir = join(here, "../..");
 const read = (path: string) => readFileSync(join(srcDir, path), "utf8");
 const APP_STORE = join("lib", "stores", "app.svelte.ts");
 const APP_ROOT = "App.svelte";
+const ROOT_LAYOUT = join("routes", "+layout.svelte");
 
 describe("resource source scans", () => {
   it("the tab strip reads its tabs from the adapter, not the snapshot", () => {
@@ -16,11 +17,33 @@ describe("resource source scans", () => {
     expect(strip).toContain("tabsResource.tabs");
   });
 
-  it("the page starts the resource store and no reader of a page snapshot", () => {
-    const shell = read(join("routes", "+layout.svelte"));
-    expect(shell).toMatch(/void resources\.start\(\);/);
-    expect(shell).toMatch(/resources\.stop\(\)/);
-    expect(read(APP_ROOT)).not.toMatch(/legacySnapshot/);
+  it("the root layout creates, starts and sets the backend before the navigator, and stops it on destroy", () => {
+    const shell = read(ROOT_LAYOUT);
+    const order = [
+      "const backend = createBackend({ resources });",
+      "backend.start();",
+      "setBackend(backend);",
+      "onDestroy(() => backend.stop());",
+      "createNavigator(",
+      "new RouteFollower(",
+    ].map((step) => shell.indexOf(step));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(shell).not.toMatch(/onMount/);
+    expect(read(APP_ROOT)).not.toMatch(/resourceStore|resources\.start|legacySnapshot/);
+  });
+
+  it("only the resource store's module constructs a ResourceStore", () => {
+    const constructs = readdirSync(srcDir, { recursive: true, encoding: "utf8" }).filter(
+      (f) =>
+        /\.(ts|svelte)$/.test(f) &&
+        !/\.test\.ts$/.test(f) &&
+        !/Fixture\.svelte\.ts$/.test(f) &&
+        /\bnew ResourceStore\(/.test(read(f)),
+    );
+    expect(constructs).toEqual([join("lib", "stores", "resourceStore.ts")]);
+    expect(read(join("lib", "stores", "resourceStore.ts")).match(/\bnew ResourceStore\(/g)).toHaveLength(1);
+    expect(read(join("lib", "backend", "backend.ts"))).not.toMatch(/\bnew ResourceStore\(/);
   });
 
   // Tab keys count from 1 in every backend process, so a stored key can name
@@ -38,11 +61,11 @@ describe("resource source scans", () => {
       importsResourceStore,
       importsTabs,
     ];
-    // App.svelte imports the store only to start and stop it, and the tabs
-    // adapter only to read its rows, which carry no key, so neither import
-    // counts there.
-    const clausesFor = (f: string) =>
-      f === APP_ROOT ? clauses.filter((c) => c !== importsTabs && c !== importsResourceStore) : clauses;
+    const clausesFor = (f: string) => {
+      if (f === APP_ROOT) return clauses.filter((c) => c !== importsTabs);
+      if (f === ROOT_LAYOUT) return clauses.filter((c) => c !== importsResourceStore);
+      return clauses;
+    };
     const holders = files.filter((f) => clauses.some((c) => c.test(read(f))));
     expect(holders).toContain(join("lib", "stores", "tabsAdapter.ts"));
     expect(holders).toContain(APP_ROOT);
