@@ -31,8 +31,14 @@ async function open(path: string) {
 }
 
 const chip = (name: string) => page.getByRole("group", { name: "Filter docs" }).getByRole("button", { name });
-const knowledgeFetches = async () =>
-  (await app.backend()).requests.filter((request) => request.kinds.includes("knowledge")).length;
+const knowledgeRequests = async (cmd: "er_fetch" | "er_versions", since = 0) =>
+  (await app.backend()).requests.slice(since).filter((request) => request.cmd === cmd && request.kinds.includes("knowledge")).length;
+const pushKnowledge = () =>
+  page.evaluate(() =>
+    (window as unknown as { __fakePush: (key: object) => void }).__fakePush({
+      kind: "knowledge", remote: "northwind/ledger", root: "/work/northwind/ledger",
+    }),
+  );
 
 describe("repo home knowledge page", () => {
   it("moves a doc to Current on Mark as checked", async () => {
@@ -60,14 +66,29 @@ describe("repo home knowledge page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
-  it("fetches knowledge for this page and not for the others", async () => {
+  it("fetches knowledge while the page is open and releases it on leaving", async () => {
     await open("/repo/ledger/knowledge");
-    const held = await knowledgeFetches();
+    const held = await knowledgeRequests("er_fetch");
     expect(held).toBeGreaterThan(0);
+    await pushKnowledge();
+    expect(await knowledgeRequests("er_fetch")).toBe(held + 1);
+
     await page.getByTestId("repo-tab-memory").click();
     await page.getByTestId("repo-home-panel-memory").waitFor();
-    await page.reload();
-    await page.getByTestId("repo-home-panel-memory").waitFor();
-    expect(await knowledgeFetches()).toBe(0);
+    const left = (await app.backend()).requests.length;
+    await pushKnowledge();
+    expect(await knowledgeRequests("er_fetch", left)).toBe(0);
+    expect(await knowledgeRequests("er_versions", left)).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("drops a failed action's error when another doc is chosen", async () => {
+    await open("/repo/ledger/knowledge");
+    await page.evaluate(() => (window as unknown as { __fakeControl: { refuse(): void } }).__fakeControl.refuse());
+    await page.getByRole("button", { name: "Mark as checked" }).click();
+    await page.getByRole("alert").waitFor();
+    await page.getByTestId("knowledge-doc-payments").click();
+    await page.getByRole("heading", { name: "Payments flow" }).waitFor();
+    expect(await page.getByRole("alert").count()).toBe(0);
   }, 60_000);
 });

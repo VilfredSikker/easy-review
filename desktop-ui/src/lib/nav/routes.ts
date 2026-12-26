@@ -107,7 +107,8 @@ export function href(route: AppRoute, resolve: Resolve): string {
   if (route.to === "repo") {
     const part = route.page === "architecture" ? route.part : undefined;
     const doc = route.page === "knowledge" ? route.doc : undefined;
-    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, filter: route.filter });
+    const filter = route.page === "knowledge" ? route.filter : undefined;
+    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, filter });
   }
   if (route.to === "settings") return resolve(id, encoded({ section: route.section }));
   return resolve(id, {});

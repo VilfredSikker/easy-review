@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import type { KnowledgeEdit } from "$lib/protocol/generated/KnowledgeEdit";
@@ -16,7 +15,12 @@
   const { item, current, busy, canStamp, onedit }: Props = $props();
 
   let editing = $state(false);
-  let text = $state(untrack(() => item.body ?? ""));
+  let text = $state("");
+
+  function startEditing() {
+    text = item.body ?? "";
+    editing = true;
+  }
 
   const needsCheckout = $derived(item.kind !== "content" && !canStamp);
   const lines = $derived(item.kind === "content" ? lineDiff(current, item.body ?? "") : []);
@@ -43,7 +47,7 @@
       <Button onclick={() => (editing = false)}>Cancel</Button>
     {:else}
       <Button variant="primary" disabled={busy || needsCheckout} onclick={() => onedit({ kind: "keep", pendingId: item.id })}>Keep</Button>
-      {#if item.kind !== "verify"}<Button disabled={busy} onclick={() => (editing = true)}>Edit first</Button>{/if}
+      {#if item.kind !== "verify"}<Button disabled={busy} onclick={startEditing}>Edit first</Button>{/if}
       <Button disabled={busy} onclick={() => onedit({ kind: "reject", pendingId: item.id })}>Reject</Button>
     {/if}
   </div>

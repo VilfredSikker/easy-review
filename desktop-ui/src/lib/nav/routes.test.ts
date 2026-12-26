@@ -49,6 +49,10 @@ describe("route round trip", () => {
     );
   });
 
+  it("writes the filter for the knowledge page only", () => {
+    expect(href({ to: "repo", project: "ledger", page: "memory", filter: "aging" }, resolve_route)).toBe("/repo/ledger/memory");
+  });
+
   it("is null for a route the app does not know and for a bad tab", () => {
     const url = new URL("http://app.test/");
     expect(parseRoute({ routeId: null, params: {}, url })).toBeNull();

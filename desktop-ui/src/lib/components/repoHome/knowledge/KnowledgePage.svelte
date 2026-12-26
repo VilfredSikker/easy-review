@@ -30,12 +30,17 @@
 
   let form = $state<{ kind: "new" } | { kind: "edit"; id: string } | null>(null);
   let busy = $state(false);
-  let failure = $state<string | null>(null);
 
   const docs = $derived(knowledge ? shownDocs(knowledge.docs, filter) : []);
   const selected = $derived(selectedDoc(docs, docId));
   const proposals = $derived(knowledge ? proposedDocs(knowledge) : []);
   const editing = $derived(form?.kind === "edit" && form.id === selected?.id ? selected : null);
+  const selectedId = $derived(selected?.id);
+  let failure = $derived.by<string | null>(() => {
+    void selectedId;
+    void form;
+    return null;
+  });
 
   async function run(command: () => Promise<string | null>): Promise<boolean> {
     busy = true;

@@ -171,6 +171,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   }
 
   function markChecked(id: string | undefined) {
+    if (refuse) throw Object.assign(new Error("ledger knowledge refused"), { kind: "internal" });
     const doc = knowledge?.docs.find((row) => row.id === id);
     if (doc) Object.assign(doc, { freshness: "current", changedPct: 0, newFiles: [], mostChanged: [] });
     const changed = [bump(knowledgeKey)];
@@ -193,6 +194,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
   Object.assign(window, {
     __fakeBackend: state,
     __fakeControl: control,
+    __fakePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
