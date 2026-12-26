@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { PageView, TabSummary } from "../pageTypes";
 import {
-  ReviewPageMemory,
   ReviewPageSwitch,
   SETTLED_ASK_GRACE_MS,
   currentReviewPage,
@@ -103,9 +102,9 @@ describe("reviewPageAvailable", () => {
     expect(reviewPageAvailable("tour", null)).toBe(true);
   });
 
-  it("hides Overview until a page that renders it has registered", () => {
-    expect(reviewPageAvailable("overview", snap().features)).toBe(false);
-    expect(reviewPageAvailable("overview", snap().features, true)).toBe(true);
+  it("always offers the Overview, which is a page of its own", () => {
+    expect(reviewPageAvailable("overview", snap().features)).toBe(true);
+    expect(reviewPageAvailable("overview", null)).toBe(true);
   });
 });
 
@@ -128,72 +127,19 @@ describe("reviewPageTabKey", () => {
   });
 });
 
-describe("ReviewPageMemory", () => {
-  it("opens a tab on its first visit on the Overview", () => {
-    const m = new ReviewPageMemory();
-    expect(m.follow("a", "diff")).toBe("overview");
-    expect(m.follow("b", "diff")).toBe("overview");
-  });
-
-  it("keeps Diff for a first visit while the Overview is unavailable, then defaults later", () => {
-    const m = new ReviewPageMemory();
-    expect(m.follow("a", "diff", false)).toBeNull();
-    expect(m.follow("b", "diff", false)).toBeNull();
-    expect(m.follow("c", "diff", true)).toBe("overview");
-  });
-
-  it("restores the page a visited tab was left on", () => {
-    const m = new ReviewPageMemory();
-    m.follow("a", "overview");
-    // Reader moves to Diff on a, then opens b and leaves it on Overview.
-    expect(m.follow("b", "diff")).toBe("overview");
-    expect(m.follow("a", "overview")).toBe("diff");
-    expect(m.follow("b", "diff")).toBe("overview");
-  });
-
-  it("does not bring the Overview back once a tab is left on Tour or Diff", () => {
-    const m = new ReviewPageMemory();
-    m.follow("a", "overview");
-    expect(m.follow("b", "overview")).toBeNull();
-    // Reader switches b to Diff, then goes back to a and returns to b.
-    expect(m.follow("a", "diff")).toBe("overview");
-    expect(m.follow("b", "overview")).toBe("diff");
-  });
-
-  it("leaves a non-review main view open across tab switches", () => {
-    const m = new ReviewPageMemory();
-    m.follow("a", "overview");
-    expect(m.follow("b", "settings")).toBeNull();
-    expect(m.follow("a", "inbox")).toBeNull();
-  });
-
-  it("does nothing while the tab stays the same", () => {
-    const m = new ReviewPageMemory();
-    m.follow("a", "overview");
-    expect(m.follow("a", "diff")).toBeNull();
-  });
-});
-
 describe("reviewLayers", () => {
-  it("keeps the diff mounted under the Overview", () => {
-    expect(reviewLayers("overview", false)).toEqual({ diff: "hidden", overview: "shown", waiting: false });
-    expect(reviewLayers("overview", true)).toEqual({ diff: "hidden", overview: "shown", waiting: false });
+  it("keeps the diff mounted and hidden under the Overview page", () => {
+    expect(reviewLayers("overview")).toEqual({ diff: "hidden", waiting: false });
+    expect(reviewLayers("overview", true)).toEqual({ diff: "hidden", waiting: false });
   });
 
-  it("mounts the Overview behind the diff only once it has been visited", () => {
-    expect(reviewLayers("diff", false)).toEqual({ diff: "shown", overview: "absent", waiting: false });
-    expect(reviewLayers("diff", true)).toEqual({ diff: "shown", overview: "hidden", waiting: false });
+  it("shows the diff on Tour and Diff", () => {
+    expect(reviewLayers("diff")).toEqual({ diff: "shown", waiting: false });
+    expect(reviewLayers("tour")).toEqual({ diff: "shown", waiting: false });
   });
 
   it("hides the diff while the asked page has not painted", () => {
-    expect(reviewLayers("diff", true, true)).toEqual({ diff: "hidden", overview: "hidden", waiting: true });
-    expect(reviewLayers("overview", true, true)).toEqual({ diff: "hidden", overview: "shown", waiting: false });
-  });
-
-  it("unmounts both under a page that replaces the review", () => {
-    for (const view of ["settings", "inbox", "export-review", "agent-output"] as const) {
-      expect(reviewLayers(view, true)).toEqual({ diff: "absent", overview: "absent", waiting: false });
-    }
+    expect(reviewLayers("diff", true)).toEqual({ diff: "hidden", waiting: true });
   });
 });
 

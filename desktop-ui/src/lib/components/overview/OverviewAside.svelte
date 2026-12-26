@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -21,8 +22,10 @@
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
   import { olderApprovalNote } from "$lib/reviewerComments";
   import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
-  import { overviewSectionId } from "./overviewNav";
+  import { overviewSectionId } from "./overviewSection";
   import OverviewSection from "./OverviewSection.svelte";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     snapshot?: PageView | null;
@@ -212,7 +215,7 @@
               type="button"
               class="-mx-1.5 grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2 rounded-[5px] px-1.5 py-[3px] text-left text-[12px] hover:bg-hover"
               title="{file.path} · ⌘-click to open the source"
-              onclick={(e) => void openOverviewFile(file.path, e)}
+              onclick={(e) => void openOverviewFile(diffLists, file.path, e)}
             >
               <span class="mono rounded border border-hairline text-center text-[9px] leading-[14px] text-fg-3">{file.lang}</span>
               <span class="truncate {file.reviewed ? 'text-fg-3 line-through' : ''}">{file.name}</span>

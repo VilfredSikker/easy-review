@@ -1,4 +1,9 @@
 import { createContext } from "svelte";
+import type { Resource } from "$lib/protocol/generated/Resource";
+import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
+import type { TabRow } from "$lib/protocol/generated/TabRow";
+import type { Tabs } from "$lib/protocol/generated/Tabs";
+import type { Versioned } from "$lib/protocol/generated/Versioned";
 import {
   href,
   isReviewPage,
@@ -9,6 +14,7 @@ import {
   type RepoPage,
   type Resolve,
   type ReviewPageName,
+  type TabRoute,
 } from "./routes";
 
 export interface NavigatorPage {
@@ -23,6 +29,7 @@ export interface NavigatorDeps {
   preloadCode: (url: string) => Promise<unknown>;
   afterNavigate: (callback: () => void) => void;
   resolve: Resolve;
+  tabs?: () => Tabs | null;
 }
 
 export interface Navigator {
@@ -35,9 +42,15 @@ export interface Navigator {
   record(route: AppRoute, tabIdentity?: string): void;
   lastPage(tabIdentity: string): ReviewPageName;
   lastRepoPage(project: string): RepoPage;
+  tabRoute(row: TabRow): TabRoute;
 }
 
 export const [getNavigator, setNavigator] = createContext<Navigator>();
+
+export function tabIdentity(row: TabRow): string {
+  const kind = row.kind === "local_pr" ? "local_branch" : row.kind;
+  return `${row.repo_root}|${kind}|${row.pr_number ?? row.branch ?? ""}`;
+}
 
 type Area = "settings" | "inbox" | "repo" | "log" | "export" | "agent-output";
 
@@ -80,6 +93,19 @@ class AreaMemory {
   }
 }
 
+export function heldTabs(resources: { get: (key: ResourceKey) => Versioned<Resource> | undefined }): Tabs | null {
+  const held = resources.get({ kind: "tabs" })?.value;
+  return held?.kind === "tabs" ? held : null;
+}
+
+export function openTabAt(nav: Navigator, tabs: Tabs | null, idx: number): void {
+  const row = tabs?.tabs[idx];
+  if (!row) return;
+  const route = nav.current;
+  if (route && isTabRoute(route) && route.tab === row.key) return;
+  void nav.go(nav.tabRoute(row));
+}
+
 export function createNavigator(deps: NavigatorDeps): Navigator {
   const areas = new AreaMemory();
   const tabPages = new Map<string, ReviewPageName>();
@@ -88,6 +114,21 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
   const pathOf = (route: AppRoute) => href(route, deps.resolve);
   const go = async (route: AppRoute, options: { replace?: boolean } = {}) => {
     await deps.goto(pathOf(route), { replace: options.replace ?? false });
+  };
+  const lastPage = (identity: string) => tabPages.get(identity) ?? "overview";
+  const tabRoute = (row: TabRow): TabRoute => {
+    const route = current();
+    const kept = route && isTabRoute(route) && !isReviewPage(route.to) ? route.to : null;
+    return { to: kept ?? lastPage(tabIdentity(row)), tab: row.key };
+  };
+  const closed = (route: AppRoute) => {
+    const tabs = deps.tabs?.();
+    return !!tabs && isTabRoute(route) && !tabs.tabs.some((row) => row.key === route.tab);
+  };
+  const fallback = (): AppRoute => {
+    const tabs = deps.tabs?.();
+    const row = tabs?.tabs.find((tab) => tab.key === tabs.active);
+    return row ? { to: lastPage(tabIdentity(row)), tab: row.key } : { to: "home" };
   };
 
   return {
@@ -99,18 +140,20 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
     async leave() {
       const route = current();
       if (!route || areaOf(route) === null) return;
-      await go(areas.exitFrom(route) ?? { to: "home" });
+      const from = areas.exitFrom(route);
+      await go(from && !closed(from) ? from : fallback());
     },
     async preload(route) {
       await deps.preloadCode(pathOf(route));
     },
     afterNavigate: (callback) => deps.afterNavigate(callback),
-    record(route, tabIdentity) {
+    record(route, identity) {
       areas.visit(route);
-      if (tabIdentity !== undefined && isReviewPage(route.to)) tabPages.set(tabIdentity, route.to);
+      if (identity !== undefined && isReviewPage(route.to)) tabPages.set(identity, route.to);
       if (route.to === "repo" && route.page) repoPages.set(route.project, route.page);
     },
-    lastPage: (tabIdentity) => tabPages.get(tabIdentity) ?? "overview",
+    lastPage,
     lastRepoPage: (project) => repoPages.get(project) ?? "overview",
+    tabRoute,
   };
 }

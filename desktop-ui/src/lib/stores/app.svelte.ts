@@ -19,8 +19,6 @@ import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
 import { pageView } from "./pageView.svelte";
 import { rightRail } from "./rightRail.svelte";
-import { reviewPageIsAvailable } from "./reviewPageAvailability.svelte";
-import { ReviewPageMemory, reviewPageTabKey } from "./reviewPageModel";
 import {
   HIDE_REVIEWED_KEY,
   LINE_NUMBERS_KEY,
@@ -131,7 +129,6 @@ class AppStore {
   set mainView(mode: MainViewMode) {
     this.view.current = mode;
   }
-  private reviewPages = new ReviewPageMemory();
   /** The review view the page showed last, so a switch resets the AI filter once. */
   private shownIdentity: string | null = null;
 
@@ -306,8 +303,6 @@ class AppStore {
   }
 
   followView(view: PageView | null): void {
-    const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPageIsAvailable("overview"));
-    if (next) this.view.follow(next);
     const identity = view && viewIdentity(view);
     if (identity !== this.shownIdentity) {
       if (this.shownIdentity !== null) aiReviewFilter.reset();

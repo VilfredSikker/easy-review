@@ -4,11 +4,10 @@ import type { Project } from "$lib/protocol/generated/Project";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { shownPage } from "$lib/repoHomeModel";
-import type { Navigator } from "./navigator";
+import { tabIdentity, type Navigator } from "./navigator";
 import { isTabRoute, type AppRoute, type RepoRoute, type TabRoute } from "./routes";
 
 export interface FollowerDeps {
@@ -16,12 +15,6 @@ export interface FollowerDeps {
   resources: { load: (key: ResourceKey) => Promise<Resource | undefined> };
   send: (command: Command) => Promise<Ack>;
   toasts: { error: (message: string) => void };
-  served: (route: AppRoute) => boolean;
-}
-
-export function tabIdentity(row: TabRow): string {
-  const kind = row.kind === "local_pr" ? "local_branch" : row.kind;
-  return `${row.repo_root}|${kind}|${row.pr_number ?? row.branch ?? ""}`;
 }
 
 function tabsVersion(ack: Ack): number {
@@ -87,11 +80,16 @@ export class RouteFollower {
     if (!route) return;
     const row = tabs.tabs.find((tab) => tab.key === tabs.active);
     if (route.to === "welcome") {
-      if (row) void this.redirect({ to: this.deps.nav.lastPage(tabIdentity(row)), tab: row.key });
+      if (row) void this.redirect(this.deps.nav.tabRoute(row));
       return;
     }
     if (!isTabRoute(route) || route.tab === tabs.active) return;
-    void this.redirect(row ? { to: route.to, tab: row.key } : { to: "welcome" });
+    if (!row) {
+      void this.redirect({ to: "welcome" });
+      return;
+    }
+    const shownOpen = tabs.tabs.some((tab) => tab.key === route.tab);
+    void this.deps.nav.go(this.deps.nav.tabRoute(row), { replace: !shownOpen });
   }
 
   private release(): void {
@@ -129,10 +127,10 @@ export class RouteFollower {
       return;
     }
     this.deps.nav.record(route, tabIdentity(row));
-    if (tabs.active !== route.tab) await this.select(route.tab);
+    if (tabs.active !== route.tab) await this.select(route.tab, turn);
   }
 
-  private async select(tab: TabKey): Promise<void> {
+  private async select(tab: TabKey, turn: number): Promise<void> {
     this.pending = tab;
     this.selectedAt = null;
     this.held = null;
@@ -147,7 +145,7 @@ export class RouteFollower {
       this.pending = null;
       this.selectedAt = null;
       this.deps.toasts.error(`The tab did not open: ${message(e)}`);
-      await this.redirect({ to: "home" });
+      if (turn === this.turn) await this.redirect({ to: "home" });
     }
   }
 
@@ -183,7 +181,7 @@ export class RouteFollower {
       await this.redirect({ to: "welcome" });
       return;
     }
-    await this.redirect({ to: this.deps.nav.lastPage(tabIdentity(row)), tab: row.key });
+    await this.redirect(this.deps.nav.tabRoute(row));
   }
 
   private async fromWelcome(route: AppRoute, turn: number): Promise<void> {
@@ -191,7 +189,7 @@ export class RouteFollower {
     const tabs = await this.tabs();
     if (turn !== this.turn || !tabs) return;
     const row = tabs.tabs.find((tab) => tab.key === tabs.active);
-    if (row) await this.redirect({ to: this.deps.nav.lastPage(tabIdentity(row)), tab: row.key });
+    if (row) await this.redirect(this.deps.nav.tabRoute(row));
   }
 
   private async gone(toast: string): Promise<void> {
@@ -200,6 +198,6 @@ export class RouteFollower {
   }
 
   private async redirect(route: AppRoute): Promise<void> {
-    if (this.deps.served(route)) await this.deps.nav.go(route, { replace: true });
+    await this.deps.nav.go(route, { replace: true });
   }
 }

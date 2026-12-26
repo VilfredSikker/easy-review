@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { navigateToThread } from "$lib/dom";
@@ -15,6 +16,8 @@
     type ReviewerEntry,
   } from "$lib/reviewerComments";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     reviewer: GhReviewerSummary;
@@ -80,7 +83,7 @@
     }
     if (!thread) return;
     app.setMainView("diff");
-    void navigateToThread(thread);
+    void navigateToThread(thread, diffLists);
   }
 
   function showInPanel() {

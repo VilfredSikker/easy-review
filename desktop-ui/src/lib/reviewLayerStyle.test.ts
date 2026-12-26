@@ -6,7 +6,7 @@ import { HIDDEN_LAYER_STYLE, hiddenLayerStyle, tourTreeStyle } from "./reviewLay
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = readFileSync(join(here, "components", "shell", "ReviewArea.svelte"), "utf8");
-const layout = readFileSync(join(here, "..", "routes", "+layout.svelte"), "utf8");
+const layout = readFileSync(join(here, "components", "shell", "RightPanelHost.svelte"), "utf8");
 
 describe("hidden review layer", () => {
   it("skips layout and paint of the hidden layer and keeps visibility as the fallback", () => {
@@ -16,9 +16,9 @@ describe("hidden review layer", () => {
     expect(hiddenLayerStyle(false)).toBeUndefined();
   });
 
-  it("is what both review layers in the shell use", () => {
+  it("is what the diff layer under the Overview page uses", () => {
     expect(app).not.toContain("class:invisible={hidden}");
-    expect(app.match(/style=\{hiddenLayerStyle\(hidden\)\}/g)?.length).toBe(2);
+    expect(app.match(/style=\{hiddenLayerStyle\(hidden\)\}/g)?.length).toBe(1);
   });
 });
 

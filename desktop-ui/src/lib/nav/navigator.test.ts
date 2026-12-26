@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import type { TabRow } from "$lib/protocol/generated/TabRow";
+import type { Tabs } from "$lib/protocol/generated/Tabs";
+import { openTabAt, tabIdentity } from "./navigator";
 import { fakeHistory } from "./testSupport";
 import type { AppRoute } from "./routes";
 
@@ -100,5 +103,49 @@ describe("Navigator", () => {
     visit(h, { to: "repo", project: "ledger" });
     expect(h.nav.lastRepoPage("ledger")).toBe("activity");
     expect(h.nav.lastRepoPage("northwind")).toBe("setup");
+  });
+
+  it("leaves to the active tab's last page when the tab the reader came from has closed", async () => {
+    const row = (key: number): TabRow => ({
+      key, kind: "local_pr", label: `ledger ${key}`, repo_root: "/home/dev/ledger", branch: "feature/invoices",
+      pr_number: 40 + key, remote: "northwind/ledger", live_branch: null, change_token: "t",
+    });
+    let tabs: Tabs = { tabs: [row(1), row(2)], active: 1 };
+    const h = fakeHistory(() => tabs);
+    visit(h, { to: "diff", tab: 2 }, tabIdentity(row(2)));
+    visit(h, { to: "tour", tab: 1 }, tabIdentity(row(1)));
+    visit(h, { to: "settings" });
+    tabs = { tabs: [row(2)], active: 2 };
+    expect(await leaves(h)).toBe("/pr/2/diff");
+  });
+
+  it("builds a tab's route on its last review page, keeping the Log, Export or Agent output page", () => {
+    const row: TabRow = {
+      key: 3, kind: "branch", label: "northwind ledger", repo_root: "/northwind", branch: "ledger", pr_number: null,
+      remote: null, live_branch: null, change_token: "t3",
+    };
+    const h = fakeHistory();
+    visit(h, { to: "tour", tab: 3 }, tabIdentity(row));
+    visit(h, { to: "settings" });
+    expect(h.nav.tabRoute(row)).toEqual({ to: "tour", tab: 3 });
+    visit(h, { to: "export", tab: 1 });
+    expect(h.nav.tabRoute(row)).toEqual({ to: "export", tab: 3 });
+  });
+
+  it("opens a strip tab with a push to its last page, and stays put on the tab already shown", () => {
+    const row = (key: number): TabRow => ({
+      key, kind: "branch", label: `northwind ${key}`, repo_root: "/northwind", branch: `b${key}`, pr_number: null,
+      remote: null, live_branch: null, change_token: "t",
+    });
+    const tabs: Tabs = { tabs: [row(1), row(2)], active: 1 };
+    const h = fakeHistory(() => tabs);
+    visit(h, { to: "diff", tab: 2 }, tabIdentity(row(2)));
+    visit(h, { to: "settings" });
+    openTabAt(h.nav, tabs, 1);
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: false });
+    const before = h.gone.length;
+    openTabAt(h.nav, tabs, 1);
+    openTabAt(h.nav, tabs, 5);
+    expect(h.gone.length).toBe(before);
   });
 });

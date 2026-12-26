@@ -5,8 +5,7 @@ import type { MainViewMode } from "$lib/viewMode";
  * second click on Inbox undoes the click that opened it. With nothing to go
  * back to it falls back to the review's first page.
  */
-export function inboxReturnView(before: MainViewMode | null, overviewAvailable: boolean): MainViewMode {
-  if (before === "overview" && !overviewAvailable) return "diff";
+export function inboxReturnView(before: MainViewMode | null): MainViewMode {
   if (before && before !== "inbox") return before;
-  return overviewAvailable ? "overview" : "diff";
+  return "overview";
 }

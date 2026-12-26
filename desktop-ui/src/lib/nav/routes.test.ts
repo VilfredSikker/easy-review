@@ -17,6 +17,7 @@ const variants: AppRoute[] = [
   ...TAB_PAGES.map((to): AppRoute => ({ to, tab: 7 })),
   { to: "diff", tab: 7, file: AWKWARD },
   { to: "tour", tab: 7, pillar: "billing #2 & %" },
+  { to: "overview", tab: 7, section: "diagrams" },
   { to: "repo", project: PROJECT },
   ...REPO_PAGES.map((page): AppRoute => ({ to: "repo", project: "northwind/ledger", page })),
   { to: "repo", project: PROJECT, page: "architecture", part: AWKWARD },
@@ -45,6 +46,7 @@ describe("route round trip", () => {
   it("builds readable paths", () => {
     expect(href({ to: "home" }, resolve_route)).toBe("/");
     expect(href({ to: "diff", tab: 3 }, resolve_route)).toBe("/pr/3/diff");
+    expect(href({ to: "overview", tab: 3, section: "branch" }, resolve_route)).toBe("/pr/3/overview?section=branch");
     expect(href({ to: "settings" }, resolve_route)).toBe("/settings");
     expect(href({ to: "repo", project: "northwind/ledger", page: "setup" }, resolve_route)).toBe(
       "/repo/northwind%2Fledger/setup",
