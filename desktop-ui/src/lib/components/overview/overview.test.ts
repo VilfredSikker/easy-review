@@ -288,12 +288,4 @@ describe("overview section jumps with the rail collapsed", () => {
     expect(overviewSectionInAside("triage")).toBe(false);
     expect(overviewSectionInAside("diagrams")).toBe(false);
   });
-
-  it("expands the rail before waiting for an aside section to render", () => {
-    const src = read("overviewNav.ts");
-    const fn = src.slice(src.indexOf("export async function showOverviewSection"), src.indexOf("export function showDiagrams"));
-    const expand = fn.indexOf("if (overviewSectionInAside(section)) rightRail.expand();");
-    expect(expand).toBeGreaterThan(-1);
-    expect(expand).toBeLessThan(fn.indexOf("await tick();"));
-  });
 });

@@ -22,7 +22,7 @@
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
   import { olderApprovalNote } from "$lib/reviewerComments";
   import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
-  import { overviewSectionId } from "./overviewNav";
+  import { overviewSectionId } from "./overviewSection";
   import OverviewSection from "./OverviewSection.svelte";
 
   const diffLists = getDiffLists();

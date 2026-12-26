@@ -3,12 +3,12 @@ import { inboxReturnView } from "./inboxNav";
 
 describe("inboxReturnView", () => {
   it("goes back to the view the Inbox was opened from", () => {
-    expect(inboxReturnView("diff", true)).toBe("diff");
-    expect(inboxReturnView("settings", true)).toBe("settings");
+    expect(inboxReturnView("diff")).toBe("diff");
+    expect(inboxReturnView("settings")).toBe("settings");
+    expect(inboxReturnView("overview")).toBe("overview");
   });
-  it("falls back to the Overview, or the Diff when the Overview is unavailable", () => {
-    expect(inboxReturnView(null, true)).toBe("overview");
-    expect(inboxReturnView("inbox", false)).toBe("diff");
-    expect(inboxReturnView("overview", false)).toBe("diff");
+  it("falls back to the Overview", () => {
+    expect(inboxReturnView(null)).toBe("overview");
+    expect(inboxReturnView("inbox")).toBe("overview");
   });
 });

@@ -19,7 +19,6 @@ const state = {
   terminalOpen: false,
   modalOpen: false,
   focusedField: false,
-  overviewRendered: false,
   arenaOverlayOpen: false,
   inTour: false,
   annotateMode: false,
@@ -173,7 +172,7 @@ mock.module("./reviewPage.svelte", () => ({
     get current() {
       return state.inTour ? "tour" : "diff";
     },
-    available: (page: string) => page !== "overview" || state.overviewRendered,
+    available: () => true,
     show: (page: string) => calls.push(`reviewPage.show:${page}`),
   },
 }));
@@ -527,16 +526,10 @@ describe("bare keys", () => {
   });
 
   it("1, 2 and 3 pick Overview, Tour and Diff", () => {
-    state.overviewRendered = true;
     expect(press({ key: "1" })).toEqual({ calls: ["reviewPage.show:overview"], prevented: true });
     expect(press({ key: "2" })).toEqual({ calls: ["reviewPage.show:tour"], prevented: true });
     expect(press({ key: "3" })).toEqual({ calls: ["reviewPage.show:diff"], prevented: true });
     expect(press({ key: "4" })).toEqual({ calls: [], prevented: false });
-  });
-
-  it("1 does nothing while no Overview page is registered", () => {
-    expect(press({ key: "1" })).toEqual({ calls: [], prevented: false });
-    expect(press({ key: "2" }).calls).toEqual(["reviewPage.show:tour"]);
   });
 
   it("leave digits to fields and modals, and Cmd+digit to tab selection", () => {
@@ -548,7 +541,6 @@ describe("bare keys", () => {
 
   it("leave j/k and page digits to the arena overlay while it is open", () => {
     state.arenaOverlayOpen = true;
-    state.overviewRendered = true;
     expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "k" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "1" })).toEqual({ calls: [], prevented: false });

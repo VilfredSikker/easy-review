@@ -30,6 +30,7 @@
   import { watchPageFocus } from "$lib/pageFocus";
   import { createNavigator, heldTabs, openTabAt, setNavigator, type NavigatorDeps } from "$lib/nav/navigator";
   import { RouteFollower } from "$lib/nav/routeFollower";
+  import { ScrollMemory, setScrollMemory } from "$lib/nav/scrollMemory";
   import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
   import { createViewRouter, routeShowsBrowser, viewOfRoute } from "$lib/nav/viewRouter";
   import { createBackend, setBackend } from "$lib/backend/backend";
@@ -89,6 +90,7 @@
     }),
   );
   const slots = setShellSlots(new ShellSlots());
+  setScrollMemory(new ScrollMemory());
   const openTab = (idx: number) => openTabAt(nav, shownTabs(), idx);
   const follower = new RouteFollower({
     nav,

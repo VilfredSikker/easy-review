@@ -9,6 +9,7 @@ export interface TabRoute {
   tab: TabKey;
   file?: string;
   pillar?: string;
+  section?: string;
 }
 
 export interface RepoRoute {
@@ -101,7 +102,11 @@ function withQuery(path: string, query: Record<string, string | undefined>): str
 export function href(route: AppRoute, resolve: Resolve): string {
   const id = routeIdOf(route);
   if (isTabRoute(route)) {
-    return withQuery(resolve(id, { tab: String(route.tab) }), { file: route.file, pillar: route.pillar });
+    return withQuery(resolve(id, { tab: String(route.tab) }), {
+      file: route.file,
+      pillar: route.pillar,
+      section: route.section,
+    });
   }
   if (route.to === "repo") {
     const part = route.page === "architecture" ? route.part : undefined;
@@ -123,6 +128,7 @@ function parseTabRoute(to: TabPage, { params, url }: LocationParts): AppRoute | 
     tab: Number(params.tab),
     ...optional("file", url.searchParams.get("file")),
     ...optional("pillar", url.searchParams.get("pillar")),
+    ...optional("section", url.searchParams.get("section")),
   };
 }
 

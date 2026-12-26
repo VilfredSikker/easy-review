@@ -210,6 +210,12 @@ export function installFakeBackend(scenario: FakeScenario): void {
       if (state.active === from) state.active = to;
       push([bump({ kind: "tabs" })]);
     },
+    __fakeServiceOpen: (key: number) => {
+      if (!tabKeys.includes(key)) tabKeys.push(key);
+      state.modes[key] = startMode(key);
+      state.active = key;
+      push([bump({ kind: "tabs" })]);
+    },
     __fakeServiceChange: (kind: string, tab?: number) => push([bump(tab === undefined ? { kind } : { kind, tab })]),
     __TAURI_INTERNALS__: {
       transformCallback(cb: Handler) {

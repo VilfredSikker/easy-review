@@ -1,12 +1,9 @@
 import type { ClientInit } from "@sveltejs/kit/hooks";
-import { reviewPage } from "$lib/stores/reviewPage.svelte";
 import "$lib/stores/projectsResource.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
 import { applyGithubCallLog } from "$lib/githubUsage";
 import { formatConsoleArgs } from "$lib/consoleFormat";
 import { installBootLog, type BootLevel } from "$lib/devlog/bootLog";
-
-reviewPage.registerOverview();
 
 export const init: ClientInit = () => {
   attachConsole().catch(() => {});

@@ -19,7 +19,6 @@ import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
 import { pageView } from "./pageView.svelte";
 import { rightRail } from "./rightRail.svelte";
-import { reviewPageTabKey } from "./reviewPageModel";
 import {
   HIDE_REVIEWED_KEY,
   LINE_NUMBERS_KEY,
@@ -304,7 +303,6 @@ class AppStore {
   }
 
   followView(view: PageView | null): void {
-    this.view.followTab(reviewPageTabKey(view));
     const identity = view && viewIdentity(view);
     if (identity !== this.shownIdentity) {
       if (this.shownIdentity !== null) aiReviewFilter.reset();
