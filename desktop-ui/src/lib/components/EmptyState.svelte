@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings as openSettingsPage } from "$lib/nav/entryPoints";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -8,12 +10,15 @@
   import { openExternalUrl } from "$lib/openExternalUrl";
   import AppMark from "$lib/components/AppMark.svelte";
 
+  const nav = getNavigator();
+
   interface Props {
     /** When true, render as a dismissible layer over an active review. */
     overlay?: boolean;
+    inShell?: boolean;
   }
 
-  const { overlay = false }: Props = $props();
+  const { overlay = false, inShell = false }: Props = $props();
 
   let prUrl = $state("");
   let prUrlInput: HTMLInputElement | null = $state(null);
@@ -68,12 +73,12 @@
   }
 
   function openSettings() {
-    app.setMainView("settings");
+    void openSettingsPage(nav);
     app.showEmptyState = false;
   }
 
   function openUninstall() {
-    app.openSettings("uninstall");
+    void openSettingsPage(nav, "uninstall");
     app.showEmptyState = false;
   }
 
@@ -83,16 +88,19 @@
     }
   }
 
-  const rootClass = $derived(
-    overlay
-      ? "h-full flex flex-col bg-bg text-fg"
-      : "h-screen flex flex-col bg-bg text-fg",
-  );
+  function rootClassFor(): string {
+    if (overlay) return "h-full flex flex-col bg-bg text-fg";
+    if (inShell) return "h-full flex flex-1 flex-col min-w-0 bg-bg text-fg";
+    return "h-screen flex flex-col bg-bg text-fg";
+  }
+
+  const rootClass = $derived(rootClassFor());
 </script>
 
 <svelte:window onkeydown={dismiss} />
 
-<div class={rootClass}>
+<div class={rootClass} data-testid="welcome">
+  {#if !inShell}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header
     class="titlebar-drag h-11 px-4 border-b border-hairline bg-ink-870 flex items-center gap-2 shrink-0"
@@ -112,6 +120,7 @@
       </button>
     {/if}
   </header>
+  {/if}
 
   <div class="flex flex-1 min-h-0">
     <aside class="w-60 shrink-0 bg-surface border-r border-hairline p-3">

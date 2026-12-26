@@ -1,6 +1,6 @@
 import { isLineExpanded, NO_EXPANDED_LINES, withExpandedLine, type ExpandedLineMap } from "$lib/expandedLines";
 
-class ExpandedLines {
+export class ExpandedLines {
   #lines = $state.raw<ExpandedLineMap>(NO_EXPANDED_LINES);
   #lastId = 0;
 
@@ -20,5 +20,3 @@ class ExpandedLines {
     this.#lines = NO_EXPANDED_LINES;
   }
 }
-
-export const expandedLines = new ExpandedLines();

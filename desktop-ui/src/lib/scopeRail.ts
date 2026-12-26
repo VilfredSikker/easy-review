@@ -1,4 +1,5 @@
 import type { PageView, CommitSummary } from "./pageTypes";
+import { diffSourceOf } from "./diffSource";
 
 export type DiffModeName = PageView["mode"];
 export type LocalScope = "branch" | "unstaged" | "staged";
@@ -25,13 +26,13 @@ export function localScopes({ remote, readOnly, features }: LocalScopeInputs): L
 /** The segment button a mode lights. A commit picked from the branch's list,
  *  and the Tour, are still the local branch view. */
 export function pressedScope(mode: DiffModeName): LocalScope | null {
-  switch (mode) {
+  const source = diffSourceOf(mode, undefined);
+  switch (source) {
     case "unstaged":
     case "staged":
-      return mode;
+      return source;
     case "branch":
     case "history":
-    case "tour":
       return "branch";
     default:
       return null;
@@ -50,9 +51,9 @@ export function viewIsPr(
   remote: boolean,
   lastSourceWasPr: boolean,
 ): boolean {
-  if (remote || mode === "pr") return true;
-  if (mode === "tour") return tourScope === "pr";
-  if (mode === "history") return lastSourceWasPr;
+  const source = diffSourceOf(mode, tourScope);
+  if (remote || source === "pr") return true;
+  if (source === "history") return lastSourceWasPr;
   return false;
 }
 
@@ -75,8 +76,6 @@ export function footerScopeLabel(
       return "Conflicts";
     case "hidden":
       return "Hidden";
-    case "tour":
-      return isPr ? "Tour · PR Diff" : "Tour · Local branch";
     default:
       return isPr ? "PR Diff" : "Local branch";
   }

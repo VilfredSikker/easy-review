@@ -1,7 +1,22 @@
+import { plugin } from "bun";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { diffNav, type DiffNavigator } from "./diffNav.svelte";
+import { compileModule } from "svelte/compiler";
+import type { DiffNavigator } from "./diffNav.svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import type { FileView } from "$lib/pageTypes";
+
+plugin({
+  name: "diff-nav-runes",
+  setup(build) {
+    build.onLoad({ filter: /src\/lib\/stores\/diffNav\.svelte\.ts$/ }, async ({ path }) => {
+      const ts = await Bun.file(path).text();
+      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+      return { contents: compileModule(js, { generate: "client", filename: path }).js.code, loader: "js" };
+    });
+  },
+});
+
+const { DiffNavStore } = await import("./diffNav.svelte");
 
 function makeFile(path: string, overrides: Partial<FileView> = {}): FileView {
   return {
@@ -44,10 +59,11 @@ interface DocStub {
 }
 
 let origDocument: unknown;
+let diffNav = new DiffNavStore();
 
 beforeEach(() => {
   origDocument = (globalThis as { document?: unknown }).document;
-  diffNav.unregister();
+  diffNav = new DiffNavStore();
 });
 
 afterEach(() => {
@@ -56,7 +72,6 @@ afterEach(() => {
   } else {
     (globalThis as { document?: unknown }).document = origDocument;
   }
-  diffNav.unregister();
 });
 
 function installDocStub(): DocStub {
@@ -72,6 +87,26 @@ function installDocStub(): DocStub {
 }
 
 describe("diffNav store", () => {
+  it("keeps the shown list's navigator when a hidden list unregisters its own", () => {
+    const list = (path: string): DiffNavigator => ({
+      scrollToRow: () => {},
+      scrollToEdge: () => {},
+      scrollAfterCollapse: async () => {},
+      requestFileContent: async () => {},
+      getModel: () => null,
+      getFiles: () => [makeFile(path)],
+      getVisibleFilePath: () => path,
+    });
+    const tour = list("src/ledger/post.js");
+    const diff = list("src/ledger/balance.js");
+    diffNav.register(tour);
+    diffNav.register(diff);
+    diffNav.unregister(tour);
+    expect(diffNav.visibleFilePath()).toBe("src/ledger/balance.js");
+    diffNav.unregister(diff);
+    expect(diffNav.visibleFilePath()).toBeNull();
+  });
+
   it("scrollToFile with no registered navigator is a silent no-op", async () => {
     const doc = installDocStub();
     await expect(diffNav.scrollToFile("a.ts")).resolves.toBeUndefined();
@@ -274,5 +309,47 @@ describe("Tour pillars", () => {
     expect(diffNav.scrollToNextPillar()).toBe(false);
     expect(diffNav.drawnFilePaths()).toEqual([]);
     expect(diffNav.visibleFilePath()).toBeNull();
+  });
+});
+
+describe("the pending ?file= target", () => {
+  it("is taken once, and not again for a value the list already acted on", () => {
+    const nav = new DiffNavStore();
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    expect(nav.pendingFile).toEqual({ tab: 1, path: "src/ledger/posting.ts" });
+    nav.pendingFile = null;
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    expect(nav.pendingFile).toBeNull();
+    nav.aimAtFile(2, "src/ledger/posting.ts");
+    expect(nav.pendingFile?.tab).toBe(2);
+  });
+
+  it("is not taken for a value the tree wrote, and a later jump clears it", async () => {
+    const nav = new DiffNavStore();
+    nav.wroteFile(1, "src/ledger/balance.ts");
+    nav.aimAtFile(1, "src/ledger/balance.ts");
+    expect(nav.pendingFile).toBeNull();
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    await nav.scrollToFile("src/ledger/balance.ts");
+    expect(nav.pendingFile).toBeNull();
+  });
+
+  it("lets the list let go of a file it was holding when a jump clears the target", async () => {
+    const nav = new DiffNavStore();
+    const releaseFile = mock(() => {});
+    nav.register({
+      scrollToRow: () => {},
+      scrollToEdge: () => {},
+      scrollAfterCollapse: async () => {},
+      requestFileContent: async () => {},
+      getModel: () => null,
+      getFiles: () => [],
+      releaseFile,
+    });
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    installDocStub();
+    await nav.scrollToFile("src/ledger/balance.ts");
+    expect(nav.pendingFile).toBeNull();
+    expect(releaseFile).toHaveBeenCalledTimes(1);
   });
 });

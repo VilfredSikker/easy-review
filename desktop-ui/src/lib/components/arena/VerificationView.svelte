@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { ArenaRunView } from "$lib/types/arena";
   import {
     VERDICT_LABEL,
@@ -28,6 +30,10 @@
   import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
   import VerificationFindingDetail from "$lib/components/arena/VerificationFindingDetail.svelte";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
 
   interface Props {
     snapshot: ArenaRunView;
@@ -225,7 +231,7 @@
         {excerpt}
         accepted={isAccepted(run, selected)}
         excluded={excluded.has(selected.id)}
-        onOpenInDiff={(p) => void arena.openFileInDiff(p)}
+        onOpenInDiff={(p) => void arena.openFileInDiff(nav, diffLists, p)}
         onKeepAnyway={access.keepAnyway ? (id) => void arena.keepAnyway(run.id, id) : undefined}
         onToggleExcluded={canAccept ? (id) => arena.toggleImportExcluded(run.id, id) : undefined}
       />

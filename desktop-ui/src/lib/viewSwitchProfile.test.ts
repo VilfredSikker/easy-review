@@ -31,7 +31,7 @@ describe("ViewSwitchTracker", () => {
     });
   });
 
-  it("reports a main view switch and marks a missing input", () => {
+  it("reports a page switch and marks a missing input", () => {
     const t = new ViewSwitchTracker();
     t.observe({ view: "overview", mode: "branch" }, 0);
     const change = t.observe({ view: "diff", mode: "branch" }, 12);

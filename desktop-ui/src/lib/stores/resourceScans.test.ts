@@ -7,7 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = join(here, "../..");
 const read = (path: string) => readFileSync(join(srcDir, path), "utf8");
 const APP_STORE = join("lib", "stores", "app.svelte.ts");
-const APP_ROOT = "App.svelte";
+const ROOT_LAYOUT = join("routes", "+layout.svelte");
 
 describe("resource source scans", () => {
   it("the tab strip reads its tabs from the adapter, not the snapshot", () => {
@@ -16,11 +16,34 @@ describe("resource source scans", () => {
     expect(strip).toContain("tabsResource.tabs");
   });
 
-  it("the page starts the resource store and no reader of a page snapshot", () => {
-    const root = read(APP_ROOT);
-    expect(root).toMatch(/void resources\.start\(\);/);
-    expect(root).toMatch(/resources\.stop\(\);/);
-    expect(root).not.toMatch(/legacySnapshot/);
+  it("the root layout creates, starts and sets the backend before the navigator, and stops it on destroy", () => {
+    const shell = read(ROOT_LAYOUT);
+    const order = [
+      "const backend = createBackend({",
+      "backend.start();",
+      "setBackend(backend);",
+      "createNavigator(",
+      "new RouteFollower(",
+      "onDestroy(() => {",
+      "backend.stop();",
+      "onMount(",
+    ].map((step) => shell.indexOf(step));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(shell).not.toMatch(/resources\.start|legacySnapshot/);
+  });
+
+  it("only the resource store's module constructs a ResourceStore", () => {
+    const constructs = readdirSync(srcDir, { recursive: true, encoding: "utf8" }).filter(
+      (f) =>
+        /\.(ts|svelte)$/.test(f) &&
+        !/\.test\.ts$/.test(f) &&
+        !/Fixture\.svelte\.ts$/.test(f) &&
+        /\bnew ResourceStore\(/.test(read(f)),
+    );
+    expect(constructs).toEqual([join("lib", "stores", "resourceStore.ts")]);
+    expect(read(join("lib", "stores", "resourceStore.ts")).match(/\bnew ResourceStore\(/g)).toHaveLength(1);
+    expect(read(join("lib", "backend", "backend.ts"))).not.toMatch(/\bnew ResourceStore\(/);
   });
 
   // Tab keys count from 1 in every backend process, so a stored key can name
@@ -38,14 +61,13 @@ describe("resource source scans", () => {
       importsResourceStore,
       importsTabs,
     ];
-    // App.svelte imports the store only to start and stop it, and the tabs
-    // adapter only to read its rows, which carry no key, so neither import
-    // counts there.
-    const clausesFor = (f: string) =>
-      f === APP_ROOT ? clauses.filter((c) => c !== importsTabs && c !== importsResourceStore) : clauses;
+    const clausesFor = (f: string) => {
+      if (f === ROOT_LAYOUT) return clauses.filter((c) => c !== importsResourceStore && c !== importsTabs);
+      return clauses;
+    };
     const holders = files.filter((f) => clauses.some((c) => c.test(read(f))));
     expect(holders).toContain(join("lib", "stores", "tabsAdapter.ts"));
-    expect(holders).toContain(APP_ROOT);
+    expect(holders).toContain(ROOT_LAYOUT);
     expect(
       files.filter((f) => {
         const text = read(f);
@@ -129,7 +151,7 @@ describe("resource source scans", () => {
       join("lib", "stores", "browserView.ts"),
       APP_STORE,
       join("lib", "contextIdentity.ts"),
-      join("lib", "stores", "reviewPageModel.ts"),
+      join("lib", "nav", "tabIdentity.ts"),
       join("lib", "prUrl.ts"),
       join("lib", "sidebarReads.ts"),
       join("lib", "annotationDraftCache.ts"),
@@ -187,24 +209,23 @@ describe("resource source scans", () => {
     expect(sources().filter((f) => f !== join("lib", "pageTypes.ts") && field.test(stripped(f)))).toEqual([]);
   });
 
-  it("App.svelte reads only the adapter's rows, and persists its two panel sizes only", () => {
-    const code = read(APP_ROOT)
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/[^\n]*/g, "");
+  it("the root layout reads only the adapter's rows and active tab, and persists its drawer height only", () => {
+    const code = stripped(ROOT_LAYOUT);
     expect(new Set(code.match(/\btabsResource\b(\.\w+)?/g))).toEqual(
       new Set(["tabsResource", "tabsResource.svelte", "tabsResource.tabs", "tabsResource.active"]),
     );
-    const keys = [...code.matchAll(/\blocalStorage\.(?:getItem|setItem)\(\s*([^,)\s]+)/g)].map((m) => m[1]);
-    expect(new Set(keys)).toEqual(new Set(["RIGHT_PANEL_STORAGE_KEY", "DRAWER_STORAGE_KEY"]));
-    expect(code.replace(/\blocalStorage\.(getItem|setItem)\(/g, "")).not.toMatch(/\b(localStorage|sessionStorage)\b/);
+    const keys = [...code.matchAll(/\b(?:remember|recalled)\(\s*([A-Z_]+)/g)].map((m) => m[1]);
+    expect(new Set(keys)).toEqual(new Set(["DRAWER_STORAGE_KEY"]));
+    expect(code.match(/\blocalStorage\.(?:getItem|setItem)\(\s*key\b/g)).toHaveLength(2);
+    expect(code.replace(/\blocalStorage\.(getItem|setItem)\(\s*key\b/g, "")).not.toMatch(/\b(localStorage|sessionStorage)\b/);
   });
 
   // With the flag on a live run's progress reaches the arena page through
   // `jobs`; followRunProgress's own test drives the feed it is handed, so these
-  // hold App.svelte to calling it and its default feed to the module's flag.
-  it("App.svelte follows a run's progress through followRunProgress and listens for no er://revision", () => {
-    expect(stripped(APP_ROOT)).toMatch(/followRunProgress\(\(\) => arena\.onRevision\(\)\)/);
-    expect(read(APP_ROOT)).not.toContain("er://revision");
+  // hold the root layout to calling it and its default feed to the module's flag.
+  it("the root layout follows a run's progress through followRunProgress and listens for no er://revision", () => {
+    expect(stripped(ROOT_LAYOUT)).toMatch(/followRunProgress\(\(\) => arena\.onRevision\(\)\)/);
+    expect(read(ROOT_LAYOUT)).not.toContain("er://revision");
   });
 
   it("the review and screenshot reads go through the annotation reads, which fetch them", () => {
@@ -239,7 +260,7 @@ describe("resource source scans", () => {
     for (const [from, scroll] of [["navigateToThread", "scrollToThread"], ["navigateToFinding", "scrollToFinding"]]) {
       const start = dom.indexOf(`export async function ${from}(`);
       const body = dom.slice(start, dom.indexOf("\n}\n", start));
-      expect(body).toMatch(new RegExp(`await loadStub\\(fileSnap\\);[\\s\\S]*diffNav\\.${scroll}\\(`));
+      expect(body).toMatch(new RegExp(`await loadStub\\(fileSnap\\);[\\s\\S]*nav\\.${scroll}\\(`));
     }
   });
 });

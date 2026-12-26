@@ -1,9 +1,8 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { lineHasAnchorRangeHighlight, type AnnotationIndex } from "$lib/diffAnnotations";
   import type { CommentVisibility } from "$lib/diffAnnotations";
   import { diffBgKind } from "$lib/diffContrast";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { caretTextOffset, identifierAt } from "$lib/referenceHighlight";
   import { wordDiff } from "$lib/wordDiff";
   import { hangingIndentStyle } from "$lib/lineWrap";
@@ -11,6 +10,8 @@
   import { splitLineKey } from "$lib/expandedLines";
   import DiffLineContent from "./DiffLineContent.svelte";
   import type { SplitRow } from "$lib/splitRows";
+
+  const { highlight: refHighlight, selection: diffSel } = getDiffList();
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "content-split" }>;

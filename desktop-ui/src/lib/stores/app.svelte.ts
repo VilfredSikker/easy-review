@@ -7,17 +7,13 @@ import {
   type CommentVisibility,
 } from "../commentVisibility";
 import { DEFAULT_SYNTAX_THEME_ID } from "../syntaxThemes";
-import type { PageView, SettingsTab } from "../pageTypes";
-import { resolveSettingsTarget, type SettingsSectionId, type SettingsTarget } from "../settingsLink";
+import type { PageView } from "../pageTypes";
 import { viewIdentity } from "../viewIdentity";
-import type { MainViewMode } from "../viewMode";
 import { aiReviewFilter } from "./aiReviewFilter.svelte";
 import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
 import { pageView } from "./pageView.svelte";
 import { rightRail } from "./rightRail.svelte";
-import { reviewPageIsAvailable } from "./reviewPageAvailability.svelte";
-import { ReviewPageMemory, reviewPageTabKey } from "./reviewPageModel";
 import {
   HIDE_REVIEWED_KEY,
   LINE_NUMBERS_KEY,
@@ -25,11 +21,10 @@ import {
   loadFlag,
   saveFlag,
 } from "./viewPrefs";
-import { inboxReturnView } from "../inboxNav";
 import { errorText } from "./settingsAdapter";
 
 export type { CommentVisibility };
-export type { MainViewMode };
+
 
 export interface ToastMessage {
   id: number;
@@ -121,11 +116,6 @@ class AppStore {
   lineNumbers = $state<boolean>(loadFlag(LINE_NUMBERS_KEY, true));
   markLines = $state<boolean>(loadFlag(MARK_LINES_KEY, false));
   currentSyntaxTheme = $state(DEFAULT_SYNTAX_THEME_ID);
-  mainView = $state<MainViewMode>("diff");
-  private viewBeforeInbox: MainViewMode | null = null;
-  /** Where the next Settings mount should land; the page takes it and clears it. */
-  settingsTarget = $state<SettingsTarget | null>(null);
-  private reviewPages = new ReviewPageMemory();
   /** The review view the page showed last, so a switch resets the AI filter once. */
   private shownIdentity: string | null = null;
 
@@ -274,29 +264,7 @@ class AppStore {
     });
   }
 
-  setMainView(mode: MainViewMode) {
-    if (mode === "inbox" && this.mainView !== "inbox") this.viewBeforeInbox = this.mainView;
-    this.mainView = mode;
-  }
-
-  closeInbox() {
-    if (this.mainView !== "inbox") return;
-    this.mainView = inboxReturnView(this.viewBeforeInbox, reviewPageIsAvailable("overview"));
-  }
-
-  toggleInbox() {
-    if (this.mainView === "inbox") this.closeInbox();
-    else this.setMainView("inbox");
-  }
-
-  openSettings(to?: SettingsTab | SettingsSectionId) {
-    this.settingsTarget = resolveSettingsTarget(to);
-    this.mainView = "settings";
-  }
-
   followView(view: PageView | null): void {
-    const next = this.reviewPages.follow(reviewPageTabKey(view), this.mainView, reviewPageIsAvailable("overview"));
-    if (next) this.mainView = next;
     const identity = view && viewIdentity(view);
     if (identity !== this.shownIdentity) {
       if (this.shownIdentity !== null) aiReviewFilter.reset();

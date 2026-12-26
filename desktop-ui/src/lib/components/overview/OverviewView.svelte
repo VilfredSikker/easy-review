@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Attachment } from "svelte/attachments";
   import type { PageView } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
@@ -24,13 +25,15 @@
   import OverviewSection from "./OverviewSection.svelte";
   import { emptyBucketCopy } from "./emptyBucket";
   import { overviewGridClass, overviewHeader } from "./overviewModel";
-  import { overviewSectionId } from "./overviewNav";
+  import { overviewSectionId } from "./overviewSection";
 
   interface Props {
     snapshot?: PageView | null;
+    scroll?: Attachment<HTMLElement>;
+    onpillar?: (id: string) => void;
   }
 
-  const { snapshot: snapshotOverride }: Props = $props();
+  const { snapshot: snapshotOverride, scroll, onpillar }: Props = $props();
   const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const header = $derived(overviewHeader(snap));
@@ -69,7 +72,7 @@
   const label = "m-0 mb-2.5 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";
 </script>
 
-<section class="flex-1 min-w-0 min-h-0 overflow-auto bg-bg" aria-label="Overview" data-testid="overview-view">
+<section class="flex-1 min-w-0 min-h-0 overflow-auto bg-bg" aria-label="Overview" data-testid="overview-view" {@attach scroll}>
   <div class={overviewGridClass(showAside)} data-testid="overview-grid">
     <div class="min-w-0">
       <h1 class="m-0 mb-2 min-w-0 text-[24px] [overflow-wrap:anywhere] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
@@ -152,7 +155,7 @@
         </OverviewSection>
 
         <OverviewSection name="tour" title="Tour" class="mt-8">
-          <OverviewTour tour={snap?.tour ?? null} />
+          <OverviewTour tour={snap?.tour ?? null} {onpillar} />
         </OverviewSection>
       {/if}
 

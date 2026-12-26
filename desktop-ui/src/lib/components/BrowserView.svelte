@@ -2,6 +2,7 @@
   import { onMount, onDestroy, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { holdBrowserAnnotations } from "$lib/stores/annotationsResource.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
   import { browser, type PageStep } from "$lib/stores/browser.svelte";
   import { BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
@@ -51,6 +52,8 @@
   import type { BrowserAnnotationRow } from "$lib/protocol/generated/BrowserAnnotationRow";
   import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
 
+  const { concealed = false }: { concealed?: boolean } = $props();
+
   let clearPageArmed = $state(false);
   let clearAllArmed = $state(false);
   const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
@@ -69,7 +72,10 @@
     activeTab !== null && browser.url.trim() !== "" && browser.url !== BLANK_BROWSER_URL,
   );
   const addressParts = $derived(splitAddress(urlInput));
-  const savedAnnotations = $derived(pageView.current?.browser_annotations?.rows ?? []);
+  const savedAnnotations = $derived.by(() => {
+    if (!concealed) holdBrowserAnnotations();
+    return pageView.current?.browser_annotations?.rows ?? [];
+  });
   const pageAnnotationCount = $derived(pageAnnotations(savedAnnotations, browser.url).length);
   const pageHasAnnotations = $derived(pageAnnotationCount > 0);
   const copyable = (a: BrowserAnnotationRow) => !(exportOptions.prefs.onlyUnresolved && detached(a));
@@ -170,7 +176,7 @@
   let failure = $state<PaneFailure | null>(null);
   const shownFailure = $derived(failureFor(failure, activeTab));
 
-  const presentVisible = $derived(nativeWebviewVisible && hasPage && shownFailure === null);
+  const presentVisible = $derived(!concealed && nativeWebviewVisible && hasPage && shownFailure === null);
   let pagesPreserved = $state(true);
   let presentFrame: number | null = null;
   let presented: { tab: TabKey; bounds: PaneRect | null } | null = null;

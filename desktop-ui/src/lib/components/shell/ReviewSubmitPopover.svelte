@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { ThreadView } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { navigateToThread } from "$lib/dom";
   import { shortAge } from "$lib/relativeTime";
   import {
@@ -14,6 +16,10 @@
     type PendingReviewComment,
   } from "$lib/reviewSubmit";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
 
   interface Props {
     prNumber: number;
@@ -62,8 +68,7 @@
     const id = c.database_id != null ? `gh-${c.database_id}` : c.id;
     const drawn = snapshot?.ai?.threads.find((t) => t.id === id);
     const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadView);
-    reviewPage.show("diff");
-    void navigateToThread(target);
+    void showPage(nav, "diff").then(() => navigateToThread(target, diffLists));
   }
 </script>
 
