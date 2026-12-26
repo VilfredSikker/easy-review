@@ -9,7 +9,7 @@ use er_protocol as wire;
 use super::status;
 
 pub(crate) fn source_pr(entry: &MemoryEntry) -> Option<u64> {
-    entry.extra.get("proposal")?.get("pr")?.as_u64()
+    entry.proposal.as_ref()?.pr
 }
 
 fn is_proposal(entry: &MemoryEntry) -> bool {

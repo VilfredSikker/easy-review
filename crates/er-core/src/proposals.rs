@@ -1,5 +1,6 @@
 use crate::agent_text;
 use crate::knowledge::{self, KnowledgeDoc, PendingKind};
+pub use crate::memory::MemoryKind;
 use crate::routes;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -12,25 +13,6 @@ pub const MAX_MEMORY_ITEMS: usize = 5;
 pub const MAX_KNOWLEDGE_ITEMS: usize = 5;
 pub const MAX_EVIDENCE: usize = knowledge::MAX_FINDING_KEYS;
 pub const MAX_SECTION_CHARS: usize = knowledge::MAX_TITLE_CHARS;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MemoryKind {
-    Check,
-    Skip,
-    Fact,
-}
-
-impl MemoryKind {
-    fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "check" => Some(Self::Check),
-            "skip" => Some(Self::Skip),
-            "fact" => Some(Self::Fact),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MemoryProposal {

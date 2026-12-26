@@ -63,6 +63,9 @@ pub fn propose_memory_entries(
             created_at: now.clone(),
             updated_at: now.clone(),
             edited: false,
+            scope: None,
+            kind: None,
+            proposal: None,
             extra: serde_json::Map::new(),
         })
         .collect();

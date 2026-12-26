@@ -63,6 +63,9 @@ mod tests {
             created_at: "2026-12-01T00:00:00Z".to_string(),
             updated_at: "2026-12-01T00:00:00Z".to_string(),
             edited: false,
+            scope: None,
+            kind: None,
+            proposal: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -132,9 +135,7 @@ mod tests {
         let root = tempfile::TempDir::new().unwrap();
         er_store::root::with_test_storage_root(root.path(), || {
             let mut scoped = entry("ledger", "postings balance", true);
-            scoped
-                .extra
-                .insert("scope".to_string(), serde_json::json!("src/ledger"));
+            scoped.scope = Some("src/ledger".to_string());
             remember(vec![entry("on", "kept convention", true), scoped]);
             let inside =
                 memory_prompt("acme", "widgets", &["src/ledger/post.rs".to_string()]).unwrap();

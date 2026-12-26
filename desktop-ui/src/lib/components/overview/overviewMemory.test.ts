@@ -14,6 +14,13 @@ function row(over: Partial<MemoryRow> = {}): MemoryRow {
     updatedAt: "2026-12-19T10:00:00Z",
     evidence: 0,
     status: "kept",
+    evidenceDetail: null,
+    proposedBy: null,
+    fromContributor: null,
+    used30d: null,
+    lastUsed: null,
+    scope: null,
+    kind: null,
     ...over,
   };
 }

@@ -72,6 +72,41 @@ pub struct MemoryEvidence {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryKind {
+    Check,
+    Skip,
+    Fact,
+    #[serde(untagged)]
+    Unknown(serde_json::Value),
+}
+
+impl MemoryKind {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "check" => Some(Self::Check),
+            "skip" => Some(Self::Skip),
+            "fact" => Some(Self::Fact),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryProposal {
+    pub run: String,
+    #[serde(default)]
+    pub pr: Option<u64>,
+    pub flow: String,
+    #[serde(default)]
+    pub from_contributor: bool,
+    #[serde(default)]
+    pub finding_keys: Vec<String>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MemoryEntry {
     pub id: String,
     pub text: String,
@@ -85,15 +120,32 @@ pub struct MemoryEntry {
     pub updated_at: String,
     #[serde(default)]
     pub edited: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_field"
+    )]
+    pub scope: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_field"
+    )]
+    pub kind: Option<MemoryKind>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_field"
+    )]
+    pub proposal: Option<MemoryProposal>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl MemoryEntry {
     pub fn scope(&self) -> Option<&str> {
-        self.extra
-            .get("scope")
-            .and_then(serde_json::Value::as_str)
+        self.scope
+            .as_deref()
             .map(str::trim)
             .filter(|scope| !scope.is_empty())
     }
@@ -118,6 +170,8 @@ impl MemoryEntry {
             && self.source == other.source
             && self.origin == other.origin
             && self.evidence == other.evidence
+            && self.scope == other.scope
+            && self.kind == other.kind
     }
 }
 
@@ -390,6 +444,15 @@ where
         .collect())
 }
 
+fn lenient_field<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(raw).ok())
+}
+
 fn lenient_entries<'de, D>(deserializer: D) -> Result<Vec<MemoryEntry>, D::Error>
 where
     D: Deserializer<'de>,
@@ -422,6 +485,9 @@ mod tests {
             created_at: "2026-12-01T00:00:00Z".to_string(),
             updated_at: "2026-12-01T00:00:00Z".to_string(),
             edited,
+            scope: None,
+            kind: None,
+            proposal: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -823,8 +889,7 @@ mod tests {
 
     fn scoped(id: &str, scope: &str) -> MemoryEntry {
         let mut held = entry(id, id, MemorySource::User, true, false);
-        held.extra
-            .insert("scope".to_string(), serde_json::json!(scope));
+        held.scope = Some(scope.to_string());
         held
     }
 
@@ -896,3 +961,6 @@ mod tests {
         assert_eq!(capped.omitted, 1);
     }
 }
+
+#[cfg(test)]
+mod fields_tests;

@@ -99,7 +99,8 @@ pub use log::{
     CodeLine, Log, LogCommit, LogEntry, LogEvent, LogEventKind, LogItem, LogItemKind, LogStatus,
 };
 pub use memory::{
-    Memory, MemoryCounts, MemoryEdit, MemoryProposalAction, MemoryRow, MemorySource, MemoryStatus,
+    Memory, MemoryCounts, MemoryEdit, MemoryEvidenceItem, MemoryKind, MemoryProposalAction,
+    MemoryProposedBy, MemoryRow, MemorySource, MemoryStatus,
 };
 pub use notice::{Notice, NoticeLevel};
 pub use pr::{

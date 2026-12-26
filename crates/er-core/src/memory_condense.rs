@@ -334,6 +334,9 @@ pub fn rule_entry(group: &CondenseGroup, now: &str) -> MemoryEntry {
         created_at: now.to_string(),
         updated_at: now.to_string(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     }
 }

@@ -215,9 +215,14 @@ fn condense_does_not_revive_a_rejected_learned_entry() {
 }
 
 fn from_pr(entry: &mut MemoryEntry, pr: u64) {
-    entry
-        .extra
-        .insert("proposal".into(), serde_json::json!({ "pr": pr }));
+    entry.proposal = Some(er_core::memory::MemoryProposal {
+        run: format!("run-{pr}"),
+        pr: Some(pr),
+        flow: "review".into(),
+        from_contributor: false,
+        finding_keys: Vec::new(),
+        extra: serde_json::Map::new(),
+    });
 }
 
 #[test]
