@@ -3,6 +3,8 @@ export interface FakeScenario {
   lines: number;
   tabs: number;
   noTour?: boolean;
+  tourTabs?: number[];
+  prTabs?: boolean;
 }
 
 export interface FakeControl {
@@ -19,6 +21,7 @@ export interface FakeRequest {
 
 export interface FakeBackend {
   requests: FakeRequest[];
+  sent: Record<string, unknown>[];
   modes: Record<number, string>;
   active: number;
 }
@@ -28,7 +31,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
   type Key = { kind: string; tab?: number; hash?: string };
-  type Command = { kind: string; mode?: string; key?: number };
+  type Command = { kind: string; mode?: string; key?: number; tab?: number };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -40,7 +43,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { key, version: next };
   };
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
-  const state: FakeBackend = { requests: [], modes: Object.fromEntries(tabKeys.map((k) => [k, "branch"])), active: 1 };
+  const startMode = (k: number) => (scenario.tourTabs?.includes(k) ? "tour" : "branch");
+  const state: FakeBackend = {
+    requests: [], sent: [], modes: Object.fromEntries(tabKeys.map((k) => [k, startMode(k)])), active: 1,
+  };
   const stat = { files: 0, additions: 0, deletions: 0 };
   const areas = ["ledger", "invoices", "payouts"];
   const area = (tab: number) => areas[(tab - 1) % areas.length];
@@ -65,7 +71,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       files: paths.slice(from, to).map((path) => ({ path, reason: `${title} touches it`, findingIds: [], related: [] })),
     });
     return {
-      available: true, fresh: true, scope: "branch", title: `${area(tab)} rework`, overviewMarkdown: `How the ${area(tab)} moves.`,
+      available: true, fresh: true, scope: scenario.prTabs ? "pr" : "branch", title: `${area(tab)} rework`, overviewMarkdown: `How the ${area(tab)} moves.`,
       pillars: [pillar("p-posting", "Posting entries", third, third * 2), pillar("p-balance", "Balances", 0, third)],
       createdAt: "", diffHash: "",
     };
@@ -80,8 +86,9 @@ export function installFakeBackend(scenario: FakeScenario): void {
     open: { must_fix: 0, nits: 0, pre_existing: 0, all_answered: false }, detached: [],
   };
   const tabRow = (key: number) => ({
-    key, kind: "branch", label: `northwind ${area(key)}`, repo_root: "/northwind", branch: area(key), pr_number: null,
-    remote: null, live_branch: null, change_token: `t${key}`,
+    key, kind: scenario.prTabs ? "remote_pr" : "branch", label: `northwind ${area(key)}`, repo_root: "/northwind",
+    branch: area(key), pr_number: scenario.prTabs ? 40 + key : null, remote: scenario.prTabs ? "northwind/ledger" : null,
+    live_branch: null, change_token: `t${key}`,
   });
 
   function read(key: Key): unknown {
@@ -92,6 +99,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
       case "projects":
         return { kind: "projects", projects: [] };
+      case "log":
+        return known ? { kind: "log", entries: [] } : undefined;
       case "diff": {
         if (!known) return undefined;
         const rows = rowsOf(tab);
@@ -148,15 +157,36 @@ export function installFakeBackend(scenario: FakeScenario): void {
   async function sendMode(command: Command) {
     await gate;
     if (refuse) throw Object.assign(new Error("ledger tour refused"), { kind: "internal" });
-    state.modes[state.active] = command.mode === "pr_diff" ? "pr" : String(command.mode);
-    const changed = [bump({ kind: "diff", tab: state.active }), bump({ kind: "annotations", tab: state.active })];
+    const tab = command.tab ?? state.active;
+    state.modes[tab] = command.mode === "pr_diff" ? "pr" : String(command.mode);
+    const changed = [bump({ kind: "diff", tab }), bump({ kind: "annotations", tab })];
+    return { changed, created: "0" };
+  }
+
+  function closeTab(key: number) {
+    const at = tabKeys.indexOf(key);
+    if (at < 0) return [];
+    tabKeys.splice(at, 1);
+    if (state.active === key) state.active = tabKeys[Math.min(at, tabKeys.length - 1)] ?? 0;
+    return [bump({ kind: "tabs" })];
+  }
+
+  async function select(key: number) {
+    await gate;
+    if (refuse) throw Object.assign(new Error("ledger tab refused"), { kind: "internal" });
+    state.active = key;
+    const changed = [bump({ kind: "tabs" })];
+    setTimeout(() => push(changed), 0);
     return { changed, created: "0" };
   }
 
   function send(command: Command | undefined) {
+    if (command) state.sent.push({ ...command });
     if (command?.kind === "select_tab" && command.key !== undefined && tabKeys.includes(command.key)) {
-      state.active = command.key;
-      const changed = [bump({ kind: "tabs" })];
+      return select(command.key);
+    }
+    if (command?.kind === "close_tab" && command.key !== undefined) {
+      const changed = closeTab(command.key);
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
@@ -171,6 +201,16 @@ export function installFakeBackend(scenario: FakeScenario): void {
       state.active = key;
       push([bump({ kind: "tabs" })]);
     },
+    __fakeServiceClose: (key: number) => push(closeTab(key)),
+    __fakeServiceReplace: (from: number, to: number) => {
+      const at = tabKeys.indexOf(from);
+      if (at < 0) return;
+      tabKeys[at] = to;
+      state.modes[to] = state.modes[from];
+      if (state.active === from) state.active = to;
+      push([bump({ kind: "tabs" })]);
+    },
+    __fakeServiceChange: (kind: string, tab?: number) => push([bump(tab === undefined ? { kind } : { kind, tab })]),
     __TAURI_INTERNALS__: {
       transformCallback(cb: Handler) {
         const id = nextId++;

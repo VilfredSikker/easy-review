@@ -186,7 +186,7 @@
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       // Full-window overlays own Esc and the bare keys while they are up.
-      if (app.mainView !== "inbox" || commandPalette.open || arena.overlayOpen || app.showEmptyState) return;
+      if (commandPalette.open || arena.overlayOpen || app.showEmptyState) return;
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("[data-modal]")) return;
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable) return;

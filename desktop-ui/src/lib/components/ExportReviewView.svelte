@@ -21,6 +21,8 @@
   import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
   import { COPY_AS_PROMPT } from "$lib/handoff";
 
+  const { onBack }: { onBack?: () => void } = $props();
+
   let preview = $state("");
   let loadingPreview = $state(false);
   let error = $state<string | null>(null);
@@ -85,7 +87,6 @@
   // The preview follows the options and the review itself: a comment added
   // while this page is open shows up without touching a toggle.
   $effect(() => {
-    if (app.mainView !== "export-review") return;
     void exportOptions.current;
     void pageView.current?.ai;
     void pageView.current?.browser_annotations;
@@ -96,7 +97,6 @@
   // The hint on Copy markdown. Bound here rather than globally: the shortcut
   // belongs to this page, and outside it ⌘⇧C stays free.
   function onKeydown(e: KeyboardEvent) {
-    if (app.mainView !== "export-review") return;
     if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "c") return;
     // Ctrl+Shift+C is copy in a terminal and in text fields on Linux.
     const target = e.target as HTMLElement | null;
@@ -116,7 +116,7 @@
 
 <section class="ex flex-1 min-w-0 min-h-0 overflow-hidden" aria-label="Export review">
   <header class="ex-head">
-    <button type="button" class="ex-btn ghost" onclick={() => app.setMainView("diff")}>‹ Back</button>
+    <button type="button" class="ex-btn ghost" onclick={() => onBack?.()}>‹ Back</button>
     <div class="min-w-0">
       <h2>Export review</h2>
       <p class="dim">Markdown for a PR description, a handoff, or an agent prompt.</p>

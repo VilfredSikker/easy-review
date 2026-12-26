@@ -10,9 +10,6 @@
   import DiffView from "$lib/components/DiffView.svelte";
   import TourEmptyState from "$lib/components/TourEmptyState.svelte";
   import OverviewView from "$lib/components/overview/OverviewView.svelte";
-  import AgentOutputView from "$lib/components/AgentOutputView.svelte";
-  import ExportReviewView from "$lib/components/ExportReviewView.svelte";
-  import LogView from "$lib/components/LogView.svelte";
 
   const isReviewView = $derived(isReviewMainView(app.mainView));
   const reviewLayers = $derived(reviewPage.layers);
@@ -64,10 +61,4 @@
       </div>
     {/if}
   </div>
-{:else if app.mainView === "agent-output"}
-  <AgentOutputView />
-{:else if app.mainView === "log"}
-  <LogView />
-{:else if app.mainView === "export-review"}
-  <ExportReviewView />
 {/if}

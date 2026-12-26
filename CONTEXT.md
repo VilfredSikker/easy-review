@@ -68,6 +68,13 @@ mounted between them: the app frame around every Page, a Tab's banners and
 panel, the Diff and Tour lists of the review Pages.
 _Avoid_: view, screen, main view
 
+**Shell slot**:
+A place in the app frame, such as the banner row or the right-hand panel,
+that a nested Layout fills with what it draws there. What fills a slot renders
+in the app frame, so it sees the app frame's context, not the filling
+Layout's.
+_Avoid_: portal, outlet
+
 **Workspace**:
 The state one actor owns for a single repo/worktree: the PR targets opened in
 it, which one is active, and the content of each tab loaded in it, by tab key.

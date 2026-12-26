@@ -1,3 +1,4 @@
+import type { Tabs } from "$lib/protocol/generated/Tabs";
 import { createNavigator } from "./navigator";
 import { routeIdOf, type AppRoute, type Resolve } from "./routes";
 
@@ -7,7 +8,7 @@ const resolveRoute: Resolve = (id, params) =>
     .replace(/\/\[\[(\w+)\]\]/g, (_, name: string) => (params[name] ? `/${params[name]}` : ""))
     .replace(/\[(\w+)\]/g, (_, name: string) => params[name]);
 
-export function fakeHistory() {
+export function fakeHistory(tabs?: () => Tabs | null) {
   const callbacks: (() => void)[] = [];
   const gone: { url: string; replace: boolean }[] = [];
   const page = {
@@ -28,6 +29,7 @@ export function fakeHistory() {
       gone.push({ url: `preload ${url}`, replace: false });
     },
     afterNavigate: (callback) => callbacks.push(callback),
+    tabs,
   });
 
   function show(route: AppRoute) {

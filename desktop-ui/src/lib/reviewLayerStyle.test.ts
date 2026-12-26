@@ -6,7 +6,7 @@ import { HIDDEN_LAYER_STYLE, hiddenLayerStyle, tourTreeStyle } from "./reviewLay
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = readFileSync(join(here, "components", "shell", "ReviewArea.svelte"), "utf8");
-const layout = readFileSync(join(here, "..", "routes", "+layout.svelte"), "utf8");
+const layout = readFileSync(join(here, "components", "shell", "RightPanelHost.svelte"), "utf8");
 
 describe("hidden review layer", () => {
   it("skips layout and paint of the hidden layer and keeps visibility as the fallback", () => {

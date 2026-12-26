@@ -35,14 +35,20 @@ function fakeBackend() {
   const versions = new Map<string, number>();
   const calls: { command: "fetch" | "versions"; kinds: string[] }[] = [];
   let push: ((changed: ResourceChanged[]) => void) | null = null;
+  let gate: Promise<void> | null = null;
+  let open = () => {};
   const versionOf = (key: ResourceKey) => versions.get(key.kind) ?? 1;
   const client: ResourceClient = {
     send: () => Promise.resolve({ changed: [], created: null }),
-    fetch: (keys) => {
+    fetch: async (keys) => {
       calls.push({ command: "fetch", kinds: keys.map((key) => key.kind) });
-      return Promise.resolve(
-        keys.map((key) => ({ key, version: versionOf(key), value: { kind: "tabs", tabs: [1], active: 1 } }) as Versioned<Resource>),
+      const answer = keys.map(
+        (key) => ({ key, version: versionOf(key), value: { kind: "tabs", tabs: [1], active: 1 } }) as Versioned<Resource>,
       );
+      const waiting = gate;
+      gate = null;
+      await waiting;
+      return answer;
     },
     versions: (keys) => {
       calls.push({ command: "versions", kinds: keys.map((key) => key.kind) });
@@ -64,6 +70,12 @@ function fakeBackend() {
     },
     push(key: ResourceKey) {
       push?.([{ key, version: versionOf(key) }]);
+    },
+    holdNextFetch() {
+      gate = new Promise<void>((done) => (open = done));
+    },
+    releaseFetch() {
+      open();
     },
   };
 }
@@ -242,6 +254,58 @@ describe("ResourceStore.read", () => {
     backend.push(TABS);
     await settle();
     expect(accepted).toEqual([1, 2]);
+    release();
+    store.stop();
+  });
+
+  it("keeps no subscriber for a key read outside a reactive context", async () => {
+    const { store } = await started();
+    expect(store.read(TABS)).toBeUndefined();
+    expect((store as unknown as { subscribers: Map<string, unknown> }).subscribers.size).toBe(0);
+    store.stop();
+  });
+
+  it("clears the linger timers on stop", async () => {
+    const { store } = await started();
+    await store.load(TABS);
+    expect(store.get(TABS)).toBeDefined();
+    store.stop();
+    expect(store.get(TABS)).toBeUndefined();
+    expect((store as unknown as { lingering: Map<string, unknown> }).lingering.size).toBe(0);
+  });
+
+  it("loads the version a recheck found even when an older fetch was in flight", async () => {
+    const { backend, store } = await started();
+    backend.holdNextFetch();
+    const release = store.show(TABS);
+    await settle();
+    release();
+    await settle();
+    const next = backend.move(TABS);
+    const loading = store.load(TABS);
+    await settle();
+    backend.releaseFetch();
+    const loaded = await loading;
+    expect(loaded?.kind).toBe("tabs");
+    expect(store.get(TABS)?.version).toBe(next);
+    store.stop();
+  });
+
+  it("calls every accept listener when one of them throws", async () => {
+    const backend = fakeBackend();
+    const reported: string[] = [];
+    const store = new ResourceStore(backend.client, 60_000, (e) => reported.push(e.message), LINGER);
+    await store.start();
+    const accepted: number[] = [];
+    store.onAccept(TABS, () => {
+      throw new Error("northwind listener");
+    });
+    store.onAccept(TABS, (entry) => accepted.push(entry.version));
+    const release = store.show(TABS);
+    await settle();
+    expect(accepted).toEqual([1]);
+    expect(store.get(TABS)?.version).toBe(1);
+    expect(reported).toEqual(["onAccept listener failed: Error: northwind listener"]);
     release();
     store.stop();
   });

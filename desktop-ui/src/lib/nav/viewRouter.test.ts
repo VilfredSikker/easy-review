@@ -59,6 +59,15 @@ describe("createViewRouter", () => {
     expect(h.gone).toEqual([{ url: "/pr/2/tour", replace: true }]);
   });
 
+  it("pushes the Log, Export and Agent output pages, and a review page from them", () => {
+    const { h, router } = start({ to: "diff", tab: 2 });
+    router.show("export-review");
+    expect(h.gone).toEqual([{ url: "/pr/2/export", replace: false }]);
+    const log = start({ to: "log", tab: 2 });
+    log.router.show("diff", "diff");
+    expect(log.h.gone).toEqual([{ url: "/pr/2/diff", replace: false }]);
+  });
+
   it("does not touch the URL while a tab select is pending or the page already matches", () => {
     const pending = start({ to: "overview", tab: 2 }, { pending: 2 });
     pending.router.show("log");
@@ -72,6 +81,14 @@ describe("createViewRouter", () => {
     const { h, router } = start({ to: "inbox" }, { active: 3 });
     router.show("overview");
     expect(h.gone).toEqual([{ url: "/pr/3/overview", replace: false }]);
+  });
+
+  it("names the review view of the active tab's route, and nothing for another tab or page", () => {
+    expect(start({ to: "tour", tab: 1 }).router.routed()).toBe("diff");
+    expect(start({ to: "overview", tab: 1 }).router.routed()).toBe("overview");
+    expect(start({ to: "tour", tab: 2 }).router.routed()).toBeNull();
+    expect(start({ to: "log", tab: 1 }).router.routed()).toBeNull();
+    expect(start({ to: "inbox" }).router.routed()).toBeNull();
   });
 
   it("leaves Settings for the route it was entered from", async () => {
