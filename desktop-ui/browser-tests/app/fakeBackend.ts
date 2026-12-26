@@ -1,9 +1,12 @@
+import type { Knowledge } from "../../src/lib/protocol/generated/Knowledge";
+
 export interface FakeScenario {
   files: number;
   lines: number;
   tabs: number;
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
+  knowledge?: Knowledge;
 }
 
 export interface FakeControl {
@@ -30,7 +33,9 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
   type Key = { kind: string; tab?: number; hash?: string; root?: string };
-  type Command = { kind: string; mode?: string; key?: number; root?: string };
+  type Command = { kind: string; mode?: string; key?: number; root?: string; edit?: { kind: string; id?: string } };
+  const knowledge = scenario.knowledge;
+  let knowledgeKey: Key = { kind: "knowledge" };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -99,6 +104,9 @@ export function installFakeBackend(scenario: FakeScenario): void {
             id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
           })),
         };
+      case "knowledge":
+        knowledgeKey = key;
+        return knowledge && structuredClone({ kind: "knowledge", ...knowledge });
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
       case "diff": {
@@ -162,7 +170,16 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed, created: "0" };
   }
 
+  function markChecked(id: string | undefined) {
+    const doc = knowledge?.docs.find((row) => row.id === id);
+    if (doc) Object.assign(doc, { freshness: "current", changedPct: 0, newFiles: [], mostChanged: [] });
+    const changed = [bump(knowledgeKey)];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
   function send(command: Command | undefined) {
+    if (command?.kind === "knowledge_edit" && command.edit?.kind === "mark_checked") return markChecked(command.edit.id);
     if (command?.kind === "select_tab" && command.key !== undefined && tabKeys.includes(command.key)) {
       state.active = command.key;
       const changed = [bump({ kind: "tabs" })];
