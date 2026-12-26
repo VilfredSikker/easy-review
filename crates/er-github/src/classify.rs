@@ -613,6 +613,19 @@ mod tests {
     }
 
     #[test]
+    fn a_bounded_read_over_its_limit_is_too_large() {
+        let over = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "command output exceeds byte limit",
+        );
+        let error = classify(Err(over), false, false).unwrap_err();
+        assert!(
+            matches!(&error, GhError::TooLarge { message } if message.contains("byte limit")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn a_success_with_an_exhausted_limit_is_not_an_error() {
         let stdout = "HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: 0\r\n\r\n{\"ok\":true}";
         let result = classify(Ok(output(0, stdout, "")), true, false).unwrap();

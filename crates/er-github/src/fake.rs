@@ -5,7 +5,7 @@ use crate::review::ReviewBatchEntry;
 use crate::types::{QueuePr, ThreadAddressingSummary};
 use crate::GitHub;
 use crate::{
-    BranchPrProbe, CheckRun, CommentReactors, CreatedComment, FailedCheck, FeedbackPr,
+    BranchPrProbe, CheckRun, CommentVoters, CreatedComment, FailedCheck, FeedbackPr,
     GhNotification, GitHubComment, IssueComment, NewLineComment, PrCommentBundle, PrFeedback,
     PrListState, PrLookup, PrOverviewData, PrRepository, PrStatusBundle, PrSummary,
     ReviewThreadState,
@@ -120,7 +120,7 @@ struct FakeState {
     cached_pr_template: Option<Option<String>>,
     pr_list: Option<Result<Vec<FeedbackPr>, GhError>>,
     pr_feedback: HashMap<u64, Result<PrFeedback, GhError>>,
-    reactors: Option<Result<Vec<CommentReactors>, GhError>>,
+    reactors: Option<Result<Vec<CommentVoters>, GhError>>,
 }
 
 impl FakeState {
@@ -756,7 +756,7 @@ impl FakeGitHub {
     }
 
     #[must_use]
-    pub fn with_reactors(self, value: Result<Vec<CommentReactors>, GhError>) -> Self {
+    pub fn with_reactors(self, value: Result<Vec<CommentVoters>, GhError>) -> Self {
         self.lock().reactors = Some(value);
         self
     }
@@ -1884,6 +1884,10 @@ impl GitHub for FakeGitHub {
         .pr_list
         .clone()
         .unwrap_or_else(|| Err(unscripted("pr_list")))
+        .map(|mut prs| {
+            prs.truncate(limit);
+            prs
+        })
     }
 
     fn pr_feedback(&self, owner: &str, repo: &str, number: u64) -> Result<PrFeedback, GhError> {
@@ -1896,7 +1900,7 @@ impl GitHub for FakeGitHub {
         .unwrap_or_else(|| Err(unscripted("pr_feedback")))
     }
 
-    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentReactors>, GhError> {
+    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError> {
         self.record(format!("reactors(node_ids={node_ids:?})"))
             .reactors
             .clone()

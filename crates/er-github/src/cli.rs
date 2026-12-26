@@ -14,7 +14,7 @@ use crate::runner::{GhCall, GhRunner};
 use crate::types::ThreadAddressingSummary;
 use crate::GitHub;
 use crate::{
-    BranchPrProbe, CheckRun, CommentReactors, CreatedComment, FeedbackPr, GhNotification,
+    BranchPrProbe, CheckRun, CommentVoters, CreatedComment, FeedbackPr, GhNotification,
     GitHubComment, IssueComment, NewLineComment, PrCommentBundle, PrFeedback, PrListState,
     PrLookup, PrOverviewData, PrRepository, PrStatusBundle, PrSummary, ReviewThreadState,
 };
@@ -1090,7 +1090,7 @@ impl GitHub for CliGitHub {
         CliGitHub::pr_feedback(self, owner, repo, number)
     }
 
-    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentReactors>, GhError> {
+    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError> {
         CliGitHub::reactors(self, node_ids)
     }
 

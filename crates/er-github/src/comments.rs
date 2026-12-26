@@ -29,13 +29,13 @@ pub struct GitHubComment {
     #[serde(default)]
     pub outdated: bool,
     #[serde(default)]
-    pub reactions: Option<CommentReactions>,
+    pub reactions: Option<VoteCounts>,
     #[serde(default)]
     pub author_association: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-pub struct CommentReactions {
+pub struct VoteCounts {
     #[serde(rename = "+1", default)]
     pub plus_one: u32,
     #[serde(rename = "-1", default)]

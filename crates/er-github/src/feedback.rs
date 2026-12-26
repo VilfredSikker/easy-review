@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer};
+use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::cli::graphql_args;
@@ -6,17 +7,29 @@ use crate::{CliGitHub, GhError};
 
 pub(crate) const PR_LIST_QUERY: &str = "query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:[MERGED,CLOSED],first:50,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state mergedAt closedAt author{__typename login} headRefOid mergeCommit{oid} reviewThreads{totalCount}}}} rateLimit{cost remaining resetAt}}";
 
-pub(crate) const PR_FEEDBACK_QUERY: &str = "query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){reviewThreads(first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated resolvedBy{login} path line originalLine diffSide comments(first:10){nodes{id fullDatabaseId author{__typename login} authorAssociation createdAt body replyTo{fullDatabaseId} reactionGroups{content viewerHasReacted reactors{totalCount}}}}}} reviews(last:30){nodes{state author{__typename login} authorAssociation}} comments(last:30){nodes{id fullDatabaseId author{__typename login} authorAssociation createdAt body reactionGroups{content viewerHasReacted reactors{totalCount}}}}}} rateLimit{cost remaining resetAt}}";
+macro_rules! pr_threads {
+    () => {
+        "query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){reviewThreads(first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated resolvedBy{login} path line originalLine diffSide comments(first:10){nodes{id fullDatabaseId author{__typename login} authorAssociation createdAt body replyTo{fullDatabaseId} reactionGroups{content viewerHasReacted reactors{totalCount}}}}}}"
+    };
+}
 
-pub(crate) const REACTORS_QUERY: &str = "query($ids:[ID!]!){nodes(ids:$ids){... on PullRequestReviewComment{fullDatabaseId reactions(first:20){nodes{content user{login}}}}} rateLimit{cost remaining resetAt}}";
+pub(crate) const PR_FEEDBACK_QUERY: &str = concat!(
+    pr_threads!(),
+    " reviews(last:30){nodes{state author{__typename login} authorAssociation}} comments(last:30){nodes{id fullDatabaseId author{__typename login} authorAssociation createdAt body reactionGroups{content viewerHasReacted reactors{totalCount}}}}}} rateLimit{cost remaining resetAt}}"
+);
+
+pub(crate) const PR_THREADS_QUERY: &str =
+    concat!(pr_threads!(), "}} rateLimit{cost remaining resetAt}}");
+
+pub(crate) const REACTORS_QUERY: &str = "query($ids:[ID!]!){nodes(ids:$ids){... on PullRequestReviewComment{fullDatabaseId up:reactions(first:20,content:THUMBS_UP){totalCount nodes{user{login}}} down:reactions(first:20,content:THUMBS_DOWN){totalCount nodes{user{login}}}}} rateLimit{cost remaining resetAt}}";
 
 pub const MAX_FEEDBACK_THREAD_PAGES: usize = 4;
 const REACTOR_BATCH: usize = 50;
 const MAX_FEEDBACK_BYTES: usize = 4 * 1024 * 1024;
 const FEEDBACK_TIMEOUT: Duration = Duration::from_secs(60);
 
-pub(crate) fn small_pr_feedback_query() -> String {
-    PR_FEEDBACK_QUERY.replacen("first:50", "first:20", 1)
+pub(crate) fn smaller_page(query: &str) -> String {
+    query.replacen("first:50", "first:20", 1)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +38,7 @@ pub struct FeedbackPr {
     pub state: String,
     pub merged_at: Option<String>,
     pub closed_at: Option<String>,
-    pub author: String,
+    pub author: Option<String>,
     pub head_oid: String,
     pub merge_commit_oid: Option<String>,
     pub review_threads: u64,
@@ -55,7 +68,7 @@ pub struct FeedbackThread {
 pub struct FeedbackComment {
     pub node_id: String,
     pub id: Option<u64>,
-    pub author: String,
+    pub author: Option<String>,
     pub author_is_bot: bool,
     pub author_association: String,
     pub created_at: String,
@@ -70,27 +83,28 @@ pub struct FeedbackComment {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedbackReview {
     pub state: String,
-    pub author: String,
+    pub author: Option<String>,
     pub author_is_bot: bool,
     pub author_association: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Thumb {
+pub enum Vote {
     Up,
     Down,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reactor {
+pub struct Voter {
     pub login: String,
-    pub thumb: Thumb,
+    pub vote: Vote,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommentReactors {
+pub struct CommentVoters {
     pub id: u64,
-    pub reactors: Vec<Reactor>,
+    pub voters: Vec<Voter>,
+    pub truncated: bool,
 }
 
 pub(crate) fn full_database_id<'de, D: Deserializer<'de>>(
@@ -165,11 +179,11 @@ struct RawActor {
     login: String,
 }
 
-fn actor(raw: Option<RawActor>) -> (String, bool) {
-    match raw {
-        Some(raw) if raw.kind == "Bot" => (format!("{}[bot]", raw.login), true),
-        Some(raw) => (raw.login, false),
-        None => (String::new(), false),
+fn actor(raw: Option<RawActor>) -> (Option<String>, bool) {
+    match raw.filter(|raw| !raw.login.is_empty()) {
+        Some(raw) if raw.kind == "Bot" => (Some(format!("{}[bot]", raw.login)), true),
+        Some(raw) => (Some(raw.login), false),
+        None => (None, false),
     }
 }
 
@@ -229,8 +243,8 @@ struct FeedbackRepo {
 #[serde(rename_all = "camelCase")]
 struct RawFeedback {
     review_threads: Page<RawThread>,
-    reviews: Nodes<RawReview>,
-    comments: Nodes<RawComment>,
+    reviews: Option<Nodes<RawReview>>,
+    comments: Option<Nodes<RawComment>>,
 }
 
 #[derive(Deserialize)]
@@ -357,12 +371,20 @@ struct ReactorsData {
 struct RawReacted {
     #[serde(default, deserialize_with = "full_database_id")]
     full_database_id: Option<u64>,
-    reactions: Option<Nodes<RawReaction>>,
+    up: Option<VoteList>,
+    down: Option<VoteList>,
 }
 
 #[derive(Deserialize)]
-struct RawReaction {
-    content: String,
+#[serde(rename_all = "camelCase")]
+struct VoteList {
+    total_count: u64,
+    #[serde(default = "Vec::new")]
+    nodes: Vec<Option<RawVote>>,
+}
+
+#[derive(Deserialize)]
+struct RawVote {
     user: Option<RawActor>,
 }
 
@@ -377,13 +399,16 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str, what: &str) -> Result<T, Gh
 impl CliGitHub {
     fn feedback_call(
         &self,
+        label: &str,
         query: &str,
         strings: &[(&str, &str)],
         typed: &[(&str, &str)],
     ) -> Result<String, GhError> {
         let args = graphql_args(query, strings, typed);
         let output = self.run_gh_timed(&args, None, Some(MAX_FEEDBACK_BYTES), FEEDBACK_TIMEOUT)?;
-        Ok(String::from_utf8_lossy(&output.body).into_owned())
+        let json = String::from_utf8_lossy(&output.body).into_owned();
+        crate::lookup::log_query_cost(label, &json);
+        Ok(json)
     }
 
     pub(crate) fn pr_list(
@@ -399,7 +424,7 @@ impl CliGitHub {
             if let Some(after) = &cursor {
                 strings.push(("after", after));
             }
-            let json = self.feedback_call(PR_LIST_QUERY, &strings, &[])?;
+            let json = self.feedback_call("feedback PR list", PR_LIST_QUERY, &strings, &[])?;
             let data: RepositoryData<PrListRepo> = parse(&json, "PR list")?;
             let page = data.repository.pull_requests;
             let next = page.page_info.next_after(cursor.as_deref());
@@ -421,8 +446,7 @@ impl CliGitHub {
         number: u64,
     ) -> Result<PrFeedback, GhError> {
         let number = number.to_string();
-        let small = small_pr_feedback_query();
-        let mut query = PR_FEEDBACK_QUERY;
+        let mut small = false;
         let mut feedback = PrFeedback::default();
         let mut cursor: Option<String> = None;
         for page in 0..MAX_FEEDBACK_THREAD_PAGES {
@@ -431,10 +455,23 @@ impl CliGitHub {
                 strings.push(("after", after));
             }
             let typed = [("pr", number.as_str())];
-            let json = match self.feedback_call(query, &strings, &typed) {
-                Err(GhError::TooLarge { .. }) if query == PR_FEEDBACK_QUERY => {
-                    query = &small;
-                    self.feedback_call(query, &strings, &typed)?
+            let full = if page == 0 {
+                PR_FEEDBACK_QUERY
+            } else {
+                PR_THREADS_QUERY
+            };
+            let ask = |small: bool| {
+                let query = if small {
+                    Cow::Owned(smaller_page(full))
+                } else {
+                    Cow::Borrowed(full)
+                };
+                self.feedback_call("PR feedback", &query, &strings, &typed)
+            };
+            let json = match ask(small) {
+                Err(GhError::TooLarge { .. }) if !small => {
+                    small = true;
+                    ask(small)?
                 }
                 answer => answer?,
             };
@@ -444,9 +481,11 @@ impl CliGitHub {
                     message: format!("pull request {number} not found"),
                 });
             };
-            if page == 0 {
-                feedback.reviews = pull_request.reviews.into_vec();
-                feedback.comments = pull_request.comments.into_vec();
+            if let Some(reviews) = pull_request.reviews {
+                feedback.reviews = reviews.into_vec();
+            }
+            if let Some(comments) = pull_request.comments {
+                feedback.comments = comments.into_vec();
             }
             let threads = pull_request.review_threads;
             let has_more = threads.page_info.has_next_page;
@@ -467,11 +506,11 @@ impl CliGitHub {
         Ok(feedback)
     }
 
-    pub(crate) fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentReactors>, GhError> {
+    pub(crate) fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError> {
         let mut out = Vec::new();
         for batch in node_ids.chunks(REACTOR_BATCH) {
             let ids: Vec<(&str, &str)> = batch.iter().map(|id| ("ids[]", id.as_str())).collect();
-            let json = self.feedback_call(REACTORS_QUERY, &ids, &[])?;
+            let json = self.feedback_call("comment voters", REACTORS_QUERY, &ids, &[])?;
             let data: ReactorsData = parse(&json, "reactors")?;
             out.extend(data.nodes.into_iter().flatten().filter_map(reacted));
         }
@@ -479,24 +518,19 @@ impl CliGitHub {
     }
 }
 
-fn reacted(raw: RawReacted) -> Option<CommentReactors> {
-    let reactors = raw
-        .reactions?
-        .nodes
-        .into_iter()
-        .flatten()
-        .filter_map(|reaction| {
-            let thumb = match reaction.content.as_str() {
-                "THUMBS_UP" => Thumb::Up,
-                "THUMBS_DOWN" => Thumb::Down,
-                _ => return None,
-            };
-            let login = reaction.user?.login;
-            Some(Reactor { login, thumb })
-        })
-        .collect();
-    Some(CommentReactors {
+fn reacted(raw: RawReacted) -> Option<CommentVoters> {
+    let mut voters = Vec::new();
+    let mut truncated = false;
+    for (list, vote) in [(raw.up?, Vote::Up), (raw.down?, Vote::Down)] {
+        truncated |= list.total_count > list.nodes.len() as u64;
+        voters.extend(list.nodes.into_iter().flatten().filter_map(|node| {
+            let login = node.user?.login;
+            Some(Voter { login, vote })
+        }));
+    }
+    Some(CommentVoters {
         id: raw.full_database_id?,
-        reactors,
+        voters,
+        truncated,
     })
 }

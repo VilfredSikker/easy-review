@@ -58,8 +58,8 @@ pub use diff::*;
 pub use error::{GhError, RateKind};
 pub use fake::FakeGitHub;
 pub use feedback::{
-    CommentReactors, FeedbackComment, FeedbackPr, FeedbackReview, FeedbackThread, PrFeedback,
-    Reactor, Thumb, MAX_FEEDBACK_THREAD_PAGES,
+    CommentVoters, FeedbackComment, FeedbackPr, FeedbackReview, FeedbackThread, PrFeedback, Vote,
+    Voter, MAX_FEEDBACK_THREAD_PAGES,
 };
 pub use gate::{Clock, RateBlock, UNKNOWN_RESET_SECS};
 pub use ledger::{
@@ -543,7 +543,7 @@ pub trait GitHub: Send + Sync {
     fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String>;
     fn pr_list(&self, owner: &str, repo: &str, limit: usize) -> Result<Vec<FeedbackPr>, GhError>;
     fn pr_feedback(&self, owner: &str, repo: &str, number: u64) -> Result<PrFeedback, GhError>;
-    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentReactors>, GhError>;
+    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError>;
     fn background(&self) -> Arc<dyn GitHub>;
 }
 

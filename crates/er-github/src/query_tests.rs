@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use crate::checks::{check_rollups_query, parse_check_rollups};
 use crate::comments::THREAD_STATES_QUERY;
-use crate::feedback::{small_pr_feedback_query, PR_FEEDBACK_QUERY, PR_LIST_QUERY, REACTORS_QUERY};
+use crate::feedback::{
+    smaller_page, PR_FEEDBACK_QUERY, PR_LIST_QUERY, PR_THREADS_QUERY, REACTORS_QUERY,
+};
 use crate::lookup::{
     parse_pr_list_summary_page, parse_pr_summary, pr_list_summary_query, pr_summary_query,
     PrListState, PR_PAGE_SIZE,
@@ -10,7 +12,7 @@ use crate::lookup::{
 use crate::overview::{parse_pr_status, pr_status_query};
 use crate::query_cost::{points, requests};
 use crate::testing::ScriptedRunner;
-use crate::{CliGitHub, GhError, Reactor, Thumb};
+use crate::{CliGitHub, GhError, Vote, Voter};
 
 fn no_spaces(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -287,11 +289,22 @@ fn each_feedback_query_costs_one_point() {
         (requests(PR_FEEDBACK_QUERY), points(PR_FEEDBACK_QUERY)),
         (53, 1)
     );
-    let small = small_pr_feedback_query();
-    assert!(small.contains("reviewThreads(first:20,"), "{small}");
-    assert_eq!((requests(&small), points(&small)), (23, 1));
-    assert_eq!((requests(REACTORS_QUERY), points(REACTORS_QUERY)), (1, 1));
-    for query in [PR_LIST_QUERY, PR_FEEDBACK_QUERY, REACTORS_QUERY] {
+    assert_eq!(
+        (requests(PR_THREADS_QUERY), points(PR_THREADS_QUERY)),
+        (51, 1)
+    );
+    for (query, asked) in [(PR_FEEDBACK_QUERY, 23), (PR_THREADS_QUERY, 21)] {
+        let small = smaller_page(query);
+        assert!(small.contains("reviewThreads(first:20,"), "{small}");
+        assert_eq!((requests(&small), points(&small)), (asked, 1));
+    }
+    assert_eq!((requests(REACTORS_QUERY), points(REACTORS_QUERY)), (2, 1));
+    for query in [
+        PR_LIST_QUERY,
+        PR_FEEDBACK_QUERY,
+        PR_THREADS_QUERY,
+        REACTORS_QUERY,
+    ] {
         assert!(
             query.contains("rateLimit{cost remaining resetAt}"),
             "{query}"
@@ -343,7 +356,7 @@ fn the_pr_list_pages_to_the_limit() {
 
     let numbers: Vec<u64> = prs.iter().map(|pr| pr.number).collect();
     assert_eq!(numbers, vec![1, 2, 3]);
-    assert_eq!(prs[0].author, "northwind-bot[bot]");
+    assert_eq!(prs[0].author.as_deref(), Some("northwind-bot[bot]"));
     assert_eq!(prs[0].merge_commit_oid.as_deref(), Some("def"));
     assert_eq!(prs[0].review_threads, 3);
     assert!(runner.calls()[1].contains(&"after=c1".to_string()));
@@ -383,12 +396,12 @@ fn pr_feedback_parses_threads_reviews_and_summary_comments() {
     let root = &thread.comments[0];
     assert_eq!(root.id, Some(7));
     assert_eq!(root.node_id, "IC_1");
-    assert_eq!(root.author, "github-actions[bot]");
+    assert_eq!(root.author.as_deref(), Some("github-actions[bot]"));
     assert!(root.author_is_bot);
     assert_eq!((root.votes_up, root.votes_down), (0, 2));
     assert!(root.viewer_down && !root.viewer_up);
     assert_eq!(thread.comments[1].reply_to, Some(7));
-    assert_eq!(thread.comments[1].author, "");
+    assert_eq!(thread.comments[1].author, None);
     assert_eq!(feedback.reviews[0].state, "APPROVED");
     assert_eq!(feedback.comments[0].id, Some(11));
     assert!(runner.calls()[0].contains(&"pr=12".to_string()));
@@ -411,6 +424,10 @@ fn pr_feedback_stops_at_four_pages_and_says_it_was_cut() {
     assert_eq!(feedback.threads.len(), 4);
     assert_eq!(feedback.reviews.len(), 1);
     assert!(feedback.truncated);
+    let asks_reviews = |call: &[String]| call.iter().any(|a| a.contains("reviews(last:30)"));
+    let calls = runner.calls();
+    assert!(asks_reviews(&calls[0]));
+    assert!(calls[1..].iter().all(|call| !asks_reviews(call)));
 }
 
 #[test]
@@ -453,25 +470,26 @@ fn a_feedback_page_too_large_twice_is_an_error() {
 }
 
 #[test]
-fn reactors_are_read_fifty_comments_at_a_time_and_keep_only_thumbs() {
-    let answer = r#"{"data":{"nodes":[{"fullDatabaseId":"7","reactions":{"nodes":[
-{"content":"THUMBS_DOWN","user":{"login":"ada-test"}},
-{"content":"HEART","user":{"login":"bo-test"}},
-{"content":"THUMBS_UP","user":null}]}},null,{}]}}"#;
+fn voters_are_read_fifty_comments_at_a_time_and_say_when_cut() {
+    let answer = r#"{"data":{"nodes":[{"fullDatabaseId":"7",
+"up":{"totalCount":1,"nodes":[{"user":null}]},
+"down":{"totalCount":1,"nodes":[{"user":{"login":"ada-test"}}]}},
+{"fullDatabaseId":"8","up":{"totalCount":21,"nodes":[]},"down":{"totalCount":0,"nodes":[]}},null,{}]}}"#;
     let (runner, github) = scripted(&[answer, r#"{"data":{"nodes":[]}}"#]);
     let ids: Vec<String> = (0..51).map(|n| format!("IC_{n}")).collect();
 
     let reacted = github.reactors(&ids).expect("two batches");
 
-    assert_eq!(reacted.len(), 1);
-    assert_eq!(reacted[0].id, 7);
+    assert_eq!(reacted.len(), 2);
+    assert_eq!((reacted[0].id, reacted[0].truncated), (7, false));
     assert_eq!(
-        reacted[0].reactors,
-        vec![Reactor {
+        reacted[0].voters,
+        vec![Voter {
             login: "ada-test".to_string(),
-            thumb: Thumb::Down
+            vote: Vote::Down
         }]
     );
+    assert_eq!((reacted[1].id, reacted[1].truncated), (8, true));
     let calls = runner.calls();
     let sent = |call: &[String]| call.iter().filter(|a| a.starts_with("ids[]=")).count();
     assert_eq!((sent(&calls[0]), sent(&calls[1])), (50, 1));
@@ -491,7 +509,7 @@ fn a_rest_review_comment_carries_its_reactions_and_association() {
     .expect("parses");
     assert_eq!(
         comments[0].reactions,
-        Some(crate::CommentReactions {
+        Some(crate::VoteCounts {
             plus_one: 1,
             minus_one: 2,
             total_count: 3
