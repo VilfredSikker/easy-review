@@ -346,17 +346,17 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
 function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListState) {
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
+  const page = REVIEW_PAGE_KEYS[e.key];
+  if (page && nav.pageAvailable(page)) {
+    e.preventDefault();
+    void showPage(nav, page);
+    return;
+  }
   if (shownRepoProject(nav.current) !== null) {
     if (e.key === "Escape" && !app.showEmptyState) {
       e.preventDefault();
       void leaveRepoHome(nav);
     }
-    return;
-  }
-  const page = REVIEW_PAGE_KEYS[e.key];
-  if (page && nav.pageAvailable(page)) {
-    e.preventDefault();
-    void showPage(nav, page);
     return;
   }
   // The Inbox page binds its own j/k/u/Enter; diff keys would act on a hidden diff.

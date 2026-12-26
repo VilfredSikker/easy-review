@@ -202,6 +202,10 @@ export class TabsAdapter {
     return this.held()?.tabs[idx]?.key ?? null;
   }
 
+  rowAt(idx: number): TabRow | null {
+    return this.held()?.tabs[idx] ?? null;
+  }
+
   route(command: string, args: Args = {}): Promise<void> | null {
     let wire: Command | null | undefined;
     try {

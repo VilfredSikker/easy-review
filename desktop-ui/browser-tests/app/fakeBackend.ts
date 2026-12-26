@@ -194,8 +194,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
           rows: [{
             number: 77, title: "Post ledger entries", headRef: "posting", baseRef: "main", headOid: "a1b2c3", state: "OPEN", isDraft: false,
             author: "ada", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "", approvedByMe: false,
+          }, {
+            number: 78, title: "Close ledger periods", headRef: "closing", baseRef: "main", headOid: "d4e5f6", state: "OPEN", isDraft: false,
+            author: "ada", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "", approvedByMe: false,
           }],
-          projects: [{ project: "ledger", mine: [77], toReview: [], recentlyMerged: [], saved: [], recent: [], dismissed: [] }],
+          projects: [{ project: "ledger", mine: [77, 78], toReview: [], recentlyMerged: [], saved: [], recent: [], dismissed: [] }],
         };
       case "settings":
         if (!scenario.tourOff) return undefined;
@@ -304,6 +307,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
   }
 
   let gate: Promise<void> | null = null;
+  let opening = 0;
+  const moved = () => Object.assign(new Error("the tab changed while it loaded; refresh it again"), { kind: "internal" });
   let open = () => {};
   let refuse = false;
   const control: FakeControl = {
@@ -341,8 +346,27 @@ export function installFakeBackend(scenario: FakeScenario): void {
   }
 
   async function select(key: number) {
+    if (opening > 0) throw moved();
     await gate;
     if (refuse) throw Object.assign(new Error("ledger tab refused"), { kind: "internal" });
+    state.active = key;
+    const changed = [bump({ kind: "tabs" })];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
+  async function openPr(prNumber: number) {
+    if (opening > 0) throw moved();
+    opening += 1;
+    try {
+      await gate;
+    } finally {
+      opening -= 1;
+    }
+    const key = Math.max(...tabKeys) + 1;
+    tabKeys.push(key);
+    opened.set(key, prNumber);
+    state.modes[key] = "branch";
     state.active = key;
     const changed = [bump({ kind: "tabs" })];
     setTimeout(() => push(changed), 0);
@@ -368,16 +392,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
-    if (command?.kind === "open_pr_review" && command.prNumber !== undefined) {
-      const key = Math.max(...tabKeys) + 1;
-      tabKeys.push(key);
-      opened.set(key, command.prNumber);
-      state.modes[key] = "branch";
-      state.active = key;
-      const changed = [bump({ kind: "tabs" })];
-      setTimeout(() => push(changed), 0);
-      return { changed, created: "0" };
-    }
+    if (command?.kind === "open_pr_review" && command.prNumber !== undefined) return openPr(command.prNumber);
     if (command?.kind === "set_diff_mode") return sendMode(command);
     return sendRepo(command);
   }

@@ -38,16 +38,24 @@ const labels = async () => (await links().allTextContents()).map((text) => text.
 const setupChecks = async (root = "/work/northwind/ledger") =>
   (await app.backend()).requests.filter((request) => request.command === "check_repo_setup" && request.root === root).length;
 
+const projectRow = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}( \\d+)?$`) });
+const homeRow = (name: string) => page.getByRole("button", { name: `Home for ${name}` });
+
+async function goHome(name: string) {
+  if ((await homeRow(name).count()) === 0) await projectRow(name).click();
+  await homeRow(name).click();
+}
+
 async function onOverview() {
   await open("/");
   await page.waitForURL(server.url("/pr/1/overview"));
-  await page.getByRole("button", { name: "Repo home for ledger" }).waitFor();
+  await projectRow("ledger").waitFor();
 }
 
 describe("repo home pages", () => {
   it("opens on the chosen project, and Esc after Overview then Architecture returns to the page before it", async () => {
     await onOverview();
-    await page.getByRole("button", { name: "Repo home for ledger" }).click();
+    await goHome("ledger");
     await page.waitForURL(server.url("/repo/ledger/overview"));
     await shown().waitFor();
     expect(await page.getByRole("heading", { level: 1 }).textContent()).toBe("northwind/ledger");
@@ -70,13 +78,13 @@ describe("repo home pages", () => {
 
   it("lands a reopened project on the page it was left on", async () => {
     await onOverview();
-    await page.getByRole("button", { name: "Repo home for ledger" }).click();
+    await goHome("ledger");
     await page.waitForURL(server.url("/repo/ledger/overview"));
     await page.getByTestId("repo-tab-memory").click();
     await page.waitForURL(server.url("/repo/ledger/memory"));
     await page.keyboard.press("Escape");
     await page.waitForURL(server.url("/pr/1/overview"));
-    await page.getByRole("button", { name: "Repo home for ledger" }).click();
+    await goHome("ledger");
     await page.waitForURL(server.url("/repo/ledger/memory"));
     await page.getByTestId("repo-home-panel-memory").waitFor();
     expect(await setupChecks()).toBe(2);
@@ -114,7 +122,7 @@ describe("repo home pages", () => {
 
   it("offers Architecture and Setup alone for a project without a remote", async () => {
     await onOverview();
-    await page.getByRole("button", { name: "Repo home for scratch" }).click();
+    await goHome("scratch");
     await page.waitForURL(server.url("/repo/scratch/architecture"));
     expect(await labels()).toEqual(["Architecture", "Setup"]);
     await page.getByTestId("repo-home-panel-architecture").waitFor();
@@ -123,7 +131,7 @@ describe("repo home pages", () => {
 
   it("opens the Log from the palette on Repo Home, and Esc returns to Repo Home with no stale view behind", async () => {
     await onOverview();
-    await page.getByRole("button", { name: "Repo home for ledger" }).click();
+    await goHome("ledger");
     await page.waitForURL(server.url("/repo/ledger/overview"));
     await page.keyboard.press("Control+k");
     await page.getByLabel("Search commands").fill("Open the Log");
@@ -196,6 +204,136 @@ describe("repo home memory subscriptions", () => {
     await open("/repo/ledger/memory", { memory: [{ id: "m-1", text: "Totals are rounded once." }] });
     await page.getByRole("button", { name: "Keep all from your own reviews" }).click();
     await page.getByRole("status").filter({ hasText: "Nothing was kept" }).waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+});
+
+const historyLength = () => page.evaluate(() => history.length);
+const sidebarPr = () => page.getByRole("button", { name: /Post ledger entries/ }).first();
+const opens = async () => (await app.backend()).sent.filter((command) => command.kind === "open_pr_review").length;
+const movedToast = () => page.getByText(/tab changed while it loaded/);
+
+async function onSidebarPr() {
+  await open("/", { projects: [], sidebarPr: true });
+  await page.waitForURL(server.url("/pr/1/overview"));
+  await page.getByPlaceholder(/Search/).first().fill("ledger");
+  await sidebarPr().waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+}
+
+async function onSidebarPrTab() {
+  await onSidebarPr();
+  await sidebarPr().click({ modifiers: ["ControlOrMeta"] });
+  await page.waitForURL(server.url("/pr/2/overview"));
+  await page.keyboard.press("3");
+  await page.waitForURL(server.url("/pr/2/diff"));
+}
+
+describe("repo home as its own space", () => {
+  it("lists Home first under the project, above My PRs, selected while Home shows", async () => {
+    await open("/pr/1/overview", { projects: [], sidebarPr: true });
+    await projectRow("ledger").click();
+    await homeRow("ledger").waitFor();
+    expect(await page.getByRole("button", { name: /^Repo home for/ }).count()).toBe(0);
+    const myPrs = page.getByRole("button", { name: /^My PRs/ });
+    await myPrs.waitFor();
+    const homeFirst = await homeRow("ledger").evaluate(
+      (home, other) => Boolean(home.compareDocumentPosition(other as Node) & Node.DOCUMENT_POSITION_FOLLOWING),
+      await myPrs.elementHandle(),
+    );
+    expect(homeFirst).toBe(true);
+    expect(await homeRow("ledger").getAttribute("aria-current")).toBeNull();
+    await homeRow("ledger").click();
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await page.locator('[data-testid="sidebar-home"][aria-current="page"]').waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("draws no PR bar and no active tab on Home, and both come back on leaving", async () => {
+    await onOverview();
+    expect(await page.getByTestId("top-bar").count()).toBe(1);
+    expect(await page.locator(".wtab.on").count()).toBe(1);
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await shown().waitFor();
+    expect(await page.getByTestId("top-bar").count()).toBe(0);
+    expect(await page.locator(".wtab.on").count()).toBe(0);
+    expect(await page.locator('[data-testid="tab-strip-tab"][aria-current="page"]').count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/pr/1/overview"));
+    await page.getByTestId("top-bar").waitFor();
+    expect(await page.locator(".wtab.on").count()).toBe(1);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("leaves Home for the active tab's last page when its tab is clicked, as one entry Back undoes", async () => {
+    await onOverview();
+    await page.keyboard.press("3");
+    await page.waitForURL(server.url("/pr/1/diff"));
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    const entries = await historyLength();
+    await page.getByTestId("tab-strip").getByText("northwind ledger").click();
+    await page.waitForURL(server.url("/pr/1/diff"));
+    expect(await historyLength()).toBe(entries + 1);
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await shown().waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("leaves Home for another tab clicked in the strip", async () => {
+    await open("/", { tabs: 2 });
+    await page.waitForURL(server.url("/pr/1/overview"));
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await page.getByTestId("tab-strip").getByText("northwind invoices").click();
+    await page.waitForURL(server.url("/pr/2/overview"));
+    expect((await app.backend()).active).toBe(2);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("leaves Home for the active PR's page when its sidebar row is clicked, sending no open", async () => {
+    await onSidebarPrTab();
+    const sent = await opens();
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    const entries = await historyLength();
+    await sidebarPr().click();
+    await page.waitForURL(server.url("/pr/2/diff"));
+    expect(await historyLength()).toBe(entries + 1);
+    expect(await opens()).toBe(sent);
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    expect(await movedToast().count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("opens the active tab's pages on 1, 2 and 3 from Home, and Back returns to Home", async () => {
+    await onOverview();
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("3");
+    await page.waitForURL(server.url("/pr/1/diff"));
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await page.keyboard.press("1");
+    await page.waitForURL(server.url("/pr/1/overview"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("sends one open while a sidebar open loads, so the service never refuses a second", async () => {
+    await onSidebarPr();
+    await goHome("ledger");
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await page.evaluate(() => (Reflect.get(window, "__fakeControl") as { hold(): void }).hold());
+    await sidebarPr().click({ modifiers: ["ControlOrMeta"] });
+    await page.getByRole("button", { name: /Close ledger periods/ }).first().click({ modifiers: ["ControlOrMeta"] });
+    await page.evaluate(() => (Reflect.get(window, "__fakeControl") as { release(): void }).release());
+    await page.waitForURL(server.url("/pr/2/overview"));
+    expect(await opens()).toBe(1);
+    expect(await movedToast().count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 });

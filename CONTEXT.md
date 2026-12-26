@@ -332,7 +332,8 @@ _Avoid_: repo metadata, manifest, settings
 The desktop's pages for one repository: Overview, Architecture, Knowledge,
 Memory, Analytics, Activity and Setup. Each is a Page under the project's
 Route, `repo/[project]`, keyed by project and never by a Tab, and it shows only
-what belongs to the repo, never to one branch or PR. It is for one person: there are no teams, members or roles. See
+what belongs to the repo, never to one branch or PR, and no Tab is active while
+it shows. The sidebar's "Home" row, first under each project, opens it. It is for one person: there are no teams, members or roles. See
 [`docs/adr/0154`](./docs/adr/0154-repo-home-is-a-main-view-keyed-by-project.md).
 _Avoid_: dashboard, repo overview, project page
 

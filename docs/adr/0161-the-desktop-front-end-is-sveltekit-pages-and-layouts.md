@@ -72,8 +72,11 @@ URL's tab is not active, and resolves `/`. When a new `tabs` value is
 accepted, it follows the service: a gone tab is replaced, silently, with the
 active tab's last page; an active tab that moved is pushed to; a non-tab route
 (Settings, Inbox, Repo Home) stays where it is. A tab the reader picks there
-from the tab strip, or a sidebar PR or branch from the Inbox (Settings hides
-the sidebar), is a navigation to that tab. While its own `select_tab` is in
+from the tab strip, or a sidebar PR or branch from the Inbox or Repo Home
+(Settings hides the sidebar), is a navigation to that tab. Repo Home has no
+active tab: the strip marks none and the PR's top bar is not drawn, so a click
+on the active tab's strip entry or sidebar row leaves for that tab's last page
+and sends no command. While its own `select_tab` is in
 flight it ignores any other `active`, so a stale push cannot bounce the URL.
 A URL the reader asked for that names a closed tab or a removed project is
 replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:

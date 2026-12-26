@@ -738,16 +738,30 @@
 
   const { schedulePrPrefetch, scheduleRemotePrPrefetch, cancelPrPrefetch } = createPrPrefetch();
 
+  const onRepoHome = $derived(shownRepoProject(nav.current) !== null);
+
   async function leaveInboxFor(open: () => Promise<void>, alreadyShown = false): Promise<void> {
     const before = tabsResource.activeKey;
     await open();
     const landed = alreadyShown || tabsResource.activeKey !== before;
-    if (landed && nav.current?.to === "inbox") await openActiveTab(nav);
+    const route = nav.current?.to;
+    if (landed && (route === "inbox" || route === "repo")) await openActiveTab(nav);
   }
 
-  async function openBranch(projectId: string, name: string, e: MouseEvent) {
+  const opening = $derived(pendingPrKey !== null || pendingBranchKey !== null);
+
+  function isBranchShown(project: ProjectView, name: string): boolean {
+    return activeTab?.branch === name && activeTab?.repo_root === project.root_path;
+  }
+
+  async function openBranch(project: ProjectView, name: string, e: MouseEvent) {
+    const projectId = project.id;
+    if (opening) return;
+    if (onRepoHome && isBranchShown(project, name)) {
+      await openActiveTab(nav);
+      return;
+    }
     const branchKey = `${projectId}:${name}`;
-    if (pendingBranchKey === branchKey) return;
     pendingBranchKey = branchKey;
     try {
       await yieldForPendingPaint();
@@ -768,11 +782,21 @@
   /** A PR click asks "new tab or here?" (P1C's modal) unless the click already
    *  said (⌘/middle-click), the reader opted out, the PR is open in a tab, or
    *  there is no tab to replace. */
-  async function openPr(project: ProjectView, prNumber: number, _headRef: string, e: MouseEvent, hint?: PrInfo) {
+  async function openPr(project: ProjectView, prNumber: number, headRef: string, e: MouseEvent, hint?: PrInfo) {
     // Clear any pending hover-prefetch timer for this PR — the click supersedes it.
     cancelPrPrefetch(project.id, prNumber);
+    if (opening) return;
+    if (onRepoHome && isPrShownInTab(project, { number: prNumber, head_ref: headRef }, activeTab)) {
+      await openActiveTab(nav);
+      return;
+    }
     const tabs = tabsResource.tabs;
     const existing = findPrTab(project, prNumber, tabs);
+    const existingRow = existing && onRepoHome ? tabsResource.rowAt(existing.idx) : null;
+    if (existingRow) {
+      await nav.go(nav.tabRoute(existingRow));
+      return;
+    }
     if (existing) {
       await leaveInboxFor(async () => {
         if (!existing.is_active) await app.cmd("select_tab", { idx: existing.idx });
@@ -804,7 +828,7 @@
   async function openPrIn(project: ProjectView, prNumber: number, replace: boolean, hint?: PrInfo) {
     const projectId = project.id;
     const prKey = `${projectId}:${prNumber}`;
-    if (pendingPrKey === prKey) return;
+    if (opening) return;
     pendingPrKey = prKey;
     try {
       await yieldForPendingPaint();
@@ -1023,18 +1047,6 @@
               </button>
               <button
                 type="button"
-                onclick={() => showRepoHome(project.id)}
-                title="Repo home"
-                aria-label="Repo home for {project.name}"
-                aria-current={atHome ? "page" : undefined}
-                class="w-6 h-6 rounded flex items-center justify-center hover:text-fg hover:bg-hover group-hover:opacity-100 transition-opacity shrink-0 {atHome ? 'bg-hover text-fg opacity-100' : 'text-muted opacity-0'}"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0" aria-hidden="true">
-                  <path d="M3 10.5 12 3l9 7.5M5 9v11h14V9"/>
-                </svg>
-              </button>
-              <button
-                type="button"
                 onclick={(e) => openProjectMenu(project.id, e)}
                 title="More options"
                 aria-label="More options for {project.name}"
@@ -1141,6 +1153,20 @@
               ondragover={(e) => handleProjectAfterDragOver(e, i)}
               ondrop={(e) => handleProjectDropAtSlot(e, i + 1)}
             >
+              <button
+                type="button"
+                onclick={() => showRepoHome(project.id)}
+                title="Repo home for {project.name}"
+                aria-label="Home for {project.name}"
+                aria-current={atHome ? "page" : undefined}
+                data-testid="sidebar-home"
+                class="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-left {atHome ? 'bg-accent/15 text-fg font-medium' : 'text-fg-3 hover:bg-hover'}"
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 {atHome ? 'text-accent' : 'text-muted'}" aria-hidden="true">
+                  <path d="M3 10.5 12 3l9 7.5M5 9v11h14V9"/>
+                </svg>
+                <span class="truncate">Home</span>
+              </button>
               {#if project.pr_cache_stale}
                 <div class="flex items-center gap-1.5 px-2 py-1">
                   <span class="text-[9px] uppercase tracking-wider text-warning">Stale</span>
@@ -1196,7 +1222,7 @@
               {/snippet}
 
               {#snippet prRow(pr: PrInfo, depth = 0, inToReview = false)}
-                {@const isActivePr = isPrShownInTab(project, pr, activeTab)}
+                {@const isActivePr = !onRepoHome && isPrShownInTab(project, pr, activeTab)}
                 {@const prPending = pendingPrKey === `${project.id}:${pr.number}`}
                 {@const prTriaging = triagingPrKey === `${project.id}:${pr.number}` || isPrTriageRunning(project, pr.number)}
                 {@const prMenuOpen = isPrRowMenuOpen(project.id, pr.number)}
@@ -1293,7 +1319,7 @@
                   {@render collapsibleSectionHeader("tracked", meta.label, visibleBranches(project).length, sectionIdx)}
                   {#if isSectionOpen(project.id, "tracked")}
                   {#each visibleBranches(project) as br (br.name)}
-                    {@const isActiveView = activeTab?.branch === br.name && activeTab?.repo_root === project.root_path}
+                    {@const isActiveView = !onRepoHome && isBranchShown(project, br.name)}
                     {@const branchPending = pendingBranchKey === `${project.id}:${br.name}`}
                     {@const branchTriaging = triagingBranchKey === `${project.id}:${br.name}` || isBranchTriageRunning(project, br.name)}
                     <div class="group relative flex items-center">
@@ -1303,8 +1329,8 @@
                       <button
                         type="button"
                         title={br.name}
-                        onclick={(e) => openBranch(project.id, br.name, e)}
-                        onauxclick={(e) => { if (e.button === 1) openBranch(project.id, br.name, e); }}
+                        onclick={(e) => openBranch(project, br.name, e)}
+                        onauxclick={(e) => { if (e.button === 1) openBranch(project, br.name, e); }}
                         class="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-left pr-7 {(isActiveView || branchPending) ? 'bg-hover text-fg font-medium' : 'text-fg-3 hover:bg-hover'}"
                       >
                         <!-- Tracker square: purple glow marks the branch open in the active tab. -->
