@@ -1,19 +1,26 @@
 import type { Command } from "$lib/protocol/generated/Command";
 import type { ErError } from "$lib/protocol/generated/ErError";
 import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
-import type { TabSummary } from "$lib/pageTypes";
+import type { RepoSetupSettingsPatch } from "$lib/protocol/generated/RepoSetupSettingsPatch";
 import { repoSetupKey } from "$lib/repoSetup";
 import type { ResourceStore } from "./resourceStore";
 
 interface RepoSetupAdapterDeps {
-  store: Pick<ResourceStore, "get" | "show" | "send">;
-  activeTab: () => Pick<TabSummary, "repo_root"> | null;
+  store: Pick<ResourceStore, "read" | "send">;
+  root: () => string;
   report: (message: string) => void;
 }
 
 type SetupCommand = Extract<
   Command,
-  { kind: "check_repo_setup" | "start_repo_setup" | "dismiss_repo_setup" | "accept_repo_setup" }
+  {
+    kind:
+      | "check_repo_setup"
+      | "start_repo_setup"
+      | "dismiss_repo_setup"
+      | "accept_repo_setup"
+      | "set_repo_setup_settings";
+  }
 >;
 
 function message(e: unknown): string {
@@ -22,38 +29,33 @@ function message(e: unknown): string {
 }
 
 export class RepoSetupAdapter {
-  private shown: { root: string; release: () => void } | null = null;
   private readonly checked = new Set<string>();
 
   constructor(private readonly deps: RepoSetupAdapterDeps) {}
 
-  follow(): void {
-    const root = this.root();
-    if (this.shown?.root === root) return;
-    this.shown?.release();
-    this.shown = root ? { root, release: this.deps.store.show(repoSetupKey(root)) } : null;
-    if (root && !this.checked.has(root)) {
-      this.checked.add(root);
-      void this.send({ kind: "check_repo_setup", root, fresh: false });
-    }
+  check(): void {
+    const root = this.deps.root();
+    if (!root || this.checked.has(root)) return;
+    this.checked.add(root);
+    void this.send({ kind: "check_repo_setup", root, fresh: false });
   }
 
   recheck(): Promise<boolean> {
-    const root = this.root();
+    const root = this.deps.root();
     if (!root) return Promise.resolve(false);
     this.checked.add(root);
     return this.send({ kind: "check_repo_setup", root, fresh: true });
   }
 
   get setup(): RepoSetup | null {
-    const root = this.root();
+    const root = this.deps.root();
     if (!root) return null;
-    const held = this.deps.store.get(repoSetupKey(root))?.value;
+    const held = this.deps.store.read(repoSetupKey(root))?.value;
     return held?.kind === "repo_setup" ? held : null;
   }
 
   start(): Promise<boolean> {
-    const root = this.root();
+    const root = this.deps.root();
     const commit = this.setup?.plan?.commit;
     if (!root || !commit) return Promise.resolve(false);
     return this.send({ kind: "start_repo_setup", root, commit });
@@ -67,8 +69,19 @@ export class RepoSetupAdapter {
     return this.act("accept_repo_setup");
   }
 
+  setSettings(remote: string, patch: Partial<RepoSetupSettingsPatch>): Promise<boolean> {
+    const settings: RepoSetupSettingsPatch = {
+      staleThresholdPct: null,
+      suggestOnInstructionFiles: null,
+      suggestOnOutOfDateDocs: null,
+      suggestOnFlaggedDocs: null,
+      ...patch,
+    };
+    return this.send({ kind: "set_repo_setup_settings", remote, settings });
+  }
+
   private act(kind: "dismiss_repo_setup" | "accept_repo_setup"): Promise<boolean> {
-    const root = this.root();
+    const root = this.deps.root();
     return root ? this.send({ kind, root }) : Promise.resolve(false);
   }
 
@@ -80,9 +93,5 @@ export class RepoSetupAdapter {
       this.deps.report(`Repo setup: ${message(e)}`);
       return false;
     }
-  }
-
-  private root(): string {
-    return this.deps.activeTab()?.repo_root ?? "";
   }
 }

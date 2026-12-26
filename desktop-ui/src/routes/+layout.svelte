@@ -33,6 +33,7 @@
   import { isTabRoute, routeIdOf } from "$lib/nav/routes";
   import { createViewRouter, routeShowsBrowser, viewOfRoute } from "$lib/nav/viewRouter";
   import { createBackend, setBackend } from "$lib/backend/backend";
+  import { RepoSetupPanel, setRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
   import { bootLog } from "$lib/devlog/bootLog";
   import { startPerfMonitor } from "$lib/perf/monitor";
   import { createViewSwitchProfiler } from "$lib/viewSwitchProfile";
@@ -86,6 +87,7 @@
   });
   backend.start();
   setBackend(backend);
+  setRepoSetupPanel(new RepoSetupPanel());
   const detachBootLog = bootLog()?.attach(backend.log);
 
   const nav = setNavigator(
