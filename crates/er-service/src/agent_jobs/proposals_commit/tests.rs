@@ -120,6 +120,17 @@ fn commit(
     pr: Option<u64>,
     staging: &str,
 ) -> ProposalsCommitted {
+    commit_suggesting(store, git, github, pr, staging, false)
+}
+
+fn commit_suggesting(
+    store: &ArtifactStore,
+    git: &dyn Git,
+    github: &dyn GitHub,
+    pr: Option<u64>,
+    staging: &str,
+    suggest_flagged: bool,
+) -> ProposalsCommitted {
     let evidence = evidence();
     commit_proposals(
         &ProposalRun {
@@ -134,6 +145,7 @@ fn commit(
             label: "review",
             diff: Some(DIFF),
             evidence: &evidence,
+            suggest_flagged,
         },
         staging,
     )
@@ -465,10 +477,61 @@ fn a_repo_without_a_github_remote_keeps_nothing_and_says_so() {
             label: "review",
             diff: Some(DIFF),
             evidence: &evidence,
+            suggest_flagged: false,
         },
         &staging,
     );
 
     assert_eq!(committed.notices.len(), 1, "{:?}", committed.notices);
     assert!(memory(&store).is_empty());
+}
+
+fn flagged(store: &ArtifactStore, staging: &str, suggest: bool) -> Vec<ActivityEntry> {
+    commit_suggesting(
+        store,
+        &FakeGit::default(),
+        &FakeGitHub::default(),
+        None,
+        staging,
+        suggest,
+    );
+    entries(store, OWNER, REPO)
+        .into_iter()
+        .filter(|entry| entry.change.kind == crate::knowledge::suggest::REFRESH_OFFERED)
+        .collect()
+}
+
+#[test]
+fn a_review_flagging_a_doc_suggests_its_refresh_from_the_watcher() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path().join("store"));
+    seed_doc(&store, &["src/ledger/**"]);
+    let staging = stage(dir.path(), &every_kind());
+
+    let suggested = flagged(&store, &staging, true);
+
+    let content = knowledge(&store)
+        .pending
+        .into_iter()
+        .find(|item| item.kind == PendingKind::Content)
+        .unwrap();
+    assert_eq!(suggested.len(), 1, "{suggested:#?}");
+    assert_eq!(suggested[0].change.subjects, [DOC.to_string(), content.id]);
+    assert_eq!(suggested[0].area, ActivityArea::Knowledge);
+    assert_eq!(suggested[0].result, ActivityResult::Waiting);
+    assert!(matches!(
+        &suggested[0].trigger,
+        ActivityTrigger::Watcher { reason } if reason == crate::knowledge::suggest::FLAGGED
+    ));
+}
+
+#[test]
+fn with_the_flagged_toggle_off_a_review_flag_suggests_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path().join("store"));
+    seed_doc(&store, &["src/ledger/**"]);
+    let staging = stage(dir.path(), &every_kind());
+
+    assert!(flagged(&store, &staging, false).is_empty());
+    assert_eq!(knowledge(&store).pending.len(), 3);
 }

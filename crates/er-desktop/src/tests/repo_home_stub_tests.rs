@@ -56,21 +56,36 @@ fn an_analytics_key_with_a_window_reads_the_repo_analytics() {
 fn each_repo_home_command_answers_not_available_yet() {
     let dir = ReviewFlowTestDir::new();
     let state = review_flow_test_state(&dir);
-    let commands = vec![
-        Command::RefreshKnowledge {
-            remote: REMOTE.into(),
-            root: ROOT.into(),
-            doc_ids: vec!["d-1".into()],
-        },
-        Command::SetRepoSetupSettings {
-            remote: REMOTE.into(),
-            settings: RepoSetupSettingsPatch::default(),
-        },
-    ];
+    let commands = vec![Command::SetRepoSetupSettings {
+        remote: REMOTE.into(),
+        settings: RepoSetupSettingsPatch::default(),
+    }];
     for command in commands {
         assert!(er_service::settings_command(command.clone()).is_err());
         let error = resources::send(&state, command.clone()).unwrap_err();
         assert_eq!(error.kind, ErErrorKind::Unsupported, "{command:?}");
         assert!(error.message.ends_with("not available yet"), "{command:?}");
     }
+}
+
+#[test]
+fn a_knowledge_refresh_without_a_checkout_is_refused_and_starts_no_task() {
+    let dir = ReviewFlowTestDir::new();
+    let storage = dir.path().join("storage");
+    er_store::root::with_process_test_storage_root(storage, || {
+        let state = review_flow_test_state(&dir);
+        let command = Command::RefreshKnowledge {
+            remote: REMOTE.into(),
+            root: dir
+                .path()
+                .join("no-checkout")
+                .to_string_lossy()
+                .into_owned(),
+            doc_ids: vec!["d-1".into()],
+        };
+        let error = resources::send(&state, command).unwrap_err();
+        assert_eq!(error.kind, ErErrorKind::Refused, "{error:?}");
+        assert!(error.message.starts_with("Knowledge refresh"), "{error:?}");
+        assert!(state.service.tasks().rows().is_empty());
+    });
 }

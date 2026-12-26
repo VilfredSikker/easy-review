@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use er_agent::jobs::{JobSink, LocalJobSink};
 use er_agent::prompts::SETUP_TASK_KIND;
 use er_core::activity::{ActivityArea, ActivityEntry, ActivityTrigger, StepResult};
+use er_core::config::RepoSetupConfig;
 use er_core::memory::{MemoryOrigin, MemorySource};
 use er_core::repo_profile::{RepoProfile, SetupStaleness, StaleFiles};
 use er_github::ports::Ports;
@@ -32,6 +33,7 @@ pub struct SetupFacts {
     pub dismissed: bool,
     pub summary: Option<wire::RepoSetupSummary>,
     pub last_run: Option<wire::SetupRunSummary>,
+    pub suggest_again: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub struct RepoSetupState {
 }
 
 type Changed = Arc<dyn Fn(u64) + Send + Sync>;
+type Suggest = Arc<dyn Fn() -> RepoSetupConfig + Send + Sync>;
 
 #[derive(Clone)]
 pub struct RepoSetups {
@@ -56,6 +59,7 @@ pub struct RepoSetups {
     ports: Ports,
     changed: Changed,
     arch: Option<crate::arch::ArchRunner>,
+    suggest: Suggest,
 }
 
 #[derive(Default)]
@@ -72,7 +76,21 @@ impl RepoSetups {
             ports,
             changed: Arc::new(changed),
             arch: None,
+            suggest: Arc::new(|| crate::config::load_global_config().repo_setup),
         }
+    }
+
+    #[must_use]
+    pub fn with_suggest(
+        mut self,
+        suggest: impl Fn() -> RepoSetupConfig + Send + Sync + 'static,
+    ) -> Self {
+        self.suggest = Arc::new(suggest);
+        self
+    }
+
+    pub fn suggest_again(&self) -> RepoSetupConfig {
+        (self.suggest)()
     }
 
     #[must_use]
@@ -133,7 +151,9 @@ impl RepoSetups {
         self.moved(held);
         let (setups, owned) = (self.clone(), root.to_string());
         let spawned = std::thread::Builder::new().spawn(move || {
-            let check = check_repo(&setups.ports, &owned);
+            let suggest = setups.suggest_again();
+            let check = check_repo(&setups.ports, &owned, suggest);
+            setups.journal_suggestion(&owned, &check);
             setups.settle(&owned, generation, check);
         });
         if let Err(error) = spawned {
@@ -178,6 +198,30 @@ impl RepoSetups {
         }
         state.check = check;
         self.moved(held);
+    }
+
+    fn journal_suggestion(&self, root: &str, check: &SetupCheck) {
+        let SetupCheck::Ready(facts) = check else {
+            return;
+        };
+        let dismissed = self
+            .lock()
+            .repos
+            .get(root)
+            .is_some_and(|state| state.dismissed);
+        let Some((request, entry)) = suggestion(facts).filter(|_| !dismissed && !facts.dismissed)
+        else {
+            return;
+        };
+        crate::knowledge::suggest::journal_once(
+            &er_store::layout::store(),
+            &request.owner,
+            &request.repo,
+            vec![entry],
+            |journal, entry| {
+                crate::knowledge::suggest::setup_suggested(journal, &entry.change.subjects)
+            },
+        );
     }
 
     pub fn dismiss(&self, root: &str) -> Result<(), ErError> {
@@ -270,9 +314,7 @@ impl RepoSetups {
         held.repos
             .get(root)
             .is_some_and(|state| match (&state.run, &state.check) {
-                (None, SetupCheck::Ready(facts)) => {
-                    !state.dismissed && !matches!(facts.staleness, SetupStaleness::Current)
-                }
+                (None, SetupCheck::Ready(facts)) => !state.dismissed && suggests(facts),
                 _ => false,
             })
     }
@@ -331,8 +373,41 @@ impl RepoSetups {
     }
 }
 
-pub fn check_repo(ports: &Ports, root: &str) -> SetupCheck {
-    match facts(ports, root) {
+fn suggests(facts: &SetupFacts) -> bool {
+    match facts.staleness {
+        SetupStaleness::NeverSetUp => true,
+        SetupStaleness::Stale(_) => facts.suggest_again,
+        SetupStaleness::Current => false,
+    }
+}
+
+fn suggestion(facts: &SetupFacts) -> Option<(SetupRequest, ActivityEntry)> {
+    use crate::knowledge::suggest;
+    let SetupStaleness::Stale(stale) = &facts.staleness else {
+        return None;
+    };
+    if !facts.suggest_again {
+        return None;
+    }
+    let subjects = suggest::ids(
+        stale
+            .added
+            .iter()
+            .chain(&stale.changed)
+            .chain(&stale.removed)
+            .cloned(),
+    );
+    let entry = suggest::suggestion(
+        ActivityArea::Setup,
+        suggest::SETUP_OFFERED,
+        suggest::INSTRUCTION_FILES,
+        subjects,
+    );
+    Some((facts.plan.request.clone(), entry))
+}
+
+pub fn check_repo(ports: &Ports, root: &str, suggest: RepoSetupConfig) -> SetupCheck {
+    match facts(ports, root, suggest) {
         Ok(facts) => SetupCheck::Ready(Box::new(facts)),
         Err(error) => SetupCheck::Unavailable {
             reason: error.to_string(),
@@ -341,7 +416,7 @@ pub fn check_repo(ports: &Ports, root: &str) -> SetupCheck {
     }
 }
 
-fn facts(ports: &Ports, root: &str) -> anyhow::Result<SetupFacts> {
+fn facts(ports: &Ports, root: &str, suggest: RepoSetupConfig) -> anyhow::Result<SetupFacts> {
     let plan = plan(ports, root)?;
     let store = er_store::layout::store();
     let request = &plan.request;
@@ -365,6 +440,7 @@ fn facts(ports: &Ports, root: &str) -> anyhow::Result<SetupFacts> {
         dismissed,
         summary,
         last_run,
+        suggest_again: suggest.suggest_on_instruction_files,
     })
 }
 
@@ -523,7 +599,7 @@ pub fn view(root: &str, state: Option<&RepoSetupState>) -> wire::RepoSetup {
         SetupCheck::Checking | SetupCheck::Unavailable { .. } => None,
     };
     let (status, reason, detail, task_id) = status_of(state);
-    let offer = offered(status, state.dismissed);
+    let offer = offered(status, state.dismissed) && facts.is_none_or(suggests);
     wire::RepoSetup {
         root: root.to_string(),
         status,

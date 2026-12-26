@@ -278,7 +278,7 @@ pub fn follow_head_move(
     let slug = slug?;
     let entry = ActivityEntry::new(
         area.clone(),
-        ActivityChange::new(HEAD_MOVED, subjects(files)),
+        ActivityChange::new(HEAD_MOVED, subjects(files.clone())),
         ActivityTrigger::Watcher {
             reason: HEAD_MOVED.to_string(),
         },
@@ -289,6 +289,19 @@ pub fn follow_head_move(
     });
     if let Err(error) = journaled {
         log::warn!("The default branch moved, but the journal did not record it: {error}");
+    }
+    if knowledge && setups.suggest_again().suggest_on_out_of_date_docs {
+        crate::knowledge::suggest::suggest_out_of_date_docs(
+            &crate::knowledge::suggest::HeadDocs {
+                git,
+                store: &store,
+                owner: &slug.owner,
+                repo: &slug.repo,
+                root: &moved.root,
+                head: &moved.to,
+            },
+            &files,
+        );
     }
     Some(area)
 }
