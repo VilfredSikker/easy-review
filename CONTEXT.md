@@ -322,6 +322,25 @@ it wrote goes back to what it was before the run, unless it changed since. See
 [`docs/adr/0159`](./docs/adr/0159-setup-writes-knowledge-and-the-map-records-its-run-and-a-run-can-be-undone.md).
 _Avoid_: onboarding, initialization, index
 
+**GitHub feedback**:
+The repo setup step that reads how people answered er's own comments on past
+PRs, Votes above all, and proposes Skip memory entries from them. It runs in a
+repository's first setup run and again only when the person picks "Read
+again"; nothing runs it in the background. Its entries are learned entries,
+written disabled, so they wait in "Waiting for you", and the run's undo removes
+them. The same signals on open PRs are read directly from the comments er
+already fetches. See
+[`docs/adr/0162`](./docs/adr/0162-github-feedback-is-read-once-by-setup-and-directly-from-ers-own-comments.md).
+_Avoid_: harvest, sweep, GitHub sync
+
+**Vote**:
+A 👍 or 👎 on a comment er posted to GitHub. It counts only when it is the
+viewer's own or from a login GitHub reports as owner, member or collaborator,
+never a bot's, and a PR author's vote on their own PR does not count toward
+Skip. The viewer's own 👎 on a PR bot finding counts as a "doesn't matter"
+Disposition.
+_Avoid_: reaction, like, upvote, rating
+
 **Repo profile**:
 The facts repo setup scanned about a repo: its languages, frameworks, build and
 test commands, and its instruction files with their hashes. See
