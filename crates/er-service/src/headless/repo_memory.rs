@@ -66,14 +66,25 @@ pub fn propose_memory_entries(
             extra: serde_json::Map::new(),
         })
         .collect();
-    let written = proposed.clone();
+    let mut written = Vec::new();
     let journaled = crate::activity::update_memory_journaled(
         store,
         owner,
         repo,
         crate::activity::mcp("memory_add"),
         ActivityResult::Waiting,
-        move |entries| {
+        |entries| {
+            let rejected: Vec<String> = entries
+                .iter()
+                .filter(|held| {
+                    crate::memory_page::status(held) == er_protocol::MemoryStatus::Rejected
+                })
+                .map(|held| folded(&held.text))
+                .collect();
+            let proposed: Vec<MemoryEntry> = proposed
+                .into_iter()
+                .filter(|entry| !rejected.contains(&folded(&entry.text)))
+                .collect();
             let pending = entries
                 .iter()
                 .filter(|held| is_pending_proposal(held))
@@ -85,15 +96,17 @@ pub fn propose_memory_entries(
                  before proposing more"
                 );
             }
-            if let Some(repeat) = proposed
-                .iter()
-                .find(|entry| entries.iter().any(|held| folded(&held.text) == entry.text))
-            {
+            if let Some(repeat) = proposed.iter().find(|entry| {
+                entries
+                    .iter()
+                    .any(|held| folded(&held.text) == folded(&entry.text))
+            }) {
                 bail!(
                     "memory already holds an entry with the text {}",
                     agent_text::shown(&repeat.text)
                 );
             }
+            written.clone_from(&proposed);
             entries.extend(proposed);
             Ok(())
         },

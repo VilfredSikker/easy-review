@@ -8,6 +8,22 @@ pub struct Memory {
     pub entries: Vec<MemoryRow>,
     #[ts(type = "number")]
     pub not_sent: u64,
+    pub counts: MemoryCounts,
+    #[ts(type = "number")]
+    pub waiting_from_pr: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryCounts {
+    #[ts(type = "number")]
+    pub waiting: u64,
+    #[ts(type = "number")]
+    pub kept: u64,
+    #[ts(type = "number")]
+    pub disabled: u64,
+    #[ts(type = "number")]
+    pub rejected: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -22,6 +38,16 @@ pub struct MemoryRow {
     pub updated_at: String,
     #[ts(type = "number")]
     pub evidence: u64,
+    pub status: MemoryStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum MemoryStatus {
+    Waiting,
+    Kept,
+    Disabled,
+    Rejected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

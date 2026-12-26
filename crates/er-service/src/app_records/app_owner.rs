@@ -563,6 +563,43 @@ impl AppOwner {
         crate::memory_page::edit_memory(remote, edit)
     }
 
+    pub fn decide_memory_proposal(
+        &self,
+        remote: &str,
+        action: er_protocol::MemoryProposalAction,
+    ) -> Result<Option<String>, String> {
+        SidebarOwner::memory(self, remote);
+        crate::memory_page::decide_memory_proposal(remote, action, &self.own_prs(remote))
+    }
+
+    fn own_prs(&self, remote: &str) -> BTreeSet<u64> {
+        let Some(me) = lock(&self.gh_user).clone() else {
+            return BTreeSet::new();
+        };
+        let mut own: BTreeSet<u64> = lock(&self.pr_cache)
+            .get(remote)
+            .into_iter()
+            .flatten()
+            .filter(|pr| pr.author.eq_ignore_ascii_case(&me))
+            .map(|pr| pr.number)
+            .collect();
+        own.extend(
+            lock(&self.published)
+                .pr_status
+                .iter()
+                .filter(|((held, _), stamped)| {
+                    held == remote
+                        && stamped
+                            .value
+                            .status
+                            .as_ref()
+                            .is_some_and(|status| status.is_authored_by_me)
+                })
+                .map(|((_, number), _)| *number),
+        );
+        own
+    }
+
     pub fn activity_floor(&self, remote: &str) -> Option<String> {
         lock(&self.published)
             .repo_files

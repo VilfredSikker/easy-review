@@ -1,6 +1,6 @@
 use er_core::activity::ActivityResult;
 use er_core::memory::{self, MemoryEntry, MemorySource};
-use er_core::memory_edits::{self, EditRefused};
+use er_core::memory_edits;
 use er_git::Git;
 use er_github::ports::Ports;
 use er_protocol as wire;
@@ -10,6 +10,10 @@ use er_store::ArtifactStore;
 use crate::activity::Journaled;
 use crate::error::WorkspaceError;
 use crate::protocol::TabContext;
+
+mod proposal;
+
+pub use proposal::decide_memory_proposal;
 
 fn store() -> ArtifactStore {
     ArtifactStore::new(er_store::root::storage_root())
@@ -37,6 +41,32 @@ pub fn memory_resource(remote: &str) -> wire::Memory {
     wire_memory(er_core::slug::repo_name(&owner, &repo), &entries)
 }
 
+pub(crate) fn status(entry: &MemoryEntry) -> wire::MemoryStatus {
+    let proposal = entry.source == MemorySource::Learned || entry.proposed_by_agent();
+    match (entry.enabled, entry.edited) {
+        (true, _) => wire::MemoryStatus::Kept,
+        (false, false) if matches!(entry.source, MemorySource::Learned | MemorySource::User) => {
+            wire::MemoryStatus::Waiting
+        }
+        (false, true) if proposal => wire::MemoryStatus::Rejected,
+        (false, _) => wire::MemoryStatus::Disabled,
+    }
+}
+
+fn count(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+fn counts(rows: &[wire::MemoryRow]) -> wire::MemoryCounts {
+    let of = |status| count(rows.iter().filter(|row| row.status == status).count());
+    wire::MemoryCounts {
+        waiting: of(wire::MemoryStatus::Waiting),
+        kept: of(wire::MemoryStatus::Kept),
+        disabled: of(wire::MemoryStatus::Disabled),
+        rejected: of(wire::MemoryStatus::Rejected),
+    }
+}
+
 fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
     let sent = memory::sent_entry_ids(entries);
     let not_sent = memory::enabled_entries(entries).omitted;
@@ -56,7 +86,8 @@ fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
             edited: entry.edited,
             sent: sent.contains(&entry.id.as_str()),
             updated_at: entry.updated_at.clone(),
-            evidence: u64::try_from(entry.evidence.len()).unwrap_or(u64::MAX),
+            evidence: count(entry.evidence.len()),
+            status: status(entry),
         })
         .collect();
     rows.sort_by(|a, b| {
@@ -64,10 +95,17 @@ fn wire_memory(repo: String, entries: &[MemoryEntry]) -> wire::Memory {
             .cmp(&a.updated_at)
             .then_with(|| a.id.cmp(&b.id))
     });
+    let waiting_from_pr = entries
+        .iter()
+        .filter(|entry| status(entry) == wire::MemoryStatus::Waiting)
+        .filter(|entry| proposal::source_pr(entry).is_some())
+        .count();
     wire::Memory {
         repo,
+        counts: counts(&rows),
         entries: rows,
-        not_sent: u64::try_from(not_sent).unwrap_or(u64::MAX),
+        not_sent: count(not_sent),
+        waiting_from_pr: count(waiting_from_pr),
     }
 }
 
@@ -82,10 +120,11 @@ fn core_edit(edit: wire::MemoryEdit) -> memory_edits::MemoryEdit {
     }
 }
 
-fn changed(
+fn changed<E: std::fmt::Display>(
     remote: &str,
     action: &str,
-    change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), EditRefused>,
+    result: ActivityResult,
+    change: impl FnOnce(&mut Vec<MemoryEntry>) -> Result<(), E>,
 ) -> Result<Option<String>, String> {
     let (owner, repo) = owner_repo(remote)?;
     let mut refused = None;
@@ -94,7 +133,7 @@ fn changed(
         &owner,
         &repo,
         crate::activity::user(action),
-        ActivityResult::Applied,
+        result,
         |entries| {
             let mut next = entries.clone();
             match change(&mut next) {
@@ -121,7 +160,9 @@ fn edit_action(edit: &wire::MemoryEdit) -> &'static str {
 pub fn edit_memory(remote: &str, edit: wire::MemoryEdit) -> Result<Option<String>, String> {
     let action = edit_action(&edit);
     let edit = core_edit(edit);
-    changed(remote, action, |entries| memory_edits::apply(entries, edit))
+    changed(remote, action, ActivityResult::Applied, |entries| {
+        memory_edits::apply(entries, edit)
+    })
 }
 
 pub(crate) fn dismiss(
@@ -250,5 +291,7 @@ pub(crate) fn no_repo() -> WorkspaceError {
     WorkspaceError::Failed("This tab has no GitHub repository to remember for".into())
 }
 
+#[cfg(test)]
+mod proposal_tests;
 #[cfg(test)]
 mod tests;

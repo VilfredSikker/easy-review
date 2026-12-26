@@ -123,6 +123,14 @@ the Memory page keeps naming the agent as its source; after an edit the page
 shows "Edited", as for a learned entry. A proposal written before this has a
 `user-` id and still shows as a person's.
 
+*2026-12-25:* Repo Home decides the pending queue by remote, not by tab: keep,
+keep with an edit, reject, and keep all from the person's own PRs. Rejecting
+disables the entry and marks it `edited`, as rejecting a learned entry already
+did, and keeps it, so the page can show it as rejected: a learned or agent
+entry that is disabled and edited. An agent proposal whose text matches a
+rejected entry once whitespace is folded is skipped rather than added, so a
+rejected rule is not proposed back into the queue.
+
 ## The condense rule
 
 A learned entry comes from a deterministic host rule, with no agent job and no
