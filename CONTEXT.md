@@ -275,9 +275,10 @@ _Avoid_: rule type, review rule, category (see **Category**)
 
 **Repo setup**:
 The run that reads a repo's instruction files from the default branch and
-writes its repo profile, risk rules and setup memory entries. A re-run replaces
-the setup memory entries the previous run made; user and learned entries, and
-any entry a person edited, are left alone. It is offered, never started unasked.
+writes its repo profile, risk rules, setup memory entries and setup knowledge
+docs. A re-run replaces the setup memory entries and docs the previous run made;
+user and learned entries, docs from other sources, and any entry or doc a person
+edited, are left alone. It is offered, never started unasked.
 A run is one Journal entry, which lists its steps: what each read or wrote, the
 agent it ran, how long it took and its result. A run can be undone: each area
 it wrote goes back to what it was before the run, unless it changed since. See

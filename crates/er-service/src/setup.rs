@@ -12,6 +12,7 @@ use er_core::activity::{
     ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityStep, StepResult,
 };
 use er_core::config::{AiSelection, ErConfig};
+use er_core::knowledge::{KnowledgeArtifact, KnowledgeDoc};
 use er_core::memory::{replace_source, MemorySource};
 use er_core::repo_profile::{InstructionFile, RepoProfile};
 use er_core::setup_digest::{parse_setup_digest, SetupDigest, MAX_DIGEST_INPUT_BYTES};
@@ -28,11 +29,17 @@ use er_store::kinds::risk_rules::load_risk_rules_artifact;
 use er_store::ArtifactStore;
 use er_store::Unreadable;
 
-use crate::activity::{DISMISSAL_SUBJECT, MEMORY_SUBJECT, PROFILE_SUBJECT, RISK_RULES_SUBJECT};
+use crate::activity::{
+    DISMISSAL_SUBJECT, KNOWLEDGE_SUBJECT, MEMORY_SUBJECT, PROFILE_SUBJECT, RISK_RULES_SUBJECT,
+};
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use crate::agent_jobs::cost::estimate_prompt_cost_usd;
 use crate::agent_jobs::job_staging::JobStaging;
 use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
+use crate::knowledge::parts::part_routes;
+use crate::knowledge::setup_docs::{
+    holds_replaceable, listed_parts, parse_setup_docs, profile_facts, replace_setup_docs, SetupDocs,
+};
 use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
 use crate::tasks::{self, refused, TaskHooks, TaskHost};
 
@@ -104,6 +111,7 @@ pub enum SetupOutcome {
 pub struct SetupWrites {
     pub entries: usize,
     pub dropped: usize,
+    pub docs: usize,
     pub memory: bool,
     pub profile: bool,
     pub before: Box<SetupBefore>,
@@ -569,11 +577,20 @@ fn write_setup(
         );
     }
     let staging = stage_instruction_files(&scanned.instruction_texts)?;
+    let parts = map_parts(run);
+    let facts = profile_facts(&profile);
     let mut prompt_bytes = 0;
     let digest_job = match &staging {
         Some(staging) => {
             let paths: Vec<String> = sent.iter().map(|file| file.path.clone()).collect();
-            let prompt = prompts::build_setup_digest_prompt(&request.name(), &paths);
+            let prompt = prompts::build_setup_digest_prompt(
+                &request.name(),
+                &paths,
+                &prompts::SetupDocsBrief {
+                    facts: &facts,
+                    parts: &parts,
+                },
+            );
             prompt_bytes += prompt.len();
             Some(prepare(
                 run,
@@ -594,21 +611,25 @@ fn write_setup(
     let importance_job = prepare(run, prompts::IMPORTANCE_TASK_KIND, importance_prompt, None)?;
     stop_if_cancelled(run)?;
     let started = std::time::Instant::now();
-    let digest = match digest_job {
+    let (digest, drafted) = match digest_job {
         Some(job) => {
-            let digest = digest(run, job, &sent)?;
+            let read = digest(run, job, &sent, &parts, oid)?;
             steps.add(STEP_DIGEST, Some(&agent), started, StepResult::Done, &[]);
-            digest
+            read
         }
         None => {
             steps.add(STEP_DIGEST, None, started, StepResult::Skipped, &[]);
-            SetupDigest {
-                entries: Vec::new(),
-                offered: 0,
-                dropped: 0,
-            }
+            (
+                SetupDigest {
+                    entries: Vec::new(),
+                    offered: 0,
+                    dropped: 0,
+                },
+                SetupDocs::default(),
+            )
         }
     };
+    let docs_drafted = drafted.docs.len();
     drop(staging);
     stop_if_cancelled(run)?;
     let rules_before = crate::activity::risk_rules_snapshot(run.store, &rules_key);
@@ -634,6 +655,7 @@ fn write_setup(
             replace_source(held, &MemorySource::Setup, digest.entries);
         })?;
         let profile = txn.store_repo_profile(profile)?;
+        let docs = write_docs(run, txn, drafted.docs);
         let before = SetupBefore {
             rules_key: rules_key.clone(),
             memory: undo::diff(
@@ -656,6 +678,7 @@ fn write_setup(
         let wrote: Vec<&str> = [
             (memory, MEMORY_SUBJECT),
             (profile, PROFILE_SUBJECT),
+            (docs, KNOWLEDGE_SUBJECT),
             (cleared, DISMISSAL_SUBJECT),
         ]
         .into_iter()
@@ -673,6 +696,7 @@ fn write_setup(
         Ok(SetupOutcome::Written(SetupWrites {
             entries,
             dropped,
+            docs: docs_drafted,
             memory,
             profile,
             before: Box::new(before),
@@ -746,19 +770,57 @@ fn digest(
     run: &SetupRun<'_>,
     job: StageJob,
     sent: &[InstructionFile],
-) -> anyhow::Result<SetupDigest> {
+    parts: &[(String, Vec<String>)],
+    oid: &str,
+) -> anyhow::Result<(SetupDigest, SetupDocs)> {
     let reply = execute(run, prompts::SETUP_DIGEST_TASK_KIND, job)?;
-    let digest = parse_setup_digest(&reply, sent, &er_core::clock::now_rfc3339())
+    let now = er_core::clock::now_rfc3339();
+    let digest = parse_setup_digest(&reply, sent, &now)
         .context("setup: the digest agent's reply was refused")?;
+    let docs = parse_setup_docs(&reply, parts, oid.trim(), &now);
     status(
         run.log,
         format!(
-            "setup: the digest kept {} of {} entries",
+            "setup: the digest kept {} of {} entries and {} of {} docs",
             digest.entries.len(),
-            digest.offered
+            digest.offered,
+            docs.docs.len(),
+            docs.offered
         ),
     );
-    Ok(digest)
+    Ok((digest, docs))
+}
+
+fn map_parts(run: &SetupRun<'_>) -> Vec<(String, Vec<String>)> {
+    er_store::kinds::arch_map::load_arch_map(&run.request.owner, &run.request.repo, run.store)
+        .and_then(|cache| cache.latest().and_then(|latest| part_routes(&latest.map)))
+        .map(|parts| listed_parts(&parts))
+        .unwrap_or_default()
+}
+
+fn write_docs(run: &SetupRun<'_>, txn: &RepoTxn<'_>, docs: Vec<KnowledgeDoc>) -> bool {
+    let held = match txn.read_knowledge() {
+        Ok(held) => held,
+        Err(error) => {
+            status(
+                run.log,
+                format!("setup: knowledge docs were not written: {error}"),
+            );
+            return false;
+        }
+    };
+    if docs.is_empty() && !held.as_ref().is_some_and(holds_replaceable) {
+        return false;
+    }
+    let mut artifact = held.unwrap_or_else(|| KnowledgeArtifact::empty(txn.repo()));
+    replace_setup_docs(&mut artifact, docs);
+    txn.write_knowledge(artifact).unwrap_or_else(|error| {
+        status(
+            run.log,
+            format!("setup: knowledge docs were not written: {error}"),
+        );
+        false
+    })
 }
 
 fn prepare(
@@ -822,9 +884,10 @@ fn outcome_line(outcome: &SetupOutcome) -> String {
             "setup: nothing changed since the last setup, so nothing was written".to_string()
         }
         SetupOutcome::Written(writes) => format!(
-            "setup: {} memory entries from the instruction files ({} dropped); memory {}, profile {}",
+            "setup: {} memory entries from the instruction files ({} dropped), {} knowledge docs drafted; memory {}, profile {}",
             writes.entries,
             writes.dropped,
+            writes.docs,
             if writes.memory { "written" } else { "unchanged" },
             if writes.profile { "written" } else { "unchanged" },
         ),
@@ -844,5 +907,7 @@ fn short(oid: &str) -> &str {
     oid.get(..12).unwrap_or(oid)
 }
 
+#[cfg(test)]
+mod docs_tests;
 #[cfg(test)]
 mod tests;
