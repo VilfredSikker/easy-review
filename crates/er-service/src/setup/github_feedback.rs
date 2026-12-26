@@ -299,7 +299,10 @@ impl<'r, 'a> Scrape<'r, 'a> {
     }
 
     fn stop(&mut self, error: GhError) {
-        if matches!(error, GhError::RateLimited { .. }) {
+        if matches!(
+            error,
+            GhError::RateLimited { .. } | GhError::Unauthenticated { .. } | GhError::NotInstalled
+        ) {
             self.stopped = Some(error);
         } else {
             status(

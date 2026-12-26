@@ -428,6 +428,38 @@ fn a_rate_limit_mid_run_writes_what_the_read_prs_support_and_fails_the_row() {
 }
 
 #[test]
+fn a_login_lost_mid_run_stops_the_scrape_instead_of_failing_every_pull_request() {
+    let fixture = fixture();
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_viewer_login(Ok(VIEWER.into()))
+            .with_pr_list(Ok(vec![pr(11), pr(12), pr(13)]))
+            .with_pr_feedback(11, Ok(feedback(&[root(1101, ROUNDING, 1, true)])))
+            .with_pr_feedback(
+                12,
+                Err(GhError::Unauthenticated {
+                    message: "gh auth login".into(),
+                }),
+            )
+            .with_pr_feedback(13, Ok(feedback(&[root(1301, ROUNDING, 1, true)]))),
+    );
+
+    drive(&fixture, &github, &feedback_on(), None, false)
+        .outcome
+        .unwrap();
+
+    let entry = journal(&fixture).pop().unwrap();
+    let row = feedback_row(&entry);
+    assert_eq!(row.result, StepResult::Failed);
+    assert_eq!(row.note.as_deref(), Some(NOTE_NO_LOGIN));
+    let calls = github.calls();
+    assert!(
+        !calls.iter().any(|call| call.contains("number=13")),
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn no_gh_login_skips_the_step_with_a_note() {
     let fixture = fixture();
     let github = Arc::new(

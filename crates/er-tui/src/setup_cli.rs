@@ -22,7 +22,7 @@ pub struct SetupArgs {
     #[arg(
         long,
         conflicts_with_all = ["no_github_feedback", "github_feedback_only"],
-        help = "Read GitHub feedback from past pull requests in this run, even on a re-run"
+        help = "Read GitHub feedback from past pull requests in this run, even on a re-run or with [repo_setup] github_feedback off"
     )]
     pub github_feedback: bool,
     #[arg(
@@ -33,7 +33,7 @@ pub struct SetupArgs {
     pub no_github_feedback: bool,
     #[arg(
         long,
-        help = "Read GitHub feedback again and run nothing else (the Setup page's Read again)"
+        help = "Read GitHub feedback again and run nothing else (the Setup page's Read again), even with [repo_setup] github_feedback off"
     )]
     pub github_feedback_only: bool,
 }
