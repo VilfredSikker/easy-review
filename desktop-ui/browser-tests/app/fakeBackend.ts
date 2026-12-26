@@ -6,6 +6,7 @@ export interface FakeScenario {
   projects?: { id: string; remote: string | null }[];
   setups?: Record<string, unknown>;
   arch?: { map: object; overlays: Record<number, object> };
+  journal?: "entries" | "damaged";
 }
 
 export interface FakeControl {
@@ -36,6 +37,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
   type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number };
   type Key = { kind: string; tab?: number; hash?: string; root?: string; window_days?: number };
   type Command = { kind: string; mode?: string; key?: number; root?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
+  type Command = { kind: string; mode?: string; key?: number; root?: string; runId?: string };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -47,8 +50,35 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { key, version: next };
   };
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
+  const activityKey = { kind: "activity", remote: "northwind/ledger" };
   const state: FakeBackend = { requests: [], modes: Object.fromEntries(tabKeys.map((k) => [k, "branch"])), active: 1 };
   const stat = { files: 0, additions: 0, deletions: 0 };
+  const journal = { damaged: scenario.journal === "damaged", undone: false };
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const activityEntries = () => {
+    const setup = { kind: "setup_run", run: "run-1" };
+    const entry = (id: string, hours: number, area: string, [kind, ...subjects]: string[], trigger: unknown) => ({
+      id, at: hoursAgo(hours), area, change: { kind, subjects }, trigger, result: "applied", canUndo: false,
+    });
+    return [
+      ...(journal.undone ? [{ ...entry("e5", 0, "setup", ["setup_undone", "repo_profile", "memory"], setup), result: "undone" }] : []),
+      entry("e4", 1, "setup", ["risk_rules_written", "risk_rules"], { kind: "user", action: "rank_importance" }),
+      entry("e3", 2, "knowledge", ["knowledge_doc_checked", "storage-layer"], { kind: "review_run", run: "r-9", pr: 421, flow: "deep" }),
+      { ...entry("e2", 3, "setup", ["setup_written", "memory", "repo_profile", "risk_rules"], setup), canUndo: !journal.undone },
+      entry("e1", 4, "map", ["map_extracted", "warnings:0"], { kind: "watcher", reason: "head_moved" }),
+    ];
+  };
+  const activityOf = () => {
+    const entries = journal.damaged ? [] : activityEntries();
+    const count = (pick: (e: ReturnType<typeof activityEntries>[number]) => string, value: string) => entries.filter((e) => pick(e) === value).length;
+    return {
+      kind: "activity", repo: "northwind/ledger", entries, damaged: journal.damaged, hasOlder: false,
+      byArea: ["knowledge", "memory", "map", "setup"].map((area) => ({ area, entries: count((e) => e.area, area) })),
+      byTrigger: ["review_run", "user", "setup_run", "watcher", "map_extract", "mcp"].map((trigger) => ({
+        trigger, entries: count((e) => (e.trigger as { kind: string }).kind, trigger),
+      })),
+    };
+  };
   const areas = ["ledger", "invoices", "payouts"];
   const area = (tab: number) => areas[(tab - 1) % areas.length];
   const pathsOf = (tab: number) =>
@@ -104,6 +134,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
             id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
           })),
         };
+      case "activity":
+        return activityOf();
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
       case "repo_setup": {
@@ -205,6 +237,13 @@ export function installFakeBackend(scenario: FakeScenario): void {
       return { changed, created: "0" };
     }
     if (command?.kind === "set_diff_mode") return sendMode(command);
+    if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {
+      if (command.kind === "undo_setup_run") journal.undone = true;
+      else journal.damaged = false;
+      const changed = [bump(activityKey)];
+      setTimeout(() => push(changed), 0);
+      return { changed, created: "0" };
+    }
     return { changed: [], created: "0" };
   }
 
@@ -218,6 +257,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       state.active = key;
       push([bump({ kind: "tabs" })]);
     },
+    __fakeServiceJournal: () => push([bump(activityKey)]),
     __TAURI_INTERNALS__: {
       transformCallback(cb: Handler) {
         const id = nextId++;

@@ -18,6 +18,9 @@ export interface RepoRoute {
   part?: string;
   doc?: string;
   range?: string;
+  trigger?: string;
+  area?: string;
+  run?: string;
 }
 
 export type AppRoute =
@@ -106,7 +109,8 @@ export function href(route: AppRoute, resolve: Resolve): string {
   if (route.to === "repo") {
     const part = route.page === "architecture" ? route.part : undefined;
     const doc = route.page === "knowledge" ? route.doc : undefined;
-    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range });
+    const { trigger, area, run } = route.page === "activity" ? route : ({} as Partial<RepoRoute>);
+    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, trigger, area, run });
   }
   if (route.to === "settings") return resolve(id, encoded({ section: route.section }));
   return resolve(id, {});
@@ -126,6 +130,14 @@ function parseTabRoute(to: TabPage, { params, url }: LocationParts): AppRoute | 
   };
 }
 
+function activityQuery({ searchParams }: Query): Pick<RepoRoute, "trigger" | "area" | "run"> {
+  return {
+    ...optional("trigger", searchParams.get("trigger")),
+    ...optional("area", searchParams.get("area")),
+    ...optional("run", searchParams.get("run")),
+  };
+}
+
 function parseRepoRoute(page: RepoPage | undefined, { params, url }: LocationParts): AppRoute | null {
   if (!params.project) return null;
   return {
@@ -135,6 +147,7 @@ function parseRepoRoute(page: RepoPage | undefined, { params, url }: LocationPar
     ...optional("part", params.part),
     ...optional("doc", params.doc),
     ...optional("range", url.searchParams.get("range")),
+    ...(page === "activity" ? activityQuery(url) : {}),
   };
 }
 
