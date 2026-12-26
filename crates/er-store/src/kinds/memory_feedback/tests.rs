@@ -1,4 +1,5 @@
 use super::*;
+use er_core::github_feedback::Authors;
 use er_core::identity::{finding_key, no_repeat_key};
 use er_core::memory_feedback::{FeedbackKind, FeedbackSubject};
 use serde_json::json;
@@ -130,7 +131,7 @@ fn a_repos_buckets_become_feedback_events() {
     seed_pr(&store, 12);
     seed_branch(&store);
 
-    let events = collect_feedback(&store, OWNER, REPO);
+    let events = collect_feedback(&store, OWNER, REPO, &Authors::default());
     let kinds: Vec<(FeedbackKind, &FeedbackScope)> = events
         .iter()
         .map(|event| (event.kind, &event.scope))
@@ -173,13 +174,31 @@ fn a_repos_buckets_become_feedback_events() {
 }
 
 #[test]
+fn replies_are_read_only_under_a_configured_bot_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    seed_pr(&store, 12);
+    let replies = |authors: &Authors| {
+        collect_feedback(&store, OWNER, REPO, authors)
+            .iter()
+            .filter(|event| event.kind == FeedbackKind::GithubReply)
+            .count()
+    };
+    let other = Authors {
+        bot_logins: vec!["northwind-review[bot]".to_string()],
+        viewer: None,
+    };
+    assert_eq!((replies(&Authors::default()), replies(&other)), (1, 0));
+}
+
+#[test]
 fn collecting_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
     seed_pr(&store, 12);
     seed_branch(&store);
     let before = snapshot(dir.path());
-    let events = collect_feedback(&store, OWNER, REPO);
+    let events = collect_feedback(&store, OWNER, REPO, &Authors::default());
     assert!(!events.is_empty());
     assert_eq!(snapshot(dir.path()), before);
 }
@@ -211,7 +230,7 @@ fn corrupt_and_odd_entries_are_skipped_without_a_panic() {
     std::fs::create_dir_all(branches.join("feature-ledger/view-buckets/not-a-view")).unwrap();
     std::fs::write(branches.join("feature-ledger/view-buckets/staged"), b"").unwrap();
 
-    let events = collect_feedback(&store, OWNER, REPO);
+    let events = collect_feedback(&store, OWNER, REPO, &Authors::default());
     assert_eq!(events.len(), 5);
     assert!(events
         .iter()
@@ -223,10 +242,16 @@ fn another_repos_buckets_and_a_missing_repo_yield_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
     seed_pr(&store, 12);
-    assert!(collect_feedback(&store, OWNER, "payroll").is_empty());
-    assert!(collect_feedback(&store, "southwind", REPO).is_empty());
+    assert!(collect_feedback(&store, OWNER, "payroll", &Authors::default()).is_empty());
+    assert!(collect_feedback(&store, "southwind", REPO, &Authors::default()).is_empty());
     let empty = tempfile::tempdir().unwrap();
-    assert!(collect_feedback(&ArtifactStore::new(empty.path()), OWNER, REPO).is_empty());
+    assert!(collect_feedback(
+        &ArtifactStore::new(empty.path()),
+        OWNER,
+        REPO,
+        &Authors::default()
+    )
+    .is_empty());
 }
 
 const SHIFTED_FILE: &str = "src/ledger.rs";
@@ -283,7 +308,7 @@ fn resolved_after_shift(
              "diff_hash": "h2", "recorded_at": "2026-12-08T00:00:00Z"}
         ]}),
     );
-    collect_feedback(&store, OWNER, REPO)
+    collect_feedback(&store, OWNER, REPO, &Authors::default())
         .into_iter()
         .filter(|event| event.kind == FeedbackKind::Resolved)
         .map(|event| event.subject)
@@ -329,7 +354,7 @@ fn a_resolved_expert_row_is_reported_under_its_prefixed_id() {
         json!({"version": 1, "expert_id": "security", "diff_hash": "h1",
                "files": {SHIFTED_FILE: {"findings": [shifted_row("7")]}}}),
     );
-    let subjects: Vec<FeedbackSubject> = collect_feedback(&store, OWNER, REPO)
+    let subjects: Vec<FeedbackSubject> = collect_feedback(&store, OWNER, REPO, &Authors::default())
         .into_iter()
         .map(|event| event.subject)
         .collect();

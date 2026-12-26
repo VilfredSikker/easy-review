@@ -356,7 +356,7 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
                 "### `{file}:{line}` — Comment ({author}{ago}){stale}{resolved}\n",
                 file = c.file,
             ));
-            push_blockquote(out, &c.comment, 1);
+            push_blockquote(out, c.shown_text(), 1);
             for r in replies {
                 let r_author = if r.author.is_empty() {
                     "You"
@@ -365,7 +365,7 @@ fn render_item(out: &mut String, item: &ItemBlock<'_>) {
                 };
                 let r_ago = ago_label(&r.timestamp);
                 out.push_str(&format!("> ↳ **{r_author}{r_ago}**\n"));
-                push_blockquote(out, &r.comment, 2);
+                push_blockquote(out, r.shown_text(), 2);
             }
         }
         ItemBlock::Finding(f) => {

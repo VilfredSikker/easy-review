@@ -214,6 +214,12 @@ pub struct GithubComment {
     pub author_association: Option<String>,
 }
 
+impl GithubComment {
+    pub fn shown_text(&self) -> &str {
+        crate::pr_bot_post::without_marker(&self.comment)
+    }
+}
+
 fn default_source() -> String {
     "local".to_string()
 }

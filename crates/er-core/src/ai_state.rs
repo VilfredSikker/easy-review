@@ -1184,7 +1184,7 @@ pub fn collect_finding_promote_replies(ai: &AiState, finding_id: &str) -> Vec<(S
                     entries.push(PromoteReply {
                         timestamp: c.timestamp.clone(),
                         author,
-                        body: c.comment.clone(),
+                        body: c.shown_text().to_string(),
                         dedupe_key: format!("github:{}", c.id),
                     });
                 }

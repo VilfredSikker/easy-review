@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::github_feedback::DEFAULT_BOT_LOGINS;
 pub use crate::people_needed::{PeopleNeededConfig, PeopleNeededRepoConfig};
 pub use crate::risk_rules::{RiskConfig, RiskRuleTable, RiskRules};
 pub use catalog::{persisted_config, remove_ai_model, remove_ai_provider, supplement_ai_hub};
@@ -70,6 +71,28 @@ pub struct ErConfig {
     pub people_needed: PeopleNeededConfig,
     #[serde(default, skip_serializing_if = "RepoSetupConfig::is_default")]
     pub repo_setup: RepoSetupConfig,
+    #[serde(default, skip_serializing_if = "PrBotConfig::is_default")]
+    pub pr_bot: PrBotConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrBotConfig {
+    pub logins: Vec<String>,
+}
+
+impl Default for PrBotConfig {
+    fn default() -> Self {
+        Self {
+            logins: DEFAULT_BOT_LOGINS.iter().map(ToString::to_string).collect(),
+        }
+    }
+}
+
+impl PrBotConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
