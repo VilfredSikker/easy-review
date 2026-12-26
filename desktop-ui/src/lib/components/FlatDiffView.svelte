@@ -11,6 +11,8 @@
   import { imagePreview } from "$lib/stores/imagePreview.svelte";
   import DocumentPreviewRow from "./DocumentPreviewRow.svelte";
   import type { DiffNavigator } from "$lib/stores/diffNav.svelte";
+  import { pendingStep, type PendingFile, type PendingPillar, type PendingStep } from "$lib/diffList/pendingTarget";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { getDiffList } from "$lib/diffList/diffListState";
   import { getListGate } from "$lib/diffList/listGate";
   import type { DiffListName } from "$lib/diffList/diffLists.svelte";
@@ -154,8 +156,9 @@
   interface Props {
     viewModeOverride?: DiffViewMode | null;
     view?: DiffListName;
+    onpillar?: (pillarId: string) => void;
   }
-  const { viewModeOverride = null, view = "diff" }: Props = $props();
+  const { viewModeOverride = null, view = "diff", onpillar }: Props = $props();
 
   const {
     nav: diffNav,
@@ -588,7 +591,8 @@
   const _updateScrollTop = makeScrollThrottle((top) => { scrollTopPx = top; });
 
   let lastViewKey: string | null = null;
-  let pillarHeldTop: number | null = null;
+  let held: { target: PendingPillar | PendingFile; top: number } | null = null;
+  let holdQueued = false;
   let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let treeFollowTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -607,7 +611,7 @@
     const top = scrollEl.scrollTop;
     scrollTopLivePx = top;
     _updateScrollTop(top);
-    releasePillar(top);
+    releaseTarget(top);
     if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
     const curKey = snapshotKey;
     scrollSaveTimer = setTimeout(() => {
@@ -622,30 +626,59 @@
     }, 200);
   }
 
-  function pillarTargetTop(): number | null {
+  function currentStep(): PendingStep {
     const pillar = diffScroll.pendingPillar;
-    if (pillar === null) return null;
-    const row = crossFileModel.pillarStartRow.get(pillar);
-    return row === undefined ? null : (effectiveGeometry.cumulativeOffsets[row] ?? 0);
+    const file = diffNav.pendingFile;
+    if (pillar === null && file === null) return { kind: "none" };
+    return pendingStep({
+      pillar,
+      file,
+      shownTab: tabsResource.activeKey,
+      pillarsKnown: tourPillars.length > 0,
+      model: crossFileModel,
+    });
   }
 
-  function holdPillar(top: number): void {
+  function dropTarget(target: PendingPillar | PendingFile): void {
+    if ("id" in target) diffScroll.pendingPillar = null;
+    else diffNav.pendingFile = null;
+  }
+
+  function holdTarget(target: PendingPillar | PendingFile, row: number): void {
     if (!scrollEl) return;
-    applyScrollTop(top);
-    pillarHeldTop = scrollEl.scrollTop;
+    const fresh = held?.target !== target;
+    applyScrollTop(effectiveGeometry.cumulativeOffsets[row] ?? 0);
+    held = { target, top: scrollEl.scrollTop };
+    if (!fresh || "id" in target) return;
+    const file = files.find((f) => f.path === target.path);
+    if (file?.is_lazy_stub) void requestLazyFiles([file.source_index]);
   }
 
-  function releasePillar(top: number): void {
-    if (diffScroll.pendingPillar === null || pillarHeldTop === null) return;
-    if (Math.abs(top - pillarHeldTop) <= 1) return;
-    diffScroll.pendingPillar = null;
-    pillarHeldTop = null;
+  function queueHold(): void {
+    if (holdQueued) return;
+    holdQueued = true;
+    void tick().then(() => {
+      holdQueued = false;
+      const step = currentStep();
+      if (step.kind === "hold") holdTarget(step.target, step.row);
+    });
+  }
+
+  function releaseTarget(top: number): void {
+    if (held === null || (held.target !== diffScroll.pendingPillar && held.target !== diffNav.pendingFile)) return;
+    if (held.target.tab !== tabsResource.activeKey || Math.abs(top - held.top) <= 1) return;
+    dropTarget(held.target);
+    held = null;
   }
 
   $effect(() => {
     if (!scrollEl) return;
-    const pillarTop = pillarTargetTop();
-    if (lastViewKey === snapshotKey && pillarTop !== null) tick().then(() => holdPillar(pillarTop));
+    const step = active ? currentStep() : ({ kind: "none" } as const);
+    if (step.kind === "drop") dropTarget(step.target);
+    if (lastViewKey === snapshotKey && step.kind === "hold") {
+      void effectiveGeometry.cumulativeOffsets[step.row];
+      queueHold();
+    }
     if (lastViewKey === snapshotKey) return;
     // Consume pending scroll override (e.g. file-tree click that also triggers select_file).
     const pending = diffNav.pendingScrollPx;
@@ -659,7 +692,8 @@
     _deadStubs.clear();
     lastViewKey = snapshotKey;
     tick().then(() => {
-      if (pillarTop !== null) holdPillar(pillarTop);
+      const next = currentStep();
+      if (next.kind === "hold") holdTarget(next.target, next.row);
       else if (scrollEl) scrollEl.scrollTop = top;
     });
   });
@@ -2194,7 +2228,10 @@
       pillars={railGroups}
       {activePillarId}
       currentPath={visibleFilePath}
-      onpillar={(id) => diffNav.scrollToPillar(id)}
+      onpillar={(id) => {
+        onpillar?.(id);
+        diffNav.scrollToPillar(id);
+      }}
       onjump={jumpToFile}
       ontogglefile={toggleTourFile}
       onreviewpillar={reviewPillar}

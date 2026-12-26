@@ -27,6 +27,7 @@
     selectedPaths?: Set<string>;
     onSelectedPathsChange?: (paths: Set<string>) => void;
     onPickerEnter?: () => void;
+    onjump?: (path: string) => void;
     list?: DiffListState;
   }
   const {
@@ -37,6 +38,7 @@
     selectedPaths,
     onSelectedPathsChange,
     onPickerEnter,
+    onjump,
     list: diffList = getDiffList(),
   }: Props = $props();
 
@@ -239,6 +241,7 @@
   function jumpToFile(path: string, sourceIdx: number) {
     fileTreeCollapse.expandAncestorsOf(path);
     diffList.nav.scrollToFile(path);
+    onjump?.(path);
     app.cmd("select_file", { idx: sourceIdx });
   }
 
