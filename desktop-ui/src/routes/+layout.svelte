@@ -6,7 +6,7 @@
   import "@fontsource/jetbrains-mono/400.css";
   import "@fontsource/jetbrains-mono/500.css";
   import "../app.css";
-  import { onMount, type Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { afterNavigate, goto, preloadCode } from "$app/navigation";
@@ -17,7 +17,7 @@
   import { createNavigator, setNavigator, type NavigatorDeps } from "$lib/nav/navigator";
   import { RouteFollower } from "$lib/nav/routeFollower";
   import { routeIdOf } from "$lib/nav/routes";
-  import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
+  import { createBackend, setBackend } from "$lib/backend/backend";
 
   const { children }: { children: Snippet } = $props();
 
@@ -25,13 +25,10 @@
     Object.keys(import.meta.glob("./**/+page.svelte")).map((file) => file.slice(1, -"/+page.svelte".length) || "/"),
   );
 
-  async function load(key: ResourceKey) {
-    const release = resources.show(key);
-    await resources.whenAt(key, 0);
-    const held = resources.get(key);
-    release();
-    return held?.value;
-  }
+  const backend = createBackend({ resources });
+  backend.start();
+  setBackend(backend);
+  onDestroy(() => backend.stop());
 
   const nav = setNavigator(
     createNavigator({
@@ -44,15 +41,10 @@
   );
   new RouteFollower({
     nav,
-    resources: { load },
-    send: (command) => resources.send(command),
+    resources: { load: (key) => backend.resources.load(key) },
+    send: (command) => backend.resources.send(command),
     toasts: { error: (text) => app.showToast("error", text) },
     served: (route) => pageRoutes.has(routeIdOf(route)),
-  });
-
-  onMount(() => {
-    void resources.start();
-    return () => resources.stop();
   });
 </script>
 

@@ -3166,7 +3166,7 @@
   },
   "desktop-ui/src/lib/stores/resourceScans.test.ts": {
     "comment": {
-      "count": 23
+      "count": 20
     }
   },
   "desktop-ui/src/lib/stores/resourceStore.test.ts": {

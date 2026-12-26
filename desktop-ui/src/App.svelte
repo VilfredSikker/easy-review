@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { resources } from "$lib/stores/resourceStore";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import "$lib/stores/diffResource.svelte";
   import "$lib/stores/reviewedResource.svelte";
@@ -300,7 +299,6 @@
     }
     void import("$lib/dev/log").then(({ initDevLog }) => initDevLog());
     const stopSwitchProfiler = viewSwitchProfiler.start();
-    void resources.start();
     startNotices();
     const cleanupKeyboard = initKeyboard();
     const cleanupPageFocus = watchPageFocus(window, {

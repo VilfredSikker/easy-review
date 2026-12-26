@@ -94,10 +94,15 @@ const visible = (selector: string) => {
   requestAnimationFrame(watch);
 })();
 
-const [{ mount }, { default: App }] = await Promise.all([import("svelte"), import("../../src/App.svelte")]);
+const [{ mount }, { default: App }, { resources }] = await Promise.all([
+  import("svelte"),
+  import("../../src/App.svelte"),
+  import("../../src/lib/stores/resourceStore"),
+]);
 
 const target = document.getElementById("app");
 if (!target) throw new Error("no #app");
+void resources.start();
 mount(App, { target });
 
 Object.assign(window, {
