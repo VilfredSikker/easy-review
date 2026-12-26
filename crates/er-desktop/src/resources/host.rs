@@ -538,9 +538,17 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         .versions()
         .into_iter()
         .filter(|entry| !before.contains(entry))
-        .map(|(key, version)| ResourceChanged {
-            key,
-            version: ResourceVersion(version),
+        .map(|(key, version)| {
+            let version = match &key {
+                ResourceKey::ArchMap { remote, root } => {
+                    super::arch::map_version(desktop, remote, root)
+                }
+                _ => version,
+            };
+            ResourceChanged {
+                key,
+                version: ResourceVersion(version),
+            }
         })
         .collect();
     let created = opened.and_then(|tabs| {
@@ -756,6 +764,7 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         (Watched::Jobs, super::jobs::version(desktop)),
     ]);
     versions.extend(super::repo_findings::watched(desktop));
+    versions.extend(super::arch::watched(desktop));
     let setups = desktop.service.repo_setups();
     let setup_revision = setups.revision();
     versions.extend(
@@ -769,6 +778,9 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         let v = match &key {
             ResourceKey::PrStatus { remote, number } => {
                 super::pr::status_version(desktop, remote, *number, v)
+            }
+            ResourceKey::ArchMap { remote, root } => {
+                super::arch::map_version(desktop, remote, root)
             }
             _ => v,
         };

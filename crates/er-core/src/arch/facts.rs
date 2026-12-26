@@ -23,6 +23,7 @@ impl std::error::Error for ArchError {}
 #[derive(Debug, Clone)]
 pub(super) struct Part {
     pub id: String,
+    pub name: String,
     pub group: String,
     pub layer: String,
     pub inferred_layer: usize,
@@ -74,7 +75,7 @@ pub struct ArchFacts {
     pub extractor_version: String,
     pub commit: String,
     pub(super) declared_layers: Vec<String>,
-    pub(super) inferred_layer_count: usize,
+    pub(super) inferred_layers: Vec<String>,
     pub(super) parts: Vec<Part>,
     pub(super) groups: Vec<Group>,
     pub(super) files: Vec<SourceFile>,
@@ -83,6 +84,28 @@ pub struct ArchFacts {
     pub(super) entries: Option<Vec<usize>>,
     pub(super) ports: Vec<(String, String)>,
     pub(super) exceptions: Vec<Exception>,
+    pub(super) change: Option<Change>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ChangedFile {
+    pub file: Option<usize>,
+    pub path: String,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct DepDelta {
+    pub from: usize,
+    pub to: Target,
+    pub non_functional: bool,
+    pub delta: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Change {
+    pub merge_base: String,
+    pub files: Vec<ChangedFile>,
+    pub deps: Vec<DepDelta>,
 }
 
 impl ArchFacts {
@@ -110,7 +133,7 @@ impl ArchFacts {
             extractor_version: nested(&doc, "extractor", "version"),
             commit: nested(&doc, "repo", "commit"),
             declared_layers,
-            inferred_layer_count: list(doc.get("inferredLayers")).len(),
+            inferred_layers: strings(doc.get("inferredLayers")),
             parts: parts.iter().filter(|p| p.is_object()).map(part).collect(),
             groups: list(model.get("groups")).iter().filter_map(group).collect(),
             externals: list(doc.get("externals"))
@@ -143,6 +166,10 @@ impl ArchFacts {
                 .iter()
                 .map(exception)
                 .collect(),
+            change: doc
+                .get("change")
+                .filter(|change| change.is_object())
+                .map(|change| parse_change(change, files.len())),
             files,
         })
     }
@@ -188,6 +215,7 @@ fn index(value: &Value) -> Option<usize> {
 fn part(value: &Value) -> Part {
     Part {
         id: str_of(value, "id").to_string(),
+        name: str_of(value, "name").to_string(),
         group: str_of(value, "group").to_string(),
         layer: str_of(value, "layer").to_string(),
         inferred_layer: value.get("inferredLayer").and_then(index).unwrap_or(0),
@@ -222,10 +250,7 @@ fn source_file(row: &Value) -> SourceFile {
 fn edge(row: &Value, files: usize) -> Option<Edge> {
     let cells = row.as_array()?;
     let from = cells.first().and_then(index).filter(|&i| i < files)?;
-    let to = match cells.get(1)? {
-        Value::String(external) => Target::External(external.clone()),
-        other => Target::File(index(other).filter(|&i| i < files)?),
-    };
+    let to = target(cells.get(1)?, files)?;
     let kind = match cells.get(2).and_then(Value::as_str) {
         Some("ipc") => "ipc",
         Some("event") => "event",
@@ -241,6 +266,37 @@ fn edge(row: &Value, files: usize) -> Option<Edge> {
         non_functional: cells.get(3).and_then(Value::as_u64).unwrap_or(0) != 0,
         weight: cells.get(4).and_then(Value::as_u64).unwrap_or(0),
     })
+}
+
+fn target(value: &Value, files: usize) -> Option<Target> {
+    match value {
+        Value::String(external) => Some(Target::External(external.clone())),
+        other => Some(Target::File(index(other).filter(|&i| i < files)?)),
+    }
+}
+
+fn parse_change(value: &Value, files: usize) -> Change {
+    let changed = list(value.get("files")).iter().filter_map(|row| {
+        let cells = row.as_array()?;
+        Some(ChangedFile {
+            file: cells.first().and_then(index).filter(|&i| i < files),
+            path: cells.get(1)?.as_str()?.to_string(),
+        })
+    });
+    let deps = list(value.get("deps")).iter().filter_map(|row| {
+        let cells = row.as_array()?;
+        Some(DepDelta {
+            from: cells.first().and_then(index).filter(|&i| i < files)?,
+            to: target(cells.get(1)?, files)?,
+            non_functional: cells.get(3).and_then(Value::as_u64).unwrap_or(0) != 0,
+            delta: cells.get(4).and_then(Value::as_i64).unwrap_or(0),
+        })
+    });
+    Change {
+        merge_base: str_of(value, "mergeBase").to_string(),
+        files: changed.collect(),
+        deps: deps.collect(),
+    }
 }
 
 fn exception(value: &Value) -> Exception {

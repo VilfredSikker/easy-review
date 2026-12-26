@@ -374,6 +374,7 @@ fn main() {
         log_cache: Default::default(),
         repo_findings: Default::default(),
         knowledge_freshness: Arc::default(),
+        arch: Arc::new(er_service::arch::resource::ArchResources::for_app()),
         session: session.clone(),
         live_jobs: Default::default(),
         live_tabs: Default::default(),

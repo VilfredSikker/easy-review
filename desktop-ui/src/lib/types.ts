@@ -23,6 +23,7 @@ export type { ArchFindingKind } from "./protocol/generated/ArchFindingKind";
 export type { ArchMap } from "./protocol/generated/ArchMap";
 export type { ArchOverlay } from "./protocol/generated/ArchOverlay";
 export type { ArchPart } from "./protocol/generated/ArchPart";
+export type { ArchPrChoice } from "./protocol/generated/ArchPrChoice";
 export type { ArchRuntime } from "./protocol/generated/ArchRuntime";
 export type { ArenaAgentGroup } from "./protocol/generated/ArenaAgentGroup";
 export type { ArenaEstimate } from "./protocol/generated/ArenaEstimate";

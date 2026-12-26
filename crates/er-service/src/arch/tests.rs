@@ -14,25 +14,25 @@ const REMOTE: &str = "northwind/ledger";
 const FIXTURE: &str = include_str!("../../../er-core/src/arch/fixtures/declared.er-arch.json");
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
-struct World {
-    dir: tempfile::TempDir,
-    store: ArtifactStore,
+pub(super) struct World {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) store: ArtifactStore,
 }
 
 impl World {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = ArtifactStore::new(dir.path().join("storage"));
         Self { dir, store }
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         let path = self.dir.path().join(name);
         std::fs::create_dir_all(&path).unwrap();
         path
     }
 
-    fn runner(&self, bin: &Path, timeout: Duration) -> ArchRunner {
+    pub(super) fn runner(&self, bin: &Path, timeout: Duration) -> ArchRunner {
         ArchRunner::with(
             self.path("tools"),
             std::env::join_paths([
@@ -66,7 +66,7 @@ impl World {
 }
 
 #[cfg(unix)]
-fn fake_node(dir: &Path, mode: &str) {
+pub(super) fn fake_node(dir: &Path, mode: &str) {
     use std::os::unix::fs::PermissionsExt;
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo v20.0.0; exit 0; fi\nout=\"\"; prev=\"\"\nfor a in \"$@\"; do [ \"$prev\" = \"-o\" ] && out=\"$a\"; prev=\"$a\"; done\n{mode}\n"
@@ -279,7 +279,7 @@ impl HeadMovedFixture {
 }
 
 #[cfg(test)]
-fn git(root: &Path, args: &[&str]) -> String {
+pub(super) fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(["-c", "commit.gpgsign=false"])
         .args(args)
@@ -298,7 +298,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-fn write(root: &Path, path: &str, text: &str) {
+pub(super) fn write(root: &Path, path: &str, text: &str) {
     let full = root.join(path);
     std::fs::create_dir_all(full.parent().unwrap()).unwrap();
     std::fs::write(full, text).unwrap();
@@ -324,7 +324,7 @@ fn ledger_repo(world: &World) -> PathBuf {
 }
 
 #[cfg(unix)]
-fn real_runtimes(world: &World) -> Vec<(&'static str, PathBuf)> {
+pub(super) fn real_runtimes(world: &World) -> Vec<(&'static str, PathBuf)> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let Some(git) = er_agent::env_path::find_on_path_in("git", &path) else {
         return Vec::new();

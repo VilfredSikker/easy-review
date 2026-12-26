@@ -1,0 +1,267 @@
+use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use er_protocol::{ArchMap, ArchOverlay, Command, ErErrorKind, Resource, ResourceKey};
+use er_service::app_records::sidebar::PrInfo;
+use er_service::arch::resource::{ArchResources, FETCH_IT};
+use er_service::arch::ArchRunner;
+use er_service::test_support::{er_git, er_github, er_store};
+
+use super::{review_flow_test_state, ReviewFlowTestDir};
+use crate::resources;
+use crate::state::DesktopState;
+
+const REMOTE: &str = "northwind/ledger";
+const DECLARED: &str = include_str!("../../../er-core/src/arch/fixtures/declared.er-arch.json");
+
+#[cfg(test)]
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Process::new("git")
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(root)
+        .env("GIT_AUTHOR_NAME", "Ledger Dev")
+        .env("GIT_AUTHOR_EMAIL", "dev@northwind.test")
+        .env("GIT_COMMITTER_NAME", "Ledger Dev")
+        .env("GIT_COMMITTER_EMAIL", "dev@northwind.test")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+struct Ledger {
+    dir: ReviewFlowTestDir,
+    root: String,
+    main: String,
+    pr_head: String,
+}
+
+fn ledger() -> Ledger {
+    let dir = ReviewFlowTestDir::new();
+    let root = dir.path().join("ledger");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    std::fs::write(root.join("src/post.ts"), "export const post = 1;\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "ledger"]);
+    let main = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["checkout", "-q", "-b", "pr"]);
+    std::fs::write(root.join("src/post.ts"), "export const post = 2;\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "post two"]);
+    let pr_head = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["checkout", "-q", "main"]);
+    Ledger {
+        root: root.to_string_lossy().into_owned(),
+        dir,
+        main,
+        pr_head,
+    }
+}
+
+#[cfg(unix)]
+fn fake_node(dir: &Path, map: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo v20.0.0; exit 0; fi\nout=\"\"; prev=\"\"\nfor a in \"$@\"; do [ \"$prev\" = \"-o\" ] && out=\"$a\"; prev=\"$a\"; done\ncp '{}' \"$out\"\n",
+        map.display()
+    );
+    let node = bin.join("node");
+    std::fs::write(&node, script).unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+fn map_at(ledger: &Ledger, commit: &str) -> PathBuf {
+    let mut map: serde_json::Value = serde_json::from_str(DECLARED).unwrap();
+    map["repo"]["commit"] = commit.into();
+    map["extractor"]["sha"] = ArchRunner::extractor_sha().into();
+    let path = ledger.dir.path().join(format!("{commit}.er-arch.json"));
+    std::fs::write(&path, map.to_string()).unwrap();
+    path
+}
+
+fn in_storage(ledger: &Ledger, test: impl FnOnce(&mut DesktopState)) {
+    let storage = ledger.dir.path().join("storage");
+    er_store::root::with_process_test_storage_root(storage, || {
+        let mut state = review_flow_test_state(&ledger.dir);
+        state.ports = er_github::Ports::with_git(Arc::new(er_git::CliGit));
+        test(&mut state);
+    });
+}
+
+#[cfg(unix)]
+fn with_fake_node(state: &mut DesktopState, ledger: &Ledger) {
+    let bin = fake_node(ledger.dir.path(), &map_at(ledger, &ledger.main));
+    let path = std::env::join_paths([bin, PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+    let runner = ArchRunner::on_path(ledger.dir.path().join("tools"), path.unwrap());
+    state.arch = Arc::new(ArchResources::new(runner));
+}
+
+fn map_key(root: &str) -> ResourceKey {
+    ResourceKey::ArchMap {
+        remote: REMOTE.into(),
+        root: root.into(),
+    }
+}
+
+fn fetch_map(state: &DesktopState, root: &str) -> (u64, ArchMap) {
+    let fetched = resources::fetch(state, map_key(root)).unwrap();
+    let Resource::ArchMap(map) = fetched.value else {
+        panic!("not a map: {:?}", fetched.value);
+    };
+    (fetched.version.0, *map)
+}
+
+fn fetch_overlay(state: &DesktopState, root: &str, pr: u64) -> (u64, ArchOverlay) {
+    let key = ResourceKey::ArchOverlay {
+        remote: REMOTE.into(),
+        root: root.into(),
+        pr,
+    };
+    let fetched = resources::fetch(state, key).unwrap();
+    let Resource::ArchOverlay(overlay) = fetched.value else {
+        panic!("not an overlay: {:?}", fetched.value);
+    };
+    (fetched.version.0, *overlay)
+}
+
+fn pr(number: u64, head_oid: &str) -> PrInfo {
+    serde_json::from_value(serde_json::json!({
+        "number": number,
+        "title": format!("Post entry {number}"),
+        "head_ref": format!("post-{number}"),
+        "head_oid": head_oid,
+        "base_ref": "main",
+        "state": "OPEN",
+        "is_draft": false,
+        "author": "ledger-dev",
+    }))
+    .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extract_moves_the_map_version_and_shows_the_map_of_the_default_branch() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        with_fake_node(state, &ledger);
+        let (before, empty) = fetch_map(state, &ledger.root);
+        assert_eq!(empty.commit, None);
+        assert_eq!(empty.runtime, er_protocol::ArchRuntime::Node);
+
+        resources::send(
+            state,
+            Command::ExtractArch {
+                root: ledger.root.clone(),
+            },
+        )
+        .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (after, map) = loop {
+            let (version, map) = fetch_map(state, &ledger.root);
+            if !map.extracting {
+                break (version, map);
+            }
+            assert!(Instant::now() < deadline, "the extract did not finish");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(after > before);
+        assert_eq!(map.error, None);
+        assert_eq!(map.commit.as_deref(), Some(ledger.main.as_str()));
+        assert!(map.parts.iter().any(|part| part.id == "ledger"));
+        assert!(!map.findings.is_empty());
+        assert_eq!(
+            resources::version(state, map_key(&ledger.root)).unwrap().0,
+            after
+        );
+    });
+}
+
+#[test]
+fn an_import_moves_the_version_and_a_bad_file_is_invalid() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let (before, _) = fetch_map(state, &ledger.root);
+        let import = |json: &str| {
+            resources::send(
+                state,
+                Command::ImportArch {
+                    root: ledger.root.clone(),
+                    json: json.into(),
+                },
+            )
+        };
+
+        let ack = import(DECLARED).unwrap();
+
+        let (after, map) = fetch_map(state, &ledger.root);
+        assert!(after > before);
+        assert!(map.commit.is_some());
+        let changed = ack
+            .changed
+            .iter()
+            .find(|change| change.key == map_key(&ledger.root))
+            .expect("the ack names the map key");
+        assert_eq!(changed.version.0, after);
+        assert_eq!(import("{}").unwrap_err().kind, ErErrorKind::Invalid);
+    });
+}
+
+#[test]
+fn an_extract_for_a_folder_with_no_repository_is_not_found() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let error = resources::send(
+            state,
+            Command::ExtractArch {
+                root: "/nowhere/ledger".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErErrorKind::NotFound);
+    });
+}
+
+#[test]
+fn a_pr_whose_head_is_not_here_is_unavailable_and_not_an_error() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let missing = "f".repeat(40);
+        state
+            .app_owner
+            .pr_cache()
+            .lock()
+            .unwrap()
+            .insert(REMOTE.into(), vec![pr(7, &missing), pr(8, &ledger.pr_head)]);
+
+        let (_, map) = fetch_map(state, &ledger.root);
+        let choices: Vec<(u64, bool)> =
+            map.prs.iter().map(|pr| (pr.number, pr.available)).collect();
+        assert_eq!(choices, [(7, false), (8, true)]);
+
+        let (version, overlay) = fetch_overlay(state, &ledger.root, 7);
+        assert!(!overlay.available && !overlay.extracting);
+        assert_eq!(overlay.unavailable_reason.as_deref(), Some(FETCH_IT));
+        assert_eq!(overlay.error, None);
+        let key = ResourceKey::ArchOverlay {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            pr: 7,
+        };
+        assert_eq!(resources::version(state, key).unwrap().0, version);
+
+        let (_, unlisted) = fetch_overlay(state, &ledger.root, 9);
+        assert!(!unlisted.available);
+        assert!(unlisted.unavailable_reason.is_some());
+    });
+}

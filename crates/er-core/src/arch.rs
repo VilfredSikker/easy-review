@@ -5,6 +5,7 @@ mod graph;
 mod layering;
 mod ports;
 mod unreferenced;
+mod view;
 
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ pub use graph::Direction;
 pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
+pub use view::{links, parts, pr_change, PartLink, PartView, PrChange};
 
 use graph::Graph;
 
