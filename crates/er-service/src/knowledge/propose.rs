@@ -98,6 +98,39 @@ fn kind_name(kind: &PendingKind) -> &'static str {
     }
 }
 
+pub fn queue_proposal_in(
+    artifact: &mut KnowledgeArtifact,
+    proposal: KnowledgeProposal,
+    from: &ProposalFrom,
+    now: &str,
+) -> Result<PendingKnowledge> {
+    let item = pending_of(artifact, proposal, from, now)?;
+    if artifact.pending.iter().any(|held| same_ask(held, &item)) {
+        return Err(KnowledgeEditError::Refused(format!(
+            "The same {} is already waiting for review{}",
+            kind_name(&item.kind),
+            item.doc_id
+                .as_deref()
+                .map(|id| format!(" on doc {}", agent_text::shown(id)))
+                .unwrap_or_default()
+        )));
+    }
+    artifact.pending.push(item.clone());
+    Ok(item)
+}
+
+pub fn proposed_entry(trigger: ActivityTrigger, item: &PendingKnowledge) -> ActivityEntry {
+    let subjects = std::iter::once(item.id.clone())
+        .chain(item.doc_id.clone())
+        .collect();
+    ActivityEntry::new(
+        ActivityArea::Knowledge,
+        ActivityChange::new("knowledge_proposed", subjects),
+        trigger,
+        ActivityResult::Waiting,
+    )
+}
+
 impl KnowledgeRepo<'_> {
     pub fn queue_proposals(
         &self,
@@ -121,19 +154,7 @@ impl KnowledgeRepo<'_> {
                 let now = clock::now_rfc3339();
                 let mut queued: Vec<PendingKnowledge> = Vec::with_capacity(proposals.len());
                 for proposal in proposals {
-                    let item = pending_of(&artifact, proposal, &from, &now)?;
-                    if artifact.pending.iter().any(|held| same_ask(held, &item)) {
-                        return Err(KnowledgeEditError::Refused(format!(
-                            "The same {} is already waiting for review{}",
-                            kind_name(&item.kind),
-                            item.doc_id
-                                .as_deref()
-                                .map(|id| format!(" on doc {}", agent_text::shown(id)))
-                                .unwrap_or_default()
-                        )));
-                    }
-                    artifact.pending.push(item.clone());
-                    queued.push(item);
+                    queued.push(queue_proposal_in(&mut artifact, proposal, &from, &now)?);
                 }
                 if artifact.pending.len() > MAX_PENDING {
                     return Err(KnowledgeEditError::Refused(format!(
@@ -146,16 +167,7 @@ impl KnowledgeRepo<'_> {
                 txn.write_knowledge(artifact)?;
                 let mut missed = None;
                 for item in &queued {
-                    let subjects = std::iter::once(item.id.clone())
-                        .chain(item.doc_id.clone())
-                        .collect();
-                    let entry = ActivityEntry::new(
-                        ActivityArea::Knowledge,
-                        ActivityChange::new("knowledge_proposed", subjects),
-                        trigger.clone(),
-                        ActivityResult::Waiting,
-                    );
-                    if let Some(reason) = journal_in(txn, entry) {
+                    if let Some(reason) = journal_in(txn, proposed_entry(trigger.clone(), item)) {
                         missed.get_or_insert(reason);
                     }
                 }

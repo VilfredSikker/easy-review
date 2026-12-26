@@ -26,7 +26,7 @@ pub mod parts;
 mod propose;
 pub mod resource;
 
-pub use propose::VERIFY_REASON;
+pub use propose::{proposed_entry, queue_proposal_in, VERIFY_REASON};
 
 pub const SETTINGS_SUBJECT: &str = "knowledge_settings";
 

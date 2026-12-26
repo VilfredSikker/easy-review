@@ -541,7 +541,8 @@ fn launch(
         &hooks.ports.git,
         &hooks.ports.github,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())?
+    .committing_proposals(Arc::clone(&hooks.notify));
     let limits = er_agent::jobs::JobLimits {
         slot_cap: launch.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: launch.config.ai_hub.effective_max_concurrent_agents(),

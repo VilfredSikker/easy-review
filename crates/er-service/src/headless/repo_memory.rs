@@ -77,40 +77,7 @@ pub fn propose_memory_entries(
         crate::activity::mcp("memory_add"),
         ActivityResult::Waiting,
         |entries| {
-            let rejected: Vec<String> = entries
-                .iter()
-                .filter(|held| {
-                    crate::memory_page::status(held) == er_protocol::MemoryStatus::Rejected
-                })
-                .map(|held| folded(&held.text))
-                .collect();
-            let proposed: Vec<MemoryEntry> = proposed
-                .into_iter()
-                .filter(|entry| !rejected.contains(&folded(&entry.text)))
-                .collect();
-            let pending = entries
-                .iter()
-                .filter(|held| is_pending_proposal(held))
-                .count();
-            if pending + proposed.len() > MAX_PENDING_PROPOSALS {
-                bail!(
-                    "memory already holds {pending} pending proposals and the limit is \
-                 {MAX_PENDING_PROPOSALS}; ask the user to review the pending proposals in er \
-                 before proposing more"
-                );
-            }
-            if let Some(repeat) = proposed.iter().find(|entry| {
-                entries
-                    .iter()
-                    .any(|held| folded(&held.text) == folded(&entry.text))
-            }) {
-                bail!(
-                    "memory already holds an entry with the text {}",
-                    agent_text::shown(&repeat.text)
-                );
-            }
-            written.clone_from(&proposed);
-            entries.extend(proposed);
+            written = admit_memory_proposals(entries, proposed)?;
             Ok(())
         },
     )?;
@@ -118,6 +85,44 @@ pub fn propose_memory_entries(
         value: written,
         missed: journaled.missed,
     })
+}
+
+pub fn admit_memory_proposals(
+    entries: &mut Vec<MemoryEntry>,
+    proposed: Vec<MemoryEntry>,
+) -> Result<Vec<MemoryEntry>> {
+    let rejected: Vec<String> = entries
+        .iter()
+        .filter(|held| crate::memory_page::status(held) == er_protocol::MemoryStatus::Rejected)
+        .map(|held| folded(&held.text))
+        .collect();
+    let proposed: Vec<MemoryEntry> = proposed
+        .into_iter()
+        .filter(|entry| !rejected.contains(&folded(&entry.text)))
+        .collect();
+    let pending = entries
+        .iter()
+        .filter(|held| is_pending_proposal(held))
+        .count();
+    if pending + proposed.len() > MAX_PENDING_PROPOSALS {
+        bail!(
+            "memory already holds {pending} pending proposals and the limit is \
+             {MAX_PENDING_PROPOSALS}; ask the user to review the pending proposals in er \
+             before proposing more"
+        );
+    }
+    if let Some(repeat) = proposed.iter().find(|entry| {
+        entries
+            .iter()
+            .any(|held| folded(&held.text) == folded(&entry.text))
+    }) {
+        bail!(
+            "memory already holds an entry with the text {}",
+            agent_text::shown(&repeat.text)
+        );
+    }
+    entries.extend(proposed.iter().cloned());
+    Ok(proposed)
 }
 
 #[cfg(test)]

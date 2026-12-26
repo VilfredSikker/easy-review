@@ -142,7 +142,7 @@ impl ReviewContext {
     }
 }
 
-fn fresh_run_id() -> String {
+pub(crate) fn fresh_run_id() -> String {
     let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("run-{}-{seq}", er_core::clock::now_epoch_ms())
 }
