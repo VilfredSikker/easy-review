@@ -13,6 +13,8 @@
   import type { DiffNavigator } from "$lib/stores/diffNav.svelte";
   import { getDiffList } from "$lib/diffList/diffListState";
   import { getListGate } from "$lib/diffList/listGate";
+  import type { DiffListName } from "$lib/diffList/diffLists.svelte";
+  import { sourceOfView } from "$lib/diffSource";
   import { aiFindingFilter } from "$lib/stores/aiFindingFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import DiffComposer from "./DiffComposer.svelte";
@@ -151,10 +153,9 @@
 
   interface Props {
     viewModeOverride?: DiffViewMode | null;
-    view?: PageView | null;
-    active?: boolean;
+    view?: DiffListName;
   }
-  const { viewModeOverride = null, view = null, active = true }: Props = $props();
+  const { viewModeOverride = null, view = "diff" }: Props = $props();
 
   const {
     nav: diffNav,
@@ -167,8 +168,13 @@
     findings: findingsVisibility,
   } = getDiffList();
   const gate = getListGate();
+  const active = $derived(gate.visible);
+  const tourActive = $derived(view === "tour");
 
-  const snapshot = $derived(view ?? gate.hold("page", () => pageView.current));
+  const snapshot = $derived.by(() => {
+    for (const key of gate.keys()) gate.read(key);
+    return gate.hold("page", () => pageView.current);
+  });
   $effect(() => { if (active) diffPreview.sync(snapshot); });
   $effect(() => { if (active) imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
@@ -180,7 +186,7 @@
     const byPath = new Map(all.map((f) => [f.path, f]));
     // Tour mode: order files by the tour's pillar sequence so each pillar's
     // files are contiguous (its header is injected before the first one).
-    if (snapshot?.mode === "tour" && snapshot.tour?.pillars?.length) {
+    if (tourActive && snapshot?.tour?.pillars?.length) {
       const out: FileView[] = [];
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set used only while this derived builds its list
       const seen = new Set<string>();
@@ -213,7 +219,7 @@
 
   const treeHidden = $derived(!layoutPanels.tree);
   const viewMode = $derived<DiffViewMode>(viewModeOverride ?? app.diffViewMode);
-  const mode = $derived(snapshot?.mode ?? "branch");
+  const mode = $derived(tourActive ? "tour" : sourceOfView(snapshot));
   /** What the column draws. Keyboard nav (`moveFile` in keyboard.ts) still
    *  orders from the snapshot's full list, so `j`/`k` can select a file Hide
    *  reviewed took out; that is a known gap, not handled here. */
@@ -298,7 +304,6 @@
     if (!wrapEnabled || bandWidthPx <= 0) return null;
     return wrapColsForWidth(Math.max(0, bandWidthPx / 2 - GUTTER_PX - CELL_HPAD_PX), charWPx);
   });
-  const tourActive = $derived(snapshot?.mode === "tour");
   const tourPillars = $derived(tourActive ? (snapshot?.tour?.pillars ?? []) : []);
   const pillarHeaders = $derived(pillarHeaderSpecs(tourPillars, files));
   const baseCrossFileModel = $derived(
@@ -583,6 +588,7 @@
   const _updateScrollTop = makeScrollThrottle((top) => { scrollTopPx = top; });
 
   let lastViewKey: string | null = null;
+  let pillarHeldTop: number | null = null;
   let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let treeFollowTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -601,6 +607,7 @@
     const top = scrollEl.scrollTop;
     scrollTopLivePx = top;
     _updateScrollTop(top);
+    releasePillar(top);
     if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
     const curKey = snapshotKey;
     scrollSaveTimer = setTimeout(() => {
@@ -615,8 +622,30 @@
     }, 200);
   }
 
+  function pillarTargetTop(): number | null {
+    const pillar = diffScroll.pendingPillar;
+    if (pillar === null) return null;
+    const row = crossFileModel.pillarStartRow.get(pillar);
+    return row === undefined ? null : (effectiveGeometry.cumulativeOffsets[row] ?? 0);
+  }
+
+  function holdPillar(top: number): void {
+    if (!scrollEl) return;
+    applyScrollTop(top);
+    pillarHeldTop = scrollEl.scrollTop;
+  }
+
+  function releasePillar(top: number): void {
+    if (diffScroll.pendingPillar === null || pillarHeldTop === null) return;
+    if (Math.abs(top - pillarHeldTop) <= 1) return;
+    diffScroll.pendingPillar = null;
+    pillarHeldTop = null;
+  }
+
   $effect(() => {
     if (!scrollEl) return;
+    const pillarTop = pillarTargetTop();
+    if (lastViewKey === snapshotKey && pillarTop !== null) tick().then(() => holdPillar(pillarTop));
     if (lastViewKey === snapshotKey) return;
     // Consume pending scroll override (e.g. file-tree click that also triggers select_file).
     const pending = diffNav.pendingScrollPx;
@@ -629,7 +658,10 @@
     _spanOverlay.clear();
     _deadStubs.clear();
     lastViewKey = snapshotKey;
-    tick().then(() => { if (scrollEl) scrollEl.scrollTop = top; });
+    tick().then(() => {
+      if (pillarTop !== null) holdPillar(pillarTop);
+      else if (scrollEl) scrollEl.scrollTop = top;
+    });
   });
 
   // ── In-panel horizontal scroll (word wrap off) ────────────────────────────
@@ -888,7 +920,7 @@
   // fought.
   let _prevReviewedTour = new Set<string>();
   $effect(() => {
-    if (snapshot?.mode !== "tour") {
+    if (!tourActive) {
       _prevReviewedTour = new Set();
       return;
     }
@@ -2143,7 +2175,7 @@
     </div>
   {/if}
 
-  {#if snapshot && mode !== "tour"}
+  {#if snapshot && !tourActive}
     <DiffToolbar
       {viewMode}
       onViewMode={(m) => app.setDiffViewMode(m)}
@@ -2426,7 +2458,7 @@
       matchOpts={refHighlight.matchOptions}
     />
   {/if}
-  {#if refHighlight.popoverOpen && refHighlight.identifier !== null}
+  {#if active && refHighlight.popoverOpen && refHighlight.identifier !== null}
     <ReferenceUsagesPopover
       identifier={refHighlight.identifier}
       usages={usageLinesAll}

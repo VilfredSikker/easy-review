@@ -281,8 +281,8 @@ class AppStore {
     return this.view.attach(router);
   }
 
-  setMainView(mode: MainViewMode, page?: ReviewPageName) {
-    this.view.set(mode, page);
+  setMainView(mode: MainViewMode, page?: ReviewPageName): Promise<void> {
+    return this.view.set(mode, page);
   }
 
   closeInbox() {
@@ -296,6 +296,10 @@ class AppStore {
 
   openSettings(to?: SettingsTab | SettingsSectionId) {
     this.view.openSettings(to);
+  }
+
+  reviewPage(): ReviewPageName | null {
+    return this.view.page();
   }
 
   followRoute(view: MainViewMode | null): void {

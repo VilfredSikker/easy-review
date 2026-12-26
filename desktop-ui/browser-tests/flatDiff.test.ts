@@ -201,6 +201,28 @@ describe("loading files while the view moves", () => {
   }, 40_000);
 });
 
+describe("a list that is not shown", () => {
+  const held = () => page.evaluate(() => document.querySelector('[data-list="diff"]')?.getAttribute("data-keys-held"));
+
+  it("holds no keys, keeps its last rows painted and reads nothing until it is shown", async () => {
+    await open({ tabs: { 1: [file("a")] } });
+    await shown("line 0");
+    await page.waitForFunction(() => document.querySelector('[data-list="diff"]')?.getAttribute("data-keys-held") === "1");
+    await drive((h) => h.show(false));
+    await page.waitForFunction(() => document.querySelector('[data-list="diff"]')?.getAttribute("data-keys-held") === "0");
+    const before = (await drive((h) => h.requests)).length;
+    await setFiles([{ ...file("a"), hash: "second", lines: ["second version"] }]);
+    await page.waitForTimeout(400);
+    expect(await page.getByText("line 0").count()).toBeGreaterThan(0);
+    expect(await page.getByText("second version").count()).toBe(0);
+    expect((await drive((h) => h.requests)).slice(before).flat()).not.toContain("second");
+    expect(await held()).toBe("0");
+    await drive((h) => h.show(true));
+    await shown("second version");
+    expect(await held()).toBe("1");
+  }, 40_000);
+});
+
 describe("a very long line", () => {
   const long = "var a=1;".repeat(37_500);
   const row = () => page.locator('[data-row-identity="cu:src/app.js:0:1"]');

@@ -15,6 +15,7 @@ export class LineCommitStore {
     return r && lineCommitsCurrent(r, path, cacheKey) ? r : null;
   }
 
+  // ADR 0161
   request(path: string, cacheKey: string, fetcher = fetchLineCommits): void {
     untrack(() => {
       this.#latest.set(path, cacheKey);

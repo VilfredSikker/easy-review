@@ -1,3 +1,6 @@
+import { diffSourceOf } from "./diffSource";
+import type { PageView } from "./pageTypes";
+
 /** Which sides of the [Local Branch | PR Diff] toggle can be selected. The
  *  toggle is always shown so the current source stays visible; a side that
  *  cannot be reached is disabled with the reason as its tooltip. */
@@ -40,5 +43,5 @@ export function activeDiffSource(
   mode: string | undefined,
   tourScope: string | undefined,
 ): DiffSource {
-  return mode === "pr" || (mode === "tour" && tourScope === "pr") ? "pr" : "local";
+  return diffSourceOf(mode as PageView["mode"] | undefined, tourScope) === "pr" ? "pr" : "local";
 }

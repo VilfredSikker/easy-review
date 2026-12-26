@@ -343,7 +343,7 @@ function handleBareKey(e: KeyboardEvent, diff: () => DiffListState) {
   const page = REVIEW_PAGE_KEYS[e.key];
   if (page && reviewPage.available(page)) {
     e.preventDefault();
-    reviewPage.show(page);
+    void reviewPage.show(page);
     return;
   }
   // The Inbox page binds its own j/k/u/Enter; diff keys would act on a hidden diff.

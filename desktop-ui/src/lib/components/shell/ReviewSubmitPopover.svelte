@@ -65,8 +65,7 @@
     const id = c.database_id != null ? `gh-${c.database_id}` : c.id;
     const drawn = snapshot?.ai?.threads.find((t) => t.id === id);
     const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadView);
-    reviewPage.show("diff");
-    void navigateToThread(target, diffLists);
+    void reviewPage.show("diff").then(() => navigateToThread(target, diffLists));
   }
 </script>
 

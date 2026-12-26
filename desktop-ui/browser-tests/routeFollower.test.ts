@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
-import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
+import { builtDist, openApp, serveDist, tourModeSendCount, type AppPage, type DistServer } from "./app/harness";
 import type { FakeScenario } from "./app/fakeBackend";
 
 let server: DistServer;
@@ -13,6 +13,7 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
+  expect(tourModeSendCount()).toBe(0);
   await browser?.close();
   await server?.stop();
 });
@@ -256,15 +257,16 @@ describe("the route follower and the tab layout", () => {
     expect(app.errors).toEqual([]);
   });
 
-  it("keeps a PR tab the reader left on Tour in Tour across an Inbox round trip", async () => {
+  it("keeps a PR tab the reader left on Tour on the Tour page across an Inbox round trip, with no mode send", async () => {
     const page = await start("/", { files: 3, lines: 2, tabs: 2, prTabs: true });
     await onOverview(page);
     await page.keyboard.press("2");
     await page.waitForURL(server.url("/pr/1/tour"));
     await page.locator('[data-testid="view-tab-tour"][aria-selected="true"]').waitFor();
-    await page.waitForFunction(() => (Reflect.get(window, "__fakeBackend") as { modes: Record<number, string> }).modes[1] === "tour");
+    await page.locator('[data-list="tour"] [data-row-idx]').first().waitFor();
     const modeSends = async () => (await sent(page)).filter((c) => c.kind === "set_diff_mode");
-    const before = await modeSends();
+    const modeOf = () => page.evaluate(() => (Reflect.get(window, "__fakeBackend") as { modes: Record<number, string> }).modes[1]);
+    const mode = await modeOf();
     await page.locator('button[title="Inbox"]').click();
     await page.waitForURL(server.url("/inbox"));
     await page.locator(".wtab").nth(1).click();
@@ -274,8 +276,8 @@ describe("the route follower and the tab layout", () => {
     await page.waitForURL(server.url("/pr/1/tour"));
     await page.locator('[data-testid="view-tab-tour"][aria-selected="true"]').waitFor();
     await page.waitForTimeout(150);
-    expect(await modeSends()).toEqual(before);
-    expect(await page.evaluate(() => (Reflect.get(window, "__fakeBackend") as { modes: Record<number, string> }).modes[1])).toBe("tour");
+    expect(await modeSends()).toEqual([]);
+    expect(await modeOf()).toBe(mode);
     expect(app.errors).toEqual([]);
   });
 

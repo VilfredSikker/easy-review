@@ -2,6 +2,7 @@
   import { onMount, onDestroy, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { holdBrowserAnnotations } from "$lib/stores/annotationsResource.svelte";
   import { browserView, tabsResource } from "$lib/stores/tabsResource.svelte";
   import { browser, type PageStep } from "$lib/stores/browser.svelte";
   import { BLANK_BROWSER_URL, splitAddress } from "$lib/stores/browserUrl";
@@ -71,7 +72,10 @@
     activeTab !== null && browser.url.trim() !== "" && browser.url !== BLANK_BROWSER_URL,
   );
   const addressParts = $derived(splitAddress(urlInput));
-  const savedAnnotations = $derived(pageView.current?.browser_annotations?.rows ?? []);
+  const savedAnnotations = $derived.by(() => {
+    if (!concealed) holdBrowserAnnotations();
+    return pageView.current?.browser_annotations?.rows ?? [];
+  });
   const pageAnnotationCount = $derived(pageAnnotations(savedAnnotations, browser.url).length);
   const pageHasAnnotations = $derived(pageAnnotationCount > 0);
   const copyable = (a: BrowserAnnotationRow) => !(exportOptions.prefs.onlyUnresolved && detached(a));

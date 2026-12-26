@@ -4,7 +4,9 @@ export interface FakeScenario {
   tabs: number;
   noTour?: boolean;
   tourTabs?: number[];
+  unstagedTabs?: number[];
   prTabs?: boolean;
+  tourOff?: boolean;
 }
 
 export interface FakeControl {
@@ -43,7 +45,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { key, version: next };
   };
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
-  const startMode = (k: number) => (scenario.tourTabs?.includes(k) ? "tour" : "branch");
+  const startMode = (k: number) => {
+    if (scenario.tourTabs?.includes(k)) return "tour";
+    return scenario.unstagedTabs?.includes(k) ? "unstaged" : "branch";
+  };
   const state: FakeBackend = {
     requests: [], sent: [], modes: Object.fromEntries(tabKeys.map((k) => [k, startMode(k)])), active: 1,
   };
@@ -99,6 +104,14 @@ export function installFakeBackend(scenario: FakeScenario): void {
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
       case "projects":
         return { kind: "projects", projects: [] };
+      case "settings":
+        if (!scenario.tourOff) return undefined;
+        return {
+          kind: "settings", settings: { general: [], app: [], terminal: [] }, providers: [],
+          reviewModels: { fast: [], standard: [], advanced: [] }, activeEffort: null, familyOptions: [], uninstallPreview: null, theme: "graphite",
+          features: { viewBranch: true, viewUnstaged: true, viewStaged: true, viewHistory: true, viewConflicts: true, viewHidden: true, viewTour: false },
+          display: { lineNumbers: true, wrapLines: false, splitDiff: false, tabWidth: 4 }, arenaEnabled: true,
+        };
       case "log":
         return known ? { kind: "log", entries: [] } : undefined;
       case "diff": {
@@ -155,6 +168,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
   };
 
   async function sendMode(command: Command) {
+    if (command.mode === "tour") {
+      (Reflect.get(window, "__fakeTourModeSent") as (() => void) | undefined)?.();
+      throw Object.assign(new Error("the desktop never asks for the engine's Tour"), { kind: "internal" });
+    }
     await gate;
     if (refuse) throw Object.assign(new Error("ledger tour refused"), { kind: "internal" });
     const tab = command.tab ?? state.active;
@@ -241,6 +258,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         if (cmd === "er_versions") return keys.map(versionOf);
         if (cmd === "er_send") return send(args?.command);
         if (cmd === "browser_present") return { pagesPreserved: true };
+        if (cmd === "browser_lease_acquire") return { lease: 1 };
         return null;
       },
     },

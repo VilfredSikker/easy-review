@@ -4,13 +4,20 @@ export type ReviewPageName = "overview" | "tour" | "diff";
 export type TabPage = ReviewPageName | "log" | "export" | "agent-output";
 export type RepoPage = "overview" | "architecture" | "knowledge" | "memory" | "analytics" | "activity" | "setup";
 
-export interface TabRoute {
-  to: TabPage;
+export interface OverviewRoute {
+  to: "overview";
+  tab: TabKey;
+  section?: string;
+}
+
+export interface PageRoute {
+  to: Exclude<TabPage, "overview">;
   tab: TabKey;
   file?: string;
   pillar?: string;
-  section?: string;
 }
+
+export type TabRoute = OverviewRoute | PageRoute;
 
 export interface RepoRoute {
   to: "repo";
@@ -68,6 +75,10 @@ export function isReviewPage(page: string): page is ReviewPageName {
   return page === "overview" || page === "tour" || page === "diff";
 }
 
+export function replacesEntry(from: AppRoute | null, to: TabRoute): boolean {
+  return from !== null && isTabRoute(from) && from.tab === to.tab && from.to === to.to;
+}
+
 export function routeIdOf(route: AppRoute): string {
   if (isTabRoute(route)) return TAB_ROUTES[route.to];
   switch (route.to) {
@@ -102,11 +113,9 @@ function withQuery(path: string, query: Record<string, string | undefined>): str
 export function href(route: AppRoute, resolve: Resolve): string {
   const id = routeIdOf(route);
   if (isTabRoute(route)) {
-    return withQuery(resolve(id, { tab: String(route.tab) }), {
-      file: route.file,
-      pillar: route.pillar,
-      section: route.section,
-    });
+    const path = resolve(id, { tab: String(route.tab) });
+    if (route.to === "overview") return withQuery(path, { section: route.section });
+    return withQuery(path, { file: route.file, pillar: route.pillar });
   }
   if (route.to === "repo") {
     const part = route.page === "architecture" ? route.part : undefined;
@@ -123,12 +132,13 @@ function optional<K extends string>(name: K, value: string | null | undefined): 
 
 function parseTabRoute(to: TabPage, { params, url }: LocationParts): AppRoute | null {
   if (!params.tab || !/^\d+$/.test(params.tab)) return null;
+  const tab = Number(params.tab);
+  if (to === "overview") return { to, tab, ...optional("section", url.searchParams.get("section")) };
   return {
     to,
-    tab: Number(params.tab),
+    tab,
     ...optional("file", url.searchParams.get("file")),
     ...optional("pillar", url.searchParams.get("pillar")),
-    ...optional("section", url.searchParams.get("section")),
   };
 }
 

@@ -24,7 +24,7 @@ import { resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
 import { resolveTabRoot } from "$lib/resolveTabRoot";
 import { sidebarProjects } from "$lib/sidebarReads";
 import { sourceToggleState } from "$lib/sourceToggle";
-import { openPagePreview } from "$lib/pages/previewNav";
+import { sourceOfView } from "$lib/diffSource";
 import { recentPrs, type PaletteGroup } from "$lib/commandPaletteView";
 import {
   copyBranchName,
@@ -236,24 +236,9 @@ function pageItems(r: PaletteRunners): CommandItem[] {
   }));
 }
 
-function previewItems(r: PaletteRunners): CommandItem[] {
-  const tab = tabsResource.activeKey;
-  if (tab === null) return [];
-  return [
-    {
-      id: "preview-pages",
-      label: "Preview new page structure",
-      description: "Tour and Diff as their own pages",
-      group: "Navigate",
-      run: () => r.dismissLocal(() => openPagePreview(tab)),
-    },
-  ];
-}
-
 export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   return [
     ...pageItems(r),
-    ...previewItems(r),
     ...(reviewPage.current === "tour"
       ? [
           {
@@ -318,7 +303,7 @@ function sourceItem(snapshot: PageView | null, r: PaletteRunners): CommandItem |
     tabKind: tab.kind,
     localBranchCheckedOut: snapshot.local_branch_checked_out,
   });
-  const prActive = snapshot.mode === "pr" || (snapshot.mode === "tour" && snapshot.tour?.scope === "pr");
+  const prActive = sourceOfView(snapshot) === "pr";
   const available = prActive ? toggle.localAvailable : toggle.prAvailable;
   const reason = prActive ? toggle.localReason : toggle.prReason;
   return {

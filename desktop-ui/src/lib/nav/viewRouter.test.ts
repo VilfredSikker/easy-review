@@ -3,13 +3,12 @@ import type { AppRoute } from "./routes";
 import { fakeHistory } from "./testSupport";
 import { createViewRouter, pageOfView, routeShowsBrowser, viewOfRoute } from "./viewRouter";
 
-function start(at: AppRoute, { active = 1, pending = null as number | null, tour = false } = {}) {
+function start(at: AppRoute, { active = 1, pending = null as number | null } = {}) {
   const h = fakeHistory();
   h.show(at);
   const router = createViewRouter({
     nav: h.nav,
     activeTab: () => active,
-    inTour: () => tour,
     pendingSelect: () => pending,
   });
   return { h, router };
@@ -21,10 +20,10 @@ describe("viewOfRoute and pageOfView", () => {
     expect(viewOfRoute({ to: "export", tab: 1 })).toBe("export-review");
     expect(viewOfRoute({ to: "settings" })).toBe("settings");
     expect(viewOfRoute({ to: "welcome" })).toBeNull();
-    expect(pageOfView("export-review", undefined, false)).toBe("export");
-    expect(pageOfView("diff", undefined, true)).toBe("tour");
-    expect(pageOfView("diff", "diff", true)).toBe("diff");
-    expect(pageOfView("inbox", undefined, false)).toBeNull();
+    expect(pageOfView("export-review", undefined)).toBe("export");
+    expect(pageOfView("diff", undefined)).toBe("diff");
+    expect(pageOfView("diff", "tour")).toBe("tour");
+    expect(pageOfView("inbox", undefined)).toBeNull();
   });
 
   it("shows the browser beside every shell route but Settings", () => {
@@ -53,10 +52,19 @@ describe("createViewRouter", () => {
     expect(h.gone).toEqual([{ url: "/inbox", replace: false }]);
   });
 
-  it("keeps the URL's page on the review view without a history step", () => {
+  it("pushes each review page switch, and names the review page the URL shows", () => {
     const { h, router } = start({ to: "overview", tab: 2 });
+    expect(router.page()).toBe("overview");
     router.show("diff", "tour");
-    expect(h.gone).toEqual([{ url: "/pr/2/tour", replace: true }]);
+    expect(h.gone).toEqual([{ url: "/pr/2/tour", replace: false }]);
+    h.show({ to: "tour", tab: 2 });
+    expect(router.page()).toBe("tour");
+    router.show("diff", "tour");
+    router.show("diff", "diff");
+    expect(h.gone.at(-1)).toEqual({ url: "/pr/2/diff", replace: false });
+    expect(h.gone.length).toBe(2);
+    h.show({ to: "log", tab: 2 });
+    expect(router.page()).toBeNull();
   });
 
   it("pushes the Log, Export and Agent output pages, and a review page from them", () => {

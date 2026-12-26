@@ -88,6 +88,26 @@ so it outlives that unmount as the old module stores did; the registry's
 active diff, the list shown now, is what keys, the palette and jumps from
 other pages act on.
 
+Two of the per-list stores are written from inside the list's own reactive
+reads, and each does it under `untrack`. Every collapse mutator in
+`desktop-ui/src/lib/stores/diffFileCollapse.svelte.ts` reads the collapsed
+set (as a no-op guard, or to clone it) before writing it; called from a
+`$derived` or an effect without `untrack`, that read-then-write makes the
+caller depend on the state it is mutating, which reschedules it and can wedge
+the flush until a remount (chevrons, checkboxes and sticky headers stop
+updating). Guarding once in the store makes every mutator safe whatever its
+caller, instead of each call site having to remember. The line-commit store
+(`desktop-ui/src/lib/stores/lineCommits.svelte.ts`) is asked from the virtual
+window, so its bookkeeping is plain, not reactive: reactive, the window would
+depend on its own writes. A failed request is not retried for the same
+content, because the window asks again on every scroll. A reply counts only
+for the newest content key asked for its path: replies finish in any order,
+and an older one landing last would replace the current result with nothing
+left to ask again, so it is dropped. The newest key is recorded before the
+early returns, so a file that changes and changes back moves it back too, and
+a superseded request is not marked failed, because the file may come back to
+that content.
+
 The tab layout fills the app frame's banner row and right-hand panel through
 shell slots (`desktop-ui/src/lib/components/shell/shellSlots.svelte.ts`),
 because those sit outside its own markup. What it puts there renders in the

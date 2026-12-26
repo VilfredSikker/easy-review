@@ -32,7 +32,7 @@ export async function openOverviewFile(lists: Pick<DiffLists, "activeDiff">, pat
   const file = pageView.current?.files.find((f) => f.path === path);
   if (!file) return;
   if (wantsSource(e)) return openSource(file);
-  reviewPage.show("diff");
+  await reviewPage.show("diff");
   await tick();
   await app.cmd("select_file", { idx: file.source_index });
   await tick();

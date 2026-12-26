@@ -1,20 +1,20 @@
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { MainViewMode } from "$lib/viewMode";
 import type { Navigator } from "./navigator";
-import { isReviewPage, isTabRoute, type AppRoute, type ReviewPageName, type TabPage } from "./routes";
+import { isReviewPage, isTabRoute, replacesEntry, type AppRoute, type ReviewPageName, type TabPage } from "./routes";
 
 export type AreaView = "settings" | "inbox";
 
 export interface ViewRouter {
   open(area: AreaView, section?: string): void;
   leave(): void;
-  show(view: MainViewMode, page?: ReviewPageName): void;
+  show(view: MainViewMode, page?: ReviewPageName): Promise<void>;
+  page(): ReviewPageName | null;
 }
 
 export interface ViewRouterDeps {
   nav: Navigator;
   activeTab: () => TabKey | null;
-  inTour: () => boolean;
   pendingSelect: () => TabKey | null;
 }
 
@@ -34,12 +34,12 @@ export function viewOfRoute(route: AppRoute | null): MainViewMode | null {
   return null;
 }
 
-export function pageOfView(view: MainViewMode, page: ReviewPageName | undefined, inTour: boolean): TabPage | null {
+export function pageOfView(view: MainViewMode, page: ReviewPageName | undefined): TabPage | null {
   switch (view) {
     case "overview":
-      return "overview";
+      return page ?? "overview";
     case "diff":
-      return page ?? (inTour ? "tour" : "diff");
+      return page ?? "diff";
     case "log":
       return "log";
     case "export-review":
@@ -69,17 +69,22 @@ export function createViewRouter(deps: ViewRouterDeps): ViewRouter {
     leave() {
       void nav.leave();
     },
-    show(view, page) {
-      const to = pageOfView(view, page, deps.inTour());
+    async show(view, page) {
+      const to = pageOfView(view, page);
       if (to === null) return;
       const current = nav.current;
       if (current && isTabRoute(current)) {
-        if (deps.pendingSelect() !== null || current.to === to) return;
-        void nav.go({ to, tab: current.tab }, { replace: isReviewPage(to) && isReviewPage(current.to) });
+        const next = { to, tab: current.tab };
+        if (deps.pendingSelect() !== null || replacesEntry(current, next)) return;
+        await nav.go(next);
         return;
       }
       const tab = deps.activeTab();
-      if (tab !== null && (current?.to === "settings" || current?.to === "inbox")) void nav.go({ to, tab });
+      if (tab !== null && (current?.to === "settings" || current?.to === "inbox")) await nav.go({ to, tab });
+    },
+    page() {
+      const current = nav.current;
+      return current && isTabRoute(current) && isReviewPage(current.to) ? current.to : null;
     },
   };
 }

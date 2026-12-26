@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
-  import { tick } from "svelte";
   import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { isTabRoute } from "$lib/nav/routes";
   import { shortAge } from "$lib/relativeTime";
 
-  const diffLists = getDiffLists();
+  const nav = getNavigator();
 
   interface Props {
     tour?: TourView | null;
@@ -36,21 +37,14 @@
   }
 
   const tourAvailable = $derived(reviewPage.available("tour"));
+  const tab = $derived.by(() => {
+    const route = nav.current;
+    return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;
+  });
 
-  /** The tour regroups and pads files by pillar, so a file's offset is only
-   *  right once the tour snapshot is in: scrolling before `set_mode` lands
-   *  computes a branch-layout offset that the mode-change restore then uses. */
-  async function openPillar(p: Pillar) {
-    if (!reviewPage.available("tour")) return;
-    app.setMainView("diff");
-    if (pageView.current?.mode !== "tour") await app.cmd("set_mode", { mode: "tour" });
-    const first = p.files[0]?.path;
-    if (!first || pageView.current?.mode !== "tour") return;
-    // One flush mounts the diff and runs its mode-change scroll restore; the
-    // second lets that restore's deferred write land before ours.
-    await tick();
-    await tick();
-    await diffLists.activeDiff().nav.scrollToFile(first);
+  function tourHref(pillar?: string): string | undefined {
+    if (!tourAvailable || tab === null) return undefined;
+    return nav.href({ to: "tour", tab, ...(pillar ? { pillar } : {}) });
   }
 </script>
 
@@ -67,12 +61,11 @@
     {/if}
     <span class="flex-1"></span>
     {#if tour?.available}
-      <button
-        type="button"
-        class="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-border bg-surface px-2.5 text-[12.5px] font-medium text-fg hover:border-fg-3"
-        disabled={!tourAvailable}
-        onclick={() => reviewPage.show("tour")}
-      >Start tour <kbd class="mono text-[10px] text-fg-3">2</kbd></button>
+      <a
+        class="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-border bg-surface px-2.5 text-[12.5px] font-medium text-fg hover:border-fg-3 aria-disabled:opacity-60"
+        href={tourHref()}
+        aria-disabled={!tourAvailable}
+      >Start tour <kbd class="mono text-[10px] text-fg-3">2</kbd></a>
     {/if}
   </div>
 
@@ -88,12 +81,11 @@
   {:else}
     <div class="grid overflow-hidden rounded-[10px] border border-line bg-surface {tour?.fresh ? '' : 'opacity-[.72]'}">
       {#each pillars as pillar, i (pillar.id)}
-        <button
-          type="button"
-          class="grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-4 py-3 text-left first:border-t-0 enabled:hover:bg-hover disabled:cursor-default"
+        <a
+          class="grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-4 py-3 text-left first:border-t-0 [&[href]]:hover:bg-hover"
           data-testid="overview-tour-row"
-          disabled={!tourAvailable}
-          onclick={() => void openPillar(pillar)}
+          href={tourHref(pillar.id)}
+          aria-disabled={!tourAvailable}
         >
           <span class="mono text-[11px] text-fg-3">{i + 1} / {pillars.length}</span>
           <span class="min-w-0">
@@ -106,7 +98,7 @@
               <i class="block h-full rounded-[inherit] bg-add-fg transition-[width] duration-200" style:width="{progress(pillar) * 100}%"></i>
             </span>
           </span>
-        </button>
+        </a>
       {/each}
     </div>
   {/if}
