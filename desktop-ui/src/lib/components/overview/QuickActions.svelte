@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
   import type { PageView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -16,6 +18,8 @@
   import { copyBranchName, copyPrLink, copyWorktreePath, openPrLink, revealWorktree } from "$lib/paletteQuickActions";
   import Tooltip from "$lib/components/ui/Tooltip.svelte";
   import { generatorStates, latestArenaRun, reviewFlowCommand, type Generator, type GeneratorState } from "./overviewModel";
+
+  const nav = getNavigator();
 
   interface Props {
     snapshot?: PageView | null;
@@ -149,7 +153,7 @@
         aria-describedby={tipId}
         type="button"
         class="{qa} pl-2.5"
-        onclick={() => app.setMainView("export-review")}
+        onclick={() => void showPage(nav, "export")}
       >Export…</button>
     {/snippet}
   </Tooltip>

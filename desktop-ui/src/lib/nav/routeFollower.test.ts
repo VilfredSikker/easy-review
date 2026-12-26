@@ -6,7 +6,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
-import { tabIdentity } from "./navigator";
+import { tabIdentity } from "./tabIdentity";
 import { RouteFollower } from "./routeFollower";
 import type { AppRoute } from "./routes";
 import { fakeHistory } from "./testSupport";

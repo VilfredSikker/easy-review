@@ -75,6 +75,18 @@ export function isReviewPage(page: string): page is ReviewPageName {
   return page === "overview" || page === "tour" || page === "diff";
 }
 
+export function reviewPageAvailable(
+  page: ReviewPageName,
+  features: { readonly viewTour?: boolean } | null | undefined,
+): boolean {
+  if (page !== "tour") return true;
+  return features?.viewTour ?? true;
+}
+
+export function routeShowsBrowser(route: AppRoute | null): boolean {
+  return route !== null && route.to !== "settings" && route.to !== "welcome" && route.to !== "home";
+}
+
 export function replacesEntry(from: AppRoute | null, to: TabRoute): boolean {
   return from !== null && isTabRoute(from) && from.tab === to.tab && from.to === to.to;
 }

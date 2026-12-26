@@ -6,7 +6,8 @@ import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
-import { tabIdentity, type Navigator } from "./navigator";
+import type { Navigator } from "./navigator";
+import { tabIdentity } from "./tabIdentity";
 import { isTabRoute, type AppRoute, type RepoRoute, type TabRoute } from "./routes";
 
 export interface FollowerDeps {

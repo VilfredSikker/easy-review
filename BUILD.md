@@ -67,7 +67,7 @@ otherwise have to dig out of a PR thread. One section per package.
   diff.** When the other view of a local PR tab has a tour (`other_bucket`),
   the copy names it and offers to switch; switching lands on that view's Tour,
   not its Diff.
-- **Settings has a deep link**: `app.openSettings("risk-rules")` opens a tab
+- **Settings has a deep link**: the `/settings/risk-rules` route opens a tab
   and scrolls to a named section once the config hub has loaded. It replaced
   the `er.focusUninstall` localStorage flag, and the right panel's Edit risk
   rules and the jobs popover's Concurrency… use it.

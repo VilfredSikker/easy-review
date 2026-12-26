@@ -2,7 +2,8 @@
   import type { Snapshot } from "@sveltejs/kit";
   import type { Attachment } from "svelte/attachments";
   import { getBackend } from "$lib/backend/backend";
-  import { getNavigator, heldTabs, tabIdentity } from "$lib/nav/navigator";
+  import { getNavigator, heldTabs } from "$lib/nav/navigator";
+  import { tabIdentity } from "$lib/nav/tabIdentity";
   import { getScrollMemory, scrollMemoryKey } from "$lib/nav/scrollMemory";
   import { scrollSnapshot } from "$lib/nav/scrollSnapshot";
   import { getTabData } from "$lib/pages/tabData";
