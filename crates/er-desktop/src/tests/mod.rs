@@ -26,6 +26,7 @@ mod github_sender_tests;
 mod hunks_tests;
 mod knowledge_resource_tests;
 mod log_resource_tests;
+mod memory_proposal_tests;
 mod pr_resource_tests;
 mod preview_tests;
 mod repo_home_stub_tests;

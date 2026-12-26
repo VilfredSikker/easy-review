@@ -1,4 +1,4 @@
-use er_core::activity::{ActivityEntry, ActivityError, ActivityJournal};
+use er_core::activity::{ActivityEntry, ActivityError, ActivityJournal, ReadTally};
 use er_core::agent_text;
 use er_core::slug::{repo_name, repo_storage_slug};
 
@@ -153,6 +153,21 @@ pub fn append_journal_locked(
     let id = journal.append(entry).map_err(JournalError::Invalid)?;
     store.write_durable_locked(guard, &key, &journal)?;
     Ok(id)
+}
+
+pub fn record_reads_locked(
+    store: &ArtifactStore,
+    guard: &ScopeGuard,
+    owner: &str,
+    repo: &str,
+    tally: ReadTally,
+) -> Result<()> {
+    let key = journal_key(owner, repo)?;
+    let mut journal = strict(owner, repo, store.read(&key)?)?
+        .unwrap_or_else(|| ActivityJournal::empty(repo_name(owner, repo)));
+    journal.record_reads(tally).map_err(JournalError::Invalid)?;
+    store.write_durable_locked(guard, &key, &journal)?;
+    Ok(())
 }
 
 pub fn start_new_journal(owner: &str, repo: &str, store: &ArtifactStore) -> Result<()> {

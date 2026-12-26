@@ -8,6 +8,7 @@ use std::path::Path;
 use er_agent::prompts as p;
 use er_core::experts::FindingCaps;
 use er_core::identity::finding_key;
+use er_core::knowledge::prompt::{render_knowledge_section, PromptDoc};
 use er_core::memory::{render_memory_section, MemoryEntry, MemoryOrigin, MemorySource};
 use er_core::review::ErReview;
 use er_core::scoped::{apply_scoped_review, ScopedReview};
@@ -291,7 +292,7 @@ fn cases() -> Vec<(&'static str, String)> {
                 branch_ref: "feat",
                 diff_hash: HASH,
                 reviewed_ref_note: None,
-                memory: None,
+                context: p::RepoSections::default(),
                 changes_only: Some(p::ChangesOnlyFinder {
                     overlay: "scoped/experts/security.json",
                     prior: &changes_only_prior(),
@@ -456,7 +457,46 @@ fn cases() -> Vec<(&'static str, String)> {
         ),
         (
             "review_flow_triage_prompt with memory",
-            p::review_flow_triage_prompt("branch", "/tmp/out", HASH, memory().as_deref(), None),
+            p::review_flow_triage_prompt(
+                "branch",
+                "/tmp/out",
+                HASH,
+                p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: None,
+                },
+                None,
+            ),
+        ),
+        (
+            "review_flow_triage_prompt with memory and knowledge",
+            p::review_flow_triage_prompt(
+                "branch",
+                "/tmp/out",
+                HASH,
+                p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: knowledge().as_deref(),
+                },
+                None,
+            ),
+        ),
+        (
+            "review_flow_finder_prompt security with knowledge",
+            p::review_flow_finder_prompt(&p::FinderPromptInputs {
+                lens: "security",
+                scope: "branch",
+                er_dir: "/tmp/out",
+                base_branch: "main",
+                branch_ref: "feat",
+                diff_hash: HASH,
+                reviewed_ref_note: None,
+                context: p::RepoSections {
+                    memory: None,
+                    knowledge: knowledge().as_deref(),
+                },
+                changes_only: None,
+            }),
         ),
         (
             "review_flow_finder_prompt general with memory",
@@ -468,7 +508,10 @@ fn cases() -> Vec<(&'static str, String)> {
                 branch_ref: "feat",
                 diff_hash: HASH,
                 reviewed_ref_note: None,
-                memory: memory().as_deref(),
+                context: p::RepoSections {
+                    memory: memory().as_deref(),
+                    knowledge: None,
+                },
                 changes_only: None,
             }),
         ),
@@ -511,6 +554,26 @@ fn memory() -> Option<String> {
             true,
         ),
     ])
+}
+
+fn knowledge() -> Option<String> {
+    render_knowledge_section(&[
+        PromptDoc {
+            id: "doc-posting".to_string(),
+            title: "How postings balance".to_string(),
+            body: "Every posting in src/ledger/ sums to zero across its lines.".to_string(),
+            paths: vec!["src/ledger/post.rs".to_string()],
+            out_of_date: false,
+        },
+        PromptDoc {
+            id: "doc-close".to_string(),
+            title: "Month-end close".to_string(),
+            body: "Closing locks the period; later postings go to the next one.".to_string(),
+            paths: vec!["src/ledger/close.rs".to_string()],
+            out_of_date: true,
+        },
+    ])
+    .map(|rendered| rendered.section)
 }
 
 fn render() -> String {

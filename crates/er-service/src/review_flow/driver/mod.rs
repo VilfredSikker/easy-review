@@ -67,7 +67,7 @@ pub struct ReviewFlowContext {
     raw_diff: String,
     view_diff_hash: String,
     review_md: Option<String>,
-    memory: Option<String>,
+    repo_sections: crate::knowledge_prompt::ReviewContext,
     config: ErConfig,
     model_pools: ResolvedReviewModels,
     assignments: Vec<FlowLensAssignment>,
@@ -188,10 +188,12 @@ impl ReviewFlows {
             &review_md_source,
             &raw_diff,
         );
-        let memory = crate::memory_prompt::memory_section(
+        let pr = target.pr_number;
+        let repo_sections = crate::knowledge_prompt::review_context(
             &*host.ports().git,
             &target.repo_root,
             target.remote_repo.as_deref(),
+            &raw_diff,
         );
         let diff_hash = match er_store::kinds::prepared_inputs::ensure_review_inputs(
             &target.er_dir,
@@ -262,7 +264,7 @@ impl ReviewFlows {
                 raw_diff,
                 view_diff_hash,
                 review_md: review_md.clone(),
-                memory: memory.clone(),
+                repo_sections: repo_sections.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -311,6 +313,7 @@ impl ReviewFlows {
                 Self::sync_workflow_record(&key, flow);
             }
             self.bump_review_flow_revision();
+            repo_sections.record_reads(pr, "review_flow");
             return Ok(());
         }
 
@@ -343,7 +346,7 @@ impl ReviewFlows {
                 raw_diff,
                 view_diff_hash,
                 review_md: review_md.clone(),
-                memory: memory.clone(),
+                repo_sections: repo_sections.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -362,7 +365,11 @@ impl ReviewFlows {
                 round,
                 changes_only: None,
             };
-            return self.start_changes_only(host, context, plan, &diff_hash, holder);
+            let started = self.start_changes_only(host, context, plan, &diff_hash, holder);
+            if started.is_ok() {
+                repo_sections.record_reads(pr, "review_flow");
+            }
+            return started;
         }
         if let Err(error) =
             Self::create_workflow_record(&target.er_dir, None, &diff_hash, &[], None, holder)
@@ -386,7 +393,7 @@ impl ReviewFlows {
             scope,
             &target.er_dir,
             &diff_hash,
-            memory.as_deref(),
+            repo_sections.sections(),
             reviewed_ref_note.as_deref(),
         );
         let id = match host.enqueue_with_selection(
@@ -452,7 +459,7 @@ impl ReviewFlows {
                 raw_diff,
                 view_diff_hash,
                 review_md: review_md.clone(),
-                memory: memory.clone(),
+                repo_sections: repo_sections.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -477,6 +484,7 @@ impl ReviewFlows {
         }
         host.notify(&start_notice);
         self.bump_review_flow_revision();
+        repo_sections.record_reads(pr, "review_flow");
         Ok(())
     }
 
@@ -995,7 +1003,7 @@ impl ReviewFlows {
                     diff_hash: changes_only
                         .map_or(flow.diff_hash.as_str(), |run| run.inputs.diff_hash()),
                     reviewed_ref_note: context.reviewed_ref_note.as_deref(),
-                    memory: context.memory.as_deref(),
+                    context: context.repo_sections.sections(),
                     changes_only: overlay
                         .as_deref()
                         .zip(prior.as_ref())
@@ -1478,7 +1486,7 @@ mod tests {
             raw_diff: String::new(),
             view_diff_hash: String::new(),
             review_md: None,
-            memory: None,
+            repo_sections: Default::default(),
             model_pools: resolve_review_models(&config.ai_hub).unwrap(),
             config,
             assignments: Vec::new(),

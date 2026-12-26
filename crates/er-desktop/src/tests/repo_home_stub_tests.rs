@@ -1,6 +1,6 @@
 use er_protocol::{
-    ArchMap, ArchOverlay, Command, ErErrorKind, KnowledgeEdit, MemoryProposalAction, RepoHead,
-    RepoSetupSettingsPatch, Resource, ResourceKey, ResourceVersion,
+    ArchMap, ArchOverlay, Command, ErErrorKind, KnowledgeEdit, RepoHead, RepoSetupSettingsPatch,
+    Resource, ResourceKey, ResourceVersion,
 };
 use er_service::test_support::er_store;
 
@@ -83,13 +83,6 @@ fn each_repo_home_command_answers_not_available_yet() {
         Command::KnowledgeEdit {
             remote: REMOTE.into(),
             edit: KnowledgeEdit::FollowPart { id: "d-1".into() },
-        },
-        Command::MemoryProposal {
-            remote: REMOTE.into(),
-            action: MemoryProposalAction::Reject { id: "m-1".into() },
-        },
-        Command::RunMemoryCondenseFor {
-            remote: REMOTE.into(),
         },
         Command::ExtractArch { root: ROOT.into() },
         Command::ImportArch {
