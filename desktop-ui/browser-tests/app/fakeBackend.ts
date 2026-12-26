@@ -11,6 +11,7 @@ export interface FakeScenario {
   journal?: "entries" | "damaged";
   knowledge?: Knowledge;
   resources?: Record<string, unknown>;
+  memory?: { id: string; text: string; fromContributor?: boolean }[];
 }
 
 export interface FakeControl {
@@ -22,6 +23,7 @@ export interface FakeControl {
 export interface FakeRequest {
   cmd: string;
   kinds: string[];
+  keys: string[];
   command: string | null;
   root?: string;
   keyRoots?: string[];
@@ -49,6 +51,15 @@ export function installFakeBackend(scenario: FakeScenario): void {
   let knowledgeKey: Key = { kind: "knowledge" };
   type Key = { kind: string; tab?: number; hash?: string; root?: string };
   type Command = { kind: string; mode?: string; key?: number; root?: string; remote?: string; action?: { kind: string; id?: string } };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; remote?: string };
+  type Command = {
+    kind: string;
+    mode?: string;
+    key?: number;
+    root?: string;
+    remote?: string;
+    action?: { kind: string; id?: string };
+  };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -132,6 +143,25 @@ export function installFakeBackend(scenario: FakeScenario): void {
     remote: null, live_branch: null, change_token: `t${key}`,
   });
 
+  const memory = (scenario.memory ?? []).map(({ id, text, fromContributor }) => ({
+    id, text, source: "learned", enabled: false, edited: false, sent: false, updatedAt: "2026-12-20T10:00:00Z",
+    evidence: 0, status: "waiting", evidenceDetail: null, proposedBy: { flow: "review", pr: 12 },
+    fromContributor: fromContributor ?? false, used30d: null, lastUsed: null, scope: null, kind: null,
+  }));
+
+  function decideMemory(command: Command) {
+    const row = memory.find((entry) => entry.id === command.action?.id);
+    if (row) Object.assign(row, command.action?.kind === "reject" ? { status: "rejected" } : { status: "kept", enabled: true });
+    const changed = [bump({ kind: "memory", remote: command.remote })];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
+  function memoryCounts() {
+    const of = (status: string) => memory.filter((row) => row.status === status).length;
+    return { waiting: of("waiting"), kept: of("kept"), disabled: of("disabled"), rejected: of("rejected") };
+  }
+
   function read(key: Key): unknown {
     const tab = key.tab ?? 0;
     const known = tabKeys.includes(tab);
@@ -151,6 +181,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
       case "knowledge":
         knowledgeKey = key;
         return knowledge && structuredClone({ kind: "knowledge", ...knowledge });
+      case "memory":
+        return {
+          kind: "memory", repo: key.remote, entries: memory, notSent: 0, counts: memoryCounts(),
+          waitingFromPr: memory.filter((row) => row.status === "waiting").length,
+        };
       case "repo_head":
         return { kind: "repo_head", root: key.root, branch: "main", sha: "4f2c9a1d8e" };
       case "repo_setup": {
@@ -267,6 +302,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
+    if (command?.kind === "memory_proposal") return decideMemory(command);
     if (command?.kind === "set_diff_mode") return sendMode(command);
     if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {
       if (command.kind === "undo_setup_run") journal.undone = true;
@@ -286,6 +322,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     __fakeTouch: (key: Key) => push([bump(key)]),
     __fakePush: (key: Key) => push([bump(key)]),
     __fakeServiceChange: (key: Key) => push([bump(key)]),
+    __fakeServicePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
       push([bump({ kind: "tabs" })]);
@@ -304,6 +341,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         state.requests.push({
           cmd, kinds: keys.map((k) => k.kind), command: args?.command?.kind ?? null,
           keyRoots: keys.flatMap((k) => (k.root === undefined ? [] : [k.root])),
+          keys: keys.map((k) => (k.remote === undefined ? k.kind : `${k.kind}:${k.remote}`)),
           ...(args?.command?.root === undefined ? {} : { root: args.command.root }),
           ...windowOf(keys),
         });

@@ -12,6 +12,13 @@ pub(crate) fn source_pr(entry: &MemoryEntry) -> Option<u64> {
     entry.proposal.as_ref()?.pr
 }
 
+fn from_contributor(entry: &MemoryEntry) -> bool {
+    entry
+        .proposal
+        .as_ref()
+        .is_some_and(|proposal| proposal.from_contributor)
+}
+
 fn is_proposal(entry: &MemoryEntry) -> bool {
     entry.source == MemorySource::Learned
         || entry.proposed_by_agent()
@@ -70,6 +77,7 @@ pub(crate) fn decide(
         wire::MemoryProposalAction::KeepAllOwn => entries
             .iter_mut()
             .filter(|entry| status(entry) == wire::MemoryStatus::Waiting)
+            .filter(|entry| !from_contributor(entry))
             .filter(|entry| source_pr(entry).is_some_and(|pr| own_prs.contains(&pr)))
             .for_each(|entry| adopt(entry, None)),
     }

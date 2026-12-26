@@ -24,6 +24,7 @@ const variants: AppRoute[] = [
   { to: "repo", project: PROJECT, page: "analytics", range: "30" },
   { to: "repo", project: PROJECT, page: "activity", trigger: "automatic", area: "map", run: "run-1" },
   { to: "repo", project: PROJECT, page: "knowledge", doc: "storage-layer", filter: "aging" },
+  { to: "repo", project: PROJECT, page: "memory", show: "rejected" },
 ];
 
 function visit(path: string, routeId: string) {
