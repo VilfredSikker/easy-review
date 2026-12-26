@@ -1,4 +1,5 @@
 {
+  "extends": "$app/tsconfig",
   "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "compilerOptions": {
     "target": "ESNext",
@@ -7,7 +8,9 @@
     "moduleResolution": "bundler",
     "strict": true,
     "skipLibCheck": true,
-    "types": ["node", "vite/client"],
+    "allowJs": false,
+    "checkJs": false,
+    "types": ["node", "vite/client", "$app/types"],
     "paths": {
       "$lib/*": ["./src/lib/*"]
     }

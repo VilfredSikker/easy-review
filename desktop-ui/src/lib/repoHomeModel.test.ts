@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { availableTabs, headLine, REPO_HOME_TAB_INFO, repoHomeTitle, shownTab } from "./repoHomeModel";
+import { availablePages, headLine, pageLabel, repoHomeTitle, shownPage } from "./repoHomeModel";
 
 const ledger = { name: "ledger", remote: "northwind/ledger" };
 const scratch = { name: "scratch", remote: null };
 
-describe("repo home tabs", () => {
+describe("repo home pages", () => {
   it("offers all seven for a project with a remote", () => {
-    expect(availableTabs(REPO_HOME_TAB_INFO, ledger).map((tab) => tab.label)).toEqual([
+    expect(availablePages(ledger).map((page) => page.label)).toEqual([
       "Overview",
       "Architecture",
       "Knowledge",
@@ -18,13 +18,17 @@ describe("repo home tabs", () => {
   });
 
   it("offers only Architecture and Setup without a remote", () => {
-    expect(availableTabs(REPO_HOME_TAB_INFO, scratch).map((tab) => tab.id)).toEqual(["architecture", "setup"]);
+    expect(availablePages(scratch).map((page) => page.id)).toEqual(["architecture", "setup"]);
   });
 
-  it("falls back to the first offered tab", () => {
-    expect(shownTab("memory", ledger)).toBe("memory");
-    expect(shownTab("memory", scratch)).toBe("architecture");
-    expect(shownTab("setup", scratch)).toBe("setup");
+  it("falls back to the first offered page", () => {
+    expect(shownPage("memory", ledger)).toBe("memory");
+    expect(shownPage("memory", scratch)).toBe("architecture");
+    expect(shownPage("setup", scratch)).toBe("setup");
+  });
+
+  it("labels a page", () => {
+    expect(pageLabel("activity")).toBe("Activity");
   });
 });
 

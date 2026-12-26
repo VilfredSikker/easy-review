@@ -4,6 +4,8 @@ _Area: front-ends._
 
 _Amends ADR 0072._
 
+_Amended by ADR 0161: Repo Home is the pages under the route `repo/[project]`, not a main view; the URL holds the project and the page, `"repo-home"` is no longer a `MainViewMode`, and the `repoHome` store is gone._
+
 The desktop had only the per-PR Overview, which grew Memory, Analytics and Activity sections that belong to the repo, not to the PR. Repo Home gives each repository one page instead.
 
 ## Decision
@@ -22,5 +24,5 @@ The desktop had only the per-PR Overview, which grew Memory, Analytics and Activ
 
 ## Consequences
 
-- `App.svelte` needs its own branch for the mode; without one an unknown mode falls through to Export.
+- Each Repo Home page is a route folder under `repo/[project]`, and its layout draws the header and the page links; a new page adds a folder, with no registry to update.
 - A repo-scoped write reaches the page on the next publish tick rather than at once when it comes from another process.

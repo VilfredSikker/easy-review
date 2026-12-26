@@ -4,12 +4,12 @@
   import { setupRowDescription } from "$lib/repoSetup";
   import { themeByName } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
-  import type { ProjectView } from "$lib/pageTypes";
+  import type { Project } from "$lib/protocol/generated/Project";
   import type { RepoHead } from "$lib/protocol/generated/RepoHead";
   import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
 
   interface Props {
-    project: ProjectView;
+    project: Pick<Project, "name" | "remote" | "rootPath" | "remoteOnly">;
     head: RepoHead | null;
     setup: RepoSetup | null;
   }
@@ -17,7 +17,7 @@
 
   const theme = $derived(themeByName(sessionResource.theme));
   const line = $derived(headLine(head));
-  const local = $derived(!project.remote_only && project.root_path !== "");
+  const local = $derived(!project.remoteOnly && project.rootPath !== "");
 </script>
 
 <header

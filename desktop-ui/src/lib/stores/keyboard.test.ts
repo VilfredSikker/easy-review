@@ -23,6 +23,7 @@ const state = {
   inTour: false,
   annotateMode: false,
   browserVisible: false,
+  inRepoHome: false,
 };
 let visiblePath: string | null = null;
 
@@ -92,10 +93,14 @@ mock.module("./app.svelte", () => ({
     toggleDiffViewMode: log("toggleDiffViewMode"),
     showToast: log("showToast"),
     pushLog: log("pushLog"),
+    view: {
+      leaveRepo: log("leaveRepo"),
+      get repoProject() {
+        return state.inRepoHome ? "ledger" : null;
+      },
+    },
+    showEmptyState: false,
   },
-}));
-mock.module("./repoHome.svelte", () => ({
-  closeRepoHome: log("closeRepoHome"),
 }));
 mock.module("./diffSelection.svelte", () => ({
   diffSel: {
@@ -343,6 +348,15 @@ describe("Escape precedence", () => {
 
   it("falls through without preventDefault when nothing is dismissed", () => {
     expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal"], prevented: false });
+  });
+});
+
+describe("Repo Home", () => {
+  it("leaves it on Escape and keeps the review's bare keys off it", () => {
+    state.inRepoHome = true;
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal", "leaveRepo"], prevented: true });
+    expect(press({ key: "3" })).toEqual({ calls: [], prevented: false });
+    expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
   });
 });
 

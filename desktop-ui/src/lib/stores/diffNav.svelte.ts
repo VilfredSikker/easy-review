@@ -45,7 +45,8 @@ class DiffNavStore {
     this.nav = n;
   }
 
-  unregister(): void {
+  unregister(n?: DiffNavigator): void {
+    if (n !== undefined && this.nav !== n) return;
     this.nav = null;
   }
 

@@ -161,7 +161,7 @@ bun run check        # svelte-check on TypeScript 7
 bun test src         # unit tests
 ```
 
-The type check runs on TypeScript 7 (`@typescript/native`), which takes about a third of the time. The `typescript` package stays on 5 because typescript-eslint does not accept 7 yet. Move it, and drop the alias, once it does. `svelte-check` calls its TypeScript 7 support experimental: if a result looks wrong, compare it with `bunx svelte-check --tsconfig tsconfig.json`.
+The type check runs on TypeScript 7 (`@typescript/native`), which takes about a third of the time. The `typescript` package is on 6.0, the major SvelteKit 3 requires; typescript-eslint accepts up to 6.0 and not 7 yet. Move it to 7, and drop the alias, once typescript-eslint accepts 7. `bun run check` runs `svelte-kit sync` first, because the `tsconfig.json` extends the `$app/tsconfig` that SvelteKit generates. `svelte-check` calls its TypeScript 7 support experimental: if a result looks wrong, compare it with `bunx svelte-check --tsconfig tsconfig.json`.
 
 CI installs the Bun version named in `.bun-version`. Bump it on purpose and run `bun run test` under the new version first: Bun 1.5 started setting `import.meta.env.DEV` in tests, which broke tests that passed under 1.4.
 
@@ -347,8 +347,10 @@ Reference: [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/).
 
 ```bash
 cd desktop-ui
-bun run build        # dist/ for Vite production bundle
+bun run build        # dist/, the SvelteKit single-page build
 ```
+
+The build fails when SvelteKit or Svelte prints a warning, and CI runs it in the `Desktop UI lint` job. The harness pages under `browser-tests/` and Storybook load `vite.base.ts`, which has no SvelteKit plugin, because SvelteKit's dev server does not serve a plain `.html` page and Storybook refuses the plugin.
 
 ## Whole workspace
 

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
-  import { openRepoHome, repoHome } from "$lib/stores/repoHome.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { JOBS } from "$lib/stores/annotationsAdapter";
   import { prListRefreshing } from "$lib/stores/prsAdapter";
@@ -723,6 +722,11 @@
     projectMenuOpen = projectId;
   }
 
+  function openRepoHome(projectId: string) {
+    app.showEmptyState = false;
+    app.view.openRepo(projectId);
+  }
+
   function closeProjectMenu() {
     projectMenuOpen = null;
     projectMenuAnchor = null;
@@ -978,7 +982,7 @@
         {#each displayProjects as project, i (project.id)}
           {@const badge = projectBadge(project)}
           {@const open = isProjectOpen(project)}
-          {@const atHome = app.mainView === "repo-home" && repoHome.projectId === project.id}
+          {@const atHome = app.view.repoProject === project.id}
           <div class="group relative {dragFrom === i ? 'opacity-50' : ''}">
             {#if dragFrom !== null && dropAt === i}
               <div class="absolute -top-px left-2 right-2 h-0.5 bg-accent rounded-full z-10" aria-hidden="true"></div>

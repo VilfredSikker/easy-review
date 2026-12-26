@@ -1,21 +1,18 @@
+import type { RepoPage } from "$lib/nav/routes";
 import { remoteParts } from "./prOpen";
 
-export type RepoHomeTabId =
-  | "overview"
-  | "architecture"
-  | "knowledge"
-  | "memory"
-  | "analytics"
-  | "activity"
-  | "setup";
-
-export interface RepoHomeTabInfo {
-  id: RepoHomeTabId;
+export interface RepoPageInfo {
+  id: RepoPage;
   label: string;
   needsRemote: boolean;
 }
 
-export const REPO_HOME_TAB_INFO: readonly RepoHomeTabInfo[] = [
+export interface RepoHomeBadge {
+  text: string;
+  tone: "error" | "warning" | "accent";
+}
+
+export const REPO_PAGES: readonly RepoPageInfo[] = [
   { id: "overview", label: "Overview", needsRemote: true },
   { id: "architecture", label: "Architecture", needsRemote: false },
   { id: "knowledge", label: "Knowledge", needsRemote: true },
@@ -34,17 +31,18 @@ export function repoHomeTitle(project: { name: string; remote?: string | null })
   return parts ? `${parts.owner}/${parts.repo}` : project.name;
 }
 
-export function availableTabs<T extends Pick<RepoHomeTabInfo, "needsRemote">>(
-  tabs: readonly T[],
-  project: { remote?: string | null },
-): T[] {
+export function availablePages(project: { remote?: string | null }): RepoPageInfo[] {
   const remote = hasRemote(project);
-  return tabs.filter((tab) => remote || !tab.needsRemote);
+  return REPO_PAGES.filter((page) => remote || !page.needsRemote);
 }
 
-export function shownTab(wanted: RepoHomeTabId, project: { remote?: string | null }): RepoHomeTabId {
-  const tabs = availableTabs(REPO_HOME_TAB_INFO, project);
-  return tabs.some((tab) => tab.id === wanted) ? wanted : tabs[0].id;
+export function shownPage(wanted: RepoPage, project: { remote?: string | null }): RepoPage {
+  const pages = availablePages(project);
+  return pages.some((page) => page.id === wanted) ? wanted : pages[0].id;
+}
+
+export function pageLabel(page: RepoPage): string {
+  return REPO_PAGES.find((info) => info.id === page)?.label ?? page;
 }
 
 export function headLine(head: { branch: string | null; sha: string | null } | null): string {
