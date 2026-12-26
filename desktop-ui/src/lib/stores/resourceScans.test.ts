@@ -17,10 +17,10 @@ describe("resource source scans", () => {
   });
 
   it("the page starts the resource store and no reader of a page snapshot", () => {
-    const root = read(APP_ROOT);
-    expect(root).toMatch(/void resources\.start\(\);/);
-    expect(root).toMatch(/resources\.stop\(\);/);
-    expect(root).not.toMatch(/legacySnapshot/);
+    const shell = read(join("routes", "+layout.svelte"));
+    expect(shell).toMatch(/void resources\.start\(\);/);
+    expect(shell).toMatch(/resources\.stop\(\)/);
+    expect(read(APP_ROOT)).not.toMatch(/legacySnapshot/);
   });
 
   // Tab keys count from 1 in every backend process, so a stored key can name

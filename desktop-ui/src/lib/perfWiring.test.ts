@@ -28,7 +28,7 @@ describe("perf wiring", () => {
   });
 
   it("adds the page mode to the stall context", () => {
-    expect(read("../main.ts")).toContain("page_mode: pageView.current?.mode");
+    expect(read("../hooks.client.ts")).toContain("page_mode: pageView.current?.mode");
   });
 
   it("registers the palette command through runPerfToggle", () => {

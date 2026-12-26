@@ -14,7 +14,7 @@ let page: Page;
 beforeAll(async () => {
   server = await createServer({
     root,
-    configFile: `${root}vite.config.ts`,
+    configFile: `${root}vite.base.ts`,
     cacheDir: join(tmpdir(), "er-flat-diff-vite"),
     logLevel: "silent",
     server: { port: 0, strictPort: false, hmr: false },

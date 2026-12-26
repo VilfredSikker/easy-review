@@ -66,6 +66,17 @@ mod tests {
     }
 
     #[test]
+    fn allows_deep_app_routes() {
+        assert!(is_allowed_main_webview_url(&parse("tauri://localhost/pr/1/diff")));
+        assert!(is_allowed_main_webview_url(&parse(
+            "tauri://localhost/spike/pr/1/tour"
+        )));
+        assert!(is_allowed_main_webview_url(&parse(
+            "http://tauri.localhost/pr/1/diff"
+        )));
+    }
+
+    #[test]
     fn allows_dev_server() {
         assert!(is_allowed_main_webview_url(&parse(
             "http://localhost:5183/"

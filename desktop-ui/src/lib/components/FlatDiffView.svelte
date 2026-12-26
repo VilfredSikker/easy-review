@@ -12,7 +12,7 @@
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
   import { imagePreview } from "$lib/stores/imagePreview.svelte";
   import DocumentPreviewRow from "./DocumentPreviewRow.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
+  import { diffNav, type DiffNavigator } from "$lib/stores/diffNav.svelte";
   import { aiFindingFilter } from "$lib/stores/aiFindingFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
@@ -156,12 +156,14 @@
 
   interface Props {
     viewModeOverride?: DiffViewMode | null;
+    view?: PageView | null;
+    active?: boolean;
   }
-  const { viewModeOverride = null }: Props = $props();
+  const { viewModeOverride = null, view = null, active = true }: Props = $props();
 
-  const snapshot = $derived(pageView.current);
-  $effect(() => { diffPreview.sync(snapshot); });
-  $effect(() => { imagePreview.sync(snapshot); });
+  const snapshot = $derived(view ?? pageView.current);
+  $effect(() => { if (active) diffPreview.sync(snapshot); });
+  $effect(() => { if (active) imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
   // folder chains collapsed). Reuses the memoized buildTree + flattenForNav
   // already used by keyboard nav (`j`/`k`), so tree and diff render in lockstep.
@@ -925,7 +927,8 @@
   const REQUEST_FILE_BATCH = 12;
 
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
-    const fresh = (pageView.current?.files ?? []).filter(
+    if (!active) return;
+    const fresh = (snapshot?.files ?? []).filter(
       (f) => sourceIndices.includes(f.source_index) && !_requestingFiles.has(f.cache_key),
     );
     if (fresh.length === 0) return;
@@ -1189,7 +1192,7 @@
       const file = highlightTarget(filePath);
       if (!file) continue;
       const spanKey = highlightCache.key(file.path, file.cache_key, syntaxTheme.id);
-      const source = pageView.current?.files?.find((f) => f.path === file.path);
+      const source = snapshot?.files?.find((f) => f.path === file.path);
       if (!source) continue;
       const snapFile = displayedFile(source);
       if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) {
@@ -1251,8 +1254,8 @@
             highlight_ms: Math.round(performance.now() - tHighlight),
             lines: hunks.reduce((n, h) => n + h.lines.length, 0),
           });
-          if (!pageView.current) return;
-          const live = pageView.current.files?.find((f) => f.path === file.path);
+          if (!snapshot) return;
+          const live = snapshot.files?.find((f) => f.path === file.path);
           if (!live || requestCacheKey !== live.cache_key) return;
           if (!hunksHaveColor(hunks)) {
             _highlightFailedKeys.add(spanKey);
@@ -1698,7 +1701,8 @@
   }
 
   $effect(() => {
-    diffNav.register({
+    if (!active) return;
+    const navigator: DiffNavigator = {
       scrollToRow: (rowIdx, align) => {
         if (!scrollEl) return;
         const top = effectiveGeometry.cumulativeOffsets[rowIdx] ?? 0;
@@ -1722,8 +1726,9 @@
       ensureRaw: async (path) => {
         if (snapshot && diffPreview.ensureRaw(snapshot, path)) await tick();
       },
-    });
-    return () => diffNav.unregister();
+    };
+    diffNav.register(navigator);
+    return () => diffNav.unregister(navigator);
   });
 
   let dragGeometry: EffectiveGeometry | null = $state(null);
