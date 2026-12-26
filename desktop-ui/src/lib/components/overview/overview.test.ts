@@ -178,7 +178,7 @@ describe("overview writes", () => {
     expect(fn).not.toContain('reviewPage.show("tour")');
     expect(fn.indexOf('if (!reviewPage.available("tour")) return;')).toBeGreaterThan(-1);
     expect(fn.indexOf('pageView.current?.mode !== "tour") return;')).toBeGreaterThan(setMode);
-    expect(fn.indexOf("await diffNav.scrollToFile(first)")).toBeGreaterThan(setMode);
+    expect(fn.indexOf("await diffLists.activeDiff().nav.scrollToFile(first)")).toBeGreaterThan(setMode);
     const row = src.slice(src.indexOf('data-testid="overview-tour-row"'));
     expect(row.slice(0, row.indexOf("onclick"))).toContain("disabled={!tourAvailable}");
   });
@@ -206,8 +206,8 @@ describe("overview jumps", () => {
   it.each([
     ["../overviewFileOpen.ts", "export async function openOverviewFile", 'await app.cmd("select_file"'],
     ["ChecklistCard.svelte", "async function jumpToFile", 'await app.cmd("select_file"'],
-    ["ChecklistCard.svelte", "async function jumpToFinding", "await navigateToFinding(finding)"],
-    ["overview/OverviewFindings.svelte", "async function open(", "await navigateToFinding(finding)"],
+    ["ChecklistCard.svelte", "async function jumpToFinding", "await navigateToFinding(finding, diffLists)"],
+    ["overview/OverviewFindings.svelte", "async function open(", "await navigateToFinding(finding, diffLists)"],
   ])("%s switches the main view to the diff before %s jumps", (name, decl, jump) => {
     const fn = fnBody(card(name), decl);
     const show = fn.indexOf(SHOW_DIFF);
@@ -218,9 +218,9 @@ describe("overview jumps", () => {
   });
 
   it.each([
-    ["TriageCard.svelte", "openOverviewFile(path, e)"],
-    ["FileRisksCard.svelte", "openOverviewFile(path, e)"],
-    ["overview/OverviewAside.svelte", "openOverviewFile(file.path, e)"],
+    ["TriageCard.svelte", "openOverviewFile(diffLists, path, e)"],
+    ["FileRisksCard.svelte", "openOverviewFile(diffLists, path, e)"],
+    ["overview/OverviewAside.svelte", "openOverviewFile(diffLists, file.path, e)"],
   ])("%s jumps through the shared Overview file opener", (name, call) => {
     expect(card(name)).toContain(call);
   });

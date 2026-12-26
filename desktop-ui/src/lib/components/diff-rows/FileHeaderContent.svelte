@@ -1,7 +1,6 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { tick } from "svelte";
-  import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { fileAtPath } from "$lib/fileLookup";
@@ -12,8 +11,9 @@
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
   import { langForPath } from "$lib/extToLang";
   import { renameHeader } from "$lib/renameDiff";
-  import { lineCommitStore } from "$lib/stores/lineCommits.svelte";
   import { fileCommitChip, fileLocalState, markLinesActive } from "$lib/lineCommitMarks";
+
+  const { nav: diffNav, collapse: diffFileCollapse, lineCommits: lineCommitStore } = getDiffList();
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "file-header" }>;

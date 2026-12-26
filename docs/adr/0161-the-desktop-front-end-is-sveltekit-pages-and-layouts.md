@@ -81,7 +81,12 @@ CONTEXT's confidence **Gate**) that returns its last values and subscribes to
 nothing, so a hidden list holds no keys and a switch back costs no fetch. The
 Overview is an ordinary page that unmounts; its scroll comes back from
 per-tab scroll memory on re-entry and from a route `snapshot` on Back,
-Forward and reload. Leaving the review pages unmounts both lists.
+Forward and reload. Leaving the review pages unmounts both lists. Each
+list's own state (scroll, collapsed files, selection, search highlight,
+finding filters) is kept by name in a diff-list registry the app layout owns,
+so it outlives that unmount as the old module stores did; the registry's
+active diff, the list shown now, is what keys, the palette and jumps from
+other pages act on.
 
 **Reading a key holds it, and a released key lingers 30 s.** A read in a
 template or `$derived` shows the key through `createSubscriber`. When the last

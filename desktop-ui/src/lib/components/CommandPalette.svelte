@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -27,6 +28,8 @@
   import { baseName } from "$lib/shortFileName";
   import { setupRowDescription } from "$lib/repoSetup";
   import { openRepoSetup, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
+
+  const diffLists = getDiffLists();
 
   let query = $state("");
   let selectedIdx = $state(0);
@@ -83,6 +86,7 @@
   const runners: PaletteRunners = {
     dismissAndRun: (fn) => { void dismissAndRun(fn); },
     dismissLocal,
+    activeDiff: () => diffLists.activeDiff(),
   };
 
   function buildAiItems(): CommandItem[] {

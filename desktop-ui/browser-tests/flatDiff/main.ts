@@ -105,14 +105,18 @@ Object.assign(window, {
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
 });
 
-const [{ mount }, { default: FlatDiffView }, { resources }, { refHighlight }, { arena }, { aiReviewFilter }] = await Promise.all([
-  import("svelte"),
-  import("$lib/components/FlatDiffView.svelte"),
-  import("$lib/stores/resourceStore"),
-  import("$lib/stores/referenceHighlight.svelte"),
-  import("$lib/stores/arena.svelte"),
-  import("$lib/stores/aiReviewFilter.svelte"),
-]);
+const [{ mount }, { default: FlatDiffView }, { default: TestContexts }, { DiffLists }, { resources }, { arena }, { aiReviewFilter }] =
+  await Promise.all([
+    import("svelte"),
+    import("$lib/components/FlatDiffView.svelte"),
+    import("$lib/testing/TestContexts.svelte"),
+    import("$lib/diffList/diffLists.svelte"),
+    import("$lib/stores/resourceStore"),
+    import("$lib/stores/arena.svelte"),
+    import("$lib/stores/aiReviewFilter.svelte"),
+  ]);
+const lists = new DiffLists();
+const refHighlight = lists.list("diff").highlight;
 
 function push(kind: string, key: ResourceKey) {
   const version = (versions.get(kind) ?? 1) + 1;
@@ -159,5 +163,5 @@ const harness: Harness = {
 
 const target = document.getElementById("app");
 if (!target) throw new Error("no #app");
-mount(FlatDiffView, { target });
+mount(TestContexts, { target, props: { lists, component: FlatDiffView } });
 Object.assign(window, { harness });

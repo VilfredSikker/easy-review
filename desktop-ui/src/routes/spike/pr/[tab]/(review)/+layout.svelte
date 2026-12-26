@@ -5,6 +5,7 @@
   import { goto, onNavigate } from "$app/navigation";
   import type { LayoutProps } from "./$types";
   import FlatDiffView from "$lib/components/FlatDiffView.svelte";
+  import DiffList from "$lib/diffList/DiffList.svelte";
   import { hiddenLayerStyle } from "$lib/reviewLayerStyle";
   import { ListGate } from "$lib/pages/listGate.svelte";
   import { PR_PAGES, getPrTab, keptPages, pageViewFor, prPageOf, tourDrawable, visitKey, type PrPage } from "$lib/pages/prTab";
@@ -114,7 +115,9 @@
           <div class="flex-1 flex items-center justify-center p-8 text-sm text-fg-3" data-testid="tour-missing">No tour for this diff yet.</div>
         {:else}
           <div class="flex flex-1 min-w-0 min-h-0" data-list={kind}>
-            <FlatDiffView {view} active={!hidden} />
+            <DiffList name={kind} visible={!hidden}>
+              <FlatDiffView {view} active={!hidden} />
+            </DiffList>
           </div>
         {/if}
       </div>

@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
   import { shortAge } from "$lib/relativeTime";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     tour?: TourView | null;
@@ -48,7 +50,7 @@
     // second lets that restore's deferred write land before ours.
     await tick();
     await tick();
-    await diffNav.scrollToFile(first);
+    await diffLists.activeDiff().nav.scrollToFile(first);
   }
 </script>
 

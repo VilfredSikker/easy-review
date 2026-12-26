@@ -3,7 +3,8 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
   import { reviewPage } from "$lib/stores/reviewPage.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import DiffList from "$lib/diffList/DiffList.svelte";
   import { isReviewMainView } from "$lib/stores/reviewPageModel";
   import { hiddenLayerStyle, tourTreeStyle } from "$lib/reviewLayerStyle";
   import FileTree from "$lib/components/FileTree.svelte";
@@ -14,13 +15,14 @@
   import ExportReviewView from "$lib/components/ExportReviewView.svelte";
   import LogView from "$lib/components/LogView.svelte";
 
+  const diffLists = getDiffLists();
   const isReviewView = $derived(isReviewMainView(app.mainView));
   const reviewLayers = $derived(reviewPage.layers);
   $effect(() => {
     if (app.mainView === "overview") reviewPage.noteOverviewShown();
   });
   $effect(() => {
-    if (reviewLayers.diff !== "shown") refHighlight.closePopover();
+    if (reviewLayers.diff !== "shown") diffLists.list("diff").highlight.closePopover();
   });
   const inTour = $derived(pageView.current?.mode === "tour");
   const tourMissing = $derived(inTour && !(pageView.current?.tour?.available ?? false));
@@ -38,14 +40,16 @@
         aria-hidden={hidden}
         data-testid="review-layer-diff"
       >
-        <div style={tourTreeStyle(inTour)} inert={inTour} data-testid="tree-slot">
-          <FileTree collapsed={!layoutPanels.tree} />
-        </div>
-        {#if tourMissing}
-          <TourEmptyState />
-        {:else}
-          <DiffView />
-        {/if}
+        <DiffList name="diff">
+          <div style={tourTreeStyle(inTour)} inert={inTour} data-testid="tree-slot">
+            <FileTree collapsed={!layoutPanels.tree} />
+          </div>
+          {#if tourMissing}
+            <TourEmptyState />
+          {:else}
+            <DiffView />
+          {/if}
+        </DiffList>
       </div>
     {/if}
     {#if reviewLayers.waiting}

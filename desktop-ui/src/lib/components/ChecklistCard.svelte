@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { ChecklistView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -11,6 +12,8 @@
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { tick } from "svelte";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     checklist: ChecklistView | null;
@@ -66,7 +69,7 @@
     if (!finding) return;
     reviewPage.show("diff");
     await tick();
-    await navigateToFinding(finding);
+    await navigateToFinding(finding, diffLists);
   }
 
   function basename(path: string): string {

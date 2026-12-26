@@ -1,12 +1,15 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { untrack } from "svelte";
   import { SPLIT_ANNOTATION_TRAIL_PAD_PX } from "$lib/splitDiffLayout";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { diffSel, type SelectionKind } from "$lib/stores/diffSelection.svelte";
+  import type { SelectionKind } from "$lib/stores/diffSelection.svelte";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { composerReviewLabel, reviewGate, singleCommentBlockedReason, type ReviewLineTarget } from "$lib/reviewSubmit";
+
+  const { selection: diffSel } = getDiffList();
 
   /**
    * How the card sits in the diff:

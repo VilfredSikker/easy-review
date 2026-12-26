@@ -68,6 +68,15 @@ mounted between them: the app frame around every Page, a Tab's banners and
 panel, the Diff and Tour lists of the review Pages.
 _Avoid_: view, screen, main view
 
+**Diff list**:
+One drawn list of a Tab's files and hunks: the Diff Page's or the Tour Page's.
+Each keeps its own scroll, collapsed files, selection, search highlight and
+finding filters, so the two never share a cursor. The **active diff** is the
+list shown now; keys, the palette and jumps from other Pages act on it. A
+hidden list reads through a list gate, which holds no keys and keeps the rows
+it last read. See [`docs/adr/0161`](./docs/adr/0161-the-desktop-front-end-is-sveltekit-pages-and-layouts.md).
+_Avoid_: diff view, flat diff (the component, not the concept)
+
 **Workspace**:
 The state one actor owns for a single repo/worktree: the PR targets opened in
 it, which one is active, and the content of each tab loaded in it, by tab key.

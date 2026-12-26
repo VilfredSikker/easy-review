@@ -1,8 +1,8 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { displayMenuCounts } from "$lib/viewBarModel";
   import {
     commentFilterCounts,
@@ -10,6 +10,9 @@
     toggleKindShown,
     type CommentVisibility,
   } from "$lib/commentVisibility";
+
+  const diffLists = getDiffLists();
+  const findingsVisibility = $derived(diffLists.activeDiff().findings);
 
   /**
    * The diff display menu: layout, wrap, line numbers and which annotation

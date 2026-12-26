@@ -11,7 +11,7 @@
  */
 type DiffMode = string;
 
-class DiffScrollStore {
+export class DiffScrollStore {
   scrollTopByMode = $state<Record<DiffMode, number>>({});
   currentFilePath = $state<string | null>(null);
 
@@ -23,5 +23,3 @@ class DiffScrollStore {
     return this.scrollTopByMode[mode] ?? 0;
   }
 }
-
-export const diffScroll = new DiffScrollStore();

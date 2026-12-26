@@ -33,7 +33,7 @@ import {
 
 export type HighlightMode = "identifier" | "query";
 
-class ReferenceHighlight {
+export class ReferenceHighlight {
   identifier = $state<string | null>(null);
   mode = $state<HighlightMode>("identifier");
   popoverOpen = $state(false);
@@ -163,5 +163,3 @@ class ReferenceHighlight {
     return this.identifier !== null;
   }
 }
-
-export const refHighlight = new ReferenceHighlight();
