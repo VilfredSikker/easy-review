@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { TriageView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
@@ -29,6 +30,8 @@
     triageFreshness,
     verdictLabel,
   } from "$lib/triageCard";
+
+  const nav = getNavigator();
 
   const diffLists = getDiffLists();
 
@@ -67,7 +70,7 @@
     return parts.join(" ");
   });
 
-  const navigateToPath = (path: string, e?: MouseEvent) => openOverviewFile(diffLists, path, e);
+  const navigateToPath = (path: string, e?: MouseEvent) => openOverviewFile(nav, diffLists, path, e);
 
   function runTriageAgain() {
     if (!reviewScope) return;

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings as openSettingsPage, showPage } from "$lib/nav/entryPoints";
   import type { BackgroundTask, ReviewFlowRecord } from "$lib/pageTypes";
   import type { RunningJob } from "$lib/runningJobs";
   import { app } from "$lib/stores/app.svelte";
@@ -6,6 +8,8 @@
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import RunningAgentPanel from "$lib/components/RunningAgentPanel.svelte";
   import ReviewRunCard from "./ReviewRunCard.svelte";
+
+  const nav = getNavigator();
 
   interface Props {
     open: boolean;
@@ -55,12 +59,12 @@
   function openOutput(job: RunningJob) {
     onClose();
     if (job.source === "arena") arena.showRunningProgress();
-    else app.setMainView("agent-output");
+    else void showPage(nav, "agent-output");
   }
 
   function openSettings() {
     onClose();
-    app.openSettings("concurrency");
+    void openSettingsPage(nav, "concurrency");
   }
 
   const dot: Record<RunningJob["status"], string> = {

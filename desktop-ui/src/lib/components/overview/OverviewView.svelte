@@ -31,9 +31,10 @@
     snapshot?: PageView | null;
     scroll?: Attachment<HTMLElement>;
     repoLinks?: RepoLinks | null;
+    onpillar?: (id: string) => void;
   }
 
-  const { snapshot: snapshotOverride, scroll, repoLinks = null }: Props = $props();
+  const { snapshot: snapshotOverride, scroll, repoLinks = null, onpillar }: Props = $props();
   const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const header = $derived(overviewHeader(snap));
@@ -155,7 +156,7 @@
         </OverviewSection>
 
         <OverviewSection name="tour" title="Tour" class="mt-8">
-          <OverviewTour tour={snap?.tour ?? null} />
+          <OverviewTour tour={snap?.tour ?? null} {onpillar} />
         </OverviewSection>
       {/if}
 

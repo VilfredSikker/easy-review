@@ -89,4 +89,19 @@ describe("ListGate", () => {
     list.stop();
     store.stop();
   });
+
+  it("keeps only the keys of the last pass for the hidden list", async () => {
+    const { ListGate } = await import("./listGate");
+    const other: ResourceKey = { kind: "diff", tab: 8 };
+    const value = (tab: number) => ({ key: { kind: "diff", tab }, version: 1, value: { kind: "diff", files: [] } }) as unknown as Versioned<Resource>;
+    let shown = true;
+    let keys: readonly ResourceKey[] = [DIFF];
+    const gate = new ListGate({ read: (key) => value((key as { tab: number }).tab) }, () => shown, () => keys);
+    gate.read(DIFF);
+    keys = [other];
+    gate.read(other);
+    shown = false;
+    expect(gate.read(DIFF)).toBeUndefined();
+    expect(gate.read(other)).toEqual(value(8));
+  });
 });

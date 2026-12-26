@@ -12,7 +12,6 @@ export interface TourNormaliserDeps {
     load: (key: ResourceKey) => Promise<Resource | undefined>;
     send: (command: Command) => Promise<Ack>;
   };
-  onTourPage: (tab: TabKey) => boolean;
   toasts: { error: (message: string) => void };
   log: (message: string) => void;
 }
@@ -34,7 +33,7 @@ export class TourNormaliser {
   sighted(row: TabRow, value: Resource): void {
     if (value.kind !== "diff" || this.seen.has(row.key)) return;
     this.seen.add(row.key);
-    if (value.mode !== "tour" || this.deps.onTourPage(row.key)) return;
+    if (value.mode !== "tour") return;
     void this.normalise(row);
   }
 

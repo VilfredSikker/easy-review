@@ -115,7 +115,7 @@ if (import.meta.main) {
     const cold: ColdStart[] = [];
     for (let i = 0; i < runs; i++) cold.push(await coldStart(browser, server, "/", ""));
     const tours: ColdStart[] = [];
-    if (tour) for (let i = 0; i < runs; i++) tours.push(await coldStart(browser, server, "/spike/pr/1/tour", '[data-list="tour"]'));
+    if (tour) for (let i = 0; i < runs; i++) tours.push(await coldStart(browser, server, "/pr/1/tour", '[data-list="tour"]'));
     const switches = await tabSwitches(browser, server, 20);
     console.info(JSON.stringify({
       dist,

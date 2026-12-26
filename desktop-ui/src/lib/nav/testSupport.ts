@@ -8,7 +8,7 @@ const resolveRoute: Resolve = (id, params) =>
     .replace(/\/\[\[(\w+)\]\]/g, (_, name: string) => (params[name] ? `/${params[name]}` : ""))
     .replace(/\[(\w+)\]/g, (_, name: string) => params[name]);
 
-export function fakeHistory(tabs?: () => Tabs | null) {
+export function fakeHistory(tabs?: () => Tabs | null, features?: () => { viewTour?: boolean } | null) {
   const callbacks: (() => void)[] = [];
   const gone: { url: string; replace: boolean }[] = [];
   const page = {
@@ -30,6 +30,7 @@ export function fakeHistory(tabs?: () => Tabs | null) {
     },
     afterNavigate: (callback) => callbacks.push(callback),
     tabs,
+    features,
   });
 
   function show(route: AppRoute) {

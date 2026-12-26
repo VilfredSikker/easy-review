@@ -1,4 +1,4 @@
-import { isReviewPage, isTabRoute, type AppRoute, type TabRoute } from "$lib/nav/routes";
+import { isTabRoute, replacesEntry, type AppRoute, type TabRoute } from "$lib/nav/routes";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 
 export type OverviewSection = "branch" | "triage" | "diagrams";
@@ -23,5 +23,6 @@ export function overviewSectionStep(
   const tab = current && isTabRoute(current) ? current.tab : activeTab;
   if (tab === null) return null;
   if (current?.to === "overview" && current.tab === tab && current.section === section) return "shown";
-  return { go: { to: "overview", tab, section }, replace: current !== null && isReviewPage(current.to) };
+  const go: TabRoute = { to: "overview", tab, section };
+  return { go, replace: replacesEntry(current, go) };
 }

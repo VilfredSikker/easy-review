@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings } from "$lib/nav/entryPoints";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import RepoSetupView from "$lib/components/RepoSetupView.svelte";
   import { untrack } from "svelte";
-  import { app } from "$lib/stores/app.svelte";
   import { activeRepoRoot, activeRepoSetup } from "$lib/stores/activeRepoSetup";
   import { getRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
   import { tasksAdapter } from "$lib/stores/tasksResource.svelte";
   import { progressLines } from "$lib/repoSetup";
   import type { AgentLogEntry } from "$lib/pageTypes";
 
+  const nav = getNavigator();
   const panel = getRepoSetupPanel();
   const setups = activeRepoSetup();
   const root = $derived(activeRepoRoot());
@@ -49,7 +51,7 @@
 
   function editRules() {
     accept();
-    app.openSettings("risk-rules");
+    void openSettings(nav, "risk-rules");
   }
 </script>
 

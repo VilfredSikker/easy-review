@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick, untrack } from "svelte";
   import { riskTarget } from "$lib/riskRequests";
@@ -18,6 +20,8 @@
     type RiskTier,
   } from "$lib/risksPanel";
   import PanelActions from "./PanelActions.svelte";
+
+  const nav = getNavigator();
 
   const diffLists = getDiffLists();
 
@@ -187,7 +191,7 @@
 
 <PanelActions
   actions={[
-    { glyph: "✎", label: "Edit risk rules", title: "Settings → Review → Risk rules", run: () => app.openSettings("risk-rules") },
+    { glyph: "✎", label: "Edit risk rules", title: "Settings → Review → Risk rules", run: () => void openSettings(nav, "risk-rules") },
     {
       glyph: "✦",
       label: "Suggest rules for this repo",

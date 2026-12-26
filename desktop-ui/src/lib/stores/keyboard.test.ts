@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { DiffListState } from "$lib/diffList/diffListState";
+import type { Navigator } from "$lib/nav/navigator";
+import type { AppRoute } from "$lib/nav/routes";
 
 // Characterisation of the global keydown handler: which action each key
 // reaches, in precedence order, and whether it calls preventDefault.
@@ -20,10 +22,9 @@ const state = {
   modalOpen: false,
   focusedField: false,
   arenaOverlayOpen: false,
-  inTour: false,
+  route: { to: "diff", tab: 1 } as AppRoute,
   annotateMode: false,
   browserVisible: false,
-  inRepoHome: false,
 };
 let visiblePath: string | null = null;
 
@@ -89,16 +90,9 @@ mock.module("./app.svelte", () => ({
       return Promise.resolve();
     },
     togglePanel: (p: string) => calls.push(`togglePanel:${p}`),
-    setMainView: (v: string) => calls.push(`setMainView:${v}`),
     toggleDiffViewMode: log("toggleDiffViewMode"),
     showToast: log("showToast"),
     pushLog: log("pushLog"),
-    view: {
-      leaveRepo: log("leaveRepo"),
-      get repoProject() {
-        return state.inRepoHome ? "ledger" : null;
-      },
-    },
     showEmptyState: false,
   },
 }));
@@ -175,15 +169,18 @@ const list = {
   },
 } as unknown as DiffListState;
 mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
-mock.module("./reviewPage.svelte", () => ({
-  reviewPage: {
-    get current() {
-      return state.inTour ? "tour" : "diff";
-    },
-    available: () => true,
-    show: (page: string) => calls.push(`reviewPage.show:${page}`),
+const nav = {
+  get current() {
+    return state.route;
   },
-}));
+  go: async (route: { to: string }) => {
+    calls.push(`nav.go:${route.to}`);
+  },
+  leave: async () => {
+    calls.push("nav.leave");
+  },
+  pageAvailable: () => true,
+} as unknown as Navigator;
 mock.module("./quickExport", () => ({ copyReviewExport: log("copyReviewExport") }));
 mock.module("./arena.svelte", () => ({
   arena: {
@@ -229,7 +226,7 @@ Object.assign(globalThis, {
 });
 
 const { initKeyboard, fileStep } = await import("./keyboard");
-initKeyboard({ activeDiff: () => list });
+initKeyboard({ nav, activeDiff: () => list });
 
 interface KeyInit {
   key: string;
@@ -269,7 +266,8 @@ function press(init: KeyInit): { calls: string[]; prevented: boolean } {
 }
 
 beforeEach(() => {
-  for (const k of Object.keys(state) as (keyof typeof state)[]) state[k] = false;
+  for (const k of Object.keys(state) as (keyof typeof state)[]) if (k !== "route") Object.assign(state, { [k]: false });
+  state.route = { to: "diff", tab: 1 };
   visiblePath = null;
   collapsed.clear();
   drawnPaths = ["a.ts"];
@@ -345,8 +343,8 @@ describe("Escape precedence", () => {
 
 describe("Repo Home", () => {
   it("leaves it on Escape and keeps the review's bare keys off it", () => {
-    state.inRepoHome = true;
-    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal", "leaveRepo"], prevented: true });
+    state.route = { to: "repo", project: "ledger", page: "overview" };
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal", "nav.leave"], prevented: true });
     expect(press({ key: "3" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
   });
@@ -383,7 +381,7 @@ describe("modifier shortcuts", () => {
     menuPick?.onmessage("browser-cycle");
     menuPick?.onmessage("export-review");
     menuPick?.onmessage("delete-everything");
-    expect(calls).toEqual(["browser.cycleLayout", "setMainView:export-review"]);
+    expect(calls).toEqual(["browser.cycleLayout", "nav.go:export"]);
   });
 
   it("does nothing on the menu's Cmd+B while a field, the terminal or a contenteditable has focus", () => {
@@ -414,7 +412,7 @@ describe("modifier shortcuts", () => {
   });
 
   it("Ctrl+Shift+E opens the export view", () => {
-    expect(press({ key: "e", ctrlKey: true, shiftKey: true }).calls).toEqual(["setMainView:export-review"]);
+    expect(press({ key: "e", ctrlKey: true, shiftKey: true }).calls).toEqual(["nav.go:export"]);
   });
 
   it("Cmd+Shift+C copies the export, from a field too", () => {
@@ -499,7 +497,7 @@ describe("panel toggles", () => {
   });
 
   it("] and [ toggle the panels in the Tour too, never stepping pillars", () => {
-    state.inTour = true;
+    state.route = { to: "tour", tab: 1 };
     expect(press({ key: "]" })).toEqual({ calls: ["rightRail.toggle"], prevented: true });
     expect(press({ key: "]", metaKey: true }).calls).toEqual(["rightRail.toggle"]);
     expect(press({ key: "[" }).calls).toEqual(["togglePanel:left"]);
@@ -525,7 +523,7 @@ describe("bare keys", () => {
   });
 
   it("j/k follow the drawn pillar order in the Tour", () => {
-    state.inTour = true;
+    state.route = { to: "tour", tab: 1 };
     expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:0"]);
   });
 
@@ -543,9 +541,10 @@ describe("bare keys", () => {
   });
 
   it("1, 2 and 3 pick Overview, Tour and Diff", () => {
-    expect(press({ key: "1" })).toEqual({ calls: ["reviewPage.show:overview"], prevented: true });
-    expect(press({ key: "2" })).toEqual({ calls: ["reviewPage.show:tour"], prevented: true });
-    expect(press({ key: "3" })).toEqual({ calls: ["reviewPage.show:diff"], prevented: true });
+    state.route = { to: "log", tab: 1 };
+    expect(press({ key: "1" })).toEqual({ calls: ["nav.go:overview"], prevented: true });
+    expect(press({ key: "2" })).toEqual({ calls: ["nav.go:tour"], prevented: true });
+    expect(press({ key: "3" })).toEqual({ calls: ["nav.go:diff"], prevented: true });
     expect(press({ key: "4" })).toEqual({ calls: [], prevented: false });
   });
 

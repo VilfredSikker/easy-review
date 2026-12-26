@@ -2,13 +2,13 @@
 
 _Area: front-ends._
 
-_Amends ADRs 0025, 0038, 0068, 0072, 0116 and 0154._
+_Amends ADRs 0025, 0038, 0068, 0072, 0116, 0135 and 0154._
 
 ## Context
 
 desktop-ui was one `App` component that chose what to draw from `app.mainView`
 and a review page held in a store (`MainViewMode`, `ReviewPageSwitch` and
-`ReviewPageMemory` in `desktop-ui/src/lib/stores/reviewPageModel.ts`). Where the
+`ReviewPageMemory`, in the review page store). Where the
 reader was lived in three places, the front end's view mode, the review page
 and the engine's diff mode, and every bug of the #1260 and #1262 kind was two
 of them disagreeing for a frame. Every page also read through one composite
@@ -51,6 +51,16 @@ down by context, is the only caller of `goto` and `preloadCode`. The last page
 is remembered per tab identity (repo, kind and PR or branch), not per Tab key,
 so a reopened or replaced PR tab comes back to its page.
 
+**A page param is applied once, then the reader's scroll wins.** `?file=` and
+`?pillar=` are written by a tree or rail click and applied by the list that
+draws them. A list remembers the last value it acted on for each tab, so Back
+to a URL whose value it already applied keeps the scroll the reader left, and a
+reload, where nothing is remembered, lands on the value. The Overview's pillar
+links are a fresh request, so following one forgets the Tour list's pillar;
+a visit to the Overview alone does not, so Back past it keeps the Tour's
+scroll. A target the list does not have is dropped, because kept it would fire
+on a later diff the reader never asked it of.
+
 **The registry's active tab mirrors the URL, and a route follower keeps the
 two in step.** The service still needs `active`: it is saved in `tabs.json`
 for restart, the native menu changes it in Rust
@@ -61,10 +71,12 @@ every navigation the follower validates the route, sends `select_tab` when the
 URL's tab is not active, and resolves `/`. When a new `tabs` value is
 accepted, it follows the service: a gone tab is replaced, silently, with the
 active tab's last page; an active tab that moved is pushed to; a non-tab route
-(Settings, Inbox, Repo Home) stays where it is. While its own `select_tab` is
-in flight it ignores any other `active`, so a stale push cannot bounce the
-URL. A URL the reader asked for that names a closed tab or a removed project
-is replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:
+(Settings, Inbox, Repo Home) stays where it is. A tab the reader picks there
+from the tab strip, or a sidebar PR or branch from the Inbox (Settings hides
+the sidebar), is a navigation to that tab. While its own `select_tab` is in
+flight it ignores any other `active`, so a stale push cannot bounce the URL.
+A URL the reader asked for that names a closed tab or a removed project is
+replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:
 every open path ends in a `tabs` push whose `active` is the new tab, and the
 follower navigates to it. The follower is two callbacks, `afterNavigate` and
 the store's accept hook, not an `$effect`.
@@ -87,6 +99,26 @@ finding filters) is kept by name in a diff-list registry the app layout owns,
 so it outlives that unmount as the old module stores did; the registry's
 active diff, the list shown now, is what keys, the palette and jumps from
 other pages act on.
+
+Two of the per-list stores are written from inside the list's own reactive
+reads, and each does it under `untrack`. Every collapse mutator in
+`desktop-ui/src/lib/stores/diffFileCollapse.svelte.ts` reads the collapsed
+set (as a no-op guard, or to clone it) before writing it; called from a
+`$derived` or an effect without `untrack`, that read-then-write makes the
+caller depend on the state it is mutating, which reschedules it and can wedge
+the flush until a remount (chevrons, checkboxes and sticky headers stop
+updating). Guarding once in the store makes every mutator safe whatever its
+caller, instead of each call site having to remember. The line-commit store
+(`desktop-ui/src/lib/stores/lineCommits.svelte.ts`) is asked from the virtual
+window, so its bookkeeping is plain, not reactive: reactive, the window would
+depend on its own writes. A failed request is not retried for the same
+content, because the window asks again on every scroll. A reply counts only
+for the newest content key asked for its path: replies finish in any order,
+and an older one landing last would replace the current result with nothing
+left to ask again, so it is dropped. The newest key is recorded before the
+early returns, so a file that changes and changes back moves it back too, and
+a superseded request is not marked failed, because the file may come back to
+that content.
 
 The tab layout fills the app frame's banner row and right-hand panel through
 shell slots (`desktop-ui/src/lib/components/shell/shellSlots.svelte.ts`),

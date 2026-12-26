@@ -8,6 +8,7 @@
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { showDiagrams } from "$lib/components/overview/overviewNav";
   import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
@@ -96,6 +97,7 @@
   }
 
   const runners: PaletteRunners = {
+    nav,
     dismissAndRun: (fn) => { void dismissAndRun(fn); },
     dismissLocal,
     activeDiff: () => diffLists.activeDiff(),
@@ -202,7 +204,7 @@
           : "View the agent log from the last run",
         group: "AI" as const,
         kbd: "o",
-        run: () => { dismissLocal(() => { app.setMainView("agent-output"); }); },
+        run: () => { dismissLocal(() => { void showPage(nav, "agent-output"); }); },
       },
       {
         id: "ai-copy-context",

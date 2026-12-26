@@ -60,13 +60,13 @@ describe("LogView", () => {
   });
 
   it("is a tab page, with the diff's bare keys off while it shows", () => {
-    expect(read("../viewMode.ts")).toContain('| "log"');
-    expect(read("shell/ReviewArea.svelte")).not.toContain("LogView");
-    expect(read("../stores/keyboard.ts")).toContain('if (app.mainView === "inbox" || app.mainView === "log") return;');
+    expect(read("../nav/routes.ts")).toContain('log: "/pr/[tab]/log"');
+    expect(read("../../routes/pr/[tab]/(review)/+layout.svelte")).not.toContain("LogView");
+    expect(read("../stores/keyboard.ts")).toContain('if (route?.to === "inbox" || route?.to === "log") return;');
   });
 
   it("opens from the palette and the Comments tab", () => {
-    expect(read("../commandPaletteMenus.ts")).toContain('app.setMainView("log")');
-    expect(read("rpanel/CommentsTab.svelte")).toContain('{ glyph: "≡", label: "Open the Log", run: () => app.setMainView("log") }');
+    expect(read("../commandPaletteMenus.ts")).toContain('showPage(nav, "log")');
+    expect(read("rpanel/CommentsTab.svelte")).toContain('{ glyph: "≡", label: "Open the Log", run: () => void showPage(nav, "log") }');
   });
 });

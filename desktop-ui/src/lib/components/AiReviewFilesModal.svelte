@@ -20,10 +20,12 @@
   import { onMount, tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { sourceOfView } from "$lib/diffSource";
   import { readDiffPaths } from "$lib/stores/diffResource.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import ReviewerPickerList from "$lib/components/ReviewerPickerList.svelte";
   import { openProfessorFocusModal } from "$lib/components/ProfessorFocusModal.svelte";
   import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
@@ -49,12 +51,13 @@
   let treeHostEl: HTMLDivElement | null = $state(null);
   let reviewerPickerRef = $state<{ moveHighlight: (d: number) => void; toggleHighlighted: () => void } | null>(null);
 
-  const mode = $derived(pageView.current?.mode);
+  const diffLists = getDiffLists();
+  const mode = $derived(pageView.current ? sourceOfView(pageView.current) : undefined);
   const reviewScope = $derived(reviewScopeFromMode(mode));
 
   const scopeLabel = $derived.by(() => {
     if (mode === "pr") return "PR Diff";
-    if (mode === "branch" || mode === "tour") return "All changes";
+    if (mode === "branch") return "All changes";
     if (mode === "unstaged") return "Unstaged";
     if (mode === "staged") return "Staged";
     return "—";
@@ -329,6 +332,7 @@
           selectedPaths={selected}
           {onSelectedPathsChange}
           onPickerEnter={goToReviewers}
+          list={diffLists.list("diff")}
         />
       {/if}
     </div>

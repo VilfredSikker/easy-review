@@ -13,7 +13,10 @@ export interface FakeScenario {
   resources?: Record<string, unknown>;
   memory?: { id: string; text: string; fromContributor?: boolean }[];
   tourTabs?: number[];
+  unstagedTabs?: number[];
   prTabs?: boolean;
+  tourOff?: boolean;
+  sidebarPr?: boolean;
 }
 
 export interface FakeControl {
@@ -54,6 +57,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     action?: { kind: string; id?: string };
     edit?: { kind: string; id?: string };
     tab?: number;
+    prNumber?: number;
   };
   const knowledge = scenario.knowledge;
   let knowledgeKey: Key = { kind: "knowledge" };
@@ -70,7 +74,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
   const given = structuredClone(scenario.resources ?? {});
   const tabKeys = Array.from({ length: scenario.tabs }, (_, i) => i + 1);
   const activityKey = { kind: "activity", remote: "northwind/ledger" };
-  const startMode = (k: number) => (scenario.tourTabs?.includes(k) ? "tour" : "branch");
+  const startMode = (k: number) => {
+    if (scenario.tourTabs?.includes(k)) return "tour";
+    return scenario.unstagedTabs?.includes(k) ? "unstaged" : "branch";
+  };
   const state: FakeBackend = {
     requests: [], sent: [], modes: Object.fromEntries(tabKeys.map((k) => [k, startMode(k)])), active: 1,
   };
@@ -101,6 +108,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
       })),
     };
   };
+  const latePillars = new Map<number, string[]>();
   const areas = ["ledger", "invoices", "payouts"];
   const area = (tab: number) => areas[(tab - 1) % areas.length];
   const pathsOf = (tab: number) =>
@@ -125,7 +133,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
     });
     return {
       available: true, fresh: true, scope: scenario.prTabs ? "pr" : "branch", title: `${area(tab)} rework`, overviewMarkdown: `How the ${area(tab)} moves.`,
-      pillars: [pillar("p-posting", "Posting entries", third, third * 2), pillar("p-balance", "Balances", 0, third)],
+      pillars: [
+        pillar("p-posting", "Posting entries", third, third * 2),
+        pillar("p-balance", "Balances", 0, third),
+        ...(latePillars.get(tab) ?? []).map((id) => pillar(id, "Payout runs", third * 2, paths.length)),
+      ],
       createdAt: "", diffHash: "",
     };
   };
@@ -138,9 +150,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
     eligible_comment_count: 0, accepted_to_validate: 0, triage: null, checklist: null, diagrams: [], diagram_presets: [],
     open: { must_fix: 0, nits: 0, pre_existing: 0, all_answered: false }, detached: [],
   };
+  const opened = new Map<number, number>();
   const tabRow = (key: number) => ({
     key, kind: scenario.prTabs ? "remote_pr" : "branch", label: `northwind ${area(key)}`, repo_root: "/northwind",
-    branch: area(key), pr_number: scenario.prTabs ? 40 + key : null, remote: scenario.prTabs ? "northwind/ledger" : null,
+    branch: area(key), pr_number: opened.get(key) ?? (scenario.prTabs ? 40 + key : null),
+    remote: scenario.prTabs || opened.has(key) ? "northwind/ledger" : null,
     live_branch: null, change_token: `t${key}`,
   });
 
@@ -174,6 +188,23 @@ export function installFakeBackend(scenario: FakeScenario): void {
     switch (key.kind) {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
+      case "prs":
+        return {
+          kind: "prs", fetchedAtMs: Date.now(),
+          rows: [{
+            number: 77, title: "Post ledger entries", headRef: "posting", baseRef: "main", headOid: "a1b2c3", state: "OPEN", isDraft: false,
+            author: "ada", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "", approvedByMe: false,
+          }],
+          projects: [{ project: "ledger", mine: [77], toReview: [], recentlyMerged: [], saved: [], recent: [], dismissed: [] }],
+        };
+      case "settings":
+        if (!scenario.tourOff) return undefined;
+        return {
+          kind: "settings", settings: { general: [], app: [], terminal: [] }, providers: [],
+          reviewModels: { fast: [], standard: [], advanced: [] }, activeEffort: null, familyOptions: [], uninstallPreview: null, theme: "graphite",
+          features: { viewBranch: true, viewUnstaged: true, viewStaged: true, viewHistory: true, viewConflicts: true, viewHidden: true, viewTour: false },
+          display: { lineNumbers: true, wrapLines: false, splitDiff: false, tabWidth: 4 }, arenaEnabled: true,
+        };
       case "log":
         return known ? { kind: "log", entries: [] } : undefined;
       case "diff": {
@@ -207,15 +238,18 @@ export function installFakeBackend(scenario: FakeScenario): void {
     }
   }
 
+  function projectsOf() {
+    const listed = (scenario.projects ?? []).map(({ id, remote }) => ({
+      id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
+    }));
+    const sidebar = { id: "ledger", name: "ledger", rootPath: "/northwind", remote: "northwind/ledger", remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [] };
+    return scenario.sidebarPr ? [sidebar, ...listed] : listed;
+  }
+
   function readRepo(key: Key): unknown {
     switch (key.kind) {
       case "projects":
-        return {
-          kind: "projects",
-          projects: (scenario.projects ?? []).map(({ id, remote }) => ({
-            id, name: id, rootPath: `/work/northwind/${id}`, remote, remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [],
-          })),
-        };
+        return { kind: "projects", projects: projectsOf() };
       case "activity":
         return activityOf();
       case "knowledge":
@@ -286,6 +320,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
   };
 
   async function sendMode(command: Command) {
+    if (command.mode === "tour") {
+      (Reflect.get(window, "__fakeTourModeSent") as (() => void) | undefined)?.();
+      throw Object.assign(new Error("the desktop never asks for the engine's Tour"), { kind: "internal" });
+    }
     await gate;
     if (refuse) throw Object.assign(new Error("ledger tour refused"), { kind: "internal" });
     const tab = command.tab ?? state.active;
@@ -330,6 +368,16 @@ export function installFakeBackend(scenario: FakeScenario): void {
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }
+    if (command?.kind === "open_pr_review" && command.prNumber !== undefined) {
+      const key = Math.max(...tabKeys) + 1;
+      tabKeys.push(key);
+      opened.set(key, command.prNumber);
+      state.modes[key] = "branch";
+      state.active = key;
+      const changed = [bump({ kind: "tabs" })];
+      setTimeout(() => push(changed), 0);
+      return { changed, created: "0" };
+    }
     if (command?.kind === "set_diff_mode") return sendMode(command);
     return sendRepo(command);
   }
@@ -353,7 +401,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     __fakeSetupPush: (root: string) => push([bump({ kind: "repo_setup", root })]),
     __fakePush: (key: Key) => push([bump(key)]),
     __fakeTouch: (key: Key) => push([bump(key)]),
-    __fakeServiceChange: (key: Key) => push([bump(key)]),
+    __fakeServiceChange: (key: Key | string, tab?: number) => push([bump(typeof key === "string" ? { kind: key, ...(tab === undefined ? {} : { tab }) } : key)]),
     __fakeServicePush: (key: Key) => push([bump(key)]),
     __fakeServiceSelect: (key: number) => {
       state.active = key;
@@ -374,6 +422,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
       state.modes[key] = startMode(key);
       state.active = key;
       push([bump({ kind: "tabs" })]);
+    },
+    __fakeServiceAddPillar: (tab: number, id: string) => {
+      latePillars.set(tab, [...(latePillars.get(tab) ?? []), id]);
+      push([bump({ kind: "annotations", tab })]);
     },
     __TAURI_INTERNALS__: {
       transformCallback(cb: Handler) {

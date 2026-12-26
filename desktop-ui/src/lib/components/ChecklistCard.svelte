@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { ChecklistView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { checklistProgress, groupChecklistItems } from "$lib/checklist";
   import { navigateToFinding } from "$lib/dom";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -12,6 +13,8 @@
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { tick } from "svelte";
+
+  const nav = getNavigator();
 
   const diffLists = getDiffLists();
 
@@ -51,7 +54,7 @@
     if (f) {
       // Mounted on the Overview: show the diff first, or the jump lands in a
       // view that is not on screen.
-      reviewPage.show("diff");
+      await showPage(nav, "diff");
       await tick();
       await app.cmd("select_file", { idx: f.source_index });
       await tick();
@@ -67,7 +70,7 @@
   async function jumpToFinding(id: string) {
     const finding = findingFor(id);
     if (!finding) return;
-    reviewPage.show("diff");
+    await showPage(nav, "diff");
     await tick();
     await navigateToFinding(finding, diffLists);
   }

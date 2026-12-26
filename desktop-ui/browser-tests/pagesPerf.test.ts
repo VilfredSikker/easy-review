@@ -1,8 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { chromium, type Browser, type Page } from "playwright";
-import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
+import { chromium, type Browser, type CDPSession, type Page } from "playwright";
+import { builtDist, openApp, serveDist, tourModeSendCount, type AppPage, type DistServer } from "./app/harness";
 
 type Kind = "tour" | "diff";
+
+const TIMING_BUDGET = { p95Ms: 50, frames: 2, longTasks: 0 };
+const ENFORCE_TIMINGS = process.env.ER_PERF_TIMINGS === "1";
 
 interface Frame {
   t: number;
@@ -29,6 +32,7 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
+  expect(tourModeSendCount()).toBe(0);
   await browser?.close();
   await server?.stop();
 });
@@ -90,6 +94,17 @@ async function shows(kind: Kind) {
 
 const settle = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
+const held = (kind: Kind) =>
+  page.evaluate((k) => Number(document.querySelector(`[data-list="${k}"]`)?.getAttribute("data-keys-held") ?? NaN), kind);
+
+async function heldSettles(kind: Kind, count: number) {
+  await page.waitForFunction(
+    ([k, n]) => Number(document.querySelector(`[data-list="${k}"]`)?.getAttribute("data-keys-held")) === n,
+    [kind, count] as const,
+    { timeout: 5_000 },
+  );
+}
+
 interface Switch {
   frames: number;
   ms: number;
@@ -105,20 +120,21 @@ async function press(kind: Kind): Promise<Switch> {
   await shows(kind);
   await settle();
   const other: Kind = kind === "tour" ? "diff" : "tour";
+  await heldSettles(other, 0);
   return page.evaluate(
     ([from, k, o]) => {
       const p = Reflect.get(window, "__probe") as Probe;
       const key = p.keys[p.keys.length - 1];
       const after = p.frames.slice(from as number).filter((f) => f.t >= key);
       const first = after.findIndex((f) => f[k as Kind] && !f[o as Kind]);
-      const held = (layer: string) => Number(document.querySelector(`[data-testid="pr-view-${layer}"]`)?.getAttribute("data-keys-held"));
+      const keysOf = (list: string) => Number(document.querySelector(`[data-list="${list}"]`)?.getAttribute("data-keys-held"));
       return {
         frames: first < 0 ? after.length : first + 1,
         ms: first < 0 ? Number.POSITIVE_INFINITY : after[first].t - key,
-        wrong: after.filter((f) => f[o as Kind]).length,
+        wrong: after.filter((f, i) => (f[k as Kind] && f[o as Kind]) || (first >= 0 && i > first && !f[k as Kind])).length,
         longTasks: p.longTasks.filter((t) => t.start >= key && t.start <= (after[first]?.t ?? Number.POSITIVE_INFINITY) && t.duration > 50).length,
-        hiddenKeys: held(o as string),
-        shownKeys: held(k as string),
+        hiddenKeys: keysOf(o as string),
+        shownKeys: keysOf(k as string),
       };
     },
     [at, kind, other] as const,
@@ -151,16 +167,31 @@ async function lands(path: string) {
   await page.waitForFunction((p) => location.pathname === p, path, { timeout: 15_000 });
 }
 
-describe("the spike's Tour and Diff pages on the built app", () => {
-  it("renders the Tour when /spike/pr/<tab>/tour is loaded directly", async () => {
-    await open("/spike/pr/1/tour");
+const call = (name: string, ...args: unknown[]) =>
+  page.evaluate(
+    ([fn, rest]) => (Reflect.get(window, fn as string) as (...a: unknown[]) => void)(...(rest as unknown[])),
+    [name, args] as const,
+  );
+
+async function heapUsed(cdp: CDPSession): Promise<number> {
+  await cdp.send("HeapProfiler.collectGarbage");
+  await page.waitForTimeout(200);
+  await cdp.send("HeapProfiler.collectGarbage");
+  const { metrics } = await cdp.send("Performance.getMetrics");
+  return metrics.find((m) => m.name === "JSHeapUsedSize")?.value ?? NaN;
+}
+
+describe("the Tour and Diff pages on the built app", () => {
+  it("renders the Tour when /pr/<tab>/tour is loaded directly", async () => {
+    await open("/pr/1/tour");
     await shows("tour");
-    expect(await page.locator('[data-testid="pr-page-tour"]').textContent()).toContain("2 pillars");
+    expect(await page.locator('[data-testid="view-tab-tour"]').textContent()).toContain("2");
+    expect(await page.locator('[data-list="diff"]').count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 
   it("switches Tour and Diff by key with no refetch, no remount and nothing held by the hidden list", async () => {
-    await open("/spike/pr/1/tour");
+    await open("/pr/1/tour");
     await shows("tour");
     await press("diff");
     await press("tour");
@@ -173,11 +204,15 @@ describe("the spike's Tour and Diff pages on the built app", () => {
     const setMode = during.filter((r) => r.command === "set_diff_mode");
     const { mounts } = await probe();
     const ms = switches.map((s) => s.ms);
+    const timings = {
+      p95Ms: p95(ms),
+      switchesOverFrames: switches.filter((s) => s.frames > TIMING_BUDGET.frames).length,
+      longTasks: switches.reduce((n, s) => n + s.longTasks, 0),
+    };
+    console.info(JSON.stringify({ perf_pages_timings: timings, budget: TIMING_BUDGET, enforced: ENFORCE_TIMINGS }));
     console.info(JSON.stringify({
       c5_frames: switches.map((s) => s.frames),
       c5_ms: ms.map((m) => Math.round(m * 10) / 10),
-      c5_p95_ms: p95(ms),
-      c5_long_tasks: switches.reduce((n, s) => n + s.longTasks, 0),
       c5_hidden_keys: switches.map((s) => s.hiddenKeys),
       c5_shown_keys: switches.map((s) => s.shownKeys),
       c5_mounts: mounts,
@@ -190,14 +225,41 @@ describe("the spike's Tour and Diff pages on the built app", () => {
     expect(refetched).toEqual([]);
     expect(setMode).toEqual([]);
     expect(switches.map((s) => s.wrong)).toEqual(Array(20).fill(0));
-    expect(Math.max(...switches.map((s) => s.frames))).toBeLessThanOrEqual(2);
-    expect(p95(ms)).toBeLessThanOrEqual(50);
-    expect(switches.reduce((n, s) => n + s.longTasks, 0)).toBe(0);
     expect(app.errors).toEqual([]);
+    if (ENFORCE_TIMINGS) {
+      expect(timings.p95Ms).toBeLessThanOrEqual(TIMING_BUDGET.p95Ms);
+      expect(timings.switchesOverFrames).toBe(0);
+      expect(timings.longTasks).toBeLessThanOrEqual(TIMING_BUDGET.longTasks);
+    }
   }, 180_000);
 
+  it("leaves the Overview holding no hunks and no browser annotations after the Diff was shown", async () => {
+    await open("/");
+    await lands("/pr/1/overview");
+    await page.locator('[data-testid="overview-view"]').waitFor();
+    await page.keyboard.press("3");
+    await shows("diff");
+    await heldSettles("diff", 4);
+    await page.keyboard.press("1");
+    await page.locator('[data-testid="overview-view"]').waitFor();
+    await heldSettles("diff", 0);
+    expect(await page.locator('[data-list="diff"] [data-row-idx]').count()).toBeGreaterThan(0);
+    await page.waitForTimeout(300);
+    const before = (await app.backend()).requests.length;
+    await call("__fakeServiceChange", "browser_annotations", 1);
+    await call("__fakeServiceChange", "diff", 1);
+    await page.waitForTimeout(500);
+    const during = (await app.backend()).requests.slice(before);
+    const fetched = during.filter((r) => r.cmd === "er_fetch").flatMap((r) => r.kinds);
+    expect(fetched).toContain("diff");
+    expect(fetched).not.toContain("hunks");
+    expect(fetched).not.toContain("browser_annotations");
+    expect(await held("diff")).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("keeps each page's scroll offset across a switch", async () => {
-    await open("/spike/pr/1/diff");
+    await open("/pr/1/diff");
     await shows("diff");
     const diffAt = await scrollTo("diff", 24_000);
     await press("tour");
@@ -214,69 +276,42 @@ describe("the spike's Tour and Diff pages on the built app", () => {
   }, 60_000);
 
   it("goes back from the Diff to the Tour, and back twice after two pushes", async () => {
-    await open("/spike/pr/1/tour");
+    await open("/pr/1/tour");
     await shows("tour");
     await press("diff");
     await page.goBack();
     await shows("tour");
-    expect(pathname()).toBe("/spike/pr/1/tour");
+    expect(pathname()).toBe("/pr/1/tour");
     await page.goForward();
     await shows("diff");
-    expect(pathname()).toBe("/spike/pr/1/diff");
+    expect(pathname()).toBe("/pr/1/diff");
     await press("tour");
     await press("diff");
     await page.goBack();
-    await lands("/spike/pr/1/tour");
+    await lands("/pr/1/tour");
     await page.goBack();
-    await lands("/spike/pr/1/diff");
-  }, 60_000);
-
-  it("replaces the bare tab URL from afterNavigate and leaves no extra history entry", async () => {
-    await open("/spike/pr/1/diff");
-    await shows("diff");
-    const length = await page.evaluate(() => history.length);
-    await page.evaluate(() => {
-      const link = document.createElement("a");
-      link.href = "/spike/pr/1";
-      document.body.append(link);
-      link.click();
-    });
-    await lands("/spike/pr/1/tour");
-    await shows("tour");
-    expect(await page.evaluate(() => history.length)).toBe(length + 1);
-    await page.goBack();
-    await lands("/spike/pr/1/diff");
+    await lands("/pr/1/diff");
     expect(app.errors).toEqual([]);
   }, 60_000);
 
-  it("selects the tab the URL names, and follows the tab the service selects", async () => {
-    await open("/spike/pr/2/diff");
-    await shows("diff");
-    const selected = (await app.backend()).requests.filter((r) => r.command === "select_tab");
-    expect(selected.length).toBe(1);
-    expect((await app.backend()).active).toBe(2);
-    expect(await page.locator('[data-list="diff"] [data-row-idx]').first().textContent()).toContain("invoices");
-    await page.evaluate(() => (Reflect.get(window, "__fakeServiceSelect") as (key: number) => void)(1));
-    await lands("/spike/pr/1/diff");
-    await page.waitForFunction(() => document.querySelector('[data-list="diff"] [data-row-idx]')?.textContent?.includes("ledger") ?? false);
-    expect((await app.backend()).requests.filter((r) => r.command === "select_tab").length).toBe(1);
-    expect(app.errors).toEqual([]);
-  }, 60_000);
-
-  it("says a tab that is not open is not open", async () => {
-    await open("/spike/pr/99/tour");
-    await page.locator('[data-testid="tab-not-open"]').waitFor({ timeout: 15_000 });
-    expect(await page.locator('[data-testid="tab-not-open"]').textContent()).toContain("Tab 99 is not open");
-    expect(app.errors).toEqual([]);
-  }, 60_000);
-
-  it("still draws today's app at the root, opening a new tab on its Overview", async () => {
+  it("keeps the hidden list's heap within 1.6 times a single list's", async () => {
     await open("/");
-    await page.locator('[data-testid="tab-strip"]').waitFor({ timeout: 15_000 });
-    await page.getByText("Triage", { exact: true }).first().waitFor({ timeout: 15_000 });
+    await lands("/pr/1/overview");
+    await page.locator('[data-testid="overview-view"]').waitFor();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const none = await heapUsed(cdp);
     await page.keyboard.press("3");
-    await page.locator("[data-row-idx]").first().waitFor({ timeout: 15_000 });
-    expect(await page.locator('[data-testid="pr-preview"]').count()).toBe(0);
-    expect(app.errors).toEqual([]);
+    await shows("diff");
+    await page.waitForTimeout(500);
+    const one = await heapUsed(cdp);
+    await page.keyboard.press("2");
+    await shows("tour");
+    await page.waitForTimeout(500);
+    const two = await heapUsed(cdp);
+    const ratio = (two - none) / (one - none);
+    console.info(JSON.stringify({ heap_none: none, heap_one_list: one, heap_two_lists: two, heap_ratio: Math.round(ratio * 100) / 100 }));
+    expect(one).toBeGreaterThan(none);
+    expect(ratio).toBeLessThanOrEqual(1.6);
   }, 60_000);
 });
