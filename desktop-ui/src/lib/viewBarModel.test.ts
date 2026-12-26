@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { approveGate, displayMenuCounts, themeToggleTarget } from "./viewBarModel";
-import type { AppSnapshot, FlatFinding, GithubStatusSnapshot, ThreadSnapshot } from "./types";
+import { approveGate, displayMenuCounts, rightPanelToggleText, themeToggleTarget } from "./viewBarModel";
+import type { PageView, FlatFinding, GithubStatusRecord, ThreadView } from "./pageTypes";
 
 describe("themeToggleTarget", () => {
   test("switches each dark theme to a light one and back", () => {
@@ -30,8 +30,8 @@ describe("themeToggleTarget", () => {
 });
 
 describe("approveGate", () => {
-  const gh = (over: Partial<GithubStatusSnapshot> = {}) =>
-    ({ state: "OPEN", is_authored_by_me: false, ...over }) as GithubStatusSnapshot;
+  const gh = (over: Partial<GithubStatusRecord> = {}) =>
+    ({ state: "OPEN", is_authored_by_me: false, ...over }) as GithubStatusRecord;
 
   test("is hidden without an open PR", () => {
     expect(approveGate(null, false).visible).toBe(false);
@@ -50,7 +50,7 @@ describe("approveGate", () => {
 });
 
 describe("displayMenuCounts", () => {
-  const thread = (id: string, kind: ThreadSnapshot["kind"]) => ({ id, kind }) as ThreadSnapshot;
+  const thread = (id: string, kind: ThreadView["kind"]) => ({ id, kind }) as ThreadView;
   const finding = (resolved: boolean) => ({ resolved }) as FlatFinding;
 
   test("counts hunk comments once alongside the overlay copy", () => {
@@ -61,7 +61,7 @@ describe("displayMenuCounts", () => {
         resolved_findings: [finding(true)],
       },
       files: [{ hunks: [{ threads: [thread("c1", "comment"), thread("c2", "comment")] }] }],
-    } as unknown as Pick<AppSnapshot, "ai" | "files">;
+    } as unknown as Pick<PageView, "ai" | "files">;
     expect(displayMenuCounts(snap)).toEqual({
       comments: 2,
       questions: 1,
@@ -73,5 +73,14 @@ describe("displayMenuCounts", () => {
 
   test("is all zero before a snapshot", () => {
     expect(displayMenuCounts(null).comments).toBe(0);
+  });
+});
+
+describe("rightPanelToggleText", () => {
+  test("names the details panel on the Overview and the findings panel elsewhere", () => {
+    expect(rightPanelToggleText("overview").label).toBe("Toggle details panel");
+    expect(rightPanelToggleText("diff").label).toBe("Toggle findings panel");
+    expect(rightPanelToggleText("tour").label).toBe("Toggle findings panel");
+    expect(rightPanelToggleText(null).label).toBe("Toggle findings panel");
   });
 });

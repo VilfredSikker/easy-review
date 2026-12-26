@@ -1,6 +1,11 @@
 <script lang="ts">
-  import type { PrSnapshot, GithubStatusSnapshot } from "$lib/types";
+  import type { Pr, GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { prResource } from "$lib/stores/prResource.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { projectsResource } from "$lib/stores/projectsResource.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import PrMergeBox from "$lib/components/PrMergeBox.svelte";
@@ -26,7 +31,7 @@
   interface Props {
     branch: string;
     base: string;
-    pr: PrSnapshot | null;
+    pr: Pr | null;
     reviewed_count: number;
     total_count: number;
     additions: number;
@@ -35,7 +40,7 @@
     pr_number?: number | null;
     is_merged?: boolean;
     github_url?: string | null;
-    github?: GithubStatusSnapshot | null;
+    github?: GithubStatusRecord | null;
     /** False where the host already shows the merge box (the Overview aside). */
     mergeBox?: boolean;
   }
@@ -59,7 +64,6 @@
   let expandChecks = $state(false);
   let descriptionOpen = $state(false);
 
-  // First non-empty paragraph of the body, stripped of markdown syntax.
   function descriptionPreview(body: string): string {
     const firstPara = body
       .split(/\n\s*\n/)
@@ -80,9 +84,9 @@
 
   // Comment / Approve / Request changes live in the Review popover, where the
   // pending line comments go out with the decision; this opens it.
-  const reviewEntry = $derived(reviewGate(resolveActivePrNumber(app.snapshot), github));
+  const reviewEntry = $derived(reviewGate(resolveActivePrNumber(pageView.current), github));
 
-  const watchStatus = $derived(app.snapshot?.watch_status ?? null);
+  const watchStatus = $derived(sessionResource.watchStatus);
   const isWatching = $derived(watchStatus?.active === true);
   const watchTitle = $derived(
     watchStatus?.active && watchStatus.branch && watchStatus.root_path
@@ -90,7 +94,9 @@
       : "Watching",
   );
   let manualRefreshing = $state(false);
-  const refreshing = $derived(manualRefreshing || (app.snapshot?.bg_loading?.gh_status ?? false));
+  const refreshing = $derived(
+    manualRefreshing || prResource.statusFetching(pageView.current?.local_branch ?? pageView.current?.branch),
+  );
 
   const checkStats = $derived(countChecks(github?.checks ?? []));
 
@@ -126,12 +132,12 @@
   }
 
   async function onOpenPr() {
-    if (effectiveGithubUrl) await app.cmd("open_url_in_browser", { url: effectiveGithubUrl });
+    if (effectiveGithubUrl) await openExternalUrl(effectiveGithubUrl);
   }
 
-  const activeProject = $derived(app.snapshot?.projects?.find((p) => p.is_active) ?? null);
+  const activeProject = $derived(projectsResource.projects.find((p) => p.is_active) ?? null);
   const effectivePrNumber = $derived(
-    pr_number ?? resolveActivePrNumber(app.snapshot),
+    pr_number ?? resolveActivePrNumber(pageView.current),
   );
   const isSaved = $derived(
     effectivePrNumber !== null &&
@@ -142,22 +148,14 @@
     if (!activeProject || effectivePrNumber === null) return;
     const title = github?.title ?? pr?.title ?? "";
     if (isSaved) {
-      void app.cmd("unsave_pr", {
-        projectId: activeProject.id,
-        prNumber: effectivePrNumber,
-      });
+      void projectsResource.unsavePr(activeProject.id, effectivePrNumber);
     } else {
-      void app.cmd("save_pr", {
-        projectId: activeProject.id,
-        prNumber: effectivePrNumber,
-        title,
-      });
+      void projectsResource.savePr(activeProject.id, effectivePrNumber, title);
     }
   }
 
   const totalChanges = $derived(additions + deletions);
 
-  // ── Stack (gh stack) ──────────────────────────────────────────────────────
   // The dropdown sits next to the branch name: a `n / size` badge for the
   // current layer, and one row per layer to switch the view to. Rows come from
   // `stackControl`, so ordering/labels are unit-tested away from the DOM.
@@ -166,7 +164,7 @@
   let stackMenuPos = $state({ top: 0, left: 0 });
   let stackFetching = $state(false);
 
-  const stack = $derived(app.snapshot?.stack ?? null);
+  const stack = $derived(pageView.current?.stack ?? null);
   const stackControlVisible = $derived(
     shouldShowStackControl(stack) || stackFetching || stackOpen,
   );
@@ -188,7 +186,7 @@
       await app.cmd("refresh_stack");
     } finally {
       stackFetching = false;
-      const result = app.snapshot?.stack;
+      const result = pageView.current?.stack;
       if (result?.unavailable && !result.retryable) stackOpen = false;
     }
   }
@@ -217,7 +215,7 @@
     const prNumber = selectablePrNumber(row);
     if (prNumber === null) return;
     // A remote PR tab has no local project; open the layer the same remote way.
-    const tab = app.snapshot?.tabs.find((t) => t.is_active);
+    const tab = tabsResource.activeTab;
     const [owner, repo] = tab?.kind === "remote_pr" ? (tab.remote ?? "").split("/") : [];
     if (owner && repo) {
       stackOpen = false;
@@ -246,7 +244,6 @@
 <Card>
   <div class="flex flex-col gap-3.5">
 
-    <!-- ── (a) Title row ──────────────────────────────────────────────────── -->
     <div class="flex items-center gap-1.5 min-w-0">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         class="text-accent shrink-0">
@@ -361,17 +358,15 @@
       </div>
     </div>
 
-    <!-- ── (b) Base ref row ───────────────────────────────────────────────── -->
     <div class="flex items-center gap-1.5 text-[11px] min-w-0">
       <span class="text-muted shrink-0">base</span>
-      <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate max-w-[80px]">{base}</span>
+      <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate max-w-[45%]">{base}</span>
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-muted shrink-0">
         <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
       </svg>
       <span class="font-mono bg-bg border border-hairline rounded px-1.5 py-0.5 text-fg-2 truncate min-w-0 flex-1">{branch}</span>
     </div>
 
-    <!-- ── (c) Changes meter ──────────────────────────────────────────────── -->
     <div class="flex flex-col gap-1.5">
       <div class="flex items-center gap-1.5 text-[11px]">
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-muted shrink-0">
@@ -394,10 +389,8 @@
       {/if}
     </div>
 
-    <!-- ── (d) GitHub card ────────────────────────────────────────────────── -->
     {#if github}
       <div class="border border-hairline rounded-lg overflow-hidden bg-bg">
-        <!-- Header strip -->
         <div class="flex items-center gap-2 px-2.5 py-2 bg-card border-b border-hairline">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 text-fg-2">
             <path d="M12 0C5.4 0 0 5.4 0 12c0 5.3 3.4 9.8 8.2 11.4.6.1.8-.3.8-.6v-2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2 1-.3 2-.4 3-.4s2 .1 3 .4c2.3-1.6 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6C20.6 21.8 24 17.3 24 12c0-6.6-5.4-12-12-12z"/>
@@ -424,11 +417,8 @@
           </button>
         </div>
 
-        <!-- Body -->
         <div class="p-2.5 flex flex-col gap-2">
-          <!-- 3-cell status grid -->
           <div class="grid grid-cols-3 gap-1.5">
-            <!-- Status cell -->
             <div class="bg-card rounded-md p-1.5 flex flex-col gap-1">
               <div class="text-[9px] uppercase tracking-wider text-muted font-semibold flex items-center gap-1">
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
@@ -438,7 +428,6 @@
                 <div class="text-[11px] font-medium {githubStateLabel.colorClass}">{githubStateLabel.text}</div>
               {/if}
             </div>
-            <!-- Review cell -->
             <div class="bg-card rounded-md p-1.5 flex flex-col gap-1">
               <div class="text-[9px] uppercase tracking-wider text-muted font-semibold flex items-center gap-1">
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -448,7 +437,6 @@
                 <div class="text-[11px] font-medium {githubReviewLabel.colorClass}">{githubReviewLabel.text}</div>
               {/if}
             </div>
-            <!-- Mergeable cell -->
             <div class="bg-card rounded-md p-1.5 flex flex-col gap-1">
               <div class="text-[9px] uppercase tracking-wider text-muted font-semibold flex items-center gap-1">
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 9v6a3 3 0 0 0 3 3h9"/></svg>
@@ -458,7 +446,6 @@
             </div>
           </div>
 
-          <!-- CI row -->
           {#if checkStats.total > 0}
             <button
               type="button"
@@ -524,19 +511,16 @@
             {/if}
           {/if}
 
-          <!-- Merge box: merge, update branch, delete/restore branch, … -->
           {#if mergeBox}<PrMergeBox {github} />{/if}
 
-          <!-- Labels -->
           {#if github.labels.length > 0}
             <div class="flex flex-wrap gap-1">
               {#each github.labels as label (label)}
-                <span class="text-[10px] px-1.5 py-0.5 rounded border border-hairline text-fg-3">{label}</span>
+                <span title={label} class="max-w-full truncate text-[10px] px-1.5 py-0.5 rounded border border-hairline text-fg-3">{label}</span>
               {/each}
             </div>
           {/if}
 
-          <!-- Activity counts -->
           <div class="flex items-center gap-3 text-[11px] text-muted">
             <span>{github.comments_count} comment{github.comments_count === 1 ? "" : "s"}</span>
             <span>·</span>
@@ -546,7 +530,6 @@
       </div>
 
     {:else}
-      <!-- Fallback: simple PR + checks rows when no live GitHub data -->
       {#if effectivePrNumber !== null}
         {#if effectiveGithubUrl}
           <button type="button"
@@ -575,7 +558,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-success"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           <span class="text-fg-2 text-[12px]">Checks successful</span>
           {#if github_url}
-            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => app.cmd("open_url_in_browser", { url: github_url })} aria-label="View checks on GitHub">
+            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => openExternalUrl(github_url)} aria-label="View checks on GitHub">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           {/if}
@@ -585,7 +568,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-warning"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
           <span class="text-fg-2 text-[12px]">Checks pending</span>
           {#if github_url}
-            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => app.cmd("open_url_in_browser", { url: github_url })} aria-label="View checks on GitHub">
+            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => openExternalUrl(github_url)} aria-label="View checks on GitHub">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           {/if}
@@ -595,7 +578,7 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-error"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>
           <span class="text-fg-2 text-[12px]">Checks failing</span>
           {#if github_url}
-            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => app.cmd("open_url_in_browser", { url: github_url })} aria-label="View checks on GitHub">
+            <button type="button" class="ml-auto text-muted hover:text-fg-2" onclick={() => openExternalUrl(github_url)} aria-label="View checks on GitHub">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           {/if}
@@ -603,7 +586,6 @@
       {/if}
     {/if}
 
-    <!-- ── (e) Description block ──────────────────────────────────────────── -->
     {#if github?.body.trim()}
       <div>
         <div class="text-[10px] uppercase tracking-wider text-muted font-semibold mb-1.5">Description</div>
@@ -624,7 +606,6 @@
       </div>
     {/if}
 
-    <!-- ── (f) Review ─────────────────────────────────────────────────────── -->
     {#if github}
       <div class="border-t border-hairline pt-3">
         <button

@@ -1,10 +1,5 @@
-/** Tracks the last-seen change_token per tab idx for "new changes" indicators. */
 let seen = $state<Record<number, string>>({});
 
-/**
- * Record that the user has seen the current token for this tab.
- * Call when a tab becomes active.
- */
 function markSeen(idx: number, token: string) {
   // No-op when unchanged so callers inside an $effect settle after one pass
   // instead of re-triggering on every run (new object ref → infinite loop).

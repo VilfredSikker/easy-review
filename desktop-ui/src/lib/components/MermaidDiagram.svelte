@@ -1,14 +1,11 @@
 <script lang="ts">
-  import { app } from "$lib/stores/app.svelte";
   import { themeByName } from "$lib/themes";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { renderMermaid } from "$lib/mermaidClient";
 
   interface Props {
-    /** Bare mermaid source. */
     source: string;
-    /** Extra classes on the wrapper (e.g. max-height for inline previews). */
     class?: string;
-    /** Enable zoom/pan controls and interactions. */
     interactive?: boolean;
   }
 
@@ -36,7 +33,6 @@
     const prev = zoom;
     const next = clampZoom(prev + delta);
     if (next === prev) return;
-    // Zoom centered on cursor position when container ref is available.
     if (centerX !== undefined && centerY !== undefined && containerEl) {
       const rect = containerEl.getBoundingClientRect();
       const cx = centerX - rect.left - rect.width / 2;
@@ -87,7 +83,7 @@
   // and cached by `theme::source` in the client, so remounts and theme
   // switches back to a previously-seen combination are free.
   $effect(() => {
-    const theme = themeByName(app.snapshot?.theme);
+    const theme = themeByName(sessionResource.theme);
     const src = source;
     let cancelled = false;
     svg = null;
@@ -104,7 +100,6 @@
     };
   });
 
-  // Reset zoom/pan when source changes.
   $effect(() => {
     source;
     resetView();

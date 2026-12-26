@@ -13,15 +13,14 @@
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
 
   interface Props {
-    /** Total individual match ranges (possibly capped). */
     total: number;
-    /** True when the match list was truncated at the cap. */
     capped: boolean;
+    status: string | null;
     /** Current match index (−1 = none yet). */
     activeIdx: number;
     onNavigate: (dir: 1 | -1) => void;
   }
-  const { total, capped, activeIdx, onNavigate }: Props = $props();
+  const { total, capped, status, activeIdx, onNavigate }: Props = $props();
 
   const DEBOUNCE_MS = 150;
 
@@ -128,6 +127,9 @@
   />
   {#if counter !== null}
     <span class="mono text-[11px] text-fg-3 tabular-nums whitespace-nowrap shrink-0">{counter}</span>
+    {#if status !== null}
+      <span class="text-[11px] text-fg-3 whitespace-nowrap shrink-0" role="status">{status}</span>
+    {/if}
   {/if}
   <button
     type="button"

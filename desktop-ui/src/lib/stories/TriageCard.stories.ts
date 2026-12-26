@@ -22,5 +22,4 @@ export const Stale: Story = { args: { triage: { ...triageBroadGuarded, fresh: fa
 export const ExpertVerdict: Story = { args: { triage: triageExpert } };
 export const SkipVerdict: Story = { args: { triage: triageSkip } };
 export const BeforeReach: Story = { args: { triage: triageBeforeReach } };
-/** Info risk, an unevidenced guard (no pill, no guard line) and a reach with no detail (no row). */
 export const LowSignal: Story = { args: { triage: triageLowSignal } };

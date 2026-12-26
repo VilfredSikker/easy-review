@@ -1,10 +1,3 @@
-/**
- * Screenshot every Storybook story we care about and save PNGs to
- * `screenshots/` for visual diffing against the mock HTML files.
- *
- * Run: `bun run scripts/screenshot-stories.ts`
- * Requires: storybook dev server running on http://localhost:6006
- */
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 
@@ -36,7 +29,6 @@ async function main() {
     const url = `http://localhost:6006/iframe.html?id=${story.id}&viewMode=story`;
     console.log(`→ ${story.name}: ${url}`);
     await page.goto(url, { waitUntil: "networkidle" });
-    // Give fonts a beat to render.
     await page.waitForTimeout(500);
     const out = `${OUT_DIR}/${story.name}.png`;
     await page.screenshot({ path: out, fullPage: false });

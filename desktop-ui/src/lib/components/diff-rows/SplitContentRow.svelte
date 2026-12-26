@@ -8,6 +8,7 @@
   import { wordDiff } from "$lib/wordDiff";
   import { hangingIndentStyle } from "$lib/lineWrap";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
+  import { splitLineKey } from "$lib/expandedLines";
   import DiffLineContent from "./DiffLineContent.svelte";
   import type { SplitRow } from "$lib/splitRows";
 
@@ -18,9 +19,7 @@
     rowIdx: number;
     annotationIndex: AnnotationIndex;
     commentVisibility: CommentVisibility;
-    /** Cell column capacity when word wrap is on; null = no wrap (in-panel pan). */
     wrapCols?: number | null;
-    /** Mark lines colour of the commit behind each side's line; null leaves the add/del bar. */
     commitColorLeft?: string | null;
     commitColorRight?: string | null;
   }
@@ -110,7 +109,6 @@
   data-row-identity={row.identity}
   data-row-idx={rowIdx}
 >
-  <!-- Left gutter -->
   <div
     class="leading-6 text-right gutter {left ? lineClass(left.kind) : 'diff-empty'} {selLeft(leftLn) ? 'is-selected' : ''} {commitColorLeft ? 'commit-mark' : ''}"
     style={commitColorLeft ? `--cc:${commitColorLeft}` : undefined}
@@ -125,7 +123,6 @@
       <span class="pr-2">{left?.old_num ?? ""}</span>
     {/if}
   </div>
-  <!-- Left code -->
   <div
     class="leading-6 pr-3 {cellWs} {left ? lineClass(left.kind) : 'diff-empty'} {selLeft(leftLn) ? 'is-selected' : ''}"
     style={left ? undefined : "padding-left: 0.75rem"}
@@ -142,6 +139,8 @@
         {/if}
         <DiffLineContent
           text={left.text}
+          lineKey={splitLineKey(row.identity, "old")}
+          path={filePath}
           wordSpans={wd?.old ?? null}
           syntaxSpans={left.spans}
           changedBgClass="wd-change-del"
@@ -152,7 +151,6 @@
       <span>&nbsp;</span>
     {/if}
   </div>
-  <!-- Right gutter -->
   <div
     class="leading-6 text-right gutter {right ? lineClass(right.kind) : 'diff-empty'} {selRight(rightLn) ? 'is-selected' : ''} {commitColorRight ? 'commit-mark' : ''}"
     style={commitColorRight ? `--cc:${commitColorRight}` : undefined}
@@ -167,7 +165,6 @@
       <span class="pr-2">{right?.new_num ?? ""}</span>
     {/if}
   </div>
-  <!-- Right code -->
   <div
     class="leading-6 pr-3 {cellWs} {right ? lineClass(right.kind) : 'diff-empty'} {selRight(rightLn) ? 'is-selected' : ''}"
     style={right ? undefined : "padding-left: 0.75rem"}
@@ -184,6 +181,8 @@
         {/if}
         <DiffLineContent
           text={right.text}
+          lineKey={splitLineKey(row.identity, "new")}
+          path={filePath}
           wordSpans={wd?.new ?? null}
           syntaxSpans={right.spans}
           changedBgClass="wd-change-add"

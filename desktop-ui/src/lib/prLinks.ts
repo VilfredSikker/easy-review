@@ -1,4 +1,5 @@
-import type { GhCommentSummary } from "./types";
+import type { GhCommentSummary } from "./pageTypes";
+import { trimSlashes, trimUrlTail } from "./textTrim";
 
 /** A PR or issue on GitHub, as a `#123` or URL in a PR body names it. */
 export interface GithubRef {
@@ -111,12 +112,23 @@ export function isBotAuthor(author: string): boolean {
   return login.endsWith("[bot]") || /^(vercel|netlify|linear|sentry-io|codecov|github-actions)$/.test(login);
 }
 
+function stripHtmlComments(md: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = md.indexOf("<!--", from);
+    const close = open < 0 ? -1 : md.indexOf("-->", open + 4);
+    if (close < 0) return out + md.slice(from);
+    out += `${md.slice(from, open)} `;
+    from = close + 3;
+  }
+}
+
 // Text a link inside never navigates anywhere on GitHub: code, and the HTML
 // comments PR templates leave behind.
 function stripNonProse(md: string): string {
-  return md
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(\n\2[^\n]*|$)/g, "$1")
+  return stripHtmlComments(md)
+    .replace(/(^|\n)(`{3,}(?!`)|~{3,}(?!~))[^\n]*\n[\s\S]*?(\n\2[^\n]*|$)/g, "$1")
     .replace(/`[^`\n]+`/g, " ");
 }
 
@@ -130,16 +142,9 @@ interface Found {
 }
 
 const URL_RE = /https?:\/\/[^\s<>"'`|\]]+/g;
-const MD_LINK_RE = /(!?)\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g;
+const MD_LINK_RE = /(!?)\[([^[\]\n]*)\]\((https?:\/\/[^\s)]{1,2000})(?:\s+"[^"]*")?\)/g;
 
-function trimUrl(url: string): string {
-  // Sentence punctuation and an unbalanced closing paren are not part of the URL.
-  let out = url.replace(/[.,;:!?*_]+$/, "");
-  while (out.endsWith(")") && (out.match(/\(/g)?.length ?? 0) < (out.match(/\)/g)?.length ?? 0)) {
-    out = out.slice(0, -1);
-  }
-  return out;
-}
+const URL_PUNCTUATION = ".,;:!?*_";
 
 function findUrls(md: string): Found[] {
   const found: Found[] = [];
@@ -148,9 +153,9 @@ function findUrls(md: string): Found[] {
     for (const m of line.matchAll(MD_LINK_RE)) {
       labelled.set(m[3], { label: m[2].replace(/[*_`]/g, "").trim(), image: m[1] === "!" });
     }
-    const images = new Set([...line.matchAll(/<img[^>]*\ssrc=["']([^"']+)["']/gi)].map((m) => m[1]));
+    const images = new Set([...line.matchAll(/<img(?:(?!<img)[^>])*\ssrc=["']([^"']+)["']/gi)].map((m) => m[1]));
     for (const m of line.matchAll(URL_RE)) {
-      const url = trimUrl(m[0]);
+      const url = trimUrlTail(m[0], URL_PUNCTUATION);
       const link = labelled.get(url);
       found.push({
         url,
@@ -171,12 +176,20 @@ const STATUS_WORDS: [RegExp, DeployStatus][] = [
   [/\b(ready|deployed|ready!|succeeded)\b|✅/i, "ready"],
 ];
 
+function lastStatus(): (text: string) => DeployStatus | null {
+  let last: { text: string; status: DeployStatus | null } | null = null;
+  return (text) => {
+    if (last?.text !== text) last = { text, status: STATUS_WORDS.find(([re]) => re.test(text))?.[1] ?? null };
+    return last.status;
+  };
+}
+
+const lineStatus = lastStatus();
+const commentStatus = lastStatus();
+
 /** The status a bot reports next to a preview: its table row first, then the comment's headline. */
 export function deployStatus(line: string, comment: string): DeployStatus | null {
-  for (const text of [line, comment]) {
-    for (const [re, status] of STATUS_WORDS) if (re.test(text)) return status;
-  }
-  return null;
+  return lineStatus(line) ?? commentStatus(comment);
 }
 
 const STATUS_CHIP: Record<DeployStatus, string> = {
@@ -187,9 +200,17 @@ const STATUS_CHIP: Record<DeployStatus, string> = {
   ignored: "Ignored",
 };
 
+function decodedSlug(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
 function slugTitle(slug: string | undefined): string {
   if (!slug) return "";
-  const words = decodeURIComponent(slug).replace(/-/g, " ").trim();
+  const words = decodedSlug(slug).replace(/-/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
 
@@ -313,7 +334,7 @@ const genericLink: Classifier = (url, base, opts) => {
   return {
     ...base,
     kind: "generic",
-    title: opts.label ?? `${url.hostname}${url.pathname.replace(/\/+$/, "")}`,
+    title: opts.label ?? `${url.hostname}${trimSlashes(url.pathname)}`,
     detail: url.hostname,
     chip: "Link",
     actions: ["open", "copy"],
@@ -327,7 +348,7 @@ export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
   const url = parseUrl(raw);
   if (!url || isNoise(url)) return null;
   const base: LinkBase = {
-    key: `${url.origin}${url.pathname.replace(/\/+$/, "")}${url.search}`,
+    key: `${url.origin}${trimSlashes(url.pathname)}${url.search}`,
     url: raw,
     status: null,
     source: opts.source,
@@ -341,7 +362,7 @@ export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
 }
 
 // Linear's magic words: a bare key only links an issue after one of these.
-const LINEAR_KEY_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|part of|related to|contributes to)\s*:?\s+([A-Z][A-Z0-9]{1,9}-\d+)\b/gi;
+const LINEAR_KEY_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|part of|related to|contributes to)(?:\s*:)?\s+([A-Z][A-Z0-9]{1,9}-\d+)\b/gi;
 
 /** Bare `DEV-298` keys after a magic word, upper-cased and de-duplicated. */
 export function linearKeys(md: string): string[] {

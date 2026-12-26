@@ -1,0 +1,312 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/er-release-tests.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+shell="${ER_TEST_BASH:-/bin/bash}"
+failures=0
+pass() { echo "ok - $1"; }
+flunk() {
+  echo "not ok - $1"
+  failures=$((failures + 1))
+}
+check() {
+  local name="$1"
+  shift
+  if "$@"; then pass "$name"; else flunk "$name"; fi
+}
+
+case "$(uname -s)/$(uname -m)" in
+  Linux/x86_64) triple=x86_64-unknown-linux-gnu ;;
+  Darwin/arm64 | Darwin/aarch64) triple=aarch64-apple-darwin ;;
+  Darwin/x86_64) triple=x86_64-apple-darwin ;;
+  *) echo "skip: no er release binary for this platform"; exit 0 ;;
+esac
+asset="er-$triple.tar.gz"
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+mkdir -p "$work/bin" "$work/home" "$work/site"
+cat >"$work/bin/curl" <<'SH'
+#!/usr/bin/env bash
+out="" url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+from="$ER_TEST_SITE/${url##*/download/}"
+[ -f "$from" ] || exit 22
+cp "$from" "$out"
+SH
+chmod +x "$work/bin/curl"
+
+make_release() {
+  local tag="$1" code="$2" sums="$3" dir="$work/site/$1" build="$work/build-$1"
+  mkdir -p "$dir" "$build"
+  printf '#!/bin/sh\necho "er %s"\nexit %s\n' "$tag" "$code" >"$build/er"
+  chmod +x "$build/er"
+  tar -czf "$dir/$asset" -C "$build" er
+  case "$sums" in
+    none) ;;
+    unlisted) echo "0000  er-other.tar.gz" >"$dir/SHA256SUMS" ;;
+    wrong) echo "$(printf '%064d' 0)  $asset" >"$dir/SHA256SUMS" ;;
+    *) echo "$(sha256_of "$dir/$asset")  $asset" >"$dir/SHA256SUMS" ;;
+  esac
+}
+
+isolated() {
+  env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
+    HOME="$work/home" ER_TEST_SITE="$work/site" PATH="$work/bin:/usr/bin:/bin" "$@"
+}
+
+install_release() {
+  local dir="$1"
+  shift
+  isolated "$shell" "$root/install.sh" --dir "$dir" "$@" >"$work/out" 2>&1
+}
+
+installed_says() { [ "$("$1/er" 2>/dev/null || true)" = "$2" ]; }
+no_staged_file() { [ -z "$(find "$1" -name '.er-install.*')" ]; }
+
+make_release v1.0.0 0 good
+make_release v1.0.1 0 wrong
+make_release v1.0.2 0 unlisted
+make_release v1.0.3 0 none
+make_release v1.0.4 1 good
+
+dest="$work/dest"
+check "a release that matches SHA256SUMS installs" install_release "$dest" --version v1.0.0
+check "the installed er is that release" installed_says "$dest" "er v1.0.0"
+
+for tag in v1.0.1 v1.0.2 v1.0.3; do
+  if install_release "$dest" --version "$tag"; then
+    flunk "$tag installed without a matching checksum"
+  else
+    pass "$tag is refused"
+  fi
+  check "$tag leaves the old er" installed_says "$dest" "er v1.0.0"
+done
+if install_release "$dest" --version v1.0.1 --allow-unverified; then
+  flunk "--allow-unverified installed a mismatched archive"
+else
+  pass "--allow-unverified still refuses a mismatch"
+fi
+if install_release "$dest" --version v1.0.4; then
+  flunk "an er that cannot run was installed"
+else
+  pass "an er that cannot run is refused"
+fi
+check "a refused er leaves the old one" installed_says "$dest" "er v1.0.0"
+check "no staged file is left" no_staged_file "$dest"
+check "--allow-unverified installs a release with no SHA256SUMS" \
+  install_release "$dest" --version v1.0.3 --allow-unverified
+
+cat >"$work/terminal.py" <<'PY'
+import os
+import pty
+import sys
+
+typed, out, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp(command[0], command)
+seen, sent = b"", False
+while True:
+    try:
+        chunk = os.read(terminal, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    seen += chunk
+    if not sent and b"confirm: " in seen:
+        os.write(terminal, typed.encode() + b"\n")
+        sent = True
+_, status = os.waitpid(pid, 0)
+with open(out, "wb") as log:
+    log.write(seen)
+sys.exit(os.waitstatus_to_exitcode(status))
+PY
+
+on_terminal() {
+  local typed="$1"
+  shift
+  isolated ER_TEST_HEARD="$work/heard" "$python" "$work/terminal.py" "$typed" "$work/out" \
+    "$shell" -c "cat '$root/install.sh' | '$shell' -s -- $*"
+}
+
+python="$(command -v python3 || true)"
+if [ -n "$python" ]; then
+  python="$("$python" -c 'import sys; print(sys.executable)')"
+fi
+
+make_storage() {
+  storage="$1/easy-review"
+  mkdir -p "$storage/v1/repos/acme" "$storage/repos"
+  echo keep >"$storage/v1/config.toml"
+  echo keep >"$storage/v1/agents.toml"
+  echo keep >"$storage/v1/config.toml.invalid-17"
+  echo gone >"$storage/v1/.legacy-root-noticed"
+}
+
+data_home="$work/home/.local/share"
+mkdir -p "$work/home/.config/er"
+make_storage "$data_home"
+check "the fallback keeps config when asked" \
+  isolated "$shell" "$root/install.sh" --uninstall --yes --keep-config --keep-apps
+check "config.toml survives --keep-config" test -f "$storage/v1/config.toml"
+check "agents.toml survives --keep-config" test -f "$storage/v1/agents.toml"
+check "a config backup survives --keep-config" test -f "$storage/v1/config.toml.invalid-17"
+check "the old config directory survives --keep-config" test -d "$work/home/.config/er"
+check "review data goes with --keep-config" test ! -e "$storage/v1/repos"
+check "old review data goes with --keep-config" test ! -e "$storage/repos"
+check "dotfiles go with --keep-config" test ! -e "$storage/v1/.legacy-root-noticed"
+check "a full uninstall runs" \
+  isolated "$shell" "$root/install.sh" --uninstall --yes --keep-apps
+check "a full uninstall removes the storage" test ! -e "$storage"
+
+if [ -n "$python" ]; then
+  make_storage "$data_home"
+  check "a piped uninstall asks on the terminal" on_terminal uninstall --uninstall --keep-apps
+  check "a confirmed piped uninstall removes the storage" test ! -e "$storage"
+  make_storage "$data_home"
+  on_terminal no --uninstall --keep-apps || true
+  check "a declined piped uninstall removes nothing" test -f "$storage/v1/config.toml"
+
+  cat >"$work/bin/er" <<'SH'
+#!/bin/sh
+printf 'Type uninstall to confirm: '
+read -r answer
+printf '%s|%s' "$*" "$answer" >"$ER_TEST_HEARD"
+SH
+  chmod +x "$work/bin/er"
+  on_terminal uninstall --uninstall --keep-data || true
+  check "a piped uninstall hands er the typed answer" \
+    test "$(cat "$work/heard" 2>/dev/null)" = "uninstall --keep-data|uninstall"
+  if "$python" - "$root/install.sh" "$work" "$shell" <<'PY'
+import os
+import subprocess
+import sys
+
+script, work, shell = sys.argv[1:]
+env = {"HOME": work + "/home", "PATH": work + "/bin:/usr/bin:/bin", "ER_TEST_HEARD": work + "/heard-none"}
+with open(script, "rb") as source:
+    ran = subprocess.run(
+        [shell, "-s", "--", "--uninstall"], input=source.read(), env=env,
+        capture_output=True, start_new_session=True,
+    )
+refused = ran.returncode != 0 and b"--yes" in ran.stderr
+sys.exit(0 if refused and not os.path.exists(work + "/heard-none") else 1)
+PY
+  then
+    pass "a piped uninstall with no terminal asks for --yes"
+  else
+    flunk "a piped uninstall with no terminal did not ask for --yes"
+  fi
+  rm -f "$work/bin/er"
+else
+  echo "skip: no python3 for the terminal tests"
+fi
+
+if [ -x /usr/libexec/PlistBuddy ]; then
+  APP_PATH="$work/Easy Review.app"
+  plist="$APP_PATH/Contents/Info.plist"
+  mkdir -p "$APP_PATH/Contents"
+  /usr/libexec/PlistBuddy -c "Add :LSRequiresCarbon bool true" "$plist" >/dev/null
+  sed -n '/^patch_macos_bundle_plist() {$/,/^}$/p' "$root/scripts/tauri-sign-release.sh" >"$work/patch.sh"
+  # shellcheck source=/dev/null
+  source "$work/patch.sh"
+  check "a signed release patches the plist and asks for a re-sign" patch_macos_bundle_plist
+  if /usr/libexec/PlistBuddy -c "Print :LSRequiresCarbon" "$plist" >/dev/null 2>&1; then
+    flunk "LSRequiresCarbon is still in Info.plist"
+  else
+    pass "LSRequiresCarbon is gone from Info.plist"
+  fi
+else
+  echo "skip: no PlistBuddy for the plist test"
+fi
+
+if command -v ruby >/dev/null 2>&1; then
+  cat >"$work/workflow.rb" <<'RB'
+require "yaml"
+workflow = YAML.load_file(ARGV[0])
+faults = []
+allowed = { "contents" => "release", "id-token" => "npm" }
+allowed.each do |scope, _|
+  faults << "every job gets #{scope}: write" if workflow.fetch("permissions", {})[scope] == "write"
+end
+workflow["jobs"].each do |name, job|
+  job.fetch("permissions", {}).each do |scope, access|
+    faults << "#{name} has #{scope}: write" if access == "write" && allowed[scope] != name
+  end
+  job.fetch("env", {}).each do |key, value|
+    whole = value.to_s[/\A\$\{\{\s*secrets\.\w+\s*\}\}\z/]
+    faults << "#{name} gives every step #{key}" if whole
+  end
+  [job, *job.fetch("steps", [])].map { |each| each["uses"] }.compact.each do |action|
+    pinned = action.start_with?("./") || action.match?(/@\h{40}\z/)
+    faults << "#{name} uses #{action}, which is not a commit" unless pinned
+  end
+  job.fetch("steps", []).each do |step|
+    next unless step["uses"]
+    faults << "#{name} gives #{step["uses"]} a secret" if step.to_s.include?("secrets.")
+  end
+end
+{ "release" => "contents", "npm" => "id-token" }.each do |job, scope|
+  given = workflow["jobs"][job].fetch("permissions", workflow.fetch("permissions", {}))
+  faults << "#{job} lacks #{scope}: write" unless given[scope] == "write"
+  faults << "#{job} cannot check out" unless %w[read write].include?(given["contents"])
+end
+puts faults
+exit faults.empty? ? 0 : 1
+RB
+  check "release.yml pins its actions and gives each job only the rights and secrets it uses" \
+    ruby "$work/workflow.rb" "$root/.github/workflows/release.yml"
+
+  cat >"$work/ci.rb" <<'RB'
+require "yaml"
+jobs = YAML.load_file(ARGV[0])["jobs"]
+faults = []
+inputs = %w[install.sh scripts/release-tests.sh scripts/tauri-sign-release.sh .github/workflows/release.yml]
+steps = jobs["changes"]["steps"]
+filters = YAML.safe_load(steps.find { |step| step["id"] == "filter" }["with"]["filters"], aliases: true)
+name, job = jobs.find do |_, each|
+  each.fetch("steps", []).any? { |step| step["run"].to_s.include?("scripts/release-tests.sh") }
+end
+if job
+  output = job["if"].to_s[/\Aneeds\.changes\.outputs\.(\w+) == 'true'\z/, 1]
+  faults << "#{name} waits on no output of the changes job" unless jobs["changes"]["outputs"].key?(output)
+  unwatched = inputs - filters.fetch(output, []).flatten
+  faults << "a change to #{unwatched.join(", ")} does not start #{name}" unless unwatched.empty?
+  systems = job.dig("strategy", "matrix", "os") || [job["runs-on"]]
+  %w[ubuntu macos].each do |os|
+    faults << "#{name} does not run on #{os}" unless systems.any? { |each| each.start_with?(os) }
+  end
+else
+  faults << "no CI job runs scripts/release-tests.sh"
+end
+puts faults
+exit faults.empty? ? 0 : 1
+RB
+  check "CI runs these tests when a file they read changes" \
+    ruby "$work/ci.rb" "$root/.github/workflows/ci.yml"
+else
+  echo "skip: no ruby for the workflow test"
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failed"
+  exit 1
+fi
+echo "all passed"

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { ReviewFlowSnapshot, ReviewFlowTaskProgress } from "$lib/types";
+  import type { ReviewFlowRecord, ReviewFlowTaskProgress } from "$lib/pageTypes";
   import { reviewFlowProgressView, reviewFlowStage } from "$lib/reviewFlow";
 
   interface Props {
-    flow: ReviewFlowSnapshot;
+    flow: ReviewFlowRecord;
   }
 
   const { flow }: Props = $props();

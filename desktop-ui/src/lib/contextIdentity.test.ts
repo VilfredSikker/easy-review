@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { resolveContextIdentity, resolveContextTitle } from "./contextIdentity";
-import type { AppSnapshot, GithubStatusSnapshot, PrInfo, ProjectSnapshot, TabSummary } from "./types";
+import type { PageView, GithubStatusRecord, PrInfo, ProjectView, TabSummary } from "./pageTypes";
 
-function githubSnap(overrides: Partial<GithubStatusSnapshot> = {}): GithubStatusSnapshot {
+function githubSnap(overrides: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
     owner: "reshapebiotech",
     repo: "discovery",
@@ -65,7 +65,7 @@ function prInfo(partial: Partial<PrInfo> = {}): PrInfo {
   };
 }
 
-function snap(partial: Partial<AppSnapshot> = {}): AppSnapshot {
+function snap(partial: Partial<PageView> = {}): PageView {
   return {
     mode: "pr",
     branch: "",
@@ -90,12 +90,12 @@ function snap(partial: Partial<AppSnapshot> = {}): AppSnapshot {
       comments: 0,
       questions: 0,
       notes: 0,
-      unpushed: 0,
       threads: [],
       findings: [],
       file_risks: [],
       has_review_json: false,
       eligible_comment_count: 0,
+      accepted_to_validate: 0,
       triage: null,
     },
     pr: null,
@@ -109,12 +109,6 @@ function snap(partial: Partial<AppSnapshot> = {}): AppSnapshot {
     notification: null,
     tabs: [tab()],
     active_tab: 0,
-    bg_loading: {
-      pr_list: false,
-      gh_status: false,
-      gh_comments: false,
-      tab_diff: false,
-    },
     ...partial,
   };
 }
@@ -150,7 +144,7 @@ describe("resolveContextIdentity", () => {
   });
 
   it("falls back to sidebar PR lists", () => {
-    const project: ProjectSnapshot = {
+    const project: ProjectView = {
       id: "discovery",
       name: "discovery",
       root_path: "",
@@ -169,7 +163,7 @@ describe("resolveContextIdentity", () => {
   });
 
   it("prefers the PR list for the tab's own remote slug", () => {
-    const own: ProjectSnapshot = {
+    const own: ProjectView = {
       id: "discovery",
       name: "discovery",
       root_path: "",
@@ -183,7 +177,7 @@ describe("resolveContextIdentity", () => {
       recent_prs: [prInfo({ head_ref: "feat/own", base_ref: "main" })],
       recently_merged: [],
     };
-    const other: ProjectSnapshot = {
+    const other: ProjectView = {
       ...own,
       id: "other",
       name: "other",
@@ -224,7 +218,7 @@ describe("resolveContextTitle", () => {
   });
 
   it("falls back to the sidebar PR list for a remote stub", () => {
-    const project: ProjectSnapshot = {
+    const project: ProjectView = {
       id: "discovery",
       name: "discovery",
       root_path: "",

@@ -1,63 +1,77 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { Terminal as XTerm } from "@xterm/xterm";
+  import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
-  import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { asErError } from "$lib/protocol/client";
   import { terminal } from "$lib/stores/terminal.svelte";
   import { terminalRepoName } from "$lib/stores/terminalTabs";
   import { themeByName, xtermThemeFor } from "$lib/themes";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { isMenuOwnedKey } from "$lib/menuOwnedKeys";
+  import { clampGrid, createGridSender } from "$lib/terminalFit";
+  import { checkoutCommand, createAckSender } from "$lib/terminalIo";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
 
   interface Props {
-    sessionId: string;
     cwd: string;
     visible: boolean;
-    /** Increment to refit after drawer resize. */
     refitToken?: number;
   }
 
-  const { sessionId, cwd, visible, refitToken = 0 }: Props = $props();
+  const { cwd, visible, refitToken = 0 }: Props = $props();
 
   let containerEl = $state<HTMLDivElement | null>(null);
   let term: XTerm | null = null;
   let unlistenOutput: (() => void) | null = null;
   let unlistenExit: (() => void) | null = null;
+  let fit: FitAddon | null = null;
   let resizeObs: ResizeObserver | null = null;
+  let disposed = false;
   let mountedSessionId = $state<string | null>(null);
+  let shell = $state<{ folder: string; checkout: string | null } | null>(null);
+  let endedSessionId: string | null = null;
   /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
 
-  const branch = $derived(app.snapshot?.branch ?? "");
+  const sessionId = $derived(tabsResource.activeKey === null ? null : `tab-${tabsResource.activeKey}`);
+  const branch = $derived(pageView.current?.branch ?? "");
 
-  const xtermTheme = $derived(xtermThemeFor(themeByName(app.snapshot?.theme)));
-  // Re-theme a live terminal when the app theme changes.
+  const xtermTheme = $derived(xtermThemeFor(themeByName(sessionResource.theme)));
   $effect(() => {
     if (term) term.options.theme = xtermTheme;
   });
 
   async function insertCheckoutCommand() {
-    if (!branch) return;
+    const sid = mountedSessionId;
+    if (!branch || !sid) return;
+    const bytes = Array.from(new TextEncoder().encode(checkoutCommand(branch)));
     const { invoke } = await import("@tauri-apps/api/core");
-    const encoder = new TextEncoder();
-    const bytes = Array.from(encoder.encode(`git checkout ${branch}`));
     try {
-      await invoke("terminal_write", { sessionId, bytes });
+      await invoke("terminal_write", { sessionId: sid, bytes });
     } catch {
       /* ignore — PTY may have exited */
     }
     term?.focus();
   }
 
-  const CHAR_W = 7.8;
-  const CHAR_H = 17;
+  const PTY_DEBOUNCE_MS = 60;
+
+  const ptySender = createGridSender(async (grid) => {
+    const sid = mountedSessionId;
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("terminal_resize", { sessionId: sid, rows: grid.rows, cols: grid.cols });
+  }, PTY_DEBOUNCE_MS);
 
   function bytesToUint8Array(bytes: number[] | Uint8Array): Uint8Array {
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   }
 
-  async function mountTerminal() {
+  async function mountTerminal(sid: string) {
     if (term || !containerEl) return;
 
-    term = new XTerm({
+    const mounted = new XTerm({
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: 13,
       lineHeight: 1.2,
@@ -65,61 +79,87 @@
       scrollback: 10000,
       theme: xtermTheme,
     });
+    const superseded = () => term !== mounted;
+    term = mounted;
+    mountedSessionId = sid;
+    if (endedSessionId === sid) endedSessionId = null;
 
-    term.open(containerEl);
+    mounted.attachCustomKeyEventHandler((e) => !isMenuOwnedKey(e));
+    fit = new FitAddon();
+    mounted.loadAddon(fit);
+    mounted.open(containerEl);
+    void document.fonts.ready.then(() => {
+      if (!disposed) applyResize();
+    });
 
     const { invoke } = await import("@tauri-apps/api/core");
     const { listen } = await import("@tauri-apps/api/event");
+    if (superseded()) return;
 
-    unlistenOutput = await listen<{ session_id: string; bytes: number[] }>(
-      "terminal-output",
-      (event) => {
-        if (event.payload.session_id !== sessionId) return;
-        term?.write(bytesToUint8Array(event.payload.bytes));
-      },
-    );
-    unlistenExit = await listen<{ session_id: string }>(
-      "terminal-exit",
-      (event) => {
-        if (event.payload.session_id !== sessionId) return;
-        term?.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
-      },
-    );
+    const drawn = createAckSender((bytes) => {
+      if (!superseded()) invoke("terminal_ack", { sessionId: sid, bytes }).catch(() => {});
+    });
+    const offOutput = await listen<{ session_id: string; bytes: number[] }>("terminal-output", (event) => {
+      if (event.payload.session_id !== sid) return;
+      const bytes = bytesToUint8Array(event.payload.bytes);
+      mounted.write(bytes, () => drawn(bytes.length));
+    });
+    if (superseded()) return offOutput();
+    unlistenOutput = offOutput;
+    const offExit = await listen<{ session_id: string }>("terminal-exit", (event) => {
+      if (event.payload.session_id !== sid) return;
+      mounted.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
+    });
+    if (superseded()) return offExit();
+    unlistenExit = offExit;
 
+    let started: { folder: string; checkout: string | null };
     try {
-      await invoke("terminal_spawn", { sessionId, cwd });
+      started = await invoke("terminal_spawn", { sessionId: sid });
     } catch (e) {
-      term.write(`\r\n\x1b[31mfailed to spawn shell: ${String(e)}\x1b[0m\r\n`);
+      mounted.write(`\r\n\x1b[31mfailed to spawn shell: ${asErError(e).message}\x1b[0m\r\n`);
       return;
     }
+    if (superseded()) {
+      if (mountedSessionId === sid) return;
+      const leave = endedSessionId === sid ? "terminal_close" : "terminal_detach";
+      return void invoke(leave, { sessionId: sid }).catch(() => {});
+    }
+    shell = started;
+    ptySender.reset();
 
     const encoder = new TextEncoder();
-    term.onData((data) => {
+    mounted.onData((data) => {
       const bytes = Array.from(encoder.encode(data));
-      invoke("terminal_write", { sessionId, bytes }).catch(() => {});
+      invoke("terminal_write", { sessionId: sid, bytes }).catch(() => {});
     });
 
     resizeObs = new ResizeObserver(() => applyResize());
     resizeObs.observe(containerEl);
-    mountedSessionId = sessionId;
     applyResize();
-    if (visible) term.focus();
+    if (visible) mounted.focus();
   }
 
   function applyResize() {
-    if (!term || !containerEl || !visible) return;
-    const rect = containerEl.getBoundingClientRect();
-    if (rect.height < CHAR_H * 2 || rect.width < CHAR_W * 4) return;
-    const cols = Math.max(20, Math.floor(rect.width / CHAR_W));
-    const rows = Math.max(4, Math.floor(rect.height / CHAR_H));
-    term.resize(cols, rows);
-    import("@tauri-apps/api/core")
-      .then(({ invoke }) => invoke("terminal_resize", { sessionId, rows, cols }))
-      .catch(() => {});
-    term.scrollToBottom();
+    if (!term || !fit || !containerEl || !visible) return;
+    const grid = clampGrid(fit.proposeDimensions());
+    if (!grid) return;
+    const buf = term.buffer.active;
+    const atBottom = buf.viewportY >= buf.baseY;
+    if (grid.cols !== term.cols || grid.rows !== term.rows) {
+      term.resize(grid.cols, grid.rows);
+    }
+    if (atBottom) term.scrollToBottom();
+    ptySender.push(grid);
+  }
+
+  async function detach(sid: string) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("terminal_detach", { sessionId: sid }).catch(() => {});
   }
 
   function disposeXterm() {
+    if (mountedSessionId) void detach(mountedSessionId);
     if (unlistenOutput) {
       unlistenOutput();
       unlistenOutput = null;
@@ -132,16 +172,21 @@
       resizeObs.disconnect();
       resizeObs = null;
     }
+    ptySender.cancel();
     if (term) {
       term.dispose();
       term = null;
     }
+    fit = null;
+    ptySender.reset();
     mountedSessionId = null;
+    shell = null;
   }
 
   async function killSession() {
     sessionEnded = true;
     const sid = mountedSessionId ?? sessionId;
+    endedSessionId = sid;
     disposeXterm();
     try {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -163,8 +208,8 @@
     if (mountedSessionId && mountedSessionId !== sid && term) {
       void disposeXterm();
     }
-    if (visible && containerEl && !term && !sessionEnded) {
-      void mountTerminal();
+    if (sid && visible && containerEl && !term && !sessionEnded) {
+      void mountTerminal(sid);
     }
   });
 
@@ -183,6 +228,7 @@
   });
 
   onDestroy(() => {
+    disposed = true;
     disposeXterm();
   });
 </script>
@@ -198,8 +244,13 @@
       role="tab"
       aria-selected="true"
     >
-      zsh <span class="text-muted">· {terminalRepoName(cwd)}</span>
+      zsh <span class="text-muted">· {terminalRepoName(shell?.folder ?? cwd)}</span>
     </span>
+    {#if shell?.checkout && shell.folder !== shell.checkout}
+      <span class="text-warning truncate px-2" role="status" title="{shell.folder} → {shell.checkout}">
+        Shell is in {shell.folder}, the branch is now in {shell.checkout}. End session to open one there.
+      </span>
+    {/if}
     <span class="mono text-[11px] text-fg-3 truncate px-2">{branch || "—"}</span>
     <button
       type="button"

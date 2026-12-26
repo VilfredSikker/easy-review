@@ -1,0 +1,479 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use er_agent::jobs::{JobSink, LocalJobSink};
+use er_agent::prompts::SETUP_TASK_KIND;
+use er_core::memory::{MemoryOrigin, MemorySource};
+use er_core::repo_profile::{RepoProfile, SetupStaleness, StaleFiles};
+use er_github::ports::Ports;
+use er_protocol::{self as wire, ErError, TaskJob};
+use er_store::kinds::memory::load_memory;
+use er_store::kinds::repo_profile::load_repo_profile;
+use er_store::kinds::risk_rules::load_risk_rules_artifact;
+use er_store::kinds::setup_dismissal::{load_setup_dismissal, record_setup_dismissal};
+use er_store::ArtifactStore;
+
+use super::{plan, short, SetupPlan, SetupRequest};
+use crate::repo_profile::{repo_setup_staleness, ProfileSource};
+use crate::tasks::{refused, TaskHooks, TaskHost};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupCheck {
+    Checking,
+    Unavailable { reason: String, detail: String },
+    Ready(Box<SetupFacts>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupFacts {
+    pub plan: SetupPlan,
+    pub staleness: SetupStaleness,
+    pub dismissed: bool,
+    pub summary: Option<wire::RepoSetupSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupRunState {
+    Running(String),
+    Done(String),
+    Failed { id: String, error: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoSetupState {
+    pub check: SetupCheck,
+    pub dismissed: bool,
+    pub run: Option<SetupRunState>,
+}
+
+type Changed = Arc<dyn Fn(u64) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct RepoSetups {
+    held: Arc<Mutex<Held>>,
+    ports: Ports,
+    changed: Changed,
+}
+
+#[derive(Default)]
+struct Held {
+    revision: u64,
+    repos: HashMap<String, RepoSetupState>,
+    checks: HashMap<String, u64>,
+}
+
+impl RepoSetups {
+    pub fn new(ports: Ports, changed: impl Fn(u64) + Send + Sync + 'static) -> Self {
+        Self {
+            held: Arc::default(),
+            ports,
+            changed: Arc::new(changed),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn moved(&self, mut held: MutexGuard<'_, Held>) {
+        held.revision += 1;
+        let revision = held.revision;
+        drop(held);
+        (self.changed)(revision);
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.lock().revision
+    }
+
+    pub fn roots(&self) -> Vec<String> {
+        self.lock().repos.keys().cloned().collect()
+    }
+
+    pub fn state(&self, root: &str) -> Option<RepoSetupState> {
+        self.lock().repos.get(root).cloned()
+    }
+
+    pub fn view(&self, root: &str) -> wire::RepoSetup {
+        view(root, self.state(root).as_ref())
+    }
+
+    pub fn check(&self, root: &str) {
+        if root.trim().is_empty() || self.lock().repos.contains_key(root) {
+            return;
+        }
+        self.recheck(root);
+    }
+
+    pub fn recheck(&self, root: &str) {
+        let mut held = self.lock();
+        let generation = {
+            let at = held.checks.entry(root.to_string()).or_default();
+            *at += 1;
+            *at
+        };
+        held.repos
+            .entry(root.to_string())
+            .and_modify(|state| state.check = SetupCheck::Checking)
+            .or_insert(RepoSetupState {
+                check: SetupCheck::Checking,
+                dismissed: false,
+                run: None,
+            });
+        self.moved(held);
+        let (setups, owned) = (self.clone(), root.to_string());
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let check = check_repo(&setups.ports, &owned);
+            setups.settle(&owned, generation, check);
+        });
+        if let Err(error) = spawned {
+            let check = SetupCheck::Unavailable {
+                reason: "could not start the setup check".into(),
+                detail: error.to_string(),
+            };
+            self.settle(root, generation, check);
+        }
+    }
+
+    fn settle(&self, root: &str, generation: u64, check: SetupCheck) {
+        let mut held = self.lock();
+        if held.checks.get(root) != Some(&generation) {
+            return;
+        }
+        let Some(state) = held.repos.get_mut(root) else {
+            return;
+        };
+        if let SetupCheck::Ready(facts) = &check {
+            state.dismissed |= facts.dismissed;
+        }
+        state.check = check;
+        self.moved(held);
+    }
+
+    pub fn dismiss(&self, root: &str) -> Result<(), ErError> {
+        let mut held = self.lock();
+        let Some(state) = held.repos.get_mut(root) else {
+            return Ok(());
+        };
+        if state.dismissed {
+            return Ok(());
+        }
+        state.dismissed = true;
+        let request = match &state.check {
+            SetupCheck::Ready(facts) => Some(facts.plan.request.clone()),
+            SetupCheck::Checking | SetupCheck::Unavailable { .. } => None,
+        };
+        self.moved(held);
+        let Some(request) = request else {
+            return Ok(());
+        };
+        record_setup_dismissal(&request.owner, &request.repo, &er_store::layout::store()).map_err(
+            |error| {
+                refused(format!(
+                    "Repo setup: \"Not now\" could not be saved, so the offer returns when er restarts: {error:#}"
+                ))
+            },
+        )
+    }
+
+    pub fn accept(&self, root: &str) {
+        let mut held = self.lock();
+        let Some(state) = held.repos.get_mut(root) else {
+            return;
+        };
+        if !matches!(
+            state.run,
+            Some(SetupRunState::Done(_) | SetupRunState::Failed { .. })
+        ) {
+            return;
+        }
+        state.run = None;
+        state.dismissed = true;
+        self.moved(held);
+    }
+
+    pub fn start(
+        &self,
+        root: &str,
+        commit: &str,
+        host: &TaskHost,
+        hooks: &TaskHooks,
+    ) -> Result<String, ErError> {
+        self.start_with(root, commit, host, hooks, Arc::new(LocalJobSink))
+    }
+
+    pub(crate) fn start_with(
+        &self,
+        root: &str,
+        commit: &str,
+        host: &TaskHost,
+        hooks: &TaskHooks,
+        sink: Arc<dyn JobSink>,
+    ) -> Result<String, ErError> {
+        let (request, oid) = self.request(root)?;
+        if commit.is_empty() || (commit != oid && commit != short(&oid)) {
+            self.recheck(root);
+            return Err(refused(
+                "Repo setup: the plan changed; look again before starting",
+            ));
+        }
+        let id = super::start_with(host, hooks, request, Some(oid), sink)?;
+        let mut held = self.lock();
+        if let Some(state) = held.repos.get_mut(root) {
+            state.run = Some(SetupRunState::Running(id.clone()));
+            state.dismissed = true;
+        }
+        self.moved(held);
+        self.tasks_moved(&host.rows());
+        Ok(id)
+    }
+
+    pub fn offers(&self, root: &str) -> bool {
+        let held = self.lock();
+        held.repos
+            .get(root)
+            .is_some_and(|state| match (&state.run, &state.check) {
+                (None, SetupCheck::Ready(facts)) => {
+                    !state.dismissed && !matches!(facts.staleness, SetupStaleness::Current)
+                }
+                _ => false,
+            })
+    }
+
+    fn request(&self, root: &str) -> Result<(SetupRequest, String), ErError> {
+        let held = self.lock();
+        let state = held.repos.get(root);
+        match state.map(|state| (&state.check, &state.run)) {
+            Some((_, Some(SetupRunState::Running(_)))) => {
+                Err(refused("Repo setup is already running for this repository"))
+            }
+            Some((SetupCheck::Ready(facts), _)) => {
+                Ok((facts.plan.request.clone(), facts.plan.commit.clone()))
+            }
+            Some((SetupCheck::Unavailable { detail, .. }, _)) => {
+                Err(refused(format!("Repo setup is not available: {detail}")))
+            }
+            Some((SetupCheck::Checking, _)) | None => Err(refused(
+                "Repo setup is still checking this repository; try again in a moment",
+            )),
+        }
+    }
+
+    pub fn tasks_moved(&self, rows: &[TaskJob]) {
+        let mut finished = Vec::new();
+        let mut held = self.lock();
+        for (root, state) in &mut held.repos {
+            let Some(SetupRunState::Running(id)) = &state.run else {
+                continue;
+            };
+            let row = rows
+                .iter()
+                .find(|row| &row.id == id && row.kind == SETUP_TASK_KIND);
+            let next = match row.map(|row| (row.status.as_str(), row.error.clone())) {
+                Some(("done", _)) => SetupRunState::Done(id.clone()),
+                Some(("failed" | "cancelled", error)) => SetupRunState::Failed {
+                    id: id.clone(),
+                    error: error.unwrap_or_else(|| "the setup task stopped".into()),
+                },
+                Some(_) => continue,
+                None => SetupRunState::Failed {
+                    id: id.clone(),
+                    error: "the setup task ended before it reported".into(),
+                },
+            };
+            state.run = Some(next);
+            finished.push(root.clone());
+        }
+        if finished.is_empty() {
+            return;
+        }
+        self.moved(held);
+        for root in finished {
+            self.recheck(&root);
+        }
+    }
+}
+
+pub fn check_repo(ports: &Ports, root: &str) -> SetupCheck {
+    match facts(ports, root) {
+        Ok(facts) => SetupCheck::Ready(Box::new(facts)),
+        Err(error) => SetupCheck::Unavailable {
+            reason: error.to_string(),
+            detail: format!("{error:#}"),
+        },
+    }
+}
+
+fn facts(ports: &Ports, root: &str) -> anyhow::Result<SetupFacts> {
+    let plan = plan(ports, root)?;
+    let store = er_store::layout::store();
+    let request = &plan.request;
+    let staleness = repo_setup_staleness(
+        &*ports.git,
+        &store,
+        &ProfileSource {
+            repo_root: &request.repo_root,
+            rev: &plan.commit,
+            owner: &request.owner,
+            repo: &request.repo,
+        },
+    )?;
+    let summary = load_repo_profile(&request.owner, &request.repo, &store)
+        .map(|profile| summary(ports, &store, request, &profile));
+    let dismissed = load_setup_dismissal(&request.owner, &request.repo, &store).is_some();
+    Ok(SetupFacts {
+        plan,
+        staleness,
+        dismissed,
+        summary,
+    })
+}
+
+fn summary(
+    ports: &Ports,
+    store: &ArtifactStore,
+    request: &SetupRequest,
+    profile: &RepoProfile,
+) -> wire::RepoSetupSummary {
+    let memory = load_memory(&request.owner, &request.repo, store)
+        .map(|memory| memory.entries)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| entry.source == MemorySource::Setup)
+        .map(|entry| {
+            let (file, rule_key) = match entry.origin {
+                MemoryOrigin::Setup { file, rule_key, .. } => (file, rule_key),
+                _ => (String::new(), String::new()),
+            };
+            wire::RepoSetupMemory {
+                file,
+                rule_key,
+                text: entry.text,
+                enabled: entry.enabled,
+            }
+        })
+        .collect();
+    let rules_key = er_git::slug::rules_key(&*ports.git, &request.repo_root, None);
+    let table = load_risk_rules_artifact(&rules_key, store).map(|held| held.table);
+    let commands = |commands: &[er_core::repo_profile::ProfileCommand]| {
+        commands.iter().map(|c| c.command.clone()).collect()
+    };
+    wire::RepoSetupSummary {
+        languages: profile.languages.clone(),
+        frameworks: profile.frameworks.clone(),
+        build_commands: commands(&profile.build_commands),
+        test_commands: commands(&profile.test_commands),
+        instruction_files: profile
+            .instruction_files
+            .iter()
+            .map(|file| file.path.clone())
+            .collect(),
+        memory,
+        risk_default: table.as_ref().and_then(|table| table.default.clone()),
+        risk_rules: table
+            .map(|table| {
+                table
+                    .rules
+                    .into_iter()
+                    .map(|(pattern, rule)| wire::RepoSetupRiskRule {
+                        pattern,
+                        tier: rule.tier,
+                        label: rule.label,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        rules_key,
+    }
+}
+
+pub fn view(root: &str, state: Option<&RepoSetupState>) -> wire::RepoSetup {
+    let Some(state) = state else {
+        return wire::RepoSetup {
+            root: root.to_string(),
+            ..wire::RepoSetup::default()
+        };
+    };
+    let facts = match &state.check {
+        SetupCheck::Ready(facts) => Some(&**facts),
+        SetupCheck::Checking | SetupCheck::Unavailable { .. } => None,
+    };
+    let (status, reason, detail, task_id) = status_of(state);
+    let offer = offered(status, state.dismissed);
+    wire::RepoSetup {
+        root: root.to_string(),
+        status,
+        reason,
+        detail,
+        offer,
+        plan: facts.map(plan_wire),
+        task_id,
+        summary: facts.and_then(|facts| facts.summary.clone()),
+    }
+}
+
+type StatusOf = (
+    wire::RepoSetupStatus,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+fn status_of(state: &RepoSetupState) -> StatusOf {
+    use wire::RepoSetupStatus as S;
+    match (&state.run, &state.check) {
+        (Some(SetupRunState::Running(id)), _) => (S::Running, None, None, Some(id.clone())),
+        (Some(SetupRunState::Done(id)), _) => (S::Done, None, None, Some(id.clone())),
+        (Some(SetupRunState::Failed { id, error }), _) => {
+            (S::Failed, Some(error.clone()), None, Some(id.clone()))
+        }
+        (None, SetupCheck::Checking) => (S::Checking, None, None, None),
+        (None, SetupCheck::Unavailable { reason, detail }) => (
+            S::Unavailable,
+            Some(reason.clone()),
+            Some(detail.clone()),
+            None,
+        ),
+        (None, SetupCheck::Ready(facts)) => (
+            match facts.staleness {
+                SetupStaleness::NeverSetUp => S::NeverSetUp,
+                SetupStaleness::Stale(_) => S::Stale,
+                SetupStaleness::Current => S::Current,
+            },
+            None,
+            None,
+            None,
+        ),
+    }
+}
+
+fn offered(status: wire::RepoSetupStatus, dismissed: bool) -> bool {
+    !dismissed
+        && matches!(
+            status,
+            wire::RepoSetupStatus::NeverSetUp | wire::RepoSetupStatus::Stale
+        )
+}
+
+fn plan_wire(facts: &SetupFacts) -> wire::RepoSetupPlan {
+    let plan = &facts.plan;
+    let stale = match &facts.staleness {
+        SetupStaleness::Stale(stale) => stale.clone(),
+        SetupStaleness::NeverSetUp | SetupStaleness::Current => StaleFiles::default(),
+    };
+    wire::RepoSetupPlan {
+        repo: plan.request.name(),
+        default_branch: plan.request.default_branch.clone(),
+        commit: short(&plan.commit).to_string(),
+        agent_calls: u32::try_from(plan.agent_calls()).unwrap_or(u32::MAX),
+        instruction_files: plan.instruction_files.clone(),
+        left_out: plan.left_out.clone(),
+        added: stale.added,
+        changed: stale.changed,
+        removed: stale.removed,
+        unchanged: plan.unchanged,
+    }
+}
+
+#[cfg(test)]
+mod tests;

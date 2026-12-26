@@ -6,10 +6,11 @@ use ratatui::{
 };
 
 use super::styles;
-use er_engine::app::{DirEntry, HubAction, HubItem, HubKind, OverlayData, Worktree};
+use crate::screen::view::{DirEntry, HubItem, HubKind, OverlayData};
+use er_service::front_end::git::Worktree;
 
-/// Render the active overlay on top of the main UI
-/// Note: ConfigHub overlay is rendered separately in ui/mod.rs since it needs App access.
+/// Render the active overlay on top of the main UI. The Config hub is drawn
+/// in `ui/mod.rs`.
 pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
     match overlay {
         OverlayData::WorktreePicker {
@@ -60,6 +61,13 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
                 *selected,
             );
         }
+        OverlayData::RepoSetup {
+            setup,
+            pane,
+            progress,
+            scroll,
+            auto,
+        } => super::setup::render(f, area, setup, *pane, progress, *scroll, *auto),
         OverlayData::ReviewFlowProgress {
             er_dir,
             flow,
@@ -93,8 +101,8 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
                 .collect();
             let detail = results.findings.get(selected).map(|finding| {
                 let verdict = match &finding.verdict {
-                    er_engine::arena::Verdict::Kept => "Kept",
-                    er_engine::arena::Verdict::Escalated => "Escalated",
+                    er_service::front_end::arena::Verdict::Kept => "Kept",
+                    er_service::front_end::arena::Verdict::Escalated => "Escalated",
                     _ => "Not eligible",
                 };
                 ReviewFlowOverlayDetail {
@@ -131,7 +139,6 @@ fn render_worktree_picker(f: &mut Frame, area: Rect, worktrees: &[Worktree], sel
     let popup_width = 70u16.min(area.width.saturating_sub(6));
     let popup = centered_rect(popup_width, popup_height, area);
 
-    // Clear backdrop
     f.render_widget(Clear, popup);
 
     let items: Vec<ListItem> = worktrees
@@ -307,7 +314,7 @@ fn render_filter_history(
     selected: usize,
     preset_count: usize,
 ) {
-    use er_engine::app::filter::FILTER_PRESETS;
+    use er_service::front_end::filter::FILTER_PRESETS;
 
     let separator_lines = if !history.is_empty() { 1 } else { 0 };
     let total_rows = preset_count + separator_lines + history.len();
@@ -321,7 +328,6 @@ fn render_filter_history(
 
     let mut items: Vec<ListItem> = Vec::new();
 
-    // Presets section
     for (idx, preset) in FILTER_PRESETS.iter().enumerate().take(preset_count) {
         let is_sel = idx == selected;
         let marker = if is_sel { "▶ " } else { "  " };
@@ -355,7 +361,6 @@ fn render_filter_history(
         items.push(ListItem::new(line).style(style));
     }
 
-    // Separator + history section
     if !history.is_empty() {
         items.push(
             ListItem::new(Line::from(Span::styled(
@@ -408,7 +413,6 @@ fn render_filter_history(
     f.render_widget(list, popup);
 }
 
-// Use the shared centered_rect from utils (deduplicated from overlay + settings)
 use super::utils::{centered_rect, word_wrap};
 
 fn render_modal_hub(
@@ -421,7 +425,7 @@ fn render_modal_hub(
 ) {
     // For Help hub, use wider popup to fit descriptions
     let is_help = kind == HubKind::Help;
-    let popup_width = if is_help {
+    let popup_width = if is_help || kind == HubKind::Memory {
         70u16.min(area.width.saturating_sub(6))
     } else {
         55u16.min(area.width.saturating_sub(6))
@@ -443,6 +447,7 @@ fn render_modal_hub(
         HubKind::Help => styles::CYAN(),
         HubKind::Open => styles::BLUE(),
         HubKind::Copy => styles::CYAN(),
+        HubKind::Memory => styles::PURPLE(),
     };
 
     let list_items: Vec<ListItem> = items
@@ -450,7 +455,6 @@ fn render_modal_hub(
         .enumerate()
         .map(|(idx, item)| {
             if item.is_header {
-                // Section header: rendered as dimmed label
                 return ListItem::new(Line::from(Span::styled(
                     &item.label,
                     ratatui::style::Style::default()
@@ -476,7 +480,6 @@ fn render_modal_hub(
                 Span::styled(&item.label, label_style),
             ];
 
-            // For Help hub, show description inline after the label
             if is_help && !item.description.is_empty() {
                 // Pad label to align descriptions
                 let pad = 12usize.saturating_sub(item.label.len());
@@ -486,7 +489,6 @@ fn render_modal_hub(
                     ratatui::style::Style::default().fg(styles::DIM()),
                 ));
             } else {
-                // For action hubs, show hint right-aligned and description dimmed
                 if !item.hint.is_empty() {
                     spans.push(Span::styled(
                         format!("  [{}]", item.hint),
@@ -513,11 +515,11 @@ fn render_modal_hub(
 
     // Rows with a secondary action advertise it (stacked PRs: `b` opens the PR
     // on GitHub, Enter opens it for review).
-    let has_secondary = items
-        .iter()
-        .any(|item| item.enabled && matches!(item.action, HubAction::OpenStackPr { .. }));
+    let has_secondary = items.iter().any(|item| item.enabled && item.opens_stack_pr);
     let close_hint = if is_help {
         "Esc=close"
+    } else if kind == HubKind::Memory {
+        "Space=on/off, e=edit, a=add, d=delete, Esc=close"
     } else if has_secondary {
         "Enter=review, b=browser, Esc=close"
     } else {
@@ -647,7 +649,7 @@ fn render_review_flow_progress(
     f: &mut Frame,
     area: Rect,
     er_dir: &str,
-    flow: &er_engine::ai::review_flow::ReviewFlow,
+    flow: &er_service::front_end::ai::review_flow::ReviewFlow,
     selected: usize,
     detail_scroll: usize,
 ) {
@@ -657,8 +659,18 @@ fn render_review_flow_progress(
         area,
     );
     f.render_widget(Clear, popup);
+    let title = if matches!(
+        flow.state,
+        er_service::front_end::ai::review_flow::FlowState::Interrupted { .. }
+    ) {
+        " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · r re-run unfinished · Esc close "
+    } else if flow.verdicts_save_error.is_some() {
+        " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · s save verdicts · Esc close "
+    } else {
+        " REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · Esc close "
+    };
     let block = Block::default()
-        .title(" REVIEW TASKS · ↑↓ select · PgUp/PgDn detail · Esc close ")
+        .title(title)
         .borders(Borders::ALL)
         .style(ratatui::style::Style::default().bg(styles::PANEL()));
     let inner = block.inner(popup);
@@ -696,6 +708,9 @@ fn render_review_flow_progress(
         &mut list_state,
     );
     let mut detail = vec![format!("Bucket {er_dir}"), format!("Flow {:?}", flow.state)];
+    if let Some(error) = &flow.verdicts_save_error {
+        detail.push(format!("Verdicts not saved: {error} · s saves them again"));
+    }
     if let Some(task) = flow.tasks.get(selected) {
         detail.extend([
             task.label.clone(),
@@ -1109,7 +1124,8 @@ mod review_flow_results_tests {
 #[cfg(test)]
 mod review_progress_tests {
     use super::*;
-    use er_engine::ai::review_flow::*;
+    use er_core::review_flow::*;
+    use er_service::test_support::er_core;
     use ratatui::{backend::TestBackend, Terminal};
 
     #[test]
@@ -1132,8 +1148,8 @@ mod review_progress_tests {
             total_rounds: Some(3),
         });
         let mut overlay = OverlayData::ReviewFlowProgress {
-            er_dir: "/captured/bucket".into(),
-            flow: Box::new(flow),
+            er_dir: "/captured/bucket",
+            flow: &flow,
             selected: 0,
             detail_scroll: 0,
         };
@@ -1171,5 +1187,30 @@ mod review_progress_tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(text.contains("ERROR TAIL"));
+    }
+
+    #[test]
+    fn review_progress_offers_to_save_unsaved_verdicts() {
+        let mut flow = ReviewFlow::new("captured");
+        flow.verdicts_save_error = Some("disk full".into());
+        let overlay = OverlayData::ReviewFlowProgress {
+            er_dir: "/captured/bucket",
+            flow: &flow,
+            selected: 0,
+            detail_scroll: 0,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal
+            .draw(|frame| render_overlay(frame, frame.area(), &overlay))
+            .unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(text.contains("s save verdicts"));
+        assert!(text.contains("Verdicts not saved: disk full"));
     }
 }

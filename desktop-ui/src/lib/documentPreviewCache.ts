@@ -1,5 +1,5 @@
-import type { AppSnapshot, FileSnapshot } from './types';
-import type { TabSummary } from './types';
+import type { PageView, FileView } from './pageTypes';
+import type { TabSummary } from './pageTypes';
 
 /** How a document file shows in the diff. `side` keeps the raw rows and renders the document beside them. */
 export type DocumentViewMode = 'raw' | 'preview' | 'side';
@@ -11,21 +11,21 @@ export class DocumentPreviewCache {
   private choices = new Map<string, Map<string, Exclude<DocumentViewMode, 'raw'>>>();
   private documents = new Map<string, PreviewState>();
   private pending = new Map<string, { token: object; result: Promise<PreviewState | null> }>();
-  private current: AppSnapshot | null = null;
+  private current: PageView | null = null;
   constructor(private loader: PreviewLoader, private changed: () => void = () => {}) {}
 
   private reviewKey(tab: TabSummary): string {
     return JSON.stringify([tab.repo_root, tab.remote, tab.kind, tab.pr_number == null ? tab.branch : null, tab.pr_number]);
   }
-  private activeReviewKey(snap: AppSnapshot): string {
+  private activeReviewKey(snap: PageView): string {
     const tab = snap.tabs.find(t => t.is_active) ?? snap.tabs[snap.active_tab];
     return tab ? this.reviewKey(tab) : '';
   }
 
-  private choiceKey(snap: AppSnapshot): string {
+  private choiceKey(snap: PageView): string {
     return `${this.activeReviewKey(snap)}\0${snap.mode}\0${snap.selected_commit_sha ?? ''}`;
   }
-  sync(snap: AppSnapshot | null): void {
+  sync(snap: PageView | null): void {
     if (!snap || !this.current || snap.preview_context_key !== this.current.preview_context_key ||
         this.choiceKey(snap) !== this.choiceKey(this.current)) {
       for (const key of this.pending.keys()) {
@@ -40,29 +40,29 @@ export class DocumentPreviewCache {
     }
     if (!snap || open.size === 0) { this.documents.clear(); this.pending.clear(); }
   }
-  paths(snap: AppSnapshot | null): ReadonlySet<string> { return this.pathsIn(snap, 'preview'); }
-  sidePaths(snap: AppSnapshot | null): ReadonlySet<string> { return this.pathsIn(snap, 'side'); }
-  private pathsIn(snap: AppSnapshot | null, mode: DocumentViewMode): ReadonlySet<string> {
+  paths(snap: PageView | null): ReadonlySet<string> { return this.pathsIn(snap, 'preview'); }
+  sidePaths(snap: PageView | null): ReadonlySet<string> { return this.pathsIn(snap, 'side'); }
+  private pathsIn(snap: PageView | null, mode: DocumentViewMode): ReadonlySet<string> {
     const modes = snap ? this.choices.get(this.choiceKey(snap)) : undefined;
     return new Set([...modes ?? []].filter(([, m]) => m === mode).map(([path]) => path));
   }
-  setMode(snap: AppSnapshot, path: string, mode: DocumentViewMode): void {
+  setMode(snap: PageView, path: string, mode: DocumentViewMode): void {
     const key = this.choiceKey(snap);
     const modes = new Map(this.choices.get(key));
     if (mode === 'raw') modes.delete(path); else modes.set(path, mode);
     this.choices.set(key, modes);
     this.changed();
   }
-  ensureRaw(snap: AppSnapshot, path: string): boolean {
+  ensureRaw(snap: PageView, path: string): boolean {
     if (!this.paths(snap).has(path)) return false;
     this.setMode(snap, path, 'raw');
     return true;
   }
-  requestKey(snap: AppSnapshot, file: FileSnapshot): string {
+  requestKey(snap: PageView, file: FileView): string {
     return JSON.stringify([this.choiceKey(snap), snap.preview_context_key, file.path, file.preview_key]);
   }
   state(key: string): PreviewState { return this.documents.get(key) ?? { status: 'loading' }; }
-  load(snap: AppSnapshot, file: FileSnapshot, retry = false): Promise<PreviewState | null> {
+  load(snap: PageView, file: FileView, retry = false): Promise<PreviewState | null> {
     const key = file.preview_key;
     const context = snap.preview_context_key;
     if (!key || !context) return Promise.resolve(null);
@@ -79,7 +79,7 @@ export class DocumentPreviewCache {
     this.changed();
     return result;
   }
-  private async read(snap: AppSnapshot, file: FileSnapshot, token: object, key: string, context: string): Promise<PreviewState | null> {
+  private async read(snap: PageView, file: FileView, token: object, key: string, context: string): Promise<PreviewState | null> {
     try {
       const result = await this.loader(file.path, context);
       if (!this.accepts(snap, file, token)) return null;
@@ -102,7 +102,7 @@ export class DocumentPreviewCache {
       this.changed();
     }
   }
-  private accepts(snap: AppSnapshot, file: FileSnapshot, token: object): boolean {
+  private accepts(snap: PageView, file: FileView, token: object): boolean {
     return this.current !== null && this.pending.get(file.preview_key ?? '')?.token === token &&
       this.current?.preview_context_key === snap.preview_context_key &&
       this.choiceKey(this.current) === this.choiceKey(snap) &&

@@ -1,5 +1,6 @@
 import type { HunkHighlight } from "./highlightCache";
-import type { FileSnapshot, LineSnapshot, SpanSnapshot } from "./types";
+import { isLongLine } from "./lineWrap";
+import type { FileView, Line, SpanView } from "./pageTypes";
 
 interface LineRef {
   hunkIdx: number;
@@ -11,8 +12,7 @@ interface HighlightSide {
   refs: LineRef[];
 }
 
-/** Build new-file and old-file stitch buffers (skip opposite-side lines). */
-export function buildHighlightSides(file: FileSnapshot): {
+export function buildHighlightSides(file: FileView): {
   newSide: HighlightSide;
   oldSide: HighlightSide;
 } {
@@ -25,12 +25,13 @@ export function buildHighlightSides(file: FileSnapshot): {
       const line = hunk.lines[lineIdx];
       if (line.kind === "fold") continue;
       const ref = { hunkIdx, lineIdx };
+      const text = isLongLine(line.text) ? "" : line.text;
       if (line.kind !== "del") {
-        newSide.texts.push(line.text);
+        newSide.texts.push(text);
         newSide.refs.push(ref);
       }
       if (line.kind !== "add") {
-        oldSide.texts.push(line.text);
+        oldSide.texts.push(text);
         oldSide.refs.push(ref);
       }
     }
@@ -39,15 +40,14 @@ export function buildHighlightSides(file: FileSnapshot): {
   return { newSide, oldSide };
 }
 
-/** Map per-side highlight output back onto diff hunk line indices. */
 export function spansToHunksFromSides(
-  file: FileSnapshot,
+  file: FileView,
   newSide: HighlightSide,
-  newSpans: SpanSnapshot[][],
+  newSpans: SpanView[][],
   oldSide: HighlightSide,
-  oldSpans: SpanSnapshot[][],
+  oldSpans: SpanView[][],
 ): HunkHighlight[] {
-  const byLine = new Map<string, SpanSnapshot[]>();
+  const byLine = new Map<string, SpanView[]>();
 
   for (let i = 0; i < newSide.refs.length; i++) {
     const { hunkIdx, lineIdx } = newSide.refs[i];
@@ -68,24 +68,22 @@ export function spansToHunksFromSides(
   return file.hunks.map((hunk, hunk_index) => ({
     hunk_index,
     lines: hunk.lines.map((line, lineIdx) => {
-      if (line.kind === "fold") return [] as SpanSnapshot[];
+      if (line.kind === "fold") return [] as SpanView[];
       return byLine.get(`${hunk_index}:${lineIdx}`) ?? [];
     }),
   }));
 }
 
-/** True when span snapshots include at least one token color. */
-export function hasColoredSyntaxSpans(spans: SpanSnapshot[] | undefined): boolean {
+export function hasColoredSyntaxSpans(spans: SpanView[] | undefined): boolean {
   return spans?.some((s) => s.color) ?? false;
 }
 
-/** True when a line has no usable syntax colors (for re-apply after poll). */
-export function lineNeedsSyntaxSpans(line: LineSnapshot): boolean {
+export function lineNeedsSyntaxSpans(line: Line): boolean {
   if (line.kind === "fold") return false;
   return !hasColoredSyntaxSpans(line.spans);
 }
 
-export function fileNeedsSyntaxSpans(file: FileSnapshot): boolean {
+export function fileNeedsSyntaxSpans(file: FileView): boolean {
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
       if (lineNeedsSyntaxSpans(line)) return true;
@@ -94,8 +92,7 @@ export function fileNeedsSyntaxSpans(file: FileSnapshot): boolean {
   return false;
 }
 
-/** True when at least one non-fold line has a colored syntax span. */
-export function fileHasColoredSpans(file: FileSnapshot): boolean {
+export function fileHasColoredSpans(file: FileView): boolean {
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
       if (line.kind === "fold") continue;
@@ -105,7 +102,7 @@ export function fileHasColoredSpans(file: FileSnapshot): boolean {
   return false;
 }
 
-export function fileHasDeletions(file: FileSnapshot): boolean {
+export function fileHasDeletions(file: FileView): boolean {
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
       if (line.kind === "del") return true;
@@ -114,10 +111,9 @@ export function fileHasDeletions(file: FileSnapshot): boolean {
   return false;
 }
 
-/** Shallow equality for syntax span arrays (text + color per token). */
 export function syntaxSpansEqual(
-  a: SpanSnapshot[] | undefined,
-  b: SpanSnapshot[] | undefined,
+  a: SpanView[] | undefined,
+  b: SpanView[] | undefined,
 ): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
@@ -127,10 +123,7 @@ export function syntaxSpansEqual(
   return true;
 }
 
-/**
- * True when cached hunks would add colored spans to at least one line that lacks them.
- */
-export function cacheWouldImproveFile(file: FileSnapshot, hunks: HunkHighlight[]): boolean {
+export function cacheWouldImproveFile(file: FileView, hunks: HunkHighlight[]): boolean {
   for (const hh of hunks) {
     const hunk = file.hunks[hh.hunk_index];
     if (!hunk) continue;
@@ -146,12 +139,8 @@ export function cacheWouldImproveFile(file: FileSnapshot, hunks: HunkHighlight[]
   return false;
 }
 
-/**
- * Apply highlight hunks to a live file only when at least one line gains new colored spans.
- * Returns false without mutating `file.hunks` when nothing would change.
- */
-export function applyHunkSpansIfChanged(file: FileSnapshot, hunks: HunkHighlight[]): boolean {
-  const spansByHunkIdx = new Map<number, SpanSnapshot[][]>();
+export function withHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]): FileView | null {
+  const spansByHunkIdx = new Map<number, SpanView[][]>();
   for (const hh of hunks) spansByHunkIdx.set(hh.hunk_index, hh.lines);
 
   let any = false;
@@ -173,9 +162,8 @@ export function applyHunkSpansIfChanged(file: FileSnapshot, hunks: HunkHighlight
     return { ...hunk, lines: newLines };
   });
 
-  if (!any) return false;
-  file.hunks = newHunks;
-  return true;
+  if (!any) return null;
+  return { ...file, hunks: newHunks };
 }
 
 /**
@@ -184,7 +172,7 @@ export function applyHunkSpansIfChanged(file: FileSnapshot, hunks: HunkHighlight
  * applied-key may still be set — do not skip in that case.
  */
 export function shouldSkipHighlightApply(
-  file: FileSnapshot,
+  file: FileView,
   spanKeyAlreadyApplied: boolean,
 ): boolean {
   return spanKeyAlreadyApplied && !fileNeedsSyntaxSpans(file);

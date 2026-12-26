@@ -1,0 +1,68 @@
+# er Map rules a reader would otherwise "fix"
+
+_Area: tooling._
+
+The er Map extractor and page scripts in `tools/er-arch-map` carried their reasons as comments (ADR 0076). The ones a competent reader would get wrong without them are recorded here; the release-by-release history stays in `tools/er-arch-map/NOTES.md`. The extractor writes facts and the page labels patterns from them, so most of these rules decide what counts as a fact.
+
+## Extractor: what counts as tooling, test or generated
+
+- A `scripts/`, `tools/`, `tooling/`, `ci/` or `docs/` folder is build tooling only when no `src/` folder sits above it. Under `src/` the name is the code's own word (an MCP server's `tools/`) and production code imports it. Code under `docs/` is run by hand or by an agent, never shipped.
+- Test-support names (`*-test-helpers.*`, `*-mocks.*`, harnesses, fixtures, stories, mock folders) are checked after the tooling folders, so a mocks generator under `scripts/` stays tooling.
+- A folder a shell script wipes and recreates (`rm -rf "$out"; mkdir -p "$out"`) holds generated files.
+- A crate a justfile or Makefile runs from a build, lint or quality step is tooling unless another crate depends on it at run time; with `--bin`, only that binary is.
+- Every edge from a categorised file counts as non-functional, so a wrong category on an importer makes everything it imports look test-only.
+- A file a `package.json` script names is an entry point, and tooling only when a runner word runs it from a build, generate or seed step; a file handed to a bundler or linter is product code.
+- `dist`, `build`, `out`, `target` and `vendor` are build output only directly under the repo root or a folder with a manifest, and `env`/`venv` only when they hold `pyvenv.cfg`. Deeper down the name is the code's own word (`src/build/`), so skipping it everywhere dropped real source. A manifest inside one of these folders does not make it a package root, so a root `build/` with its own `package.json` is still skipped: build tools write manifests into their output.
+- `tasks.py` is tooling only when it imports invoke: Celery names its production task modules `tasks.py`. `app.config.*` is runtime configuration (Nuxt, Angular), not a build config.
+- A shell script's relative paths resolve from the folder it is run from, taken as the repo root, and then from its own folder, because the caller is unknown; a script that `cd`s to its own folder uses only that.
+
+## Extractor: Rust
+
+- A cfg builds an item only for tests when it is `cfg(test)`, a feature named for tests, an `any(...)` of those, or an `all(...)` with one of them. `not(test)` and `any(unix, test)` are also built outside tests, so they are not test code.
+- The cfg text is read from the original source, because the code copy blanks the feature name.
+- A module declared inside test code is test code, and so is everything it declares in turn.
+- A name another crate re-exports counts against the crate named in the path, and where it is defined is kept apart, so a re-export does not hide the real dependency.
+- A call, constructor or macro (`ureq::get(`, `reqwest::Client::new()`) reaches the network; a type only names it and counts once if the file has no call, because a client handed in still sends.
+- A module the file declares (`pub mod config;`) is in scope by its bare name, so `use config::X` means `self::config`.
+- Line positions come from line starts built once per file; slicing per match made large files quadratic.
+- Other crates import a crate's library, never its binary, so when a crate has both `lib.rs` and `main.rs` its root module is `lib.rs`. A crate root (`lib.rs`, `main.rs`, a `bin` target) declares its modules from its own folder, unlike any other file.
+
+## Extractor: JS, Python and Go
+
+- A call is code: `A["fetch() retries"]` in a string is not a request, so detection runs on the original line (strings intact, the URL is often on the next line) but only where the comment-free text still has code. A line that declares a method named like a network call (`private async fetch(key) {`) is not a call.
+- An `import()` in a type position followed by `.Name` names a type; only `.then(` loads a module.
+- `.from('table')` and `.rpc('fn')` mean a database only when a `package.json` depends on `@supabase/*`, and, when the repo has SQL, only for a name a `CREATE` declares. Importing the SDK's types calls nothing.
+- A literal same-origin URL reaches the app's own server, not an outside system, and is recorded as an ipc call to the route's `+server` or the page's form actions. A helper counts as same-origin when it returns a literal path, or passes a literal argument through a base that is `''`. A fetched name that is an alias, a parameter or a Svelte prop is followed to the values passed in.
+- A web UI string naming a Tauri command is called by the file that calls `invoke()`, or by the file whose function calls `invoke()` with its parameter when it goes through a wrapper. A name passed to a logger, a label, a comparison, a type union, or held as a member of an array, Set or object literal calls nothing.
+- A JS or TS file named by a path string in non-test code is an entry point, as a deploy script naming an edge function is. Config files, import specifiers, glob patterns and non-JS targets are skipped; a Rust file must still be declared by a `mod`.
+- A name counts as mentioned only as a whole word (`[\w$-]` on neither side), found by splitting each file into words once and looking them up in a set. One pattern with hundreds of alternatives is fast in one JavaScript engine and slow in another.
+- A package a pyproject builds as a library is public: anything outside the repo may import any of its modules. A dotted module path in a string loads it, and a package's `__init__.py` runs whenever a module under it does.
+- Go compiles every file of a package together, so one used file keeps the package's other files alive.
+
+## Extractor: change
+
+- A `--base` with no merge base with HEAD computes no change. Falling back to the base tip, as a shallow clone forces, counts the base branch's newer work as this change.
+- A dependency is added only when the base had none and removed only when the head has none; a reference that grew or shrank is neither.
+
+## Extractor: parts and draft model
+
+- The most specific matching pattern wins (an exact path over a glob, a longer fixed prefix over a shorter one), so a part listed after a broader one still gets its files; model order breaks ties.
+- The draft lists the deepest paths first, because the first part that matches a file takes it: `pkgs/a/**` must come before `pkgs/**`.
+- A SvelteKit route group keeps its parentheses apart from a same-named folder: `src/routes/(auth)` becomes `src·routes·auth-group`.
+- A unit is a part whose root folder ships on its own (its own manifest or Dockerfile), so folding it into another part is not a code move.
+- Type-only references (`import type`, `{ type X }`) are counted per edge as `typeRefs`.
+
+## er Map page
+
+- A design is stored as a diff against the map, by part id and layer name, so it survives a re-import. Anything the design names that the new import no longer has is counted as stale rather than silently misapplied. Suggestions in `versions.js` are stored the same way and drawn against the design.
+- A request (kind `m`) crosses a process boundary and imports nothing, so like an event it cannot point up. An edge the model allows on purpose (an exception, a project rule) is not an extra door.
+- A reference that follows the declared layers and rules needs no front door. Parts each used by at least 40% of the others are the shared base (utils, types, constants), which every part may use directly, so a facade in front of them adds nothing.
+- The Drawing keeps every exception, everything designed, every arrow to an outside system and each part's two strongest dependencies; it merges A→B and B→A into one two-headed arrow only when neither is an exception or designed.
+- Double-clicks are detected on pointer-down, because the first click redraws the canvas and the browser never sees two clicks on one element.
+- A pattern library entry's diagram is data (`dg`) so the library and the builder draw from one spec: `rows` are layer names top to bottom, `n` is `[id, label, row, x (0..1), kind]`. Roles are `[key, label, many]` and rules are `no`, `only`, `has`, `noup` or `acyclic`, which is what makes a pattern checkable once placed on real parts.
+- `patterns.js` depends on `pattern-lib.js` and on the globals `er-map.html` defines, so the page loads them in that order.
+
+## Page tests
+
+- `data.js` holds the built-in snapshots and is not committed, so the page tests serve an empty one.
+- Tests that run the extractor build a small git repo in a temp folder; a worktree has no `node_modules`, so Playwright is also looked up in the main checkout.

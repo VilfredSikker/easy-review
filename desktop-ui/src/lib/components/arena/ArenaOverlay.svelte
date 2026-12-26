@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot, ArenaRunSummary } from "$lib/types/arena";
+  import type { ArenaRunView, ArenaRunSummary } from "$lib/types/arena";
   import {
     endedRunNotice,
     importableFindings,
@@ -27,7 +27,7 @@
 
   interface Props {
     open: boolean;
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     layoutMode?: ArenaLayoutMode;
     onClose: () => void;
     onLayoutMode?: (mode: ArenaLayoutMode) => void;
@@ -67,7 +67,6 @@
   const isVerificationPage = $derived(isReadOnlyVerification || run.config.run_kind === "review_flow");
   const readOnly = $derived(access.readOnly);
 
-  // The page always shows a detail; a stale pick from another run falls back to the first finding.
   const selectedId = $derived(
     run.findings.some((f) => f.id === pickedId) ? pickedId : run.findings[0]?.id ?? null,
   );
@@ -267,8 +266,8 @@
               <b>No diff was captured for this run</b>
               <p class="dim">
                 Scope was <span class="mono">{run.config.scope}</span> against
-                <span class="mono">{run.base_branch}</span>, with no changes to review. Start a new arena on
-                Unstaged, Staged or selected files.
+                <span class="mono">{run.base_branch}</span>, with no changes to review. Switch the tab to a view
+                with changes and start a new arena.
               </p>
             {:else}
               <b>Reviewers reported no issues</b>

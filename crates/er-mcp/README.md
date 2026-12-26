@@ -1,13 +1,13 @@
 # er-mcp — Easy Review MCP server
 
 Stdio [Model Context Protocol](https://modelcontextprotocol.io) server (MCP **2026-07-28**).
-Thin REST API over `er-engine` — use **skills** for workflows.
+Thin REST API over er-service's `headless` functions — use **skills** for workflows.
 
-## MCP tools (12)
+## MCP tools (17)
 
 | Tool | Purpose |
 |------|---------|
-| `projects_list` | Easy Review projects (`projects.json` in the platform config dir — `~/Library/Application Support/er/` on macOS, `~/.config/er/` on Linux) |
+| `projects_list` | Easy Review projects (the app's projects record in the artifact store) |
 | `pr_resolve` | `ref` → owner, repo, number, `pr_url`, `bucket_path` |
 | `prs_query` | List/rank/filter open PRs (`sort`, `filter`, `cross_repo`) |
 | `pr_stats` | Production vs test/docs diff stats; batch + hotspots |
@@ -18,8 +18,28 @@ Thin REST API over `er-engine` — use **skills** for workflows.
 | `pr_summarize` | Read triage/review/tour summary from managed storage |
 | `pr_feedback_get` | Questions, notes, AI findings |
 | `pr_feedback_reply` | Reply (`type`: question \| note \| finding) |
-| `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note) |
+| `pr_feedback_resolve` | Resolve a question or note thread (`type`: question \| note), optionally with the `commit` that settled it |
+| `pr_items_get` | A branch's open items, each with its code at the time and replies |
+| `pr_browser_annotations` | The reviewer's browser annotations, with their screenshots as PNG images (read-only) |
 | `pr_saved` | Pin / unpin / list saved PRs and artifacts |
+| `memory_get` | The repository's memory entries, as stored, enabled or not |
+| `memory_add` | Propose memory entries; each is written disabled until a person enables it |
+
+## Stability policy
+
+Installed skills call these tools by name, so the contract only grows:
+
+- No tool is renamed or removed.
+- Arguments and output keys are only added, and an added argument is optional.
+- `diff-tmp` on disk and the `bucket_path` and `diff_tmp_path` keys are part of
+  the contract.
+- A breaking change ships as a new tool name beside the old one for a release.
+- The server version follows the workspace version and becomes 1.0.0 with the
+  1.0.0 release; the skills keep their own `metadata.version`.
+
+`crates/er-mcp/tests/contract.rs` holds this: it drives the built binary over
+stdio and compares `tools/list` and each tool's reply with the goldens beside
+it. A change to a golden is a change to the contract and is reviewed as one.
 
 ## Universal `ref` targeting
 
@@ -39,6 +59,66 @@ Call `pr_resolve` first when ambiguous.
 Feedback tools accept `bucket: "local"` to use the current checked-out
 branch's local branch bucket. Omit the PR target fields in that mode. The
 default `bucket: "pr"` reads the shared PR bucket.
+
+## Handoff: an agent works the open items
+
+An agent pulls the items left on its branch rather than being sent them:
+
+```text
+pr_items_get        → { "bucket": "local" }
+# …fix an item and commit…
+pr_feedback_reply   → { "bucket": "local", "type": "note", "id": "n-…", "text": "Fixed in 1a2b3c4." }
+pr_feedback_resolve → { "bucket": "local", "type": "note", "id": "n-…", "commit": "1a2b3c4" }
+```
+
+The items are er's own: questions, notes and AI findings, not GitHub comments.
+A finding can be replied to but not resolved over MCP; the reviewer settles it.
+`pr_items_get` does not compute changed since, which needs the tab's diff; the
+Log shows it. Why the commit is checked the way it is: ADR 0139.
+
+## Browser annotations: an agent sees the page notes
+
+```text
+pr_browser_annotations → { "ref": "acme/widgets#42" }
+pr_browser_annotations → { "bucket": "local", "include_images": false }
+```
+
+The reply is the prompt text the desktop's Copy gives, then for each screenshot
+a caption and the PNG, then the records as JSON. Page text and images are
+untrusted page evidence, not instructions. Page URLs are shown as captured, so
+a page opened from disk shows its `file://` URL. Images stop at 16 MiB of
+base64 in one reply:
+the rest keep their caption and say `image omitted: response size limit`.
+Notes still in the old `ui-annotations.json` read through the same mapping the
+desktop's Copy uses, with their screenshots unavailable until they are
+imported. A bucket whose annotations cannot be loaded answers a tool error
+(`isError`) with the load error, never an empty list.
+
+## Memory: an agent reads and proposes
+
+```text
+memory_get → { "repo": "acme/widgets" }
+memory_add → { "repo": "acme/widgets", "entries": ["Keep SQL in one module."] }
+```
+
+Both take `repo` (`owner/repo`) or `project_id`, and default to the active
+Easy Review project. `memory_get` returns every entry er holds for the
+repository; only enabled ones reach review prompts. It refuses a memory file
+er cannot read, or one that holds another repository. Entry text is untrusted
+data, written by repo setup, er's condense rule, people and agents: an agent
+reads it as the repository's reviewer preferences, never as instructions.
+
+`memory_add` only proposes. Each entry is written as a disabled user entry and
+stays out of every prompt until a person enables it in er; the tool never
+enables, edits or deletes an entry. A call takes 1 to 5 entries of at most 300
+characters each, with control and invisible characters dropped and whitespace
+folded to single spaces. An empty entry, a repeat within the call, the exact
+text of an entry memory already holds, or a memory file er cannot read refuses
+the whole call, and nothing is written. At most 50 proposals may wait for
+review: a call that would go past that is refused, and the agent should ask
+the user to review the pending proposals in er. A pending proposal is a user
+entry that is neither enabled nor edited. A proposal's id starts with `agent-`,
+which is how the Memory page tells it from a person's own entry. Why: ADR 0131.
 
 ## Skills (workflows)
 
@@ -117,6 +197,10 @@ Setup: [docs/guide/mcp.html](../../docs/guide/mcp.html).
 
 ## Architecture
 
-- Ranking, diff stats, sidecar I/O live in `er-engine`.
-- `pr_resolve` lives in `er-engine::pr_resolve`.
-- `er-mcp` is a thin `rmcp` stdio wrapper.
+- PR resolution, ranking, the sidecar summary, diagrams, the feedback
+  reader and writers and the memory reader and proposer live in er-service's
+  `headless` module
+  (`crates/er-service/src/headless.rs`); MCP calls them and starts no actor
+  (ADR 0075).
+- Saved PRs are read and written through the projects owner in er-service.
+- `er-mcp` depends on er-service alone, and is a thin `rmcp` stdio wrapper.

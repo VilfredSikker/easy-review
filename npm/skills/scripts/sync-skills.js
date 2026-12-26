@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 "use strict";
 
-/**
- * Copy Easy Review skill sources from npm/skills/source/ into the bundled
- * npm/skills/skills/ tree and inline source/_shared so installed SKILL.md
- * files are self-contained.
- */
-
 const fs = require("node:fs");
 const path = require("node:path");
 

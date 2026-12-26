@@ -1,5 +1,5 @@
 import type { DocumentBlock } from "./documentPreview";
-import type { FileSnapshot, ThreadSnapshot } from "./types";
+import type { FileView, ThreadView } from "./pageTypes";
 
 /** Inclusive 1-based source line range. */
 export interface LineRange {
@@ -29,7 +29,6 @@ export function quoteSourceLines(source: string, range: LineRange, quote: string
   const quoteWords = words(quote);
   if (quoteWords.length === 0) return range;
   const lines = source.split("\n");
-  // One normalized string over the range, with the line each character came from.
   let haystack = "";
   const lineAt: number[] = [];
   for (let line = range.start; line <= Math.min(range.end, lines.length); line++) {
@@ -70,7 +69,7 @@ function findPhrase(haystack: string, phrase: string, from: number): number {
  * line sits outside the diff. Only an in-diff range can carry a GitHub
  * comment, and only it shows in the diff view too.
  */
-export function hunkForLines(file: FileSnapshot, range: LineRange): number | null {
+export function hunkForLines(file: FileView, range: LineRange): number | null {
   for (let hunkIdx = 0; hunkIdx < file.hunks.length; hunkIdx++) {
     const shown = new Set<number>();
     for (const line of file.hunks[hunkIdx].lines) {
@@ -83,7 +82,6 @@ export function hunkForLines(file: FileSnapshot, range: LineRange): number | nul
   return null;
 }
 
-/** Fold a highlight into the quote line that opens a saved question or note. */
 export function quotedBody(quote: string, body: string): string {
   const flat = quote.replace(/\s+/g, " ").trim();
   const clipped = flat.length > 200 ? `${flat.slice(0, 199)}…` : flat;
@@ -98,12 +96,12 @@ export function quotedBody(quote: string, body: string): string {
  */
 export function threadsByBlock(
   blocks: readonly DocumentBlock[],
-  threads: readonly ThreadSnapshot[],
+  threads: readonly ThreadView[],
   path: string,
-): Map<number, ThreadSnapshot[]> {
-  const placed = new Map<number, ThreadSnapshot[]>();
+): Map<number, ThreadView[]> {
+  const placed = new Map<number, ThreadView[]>();
   for (const thread of threads) {
-    if (thread.file !== path || thread.side === "LEFT" || thread.resolved || thread.line < 1) continue;
+    if (thread.file !== path || thread.side === "LEFT" || thread.resolved || thread.detached || thread.line < 1) continue;
     const block = blocks.find((b) => b.startLine <= thread.line && thread.line <= b.endLine);
     const key = block?.startLine ?? -1;
     placed.set(key, [...(placed.get(key) ?? []), thread]);

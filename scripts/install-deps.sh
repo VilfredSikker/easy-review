@@ -21,9 +21,9 @@ fi
 rust_version="$(rustc --version | awk '{print $2}')"
 IFS=. read -r rust_major rust_minor _ <<<"$rust_version"
 if [[ ! "$rust_major" =~ ^[0-9]+$ || ! "$rust_minor" =~ ^[0-9]+$ ]] \
-  || (( rust_major < 1 || (rust_major == 1 && rust_minor < 88) )); then
+  || (( rust_major < 1 || (rust_major == 1 && rust_minor < 98) )); then
   cat >&2 <<EOF
-error: Rust 1.88 or newer is required; found ${rust_version:-unknown}.
+error: Rust 1.98 or newer is required; found ${rust_version:-unknown}.
 
 Update the active toolchain with rustup:
 
@@ -47,6 +47,11 @@ if ! tauri_version="$(cargo tauri --version 2>/dev/null)" \
   || [[ "$tauri_version" != "tauri-cli 2."* ]]; then
   echo "install-deps: installing Tauri CLI 2 (cargo-tauri)…" >&2
   cargo install tauri-cli --version '^2' --locked
+fi
+
+if ! cargo nextest --version >/dev/null 2>&1; then
+  echo "install-deps: installing the test runner (cargo-nextest)…" >&2
+  cargo install cargo-nextest --locked
 fi
 
 echo "install-deps: fetching locked Rust workspace dependencies…" >&2

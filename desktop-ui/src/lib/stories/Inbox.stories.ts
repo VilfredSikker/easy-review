@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import InboxHarness from "$lib/stories/InboxHarness.svelte";
-import type { InboxItemSnapshot, ProjectSnapshot } from "$lib/types";
+import type { InboxItemView, ProjectView } from "$lib/pageTypes";
 
 const now = Date.now();
 
-const inboxProjects: ProjectSnapshot[] = [
+const inboxProjects: ProjectView[] = [
   {
     id: "discovery-platform",
     name: "discovery-platform",
@@ -35,7 +35,7 @@ const inboxProjects: ProjectSnapshot[] = [
   },
 ];
 
-const allKindsItems: InboxItemSnapshot[] = [
+const allKindsItems: InboxItemView[] = [
   {
     id: "inbox-comment-1",
     kind: "pr_comment",
@@ -180,9 +180,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * The rail's Inbox row with its unread-PR badge. Clicking it opens the page.
- */
 export const NavRow: Story = {
   args: {
     inboxItems: allKindsItems,
@@ -191,9 +188,6 @@ export const NavRow: Story = {
   },
 };
 
-/**
- * The Inbox page: one row per PR, type chips, and the selected PR's timeline.
- */
 export const Page: Story = {
   args: {
     inboxItems: allKindsItems,
@@ -202,11 +196,8 @@ export const Page: Story = {
   },
 };
 
-/**
- * More PRs than the viewport, so the list scrolls across day separators.
- */
-function manyInboxItems(): InboxItemSnapshot[] {
-  const comments: InboxItemSnapshot[] = Array.from({ length: 15 }, (_, i) => ({
+function manyInboxItems(): InboxItemView[] {
+  const comments: InboxItemView[] = Array.from({ length: 15 }, (_, i) => ({
     id: `inbox-comment-${i + 1}`,
     kind: "pr_comment",
     category: "pr_comment",
@@ -219,7 +210,7 @@ function manyInboxItems(): InboxItemSnapshot[] {
     read_at_ms: i < 12 ? null : now - 60_000,
     dedupe_key: `pr_comment:${2041 - i}:msg-${i}`,
   }));
-  const merged: InboxItemSnapshot[] = Array.from({ length: 13 }, (_, i) => ({
+  const merged: InboxItemView[] = Array.from({ length: 13 }, (_, i) => ({
     id: `inbox-merged-${i + 1}`,
     kind: "pr_merged",
     category: "lifecycle",
@@ -248,9 +239,6 @@ export const PageManyItems: Story = {
   },
 };
 
-/**
- * Empty state: "Inbox zero for this filter."
- */
 export const Empty: Story = {
   args: {
     inboxItems: [],

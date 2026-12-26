@@ -1,31 +1,44 @@
 <script lang="ts">
   import { correctSyntaxColor, type DiffBgKind } from "$lib/diffContrast";
   import { hasColoredSyntaxSpans } from "$lib/highlightPlan";
+  import { drawnText, isLongLine } from "$lib/lineWrap";
   import { mergeWordDiffWithSyntax, type RenderSegment } from "$lib/mergeWordDiffWithSyntax";
   import { splitSegmentsByIdentifier, type RefSegment } from "$lib/referenceHighlight";
-  import { app } from "$lib/stores/app.svelte";
+  import { expandedLines } from "$lib/stores/expandedLines.svelte";
   import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { themeByName } from "$lib/themes";
-  import type { SpanSnapshot } from "$lib/types";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import type { SpanView } from "$lib/pageTypes";
   import type { Span as WordSpan } from "$lib/wordDiff";
 
   interface Props {
     text: string;
+    lineKey: string;
+    path: string;
     wordSpans: WordSpan[] | null;
-    syntaxSpans: SpanSnapshot[] | undefined;
+    syntaxSpans: SpanView[] | undefined;
     changedBgClass: string;
     /** Diff background this line renders on — drives syntax contrast correction. */
     kind: DiffBgKind;
   }
-  const { text, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();
+  const { text, lineKey, path, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();
 
-  const theme = $derived(themeByName(app.snapshot?.theme));
+  const long = $derived(isLongLine(text));
+  const expanded = $derived(long && expandedLines.has(lineKey, text));
+
+  function showFullLine(e: MouseEvent) {
+    e.stopPropagation();
+    expandedLines.expand(lineKey, path, text);
+  }
+
+  const theme = $derived(themeByName(sessionResource.theme));
 
   const coloredSyntaxSpans = $derived(
     hasColoredSyntaxSpans(syntaxSpans) ? syntaxSpans : undefined,
   );
 
   const baseSegments = $derived.by((): RenderSegment[] => {
+    if (long) return [{ text: expanded ? text : drawnText(text), changed: false }];
     if (wordSpans) return mergeWordDiffWithSyntax(wordSpans, coloredSyntaxSpans);
     if (coloredSyntaxSpans) {
       return coloredSyntaxSpans.map((s) => ({
@@ -43,7 +56,7 @@
   // semantics. No-op (same array back) for lines without a match.
   const segments = $derived.by((): RefSegment[] => {
     const ident = refHighlight.identifier;
-    return ident
+    return ident && !(long && expanded)
       ? splitSegmentsByIdentifier(baseSegments, ident, refHighlight.matchOptions)
       : baseSegments;
   });
@@ -56,4 +69,9 @@
       style={seg.color ? `color: ${correctSyntaxColor(seg.color, theme, kind, seg.changed)}` : undefined}
     >{seg.text}</span>
   {:else}{seg.text}{/if}
-{/each}
+{/each}{#if long && !expanded}<button
+    type="button"
+    class="mx-2 px-1 rounded text-accent hover:bg-hover select-none"
+    title="This line is cut off to keep the diff fast"
+    onclick={showFullLine}
+  >… show full line ({text.length.toLocaleString("en-US")} characters)</button>{/if}

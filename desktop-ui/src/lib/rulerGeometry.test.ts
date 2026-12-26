@@ -7,9 +7,9 @@ import {
   tickState,
   tourGroups,
 } from "./rulerGeometry";
-import type { FileSnapshot, PillarSnapshot } from "./types";
+import type { FileView, Pillar } from "./pageTypes";
 
-function file(path: string, over: Partial<FileSnapshot> = {}): FileSnapshot {
+function file(path: string, over: Partial<FileView> = {}): FileView {
   return {
     path,
     status: "modified",
@@ -28,14 +28,14 @@ function file(path: string, over: Partial<FileSnapshot> = {}): FileSnapshot {
   };
 }
 
-function pillar(id: string, title: string, paths: string[]): PillarSnapshot {
+function pillar(id: string, title: string, paths: string[]): Pillar {
   return {
     id,
     title,
     descriptionMarkdown: "",
     importance: 1,
     foundation: false,
-    files: paths.map((path) => ({ path })) as PillarSnapshot["files"],
+    files: paths.map((path) => ({ path })) as Pillar["files"],
     reviewedCount: 0,
     totalCount: paths.length,
   };

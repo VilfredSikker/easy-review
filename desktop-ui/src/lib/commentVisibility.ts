@@ -1,16 +1,12 @@
-import type { ThreadSnapshot } from "./types";
+import type { ThreadView } from "./pageTypes";
 
 export interface CommentVisibility {
   hideAll: boolean;
   hideResolved: boolean;
   hideOutdated: boolean;
-  /** Hide GitHub comment threads (kind === "comment"). */
   hideComments: boolean;
-  /** Hide AI findings. */
   hideFindings: boolean;
-  /** Hide personal question threads (kind === "question"). */
   hideQuestions: boolean;
-  /** Hide private note threads (kind === "note"). */
   hideNotes: boolean;
 }
 
@@ -37,11 +33,11 @@ export const ALL_VISIBLE: CommentVisibility = {
 };
 
 /** Top-level GitHub comment threads (Branch tab badge / CommentsCard). */
-export function commentThreads(threads: ThreadSnapshot[] | undefined | null): ThreadSnapshot[] {
+export function commentThreads(threads: ThreadView[] | undefined | null): ThreadView[] {
   return threads?.filter((t) => t.kind === "comment") ?? [];
 }
 
-type DiffFiles = { hunks: { threads: ThreadSnapshot[] }[] }[] | null | undefined;
+type DiffFiles = { hunks: { threads: ThreadView[] }[] }[] | null | undefined;
 
 /**
  * GitHub comment threads for the Comments panel / Branch badge.
@@ -53,10 +49,10 @@ type DiffFiles = { hunks: { threads: ThreadSnapshot[] }[] }[] | null | undefined
  * user is scrolling.
  */
 export function commentThreadsFromDiff(
-  aiThreads: ThreadSnapshot[] | undefined | null,
+  aiThreads: ThreadView[] | undefined | null,
   files?: DiffFiles,
-): ThreadSnapshot[] {
-  const hunkById = new Map<string, ThreadSnapshot>();
+): ThreadView[] {
+  const hunkById = new Map<string, ThreadView>();
   for (const file of files ?? []) {
     for (const hunk of file.hunks ?? []) {
       for (const t of hunk.threads ?? []) {
@@ -65,7 +61,7 @@ export function commentThreadsFromDiff(
     }
   }
   const seen = new Set<string>();
-  const out: ThreadSnapshot[] = [];
+  const out: ThreadView[] = [];
   for (const t of commentThreads(aiThreads)) {
     seen.add(t.id);
     out.push(hunkById.get(t.id) ?? t);
@@ -77,29 +73,14 @@ export function commentThreadsFromDiff(
 }
 
 /**
- * Local comments that have not been pushed to GitHub.
- *
- * Review submit and individual push only send these. Existing GitHub
- * threads and already-synced local comments are not included.
- */
-export function unpushedLocalCommentThreads(
-  threads: ThreadSnapshot[] | undefined | null,
-  files?: DiffFiles,
-): ThreadSnapshot[] {
-  return commentThreadsFromDiff(threads, files).filter(
-    (t) => t.source === "local" && !t.synced,
-  );
-}
-
-/**
  * Comment threads visible under the current hide-resolved / hide-outdated /
  * hide-all filters. Branch badge and CommentsCard must use the same set.
  */
 export function visibleCommentThreads(
-  threads: ThreadSnapshot[] | undefined | null,
+  threads: ThreadView[] | undefined | null,
   visibility: CommentVisibility,
   files?: DiffFiles,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const all = commentThreadsFromDiff(threads, files);
   if (visibility.hideAll) return [];
   return all.filter(
@@ -158,7 +139,7 @@ export function toggleKindShown(vis: CommentVisibility, key: KindKey): Partial<C
 /** Resolved and outdated GitHub comment threads, for the display-menu rows
  *  that show or hide them. A thread that is both counts in each. */
 export function commentFilterCounts(
-  threads: ThreadSnapshot[] | undefined | null,
+  threads: ThreadView[] | undefined | null,
   files?: DiffFiles,
 ): { resolved: number; outdated: number } {
   const all = commentThreadsFromDiff(threads, files);

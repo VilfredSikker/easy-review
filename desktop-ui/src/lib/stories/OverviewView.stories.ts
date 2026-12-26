@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import OverviewView from "$lib/components/overview/OverviewView.svelte";
-import type { AppSnapshot } from "$lib/types";
+import type { PageView } from "$lib/pageTypes";
 import {
   githubStatusOpen,
   localBranchEmptyBucketSnapshot,
@@ -21,7 +21,7 @@ const prBody = `\`deploy-staging / deploy-db\` has been failing on main since #1
 
 Fixes https://linear.app/acme/issue/DEV-298 · Follow-up: #1758`;
 
-const onPr: AppSnapshot = {
+const onPr: PageView = {
   ...richSnapshot,
   pr: null,
   tabs: [{ ...tabsWorkingActive[0], pr_number: githubStatusOpen.number }],
@@ -56,16 +56,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** An open PR: description, links, triage, findings and the aside's status, reviewers and checks. */
 export const PullRequest: Story = { args: { snapshot: onPr } };
 
-/** A local branch: no PR header or aside status; the meta line keeps branch and commits. */
 export const LocalBranch: Story = { args: { snapshot: { ...richSnapshot, pr: null, github: null } } };
 
-/** This view's bucket is empty while the other view's is not: one card replaces the AI sections. */
 export const EmptyBucket: Story = { args: { snapshot: localBranchEmptyBucketSnapshot } };
 
-const withBots: AppSnapshot = {
+const withBots: PageView = {
   ...onPr,
   github: onPr.github && {
     ...onPr.github,
@@ -74,10 +71,48 @@ const withBots: AppSnapshot = {
   },
 };
 
-/** Vercel and Linear bot comments in the Activity: the page must not scroll sideways. */
 export const BotComments: Story = { args: { snapshot: withBots } };
 
-/** Below 880px the aside drops under the main column. */
+const longToken = "x".repeat(140);
+const longBranch = "feature/very-long-branch-name-that-keeps-going-" + "segment-".repeat(14) + "end";
+const longBody = `${prBody}
+
+https://example.com/${"path/".repeat(30)}file.html
+
+\`\`\`ts
+const veryLongLine = "${"abcdefghij".repeat(20)}";
+\`\`\`
+
+| a | b | c | d | e | f | g | h |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ${longToken} | ${longToken} | 1 | 2 | 3 | 4 | 5 | 6 |
+`;
+
+const longContentSnapshot: PageView = {
+  ...onPr,
+  github: onPr.github && {
+    ...onPr.github,
+    title: `Fix ${longToken}`,
+    head_ref: longBranch,
+    base_ref: "release/" + "base-".repeat(20),
+    body: longBody,
+    labels: [longToken],
+    checks: [
+      ...onPr.github.checks,
+      { name: `ci / ${longToken}`, status: "COMPLETED", conclusion: "FAILURE", url: "https://example.com", started_at: null, completed_at: null, duration_secs: 3725, description: longToken },
+    ],
+    reviewers: [
+      ...(onPr.github.reviewers ?? []),
+      { reviewer: longToken, is_team: false, requested: false, state: "CHANGES_REQUESTED" },
+    ],
+    recent_comments: [
+      { author: "maria-c", body: `${longToken}\n\n${longBody}`, created_at: minutesAgo(5), url: "https://example.com/c" },
+    ],
+  },
+};
+
+export const LongContent: Story = { args: { snapshot: longContentSnapshot } };
+
 export const Narrow: Story = {
   args: { snapshot: onPr },
   parameters: { viewport: { defaultViewport: "mobile2" } },

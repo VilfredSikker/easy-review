@@ -39,14 +39,14 @@
   interface Props {
     identifier: string;
     usages: UsageLine[];
+    status: string | null;
     anchor: { x: number; y: number } | null;
     /** Jump to a usage. The parent expands the file first when it's collapsed,
      *  so the whole usage (with its stable anchor) is handed over, not a row. */
     onJump: (usage: UsageLine) => void;
-    /** Surrounding lines for a usage (shown when a row is expanded). */
     getContext: (u: UsageLine) => UsageContextLine[];
   }
-  const { identifier, usages, anchor, onJump, getContext }: Props = $props();
+  const { identifier, usages, status, anchor, onJump, getContext }: Props = $props();
 
   const USAGE_CAP = 100;
   const grouped = $derived(groupUsagesByFile(usages, USAGE_CAP));
@@ -59,11 +59,8 @@
   let popW = $state(0);
   let popH = $state(0);
   let selectedIdx = $state(0);
-  /** Flat indices with their context lines expanded inline. */
   let expanded = $state(new Set<number>());
 
-  // Reset keyboard selection and expansion whenever the identifier (and thus
-  // the list) changes.
   $effect(() => {
     void identifier;
     selectedIdx = 0;
@@ -116,7 +113,6 @@
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  /** Match emphasis for expanded context lines (popover = identifier mode). */
   function segments(text: string): Array<{ text: string; match: boolean }> {
     const ranges = findMatchRanges(text, identifier, refHighlight.matchOptions);
     if (ranges.length === 0) return [{ text, match: false }];
@@ -180,7 +176,7 @@
   <div class="flex items-baseline gap-2 px-3 py-1.5 border-b border-hairline bg-ink-870 shrink-0 min-w-0">
     <span class="mono text-xs text-fg truncate">{identifier}</span>
     <span class="text-[11px] text-muted whitespace-nowrap ml-auto">
-      {grouped.total} {grouped.total === 1 ? "usage" : "usages"} · {fileCount} {fileCount === 1 ? "file" : "files"}
+      {grouped.total} {grouped.total === 1 ? "usage" : "usages"} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
     </span>
   </div>
 

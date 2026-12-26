@@ -11,6 +11,7 @@ import {
   parseGithubRef,
   type GithubRef,
 } from "./prLinks";
+import type { GhCommentSummary } from "./pageTypes";
 
 describe("openGithubRef", () => {
   function openers(prOpens: boolean) {
@@ -224,5 +225,43 @@ describe("extractPrLinks", () => {
     expect(isBotAuthor("vercel[bot]")).toBe(true);
     expect(isBotAuthor("vercel")).toBe(true);
     expect(isBotAuthor("martin")).toBe(false);
+  });
+});
+
+describe("extractPrLinks on hostile text", () => {
+  const n = 60_000;
+  const bodies: [string, string][] = [
+    ["closing parens after a URL", "http://a" + ")".repeat(n)],
+    ["punctuation inside a URL", "http://a/" + ".".repeat(n) + "x"],
+    ["slashes inside a URL", "http://a/" + "/".repeat(n) + "x"],
+    ["unclosed HTML comments", "<!--".repeat(n / 4)],
+    ["backticks on one line", "`".repeat(n)],
+    ["unclosed images", "<img ".repeat(n / 5)],
+    ["open brackets", "[".repeat(n)],
+    ["unfinished links", "[a](http://x".repeat(n / 12)],
+    ["spaces after a magic word", "fixes" + " ".repeat(n) + "x"],
+  ];
+  for (const [name, body] of bodies) {
+    it("stays fast on many " + name, () => {
+      const start = performance.now();
+      extractPrLinks({ body });
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+  }
+
+  it("stays fast on many previews in one bot comment", () => {
+    const body = "https://a.vercel.app ".repeat(n / 20);
+    const start = performance.now();
+    extractPrLinks({ body: "", comments: [{ author: "vercel[bot]", body } as GhCommentSummary] });
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  it("trims punctuation and unbalanced parens in any order", () => {
+    expect(extractPrLinks({ body: "(see http://a.dev/x_(y).)" }).map((l) => l.url)).toEqual(["http://a.dev/x_(y)"]);
+  });
+
+  it("lists a Linear link whose slug is not valid percent-encoding", () => {
+    const [link] = extractPrLinks({ body: "https://linear.app/acme/issue/DEV-1/%zz-fix" });
+    expect(link.title).toBe("DEV-1 · %zz fix");
   });
 });

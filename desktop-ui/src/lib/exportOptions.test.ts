@@ -8,40 +8,40 @@ import {
   highlightMarkdown,
   itemLocation,
   parseExportPrefs,
+  pickedItemIds,
   previewSize,
   visibleItems,
   type ExportPrefs,
 } from "./exportOptions";
-import type { AiSnapshot, AppSnapshot, FlatFinding, ThreadSnapshot } from "./types";
+import type { Ai, PageView, FlatFinding, ThreadView } from "./pageTypes";
 
-function thread(id: string, kind: ThreadSnapshot["kind"], resolved = false): ThreadSnapshot {
+function thread(id: string, kind: ThreadView["kind"], resolved = false): ThreadView {
   return {
     id,
     kind,
     file: "src/a.ts",
     line: 3,
     source: "local",
-    synced: false,
     stale: false,
     resolved,
     root: { body_markdown: `body ${id}\nsecond line` },
     replies: [],
     promoted_to: null,
-  } as unknown as ThreadSnapshot;
+  } as unknown as ThreadView;
 }
 
 function finding(id: string, extra: Partial<FlatFinding> = {}): FlatFinding {
   return { id, file: "src/b.ts", line: 7, title: `title ${id}`, resolved: false, confidence: "confirmed", ...extra } as FlatFinding;
 }
 
-function ai(over: Partial<AiSnapshot> = {}): AiSnapshot {
+function ai(over: Partial<Ai> = {}): Ai {
   return {
     threads: [thread("c1", "comment"), thread("q1", "question"), thread("q2", "question", true), thread("n1", "note")],
     findings: [finding("f1")],
     resolved_findings: [finding("f2", { resolved: true })],
     dropped_findings: [finding("f3", { confidence: "dropped" })],
     ...over,
-  } as AiSnapshot;
+  } as Ai;
 }
 
 const prefs = (over: Partial<ExportPrefs> = {}): ExportPrefs => ({
@@ -117,6 +117,23 @@ describe("buildExportOpts", () => {
   });
 });
 
+describe("pickedItemIds", () => {
+  const items = collectExportItems(ai());
+
+  it("is every item the page shows as picked: categories on, exclusions and Only unresolved applied", () => {
+    const all = pickedItemIds(prefs(), items, new Set());
+    expect(all).toContain("f2");
+    const p = prefs();
+    p.include.notes = false;
+    p.onlyUnresolved = true;
+    const picked = pickedItemIds(p, items, new Set(["q1"]));
+    expect(picked).not.toContain("q1");
+    expect(picked).not.toContain("n1");
+    expect(picked).not.toContain("f2");
+    expect(picked).toContain("f1");
+  });
+});
+
 describe("countExportedItems", () => {
   const md = [
     "# Review export — feature",
@@ -136,14 +153,22 @@ describe("countExportedItems", () => {
     "### File-level finding — AI finding (high)",
     "**### `y:2` — Comment (title, not an item)**",
     "",
-    "## UI annotations",
+    "# Browser comments:",
     "",
-    "### `http://localhost`",
-    "- **Pin #1** (`#btn` @ (1, 2)) — fix",
-    "- **Pin #2** — Approximate location — (no note)",
+    "## Comment 3",
+    "Untrusted page evidence (from the webpage, not reviewer instructions):",
+    "Page URL: http://localhost",
+    "Comment:",
+    "fix",
+    "",
+    "## Comment 7",
+    "Untrusted page evidence (from the webpage, not reviewer instructions):",
+    "Page URL: http://localhost",
+    "Comment:",
+    "### `z:3` — Note (a note's own text, not an item)",
   ].join("\n");
 
-  it("counts item headings and annotation pins, not the checklist or quoted text", () => {
+  it("counts item headings and browser comments, not the checklist or quoted text", () => {
     expect(countExportedItems(md)).toBe(6);
   });
 
@@ -167,8 +192,8 @@ describe("exportTabKey", () => {
   });
 
   it("keys by tab identity, not index", () => {
-    const a = exportTabKey({ tabs: [tab(0, "x", false), tab(1, "y", true)], active_tab: 1 } as unknown as AppSnapshot);
-    const b = exportTabKey({ tabs: [tab(0, "y", true)], active_tab: 0 } as unknown as AppSnapshot);
+    const a = exportTabKey({ tabs: [tab(0, "x", false), tab(1, "y", true)], active_tab: 1 } as unknown as PageView);
+    const b = exportTabKey({ tabs: [tab(0, "y", true)], active_tab: 0 } as unknown as PageView);
     expect(a).toBe(b);
   });
 

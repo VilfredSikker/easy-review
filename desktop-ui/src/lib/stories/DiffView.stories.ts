@@ -3,11 +3,11 @@ import DiffViewHarness from "./DiffViewHarness.svelte";
 import { richSnapshot, commentThread } from "./fixtures";
 import { tourSnapshot } from "./tourFixtures";
 import type {
-  AppSnapshot,
-  FileSnapshot,
-  HunkSnapshot,
-  LineSnapshot,
-} from "$lib/types";
+  PageView,
+  FileView,
+  HunkView,
+  Line,
+} from "$lib/pageTypes";
 
 const meta = {
   title: "Diff/DiffView",
@@ -26,24 +26,18 @@ export const Split: Story = {
   args: { snapshot: richSnapshot, viewModeOverride: "split" },
 };
 
-/**
- * Word-diff highlights — a hunk with clear modify pairs (variable rename,
- * string-literal change, signature tweak). In split mode the differing
- * tokens get a darker background on each side; the rest of the line keeps
- * the standard add/del tint.
- */
 export const WordDiff: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,8 +1,8 @@ word-diff demo",
       old_start: 1, old_count: 8, new_start: 1, new_count: 8,
       lines: [
@@ -62,7 +56,7 @@ export const WordDiff: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/word-diff.ts",
       status: "modified",
       additions: 4, deletions: 4,
@@ -72,7 +66,7 @@ export const WordDiff: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -83,16 +77,16 @@ export const WordDiff: Story = {
 
 export const WordDiffUnified: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,6 +1,6 @@ word-diff demo (unified)",
       old_start: 1, old_count: 6, new_start: 1, new_count: 6,
       lines: [
@@ -105,7 +99,7 @@ export const WordDiffUnified: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/word-diff.ts",
       status: "modified",
       additions: 2, deletions: 2,
@@ -115,7 +109,7 @@ export const WordDiffUnified: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -124,28 +118,22 @@ export const WordDiffUnified: Story = {
   })(),
 };
 
-/**
- * Long-line content that exceeds viewport width — exercises word wrap (the
- * default) and, with wrap toggled off, in-panel horizontal scrolling. The
- * panel width never grows past the viewport; add/del backgrounds stay
- * viewport-wide.
- */
 export const LongLinesHorizontalScroll: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
     const veryLong =
       "const veryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument);";
     const veryLong2 =
       "const renamedVeryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument, ninthArgument);";
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,9 +1,9 @@ long-line horizontal scroll demo",
       old_start: 1, old_count: 9, new_start: 1, new_count: 9,
       lines: [
@@ -163,7 +151,7 @@ export const LongLinesHorizontalScroll: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/long-lines.ts",
       status: "modified",
       additions: 2, deletions: 2,
@@ -173,7 +161,7 @@ export const LongLinesHorizontalScroll: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -182,16 +170,9 @@ export const LongLinesHorizontalScroll: Story = {
   })(),
 };
 
-/**
- * Split mode with an inline comment thread on an added line. Comment,
- * question, and finding cards sit in the right (new) pane, matching the
- * composer width.
- */
 export const SplitWithThreads: Story = {
   args: (() => {
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
-    // Attach an extra thread targeted at an `add` line in the first hunk so it
-    // visibly renders between two split rows.
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     const firstFile = snap.files[0];
     if (firstFile && firstFile.hunks[0]) {
       firstFile.hunks[0].threads = [
@@ -203,27 +184,22 @@ export const SplitWithThreads: Story = {
   })(),
 };
 
-/**
- * Split view with long lines — the 50/50 split must hold regardless of line
- * length. With word wrap on (default) long lines wrap inside their panel;
- * with wrap off each panel scrolls horizontally on its own.
- */
 export const LongLinesSplit: Story = {
   args: (() => {
-    const ctx = (o: number, n: number, t: string): LineSnapshot => ({
+    const ctx = (o: number, n: number, t: string): Line => ({
       old_num: o, new_num: n, kind: "context", text: t, spans: [{ text: t, color: "" }],
     });
-    const del = (o: number, t: string): LineSnapshot => ({
+    const del = (o: number, t: string): Line => ({
       old_num: o, new_num: null, kind: "del", text: t, spans: [{ text: t, color: "" }],
     });
-    const add = (n: number, t: string): LineSnapshot => ({
+    const add = (n: number, t: string): Line => ({
       old_num: null, new_num: n, kind: "add", text: t, spans: [{ text: t, color: "" }],
     });
     const veryLong =
       "const veryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument);";
     const veryLong2 =
       "const renamedVeryLongIdentifierName = await some.deeply.nested.module.invokeRemoteProcedureWithManyParameters(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument, seventhArgument, eighthArgument, ninthArgument);";
-    const hunk: HunkSnapshot = {
+    const hunk: HunkView = {
       header: "@@ -1,8 +1,8 @@ long-line split demo",
       old_start: 1, old_count: 8, new_start: 1, new_count: 8,
       lines: [
@@ -240,7 +216,7 @@ export const LongLinesSplit: Story = {
       ],
       threads: [],
     };
-    const file: FileSnapshot = {
+    const file: FileView = {
       path: "src/example/long-lines-split.ts",
       status: "modified",
       additions: 2, deletions: 2,
@@ -250,7 +226,7 @@ export const LongLinesSplit: Story = {
       source_index: 0,
       cache_key: "",
     };
-    const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+    const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
     snap.files = [file];
     snap.selected_file = 0;
     snap.total_count = 1;
@@ -259,13 +235,10 @@ export const LongLinesSplit: Story = {
   })(),
 };
 
-/** The Tour: the pillar rail beside one column, each pillar opened by a
- *  pillar-header row whose narrative links into the diff. */
 export const Tour: Story = {
   args: { snapshot: tourSnapshot(), viewModeOverride: "unified" },
 };
 
-/** A tour generated before the latest changes: stale chips, dimmed prose. */
 export const TourStale: Story = {
   args: { snapshot: tourSnapshot(false), viewModeOverride: "unified" },
 };

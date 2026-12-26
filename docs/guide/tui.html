@@ -210,8 +210,8 @@ er --target release/v2                    <span class="cmt"># diff against a spe
     </p>
 
     <h2>Debug mode</h2>
-    <p>Run with <code>ER_DEBUG=1</code> to write a debug log and show the memory budget in the status bar:</p>
-    <pre><code>ER_DEBUG=1 er   <span class="cmt"># writes er_debug.log in the system temp dir: /tmp on Linux, $TMPDIR on macOS (overwritten each git diff)</span></code></pre>
+    <p>Run with <code>ER_DEBUG=1</code> to keep each agent run's full transcript:</p>
+    <pre><code>ER_DEBUG=1 er   <span class="cmt"># writes debug-agent.log in the er dir</span></code></pre>
 
     <div class="callout tip">
       <span class="ico">✦</span>

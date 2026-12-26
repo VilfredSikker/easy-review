@@ -1,64 +1,78 @@
-// Browser pane state — backed by the active tab in `app.snapshot.browser`.
-// Annotations live in `app.snapshot.ui_annotations` (persisted via Tauri commands).
+// Browser pane state — the active tab's browser, from the tab's `view`
+// resource (`browserView`).
+// Annotations live in the page view's `browser_annotations` (from `browser_annotations(tab)`).
 
 import { app } from "./app.svelte";
+import { browserView } from "./tabsResource.svelte";
+import { navAddress } from "./browserView";
+import { browserPresent } from "./browserHost";
 import { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath } from "./browserUrl";
-import type { UiDomContext } from "$lib/types";
+import type { BrowserDraftView } from "$lib/protocol/generated/BrowserDraftView";
+import type { BrowserNav } from "$lib/protocol/generated/BrowserNav";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
 export { DEFAULT_DEV_URL, defaultDevUrl, pageKey, urlPath };
 
 export type BrowserLayout = "hidden" | "split" | "fullscreen";
 
+export type PageStep = "back" | "forward" | "stop" | "reload";
+
 class BrowserStore {
-  /** Whether the browser pane is visible (split or fullscreen). */
   get open(): boolean {
     return this.layout !== "hidden";
   }
 
   get url(): string {
-    return app.snapshot?.browser?.url ?? "";
+    return browserView.read().url;
+  }
+
+  get nav(): BrowserNav {
+    return browserView.read().nav;
+  }
+
+  get address(): string {
+    return navAddress(browserView.read());
   }
 
   get layout(): BrowserLayout {
-    const l = app.snapshot?.browser?.layout ?? "hidden";
+    const l = browserView.read().layout;
     if (l === "split" || l === "fullscreen") return l;
     return "hidden";
   }
 
   get splitRatio(): number {
-    return app.snapshot?.browser?.split_ratio ?? 0.45;
+    return browserView.read().split_ratio;
   }
 
   get annotateMode(): boolean {
-    return app.snapshot?.browser?.annotate_mode ?? false;
+    return browserView.read().annotate_mode;
   }
 
-  get showAnnotationTooltips(): boolean {
-    return app.snapshot?.browser?.show_tooltips ?? false;
+  get draft(): BrowserDraftView | null {
+    return browserView.read().draft ?? null;
   }
 
-  /** Annotation id to scroll into view in the right-panel card. */
-  scrollToId = $state<string | null>(null);
-
-  /** Pin id to flash/highlight in the iframe overlay. */
-  highlightPinId = $state<string | null>(null);
-
-  /** Click intercepted by the page content-script, awaiting composer. */
-  pendingIframeClick = $state<{
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    selector: string | null;
-    element_context?: string | null;
-    dom_context?: UiDomContext | null;
-  } | null>(null);
-
-  async setLayout(layout: BrowserLayout) {
-    await app.cmd("update_tab_browser", { layout });
+  get inputIsolated(): boolean {
+    return browserView.read().annotation_input_isolated;
   }
 
-  async cycleLayout() {
-    await app.cmd("cycle_tab_browser_layout");
+  revealMarkerId = $state<string | null>(null);
+
+  private async update(tab: TabKey | null, args: Record<string, unknown>) {
+    if (tab === null) return;
+    await app.cmd("update_tab_browser", { tab, ...args });
+  }
+
+  concealPane(tab: TabKey | null = browserView.tab) {
+    if (tab !== null) browserPresent(tab, null).catch(() => {});
+  }
+
+  async setLayout(layout: BrowserLayout, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { layout });
+  }
+
+  async cycleLayout(tab: TabKey | null = browserView.tab) {
+    if (tab === null) return;
+    await app.cmd("cycle_tab_browser_layout", { tab });
   }
 
   toggleOpen() {
@@ -66,23 +80,37 @@ class BrowserStore {
   }
 
   /** Persist tab URL. Pass `navigate: true` to also load it in the review webview. */
-  async setUrl(next: string, opts?: { navigate?: boolean }) {
-    await app.cmd("update_tab_browser", {
+  async setUrl(next: string, opts?: { navigate?: boolean }, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, {
       url: next,
       navigate: opts?.navigate ?? false,
     });
   }
 
-  async setAnnotateMode(v: boolean) {
-    await app.cmd("update_tab_browser", { annotate: v });
+  async openUrl(url: string, layout: BrowserLayout = "split", tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { layout, url, navigate: true });
   }
 
-  async setShowAnnotationTooltips(v: boolean) {
-    await app.cmd("update_tab_browser", { tooltips: v });
+  async navigate(input: string, tab: TabKey | null = browserView.tab) {
+    if (tab === null) return;
+    try {
+      await app.cmd("browser_navigate", { tab, input }, { throwOnError: true });
+    } catch (e) {
+      throw (e as { cause?: unknown }).cause ?? e;
+    }
   }
 
-  async setSplitRatio(r: number) {
-    await app.cmd("update_tab_browser", { splitRatio: r });
+  async step(step: PageStep, tab: TabKey | null = browserView.tab) {
+    if (tab === null) return;
+    await app.cmd(`browser_${step}`, { tab });
+  }
+
+  async setAnnotateMode(v: boolean, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { annotate: v });
+  }
+
+  async setSplitRatio(r: number, tab: TabKey | null = browserView.tab) {
+    await this.update(tab, { splitRatio: r });
   }
 }
 

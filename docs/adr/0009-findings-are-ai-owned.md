@@ -1,5 +1,9 @@
 # Findings belong to the AI that produced them
 
+_Area: findings._
+
+_Amended by ADR 0047: a person can set a finding's `resolved` flag without removing it._
+
 A finding is evidence about the code: a claim the agent made, anchored to a
 point in a diff. So a person reads findings and acts on them, and does not edit
 them. Editing one in place would destroy the record of what the review actually

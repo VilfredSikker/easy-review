@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { Marked, type Tokens } from "marked";
 import { langForPath } from "./extToLang";
+import { leadingTableCells, TableBudget, untilBlankLine } from "./tableLimit";
 import { githubRefUrl, parseGithubRef, type GithubRef } from "./prLinks";
 
 /** The repo a bare `#12` in the body belongs to. */
@@ -79,6 +80,7 @@ export function fenceLanguage(info: string | null | undefined): string | null {
 }
 
 let context: DescriptionContext = {};
+let tables = new TableBudget();
 
 interface AlertToken extends Tokens.Generic {
   variant: AlertVariant;
@@ -87,7 +89,23 @@ interface AlertToken extends Tokens.Generic {
 
 const ALERT_RE = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)((?: {0,3}>[^\n]*(?:\n|$))*)/i;
 const MENTION_RE = /^@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})(?:\/([A-Za-z0-9][\w.-]*))?(?![\w@])/;
-const REF_RE = /^(?:([\w.-]+)\/([\w.-]+))?#(\d+)(?!\w)/;
+const REF_RE = /^(?:([\w.-]{1,39})\/([\w.-]{1,100}))?#(\d+)(?!\w)/;
+
+const LONG_RUN_RE = /^[\w.!#$%&'*+/=?`{|}~-]{1000}/;
+
+function startScanner(atStart: RegExp, inside: RegExp): (src: string) => number | undefined {
+  let scanned = "";
+  let fromEnd = 0;
+  return (src) => {
+    if (atStart.test(src)) return 0;
+    if (src.length < fromEnd || !scanned.endsWith(src)) {
+      const m = inside.exec(src);
+      scanned = src;
+      fromEnd = m ? src.length - m.index - 1 : 0;
+    }
+    return fromEnd > 0 ? src.length - fromEnd : undefined;
+  };
+}
 
 const parser = new Marked({
   gfm: true,
@@ -97,7 +115,7 @@ const parser = new Marked({
       // GitHub's `> [!WARNING]` callouts; a plain blockquote otherwise.
       name: "alert",
       level: "block",
-      start: (src) => /^ {0,3}> ?\[!/m.exec(src)?.index,
+      start: startScanner(/^ {0,3}> ?\[!/, /\n {0,3}> ?\[!/),
       tokenizer(src) {
         const m = ALERT_RE.exec(src);
         if (!m) return undefined;
@@ -112,10 +130,7 @@ const parser = new Marked({
     {
       name: "mention",
       level: "inline",
-      start(src) {
-        const m = /(^|[^\w`/@.])@[A-Za-z0-9]/.exec(src);
-        return m ? m.index + m[1].length : undefined;
-      },
+      start: startScanner(/^@[A-Za-z0-9]/, /[^\w`/@.]@[A-Za-z0-9]/),
       tokenizer(src) {
         // A link inside link text would nest anchors.
         if (this.lexer.state.inLink) return undefined;
@@ -135,10 +150,7 @@ const parser = new Marked({
       // `#12` and `owner/repo#12`, linked the way GitHub links them.
       name: "ghref",
       level: "inline",
-      start(src) {
-        const m = /(^|[\s(,;[])((?:[\w.-]+\/[\w.-]+)?#\d)/.exec(src);
-        return m ? m.index + m[1].length : undefined;
-      },
+      start: startScanner(/^(?:[\w.-]{1,39}\/[\w.-]{1,100})?#\d/, /[\s(,;[](?:[\w.-]{1,39}\/[\w.-]{1,100})?#\d/),
       tokenizer(src) {
         if (this.lexer.state.inLink) return undefined;
         const m = REF_RE.exec(src);
@@ -153,6 +165,23 @@ const parser = new Marked({
       },
     },
   ],
+  tokenizer: {
+    table(src) {
+      const cells = leadingTableCells(src, tables.remaining);
+      if (cells === 0) return undefined;
+      if (tables.take(cells)) return false;
+      const raw = untilBlankLine(src);
+      return { type: "code", raw, text: raw } as unknown as Tokens.Table;
+    },
+    url(src) {
+      return LONG_RUN_RE.test(src) && !/^www\./i.test(src) ? undefined : false;
+    },
+    inlineText(src) {
+      if (!LONG_RUN_RE.test(src)) return false;
+      const raw = src[0] + (/^[^\s\\<![`*~_]*/.exec(src.slice(1))?.[0] ?? "");
+      return { type: "text", raw, text: raw, escaped: false };
+    },
+  },
   renderer: {
     // Bots hide bookkeeping in comments (`<!-- linear-linkback -->`). DOMPurify
     // drops them too; doing it here keeps the unsanitized HTML honest for tests.
@@ -169,8 +198,10 @@ const parser = new Marked({
     },
     listitem(item) {
       if (!item.task) return false;
-      const box = this.checkbox({ checked: !!item.checked });
-      const body = this.parser.parse(item.tokens, !!item.loose);
+      const box = this.checkbox({ type: "checkbox", raw: "", checked: !!item.checked });
+      // marked 18 includes the checkbox token in the item; this renderer draws
+      // it in the same row as the body, so parse the body without it.
+      const body = this.parser.parse(item.tokens.filter((token) => token.type !== "checkbox"));
       return `<li class="md-task${item.checked ? " md-done" : ""}">${box}<span>${body}</span></li>\n`;
     },
     table(token) {
@@ -188,8 +219,12 @@ const parser = new Marked({
 /** The body as GitHub-flavoured HTML, before sanitizing. Exposed for tests. */
 export function prMarkdownHtml(body: string, ctx: DescriptionContext = {}): string {
   context = ctx;
+  tables = new TableBudget();
   try {
     return parser.parse(body, { async: false });
+  } catch (e) {
+    if (e instanceof RangeError) return `<pre>${escapeHtml(body)}</pre>`;
+    throw e;
   } finally {
     context = {};
   }

@@ -1,11 +1,6 @@
-// Presentation rules for the command palette that do not need the DOM: which
-// glyph a row gets, how search results are grouped, which keys run an item,
-// and the cross-repo PR list the PR menu offers.
-
 import { baseName } from "./shortFileName";
-import type { PrInfo, ProjectSnapshot } from "./types";
+import type { PrInfo, ProjectView } from "./pageTypes";
 
-/** How long a run keeps its row flashed before the palette closes. */
 export const RUN_FLASH_MS = 140;
 
 export type PaletteGroup =
@@ -58,7 +53,6 @@ export function isRowKey(
 
 export interface GroupedRow<T> {
   item: T;
-  /** Set on the first row of each group. */
   header: string | null;
 }
 
@@ -81,7 +75,6 @@ export function groupByMenu<T extends { group: string }>(items: readonly T[]): G
   return rows;
 }
 
-/** Right-hand footer text naming what the palette acts on. */
 export function paletteFooterContext(ctx: { repo: string; prNumber: number | null }): string {
   const parts = ["er"];
   if (ctx.repo) parts.push(ctx.prNumber != null ? `${ctx.repo} #${ctx.prNumber}` : ctx.repo);
@@ -89,7 +82,7 @@ export function paletteFooterContext(ctx: { repo: string; prNumber: number | nul
 }
 
 export interface RecentPr {
-  project: ProjectSnapshot;
+  project: ProjectView;
   pr: PrInfo;
 }
 
@@ -99,7 +92,7 @@ export interface RecentPr {
  * asks GitHub itself.
  */
 export function recentPrs(
-  projects: readonly ProjectSnapshot[] | undefined,
+  projects: readonly ProjectView[] | undefined,
   current: { projectId: string | null; prNumber: number | null },
   limit = 5,
 ): RecentPr[] {
@@ -118,7 +111,6 @@ export function recentPrs(
   return out.slice(0, limit);
 }
 
-/** Directory of a Files row, shown dimmed after its name. */
 export function fileDir(path: string): string {
   const name = baseName(path);
   return path.length > name.length ? path.slice(0, path.length - name.length - 1) : "";

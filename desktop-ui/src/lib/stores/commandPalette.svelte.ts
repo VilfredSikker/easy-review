@@ -2,7 +2,6 @@
 // CommandPalette.svelte, TabStrip.svelte, and LeftSidebar.svelte all reach
 // for this — keeps the prop-passing chain short.
 
-/** A root menu the palette can open straight into. */
 export type CommandPaletteMenu =
   | "menu-actions"
   | "menu-navigate"

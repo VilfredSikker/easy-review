@@ -1,0 +1,35 @@
+diff --git a/src/router.rs b/src/router.rs
+index 1111111..2222222 100644
+--- a/src/router.rs
++++ b/src/router.rs
+@@ -1,3 +1,4 @@
+ fn route() {}
++fn added() {}
+-fn removed() {}
+ fn tail() {}
+@@ -20,2 +21,3 @@
+ fn far() {}
++fn farther() {}
+diff --git a/src/plates/service.rs b/src/plates/service.rs
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/src/plates/service.rs
+@@ -0,0 +1,2 @@
++pub fn serve() {}
++pub fn stop() {}
+diff --git a/src/legacy.rs b/src/legacy.rs
+deleted file mode 100644
+index 4444444..0000000
+--- a/src/legacy.rs
++++ /dev/null
+@@ -1,2 +0,0 @@
+-fn old() {}
+-fn older() {}
+diff --git a/tests/router_test.rs b/tests/router_test.rs
+index 5555555..6666666 100644
+--- a/tests/router_test.rs
++++ b/tests/router_test.rs
+@@ -1 +1,2 @@
+ #[test] fn t() {}
++#[test] fn u() {}

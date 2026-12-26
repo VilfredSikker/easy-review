@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import {
     VERDICT_LABEL,
     findingLabels,
@@ -23,13 +23,14 @@
     type VerificationFilter,
   } from "$lib/arena/verificationView";
   import { arena } from "$lib/stores/arena.svelte";
-  import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
+  import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
   import VerificationFindingDetail from "$lib/components/arena/VerificationFindingDetail.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     /** Opened from the review flow's own origin, which is what lets Deep results be accepted. */
     flowAcceptance?: boolean;
     onClose: () => void;
@@ -60,7 +61,6 @@
   );
   const groups = $derived(verificationGroups(run.findings, filter));
   const order = $derived(visibleOrder(run.findings, filter));
-  // A pick hidden by the filter falls back to the first visible finding, so the detail never goes blank.
   const selectedId = $derived(pickedId && order.includes(pickedId) ? pickedId : order[0] ?? null);
   const selected = $derived(run.findings.find((f) => f.id === selectedId) ?? null);
 
@@ -80,10 +80,15 @@
       seededText: seededVerificationNotice(snapshot),
     }),
   );
+  const bucket = $derived(
+    arena.flowAcceptanceOrigin?.runId === run.id
+      ? arena.flowAcceptanceOrigin.erDir
+      : pageView.current?.review_bucket_er_dir,
+  );
   const meta = $derived(verificationMeta(snapshot));
   const excerpt = $derived.by(() => {
     if (!selected) return [];
-    const file = app.snapshot?.files.find((f) => f.path === selected.file);
+    const file = pageView.current?.files.find((f) => f.path === selected.file);
     return file && !file.is_lazy_stub ? evidenceExcerpt(file.hunks, selected) : [];
   });
 
@@ -162,6 +167,17 @@
   {/each}
   <div class="vf-note tone-{note.tone}" role="status">{note.text}</div>
 </div>
+
+{#if run.unsaved_verdicts && bucket}
+  <div class="px-5 py-2">
+    <VerdictSaveRetry
+      error={run.unsaved_verdicts.error}
+      erDir={bucket}
+      runId={run.id}
+      onSaved={() => arena.refreshOverlayRun()}
+    />
+  </div>
+{/if}
 
 {#if run.findings.length === 0}
   <div class="empty">

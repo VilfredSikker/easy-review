@@ -33,6 +33,11 @@ jobs:
       ui: ${{ github.event_name == 'push' || steps.filter.outputs.ui == 'true' }}
       herdr: ${{ github.event_name == 'push' || steps.filter.outputs.herdr == 'true' }}
       mcp: ${{ github.event_name == 'push' || steps.filter.outputs.mcp == 'true' }}
+      archmap: ${{ github.event_name == 'push' || steps.filter.outputs.archmap == 'true' }}
+      browser: ${{ github.event_name == 'push' || steps.filter.outputs.browser == 'true' }}
+      prbot: ${{ github.event_name == 'push' || steps.filter.outputs.prbot == 'true' }}
+      release: ${{ github.event_name == 'push' || steps.filter.outputs.release == 'true' }}
+      desktop: ${{ github.event_name == 'push' || steps.filter.outputs.desktop == 'true' }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -53,15 +58,45 @@ jobs:
               - 'rust-toolchain.toml'
               - 'clippy.toml'
               - 'clippy-warning-budget.json'
+              - '.config/nextest.toml'
+              - 'scripts/rust-tests.sh'
             ui:
               - *ci
               - 'desktop-ui/**'
+            browser:
+              - *ci
+              - 'desktop-ui/**'
+              - 'crates/er-desktop/src/page_runtime.js'
+              - 'tests/fixtures/browser/**'
+              - 'scripts/browser-tests.sh'
             herdr:
               - *ci
               - 'tools/herdr-easy-review/**'
             mcp:
               - *ci
               - 'npm/er-mcp/**'
+            archmap:
+              - *ci
+              - 'tools/er-arch-map/**'
+              - 'scripts/er-map-tests.sh'
+            prbot:
+              - *ci
+              - 'action.yml'
+              - 'scripts/pr-bot/**'
+              - 'docs/examples/pr-bot.yml'
+              - 'docs/guide/pr-bot.html'
+            desktop:
+              - *ci
+              - 'crates/er-desktop/**'
+              - 'crates/er-protocol/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+            release:
+              - *ci
+              - 'install.sh'
+              - 'scripts/release-tests.sh'
+              - 'scripts/tauri-sign-release.sh'
+              - '.github/workflows/release.yml'
 
   test:
     name: Test
@@ -75,7 +110,38 @@ jobs:
         timeout-minutes: 5
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9.154
+      - run: ./scripts/rust-tests.sh
+      # A test that writes into the tree leaves it dirty. A stray ts-rs export
+      # lands in an untracked bindings/ directory that no diff of the generated
+      # TypeScript would see.
+      - name: Tests left the tree clean
+        run: |
+          status="$(git status --porcelain)"
+          if [ -n "$status" ]; then
+            echo "$status"
+            echo "::error::the tests changed or created files in the tree"
+            exit 1
+          fi
+
+  # The committed TypeScript for the wire types must match a fresh export.
+  # er-protocol is a leaf crate, so no Tauri system deps are needed.
+  protocol:
+    name: Protocol bindings
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - run: ./scripts/protocol-check.sh
 
   desktop-ui-lint:
     name: Desktop UI lint
@@ -88,10 +154,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      # The ratchet gate (ADR 0038), then its own tests.
-      - run: bun run lint --no-cache
-      - run: bun test scripts
+      # ESLint keys a cached result on the file and the config, not on the code
+      # of a custom rule, so a change to either starts an empty cache.
+      - uses: actions/cache@v4
+        with:
+          path: desktop-ui/.tmp/.eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-
+      # The ratchet gate (ADR 0038), the type check (bun's test runner does
+      # not type-check, so a renamed field passes the tests), then the suite
+      # they protect: scripts and the desktop unit tests (the IPC allowlist
+      # test among them).
+      - run: bun run lint
+      - run: bun run check
+      - run: bun run test
+
+  # The browser tests load page_runtime.js from the desktop crate and the fixture
+  # pages, so a change there runs them too. The headless shell is cached by
+  # Playwright version; only a miss downloads it.
+  desktop-ui-browser:
+    name: Desktop UI browser tests
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - id: playwright
+        run: echo "version=$(grep -oE '"playwright@[0-9.]+"' desktop-ui/bun.lock | head -1 | tr -dc '0-9.')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: browsers
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: ./scripts/browser-tests.sh
 
   herdr-plugin:
     name: Herdr plugin
@@ -117,6 +221,46 @@ jobs:
           node-version: "20"
       - run: cd npm/er-mcp && npm test
 
+  # The page tests drive the runner's preinstalled Chrome through the Playwright
+  # package that desktop-ui pins, so only that package is installed.
+  er-map:
+    name: er Map
+    needs: changes
+    if: needs.changes.outputs.archmap == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: ./scripts/er-map-tests.sh
+
+  pr-bot-action:
+    name: PR bot action
+    needs: changes
+    if: needs.changes.outputs.prbot == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck scripts/pr-bot/*.sh
+      - run: ./scripts/pr-bot/test.sh
+
+  release-scripts:
+    name: Install and release scripts (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/release-tests.sh
+
   # Also the type check: the gate runs clippy with --workspace --all-targets,
   # which covers everything `cargo check --all-targets` did.
   clippy:
@@ -126,15 +270,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: ./scripts/atomic-tmp-check.sh
       - uses: ./.github/actions/tauri-linux-deps
         timeout-minutes: 5
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       # The ratchet gate (ADR 0038). The budget is counted on macOS, where
       # platform-gated code differs, so the stale check stays local.
       - run: cargo run -q -p er-lint-gate -- --no-stale
+      - run: cargo run -q -p er-lint-gate --bin er-comment-gate
 
   fmt:
     name: Format
@@ -149,7 +297,7 @@ jobs:
       - run: cargo fmt --all -- --check
 
   headless:
-    name: Engine (headless)
+    name: Service (headless)
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -157,41 +305,68 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
-      # No Tauri system deps on purpose: er-engine without UI features must
-      # build in a bare container.
-      - run: cargo build -p er-engine --no-default-features
-      - run: cargo build -p er-engine --no-default-features --features highlight
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      # No Tauri system deps on purpose: er-service's own graph must build in
+      # a bare container.
+      - run: cargo check -p er-service --all-targets
 
-  # Runs only on the release PR into main (from release/* or staging). The report is not a gate, and it
-  # repeats the engine and TUI tests under instrumentation, so once per release
-  # is enough.
-  crap:
-    name: CRAP tooling + report
-    if: >-
-      github.event_name == 'pull_request'
-      && github.base_ref == 'main'
-      && (startsWith(github.head_ref, 'release/') || github.head_ref == 'staging')
-    runs-on: ubuntu-latest
+  # Windows ships no package yet, so these prove only that the service and the
+  # TUI compile there and that a command is found the way Windows finds it.
+  windows:
+    name: Windows build
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.0
-        with:
-          components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov
-      # The CRAP tooling itself (formula, complexity analyzer, LCOV parser,
-      # and the positive/negative gate fixtures) must stay green. See
-      # docs/quality-checks.md.
-      - name: CRAP tool tests (incl. negative gate fixtures)
-        run: cargo test -p er-crap
-      - name: Coverage (er-engine + er-tui)
-        run: cargo llvm-cov -p er-engine -p er-tui --lcov --output-path lcov.info
-      # Report-only on purpose: the coverage-based baseline is not yet
-      # under the threshold, so --fail-above stays off until it is (see
-      # docs/quality-checks.md). Paths are scoped to the crates llvm-cov
-      # measured so untouched crates don't score pessimistic 0% coverage.
-      - name: CRAP report (er-engine + er-tui)
-        run: cargo run -p er-crap -- --lcov lcov.info --path crates/er-engine --path crates/er-tui --summary
+          key: ${{ hashFiles('Cargo.toml') }}
+      - run: cargo check -p er-service
+      - run: cargo test -p er-agent --lib env_path
+      - run: cargo build -p er-tui
+
+  # er-desktop and er-tui each in its own graph, tests included. A workspace
+  # build unifies er-service's features, so only this job fails when either
+  # front end relies on a service feature (`watch`) that only another crate
+  # turns on.
+  check-desktop:
+    name: Desktop (own graph)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/tauri-linux-deps
+        timeout-minutes: 5
+      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - run: cargo check -p er-desktop --all-targets
+      - run: cargo check -p er-tui --all-targets
+
+  check-desktop-macos:
+    name: Desktop (macOS)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - run: cargo check -p er-desktop --all-targets
+      - run: cargo test -p er-desktop --lib browser
+
+  # The docs' citations and the ADR supersession marks. A code rename breaks a
+  # citation as surely as a doc edit does, so this runs on every PR.
+  docs:
+    name: Docs check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/docs-check.sh

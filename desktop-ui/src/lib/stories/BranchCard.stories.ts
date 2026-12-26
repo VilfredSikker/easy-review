@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import BranchCard from "$lib/components/BranchCard.svelte";
-import type { GithubStatusSnapshot } from "$lib/types";
+import type { GithubStatusRecord } from "$lib/pageTypes";
 import { prDraft } from "./fixtures";
 
 const meta = {
@@ -12,7 +12,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function baseGithub(overrides: Partial<GithubStatusSnapshot> = {}): GithubStatusSnapshot {
+function baseGithub(overrides: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
     owner: "reshape",
     repo: "easy-review",
@@ -126,8 +126,6 @@ export const WithGitHub_ChecksFailing: Story = {
   },
 };
 
-// ── Merge box states ─────────────────────────────────────────────────────────
-
 const mergeBoxArgs = {
   branch: "feat/sources-live",
   base: "main",
@@ -147,7 +145,7 @@ const repoMerge = {
   viewer_permission: "WRITE",
 };
 
-function mergeBoxGithub(overrides: Partial<GithubStatusSnapshot>): GithubStatusSnapshot {
+function mergeBoxGithub(overrides: Partial<GithubStatusRecord>): GithubStatusRecord {
   return baseGithub({ head_oid: "abc123", repo_merge: repoMerge, ...overrides });
 }
 

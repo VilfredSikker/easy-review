@@ -1,5 +1,15 @@
-import { describe, expect, it } from "bun:test";
-import { onExternalLinkClick } from "./openExternalUrl";
+import { describe, expect, it, mock } from "bun:test";
+
+// The guard falls back to window.open when the Tauri open command fails, as
+// it does with no backend. Other test files mock this module for the whole
+// process with an invoke that resolves, so pin the no-backend answer here.
+const tauriCore = await import("@tauri-apps/api/core");
+mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
+  invoke: () => Promise.reject(new Error("no Tauri backend in this test")),
+}));
+
+const { onExternalLinkClick } = await import("./openExternalUrl");
 import { fenceLanguage, imageRoute, prMarkdownHtml, refClickTarget, renderPrDescription } from "./prDescription";
 import { LINEAR_COMMENT_BODY, VERCEL_COMMENT_BODY, VERCEL_HTML_COMMENT_BODY } from "./stories/botCommentFixtures";
 
@@ -202,6 +212,18 @@ describe("ref links under the app's external-link guard", () => {
     });
   });
 
+  it("leaves an in-app link such as a tour file reference to its own handler", async () => {
+    await withGuardGlobals(async (opened) => {
+      for (const href of ["#", "#pillar-2", "/settings"]) {
+        const e = click(new FakeAnchor(href, { goto: "src/app.ts" }));
+        onExternalLinkClick(e);
+        expect(e.defaultPrevented).toBe(false);
+      }
+      await new Promise((r) => setTimeout(r, 0));
+      expect(opened).toEqual([]);
+    });
+  });
+
   it("still hands ordinary links to the guard", async () => {
     await withGuardGlobals(async (opened) => {
       const e = click(new FakeAnchor("https://github.com/acme/web/issues/7"));
@@ -211,5 +233,79 @@ describe("ref links under the app's external-link guard", () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(opened).toEqual(["https://github.com/acme/web/issues/7"]);
     });
+  });
+});
+
+describe("prMarkdownHtml on hostile text", () => {
+  it("does not expand a wide header over many short rows into cells", () => {
+    const table = ["a|".repeat(2_000), "-|".repeat(2_000), "|\n".repeat(4_000)].join("\n");
+    const html = prMarkdownHtml(table);
+    expect(html.split("<td").length).toBeLessThan(20_000);
+    expect(html).not.toContain("<table>");
+  });
+
+  it("limits the cells of many tables together, afresh for each body", () => {
+    const table = ["a|".repeat(140), "-|".repeat(140), "|\n".repeat(139)].join("\n") + "\n";
+    const count = (html: string) => html.split("<td").length - 1;
+    const cells = count(prMarkdownHtml(table.repeat(70)));
+    expect(cells).toBeGreaterThan(0);
+    expect(cells).toBeLessThanOrEqual(20_000);
+    expect(count(prMarkdownHtml(table))).toBeGreaterThan(0);
+  });
+
+  for (const [name, body] of [
+    ["header and delimiter lines", "a|b\n-|-\n".repeat(7_500)],
+    ["setext underlines", "a\n-\n".repeat(16_000)],
+    ["delimiters wider than their header", "a\n-|-\n".repeat(9_000)],
+    ["underscores in one word", "a_".repeat(32_000)],
+    ["short paragraphs", "a\n\n".repeat(21_000)],
+  ]) {
+    it("stays fast on many " + name, () => {
+      const start = performance.now();
+      prMarkdownHtml(body);
+      expect(performance.now() - start).toBeLessThan(500);
+    });
+  }
+
+  it("shows the text of a table over the limit and draws what follows it", () => {
+    const html = prMarkdownHtml("a|b\n-|-\n" + "1|2\n".repeat(12_000) + "\n**after**\n\n|c|\n|-|\n|d|\n");
+    expect(html).toContain("a|b\n-|-\n1|2\n");
+    expect(html).toContain("<strong>after</strong>");
+    expect(html).toContain("<td>d</td>");
+  });
+
+  it("does not count a heading as a table", () => {
+    const html = prMarkdownHtml("a\n-\n".repeat(11_000) + "\n|c|\n|-|\n|d|\n");
+    expect(html).toContain("<h2>a</h2>");
+    expect(html).toContain("<td>d</td>");
+  });
+
+  it("keeps the text and markup around one very long word", () => {
+    expect(prMarkdownHtml("x_".repeat(700) + " <b>&amp; *hi*")).toBe(
+      "<p>" + "x_".repeat(700) + " <b>&amp; <em>hi</em></p>\n",
+    );
+  });
+
+  for (const [name, tail] of [["no mention", ""], ["a mention at the end", " @a"], ["a ref at the end", " #1"]]) {
+    it("stays fast on many at signs with " + name, () => {
+      const start = performance.now();
+      prMarkdownHtml("x@".repeat(30_000) + tail, ctx);
+      expect(performance.now() - start).toBeLessThan(1_000);
+    });
+  }
+
+  it("finds a mention and a ref after text that holds none", () => {
+    const html = prMarkdownHtml("a@b *c* a@b @octo and *d* (#12) then acme/web#3", ctx);
+    expect(html).toContain('href="https://github.com/octo"');
+    expect(html).toContain('href="https://github.com/acme/web/issues/12"');
+    expect(html).toContain('href="https://github.com/acme/web/issues/3"');
+  });
+
+  it("still draws an ordinary table", () => {
+    expect(prMarkdownHtml("| a | b |\n| - | - |\n| 1 | 2 |")).toContain("<td>2</td>");
+  });
+
+  it("shows the text of a body nested too deep to parse", () => {
+    expect(prMarkdownHtml(">".repeat(60_000))).toBe(`<pre>${"&gt;".repeat(60_000)}</pre>`);
   });
 });

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { exportReviewToFile } from "$lib/tabCommands";
+  import { asErError } from "$lib/protocol/client";
+  import { readReviewJson } from "$lib/stores/annotationReads";
   import { copyToClipboard } from "$lib/clipboard";
   import {
     EXPORT_CATEGORIES,
@@ -12,7 +14,12 @@
     type ExportItem,
   } from "$lib/exportOptions";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { detached } from "$lib/browserMarkers";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
+  import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
+  import { COPY_AS_PROMPT } from "$lib/handoff";
 
   let preview = $state("");
   let loadingPreview = $state(false);
@@ -34,9 +41,10 @@
   function rowCount(key: ExportCategory, items: ExportItem[] | null): string {
     if (items) return `${items.filter((i) => !exportOptions.isExcluded(i.id)).length}/${items.length}`;
     if (key === "annotations") {
-      return String((app.snapshot?.ui_annotations ?? []).filter((a) => !(prefs.onlyUnresolved && a.stale)).length);
+      if (pageView.current?.browser_annotations?.error) return "error";
+      return String((pageView.current?.browser_annotations?.rows ?? []).filter((a) => !(prefs.onlyUnresolved && detached(a))).length);
     }
-    return String(app.snapshot?.ai?.checklist?.items.length ?? 0);
+    return String(pageView.current?.ai?.checklist?.items.length ?? 0);
   }
 
   async function refreshPreview() {
@@ -49,7 +57,7 @@
       error = null;
     } catch (e) {
       if (requestId !== previewRequestId) return;
-      error = String(e);
+      error = asErError(e).message;
     } finally {
       if (requestId === previewRequestId) loadingPreview = false;
     }
@@ -57,20 +65,20 @@
 
   async function saveToFile() {
     try {
-      const target = await invoke<string>("export_review_to_file", { opts: exportOptions.current, path: "" });
+      const target = await exportReviewToFile(exportOptions.current);
       app.showToast("success", `Saved to ${target}`);
     } catch (e) {
-      app.showToast("error", `Save failed: ${String(e)}`);
+      app.showToast("error", `Save failed: ${asErError(e).message}`);
     }
   }
 
   async function copyReviewJson() {
     try {
-      const body = await invoke<string>("read_review_json", { revisionId: null });
+      const body = await readReviewJson();
       await copyToClipboard(body);
-      app.showToast("success", `Copied review.json (${body.length} bytes)`);
+      app.showToast("success", `Copied findings JSON (${body.length} bytes)`);
     } catch {
-      app.showToast("error", "No review.json found for this review tab");
+      app.showToast("error", "No review found for this review tab");
     }
   }
 
@@ -79,9 +87,9 @@
   $effect(() => {
     if (app.mainView !== "export-review") return;
     void exportOptions.current;
-    void app.snapshot?.ai;
-    void app.snapshot?.ui_annotations;
-    void app.snapshot?.active_tab;
+    void pageView.current?.ai;
+    void pageView.current?.browser_annotations;
+    void tabsResource.active;
     void refreshPreview();
   });
 
@@ -116,6 +124,13 @@
     <span class="flex-1"></span>
     <span class="faint text-[12px]" aria-live="polite">{exportOptions.itemCount ?? "…"} items</span>
     <button type="button" class="ex-btn" onclick={saveToFile}>Save to file</button>
+    <button
+      type="button"
+      class="ex-btn"
+      disabled={exportOptions.pickedIds.length === 0}
+      title="Copy the picked comments, questions, notes and findings as one task for an agent"
+      onclick={() => void copyAsPrompt(exportOptions.pickedIds)}
+    >{COPY_AS_PROMPT}</button>
     <button type="button" class="ex-btn primary" onclick={() => void exportOptions.quickCopy()}>
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
         <path d="M5.5 5.5V3.25c0-.4.35-.75.75-.75h6.5c.4 0 .75.35.75.75v6.5c0 .4-.35.75-.75.75H10.5" />
@@ -197,7 +212,7 @@
       </p>
 
       <div class="ex-sec mt-3">Raw</div>
-      <button type="button" class="ex-btn ghost self-start" onclick={copyReviewJson}>Copy review.json</button>
+      <button type="button" class="ex-btn ghost self-start" onclick={copyReviewJson}>Copy findings JSON</button>
     </div>
 
     <div class="ex-prev">
@@ -265,6 +280,10 @@
   }
   .ex-btn:hover {
     border-color: color-mix(in srgb, var(--color-fg) 25%, transparent);
+  }
+  .ex-btn:disabled {
+    opacity: 0.4;
+    pointer-events: none;
   }
   .ex-btn.primary {
     background: var(--color-accent);

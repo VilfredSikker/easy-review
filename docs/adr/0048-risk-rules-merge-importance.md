@@ -1,6 +1,10 @@
 # Importance and risk are one declared rule system
 
+_Area: findings._
+
 _Amends ADR 0036._
+
+_Amended by ADR 0064: the merge-into-config step is superseded; its rule system, its precedence within a table and its per-repo keying stand._
 
 A reviewer had two rankings that answered the same question — what to read
 closely — in two vocabularies: declared importance (`foundational`, `normal`,
@@ -34,16 +38,6 @@ after every rule in both tables, so setting a project default cannot silently
 switch the user's rules off. Both orders live in `config/risk_rules.rs` and
 nowhere else.
 
-## Reading the old table
-
-A repo with only `[importance.<repo>]` reads it as its project rules:
-`foundational` → `high`, `isolated` → `low`, `normal` → `ai`. `normal` maps to
-`ai` rather than `med` because `normal` meant "nothing declared about this
-path", and `med` would assert a judgement nobody made. Once a repo has a
-`[risk]` table the old one is ignored, and the next write to that repo's rules
-(the agent, or a Settings edit) carries it over and removes it, so a repo is
-never left with two tables that disagree.
-
 ## Consequences
 
 - Settings now writes rules (one rule per patch, validated; an unreadable tier
@@ -52,6 +46,18 @@ never left with two tables that disagree.
   setting.
 - The `importance:` filter prefix, the agent's task kind and its JSON markers
   keep their old spelling: saved filters and queued tasks name them. They read
-  the new tiers and the old ones.
+  the current tiers.
+- The `[importance.<repo>]` table and the spellings `foundational`, `isolated`
+  and `normal` are no longer read (1.0.0).
 - An `ai` file has no tier until a review rates it, and a view with no review
   (ADR 0004) shows it unrated rather than defaulting it to `low`.
+
+## Choices that would surprise a reader
+
+- A path no rule claims resolves to `RiskTier::Ai`, not a declared tier: a declared tier the user never wrote would read as a judgement nobody made.
+- An unreadable rule never fails the config load. `RiskTier::parse` returns nothing for an unknown spelling, and the on-disk rule value accepts every shape (a typo'd key, a number, a non-text label) as a rule with no readable tier that is listed as unreadable and claims nothing. Failing the parse would cost the user every other section of their config, and a save after it would write the defaults over their file.
+- `RiskRuleSource` declares `Project` before `User` because that is the order resolution consults the tables, and its derived `Ord` relies on it: reordering the variants would change which table wins anywhere that sorts by source.
+- `[risk.<repo>]`, `[user_risk]` and `[file_kinds.<repo>]` resolve through one precedence implementation, `crates/er-core/src/path_rules.rs`, so the tables cannot drift into resolving the same key differently.
+- Path-shaped globs match separator by separator, so `src/*` names only the files directly under `src`; without it the glob would claim the whole subtree. Bare extension patterns never reach glob matching: the file-type level matches them against the basename.
+- A winning key whose value does not parse resolves to nothing at its level and falls through to the next level, never to the next-shortest matching key, so a typo cannot silently promote a broader rule into the answer.
+- `tier_of` returns the tier without allocating because it runs in filters per file per keystroke.

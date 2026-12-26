@@ -1,5 +1,5 @@
 import { filesByPillar } from "./pillarFiles";
-import type { FileSnapshot, PillarSnapshot } from "./types";
+import type { FileView, Pillar } from "./pageTypes";
 
 /** One file as a ruler sees it: a tick on the edge and a row in the popover. */
 export interface RulerItem {
@@ -8,7 +8,7 @@ export interface RulerItem {
   reviewed: boolean;
   /** Comments, questions and findings on the file. */
   annotations: number;
-  file: FileSnapshot;
+  file: FileView;
 }
 
 export interface RulerGroup {
@@ -17,13 +17,13 @@ export interface RulerGroup {
   items: RulerItem[];
 }
 
-export type RulerFilter = (file: FileSnapshot) => boolean;
+export type RulerFilter = (file: FileView) => boolean;
 
-export function annotationTotal(f: FileSnapshot): number {
+export function annotationTotal(f: FileView): number {
   return f.comment_count + f.question_count + f.finding_count;
 }
 
-function toItem(f: FileSnapshot, currentPath: string | null): RulerItem {
+function toItem(f: FileView, currentPath: string | null): RulerItem {
   return {
     path: f.path,
     current: f.path === currentPath,
@@ -36,7 +36,7 @@ function toItem(f: FileSnapshot, currentPath: string | null): RulerItem {
 /** The Diff ruler follows the file list the viewer sees, so it takes the same
  *  filter: a tick for a file the list hides would jump to nothing. */
 export function fileMapGroups(
-  files: readonly FileSnapshot[],
+  files: readonly FileView[],
   currentPath: string | null,
   filter?: RulerFilter,
 ): RulerGroup[] {
@@ -47,8 +47,8 @@ export function fileMapGroups(
 /** Tour pillars become numbered groups; files the tour left out trail as an
  *  unnumbered group so the ruler still covers the whole diff. */
 export function tourGroups(
-  pillars: readonly PillarSnapshot[],
-  files: readonly FileSnapshot[],
+  pillars: readonly Pillar[],
+  files: readonly FileView[],
   currentPath: string | null,
   filter?: RulerFilter,
 ): RulerGroup[] {
