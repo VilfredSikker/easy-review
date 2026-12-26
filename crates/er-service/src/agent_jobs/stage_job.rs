@@ -92,6 +92,17 @@ pub struct StageJob {
     store: ArtifactStore,
     git: Arc<dyn Git>,
     github: Arc<dyn GitHub>,
+    pr_number: Option<u64>,
+    proposals: Option<ProposalNotify>,
+}
+
+pub type ProposalNotify = Arc<dyn Fn(String, bool) + Send + Sync>;
+
+fn offers_proposals(kind: &str) -> bool {
+    super::job_commit::job_contract(kind)
+        .optional_paths()
+        .iter()
+        .any(|path| path == er_core::proposals::PROPOSALS_FILE)
 }
 
 impl StageJob {
@@ -276,7 +287,15 @@ impl StageJob {
             store: er_store::layout::store(),
             git: Arc::clone(git),
             github: Arc::clone(github),
+            pr_number: target.pr_number,
+            proposals: None,
         })
+    }
+
+    #[must_use]
+    pub fn committing_proposals(mut self, notify: ProposalNotify) -> Self {
+        self.proposals = Some(notify);
+        self
     }
 
     pub fn is_stream_json(&self) -> bool {
@@ -331,6 +350,8 @@ impl StageJob {
             store,
             git,
             github,
+            pr_number,
+            proposals,
         } = self;
         let is_remote = remote_repo.is_some();
         let is_cache_er_dir = !er_dir.starts_with(&repo_root);
@@ -571,13 +592,40 @@ impl StageJob {
                     &store,
                 )?;
             } else {
-                super::job_commit::commit_staged(
+                let report = super::job_commit::commit_staged(
                     &kind,
                     &staging.path(),
                     &er_dir,
                     baseline.as_ref(),
                     &store,
                 )?;
+                if let Some(notify) = proposals.filter(|_| offers_proposals(&kind)) {
+                    let diff = std::fs::read_to_string(
+                        std::path::Path::new(&staging.path())
+                            .join(super::job_commit::job_contract(&kind).prepared_diff()),
+                    )
+                    .ok();
+                    let committed = super::proposals_commit::commit_proposals(
+                        &super::proposals_commit::ProposalRun {
+                            store: &store,
+                            git: &*git,
+                            github: &*github,
+                            repo_root: &repo_root,
+                            work_dir,
+                            remote_repo: remote_repo.as_deref(),
+                            pr: pr_number,
+                            flow: &kind,
+                            label: &command_name,
+                            diff: diff.as_deref(),
+                            evidence: &report.evidence,
+                        },
+                        &staging.path(),
+                    );
+                    for notice in committed.notices {
+                        log_missed(job_log.as_ref(), Some(notice.clone()));
+                        notify(notice, true);
+                    }
+                }
             }
         }
         let scope = er_store::Scope::dir(&er_dir)
@@ -1223,6 +1271,168 @@ mod tests {
                 !std::path::Path::new(&staging).exists(),
                 "staging outlived the job"
             );
+        });
+    }
+
+    fn run_review_with_proposals(
+        tmp: &std::path::Path,
+        proposals: &str,
+    ) -> (Result<()>, Vec<String>) {
+        let (_bucket, target) = bucket(tmp);
+        let bucket_path = target.er_dir.clone();
+        er_store::root::with_test_storage_root(tmp, || {
+            let config = claude_config();
+            let (staging, prompt) =
+                staging_for("review", "review it".to_string(), &bucket_path).unwrap();
+            let git: Arc<dyn Git> = Arc::new(
+                er_git::FakeGit::default()
+                    .with_remote_url(Ok("git@github.com:northwind/ledger.git".to_string())),
+            );
+            let github: Arc<dyn GitHub> = Arc::new(er_github::FakeGitHub::default());
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let heard = Arc::clone(&told);
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: "review",
+                    command_name: "review",
+                    target: &target,
+                    execution_root: None,
+                    prompt,
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    scoped_inputs: None,
+                    staging,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &git,
+                &github,
+            )
+            .unwrap()
+            .committing_proposals(Arc::new(move |message, _| {
+                heard.lock().unwrap().push(message);
+            }));
+            let mut outputs = review_outputs(&er_core::hash::compute_diff_hash(DIFF));
+            outputs.push((er_core::proposals::PROPOSALS_FILE, proposals.to_string()));
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs,
+                stdout: String::new(),
+            };
+            let result = job.run(&sink, limits(), AgentRunHandle::new(), None);
+            let told = told.lock().unwrap().clone();
+            (result, told)
+        })
+    }
+
+    #[test]
+    fn a_review_whose_proposals_file_is_broken_still_succeeds_and_tells_a_notice() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let (result, told) = run_review_with_proposals(tmp.path(), "{ not json");
+
+        result.unwrap();
+        assert!(tmp.path().join("bucket/review.json").is_file());
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains(er_core::proposals::PROPOSALS_FILE),
+            "{told:?}"
+        );
+        let journal = er_store::root::with_test_storage_root(tmp.path(), || {
+            er_store::kinds::activity::load_journal(
+                "northwind",
+                "ledger",
+                &er_store::layout::store(),
+            )
+        })
+        .unwrap();
+        assert_eq!(journal.entries.len(), 1);
+        assert_eq!(
+            journal.entries[0].result,
+            er_core::activity::ActivityResult::Invalid
+        );
+    }
+
+    #[test]
+    fn a_review_commits_its_proposals_after_its_sidecars() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proposals = serde_json::json!({
+            "knowledge": [{
+                "body": "# Refunds\nRefunds reverse a posted transfer.",
+                "reason": "No doc covers refunds"
+            }]
+        })
+        .to_string();
+
+        let (result, told) = run_review_with_proposals(tmp.path(), &proposals);
+
+        result.unwrap();
+        assert!(told.is_empty(), "{told:?}");
+        let knowledge = er_store::root::with_test_storage_root(tmp.path(), || {
+            er_store::kinds::knowledge::read_knowledge(
+                "northwind",
+                "ledger",
+                &er_store::layout::store(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(knowledge.pending.len(), 1);
+        assert_eq!(
+            knowledge.pending[0].from.trigger,
+            er_core::knowledge::ProposalTrigger::ReviewRun
+        );
+    }
+
+    #[test]
+    fn a_job_not_told_to_commit_proposals_leaves_them_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        let bucket_path = target.er_dir.clone();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let config = claude_config();
+            let (staging, prompt) =
+                staging_for("review", "review it".to_string(), &bucket_path).unwrap();
+            let git: Arc<dyn Git> = Arc::new(
+                er_git::FakeGit::default()
+                    .with_remote_url(Ok("git@github.com:northwind/ledger.git".to_string())),
+            );
+            let github: Arc<dyn GitHub> = Arc::new(er_github::FakeGitHub::default());
+            let job = StageJob::prepare(
+                StageJobRequest {
+                    kind: "review",
+                    command_name: "review",
+                    target: &target,
+                    execution_root: None,
+                    prompt,
+                    prepared_diff: true,
+                    host_write_diagram: None,
+                    scoped_stamp: None,
+                    scoped_inputs: None,
+                    staging,
+                    config: &config,
+                    selection: &AiSelection::default(),
+                },
+                &git,
+                &github,
+            )
+            .unwrap();
+            let mut outputs = review_outputs(&er_core::hash::compute_diff_hash(DIFF));
+            outputs.push((er_core::proposals::PROPOSALS_FILE, "{ not json".to_string()));
+            let sink = RecordingSink {
+                specs: Mutex::new(Vec::new()),
+                outputs,
+                stdout: String::new(),
+            };
+            job.run(&sink, limits(), AgentRunHandle::new(), None)
+                .unwrap();
+            assert!(er_store::kinds::activity::load_journal(
+                "northwind",
+                "ledger",
+                &er_store::layout::store()
+            )
+            .is_none());
         });
     }
 
