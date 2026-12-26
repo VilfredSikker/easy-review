@@ -567,6 +567,10 @@ mod tests {
 
     fn make_comment(id: &str, file: &str, line: usize, body: &str) -> GithubComment {
         GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: id.into(),
             timestamp: String::new(),
             file: file.into(),
