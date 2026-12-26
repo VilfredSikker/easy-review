@@ -206,8 +206,8 @@ a tour generated against a diff that no longer matches, or an approval whose
 commit is older than the PR head. It says nothing about whether an anchor can
 still be found; that is Detached. The stored anchor value `lost` and the wire
 field `stale` keep their names. It does not cover a knowledge doc, whose age is
-its Freshness; Repo Home may show "Stale" only as the label of a filter for out
-of date docs.
+its Freshness. Repo Home's filter for those docs reads "Out of date"; "Stale"
+appears there only as the name of the out-of-date threshold.
 _Avoid_: outdated, invalid, expired
 
 **Detached**:
@@ -343,9 +343,11 @@ routes match the files they review. Unlike an instruction file, it lives in
 managed storage, not in the repo.
 _Avoid_: wiki page, doc file, knowledge file
 
-**Route**:
+**Doc route**:
 A path glob that ties a knowledge doc to the files it describes. Where several
-docs route the same file, the most specific route wins.
+docs route the same file, the most specific route wins. The Knowledge page
+labels them Routes and the knowledge ADRs call them routes; it is not a
+**Route**, which is a desktop URL.
 _Avoid_: path, scope, mapping
 
 **Freshness**:
@@ -365,7 +367,8 @@ _Avoid_: suggestion (a finding's prose field), patch, draft
 **Pending queue**:
 The proposals waiting for a person to keep, edit or reject them. A proposal's
 text reaches no prompt until a person keeps it, so text from an untrusted PR
-cannot become a standing instruction.
+cannot become a standing instruction. Repo Home labels it "Waiting for you" on
+the Memory page and shows it per doc on the Knowledge page.
 _Avoid_: inbox (see the Inbox view), review queue, backlog
 
 **Journal**:
