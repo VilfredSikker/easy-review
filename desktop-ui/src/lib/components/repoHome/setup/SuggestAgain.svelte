@@ -22,7 +22,7 @@
     {
       key: "suggestOnOutOfDateDocs",
       label: "A doc's routes change past the threshold",
-      hint: "Marks the doc stale and offers a refresh of that doc only",
+      hint: "Marks the doc out of date and offers a refresh of that doc only",
     },
     {
       key: "suggestOnFlaggedDocs",
