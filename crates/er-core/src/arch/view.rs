@@ -29,7 +29,10 @@ pub struct PrChange {
 
 #[must_use]
 pub fn parts(facts: &ArchFacts) -> Vec<PartView> {
-    let graph = Graph::new(facts);
+    parts_of(facts, &Graph::new(facts))
+}
+
+fn parts_of(facts: &ArchFacts, graph: &Graph) -> Vec<PartView> {
     let mut files: BTreeMap<&str, u64> = BTreeMap::new();
     for file in &facts.files {
         *files.entry(file.part.as_str()).or_default() += 1;
@@ -38,7 +41,7 @@ pub fn parts(facts: &ArchFacts) -> Vec<PartView> {
         .parts
         .iter()
         .map(|part| {
-            let (rank, layer) = layer_of(facts, &graph, part);
+            let (rank, layer) = layer_of(facts, graph, part);
             PartView {
                 id: graph
                     .full_ids
@@ -191,4 +194,83 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
         new_links,
         new_bypasses,
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TouchedPart {
+    pub part: PartView,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PathParts {
+    pub touched: Vec<TouchedPart>,
+    pub importing: Vec<PartView>,
+    pub unowned: usize,
+}
+
+#[must_use]
+pub fn parts_for_paths(facts: &ArchFacts, paths: &[String]) -> PathParts {
+    let graph = Graph::new(facts);
+    let file_index: BTreeMap<&str, usize> = facts
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, file)| (file.path.as_str(), i))
+        .collect();
+    let mut owned: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut unowned = 0;
+    for path in paths {
+        let part = match file_index.get(path.as_str()) {
+            Some(&i) => graph.part_of_file(i),
+            None => facts.owner_of(path).map(|id| {
+                graph
+                    .full_ids
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| id.to_string())
+            }),
+        };
+        match part {
+            Some(part) => owned.entry(part).or_default().push(path.clone()),
+            None => unowned += 1,
+        }
+    }
+    let views: BTreeMap<String, PartView> = parts_of(facts, &graph)
+        .into_iter()
+        .map(|view| (view.id.clone(), view))
+        .collect();
+    let touched_ids: BTreeSet<String> = owned
+        .keys()
+        .filter(|id| views.contains_key(*id))
+        .cloned()
+        .collect();
+    let mut touched: Vec<TouchedPart> = owned
+        .into_iter()
+        .filter_map(|(id, mut paths)| {
+            paths.sort();
+            paths.dedup();
+            views.get(&id).map(|part| TouchedPart {
+                part: part.clone(),
+                paths,
+            })
+        })
+        .collect();
+    touched.sort_by(|a, b| {
+        b.paths
+            .len()
+            .cmp(&a.paths.len())
+            .then_with(|| a.part.rank.cmp(&b.part.rank))
+            .then_with(|| a.part.id.cmp(&b.part.id))
+    });
+    let mut importing: Vec<PartView> = dependents(&links_of(&graph), &touched_ids)
+        .into_iter()
+        .filter_map(|id| views.get(&id).cloned())
+        .collect();
+    importing.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.id.cmp(&b.id)));
+    PathParts {
+        touched,
+        importing,
+        unowned,
+    }
 }

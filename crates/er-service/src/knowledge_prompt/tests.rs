@@ -250,3 +250,114 @@ fn the_doc_cap_holds_through_the_service() {
         assert!(knowledge.ends_with("3 more matching docs were left out to keep the prompt short."));
     });
 }
+
+const MAP: &str = include_str!("../../../er-core/src/arch/fixtures/declared.er-arch.json");
+
+fn map_repo() {
+    let store = ArtifactStore::new(er_store::root::storage_root());
+    crate::arch::import_arch(&store, "northwind/ledger", MAP).unwrap();
+}
+
+fn add_long_doc(title: &str, routes: &[&str]) {
+    let store = ArtifactStore::new(er_store::root::storage_root());
+    KnowledgeRepo::new(&store, "northwind", "ledger")
+        .create_doc(
+            crate::activity::user("knowledge_prompt_test"),
+            NewDoc {
+                title: title.to_string(),
+                body: "p".repeat(3700),
+                routes: routes.iter().map(ToString::to_string).collect(),
+                part: None,
+                follows_part: false,
+                source: KnowledgeSource::User,
+                commit: None,
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_repo_with_no_map_gives_no_parts_section() {
+    let root = tempfile::tempdir().unwrap();
+    er_store::root::with_test_storage_root(root.path(), || {
+        let context = review_context(
+            &er_git::CliGit,
+            "",
+            REMOTE,
+            &raw_diff(&["src/ledger/post.ts"]),
+        );
+        assert_eq!(context.parts(), None);
+        assert_eq!(context.apply("base".to_string()), "base");
+    });
+}
+
+#[test]
+fn a_mapped_repo_gives_the_parts_the_diff_touches_between_memory_and_knowledge() {
+    let root = tempfile::tempdir().unwrap();
+    er_store::root::with_test_storage_root(root.path(), || {
+        map_repo();
+        remember(None);
+        add_doc("Posting", &["src/ledger/**"], None);
+        let context = review_context(
+            &er_git::CliGit,
+            "",
+            REMOTE,
+            &raw_diff(&["src/ledger/post.ts", "src/web/main.ts"]),
+        );
+        let parts = context.parts().unwrap();
+        assert!(parts.starts_with("## Parts this change touches, and the parts that import them\n"));
+        assert!(parts.contains("- `ledger` (layer Service): `src/ledger/post.ts`"));
+        assert!(parts.contains("- `web` (layer Front): `src/web/main.ts`"));
+        assert!(parts.contains("Importing parts:\n"));
+        let prompt = context.apply("base".to_string());
+        let memory = prompt.find("## Repository memory").unwrap();
+        let map = prompt.find("## Parts this change touches").unwrap();
+        let knowledge = prompt.find("## Repository knowledge").unwrap();
+        assert!(memory < map && map < knowledge, "{prompt}");
+    });
+}
+
+#[test]
+fn a_diff_outside_every_part_gives_no_parts_section() {
+    let root = tempfile::tempdir().unwrap();
+    er_store::root::with_test_storage_root(root.path(), || {
+        map_repo();
+        let context = review_context(&er_git::CliGit, "", REMOTE, &raw_diff(&["docs/notes.md"]));
+        assert_eq!(context.parts(), None);
+    });
+}
+
+#[test]
+fn the_parts_section_comes_out_of_the_knowledge_byte_budget() {
+    let root = tempfile::tempdir().unwrap();
+    er_store::root::with_test_storage_root(root.path(), || {
+        for (title, route) in [
+            ("Invoices", "src/invoices/**"),
+            ("Postings", "src/ledger/**"),
+            ("Pages", "src/web/**"),
+        ] {
+            add_long_doc(title, &[route]);
+        }
+        let diff = raw_diff(&[
+            "src/invoices/issue.ts",
+            "src/ledger/post.ts",
+            "src/web/main.ts",
+        ]);
+        let docs_in = |context: &ReviewContext| {
+            context
+                .knowledge()
+                .unwrap()
+                .matches("\n<<<ER_KNOWLEDGE_BEGIN>>>\n")
+                .count()
+        };
+        let unmapped = review_context(&er_git::CliGit, "", REMOTE, &diff);
+        assert_eq!(docs_in(&unmapped), 3);
+        map_repo();
+        let mapped = review_context(&er_git::CliGit, "", REMOTE, &diff);
+        assert_eq!(docs_in(&mapped), 2);
+        assert!(mapped
+            .knowledge()
+            .unwrap()
+            .contains("1 more matching doc was left out"));
+    });
+}

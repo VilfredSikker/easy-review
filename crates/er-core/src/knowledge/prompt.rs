@@ -37,6 +37,14 @@ pub fn is_review_md(path: &str) -> bool {
 }
 
 pub fn render_knowledge_section(docs: &[PromptDoc]) -> Option<RenderedKnowledge> {
+    render_knowledge_section_within(docs, KNOWLEDGE_PROMPT_MAX_BYTES)
+}
+
+pub fn render_knowledge_section_within(
+    docs: &[PromptDoc],
+    max_bytes: usize,
+) -> Option<RenderedKnowledge> {
+    let max_bytes = max_bytes.min(KNOWLEDGE_PROMPT_MAX_BYTES);
     let mut ordered: Vec<&PromptDoc> = docs
         .iter()
         .filter(|doc| !doc.body.trim().is_empty() && !doc.paths.iter().all(|p| is_review_md(p)))
@@ -56,7 +64,7 @@ pub fn render_knowledge_section(docs: &[PromptDoc]) -> Option<RenderedKnowledge>
             break;
         }
         let block = doc_block(sent.len() + 1, doc);
-        if blocks.len() + block.len() > KNOWLEDGE_PROMPT_MAX_BYTES {
+        if blocks.len() + block.len() > max_bytes {
             break;
         }
         blocks.push_str(&block);

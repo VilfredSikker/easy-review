@@ -2,9 +2,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use er_agent::prompts::RepoSections;
 use er_core::activity::{DocRead, ReadTally};
+use er_core::arch::prompt::render_parts_section;
+use er_core::arch::{parts_for_paths, ArchFacts};
 use er_core::knowledge::freshness::FreshnessState;
-use er_core::knowledge::prompt::{is_review_md, render_knowledge_section, PromptDoc};
+use er_core::knowledge::prompt::{
+    is_review_md, render_knowledge_section_within, PromptDoc, KNOWLEDGE_PROMPT_MAX_BYTES,
+};
 use er_git::Git;
+use er_store::kinds::arch_map::load_arch_map;
 use er_store::kinds::repo_txn::with_repo_lock;
 use er_store::ArtifactStore;
 
@@ -18,6 +23,7 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(0);
 pub struct ReviewContext {
     memory: Option<String>,
     knowledge: Option<String>,
+    parts: Option<String>,
     reads: Option<Reads>,
 }
 
@@ -59,7 +65,9 @@ pub fn review_context_for_paths(
         return ReviewContext::default();
     };
     let memory = memory_prompt(&owner, &repo, paths);
-    let knowledge = knowledge_prompt(git, repo_root, &owner, &repo, paths);
+    let parts = parts_prompt(&owner, &repo, paths);
+    let budget = KNOWLEDGE_PROMPT_MAX_BYTES.saturating_sub(parts.as_ref().map_or(0, String::len));
+    let knowledge = knowledge_prompt(git, repo_root, &owner, &repo, paths, budget);
     let docs: Vec<DocRead> = knowledge
         .as_ref()
         .map(|rendered| {
@@ -83,6 +91,7 @@ pub fn review_context_for_paths(
     ReviewContext {
         memory: memory.map(|prompt| prompt.section),
         knowledge: knowledge.map(|rendered| rendered.section),
+        parts,
         reads,
     }
 }
@@ -96,10 +105,15 @@ impl ReviewContext {
         self.knowledge.as_deref()
     }
 
+    pub fn parts(&self) -> Option<&str> {
+        self.parts.as_deref()
+    }
+
     pub fn sections(&self) -> RepoSections<'_> {
         RepoSections {
             memory: self.memory(),
             knowledge: self.knowledge(),
+            parts: self.parts(),
         }
     }
 
@@ -139,6 +153,7 @@ fn knowledge_prompt(
     owner: &str,
     repo: &str,
     paths: &[String],
+    budget: usize,
 ) -> Option<er_core::knowledge::prompt::RenderedKnowledge> {
     let paths: Vec<String> = paths
         .iter()
@@ -182,7 +197,23 @@ fn knowledge_prompt(
             }
         })
         .collect();
-    render_knowledge_section(&docs)
+    render_knowledge_section_within(&docs, budget)
+}
+
+fn parts_prompt(owner: &str, repo: &str, paths: &[String]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let store = ArtifactStore::new(er_store::root::storage_root());
+    let run = load_arch_map(owner, repo, &store)?.latest().cloned()?;
+    let facts = match ArchFacts::parse(&run.map) {
+        Ok(facts) => facts,
+        Err(error) => {
+            log::warn!("Reviews read no er Map parts: {error}");
+            return None;
+        }
+    };
+    render_parts_section(&parts_for_paths(&facts, paths), &run.commit)
 }
 
 #[cfg(test)]
