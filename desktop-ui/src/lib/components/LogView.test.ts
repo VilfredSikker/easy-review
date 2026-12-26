@@ -8,10 +8,12 @@ const src = readFileSync(join(here, "LogView.svelte"), "utf8");
 const read = (path: string) => readFileSync(join(here, path), "utf8");
 
 describe("LogView", () => {
-  it("reads the pushed log(tab) resource and lets a story inject one", () => {
-    expect(src).toContain("logResource.log");
-    expect(src).toContain("logOverride !== undefined ? logOverride : logResource.log");
+  it("draws the log its page reads from log(tab), and fetches nothing itself", () => {
+    expect(src).toContain("const { log, loading = false, onBack }: Props = $props();");
     expect(src).not.toMatch(/invoke\(|er_fetch|setInterval/);
+    const page = read("../../routes/pr/[tab]/log/+page.svelte");
+    expect(page).toContain("new LogAdapter({ store: getBackend().resources, activeKey: () => tab.key })");
+    expect(page).toContain("<LogView log={logs.log} loading={logs.loading} onBack={() => void nav.leave()} />");
   });
 
   it("writes nothing", () => {
@@ -60,12 +62,9 @@ describe("LogView", () => {
     expect(src).not.toMatch(/rgba?\(/);
   });
 
-  it("is a main view the app draws, with the diff's bare keys off while it shows", () => {
+  it("is a tab page, with the diff's bare keys off while it shows", () => {
     expect(read("../viewMode.ts")).toContain('| "log"');
-    const area = read("shell/ReviewArea.svelte");
-    expect(area).toContain('{:else if app.mainView === "log"}');
-    expect(area).toContain("<LogView />");
-    expect(read("../../routes/pr/[tab]/+layout.svelte")).toContain("<ReviewArea />");
+    expect(read("shell/ReviewArea.svelte")).not.toContain("LogView");
     expect(read("../stores/keyboard.ts")).toContain('if (app.mainView === "inbox" || app.mainView === "log") return;');
   });
 

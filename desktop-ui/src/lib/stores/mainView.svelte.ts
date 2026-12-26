@@ -5,6 +5,7 @@ import type { ReviewPageName } from "../nav/routes";
 import type { AreaView, ViewRouter } from "../nav/viewRouter";
 import { inboxReturnView } from "../inboxNav";
 import { reviewPageIsAvailable } from "./reviewPageAvailability.svelte";
+import { isReviewMainView } from "./reviewPageModel";
 
 function isAreaView(view: MainViewMode): view is AreaView {
   return view === "settings" || view === "inbox";
@@ -46,7 +47,7 @@ export class MainView {
 
   followRoute(view: MainViewMode | null): void {
     if (view === null) return;
-    if (isAreaView(view) || isAreaView(this.current)) this.current = view;
+    if (!isReviewMainView(view) || !isReviewMainView(this.current)) this.current = view;
   }
 
   follow(next: MainViewMode): void {

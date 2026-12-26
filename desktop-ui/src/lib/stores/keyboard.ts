@@ -164,6 +164,7 @@ interface KeyContext {
   target: HTMLElement;
   inField: boolean;
   modalOpen: boolean;
+  openTab?: (idx: number) => void;
 }
 
 type Shortcut = (e: KeyboardEvent, ctx: KeyContext) => boolean;
@@ -237,13 +238,14 @@ export function runMenuShortcut(action: AppShortcutAction): void {
   runAppShortcut(action, { inField, modalOpen: !!document.querySelector("[data-modal]") });
 }
 
-function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
+function selectTabByDigit(e: KeyboardEvent, { inField, openTab }: KeyContext): boolean {
   if (!withMod(e) || e.shiftKey || inField || !/^[1-9]$/.test(e.key)) return false;
   const tabIdx = parseInt(e.key, 10) - 1;
   const tabs = tabsResource.tabs;
   if (tabIdx < tabs.length) {
     e.preventDefault();
-    app.cmd("select_tab", { idx: tabIdx });
+    if (openTab) openTab(tabIdx);
+    else app.cmd("select_tab", { idx: tabIdx });
   }
   return true;
 }
@@ -385,7 +387,7 @@ function listenMenuShortcuts(): void {
   invoke("app_shortcuts_listen", { onPick: channel }).catch(() => {});
 }
 
-export function initKeyboard(): () => void {
+export function initKeyboard(deps: { openTab?: (idx: number) => void } = {}): () => void {
   listenMenuShortcuts();
   function handler(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
@@ -400,7 +402,7 @@ export function initKeyboard(): () => void {
       if (!isToggleTerminal) return;
     }
 
-    const ctx = { target, inField, modalOpen };
+    const ctx = { target, inField, modalOpen, openTab: deps.openTab };
     for (const shortcut of GLOBAL_SHORTCUTS) {
       if (shortcut(e, ctx)) return;
     }
