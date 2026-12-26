@@ -2,13 +2,13 @@
 
 _Area: front-ends._
 
-_Amends ADRs 0025, 0038, 0068, 0072 and 0116._
+_Amends ADRs 0025, 0038, 0068, 0072, 0116 and 0135._
 
 ## Context
 
 desktop-ui was one `App` component that chose what to draw from `app.mainView`
 and a review page held in a store (`MainViewMode`, `ReviewPageSwitch` and
-`ReviewPageMemory` in `desktop-ui/src/lib/stores/reviewPageModel.ts`). Where the
+`ReviewPageMemory`, in the review page store). Where the
 reader was lived in three places, the front end's view mode, the review page
 and the engine's diff mode, and every bug of the #1260 and #1262 kind was two
 of them disagreeing for a frame. Every page also read through one composite

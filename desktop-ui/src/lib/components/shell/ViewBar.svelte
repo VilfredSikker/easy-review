@@ -5,6 +5,9 @@
 </script>
 
 <script lang="ts">
+  import { openSettings, shownReviewPage } from "$lib/nav/entryPoints";
+  import { reviewPageIsAvailable } from "$lib/stores/reviewPageAvailability.svelte";
+  import type { ReviewPageName as ReviewPage } from "$lib/nav/routes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -14,7 +17,6 @@
   import { terminal } from "$lib/stores/terminal.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
-  import { reviewPage, type ReviewPage } from "$lib/stores/reviewPage.svelte";
   import { getNavigator } from "$lib/nav/navigator";
   import { isTabRoute } from "$lib/nav/routes";
   import { resolveActivePrNumber } from "$lib/prUrl";
@@ -31,7 +33,7 @@
   const activeTab = $derived(tabsResource.activeTab ?? undefined);
 
   const nav = getNavigator();
-  const page = $derived(reviewPage.current);
+  const page = $derived(shownReviewPage(nav.current));
   const shownTab = $derived.by(() => {
     const route = nav.current;
     return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;
@@ -47,7 +49,7 @@
     },
     { id: "diff", label: "Diff", key: "3", count: snapshot ? snapshot.total_count : null },
   ]);
-  const pages = $derived(allPages.filter((p) => reviewPage.available(p.id)));
+  const pages = $derived(allPages.filter((p) => reviewPageIsAvailable(p.id)));
 
   const prNumber = $derived(resolveActivePrNumber(snapshot));
   const source = $derived(activeDiffSource(snapshot?.mode, snapshot?.tour?.scope));
@@ -86,7 +88,7 @@
   // keeps the click instant; the next snapshot carries the same name.
   async function toggleTheme(e: MouseEvent) {
     if (e.altKey) {
-      app.setMainView("settings");
+      void openSettings(nav);
       return;
     }
     const from = themeName;

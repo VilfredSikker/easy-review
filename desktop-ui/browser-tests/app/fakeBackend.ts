@@ -7,6 +7,7 @@ export interface FakeScenario {
   unstagedTabs?: number[];
   prTabs?: boolean;
   tourOff?: boolean;
+  sidebarPr?: boolean;
 }
 
 export interface FakeControl {
@@ -33,7 +34,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
   type Key = { kind: string; tab?: number; hash?: string };
-  type Command = { kind: string; mode?: string; key?: number; tab?: number };
+  type Command = { kind: string; mode?: string; key?: number; tab?: number; prNumber?: number };
   const callbacks = new Map<number, Handler>();
   const listeners = new Map<string, number[]>();
   let nextId = 1;
@@ -90,9 +91,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
     eligible_comment_count: 0, accepted_to_validate: 0, triage: null, checklist: null, diagrams: [], diagram_presets: [],
     open: { must_fix: 0, nits: 0, pre_existing: 0, all_answered: false }, detached: [],
   };
+  const opened = new Map<number, number>();
   const tabRow = (key: number) => ({
     key, kind: scenario.prTabs ? "remote_pr" : "branch", label: `northwind ${area(key)}`, repo_root: "/northwind",
-    branch: area(key), pr_number: scenario.prTabs ? 40 + key : null, remote: scenario.prTabs ? "northwind/ledger" : null,
+    branch: area(key), pr_number: opened.get(key) ?? (scenario.prTabs ? 40 + key : null),
+    remote: scenario.prTabs || opened.has(key) ? "northwind/ledger" : null,
     live_branch: null, change_token: `t${key}`,
   });
 
@@ -103,7 +106,21 @@ export function installFakeBackend(scenario: FakeScenario): void {
       case "tabs":
         return { kind: "tabs", active: state.active, tabs: tabKeys.map(tabRow) };
       case "projects":
-        return { kind: "projects", projects: [] };
+        return {
+          kind: "projects",
+          projects: scenario.sidebarPr
+            ? [{ id: "ledger", name: "ledger", rootPath: "/northwind", remote: "northwind/ledger", remoteOnly: false, autoTriageMaxDiffKb: 0, reviewIgnoreGlobs: [] }]
+            : [],
+        };
+      case "prs":
+        return {
+          kind: "prs", fetchedAtMs: Date.now(),
+          rows: [{
+            number: 77, title: "Post ledger entries", headRef: "posting", baseRef: "main", headOid: "a1b2c3", state: "OPEN", isDraft: false,
+            author: "ada", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "", approvedByMe: false,
+          }],
+          projects: [{ project: "ledger", mine: [77], toReview: [], recentlyMerged: [], saved: [], recent: [], dismissed: [] }],
+        };
       case "settings":
         if (!scenario.tourOff) return undefined;
         return {
@@ -204,6 +221,16 @@ export function installFakeBackend(scenario: FakeScenario): void {
     }
     if (command?.kind === "close_tab" && command.key !== undefined) {
       const changed = closeTab(command.key);
+      setTimeout(() => push(changed), 0);
+      return { changed, created: "0" };
+    }
+    if (command?.kind === "open_pr_review" && command.prNumber !== undefined) {
+      const key = Math.max(...tabKeys) + 1;
+      tabKeys.push(key);
+      opened.set(key, command.prNumber);
+      state.modes[key] = "branch";
+      state.active = key;
+      const changed = [bump({ kind: "tabs" })];
       setTimeout(() => push(changed), 0);
       return { changed, created: "0" };
     }

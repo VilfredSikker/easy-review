@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openActiveTab } from "$lib/nav/entryPoints";
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -7,7 +9,6 @@
   import { inboxView } from "$lib/stores/inboxView.svelte";
   import { inboxResource } from "$lib/stores/inboxResource.svelte";
   import { projectsResource } from "$lib/stores/projectsResource.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import TabOpenModal from "$lib/components/TabOpenModal.svelte";
   import { INBOX_CATEGORY_LABELS, formatInboxUpdated, inboxItemCategory, inboxKindMeta } from "$lib/inboxCategories";
   import {
@@ -35,6 +36,8 @@
   import { loadAlwaysOpenHere, resolvePrOpen, saveAlwaysOpenHere, sendPrefetch, type TabOpenRequest } from "$lib/prOpen";
   import { longAge, shortAge } from "$lib/relativeTime";
   import type { InboxItemView, ProjectView, TabSummary } from "$lib/pageTypes";
+
+  const nav = getNavigator();
 
   const projects = $derived<ProjectView[]>(projectsResource.projects);
   const tabs = $derived<TabSummary[]>(tabsResource.tabs);
@@ -109,7 +112,7 @@
   }
 
   function leaveInbox() {
-    app.setMainView(reviewPage.available("overview") ? "overview" : "diff");
+    void openActiveTab(nav);
   }
 
   /** The open failed (no project for the target) when the active tab is not the target. */
@@ -191,7 +194,7 @@
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable) return;
       // Esc in a field only blurs it (the global handler does that); a second Esc leaves.
-      if (e.key === "Escape") app.closeInbox();
+      if (e.key === "Escape") void nav.leave();
       else if (e.key === "j" || e.key === "k") void step(e.key === "j" ? 1 : -1);
       else if (e.key === "u" && selected) markThreadRead(selected);
       else if (e.key === "Enter" && selected) void openThread(selected, null);

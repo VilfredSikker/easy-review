@@ -1,7 +1,7 @@
 import { tick } from "svelte";
 import type { Navigator } from "$lib/nav/navigator";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
-import { reviewPage } from "$lib/stores/reviewPage.svelte";
+import { shownReviewPage } from "$lib/nav/entryPoints";
 import { rightRail } from "$lib/stores/rightRail.svelte";
 import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
 import { overviewSectionInAside } from "./overviewModel";
@@ -34,7 +34,7 @@ export async function scrollToOverviewSection(section: OverviewSection): Promise
 }
 
 export function showDiagrams(nav: Navigator, activeTab: () => TabKey | null): void {
-  const page = reviewPage.current;
+  const page = shownReviewPage(nav.current);
   if (page === "tour" || page === "diff") {
     rightPanelTab.set("diagrams");
     rightRail.expand();

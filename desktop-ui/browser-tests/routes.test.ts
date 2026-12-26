@@ -118,4 +118,56 @@ describe("pages and the URL", () => {
     expect(await page.locator('button[title="Inbox"]').count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
+
+  const sidebarPr = () => page.getByRole("button", { name: /Post ledger entries/ }).first();
+
+  async function onDiffWithSidebar() {
+    app = await openApp(browser, server, "/", { scenario: { ...SCENARIO, sidebarPr: true } });
+    page = app.page;
+    await page.waitForURL(server.url("/pr/1/overview"));
+    await page.getByPlaceholder(/Search/).first().fill("ledger entries");
+    await sidebarPr().waitFor();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press("3");
+    await page.waitForURL(server.url("/pr/1/diff"));
+  }
+
+  it("opens a sidebar PR on its Overview first and its last page after, each as one history entry", async () => {
+    await onDiffWithSidebar();
+    let entries = await historyLength();
+    await sidebarPr().click({ modifiers: ["ControlOrMeta"] });
+    await page.waitForURL(server.url("/pr/3/overview"));
+    expect(await historyLength()).toBe(entries + 1);
+    await page.keyboard.press("3");
+    await page.waitForURL(server.url("/pr/3/diff"));
+    await page.keyboard.press("ControlOrMeta+1");
+    await page.waitForURL(server.url("/pr/1/diff"));
+    entries = await historyLength();
+    await sidebarPr().click();
+    await page.waitForURL(server.url("/pr/3/diff"));
+    expect(await historyLength()).toBe(entries + 1);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("leaves the Inbox for the PR the sidebar opens", async () => {
+    await onDiffWithSidebar();
+    await page.locator('button[title="Inbox"]').click();
+    await page.waitForURL(server.url("/inbox"));
+    await sidebarPr().click({ modifiers: ["ControlOrMeta"] });
+    await page.waitForURL(server.url("/pr/3/overview"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("opens Export from its shortcut and the Log from the palette, and each Back button returns", async () => {
+    await onDiff();
+    await page.keyboard.press("ControlOrMeta+Shift+E");
+    await page.waitForURL(server.url("/pr/1/export"));
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByPlaceholder(/command|search/i).last().fill("Open the Log");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(server.url("/pr/1/log"));
+    await page.getByRole("button", { name: /Back/ }).first().click();
+    await page.waitForURL(server.url("/pr/1/export"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
 });

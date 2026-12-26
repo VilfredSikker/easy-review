@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings as openSettingsPage } from "$lib/nav/entryPoints";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
@@ -7,6 +9,8 @@
   import { startWindowDrag } from "$lib/windowDrag";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import AppMark from "$lib/components/AppMark.svelte";
+
+  const nav = getNavigator();
 
   interface Props {
     /** When true, render as a dismissible layer over an active review. */
@@ -69,12 +73,12 @@
   }
 
   function openSettings() {
-    app.setMainView("settings");
+    void openSettingsPage(nav);
     app.showEmptyState = false;
   }
 
   function openUninstall() {
-    app.openSettings("uninstall");
+    void openSettingsPage(nav, "uninstall");
     app.showEmptyState = false;
   }
 

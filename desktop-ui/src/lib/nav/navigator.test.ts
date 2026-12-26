@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
-import { openTabAt, tabIdentity } from "./navigator";
+import { openTabAt } from "./navigator";
+import { tabIdentity } from "./tabIdentity";
 import { fakeHistory } from "./testSupport";
 import type { AppRoute } from "./routes";
 

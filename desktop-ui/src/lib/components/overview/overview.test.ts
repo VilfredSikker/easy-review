@@ -188,7 +188,7 @@ describe("overview writes", () => {
 
 describe("overview jumps", () => {
   const card = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
-  const SHOW_DIFF = 'reviewPage.show("diff");';
+  const SHOW_DIFF = 'showReviewPage(nav, "diff");';
 
   function fnBody(src: string, decl: string): string {
     const start = src.indexOf(decl);
@@ -214,9 +214,9 @@ describe("overview jumps", () => {
   });
 
   it.each([
-    ["TriageCard.svelte", "openOverviewFile(diffLists, path, e)"],
-    ["FileRisksCard.svelte", "openOverviewFile(diffLists, path, e)"],
-    ["overview/OverviewAside.svelte", "openOverviewFile(diffLists, file.path, e)"],
+    ["TriageCard.svelte", "openOverviewFile(nav, diffLists, path, e)"],
+    ["FileRisksCard.svelte", "openOverviewFile(nav, diffLists, path, e)"],
+    ["overview/OverviewAside.svelte", "openOverviewFile(nav, diffLists, file.path, e)"],
   ])("%s jumps through the shared Overview file opener", (name, call) => {
     expect(card(name)).toContain(call);
   });

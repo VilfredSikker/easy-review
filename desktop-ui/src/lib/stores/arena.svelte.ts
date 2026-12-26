@@ -1,3 +1,5 @@
+import type { Navigator } from "$lib/nav/navigator";
+import { showPage } from "$lib/nav/entryPoints";
 import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
 import { normalizeArenaSnapshot } from "$lib/arena/normalize";
 import {
@@ -663,9 +665,9 @@ class ArenaStore {
     }
   }
 
-  async openFileInDiff(lists: Pick<DiffLists, "activeDiff">, path: string) {
+  async openFileInDiff(nav: Navigator, lists: Pick<DiffLists, "activeDiff">, path: string) {
     this.closeOverlay();
-    app.setMainView("diff");
+    void showPage(nav, "diff");
     const file = pageView.current?.files.find((f) => f.path === path);
     if (!file) return;
     await app.cmd("select_file", { idx: file.source_index });

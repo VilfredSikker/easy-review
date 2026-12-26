@@ -151,7 +151,7 @@ describe("resource source scans", () => {
       join("lib", "stores", "browserView.ts"),
       APP_STORE,
       join("lib", "contextIdentity.ts"),
-      join("lib", "stores", "reviewPageModel.ts"),
+      join("lib", "nav", "tabIdentity.ts"),
       join("lib", "prUrl.ts"),
       join("lib", "sidebarReads.ts"),
       join("lib", "annotationDraftCache.ts"),
@@ -212,7 +212,7 @@ describe("resource source scans", () => {
   it("the root layout reads only the adapter's rows and active tab, and persists its drawer height only", () => {
     const code = stripped(ROOT_LAYOUT);
     expect(new Set(code.match(/\btabsResource\b(\.\w+)?/g))).toEqual(
-      new Set(["tabsResource", "tabsResource.svelte", "tabsResource.tabs", "tabsResource.active", "tabsResource.activeKey"]),
+      new Set(["tabsResource", "tabsResource.svelte", "tabsResource.tabs", "tabsResource.active"]),
     );
     const keys = [...code.matchAll(/\b(?:remember|recalled)\(\s*([A-Z_]+)/g)].map((m) => m[1]);
     expect(new Set(keys)).toEqual(new Set(["DRAWER_STORAGE_KEY"]));
