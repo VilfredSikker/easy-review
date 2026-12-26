@@ -41,7 +41,7 @@ impl CommentRef<'_> {
     pub fn text(&self) -> &str {
         match self {
             CommentRef::Question(q) | CommentRef::Note(q) => &q.text,
-            CommentRef::GithubComment(c) => &c.comment,
+            CommentRef::GithubComment(c) => c.shown_text(),
         }
     }
 

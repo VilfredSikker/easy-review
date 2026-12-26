@@ -341,7 +341,7 @@ pub(crate) fn update_github_comment(
     body: &str,
 ) -> Written<String> {
     let text = body.trim();
-    if text.is_empty() {
+    if er_core::pr_bot_post::without_marker(text).trim().is_empty() {
         return Err(WorkspaceError::Failed("Message cannot be empty".into()));
     }
     let comments = comments_payload(ctx)
@@ -362,17 +362,18 @@ pub(crate) fn update_github_comment(
             "Can only edit your own messages".into(),
         ));
     }
+    let text = er_core::pr_bot_post::keeping_marker(&row.comment, text);
     if let (Some(github_id), Some(pr)) = (row.github_id, comments.github.as_ref()) {
         let github = &deps.ports().github;
         github
-            .update_review_comment(&pr.owner, &pr.repo, github_id, text, &ctx.repo_root)
+            .update_review_comment(&pr.owner, &pr.repo, github_id, &text, &ctx.repo_root)
             .map_err(|error| {
                 WorkspaceError::Failed(format!("Failed to update comment: {error}"))
             })?;
         // The pull's cached list still holds the old body.
         github.invalidate_comments();
     }
-    crate::annotations::update_thread_message(ctx, id, text)
+    crate::annotations::update_thread_message(ctx, id, &text)
 }
 
 /// The edit of one thread message. A question or note is local; any other

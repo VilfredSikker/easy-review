@@ -303,15 +303,26 @@ fn marker_token(raw: &str) -> String {
         .to_string()
 }
 
+fn split_marker(body: &str) -> Option<(&str, &str)> {
+    parse_marker(body)?;
+    let body = body.trim_end();
+    let (text, marker) = body.rsplit_once('\n').unwrap_or(("", body));
+    Some((text.trim_end(), marker.trim()))
+}
+
+pub fn without_marker(body: &str) -> &str {
+    split_marker(body).map_or(body, |(text, _)| text)
+}
+
+pub fn keeping_marker(stored: &str, edited: &str) -> String {
+    match split_marker(stored) {
+        Some((_, marker)) => format!("{}\n\n{marker}", without_marker(edited).trim_end()),
+        None => edited.to_string(),
+    }
+}
+
 pub(crate) fn with_finding_marker(text: &str, key: &str, lens: &str, category: &str) -> String {
-    let text = if parse_marker(text).is_some() {
-        let text = text.trim_end();
-        text.rsplit_once('\n')
-            .map_or("", |(rest, _)| rest)
-            .trim_end()
-    } else {
-        text.trim_end()
-    };
+    let text = without_marker(text).trim_end();
     let lens = marker_token(lens);
     let category = marker_token(category);
     format!("{text}\n\n<!-- er-finding:v2:{key}:{lens}:{category} -->")
@@ -729,6 +740,25 @@ mod tests {
             marker_key(&plan.create[0].body),
             Some(no_repeat_key("src/a.rs", "Title"))
         );
+    }
+
+    #[test]
+    fn without_marker_drops_only_a_trailing_marker() {
+        let key = "a".repeat(40);
+        let marked = format!("body\n\n<!-- er-finding:v2:{key}:general: -->\n");
+        assert_eq!(without_marker(&marked), "body");
+        assert_eq!(without_marker(&format!("<!-- er-finding:v1:{key} -->")), "");
+        assert_eq!(without_marker("body\n"), "body\n");
+    }
+
+    #[test]
+    fn keeping_marker_puts_the_stored_marker_back_once() {
+        let marker = format!("<!-- er-finding:v1:{} -->", "a".repeat(40));
+        let stored = format!("body\n\n{marker}");
+        let wanted = format!("new\n\n{marker}");
+        assert_eq!(keeping_marker(&stored, "new"), wanted);
+        assert_eq!(keeping_marker(&stored, &wanted), wanted);
+        assert_eq!(keeping_marker("body", "new"), "new");
     }
 
     #[test]

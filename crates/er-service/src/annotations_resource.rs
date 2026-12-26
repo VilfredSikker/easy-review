@@ -462,7 +462,7 @@ fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
                 author: &g.author,
                 author_kind: if you { "you" } else { "human" },
                 timestamp: &g.timestamp,
-                text: &g.comment,
+                text: g.shown_text(),
                 promoted_to: None,
                 github_id: g.github_id,
             };
@@ -568,7 +568,16 @@ fn replies(ai: &AiState, root: &str) -> Vec<wire::ThreadMessage> {
         .iter()
         .flat_map(|gc| &gc.comments)
         .filter(|c| c.in_reply_to.as_deref() == Some(root))
-        .map(|c| message(&c.id, &c.author, &c.timestamp, &c.comment, &c.source, None));
+        .map(|c| {
+            message(
+                &c.id,
+                &c.author,
+                &c.timestamp,
+                c.shown_text(),
+                &c.source,
+                None,
+            )
+        });
     let mut replies: Vec<_> = private.chain(comments).collect();
     replies.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
     replies
