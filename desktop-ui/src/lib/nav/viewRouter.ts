@@ -90,7 +90,7 @@ export function createViewRouter(deps: ViewRouterDeps): ViewRouter {
         return;
       }
       const tab = deps.activeTab();
-      if (tab !== null && (current?.to === "settings" || current?.to === "inbox")) void nav.go({ to, tab });
+      if (tab !== null && (current?.to === "settings" || current?.to === "inbox" || current?.to === "repo")) void nav.go({ to, tab });
     },
   };
 }

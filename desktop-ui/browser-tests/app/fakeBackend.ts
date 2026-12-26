@@ -207,6 +207,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
         if (cmd === "er_versions") return keys.map(versionOf);
         if (cmd === "er_send") return send(args?.command);
         if (cmd === "browser_present") return { pagesPreserved: true };
+        if (cmd === "browser_lease_acquire") return { lease: 1, pagesPreserved: true };
         return null;
       },
     },

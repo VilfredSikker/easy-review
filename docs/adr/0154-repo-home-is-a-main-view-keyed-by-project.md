@@ -4,7 +4,7 @@ _Area: front-ends._
 
 _Amends ADR 0072._
 
-_Amended by ADR 0161: Repo Home is the pages under the route `repo/[project]`, not a main view; the URL holds the project and the page, `"repo-home"` is no longer a `MainViewMode`, and the `repoHome` store is gone._
+_Amended by ADR 0161: Repo Home is the pages under the route `repo/[project]`, not a main view, and the URL holds the project and the page._
 
 The desktop had only the per-PR Overview, which grew Memory, Analytics and Activity sections that belong to the repo, not to the PR. Repo Home gives each repository one page instead.
 

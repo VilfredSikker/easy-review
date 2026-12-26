@@ -26,5 +26,7 @@
     {@render children()}
   {:else if home.missing}
     <p class="m-0 p-6 text-[13px] text-muted">This project is no longer in the sidebar. Press Esc to go back.</p>
+  {:else}
+    <p class="m-0 p-6 text-[13px] text-muted" data-testid="repo-home-loading">Loading the project list…</p>
   {/if}
 </div>

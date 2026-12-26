@@ -120,4 +120,21 @@ describe("repo home pages", () => {
     await page.getByTestId("repo-home-panel-architecture").waitFor();
     expect(app.errors).toEqual([]);
   }, 60_000);
+
+  it("opens the Log from the palette on Repo Home, and Esc leaves no stale view behind", async () => {
+    await onOverview();
+    await page.getByRole("button", { name: "Repo home for ledger" }).click();
+    await page.waitForURL(server.url("/repo/ledger/overview"));
+    await page.keyboard.press("Control+k");
+    await page.getByLabel("Search commands").fill("Open the Log");
+    await page.getByRole("option", { name: /Open the Log/ }).first().click();
+    await page.waitForURL(server.url("/pr/1/log"));
+    await shown().waitFor({ state: "detached" });
+    await page.getByRole("region", { name: "Log" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/pr/1/diff"));
+    await page.getByRole("region", { name: "Log" }).waitFor({ state: "detached" });
+    await page.getByTestId("review-layer-diff").waitFor();
+    expect(app.errors).toEqual([]);
+  }, 60_000);
 });

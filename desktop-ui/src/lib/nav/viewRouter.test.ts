@@ -98,4 +98,10 @@ describe("Repo Home through the router", () => {
     router.openRepo("invoices");
     expect(h.gone.at(-1)).toEqual({ url: "/repo/invoices", replace: false });
   });
+
+  it("leaves Repo Home for the active tab's page when a review view is asked for", () => {
+    const { h, router } = start({ to: "repo", project: "ledger", page: "overview" }, { active: 1 });
+    router.show("log");
+    expect(h.gone).toEqual([{ url: "/pr/1/log", replace: false }]);
+  });
 });
