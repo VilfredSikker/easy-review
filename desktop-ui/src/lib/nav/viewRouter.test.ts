@@ -84,3 +84,18 @@ describe("createViewRouter", () => {
     expect(h.gone.at(-1)).toEqual({ url: "/pr/1/diff", replace: false });
   });
 });
+
+describe("Repo Home through the router", () => {
+  it("opens a project's Repo Home once, and names the project it shows", () => {
+    const { h, router } = start({ to: "overview", tab: 1 });
+    expect(router.repoProject()).toBeNull();
+    router.openRepo("ledger");
+    expect(h.gone).toEqual([{ url: "/repo/ledger", replace: false }]);
+    h.show({ to: "repo", project: "ledger", page: "memory" });
+    expect(router.repoProject()).toBe("ledger");
+    router.openRepo("ledger");
+    expect(h.gone).toHaveLength(1);
+    router.openRepo("invoices");
+    expect(h.gone.at(-1)).toEqual({ url: "/repo/invoices", replace: false });
+  });
+});
