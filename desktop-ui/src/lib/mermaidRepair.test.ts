@@ -65,6 +65,23 @@ describe("repairMermaidEdgeLabels", () => {
     expect(repairMermaidEdgeLabels(`${head}a -- t --> b`)).toBe(`${head}a -->|"t"| b`);
   });
 
+  it("repairs behind CRLF frontmatter", () => {
+    const head = "---\r\ntitle: a -- b --> c\r\n---\r\ngraph LR\r\n";
+    expect(repairMermaidEdgeLabels(`${head}a -- t --> b`)).toBe(`${head}a -->|"t"| b`);
+  });
+
+  it.each([
+    ["a long percent banner", `${"%".repeat(80)}\n`],
+    ["several markers on one comment line", `${"%% a ".repeat(40)}\n`],
+    ["many directives", "%%{init: {}}%%\n".repeat(40)],
+  ])("reads the header quickly behind %s", (_, head) => {
+    const started = performance.now();
+    const other = `${head}sequenceDiagram\n  A->>B: a -- text --> b`;
+    expect(repairMermaidEdgeLabels(other)).toBe(other);
+    expect(repairMermaidEdgeLabels(`${head}graph LR\na -- t --> b`)).toBe(`${head}graph LR\na -->|"t"| b`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("leaves other diagram types unchanged", () => {
     const source = "sequenceDiagram\n  A->>B: a -- text --> b";
     expect(repairMermaidEdgeLabels(source)).toBe(source);

@@ -879,7 +879,7 @@ pub fn build_diagram_prompt_prepared_diff(
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
-- Edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 
@@ -948,7 +948,7 @@ pub fn build_diagram_prompt_mcp(
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
-- Edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it."#,
     );
@@ -1928,9 +1928,9 @@ mod tests {
             build_diagram_prompt_prepared_diff("branch", "/o", "f.json", HASH, "flow", None);
         let mcp = build_diagram_prompt_mcp("branch", "/o", HASH, "flow", None);
         for prompt in [local, mcp] {
-            assert!(
-                prompt.contains(r#"Edge labels only as quoted pipes: `A -->|"calls foo()"| B`"#)
-            );
+            assert!(prompt.contains(
+                r#"Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`"#
+            ));
             assert!(prompt.contains("Never inline (`A -- text --> B`"));
         }
     }

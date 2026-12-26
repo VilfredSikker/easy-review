@@ -31,7 +31,7 @@ function shapeEnd(source: string, from: number, open: string, close: string): nu
 }
 
 function headerEnd(source: string): number | null {
-  const header = /^(?:\s*---\n[\s\S]*?\n\s*---[ \t]*\n)?(?:\s*%%(?:\{[\s\S]*?\}%%|[^\n]*))*\s*(?:flowchart(?:-elk)?|graph)\b/;
+  const header = /^(?:\s*---[ \t]*\r?\n[\s\S]*?\n\s*---[ \t]*\r?\n)?(?:\s*%%(?:\{(?:(?!\}%%)[\s\S])*\}%%|(?!\{)[^\n]*(?![^\n])))*\s*(?:flowchart(?:-elk)?|graph)\b/;
   return header.exec(source)?.[0].length ?? null;
 }
 
