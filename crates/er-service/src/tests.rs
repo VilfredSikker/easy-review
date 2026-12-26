@@ -1615,6 +1615,11 @@ index 1111111..a2f0ef4 100644
             let comments = github_rows(&bucket)?.comments;
             assert_eq!(comments.len(), 1);
             assert_eq!(comments[0].github_id, Some(88));
+            let marker = format!(
+                "<!-- er-finding:v2:{}:general: -->",
+                er_core::identity::no_repeat_key("src/b.rs", "A defect")
+            );
+            assert_eq!(comments[0].comment.lines().last(), Some(marker.as_str()));
             let review = er_store::kinds::loader::load_ai_state(&bucket, "diff-hash", None).review;
             let findings = review
                 .and_then(|review| review.files.get("src/b.rs").map(|f| f.findings.len()))

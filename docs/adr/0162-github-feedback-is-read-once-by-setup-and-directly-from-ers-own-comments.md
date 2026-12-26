@@ -2,7 +2,7 @@
 
 _Area: agents-jobs._
 
-_Amends ADRs 0131 and 0159._
+_Amends ADRs 0131, 0134 and 0159._
 
 People answer er's review comments on GitHub: they vote 👍 or 👎, reply, resolve a thread, apply a suggestion, or leave a review verdict. Memory (ADR 0131) learned only from Dispositions recorded in er, so a finding a team kept voting down on GitHub was raised again on the next PR. The owner decided on 2026-12-26 that this feedback is read in two ways: "a setup function we run and scrape the repository, not an ongoing thing. When we set up Easy Review comments on a PR, we can get the feedback from them directly." The owner approved every rule below on the same day.
 

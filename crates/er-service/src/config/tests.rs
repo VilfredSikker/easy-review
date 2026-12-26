@@ -1121,3 +1121,24 @@ fn a_load_with_an_unread_value_carries_a_notice_naming_the_file_and_value() {
     assert_eq!(adopt_config_noting(&path).2, None);
     assert_eq!(adopt_config_noting(&dir.path().join("absent.toml")).2, None);
 }
+
+#[test]
+fn pr_bot_logins_default_to_the_actions_bot_and_read_from_config() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    let logins = |text: &str| -> anyhow::Result<Vec<String>> {
+        std::fs::write(&path, text)?;
+        let (config, error) = load_config_from(&path);
+        assert!(error.is_none(), "{text}");
+        Ok(config.pr_bot.logins)
+    };
+    assert_eq!(logins("")?, ["github-actions[bot]"]);
+    assert_eq!(logins("[pr_bot]\n")?, ["github-actions[bot]"]);
+    assert_eq!(
+        logins("[pr_bot]\nlogins = [\"northwind-review[bot]\"]\n")?,
+        ["northwind-review[bot]"]
+    );
+    let written = toml::to_string(&er_core::config::ErConfig::default())?;
+    assert!(!written.contains("pr_bot"), "{written}");
+    Ok(())
+}

@@ -18,14 +18,19 @@ use std::collections::HashMap;
 
 use crate::{Artifact, ArtifactKey, ArtifactStore, Loaded, Scope, Slug};
 
-pub fn collect_feedback(store: &ArtifactStore, owner: &str, repo: &str) -> Vec<FeedbackEvent> {
+pub fn collect_feedback(
+    store: &ArtifactStore,
+    owner: &str,
+    repo: &str,
+    authors: &Authors,
+) -> Vec<FeedbackEvent> {
     let Ok(slug) = Slug::new(&repo_storage_slug(owner, repo)) else {
         return Vec::new();
     };
     fold(
         repo_buckets(store, &slug)
             .into_iter()
-            .map(|(label, scope)| (label, read_bucket(store, &scope))),
+            .map(|(label, scope)| (label, read_bucket(store, &scope, authors))),
     )
 }
 
@@ -53,7 +58,7 @@ fn repo_buckets(store: &ArtifactStore, slug: &Slug) -> Vec<(FeedbackScope, Scope
     prs.chain(branches).collect()
 }
 
-fn read_bucket(store: &ArtifactStore, scope: &Scope) -> BucketSignals {
+fn read_bucket(store: &ArtifactStore, scope: &Scope, authors: &Authors) -> BucketSignals {
     let mut general = found::<ErReview>(store, scope, ());
     if let Some(overlay) = found::<ScopedReview>(store, scope, ()) {
         apply_scoped_review(&mut general, &overlay);
@@ -105,7 +110,7 @@ fn read_bucket(store: &ArtifactStore, scope: &Scope) -> BucketSignals {
         findings,
         github_comments: found::<ErGithubComments>(store, scope, ()),
         projected_keys,
-        authors: Authors::default(),
+        authors: authors.clone(),
     }
 }
 

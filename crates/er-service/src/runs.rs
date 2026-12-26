@@ -144,7 +144,9 @@ pub fn memory_condense(run: &RunTab<'_>) -> Result<(), ErError> {
         ));
     };
     let store = er_store::layout::store();
-    let groups = crate::agent_jobs::memory_condense::condense_input(&store, &owner, &repo);
+    let authors = crate::agent_jobs::memory_condense::feedback_authors();
+    let groups =
+        crate::agent_jobs::memory_condense::condense_input(&store, &owner, &repo, &authors);
     if groups.is_empty() {
         return Err(refused(format!(
             "Nothing to learn yet: no finding was dismissed {} times in the last {} days",

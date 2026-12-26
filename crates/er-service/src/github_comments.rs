@@ -500,7 +500,8 @@ pub(crate) fn promote_finding_to_comment(
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
     let promoted =
         er_core::promote::promote_finding(file, finding, &replies, body, suggest_view(shown))
-            .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
+            .map_err(|error| WorkspaceError::Failed(error.to_string()))?
+            .marked(finding);
     let expected_head = promoted.expected_head().map(str::to_string);
     let files = parse_diff(&fetch_raw(deps, ctx)?);
     let posted = post_pinned(

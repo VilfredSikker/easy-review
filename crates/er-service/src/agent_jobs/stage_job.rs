@@ -592,6 +592,7 @@ impl StageJob {
                 &repo_root,
                 remote_repo.as_deref(),
                 &store,
+                &super::memory_condense::feedback_authors(),
             )
             .with_context(|| format!("{command_name}: failed to commit its memory proposals"))?;
             log_missed(job_log.as_ref(), commit.missed);

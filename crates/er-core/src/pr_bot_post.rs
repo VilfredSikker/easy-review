@@ -20,6 +20,8 @@ pub struct PrBotFindingInput {
     pub title: String,
     pub body: String,
     pub mark: FindingMark,
+    pub lens: String,
+    pub category: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,6 +282,41 @@ fn is_marker_token(raw: &str) -> bool {
             .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
 }
 
+fn marker_token(raw: &str) -> String {
+    let mut token = String::new();
+    for c in raw.chars().map(|c| c.to_ascii_lowercase()) {
+        let c = if matches!(c, 'a'..='z' | '0'..='9' | '_') {
+            c
+        } else {
+            '-'
+        };
+        if c != '-' || !token.ends_with('-') {
+            token.push(c);
+        }
+    }
+    token
+        .trim_matches('-')
+        .chars()
+        .take(MARKER_TOKEN_MAX_CHARS)
+        .collect::<String>()
+        .trim_end_matches('-')
+        .to_string()
+}
+
+pub(crate) fn with_finding_marker(text: &str, key: &str, lens: &str, category: &str) -> String {
+    let text = if parse_marker(text).is_some() {
+        let text = text.trim_end();
+        text.rsplit_once('\n')
+            .map_or("", |(rest, _)| rest)
+            .trim_end()
+    } else {
+        text.trim_end()
+    };
+    let lens = marker_token(lens);
+    let category = marker_token(category);
+    format!("{text}\n\n<!-- er-finding:v2:{key}:{lens}:{category} -->")
+}
+
 fn finding_key(finding: &PrBotFindingInput) -> String {
     no_repeat_key(&finding.file, &finding.title)
 }
@@ -291,7 +328,7 @@ fn render_body(finding: &PrBotFindingInput, key: &str) -> String {
         neutralize_mentions(&finding.title),
         neutralize_mentions(&finding.body),
     ));
-    format!("{text}\n\n<!-- er-finding:v1:{key} -->")
+    with_finding_marker(&text, key, &finding.lens, &finding.category)
 }
 
 fn in_diff(
@@ -488,12 +525,14 @@ mod tests {
             title: title.to_string(),
             body: body.to_string(),
             mark: FindingMark::Important,
+            lens: "security".to_string(),
+            category: "bug".to_string(),
         }
     }
 
     fn body(file: &str, title: &str, description: &str) -> String {
         format!(
-            "**Important** {title}\n\n{description}\n\n<!-- er-finding:v1:{} -->",
+            "**Important** {title}\n\n{description}\n\n<!-- er-finding:v2:{}:security:bug -->",
             no_repeat_key(file, title)
         )
     }
@@ -682,7 +721,7 @@ mod tests {
         assert_eq!(
             plan.create[0].body,
             format!(
-                "**Important** Title\n\ndesc\n\n<!-- er-finding:v1:{} -->",
+                "**Important** Title\n\ndesc\n\n<!-- er-finding:v2:{}:security:bug -->",
                 no_repeat_key("src/a.rs", "Title")
             )
         );
@@ -877,6 +916,63 @@ mod tests {
         assert_eq!(
             marker_key(&plan.create[0].body),
             Some(no_repeat_key("src/a.rs", "Title"))
+        );
+    }
+
+    #[test]
+    fn a_v1_comment_is_matched_by_key_and_edited_to_v2() {
+        let key = no_repeat_key("src/a.rs", "Title");
+        let old = ExistingBotComment {
+            id: 5,
+            body: format!("**Important** Title\n\ndesc\n\n<!-- er-finding:v1:{key} -->"),
+        };
+        let plan = plan_posts(
+            &[finding("src/a.rs", 7, Side::New, "Title", "desc")],
+            &[old],
+            &diff(),
+            SummaryInput::default(),
+        );
+        assert!(plan.create.is_empty() && plan.gone.is_empty());
+        assert_eq!(plan.update, vec![(5, body("src/a.rs", "Title", "desc"))]);
+    }
+
+    #[test]
+    fn marker_tokens_are_reduced_and_the_marker_stays_last() {
+        let mut input = finding("src/a.rs", 7, Side::New, "Title", "desc\n\n");
+        input.lens = " Security:Review --> ".to_string();
+        input.category = "Input  validation_x\u{200B}".to_string();
+        let plan = plan_posts(&[input], &[], &diff(), SummaryInput::default());
+        let posted = &plan.create[0].body;
+        let key = no_repeat_key("src/a.rs", "Title");
+        assert_eq!(
+            last_line(posted),
+            Some(
+                format!("<!-- er-finding:v2:{key}:security-review:input-validation_x -->").as_str()
+            )
+        );
+        assert_eq!(
+            parse_marker(posted).and_then(|marker| marker.lens),
+            Some("security-review".to_string())
+        );
+
+        let long = with_finding_marker("text", &key, &"a".repeat(100), "");
+        let marker = parse_marker(&long).expect("a long lens is cut to fit");
+        assert_eq!((marker.lens, marker.category), (Some("a".repeat(64)), None));
+    }
+
+    #[test]
+    fn marking_replaces_a_marker_already_on_the_last_line() {
+        let key = no_repeat_key("src/a.rs", "Title");
+        let other = no_repeat_key("src/a.rs", "Other");
+        let marked = with_finding_marker(
+            &format!("text\n\n<!-- er-finding:v1:{other} -->\n"),
+            &key,
+            "security",
+            "bug",
+        );
+        assert_eq!(
+            marked,
+            format!("text\n\n<!-- er-finding:v2:{key}:security:bug -->")
         );
     }
 

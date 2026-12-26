@@ -120,7 +120,9 @@ fn suggest_only_from_a_pr_view_at_the_pinned_head() -> anyhow::Result<()> {
         let post = &pr.posts[0];
         assert!(post.contains("line_start: 2, line_end: Some(3)"), "{post}");
         assert!(
-            post.contains(r#"body: "```suggestion\nb-fixed\n```\n\nMerge them\n\nd""#),
+            post.contains(
+                r#"body: "```suggestion\nb-fixed\n```\n\nMerge them\n\nd\n\n<!-- er-finding:v2:"#
+            ),
             "{post}"
         );
         assert!(post.contains(r#"commit_id="h1""#), "{post}");
@@ -333,8 +335,13 @@ fn a_null_promote_posts_the_body_the_wire_previewed() -> anyhow::Result<()> {
             .filter(|call| call.starts_with("post_line_comment("))
             .collect();
         assert_eq!(posts.len(), 1, "{posts:?}");
+        let marker = format!(
+            "<!-- er-finding:v2:{}:general: -->",
+            er_core::identity::no_repeat_key("src/b.rs", "Merge them")
+        );
+        let sent = format!("{previewed}\n\n{marker}");
         assert!(
-            posts[0].contains(&format!("body: {previewed:?}")),
+            posts[0].contains(&format!("body: {sent:?}")),
             "{previewed:?} not in {}",
             posts[0]
         );

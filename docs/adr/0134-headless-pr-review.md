@@ -3,6 +3,7 @@
 _Area: agents-jobs._
 
 _Amended by ADR 0157: a headless review lists its finders' proposals in its report and stores none of them._
+_Amended by ADR 0162: a line comment's marker is v2, which adds the lens and category; a v1 marker is still matched._
 
 The **PR bot** reviews every push to a pull request from a GitHub Actions job,
 with no person at the keyboard, and posts what it found as comments on that
