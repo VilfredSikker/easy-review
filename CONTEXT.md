@@ -58,7 +58,8 @@ _Avoid_: view, screen, main view
 
 **Page**:
 What one Route draws, such as a Tab's Overview, Tour or Diff, the Log, or
-Settings. A Page holds only the resource keys it reads itself.
+Settings. A Page holds only the resource keys it reads itself. Not a web
+page loaded in the review browser.
 _Avoid_: view, screen, main view
 
 **Layout**:
