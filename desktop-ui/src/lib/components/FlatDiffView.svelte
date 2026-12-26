@@ -7,15 +7,14 @@
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { diffResource, loadHashedHunks } from "$lib/stores/diffResource.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
-  import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
   import { imagePreview } from "$lib/stores/imagePreview.svelte";
   import DocumentPreviewRow from "./DocumentPreviewRow.svelte";
-  import { diffNav, type DiffNavigator } from "$lib/stores/diffNav.svelte";
+  import type { DiffNavigator } from "$lib/stores/diffNav.svelte";
+  import { getDiffList } from "$lib/diffList/diffListState";
+  import { getListGate } from "$lib/diffList/listGate";
   import { aiFindingFilter } from "$lib/stores/aiFindingFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import DiffComposer from "./DiffComposer.svelte";
   import ComposerScrollBack from "./ComposerScrollBack.svelte";
   import FileHeaderRow from "./diff-rows/FileHeaderRow.svelte";
@@ -33,14 +32,12 @@
   import PillarHeaderRow from "./diff-rows/PillarHeaderRow.svelte";
   import TourRail from "./TourRail.svelte";
   import FileMapRuler from "./FileMapRuler.svelte";
-  import { lineCommitStore } from "$lib/stores/lineCommits.svelte";
   import { attributionWanted, commitSlots, lineCommitColor, markLinesActive } from "$lib/lineCommitMarks";
   import { activePillarAt, fileEntryRow, pillarHeaderSpecs, railPillars } from "$lib/tourModel";
   import ReferenceRuler from "./ReferenceRuler.svelte";
   import ReferenceUsagesPopover from "./ReferenceUsagesPopover.svelte";
   import DiffSearchBar from "./DiffSearchBar.svelte";
   import { collectDiffUsageSources } from "$lib/diffUsageSources";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { keptStop, rowShift, SearchLoads, searchNote } from "$lib/searchLoads";
   import {
     buildRulerMarks,
@@ -58,9 +55,7 @@
     unifiedLineSide,
     type CrossFileFlatRow,
   } from "$lib/diffRenderModel";
-  import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
   import { expandedRowHeights } from "$lib/expandedLines";
-  import { expandedLines } from "$lib/stores/expandedLines.svelte";
   import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
   import { filesByPath } from "$lib/fileLookup";
   import { SpanOverlay } from "$lib/spanOverlay";
@@ -161,7 +156,19 @@
   }
   const { viewModeOverride = null, view = null, active = true }: Props = $props();
 
-  const snapshot = $derived(view ?? pageView.current);
+  const {
+    nav: diffNav,
+    scroll: diffScroll,
+    collapse: diffFileCollapse,
+    expanded: expandedLines,
+    highlight: refHighlight,
+    selection: diffSel,
+    lineCommits: lineCommitStore,
+    findings: findingsVisibility,
+  } = getDiffList();
+  const gate = getListGate();
+
+  const snapshot = $derived(view ?? gate.hold("page", () => pageView.current));
   $effect(() => { if (active) diffPreview.sync(snapshot); });
   $effect(() => { if (active) imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child

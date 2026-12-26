@@ -59,6 +59,15 @@ describe("createViewRouter", () => {
     expect(h.gone).toEqual([{ url: "/pr/2/tour", replace: true }]);
   });
 
+  it("pushes the Log, Export and Agent output pages, and a review page from them", () => {
+    const { h, router } = start({ to: "diff", tab: 2 });
+    router.show("export-review");
+    expect(h.gone).toEqual([{ url: "/pr/2/export", replace: false }]);
+    const log = start({ to: "log", tab: 2 });
+    log.router.show("diff", "diff");
+    expect(log.h.gone).toEqual([{ url: "/pr/2/diff", replace: false }]);
+  });
+
   it("does not touch the URL while a tab select is pending or the page already matches", () => {
     const pending = start({ to: "overview", tab: 2 }, { pending: 2 });
     pending.router.show("log");

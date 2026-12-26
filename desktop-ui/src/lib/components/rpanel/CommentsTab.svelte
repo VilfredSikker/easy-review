@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -34,6 +35,8 @@
   import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
   import PanelActions from "./PanelActions.svelte";
   import DetachedSection from "./DetachedSection.svelte";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     ai: Ai | null;
@@ -148,7 +151,7 @@
     {@const tally = replyTally(thread)}
     <button
       type="button"
-      onclick={() => navigateToThread(thread)}
+      onclick={() => navigateToThread(thread, diffLists)}
       class="relative grid gap-[3px] px-2 py-[7px] rounded-[7px] text-left hover:bg-hover {KIND_EDGE[thread.kind]}
         {here ? 'bg-accent/8' : ''} {thread.resolved ? 'opacity-50' : ''}"
     >

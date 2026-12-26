@@ -3,8 +3,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
 import { tabsResource } from "./tabsResource.svelte";
-import { diffSel } from "./diffSelection.svelte";
-import { refHighlight } from "./referenceHighlight.svelte";
 import { searchPrefillFromSelection } from "$lib/referenceHighlight";
 import { terminal } from "./terminal.svelte";
 import { browser } from "./browser.svelte";
@@ -17,7 +15,7 @@ import type { PageView, FileView } from "$lib/pageTypes";
 import { openSource, selectedSource } from "$lib/tabCommands";
 import { asErError } from "$lib/protocol/client";
 import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
-import { diffNav } from "$lib/stores/diffNav.svelte";
+import type { DiffListState } from "$lib/diffList/diffListState";
 import { rightRail } from "$lib/stores/rightRail.svelte";
 import { reviewPage, type ReviewPage } from "./reviewPage.svelte";
 import { copyReviewExport } from "./quickExport";
@@ -123,25 +121,25 @@ export function fileStep(snap: FileStepView, order: readonly string[], direction
  * active filter, so we build the tree directly from it. The Tour hides the
  * tree and reads in pillar order, so there `j`/`k` follow the column instead.
  */
-function moveFile(direction: 1 | -1) {
+function moveFile(direction: 1 | -1, diff: DiffListState) {
   const snap = pageView.current;
   if (!snap || snap.files.length === 0) return;
-  const tourOrder = reviewPage.current === "tour" ? diffNav.drawnFilePaths() : [];
+  const tourOrder = reviewPage.current === "tour" ? diff.nav.drawnFilePaths() : [];
   const order =
     tourOrder.length > 0 ? tourOrder : flattenForNav(buildTree(snap.files), fileTreeCollapse.collapsed);
   const next = fileStep(snap, order, direction);
   if (!next) return;
   void app.cmd("select_file", { idx: next.source_index }).then(() => {
-    void diffNav.scrollToFile(next.path);
+    void diff.nav.scrollToFile(next.path);
   });
 }
 
 /** `r` toggles reviewed on the file being read, falling back to the selected
  *  one when the reading line sits on a Tour pillar header. */
-function toggleReviewedHere() {
+function toggleReviewedHere(diff: DiffListState) {
   const snap = pageView.current;
   if (!snap) return;
-  const path = diffNav.visibleFilePath() ?? snap.files[snap.selected_file]?.path;
+  const path = diff.nav.visibleFilePath() ?? snap.files[snap.selected_file]?.path;
   const file = snap.files.find((f) => f.path === path);
   if (!file) return;
   void app.cmd(file.reviewed ? "unmark_reviewed" : "mark_reviewed", { path: file.path });
@@ -164,6 +162,8 @@ interface KeyContext {
   target: HTMLElement;
   inField: boolean;
   modalOpen: boolean;
+  diff: () => DiffListState;
+  openTab?: (idx: number) => void;
 }
 
 type Shortcut = (e: KeyboardEvent, ctx: KeyContext) => boolean;
@@ -176,27 +176,28 @@ function handled(e: KeyboardEvent): true {
   return true;
 }
 
-function handleEscape(e: KeyboardEvent): boolean {
+function handleEscape(e: KeyboardEvent, ctx: KeyContext): boolean {
   if (e.key !== "Escape") return false;
   // Palette owns Escape (blur search, submenu back, or close).
   if (commandPalette.open) return true;
   if (overlay.dismissTopModal()) return handled(e);
   // Esc precedence: usages popover → Cmd+F search bar → diff selection →
   // identifier highlight.
-  if (refHighlight.popoverOpen) {
-    refHighlight.closePopover();
+  const { highlight, selection } = ctx.diff();
+  if (highlight.popoverOpen) {
+    highlight.closePopover();
     return handled(e);
   }
-  if (refHighlight.searchOpen) {
-    refHighlight.closeSearch();
+  if (highlight.searchOpen) {
+    highlight.closeSearch();
     return handled(e);
   }
-  if (diffSel.active) {
-    diffSel.clear();
+  if (selection.active) {
+    selection.clear();
     return handled(e);
   }
-  if (refHighlight.active) {
-    refHighlight.clear();
+  if (highlight.active) {
+    highlight.clear();
     return handled(e);
   }
   if (dismissAnnotationStrip) {
@@ -237,13 +238,14 @@ export function runMenuShortcut(action: AppShortcutAction): void {
   runAppShortcut(action, { inField, modalOpen: !!document.querySelector("[data-modal]") });
 }
 
-function selectTabByDigit(e: KeyboardEvent, { inField }: KeyContext): boolean {
+function selectTabByDigit(e: KeyboardEvent, { inField, openTab }: KeyContext): boolean {
   if (!withMod(e) || e.shiftKey || inField || !/^[1-9]$/.test(e.key)) return false;
   const tabIdx = parseInt(e.key, 10) - 1;
   const tabs = tabsResource.tabs;
   if (tabIdx < tabs.length) {
     e.preventDefault();
-    app.cmd("select_tab", { idx: tabIdx });
+    if (openTab) openTab(tabIdx);
+    else app.cmd("select_tab", { idx: tabIdx });
   }
   return true;
 }
@@ -263,11 +265,11 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   // webview's native find UI; works even when focus is in an input (the bar
   // refocuses its own field on open). An active text selection in the diff
   // prefills the query (priority over the identifier-highlight fallback).
-  (e) => {
+  (e, ctx) => {
     if (!withMod(e) || e.shiftKey || !isLetter(e, "f")) return false;
     e.preventDefault();
     e.stopPropagation();
-    refHighlight.openSearch(diffSelectionPrefill());
+    ctx.diff().highlight.openSearch(diffSelectionPrefill());
     return true;
   },
   (e, ctx) => {
@@ -335,7 +337,7 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   },
 ];
 
-function handleBareKey(e: KeyboardEvent) {
+function handleBareKey(e: KeyboardEvent, diff: () => DiffListState) {
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
   if (app.view.repoProject !== null) {
@@ -355,10 +357,10 @@ function handleBareKey(e: KeyboardEvent) {
   if (app.mainView === "inbox" || app.mainView === "log") return;
   switch (e.key) {
     case "j":
-      moveFile(1);
+      moveFile(1, diff());
       break;
     case "k":
-      moveFile(-1);
+      moveFile(-1, diff());
       break;
     case "/":
       e.preventDefault();
@@ -372,7 +374,7 @@ function handleBareKey(e: KeyboardEvent) {
       // Tour and Diff only: the Overview lists files but reads none.
       if (reviewPage.current === "tour" || reviewPage.current === "diff") {
         e.preventDefault();
-        toggleReviewedHere();
+        toggleReviewedHere(diff());
       }
       break;
     case "R":
@@ -392,7 +394,7 @@ function listenMenuShortcuts(): void {
   invoke("app_shortcuts_listen", { onPick: channel }).catch(() => {});
 }
 
-export function initKeyboard(): () => void {
+export function initKeyboard(deps: { activeDiff: () => DiffListState; openTab?: (idx: number) => void }): () => void {
   listenMenuShortcuts();
   function handler(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
@@ -407,7 +409,7 @@ export function initKeyboard(): () => void {
       if (!isToggleTerminal) return;
     }
 
-    const ctx = { target, inField, modalOpen };
+    const ctx = { target, inField, modalOpen, diff: deps.activeDiff, openTab: deps.openTab };
     for (const shortcut of GLOBAL_SHORTCUTS) {
       if (shortcut(e, ctx)) return;
     }
@@ -415,7 +417,7 @@ export function initKeyboard(): () => void {
     if (inField) return;
     if (document.querySelector("[data-modal]")) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    handleBareKey(e);
+    handleBareKey(e, deps.activeDiff);
   }
 
   window.addEventListener("keydown", handler, { capture: true });

@@ -36,7 +36,7 @@ function domFlash(id: string): void {
   setTimeout(() => el.classList.remove("flash"), 1300);
 }
 
-class DiffNavStore {
+export class DiffNavStore {
   private nav: DiffNavigator | null = null;
   /** Set by scrollToFile/scrollToHunk to override the next snapshot-key restore. */
   pendingScrollPx: number | null = null;
@@ -221,5 +221,3 @@ class DiffNavStore {
     domFlash(flashId);
   }
 }
-
-export const diffNav = new DiffNavStore();

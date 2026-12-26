@@ -209,13 +209,13 @@ describe("resource source scans", () => {
     expect(sources().filter((f) => f !== join("lib", "pageTypes.ts") && field.test(stripped(f)))).toEqual([]);
   });
 
-  it("the root layout reads only the adapter's rows and active tab, and persists its two panel sizes only", () => {
+  it("the root layout reads only the adapter's rows and active tab, and persists its drawer height only", () => {
     const code = stripped(ROOT_LAYOUT);
     expect(new Set(code.match(/\btabsResource\b(\.\w+)?/g))).toEqual(
       new Set(["tabsResource", "tabsResource.svelte", "tabsResource.tabs", "tabsResource.active", "tabsResource.activeKey"]),
     );
     const keys = [...code.matchAll(/\b(?:remember|recalled)\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-    expect(new Set(keys)).toEqual(new Set(["RIGHT_PANEL_STORAGE_KEY", "DRAWER_STORAGE_KEY"]));
+    expect(new Set(keys)).toEqual(new Set(["DRAWER_STORAGE_KEY"]));
     expect(code.match(/\blocalStorage\.(?:getItem|setItem)\(\s*key\b/g)).toHaveLength(2);
     expect(code.replace(/\blocalStorage\.(getItem|setItem)\(\s*key\b/g, "")).not.toMatch(/\b(localStorage|sessionStorage)\b/);
   });
@@ -260,7 +260,7 @@ describe("resource source scans", () => {
     for (const [from, scroll] of [["navigateToThread", "scrollToThread"], ["navigateToFinding", "scrollToFinding"]]) {
       const start = dom.indexOf(`export async function ${from}(`);
       const body = dom.slice(start, dom.indexOf("\n}\n", start));
-      expect(body).toMatch(new RegExp(`await loadStub\\(fileSnap\\);[\\s\\S]*diffNav\\.${scroll}\\(`));
+      expect(body).toMatch(new RegExp(`await loadStub\\(fileSnap\\);[\\s\\S]*nav\\.${scroll}\\(`));
     }
   });
 });

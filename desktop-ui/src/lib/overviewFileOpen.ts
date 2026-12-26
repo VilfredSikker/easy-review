@@ -2,7 +2,7 @@ import { tick } from "svelte";
 import { asErError } from "$lib/protocol/client";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
-import { diffNav } from "$lib/stores/diffNav.svelte";
+import type { DiffLists } from "$lib/diffList/diffLists.svelte";
 import { reviewPage } from "$lib/stores/reviewPage.svelte";
 import { openSource as openFile } from "$lib/tabCommands";
 import type { FileView } from "$lib/pageTypes";
@@ -28,7 +28,7 @@ async function openSource(file: FileView): Promise<void> {
  * the diff at that file, ⌘-click opens the file itself (the local checkout in
  * the editor, else the file on GitHub) and leaves the Overview where it is.
  */
-export async function openOverviewFile(path: string, e?: MouseEvent): Promise<void> {
+export async function openOverviewFile(lists: Pick<DiffLists, "activeDiff">, path: string, e?: MouseEvent): Promise<void> {
   const file = pageView.current?.files.find((f) => f.path === path);
   if (!file) return;
   if (wantsSource(e)) return openSource(file);
@@ -36,5 +36,5 @@ export async function openOverviewFile(path: string, e?: MouseEvent): Promise<vo
   await tick();
   await app.cmd("select_file", { idx: file.source_index });
   await tick();
-  await diffNav.scrollToFile(path);
+  await lists.activeDiff().nav.scrollToFile(path);
 }

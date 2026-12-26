@@ -55,7 +55,7 @@ describe("TriageCard", () => {
 
   it("jumps the diff to a priority file and names its risk without hiding the reason", () => {
     // The Overview's shared jump: the diff on a click, the source on ⌘-click.
-    expect(src).toContain("openOverviewFile(path, e)");
+    expect(src).toContain("openOverviewFile(diffLists, path, e)");
     expect(src).toContain("onclick={(e) => navigateToPath(pf.path, e)}");
     expect(src).toContain("{priorityDotClass(pf.risk)}");
     // Screen readers get the risk as text; an aria-label would replace the

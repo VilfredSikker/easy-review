@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { diffResource } from "$lib/stores/diffResource.svelte";
@@ -10,13 +11,13 @@
   import { onDestroy, onMount } from "svelte";
   import { logMount } from "$lib/viewSwitchProfile";
   import { windowFromScroll } from "$lib/virtualWindow";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
-  import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
   import type { FileView } from "$lib/pageTypes";
   import { hiddenFindingCounts, toggledPath, toggledPaths } from "$lib/fileTreeModel";
   import { moveHighlight, suggestionFooter, suggestionLabel, visibleSuggestions } from "$lib/filterSuggestions";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
+
+  const diffLists = getDiffLists();
+  const diffList = $derived(diffLists.activeDiff());
 
   interface Props {
     collapsed?: boolean;
@@ -56,7 +57,7 @@
   /// reader's, so only the client can say how many it is hiding. A count that
   /// silently shrinks is how a filter stops being trusted.
   const hiddenFindings = $derived(
-    hiddenFindingCounts(pageView.current?.ai, (fallback) => findingsVisibility.minTrust(fallback)),
+    hiddenFindingCounts(pageView.current?.ai, (fallback) => diffList.findings.minTrust(fallback)),
   );
 
   function annotationTitle(file: FileView): string {
@@ -234,11 +235,11 @@
   );
   const visibleNodes = $derived(displayTree.slice(vw.start, vw.end));
 
-  const viewportPath = $derived(diffScroll.currentFilePath);
+  const viewportPath = $derived(diffList.scroll.currentFilePath);
 
   function jumpToFile(path: string, sourceIdx: number) {
     fileTreeCollapse.expandAncestorsOf(path);
-    diffNav.scrollToFile(path);
+    diffList.nav.scrollToFile(path);
     app.cmd("select_file", { idx: sourceIdx });
   }
 

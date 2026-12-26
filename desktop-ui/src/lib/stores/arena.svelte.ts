@@ -17,7 +17,7 @@ import { acceptFlowFindings, arenaAcceptanceRoute, type FlowAcceptanceOrigin } f
 import { captureHistoryFlowOrigin, openArenaHistory } from "$lib/arenaHistory";
 import { refreshOverlayIfCurrent } from "$lib/arenaOverlayRefresh";
 import { importableFindings, runDigest } from "$lib/arena/arenaView";
-import { diffNav } from "$lib/stores/diffNav.svelte";
+import type { DiffLists } from "$lib/diffList/diffLists.svelte";
 import { arenaAdapter } from "$lib/stores/arenaResource.svelte";
 import { tabsResource } from "$lib/stores/tabsResource.svelte";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
@@ -663,13 +663,13 @@ class ArenaStore {
     }
   }
 
-  async openFileInDiff(path: string) {
+  async openFileInDiff(lists: Pick<DiffLists, "activeDiff">, path: string) {
     this.closeOverlay();
     app.setMainView("diff");
     const file = pageView.current?.files.find((f) => f.path === path);
     if (!file) return;
     await app.cmd("select_file", { idx: file.source_index });
-    await diffNav.scrollToFile(path);
+    await lists.activeDiff().nav.scrollToFile(path);
   }
 
   private rememberDigest(snap: ArenaRunView) {

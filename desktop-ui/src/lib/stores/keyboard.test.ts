@@ -1,4 +1,5 @@
-import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
+import type { DiffListState } from "$lib/diffList/diffListState";
 
 // Characterisation of the global keydown handler: which action each key
 // reaches, in precedence order, and whether it calls preventDefault.
@@ -18,7 +19,6 @@ const state = {
   terminalOpen: false,
   modalOpen: false,
   focusedField: false,
-  overviewRendered: false,
   arenaOverlayOpen: false,
   inTour: false,
   annotateMode: false,
@@ -102,31 +102,6 @@ mock.module("./app.svelte", () => ({
     showEmptyState: false,
   },
 }));
-mock.module("./diffSelection.svelte", () => ({
-  diffSel: {
-    get active() {
-      return state.selectionActive;
-    },
-    clear: log("diffSel.clear"),
-  },
-}));
-mock.module("./referenceHighlight.svelte", () => ({
-  refHighlight: {
-    get popoverOpen() {
-      return state.popoverOpen;
-    },
-    get searchOpen() {
-      return state.searchOpen;
-    },
-    get active() {
-      return state.highlightActive;
-    },
-    closePopover: log("refHighlight.closePopover"),
-    closeSearch: log("refHighlight.closeSearch"),
-    clear: log("refHighlight.clear"),
-    openSearch: (prefill: string | null) => calls.push(`refHighlight.openSearch:${prefill}`),
-  },
-}));
 mock.module("./terminal.svelte", () => ({
   terminal: {
     get open() {
@@ -168,27 +143,44 @@ const collapsed = new Set<string>();
 mock.module("$lib/stores/fileTreeCollapse.svelte", () => ({
   fileTreeCollapse: { collapsed },
 }));
-// Spied, not module-mocked: bun keeps a module mock for the whole run, which
-// left diffNav.test.ts holding this stub. Spies are restored in afterAll.
-const { diffNav } = await import("$lib/stores/diffNav.svelte");
-spyOn(diffNav, "scrollToFile").mockImplementation(async (p: string) => {
-  calls.push(`diffNav.scrollToFile:${p}`);
-});
-spyOn(diffNav, "scrollToNextPillar").mockImplementation(() => {
-  calls.push("diffNav.scrollToNextPillar");
-  return true;
-});
-// The Tour has drawn only a.ts, so j there stays put where the tree would move on.
 let drawnPaths = ["a.ts"];
-spyOn(diffNav, "drawnFilePaths").mockImplementation(() => drawnPaths);
-spyOn(diffNav, "visibleFilePath").mockImplementation(() => visiblePath);
+const list = {
+  selection: {
+    get active() {
+      return state.selectionActive;
+    },
+    clear: log("diffSel.clear"),
+  },
+  highlight: {
+    get popoverOpen() {
+      return state.popoverOpen;
+    },
+    get searchOpen() {
+      return state.searchOpen;
+    },
+    get active() {
+      return state.highlightActive;
+    },
+    closePopover: log("refHighlight.closePopover"),
+    closeSearch: log("refHighlight.closeSearch"),
+    clear: log("refHighlight.clear"),
+    openSearch: (prefill: string | null) => calls.push(`refHighlight.openSearch:${prefill}`),
+  },
+  nav: {
+    scrollToFile: async (p: string) => {
+      calls.push(`diffNav.scrollToFile:${p}`);
+    },
+    drawnFilePaths: () => drawnPaths,
+    visibleFilePath: () => visiblePath,
+  },
+} as unknown as DiffListState;
 mock.module("$lib/stores/rightRail.svelte", () => ({ rightRail: { toggle: log("rightRail.toggle") } }));
 mock.module("./reviewPage.svelte", () => ({
   reviewPage: {
     get current() {
       return state.inTour ? "tour" : "diff";
     },
-    available: (page: string) => page !== "overview" || state.overviewRendered,
+    available: () => true,
     show: (page: string) => calls.push(`reviewPage.show:${page}`),
   },
 }));
@@ -237,7 +229,7 @@ Object.assign(globalThis, {
 });
 
 const { initKeyboard, fileStep } = await import("./keyboard");
-initKeyboard();
+initKeyboard({ activeDiff: () => list });
 
 interface KeyInit {
   key: string;
@@ -551,16 +543,10 @@ describe("bare keys", () => {
   });
 
   it("1, 2 and 3 pick Overview, Tour and Diff", () => {
-    state.overviewRendered = true;
     expect(press({ key: "1" })).toEqual({ calls: ["reviewPage.show:overview"], prevented: true });
     expect(press({ key: "2" })).toEqual({ calls: ["reviewPage.show:tour"], prevented: true });
     expect(press({ key: "3" })).toEqual({ calls: ["reviewPage.show:diff"], prevented: true });
     expect(press({ key: "4" })).toEqual({ calls: [], prevented: false });
-  });
-
-  it("1 does nothing while no Overview page is registered", () => {
-    expect(press({ key: "1" })).toEqual({ calls: [], prevented: false });
-    expect(press({ key: "2" }).calls).toEqual(["reviewPage.show:tour"]);
   });
 
   it("leave digits to fields and modals, and Cmd+digit to tab selection", () => {
@@ -572,7 +558,6 @@ describe("bare keys", () => {
 
   it("leave j/k and page digits to the arena overlay while it is open", () => {
     state.arenaOverlayOpen = true;
-    state.overviewRendered = true;
     expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "k" })).toEqual({ calls: [], prevented: false });
     expect(press({ key: "1" })).toEqual({ calls: [], prevented: false });

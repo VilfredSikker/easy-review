@@ -3,7 +3,7 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
   import OverviewView from "$lib/components/overview/OverviewView.svelte";
-  import { reviewLayers, type ReviewLayers } from "$lib/stores/reviewPageModel";
+  import { reviewLayers } from "$lib/stores/reviewPageModel";
   import type { PageView } from "$lib/pageTypes";
   import { applyTheme } from "$lib/themes";
 
@@ -19,15 +19,10 @@
   });
 
   let view = $state<"diff" | "overview">("diff");
-  const layers: ReviewLayers = $derived(
-    keepMounted
-      ? reviewLayers(view, true)
-      : {
-          diff: view === "diff" ? "shown" : "absent",
-          overview: view === "overview" ? "shown" : "absent",
-          waiting: false,
-        },
-  );
+  const layers = $derived({
+    diff: keepMounted ? reviewLayers(view).diff : view === "diff" ? "shown" : "absent",
+    overview: view === "overview" ? "shown" : "absent",
+  });
 
   let result = $state("");
 
@@ -71,8 +66,7 @@
       </div>
     {/if}
     {#if layers.overview !== "absent"}
-      {@const hidden = layers.overview === "hidden"}
-      <div class="[grid-area:1/1] flex min-w-0 min-h-0" class:invisible={hidden} inert={hidden}>
+      <div class="[grid-area:1/1] flex min-w-0 min-h-0">
         <OverviewView {snapshot} />
       </div>
     {/if}

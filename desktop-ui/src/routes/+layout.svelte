@@ -28,9 +28,10 @@
   import { startNotices, stopNotices } from "$lib/stores/noticeFeed.svelte";
   import { initKeyboard } from "$lib/stores/keyboard";
   import { watchPageFocus } from "$lib/pageFocus";
-  import { createNavigator, setNavigator, type NavigatorDeps } from "$lib/nav/navigator";
+  import { createNavigator, heldTabs, openTabAt, setNavigator, type NavigatorDeps } from "$lib/nav/navigator";
   import { RouteFollower } from "$lib/nav/routeFollower";
-  import { isTabRoute, routeIdOf } from "$lib/nav/routes";
+  import { ScrollMemory, setScrollMemory } from "$lib/nav/scrollMemory";
+  import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
   import { createViewRouter, routeShowsBrowser, viewOfRoute } from "$lib/nav/viewRouter";
   import { createBackend, setBackend } from "$lib/backend/backend";
   import { RepoSetupPanel, setRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
@@ -38,23 +39,17 @@
   import { startPerfMonitor } from "$lib/perf/monitor";
   import { createViewSwitchProfiler } from "$lib/viewSwitchProfile";
   import { welcomeFillsNow } from "$lib/welcomeFills";
-  import { isReviewMainView } from "$lib/stores/reviewPageModel";
-  import { showOverviewSection, type OverviewSection } from "$lib/components/overview/overviewNav";
-  import { isSecondaryTab, type SecondaryRightPanelTab } from "$lib/rightPanelTabs";
   import { terminal } from "$lib/stores/terminal.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
-  import { rightPanelTab, type RightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import { browser } from "$lib/stores/browser.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
+  import { DiffLists, setDiffLists } from "$lib/diffList/diffLists.svelte";
   import { resolveTabRoot } from "$lib/resolveTabRoot";
   import { installExternalLinkGuard } from "$lib/openExternalUrl";
   import { applyTheme } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
-  import { rightPanelIdentity } from "$lib/viewIdentity";
+  import { ShellSlots, setShellSlots } from "$lib/components/shell/shellSlots.svelte";
   import LeftSidebar from "$lib/components/LeftSidebar.svelte";
-  import RightPanel from "$lib/components/RightPanel.svelte";
-  import CollapsedRightRail from "$lib/components/CollapsedRightRail.svelte";
   import Toast from "$lib/components/Toast.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import AiReviewFilesModal from "$lib/components/AiReviewFilesModal.svelte";
@@ -68,18 +63,12 @@
   import TabStrip from "$lib/components/TabStrip.svelte";
   import TopBar from "$lib/components/shell/TopBar.svelte";
   import ViewBar from "$lib/components/shell/ViewBar.svelte";
-  import StaleBanner from "$lib/components/shell/StaleBanner.svelte";
-  import LocalBranchBanner from "$lib/components/shell/LocalBranchBanner.svelte";
   import ConfigLoadBanner from "$lib/components/shell/ConfigLoadBanner.svelte";
   import LoadingScreen from "$lib/components/shell/LoadingScreen.svelte";
   import Terminal from "$lib/components/Terminal.svelte";
   import BrowserView from "$lib/components/BrowserView.svelte";
 
   const { children }: { children: Snippet } = $props();
-
-  const pageRoutes = new Set(
-    Object.keys(import.meta.glob("./**/+page.svelte")).map((file) => file.slice(1, -"/+page.svelte".length) || "/"),
-  );
 
   const backend = createBackend({
     resources,
@@ -88,7 +77,9 @@
   backend.start();
   setBackend(backend);
   setRepoSetupPanel(new RepoSetupPanel());
+  const diffLists = setDiffLists(new DiffLists());
   const detachBootLog = bootLog()?.attach(backend.log);
+  const shownTabs = () => heldTabs(backend.resources);
 
   const nav = setNavigator(
     createNavigator({
@@ -97,15 +88,29 @@
       preloadCode: preloadCode as NavigatorDeps["preloadCode"],
       afterNavigate,
       resolve: resolve as NavigatorDeps["resolve"],
+      tabs: shownTabs,
     }),
   );
+  const slots = setShellSlots(new ShellSlots());
+  setScrollMemory(new ScrollMemory());
+  const openTab = (idx: number) => openTabAt(nav, shownTabs(), idx);
   const follower = new RouteFollower({
     nav,
     resources: { load: (key) => backend.resources.load(key) },
     send: (command) => backend.resources.send(command),
     toasts: { error: (text) => app.showToast("error", text) },
-    served: (route) => pageRoutes.has(routeIdOf(route)),
   });
+  setTourNormaliser(
+    new TourNormaliser({
+      resources: { load: (key) => backend.resources.load(key), send: (command) => backend.resources.send(command) },
+      onTourPage: (tab) => {
+        const shown = nav.current;
+        return shown?.to === "tour" && shown.tab === tab;
+      },
+      toasts: { error: (text) => app.showToast("error", text) },
+      log: (message) => app.pushLog("error", "set_diff_mode", message),
+    }),
+  );
   const stopFollowingTabs = backend.resources.onAccept({ kind: "tabs" }, (entry) => follower.accepted(entry));
   const detachRouter = app.attachRouter(
     createViewRouter({
@@ -145,39 +150,11 @@
   });
 
   const route = $derived(nav.current);
-  const onTab = $derived(route !== null && isTabRoute(route));
   const welcomeFull = $derived(route?.to === "welcome" && welcomeFillsNow());
   const chromeless = $derived(route?.to === "home" || welcomeFull);
   const showWelcomeOverlay = $derived(app.showEmptyState && route?.to !== "welcome");
 
   let drawerHeight = $state(280);
-
-  const RIGHT_PANEL_MIN = 280;
-  const RIGHT_PANEL_MAX_FRAC = 0.6;
-  const RIGHT_PANEL_DEFAULT = 340;
-  const RIGHT_PANEL_STORAGE_KEY = "rightPanelWidth";
-
-  let rightPanelWidth = $state(RIGHT_PANEL_DEFAULT);
-  let resizingRightPanel = $state(false);
-
-  const OVERVIEW_HOME: Record<SecondaryRightPanelTab, OverviewSection> = {
-    branch: "branch",
-    triage: "triage",
-  };
-
-  function expandRightPanelToTab(tab: RightPanelTab) {
-    if (isSecondaryTab(tab)) {
-      void showOverviewSection(OVERVIEW_HOME[tab]);
-      return;
-    }
-    rightRail.expand();
-    rightPanelTab.set(tab);
-  }
-
-  function clampRightPanelWidth(w: number): number {
-    const max = Math.max(RIGHT_PANEL_MIN, window.innerWidth * RIGHT_PANEL_MAX_FRAC);
-    return Math.min(max, Math.max(RIGHT_PANEL_MIN, w));
-  }
 
   function remember(key: string, value: number): boolean {
     try {
@@ -195,25 +172,6 @@
     } catch {
       return NaN;
     }
-  }
-
-  function onRightPanelResizeStart(e: MouseEvent) {
-    e.preventDefault();
-    resizingRightPanel = true;
-    const startX = e.clientX;
-    const startW = rightPanelWidth;
-
-    const onMove = (ev: MouseEvent) => {
-      rightPanelWidth = clampRightPanelWidth(startW + (startX - ev.clientX));
-    };
-    const onUp = () => {
-      resizingRightPanel = false;
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      remember(RIGHT_PANEL_STORAGE_KEY, rightPanelWidth);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
   }
 
   const DRAWER_MIN = 100;
@@ -252,8 +210,6 @@
   const isSettingsView = $derived(route?.to === "settings");
   const showDiff = $derived(!isSettingsView && browserLayout !== "fullscreen");
   const showPage = $derived(isSettingsView || browserLayout !== "fullscreen");
-  const isReviewView = $derived(onTab && isReviewMainView(app.mainView));
-  const showRightPanel = $derived(onTab && showDiff && app.mainView === "diff");
 
   let heldSplitRatio = $state<number | null>(null);
   let resizingBrowserSplit = $state(false);
@@ -302,8 +258,6 @@
   onMount(() => {
     const height = recalled(DRAWER_STORAGE_KEY);
     if (Number.isFinite(height)) drawerHeight = clampDrawerHeight(height);
-    const width = recalled(RIGHT_PANEL_STORAGE_KEY);
-    if (Number.isFinite(width)) rightPanelWidth = clampRightPanelWidth(width);
     void import("$lib/dev/log").then(({ initDevLog }) => initDevLog());
   });
 
@@ -311,11 +265,11 @@
     untrack(() => {
       const stopSwitchProfiler = viewSwitchProfiler.start();
       startNotices();
-      const cleanupKeyboard = initKeyboard();
+      const cleanupKeyboard = initKeyboard({ activeDiff: () => diffLists.activeDiff(), openTab });
       const cleanupPageFocus = watchPageFocus(window, {
         browserShown: () => browser.layout !== "hidden",
         windowFocused: () => getCurrentWindow().isFocused(),
-        dismiss: () => refHighlight.closePopover(),
+        dismiss: () => diffLists.activeDiff().highlight.closePopover(),
       });
       const cleanupLinkGuard = installExternalLinkGuard();
       const unlistenArena = followRunProgress(() => arena.onRevision());
@@ -346,7 +300,7 @@
         class="h-screen flex flex-col bg-ink-900 text-ink-50 overflow-hidden"
         style="--shell-bottom-chrome: {terminal.open ? '12px' : '28px'}"
       >
-        <TabStrip onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
+        <TabStrip onSelect={openTab} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
 
         <div class="flex-1 flex min-h-0 relative">
           {#if showDiff}
@@ -359,10 +313,7 @@
               <ViewBar />
             {/if}
             <ConfigLoadBanner />
-            {#if isReviewView}
-              <StaleBanner />
-              <LocalBranchBanner />
-            {/if}
+            {@render slots.banners?.()}
 
             <div class="flex-1 flex min-h-0">
               <main class="flex-1 flex min-w-0 min-h-0">
@@ -392,20 +343,8 @@
                 </div>
               </main>
 
-              {#if showRightPanel}
-                {#key pageView.current ? rightPanelIdentity(pageView.current) : "none"}
-                  {#if rightRail.collapsed}
-                    <CollapsedRightRail ai={pageView.current?.ai ?? null} onExpand={expandRightPanelToTab} />
-                  {:else}
-                    <RightPanel
-                      ai={pageView.current?.ai ?? null}
-                      width={rightPanelWidth}
-                      dragging={resizingRightPanel}
-                      onResizeStart={onRightPanelResizeStart}
-                      onCollapseToggle={rightRail.toggle}
-                    />
-                  {/if}
-                {/key}
+              {#if showDiff}
+                {@render slots.aside?.()}
               {/if}
             </div>
           </div>
