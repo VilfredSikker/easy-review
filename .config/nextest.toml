@@ -7,8 +7,9 @@ final-status-level = "fail"
 
 [[profile.default.overrides]]
 filter = 'binary(arena_timing)'
-priority = 100
+priority = 99
 
 [[profile.default.overrides]]
 filter = 'test(/_takes_under_/)'
+priority = 100
 threads-required = "num-test-threads"
