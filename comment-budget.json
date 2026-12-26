@@ -1909,11 +1909,6 @@
       "count": 10
     }
   },
-  "desktop-ui/src/lib/components/TourEmptyState.svelte": {
-    "comment": {
-      "count": 3
-    }
-  },
   "desktop-ui/src/lib/components/TourRail.svelte": {
     "comment": {
       "count": 12
@@ -2066,7 +2061,7 @@
   },
   "desktop-ui/src/lib/components/overview/OverviewTour.svelte": {
     "comment": {
-      "count": 8
+      "count": 3
     }
   },
   "desktop-ui/src/lib/components/overview/OverviewView.svelte": {
@@ -2726,7 +2721,7 @@
   },
   "desktop-ui/src/lib/reviewScope.ts": {
     "comment": {
-      "count": 3
+      "count": 1
     }
   },
   "desktop-ui/src/lib/reviewSubmit.test.ts": {
@@ -3162,11 +3157,6 @@
   "desktop-ui/src/lib/stores/reviewFlowResource.svelte.ts": {
     "comment": {
       "count": 1
-    }
-  },
-  "desktop-ui/src/lib/stores/reviewPageModel.ts": {
-    "comment": {
-      "count": 16
     }
   },
   "desktop-ui/src/lib/stores/reviewedAdapter.test.ts": {

@@ -21,15 +21,15 @@ export class MainView {
     };
   }
 
-  set(mode: MainViewMode, page?: ReviewPageName): void {
+  set(mode: MainViewMode, page?: ReviewPageName): Promise<void> {
     const router = this.router;
     if (router && isAreaView(mode)) {
       router.open(mode);
-      return;
+      return Promise.resolve();
     }
     if (mode === "inbox" && this.current !== "inbox") this.beforeInbox = this.current;
     this.current = mode;
-    router?.show(mode, page);
+    return router?.show(mode, page) ?? Promise.resolve();
   }
 
   closeInbox(): void {
@@ -41,6 +41,10 @@ export class MainView {
   openSettings(to?: SettingsTab | SettingsSectionId): void {
     if (this.router) this.router.open("settings", to);
     else this.current = "settings";
+  }
+
+  page(): ReviewPageName | null {
+    return this.router?.page() ?? null;
   }
 
   followRoute(view: MainViewMode | null): void {

@@ -87,7 +87,7 @@
     rightPanelFilters.setKind("comment");
     rightPanelTab.set("comments");
     rightRail.expand();
-    reviewPage.show("diff");
+    void reviewPage.show("diff");
   }
 
   const h3 = "m-0 mb-2 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";

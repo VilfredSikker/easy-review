@@ -19,6 +19,7 @@ export class DiffFileCollapse {
     return this.#collapsed.has(filePath);
   }
 
+  // ADR 0161
   toggle(filePath: string): void {
     untrack(() => this.#commit(toggled(this.#collapsed, filePath)));
   }

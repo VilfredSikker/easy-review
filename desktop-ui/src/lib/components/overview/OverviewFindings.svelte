@@ -55,11 +55,11 @@
   function showDetached() {
     rightPanelTab.set("findings");
     rightRail.expand();
-    reviewPage.show("diff");
+    void reviewPage.show("diff");
   }
 
   async function open(finding: FlatFinding) {
-    reviewPage.show("diff");
+    await reviewPage.show("diff");
     await tick();
     await navigateToFinding(finding, diffLists);
   }

@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { overviewSectionOf, overviewSectionStep } from "./overviewSection";
 
 describe("overviewSectionStep", () => {
-  it("goes to the tab's Overview with the section, replacing a review page", () => {
+  it("pushes the tab's Overview from another review page, and replaces the Overview's own entry", () => {
     expect(overviewSectionStep({ to: "diff", tab: 4 }, "triage", null)).toEqual({
       go: { to: "overview", tab: 4, section: "triage" },
-      replace: true,
+      replace: false,
     });
     expect(overviewSectionStep({ to: "overview", tab: 4 }, "branch", null)).toEqual({
       go: { to: "overview", tab: 4, section: "branch" },

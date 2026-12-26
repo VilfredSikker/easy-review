@@ -51,7 +51,7 @@
     if (f) {
       // Mounted on the Overview: show the diff first, or the jump lands in a
       // view that is not on screen.
-      reviewPage.show("diff");
+      await reviewPage.show("diff");
       await tick();
       await app.cmd("select_file", { idx: f.source_index });
       await tick();
@@ -67,7 +67,7 @@
   async function jumpToFinding(id: string) {
     const finding = findingFor(id);
     if (!finding) return;
-    reviewPage.show("diff");
+    await reviewPage.show("diff");
     await tick();
     await navigateToFinding(finding, diffLists);
   }

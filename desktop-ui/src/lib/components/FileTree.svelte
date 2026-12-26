@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import { getDiffList, type DiffListState } from "$lib/diffList/diffListState";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { diffResource } from "$lib/stores/diffResource.svelte";
@@ -16,9 +16,6 @@
   import { hiddenFindingCounts, toggledPath, toggledPaths } from "$lib/fileTreeModel";
   import { moveHighlight, suggestionFooter, suggestionLabel, visibleSuggestions } from "$lib/filterSuggestions";
 
-  const diffLists = getDiffLists();
-  const diffList = $derived(diffLists.activeDiff());
-
   interface Props {
     collapsed?: boolean;
     /** Checkbox multi-select for AI file picker modals. */
@@ -30,6 +27,7 @@
     selectedPaths?: Set<string>;
     onSelectedPathsChange?: (paths: Set<string>) => void;
     onPickerEnter?: () => void;
+    list?: DiffListState;
   }
   const {
     collapsed = false,
@@ -39,6 +37,7 @@
     selectedPaths,
     onSelectedPathsChange,
     onPickerEnter,
+    list: diffList = getDiffList(),
   }: Props = $props();
 
   // The design puts the local scope at the top of the rail, above the filter.

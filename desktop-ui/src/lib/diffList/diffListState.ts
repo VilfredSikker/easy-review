@@ -8,7 +8,11 @@ import { FindingsVisibilityStore } from "$lib/stores/findingsVisibility.svelte";
 import { LineCommitStore } from "$lib/stores/lineCommits.svelte";
 import { ReferenceHighlight } from "$lib/stores/referenceHighlight.svelte";
 
+export type DiffListName = "diff" | "tour";
+
 export class DiffListState {
+  constructor(readonly name: DiffListName = "diff") {}
+
   readonly nav = new DiffNavStore();
   readonly scroll = new DiffScrollStore();
   readonly collapse = new DiffFileCollapse();

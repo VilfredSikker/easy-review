@@ -13,7 +13,7 @@
   import { renameHeader } from "$lib/renameDiff";
   import { fileCommitChip, fileLocalState, markLinesActive } from "$lib/lineCommitMarks";
 
-  const { nav: diffNav, collapse: diffFileCollapse, lineCommits: lineCommitStore } = getDiffList();
+  const { name: listName, nav: diffNav, collapse: diffFileCollapse, lineCommits: lineCommitStore } = getDiffList();
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "file-header" }>;
@@ -42,7 +42,7 @@
   const attribution = $derived(file ? lineCommitStore.get(file.path, file.cache_key) : null);
   const commits = $derived(pageView.current?.commits ?? []);
   const commitChip = $derived(
-    markLinesActive(app.markLines, pageView.current?.selected_commit_sha, pageView.current?.mode === "tour")
+    markLinesActive(app.markLines, pageView.current?.selected_commit_sha, listName === "tour")
       ? fileCommitChip(attribution, commits)
       : null,
   );

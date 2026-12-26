@@ -61,7 +61,7 @@ describe("LogView", () => {
 
   it("is a tab page, with the diff's bare keys off while it shows", () => {
     expect(read("../viewMode.ts")).toContain('| "log"');
-    expect(read("shell/ReviewArea.svelte")).not.toContain("LogView");
+    expect(read("../../routes/pr/[tab]/(review)/+layout.svelte")).not.toContain("LogView");
     expect(read("../stores/keyboard.ts")).toContain('if (app.mainView === "inbox" || app.mainView === "log") return;');
   });
 

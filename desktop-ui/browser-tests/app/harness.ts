@@ -41,6 +41,12 @@ export function builtDist(): string {
   return join(uiRoot, "dist");
 }
 
+let tourModeSends = 0;
+
+export function tourModeSendCount(): number {
+  return tourModeSends;
+}
+
 export interface AppPage {
   page: Page;
   errors: string[];
@@ -56,6 +62,10 @@ export async function openApp(
   const errors: string[] = [];
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
   page.on("pageerror", (e) => errors.push(process.env.ER_STACK ? String(e.stack) : e.message));
+  await page.exposeFunction("__fakeTourModeSent", () => {
+    tourModeSends += 1;
+    errors.push('set_diff_mode {mode: "tour"} was sent');
+  });
   await page.addInitScript(installFakeBackend, options.scenario ?? LEDGER);
   await options.init?.(page);
   await page.goto(server.url(path));
