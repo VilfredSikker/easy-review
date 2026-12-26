@@ -20,7 +20,7 @@ pub(super) const OWNER: &str = "acme";
 pub(super) const REPO: &str = "widgets";
 
 pub(super) struct Agent {
-    digest: Mutex<serde_json::Value>,
+    pub(super) digest: Mutex<serde_json::Value>,
     pub(super) importance: Mutex<Option<serde_json::Value>>,
     kinds: Mutex<Vec<String>>,
     staged: Mutex<BTreeMap<String, String>>,

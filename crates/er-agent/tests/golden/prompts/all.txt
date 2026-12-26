@@ -19,7 +19,8 @@ You are reading the instruction files of the repository `acme/widgets` so that a
 ## Steps
 1. Read each file listed above with the file-reading tools. Read nothing else.
 2. Pick the rules a reviewer should hold a change to: conventions, forbidden patterns, required checks, naming. Skip history, rationale and anything a reviewer cannot check in a diff.
-3. Emit the JSON block below in your **final reply text**. Do **not** use Write, Edit, or a shell redirect: the harness validates the entries and stores them itself.
+3. Draft the knowledge docs described below from the same files.
+4. Emit the JSON block below in your **final reply text**. Do **not** use Write, Edit, or a shell redirect: the harness validates the entries and docs and stores them itself.
 
 ## Each entry
 - `file`: the path of the file the rule comes from, exactly as listed above.
@@ -28,10 +29,70 @@ You are reading the instruction files of the repository `acme/widgets` so that a
 
 At most 60 entries, the most important first. An entry that breaks these rules is dropped. When the files hold no reviewable rule, emit an empty list.
 
+## Each doc
+A doc is a short Markdown note a reviewer reads when a change touches one of its routes. Write only what the files above say; leave out a doc they say nothing about.
+- `topic`: one of `architecture`, `testing`, `conventions`.
+- `title`: one line naming what the doc covers.
+- `body`: Markdown, at most 6144 bytes.
+- `routes`: the repository paths the doc is about, as path globs such as `src/**` or `tests/**`.
+
+At most one doc per topic. A doc that breaks these rules is dropped.
+
 ===SETUP_DIGEST_JSON_BEGIN===
 {
   "entries": [
     { "file": "CLAUDE.md", "rule_key": "no-code-comments", "text": "Flag new code comments: reasons belong in an ADR, cited as `// ADR NNNN`." }
+  ],
+  "docs": [
+    { "topic": "testing", "title": "How tests are run", "body": "Run `cargo test` from the root.", "routes": ["tests/**"] }
+  ]
+}
+===SETUP_DIGEST_JSON_END===
+
+===== build_setup_digest_prompt/with_facts_and_parts =====
+You are reading the instruction files of the repository `northwind/ledger` so that a code reviewer can be reminded of its conventions. The working directory holds a copy of these files as of the default branch, at their repository paths, each written below as a JSON string:
+
+- "CLAUDE.md"
+
+What the repository's manifests say about it, each written as a JSON string:
+
+- "Language: Rust"
+- "Test command: cargo test (from Cargo.toml)"
+
+The parts the repository's architecture map declares, each with its paths, written as JSON strings:
+
+- "app/core": "crates/core"
+- "app/api": "crates/api0", "crates/api1", "crates/api2", "crates/api3", "crates/api4", "crates/api5", "crates/api6", "crates/api7", and 2 more
+
+## Steps
+1. Read each file listed above with the file-reading tools. Read nothing else.
+2. Pick the rules a reviewer should hold a change to: conventions, forbidden patterns, required checks, naming. Skip history, rationale and anything a reviewer cannot check in a diff.
+3. Draft the knowledge docs described below from the same files, the manifest facts and the parts listed above.
+4. Emit the JSON block below in your **final reply text**. Do **not** use Write, Edit, or a shell redirect: the harness validates the entries and docs and stores them itself.
+
+## Each entry
+- `file`: the path of the file the rule comes from, exactly as listed above.
+- `rule_key`: a short name for the rule, unique within its file, in lowercase kebab-case (letters, digits and `-`, at most 64 characters). Keep it stable: the same rule gets the same key when the file is read again.
+- `text`: the rule as one plain sentence or two, at most 300 characters, written as an instruction to the reviewer.
+
+At most 60 entries, the most important first. An entry that breaks these rules is dropped. When the files hold no reviewable rule, emit an empty list.
+
+## Each doc
+A doc is a short Markdown note a reviewer reads when a change touches one of its routes. Write only what the files above say; leave out a doc they say nothing about.
+- `topic`: one of `architecture`, `testing`, `conventions`, or `part` for a doc about one of the parts listed above.
+- `title`: one line naming what the doc covers.
+- `body`: Markdown, at most 6144 bytes.
+- `routes`: the repository paths the doc is about, as path globs such as `src/**` or `tests/**`. A part doc names its part in `part`, exactly as listed, and leaves out `routes`: the part's paths are its routes.
+
+At most one doc per topic, and at most one per part. A doc that breaks these rules is dropped.
+
+===SETUP_DIGEST_JSON_BEGIN===
+{
+  "entries": [
+    { "file": "CLAUDE.md", "rule_key": "no-code-comments", "text": "Flag new code comments: reasons belong in an ADR, cited as `// ADR NNNN`." }
+  ],
+  "docs": [
+    { "topic": "testing", "title": "How tests are run", "body": "Run `cargo test` from the root.", "routes": ["tests/**"] }
   ]
 }
 ===SETUP_DIGEST_JSON_END===

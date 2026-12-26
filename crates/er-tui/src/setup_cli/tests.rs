@@ -71,6 +71,7 @@ fn written() -> SetupOutcome {
     SetupOutcome::Written(SetupWrites {
         entries: 2,
         dropped: 1,
+        docs: 3,
         memory: true,
         profile: true,
         before: Box::default(),
@@ -102,6 +103,7 @@ fn yes_runs_without_asking_and_without_a_terminal() {
     assert!(ran.out.contains("CLAUDE.md"), "{}", ran.out);
     assert!(ran.out.contains("Spends 2 agent call(s)"), "{}", ran.out);
     assert!(ran.out.contains("Written: 2 memory entries"), "{}", ran.out);
+    assert!(ran.out.contains("3 knowledge docs"), "{}", ran.out);
 }
 
 #[test]

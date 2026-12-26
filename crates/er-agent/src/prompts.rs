@@ -24,7 +24,9 @@ pub use flows::{
     review_flow_finder_prompt, review_flow_triage_prompt, ChangesOnlyFinder, ChangesOnlyPrior,
     FinderPromptInputs, PriorFinding, RepoSections,
 };
-pub use setup::{build_setup_digest_prompt, SETUP_DIGEST_TASK_KIND, SETUP_TASK_KIND};
+pub use setup::{
+    build_setup_digest_prompt, SetupDocsBrief, SETUP_DIGEST_TASK_KIND, SETUP_TASK_KIND,
+};
 
 pub const PROFESSOR_SUMMARY_FOCUS: &str = "what this diff implements for a skilled developer: purpose, architecture, data flow, and 1–2 non-obvious mechanisms (teaching tone, not a bug list)";
 pub const TRIAGE_SKILL: &str = "er-triage";

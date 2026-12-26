@@ -135,6 +135,27 @@ fn cases() -> Vec<(&'static str, String)> {
             p::build_setup_digest_prompt(
                 "acme/widgets",
                 &["CLAUDE.md".to_string(), "docs/adr/0001-it's.md".to_string()],
+                &p::SetupDocsBrief::default(),
+            ),
+        ),
+        (
+            "build_setup_digest_prompt/with_facts_and_parts",
+            p::build_setup_digest_prompt(
+                "northwind/ledger",
+                &["CLAUDE.md".to_string()],
+                &p::SetupDocsBrief {
+                    facts: &[
+                        "Language: Rust".to_string(),
+                        "Test command: cargo test (from Cargo.toml)".to_string(),
+                    ],
+                    parts: &[
+                        ("app/core".to_string(), vec!["crates/core".to_string()]),
+                        (
+                            "app/api".to_string(),
+                            (0..10).map(|n| format!("crates/api{n}")).collect(),
+                        ),
+                    ],
+                },
             ),
         ),
         (

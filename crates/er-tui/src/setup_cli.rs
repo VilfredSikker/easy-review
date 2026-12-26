@@ -149,11 +149,12 @@ fn report(outcome: &SetupOutcome) -> String {
         SetupOutcome::Written(SetupWrites {
             entries,
             dropped,
+            docs,
             memory,
             profile,
             ..
         }) => format!(
-            "Written: {entries} memory entries ({dropped} dropped); memory {}, profile {}.",
+            "Written: {entries} memory entries ({dropped} dropped), {docs} knowledge docs; memory {}, profile {}.",
             if *memory { "written" } else { "unchanged" },
             if *profile { "written" } else { "unchanged" },
         ),

@@ -25,6 +25,7 @@ use crate::activity::{journal_in, Journaled};
 pub mod parts;
 mod propose;
 pub mod resource;
+pub mod setup_docs;
 
 pub use propose::{proposed_entry, queue_proposal_in, VERIFY_REASON};
 
