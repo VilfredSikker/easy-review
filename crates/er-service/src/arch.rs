@@ -205,6 +205,13 @@ impl ArchRunner {
         self.run_with(&runtime, root, at.head, Some(at)).map(Some)
     }
 
+    pub fn extract_unstored(&self, root: &str, commit: &str) -> Result<Option<String>, ArchError> {
+        let Some(runtime) = self.runtime() else {
+            return Ok(None);
+        };
+        self.run(&runtime, root, commit).map(Some)
+    }
+
     fn run(&self, runtime: &ScriptRuntime, root: &str, commit: &str) -> Result<String, ArchError> {
         self.run_with(runtime, root, commit, None)
     }

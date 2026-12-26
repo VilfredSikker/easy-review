@@ -62,10 +62,6 @@ fn each_repo_home_command_answers_not_available_yet() {
             remote: REMOTE.into(),
             edit: KnowledgeEdit::FollowPart { id: "d-1".into() },
         },
-        Command::CompareArch {
-            root: ROOT.into(),
-            other_ref: "origin/release/v1.0.0".into(),
-        },
         Command::RefreshKnowledge {
             remote: REMOTE.into(),
             root: ROOT.into(),

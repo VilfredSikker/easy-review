@@ -16,6 +16,33 @@ pub struct ArchMap {
     pub edges: Vec<ArchEdge>,
     pub findings: Vec<ArchFinding>,
     pub prs: Vec<ArchPrChoice>,
+    pub release: Option<String>,
+    pub compare: Option<ArchCompare>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchCompare {
+    pub other_ref: String,
+    pub other_commit: String,
+    pub commit: Option<String>,
+    pub extracting: bool,
+    pub error: Option<String>,
+    pub parts_added: Vec<String>,
+    pub parts_removed: Vec<String>,
+    pub layer_moves: Vec<ArchLayerMove>,
+    pub new_edges: Vec<ArchEdge>,
+    pub gone_edges: Vec<ArchEdge>,
+    pub new_bypasses: Vec<ArchEdge>,
+    pub gone_bypasses: Vec<ArchEdge>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchLayerMove {
+    pub part: String,
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -12,6 +12,12 @@ use er_store::ArtifactStore;
 
 use super::{import_arch, ArchError, ArchRunner, ChangeAt, Extracted};
 
+mod compare;
+
+pub use compare::{
+    compare_of, newest_release, release_here, CompareError, ReleaseAt, NO_MAIN_MAP, RELEASES,
+};
+
 pub const FETCH_IT: &str = "Open the PR to fetch it";
 pub const NOT_LISTED: &str = "This pull request is not in the list";
 pub const NO_RUNTIME: &str = "er Map needs node 18 or later, or bun, on PATH";
@@ -333,6 +339,7 @@ struct Held {
     maps: BTreeMap<String, MapState>,
     overlays: BTreeMap<OverlayKey, OverlayEntry>,
     heads: BTreeMap<String, HeadsSeen>,
+    compares: BTreeMap<String, compare::CompareState>,
 }
 
 impl Held {

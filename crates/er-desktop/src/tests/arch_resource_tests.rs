@@ -328,3 +328,141 @@ fn a_head_fetched_or_moved_moves_the_watched_overlay_and_map_with_no_fetch() {
         assert!(watched_at(state, &overlay_key).unwrap() > overlay_local);
     });
 }
+
+#[cfg(unix)]
+fn node_by_rev(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("rev-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo v20.0.0; exit 0; fi\nout=\"\"; rev=\"\"; prev=\"\"\nfor a in \"$@\"; do [ \"$prev\" = \"-o\" ] && out=\"$a\"; [ \"$prev\" = \"--rev\" ] && rev=\"$a\"; prev=\"$a\"; done\ncp '{}'/\"$rev\".er-arch.json \"$out\"\n",
+        dir.display()
+    );
+    let node = bin.join("node");
+    std::fs::write(&node, script).unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+fn fixture_at(ledger: &Ledger, json: &str, commit: &str) -> String {
+    let mut map: serde_json::Value = serde_json::from_str(json).unwrap();
+    map["repo"]["commit"] = commit.into();
+    map["extractor"]["sha"] = ArchRunner::extractor_sha().into();
+    let text = map.to_string();
+    std::fs::write(
+        ledger.dir.path().join(format!("{commit}.er-arch.json")),
+        &text,
+    )
+    .unwrap();
+    text
+}
+
+fn compare(state: &DesktopState, root: &str, other_ref: &str) -> Result<(), er_protocol::ErError> {
+    resources::send(
+        state,
+        Command::CompareArch {
+            root: root.into(),
+            other_ref: other_ref.into(),
+        },
+    )
+    .map(|_| ())
+}
+
+#[cfg(unix)]
+#[test]
+fn main_compares_with_the_newest_release_and_no_release_hides_the_toggle() {
+    const RELEASE: &str = include_str!("../../../er-core/src/arch/fixtures/release.er-arch.json");
+    const MAIN: &str = include_str!("../../../er-core/src/arch/fixtures/main.er-arch.json");
+    let ledger = ledger();
+    let root = Path::new(&ledger.root);
+    let main_map = fixture_at(&ledger, MAIN, &ledger.main);
+    fixture_at(&ledger, RELEASE, &ledger.pr_head);
+    in_storage(&ledger, |state| {
+        let bin = node_by_rev(ledger.dir.path());
+        let path = std::env::join_paths([bin, PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+        let runner = ArchRunner::on_path(ledger.dir.path().join("tools"), path.unwrap());
+        state.arch = Arc::new(ArchResources::new(runner));
+
+        let (before, map) = fetch_map(state, &ledger.root);
+        assert_eq!(map.release, None);
+        assert_eq!(map.compare, None);
+        let none = compare(state, &ledger.root, "origin/release/v1.0.0").unwrap_err();
+        assert_eq!(none.kind, ErErrorKind::NotFound);
+
+        git(
+            root,
+            &[
+                "update-ref",
+                "refs/remotes/origin/release/v0.9.0",
+                &ledger.main,
+            ],
+        );
+        git(
+            root,
+            &[
+                "update-ref",
+                "refs/remotes/origin/release/v0.10.0",
+                &ledger.pr_head,
+            ],
+        );
+        let (shown, map) = fetch_map(state, &ledger.root);
+        assert!(shown > before);
+        assert_eq!(map.release.as_deref(), Some("origin/release/v0.10.0"));
+
+        let older = compare(state, &ledger.root, "origin/release/v0.9.0").unwrap_err();
+        assert_eq!(older.kind, ErErrorKind::Invalid);
+
+        compare(state, &ledger.root, "origin/release/v0.10.0").unwrap();
+        let (_, map) = fetch_map(state, &ledger.root);
+        let unmapped = map.compare.expect("a compare with no main map says why");
+        assert_eq!(
+            unmapped.error.as_deref(),
+            Some(er_service::arch::resource::NO_MAIN_MAP)
+        );
+
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: main_map.clone(),
+            },
+        )
+        .unwrap();
+        compare(state, &ledger.root, "origin/release/v0.10.0").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (after, done) = loop {
+            let (version, map) = fetch_map(state, &ledger.root);
+            let compare = map.compare.expect("the compare is held");
+            if !compare.extracting {
+                break (version, compare);
+            }
+            assert!(Instant::now() < deadline, "the compare did not finish");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(after > shown);
+        assert_eq!(done.error, None);
+        assert_eq!(done.other_ref, "origin/release/v0.10.0");
+        assert_eq!(done.other_commit, ledger.pr_head);
+        assert_eq!(done.commit.as_deref(), Some(ledger.main.as_str()));
+        assert_eq!(done.parts_added, ["audit"]);
+        assert_eq!(done.parts_removed, ["reports"]);
+        assert_eq!(done.layer_moves.len(), 1);
+        assert!(!done.new_edges.is_empty() && !done.gone_edges.is_empty());
+        assert_eq!(done.new_bypasses.len(), 1);
+        assert_eq!(done.gone_bypasses.len(), 1);
+
+        git(
+            root,
+            &["update-ref", "-d", "refs/remotes/origin/release/v0.9.0"],
+        );
+        git(
+            root,
+            &["update-ref", "-d", "refs/remotes/origin/release/v0.10.0"],
+        );
+        let (hidden, map) = fetch_map(state, &ledger.root);
+        assert!(hidden > after);
+        assert_eq!(map.release, None);
+        assert_eq!(map.compare, None);
+    });
+}
