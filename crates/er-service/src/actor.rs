@@ -979,8 +979,9 @@ fn handle_command(
             });
         }
         Command::SyncGithubComments { context, source } => {
+            let notices = tx.clone();
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::github_sync::fetch_sync(deps, context, source.clone())
+                crate::github_sync::fetch_sync(deps, context, source.clone(), notices)
             });
         }
         Command::GetPendingReview { context } => {

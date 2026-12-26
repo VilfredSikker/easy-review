@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::clock::{now_rfc3339, parse_rfc3339_secs};
 use crate::dispositions::DispositionKind;
 use crate::memory::{entry_id, upsert, MemoryEntry, MemoryEvidence, MemoryOrigin, MemorySource};
-use crate::memory_feedback::{FeedbackEvent, FeedbackKind, FeedbackScope, Trust};
+use crate::memory_feedback::{
+    FeedbackEvent, FeedbackKind, FeedbackScope, Trust, VIEWER_VOTE_KEY_PREFIX,
+};
 
 pub const MEMORY_CONDENSE_JSON_BEGIN: &str = "===MEMORY_CONDENSE_JSON_BEGIN===";
 pub const MEMORY_CONDENSE_JSON_END: &str = "===MEMORY_CONDENSE_JSON_END===";
@@ -172,7 +174,8 @@ fn group(repeat_key: &str, events: &[&FeedbackEvent], now_secs: i64) -> Option<C
         let Some(at) = recent(event, now_secs) else {
             continue;
         };
-        if seen.insert((&event.scope, &facts.key, &facts.diff_hash)) {
+        let scope = (!facts.key.starts_with(VIEWER_VOTE_KEY_PREFIX)).then_some(&event.scope);
+        if seen.insert((scope, &facts.key, &facts.diff_hash)) {
             counted.push(Counted {
                 event,
                 kind: facts.kind,
