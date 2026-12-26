@@ -4,7 +4,8 @@
   import { getBackend } from "$lib/backend/backend";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
-  import { getNavigator, heldTabs, tabIdentity } from "$lib/nav/navigator";
+  import { getNavigator, heldTabs } from "$lib/nav/navigator";
+  import { tabIdentity } from "$lib/nav/tabIdentity";
   import { getScrollMemory, scrollMemoryKey } from "$lib/nav/scrollMemory";
   import { scrollSnapshot } from "$lib/nav/scrollSnapshot";
   import { getTabData } from "$lib/pages/tabData";

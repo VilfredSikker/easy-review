@@ -4,6 +4,7 @@ import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabRow } from "$lib/protocol/generated/TabRow";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
+import { tabIdentity } from "./tabIdentity";
 import {
   href,
   isReviewPage,
@@ -43,14 +44,10 @@ export interface Navigator {
   lastPage(tabIdentity: string): ReviewPageName;
   lastRepoPage(project: string): RepoPage;
   tabRoute(row: TabRow): TabRoute;
+  activeTab(): TabRow | null;
 }
 
 export const [getNavigator, setNavigator] = createContext<Navigator>();
-
-export function tabIdentity(row: TabRow): string {
-  const kind = row.kind === "local_pr" ? "local_branch" : row.kind;
-  return `${row.repo_root}|${kind}|${row.pr_number ?? row.branch ?? ""}`;
-}
 
 type Area = "settings" | "inbox" | "repo" | "log" | "export" | "agent-output";
 
@@ -126,9 +123,12 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
     const tabs = deps.tabs?.();
     return !!tabs && isTabRoute(route) && !tabs.tabs.some((row) => row.key === route.tab);
   };
-  const fallback = (): AppRoute => {
+  const activeTab = () => {
     const tabs = deps.tabs?.();
-    const row = tabs?.tabs.find((tab) => tab.key === tabs.active);
+    return tabs?.tabs.find((tab) => tab.key === tabs.active) ?? null;
+  };
+  const fallback = (): AppRoute => {
+    const row = activeTab();
     return row ? { to: lastPage(tabIdentity(row)), tab: row.key } : { to: "home" };
   };
 
@@ -156,5 +156,6 @@ export function createNavigator(deps: NavigatorDeps): Navigator {
     lastPage,
     lastRepoPage: (project) => repoPages.get(project) ?? "overview",
     tabRoute,
+    activeTab,
   };
 }

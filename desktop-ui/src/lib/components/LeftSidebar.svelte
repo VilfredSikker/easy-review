@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openActiveTab, openSettings, toggleInbox } from "$lib/nav/entryPoints";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { JOBS } from "$lib/stores/annotationsAdapter";
@@ -33,6 +35,8 @@
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { installAppUpdate, type UpdatePhase } from "$lib/appUpdate";
 
+  const nav = getNavigator();
+
   interface PinnedItem {
     id: string;
     title: string;
@@ -60,7 +64,7 @@
       ? groupInboxThreads(inboxResource.items, projects).filter(isThreadUnread).length
       : 0,
   );
-  const inboxOpen = $derived(app.mainView === "inbox");
+  const inboxOpen = $derived(nav.current?.to === "inbox");
   const inboxUnread = $derived(unreadPrs > 0 ? `${unreadPrs} unread` : "");
   const inboxTitle = $derived(inboxOpen ? "Close Inbox (Esc)" : ["Inbox", inboxUnread].filter(Boolean).join(" · "));
   const inboxLabel = $derived(inboxOpen ? "Close Inbox" : ["Inbox", inboxUnread].filter(Boolean).join(", "));
@@ -729,17 +733,26 @@
 
   const { schedulePrPrefetch, scheduleRemotePrPrefetch, cancelPrPrefetch } = createPrPrefetch();
 
+  async function leaveInboxFor(open: () => Promise<void>, alreadyShown = false): Promise<void> {
+    const before = tabsResource.activeKey;
+    await open();
+    const landed = alreadyShown || tabsResource.activeKey !== before;
+    if (landed && nav.current?.to === "inbox") await openActiveTab(nav);
+  }
+
   async function openBranch(projectId: string, name: string, e: MouseEvent) {
     const branchKey = `${projectId}:${name}`;
     if (pendingBranchKey === branchKey) return;
     pendingBranchKey = branchKey;
     try {
       await yieldForPendingPaint();
-      await app.cmd("open_local_branch", {
-        projectId,
-        name,
-        replace: shouldReplaceTab(e),
-      });
+      await leaveInboxFor(() =>
+        app.cmd("open_local_branch", {
+          projectId,
+          name,
+          replace: shouldReplaceTab(e),
+        }),
+      );
     } finally {
       if (pendingBranchKey === branchKey) pendingBranchKey = null;
     }
@@ -756,7 +769,9 @@
     const tabs = tabsResource.tabs;
     const existing = findPrTab(project, prNumber, tabs);
     if (existing) {
-      if (!existing.is_active) await app.cmd("select_tab", { idx: existing.idx });
+      await leaveInboxFor(async () => {
+        if (!existing.is_active) await app.cmd("select_tab", { idx: existing.idx });
+      }, true);
       return;
     }
     const choice = tabs.length === 0 ? "replace" : resolvePrOpen(e);
@@ -788,23 +803,13 @@
     pendingPrKey = prKey;
     try {
       await yieldForPendingPaint();
-      if (project.remote_only) {
-        const parts = remoteParts(project);
-        if (!parts) return;
-        await app.cmd("open_remote_pr", {
-          owner: parts.owner,
-          repo: parts.repo,
-          number: prNumber,
-          replace,
-        });
-      } else {
-        await app.cmd("open_pr_review", {
-          projectId,
-          prNumber,
-          replace,
-          hint: hint ? buildPrHint(hint) : undefined,
-        });
-      }
+      const parts = project.remote_only ? remoteParts(project) : null;
+      if (project.remote_only && !parts) return;
+      await leaveInboxFor(() =>
+        parts
+          ? app.cmd("open_remote_pr", { owner: parts.owner, repo: parts.repo, number: prNumber, replace })
+          : app.cmd("open_pr_review", { projectId, prNumber, replace, hint: hint ? buildPrHint(hint) : undefined }),
+      );
     } finally {
       if (pendingPrKey === prKey) pendingPrKey = null;
     }
@@ -845,9 +850,9 @@
       type="button"
       title={inboxTitle}
       aria-label={inboxLabel}
-      aria-current={app.mainView === "inbox" ? "page" : undefined}
-      onclick={() => app.toggleInbox()}
-      class="relative w-7 h-7 rounded flex items-center justify-center {app.mainView === 'inbox' ? 'bg-hover text-fg' : 'text-fg-3 hover:bg-hover'}"
+      aria-current={inboxOpen ? "page" : undefined}
+      onclick={() => void toggleInbox(nav)}
+      class="relative w-7 h-7 rounded flex items-center justify-center {inboxOpen ? 'bg-hover text-fg' : 'text-fg-3 hover:bg-hover'}"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
       {#if unreadPrs > 0}
@@ -869,7 +874,7 @@
           class="w-2 h-2 rounded-full bg-accent shrink-0"
         ></button>
       {/if}
-      <button type="button" title="Settings" aria-label="Settings" onclick={() => app.setMainView("settings")} class="w-7 h-7 rounded flex items-center justify-center hover:bg-hover"><AppMark size={24} /></button>
+      <button type="button" title="Settings" aria-label="Settings" onclick={() => void openSettings(nav)} class="w-7 h-7 rounded flex items-center justify-center hover:bg-hover"><AppMark size={24} /></button>
     </div>
   </aside>
 {:else}
@@ -1605,7 +1610,7 @@
     {/if}
   </div>
   <button type="button"
-    onclick={() => app.setMainView("settings")}
+    onclick={() => void openSettings(nav)}
     class="px-3 pb-3 pt-1.5 flex items-center gap-2 text-[12px] text-fg-3 shrink-0 hover:bg-hover text-left"
   >
     <AppMark size={24} />

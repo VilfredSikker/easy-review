@@ -1,8 +1,8 @@
 <script lang="ts">
+  import { reviewPageIsAvailable } from "$lib/stores/reviewPageAvailability.svelte";
   import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { getNavigator } from "$lib/nav/navigator";
   import { isTabRoute } from "$lib/nav/routes";
@@ -36,7 +36,7 @@
     return p.totalCount > 0 ? Math.min(1, p.reviewedCount / p.totalCount) : 0;
   }
 
-  const tourAvailable = $derived(reviewPage.available("tour"));
+  const tourAvailable = $derived(reviewPageIsAvailable("tour"));
   const tab = $derived.by(() => {
     const route = nav.current;
     return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;

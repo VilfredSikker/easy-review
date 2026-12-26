@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings as openSettingsPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
@@ -10,6 +12,8 @@
     toggleKindShown,
     type CommentVisibility,
   } from "$lib/commentVisibility";
+
+  const nav = getNavigator();
 
   const diffLists = getDiffLists();
   const findingsVisibility = $derived(diffLists.activeDiff().findings);
@@ -70,7 +74,7 @@
 
   function openSettings() {
     close(false);
-    app.openSettings("display");
+    void openSettingsPage(nav, "display");
   }
 
   function onMenuKey(e: KeyboardEvent) {

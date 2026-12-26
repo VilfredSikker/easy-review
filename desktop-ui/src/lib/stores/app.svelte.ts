@@ -7,13 +7,8 @@ import {
   type CommentVisibility,
 } from "../commentVisibility";
 import { DEFAULT_SYNTAX_THEME_ID } from "../syntaxThemes";
-import type { PageView, SettingsTab } from "../pageTypes";
-import type { SettingsSectionId } from "../settingsLink";
+import type { PageView } from "../pageTypes";
 import { viewIdentity } from "../viewIdentity";
-import type { MainViewMode } from "../viewMode";
-import type { ReviewPageName } from "../nav/routes";
-import type { ViewRouter } from "../nav/viewRouter";
-import { MainView } from "./mainView.svelte";
 import { aiReviewFilter } from "./aiReviewFilter.svelte";
 import { layoutPanels } from "./layoutPanels.svelte";
 import { mirrorPanelToggle } from "./panelMirror";
@@ -29,7 +24,6 @@ import {
 import { errorText } from "./settingsAdapter";
 
 export type { CommentVisibility };
-export type { MainViewMode };
 
 
 export interface ToastMessage {
@@ -122,13 +116,6 @@ class AppStore {
   lineNumbers = $state<boolean>(loadFlag(LINE_NUMBERS_KEY, true));
   markLines = $state<boolean>(loadFlag(MARK_LINES_KEY, false));
   currentSyntaxTheme = $state(DEFAULT_SYNTAX_THEME_ID);
-  private readonly view = new MainView();
-  get mainView(): MainViewMode {
-    return this.view.current;
-  }
-  set mainView(mode: MainViewMode) {
-    this.view.current = mode;
-  }
   /** The review view the page showed last, so a switch resets the AI filter once. */
   private shownIdentity: string | null = null;
 
@@ -275,35 +262,6 @@ class AppStore {
       this.pushLog("error", "toggle_panel", String(e));
       this.showToast("error", `toggle_panel: ${e}`);
     });
-  }
-
-  attachRouter(router: ViewRouter): () => void {
-    return this.view.attach(router);
-  }
-
-  setMainView(mode: MainViewMode, page?: ReviewPageName): Promise<void> {
-    return this.view.set(mode, page);
-  }
-
-  closeInbox() {
-    this.view.closeInbox();
-  }
-
-  toggleInbox() {
-    if (this.mainView === "inbox") this.closeInbox();
-    else this.setMainView("inbox");
-  }
-
-  openSettings(to?: SettingsTab | SettingsSectionId) {
-    this.view.openSettings(to);
-  }
-
-  reviewPage(): ReviewPageName | null {
-    return this.view.page();
-  }
-
-  followRoute(view: MainViewMode | null): void {
-    this.view.followRoute(view);
   }
 
   followView(view: PageView | null): void {

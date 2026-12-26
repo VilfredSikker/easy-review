@@ -2494,11 +2494,6 @@
       "count": 7
     }
   },
-  "desktop-ui/src/lib/inboxNav.ts": {
-    "comment": {
-      "count": 5
-    }
-  },
   "desktop-ui/src/lib/inboxThreads.ts": {
     "comment": {
       "count": 25

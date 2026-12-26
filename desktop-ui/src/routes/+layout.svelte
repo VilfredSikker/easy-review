@@ -31,7 +31,7 @@
   import { RouteFollower } from "$lib/nav/routeFollower";
   import { ScrollMemory, setScrollMemory } from "$lib/nav/scrollMemory";
   import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
-  import { createViewRouter, routeShowsBrowser, viewOfRoute } from "$lib/nav/viewRouter";
+  import { routeShowsBrowser } from "$lib/nav/routes";
   import { createBackend, setBackend } from "$lib/backend/backend";
   import { bootLog } from "$lib/devlog/bootLog";
   import { startPerfMonitor } from "$lib/perf/monitor";
@@ -105,17 +105,9 @@
     }),
   );
   const stopFollowingTabs = backend.resources.onAccept({ kind: "tabs" }, (entry) => follower.accepted(entry));
-  const detachRouter = app.attachRouter(
-    createViewRouter({
-      nav,
-      activeTab: () => tabsResource.activeKey,
-      pendingSelect: () => follower.pendingSelect,
-    }),
-  );
   const viewSwitchProfiler = createViewSwitchProfiler();
   nav.afterNavigate(() => {
     const route = nav.current;
-    app.followRoute(viewOfRoute(route));
     viewSwitchProfiler.observe({ view: route?.to ?? "none", mode: pageView.current?.mode ?? "" });
   });
   const stopPerfMonitor = startPerfMonitor({
@@ -128,7 +120,6 @@
 
   onDestroy(() => {
     stopPerfMonitor();
-    detachRouter();
     stopFollowingTabs();
     detachBootLog?.();
     backend.stop();
@@ -257,7 +248,7 @@
     untrack(() => {
       const stopSwitchProfiler = viewSwitchProfiler.start();
       startNotices();
-      const cleanupKeyboard = initKeyboard({ activeDiff: () => diffLists.activeDiff(), openTab });
+      const cleanupKeyboard = initKeyboard({ nav, activeDiff: () => diffLists.activeDiff(), openTab });
       const cleanupPageFocus = watchPageFocus(window, {
         browserShown: () => browser.layout !== "hidden",
         windowFocused: () => getCurrentWindow().isFocused(),

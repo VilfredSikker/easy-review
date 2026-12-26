@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showReviewPage } from "$lib/stores/showReviewPage";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import type { Ai, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { navigateToFinding } from "$lib/dom";
   import { activeDiffSource } from "$lib/sourceToggle";
   import { baseName } from "$lib/shortFileName";
@@ -22,6 +23,8 @@
     lensCaption,
     overviewFindingsView,
   } from "./findingsList";
+
+  const nav = getNavigator();
 
   const diffLists = getDiffLists();
   const findingsVisibility = $derived(diffLists.activeDiff().findings);
@@ -55,11 +58,11 @@
   function showDetached() {
     rightPanelTab.set("findings");
     rightRail.expand();
-    void reviewPage.show("diff");
+    void showReviewPage(nav, "diff");
   }
 
   async function open(finding: FlatFinding) {
-    await reviewPage.show("diff");
+    await showReviewPage(nav, "diff");
     await tick();
     await navigateToFinding(finding, diffLists);
   }

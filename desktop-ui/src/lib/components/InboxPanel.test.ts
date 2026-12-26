@@ -10,7 +10,7 @@ const modal = readFileSync(join(dir, "TabOpenModal.svelte"), "utf8");
 
 describe("InboxPanel nav row", () => {
   it("toggles the Inbox main view instead of opening a popover", () => {
-    expect(panel).toContain("app.toggleInbox()");
+    expect(panel).toContain("toggleInbox(nav)");
     expect(panel).not.toContain("ModalShell");
   });
 

@@ -34,7 +34,7 @@ describe("RepoSetupModal", () => {
   });
 
   it("edits risk rules in the existing Settings editor", () => {
-    expect(modal).toContain('app.openSettings("risk-rules")');
+    expect(modal).toContain('openSettings(nav, "risk-rules")');
   });
 
   it("shows the cost on the start button and the memory as read-only", () => {

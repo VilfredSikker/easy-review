@@ -4,6 +4,8 @@
 </script>
 
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
   import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -17,6 +19,8 @@
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
   import InlineThread from "$lib/components/InlineThread.svelte";
   import { commentAutoPullKey } from "$lib/prUrl";
+
+  const nav = getNavigator();
 
   interface Props {
     ai: Ai;
@@ -155,7 +159,7 @@
   </div>
 
   <button type="button"
-    onclick={() => app.setMainView("export-review")}
+    onclick={() => void showPage(nav, "export")}
     class="mt-3 w-full px-3 py-1.5 text-xs rounded-md border border-border hover:bg-hover text-fg-2 flex items-center justify-center gap-2"
   >
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
