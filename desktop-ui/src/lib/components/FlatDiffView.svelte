@@ -12,7 +12,7 @@
   import DocumentPreviewRow from "./DocumentPreviewRow.svelte";
   import type { DiffNavigator } from "$lib/stores/diffNav.svelte";
   import { pendingStep, type PendingFile, type PendingPillar, type PendingStep } from "$lib/diffList/pendingTarget";
-  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import type { TabKey } from "$lib/protocol/generated/TabKey";
   import { getDiffList } from "$lib/diffList/diffListState";
   import { getListGate } from "$lib/diffList/listGate";
   import type { DiffListName } from "$lib/diffList/diffLists.svelte";
@@ -157,8 +157,9 @@
     viewModeOverride?: DiffViewMode | null;
     view?: DiffListName;
     onpillar?: (pillarId: string) => void;
+    tab?: TabKey | null;
   }
-  const { viewModeOverride = null, view = "diff", onpillar }: Props = $props();
+  const { viewModeOverride = null, view = "diff", onpillar, tab = null }: Props = $props();
 
   const {
     nav: diffNav,
@@ -633,7 +634,7 @@
     return pendingStep({
       pillar,
       file,
-      shownTab: tabsResource.activeKey,
+      shownTab: tab,
       pillarsKnown: tourPillars.length > 0,
       model: crossFileModel,
     });
@@ -642,6 +643,11 @@
   function dropTarget(target: PendingPillar | PendingFile): void {
     if ("id" in target) diffScroll.pendingPillar = null;
     else diffNav.pendingFile = null;
+    if (held?.target === target) held = null;
+  }
+
+  function releaseFile(): void {
+    if (held !== null && !("id" in held.target)) held = null;
   }
 
   function holdTarget(target: PendingPillar | PendingFile, row: number): void {
@@ -666,9 +672,8 @@
 
   function releaseTarget(top: number): void {
     if (held === null || (held.target !== diffScroll.pendingPillar && held.target !== diffNav.pendingFile)) return;
-    if (held.target.tab !== tabsResource.activeKey || Math.abs(top - held.top) <= 1) return;
+    if (held.target.tab !== tab || Math.abs(top - held.top) <= 1) return;
     dropTarget(held.target);
-    held = null;
   }
 
   $effect(() => {
@@ -1795,6 +1800,7 @@
       getFiles: () => files,
       getVisibleFilePath: () => visibleFilePath,
       getActivePillarId: () => activePillarId,
+      releaseFile,
       getFindingPath: (id) => getFinding(id)?.file,
       ensureRaw: async (path) => {
         if (snapshot && diffPreview.ensureRaw(snapshot, path)) await tick();

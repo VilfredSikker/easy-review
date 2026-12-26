@@ -6,6 +6,7 @@ export function shownReviewPage(route: AppRoute | null): ReviewPageName | null {
 }
 
 export function showPage(nav: Navigator, to: TabPage): Promise<void> {
+  if (isReviewPage(to) && !nav.pageAvailable(to)) return Promise.resolve();
   const route = nav.current;
   if (route && isTabRoute(route)) {
     const next = { to, tab: route.tab };

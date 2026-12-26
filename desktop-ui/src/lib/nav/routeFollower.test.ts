@@ -249,6 +249,24 @@ describe("RouteFollower", () => {
     expect(h.gone.at(-1)).toEqual({ url: "/pr/1/overview", replace: false });
   });
 
+  it("keeps a page switch made while its tab's select is pending, and records the new page", async () => {
+    const { h, follower, sent, show, resolveSend } = start({ hold: true });
+    await show({ to: "diff", tab: 2 });
+    expect(follower.pendingSelect).toBe(2);
+    await show({ to: "overview", tab: 2 });
+    const before = h.gone.length;
+    follower.accepted(push([row(1), row(2)], 1, 4));
+    await Promise.resolve();
+    expect(h.gone.length).toBe(before);
+    await resolveSend();
+    follower.accepted(push([row(1), row(2)], 2));
+    await Promise.resolve();
+    expect(follower.pendingSelect).toBeNull();
+    expect(h.gone.length).toBe(before);
+    expect(sent.every((command) => command.kind === "select_tab" && command.key === 2)).toBe(true);
+    expect(h.nav.lastPage(tabIdentity(row(2)))).toBe("overview");
+  });
+
   it("follows the first push after select resolves even when the service has moved on", async () => {
     const { h, follower, show } = start({ tabs: [row(1), row(2), row(3)] });
     h.expecting({ to: "diff", tab: 3 });

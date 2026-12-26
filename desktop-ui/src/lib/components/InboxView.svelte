@@ -185,7 +185,7 @@
   }
 
   // Registered after the global handler (keyboard.ts), which leaves bare keys
-  // alone while the Inbox is the main view so j/k move rows, not diff files.
+  // alone while the Inbox page is shown so j/k move rows, not diff files.
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       // Full-window overlays own Esc and the bare keys while they are up.

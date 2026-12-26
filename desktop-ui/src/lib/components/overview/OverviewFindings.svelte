@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getNavigator } from "$lib/nav/navigator";
-  import { showReviewPage } from "$lib/stores/showReviewPage";
+  import { showPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import type { Ai, FlatFinding } from "$lib/pageTypes";
@@ -58,11 +58,11 @@
   function showDetached() {
     rightPanelTab.set("findings");
     rightRail.expand();
-    void showReviewPage(nav, "diff");
+    void showPage(nav, "diff");
   }
 
   async function open(finding: FlatFinding) {
-    await showReviewPage(nav, "diff");
+    await showPage(nav, "diff");
     await tick();
     await navigateToFinding(finding, diffLists);
   }

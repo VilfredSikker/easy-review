@@ -86,6 +86,7 @@
       afterNavigate,
       resolve: resolve as NavigatorDeps["resolve"],
       tabs: shownTabs,
+      features: () => sessionResource.features,
     }),
   );
   const slots = setShellSlots(new ShellSlots());

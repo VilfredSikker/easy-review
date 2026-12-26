@@ -30,9 +30,10 @@
   interface Props {
     snapshot?: PageView | null;
     scroll?: Attachment<HTMLElement>;
+    onpillar?: (id: string) => void;
   }
 
-  const { snapshot: snapshotOverride, scroll }: Props = $props();
+  const { snapshot: snapshotOverride, scroll, onpillar }: Props = $props();
   const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const header = $derived(overviewHeader(snap));
@@ -154,7 +155,7 @@
         </OverviewSection>
 
         <OverviewSection name="tour" title="Tour" class="mt-8">
-          <OverviewTour tour={snap?.tour ?? null} />
+          <OverviewTour tour={snap?.tour ?? null} {onpillar} />
         </OverviewSection>
       {/if}
 

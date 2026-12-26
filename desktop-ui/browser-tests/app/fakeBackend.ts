@@ -54,6 +54,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
     requests: [], sent: [], modes: Object.fromEntries(tabKeys.map((k) => [k, startMode(k)])), active: 1,
   };
   const stat = { files: 0, additions: 0, deletions: 0 };
+  const latePillars = new Map<number, string[]>();
   const areas = ["ledger", "invoices", "payouts"];
   const area = (tab: number) => areas[(tab - 1) % areas.length];
   const pathsOf = (tab: number) =>
@@ -78,7 +79,11 @@ export function installFakeBackend(scenario: FakeScenario): void {
     });
     return {
       available: true, fresh: true, scope: scenario.prTabs ? "pr" : "branch", title: `${area(tab)} rework`, overviewMarkdown: `How the ${area(tab)} moves.`,
-      pillars: [pillar("p-posting", "Posting entries", third, third * 2), pillar("p-balance", "Balances", 0, third)],
+      pillars: [
+        pillar("p-posting", "Posting entries", third, third * 2),
+        pillar("p-balance", "Balances", 0, third),
+        ...(latePillars.get(tab) ?? []).map((id) => pillar(id, "Payout runs", third * 2, paths.length)),
+      ],
       createdAt: "", diffHash: "",
     };
   };
@@ -259,6 +264,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
       state.modes[key] = startMode(key);
       state.active = key;
       push([bump({ kind: "tabs" })]);
+    },
+    __fakeServiceAddPillar: (tab: number, id: string) => {
+      latePillars.set(tab, [...(latePillars.get(tab) ?? []), id]);
+      push([bump({ kind: "annotations", tab })]);
     },
     __fakeServiceChange: (kind: string, tab?: number) => push([bump(tab === undefined ? { kind } : { kind, tab })]),
     __TAURI_INTERNALS__: {

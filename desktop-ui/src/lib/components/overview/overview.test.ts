@@ -188,7 +188,7 @@ describe("overview writes", () => {
 
 describe("overview jumps", () => {
   const card = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
-  const SHOW_DIFF = 'showReviewPage(nav, "diff");';
+  const SHOW_DIFF = 'showPage(nav, "diff");';
 
   function fnBody(src: string, decl: string): string {
     const start = src.indexOf(decl);
@@ -204,7 +204,7 @@ describe("overview jumps", () => {
     ["ChecklistCard.svelte", "async function jumpToFile", 'await app.cmd("select_file"'],
     ["ChecklistCard.svelte", "async function jumpToFinding", "await navigateToFinding(finding, diffLists)"],
     ["overview/OverviewFindings.svelte", "async function open(", "await navigateToFinding(finding, diffLists)"],
-  ])("%s switches the main view to the diff before %s jumps", (name, decl, jump) => {
+  ])("%s shows the Diff page before %s jumps", (name, decl, jump) => {
     const fn = fnBody(card(name), decl);
     const show = fn.indexOf(SHOW_DIFF);
     const settle = fn.indexOf("await tick();", show);

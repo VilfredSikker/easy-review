@@ -6,7 +6,6 @@
 
 <script lang="ts">
   import { openSettings, shownReviewPage } from "$lib/nav/entryPoints";
-  import { reviewPageIsAvailable } from "$lib/stores/reviewPageAvailability.svelte";
   import type { ReviewPageName as ReviewPage } from "$lib/nav/routes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -49,7 +48,7 @@
     },
     { id: "diff", label: "Diff", key: "3", count: snapshot ? snapshot.total_count : null },
   ]);
-  const pages = $derived(allPages.filter((p) => reviewPageIsAvailable(p.id)));
+  const pages = $derived(allPages.filter((p) => nav.pageAvailable(p.id)));
 
   const prNumber = $derived(resolveActivePrNumber(snapshot));
   const source = $derived(activeDiffSource(snapshot?.mode, snapshot?.tour?.scope));

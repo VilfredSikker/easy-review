@@ -1,7 +1,22 @@
+import { plugin } from "bun";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { DiffNavStore, type DiffNavigator } from "./diffNav.svelte";
+import { compileModule } from "svelte/compiler";
+import type { DiffNavigator } from "./diffNav.svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import type { FileView } from "$lib/pageTypes";
+
+plugin({
+  name: "diff-nav-runes",
+  setup(build) {
+    build.onLoad({ filter: /src\/lib\/stores\/diffNav\.svelte\.ts$/ }, async ({ path }) => {
+      const ts = await Bun.file(path).text();
+      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+      return { contents: compileModule(js, { generate: "client", filename: path }).js.code, loader: "js" };
+    });
+  },
+});
+
+const { DiffNavStore } = await import("./diffNav.svelte");
 
 function makeFile(path: string, overrides: Partial<FileView> = {}): FileView {
   return {
@@ -317,5 +332,24 @@ describe("the pending ?file= target", () => {
     nav.aimAtFile(1, "src/ledger/posting.ts");
     await nav.scrollToFile("src/ledger/balance.ts");
     expect(nav.pendingFile).toBeNull();
+  });
+
+  it("lets the list let go of a file it was holding when a jump clears the target", async () => {
+    const nav = new DiffNavStore();
+    const releaseFile = mock(() => {});
+    nav.register({
+      scrollToRow: () => {},
+      scrollToEdge: () => {},
+      scrollAfterCollapse: async () => {},
+      requestFileContent: async () => {},
+      getModel: () => null,
+      getFiles: () => [],
+      releaseFile,
+    });
+    nav.aimAtFile(1, "src/ledger/posting.ts");
+    installDocStub();
+    await nav.scrollToFile("src/ledger/balance.ts");
+    expect(nav.pendingFile).toBeNull();
+    expect(releaseFile).toHaveBeenCalledTimes(1);
   });
 });

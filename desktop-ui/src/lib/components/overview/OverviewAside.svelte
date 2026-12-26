@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getNavigator } from "$lib/nav/navigator";
-  import { showReviewPage } from "$lib/stores/showReviewPage";
+  import { showPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -90,7 +90,7 @@
     rightPanelFilters.setKind("comment");
     rightPanelTab.set("comments");
     rightRail.expand();
-    void showReviewPage(nav, "diff");
+    void showPage(nav, "diff");
   }
 
   const h3 = "m-0 mb-2 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";

@@ -56,8 +56,9 @@ so a reopened or replaced PR tab comes back to its page.
 draws them. A list remembers the last value it acted on for each tab, so Back
 to a URL whose value it already applied keeps the scroll the reader left, and a
 reload, where nothing is remembered, lands on the value. The Overview's pillar
-links are a fresh request, so visiting the Overview forgets the Tour list's
-pillar. A target the list does not have is dropped, because kept it would fire
+links are a fresh request, so following one forgets the Tour list's pillar;
+a visit to the Overview alone does not, so Back past it keeps the Tour's
+scroll. A target the list does not have is dropped, because kept it would fire
 on a later diff the reader never asked it of.
 
 **The registry's active tab mirrors the URL, and a route follower keeps the
@@ -70,10 +71,12 @@ every navigation the follower validates the route, sends `select_tab` when the
 URL's tab is not active, and resolves `/`. When a new `tabs` value is
 accepted, it follows the service: a gone tab is replaced, silently, with the
 active tab's last page; an active tab that moved is pushed to; a non-tab route
-(Settings, Inbox, Repo Home) stays where it is. While its own `select_tab` is
-in flight it ignores any other `active`, so a stale push cannot bounce the
-URL. A URL the reader asked for that names a closed tab or a removed project
-is replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:
+(Settings, Inbox, Repo Home) stays where it is. A tab the reader picks there
+from the tab strip, or a sidebar PR or branch from the Inbox (Settings hides
+the sidebar), is a navigation to that tab. While its own `select_tab` is in
+flight it ignores any other `active`, so a stale push cannot bounce the URL.
+A URL the reader asked for that names a closed tab or a removed project is
+replaced with `/` and a toast. Opening a tab needs no key from the `Ack`:
 every open path ends in a `tabs` push whose `active` is the new tab, and the
 follower navigates to it. The follower is two callbacks, `afterNavigate` and
 the store's accept hook, not an `$effect`.

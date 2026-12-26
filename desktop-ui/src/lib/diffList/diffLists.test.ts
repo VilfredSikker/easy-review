@@ -5,7 +5,7 @@ import { compileModule } from "svelte/compiler";
 plugin({
   name: "diff-list-runes",
   setup(build) {
-    build.onLoad({ filter: /src\/lib\/(diffList\/diffLists|stores\/(diffFileCollapse|diffScroll|diffSelection|expandedLines|findingsVisibility|referenceHighlight))\.svelte\.ts$/ }, async ({ path }) => {
+    build.onLoad({ filter: /src\/lib\/(diffList\/diffLists|stores\/(diffFileCollapse|diffNav|diffScroll|diffSelection|expandedLines|findingsVisibility|referenceHighlight))\.svelte\.ts$/ }, async ({ path }) => {
       const ts = await Bun.file(path).text();
       const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
       return { contents: compileModule(js, { generate: "client", filename: path }).js.code, loader: "js" };

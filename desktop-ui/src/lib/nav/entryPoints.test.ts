@@ -16,9 +16,9 @@ const row = (key: number) => ({
   change_token: `t${key}`,
 });
 
-function start(at: AppRoute, active = 1) {
+function start(at: AppRoute, active = 1, viewTour = true) {
   const tabs: Tabs = { active, tabs: [row(1), row(2), row(3)] };
-  const h = fakeHistory(() => tabs);
+  const h = fakeHistory(() => tabs, () => ({ viewTour }));
   h.show(at);
   return h;
 }
@@ -51,6 +51,13 @@ describe("showPage", () => {
       await showPage(h.nav, "agent-output");
       expect(h.gone).toEqual([{ url: "/pr/3/agent-output", replace: false }]);
     }
+  });
+
+  it("does not open a page the features turned off", async () => {
+    const h = start({ to: "overview", tab: 2 }, 2, false);
+    await showPage(h.nav, "tour");
+    await showPage(h.nav, "diff");
+    expect(h.gone).toEqual([{ url: "/pr/2/diff", replace: false }]);
   });
 
   it("does nothing from the welcome page", async () => {

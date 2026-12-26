@@ -3,7 +3,8 @@
   import type { Attachment } from "svelte/attachments";
   import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
   import type { TabKey } from "$lib/protocol/generated/TabKey";
-  import { getNavigator } from "$lib/nav/navigator";
+  import { getBackend } from "$lib/backend/backend";
+  import { getNavigator, heldTabs } from "$lib/nav/navigator";
   import { getTabData } from "$lib/pages/tabData";
   import { tourPageState } from "$lib/pages/tourPage";
   import { getDiffLists, type DiffListName } from "$lib/diffList/diffLists.svelte";
@@ -22,9 +23,11 @@
 
   const LISTS: readonly DiffListName[] = ["diff", "tour"];
 
+  const backend = getBackend();
   const nav = getNavigator();
   const tab = getTabData();
   const lists = getDiffLists();
+  const shownTab = $derived(tab.key !== null && heldTabs(backend.resources)?.active === tab.key ? tab.key : null);
 
   function writeFile(path: string): void {
     const key = tab.key;
@@ -79,7 +82,7 @@
           {#if name === "diff"}
             <FileTree collapsed={!layoutPanels.tree} onjump={writeFile} />
           {/if}
-          <FlatDiffView view={name} onpillar={writePillar} />
+          <FlatDiffView view={name} tab={shownTab} onpillar={writePillar} />
         </DiffList>
       </div>
     {/if}

@@ -3,7 +3,6 @@
   import type { Attachment } from "svelte/attachments";
   import { getBackend } from "$lib/backend/backend";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
-  import type { TabKey } from "$lib/protocol/generated/TabKey";
   import { getNavigator, heldTabs } from "$lib/nav/navigator";
   import { tabIdentity } from "$lib/nav/tabIdentity";
   import { getScrollMemory, scrollMemoryKey } from "$lib/nav/scrollMemory";
@@ -38,16 +37,13 @@
     };
   }
 
-  function forgetPillar(key: TabKey | null): Attachment {
-    return () => {
-      if (key !== null) tourScroll.forgetPillar(key);
-    };
+  function forgetPillar(): void {
+    if (tab.key !== null) tourScroll.forgetPillar(tab.key);
   }
 
   export const snapshot: Snapshot<number> = scrollSnapshot(() => scroller);
 </script>
 
 <div class="[grid-area:1/1] flex min-w-0 min-h-0" data-testid="review-layer-overview">
-  <div class="hidden" {@attach forgetPillar(tab.key)}></div>
-  <OverviewView scroll={keepScroll(memoryKey, section)} />
+  <OverviewView scroll={keepScroll(memoryKey, section)} onpillar={forgetPillar} />
 </div>

@@ -4,7 +4,7 @@ import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import type { DiffLists } from "$lib/diffList/diffLists.svelte";
 import type { Navigator } from "$lib/nav/navigator";
-import { showReviewPage } from "$lib/stores/showReviewPage";
+import { showPage } from "$lib/nav/entryPoints";
 import { openSource as openFile } from "$lib/tabCommands";
 import type { FileView } from "$lib/pageTypes";
 
@@ -38,7 +38,7 @@ export async function openOverviewFile(
   const file = pageView.current?.files.find((f) => f.path === path);
   if (!file) return;
   if (wantsSource(e)) return openSource(file);
-  await showReviewPage(nav, "diff");
+  await showPage(nav, "diff");
   await tick();
   await app.cmd("select_file", { idx: file.source_index });
   await tick();

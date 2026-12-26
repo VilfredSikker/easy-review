@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getNavigator } from "$lib/nav/navigator";
-  import { showReviewPage } from "$lib/stores/showReviewPage";
+  import { showPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { ThreadView } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -68,7 +68,7 @@
     const id = c.database_id != null ? `gh-${c.database_id}` : c.id;
     const drawn = snapshot?.ai?.threads.find((t) => t.id === id);
     const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadView);
-    void showReviewPage(nav, "diff").then(() => navigateToThread(target, diffLists));
+    void showPage(nav, "diff").then(() => navigateToThread(target, diffLists));
   }
 </script>
 

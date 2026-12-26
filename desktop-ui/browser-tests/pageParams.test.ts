@@ -123,6 +123,17 @@ describe("?file= on the Diff", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("lands a reload on a file of a tab the service has not made active yet", async () => {
+    await open("/pr/2/diff?file=src%2Finvoices%2Fentry020.js");
+    await rows("diff");
+    await page.locator('[data-list="diff"] [data-row-idx]', { hasText: "invoices" }).first().waitFor();
+    await settle();
+    const top = await topRow("diff");
+    const identity = await page.locator(`[data-list="diff"] [data-row-idx="${top}"]`).first().getAttribute("data-row-identity");
+    expect(identity).toContain("src/invoices/entry020.js");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("opens the diff at the top for a file it does not have", async () => {
     await open("/pr/1/diff?file=src%2Fledger%2Fgone.js");
     await rows("diff");
@@ -174,15 +185,35 @@ describe("?pillar= on the Tour", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
-  it("forgets a pillar the tour does not name", async () => {
-    await open("/pr/1/tour?pillar=p-gone");
+  it("keeps the reader's scroll when Back returns past the Overview to a pillar it already landed on", async () => {
+    await open("/pr/1/tour?pillar=p-balance");
+    await rows("tour");
+    await settle();
+    expect(Math.abs((await headerTop())!)).toBeLessThanOrEqual(60);
+    const away = await scrollBy("tour", -600);
+    await page.keyboard.press("1");
+    await page.locator('[data-testid="overview-view"]').waitFor();
+    await page.goBack();
+    await page.waitForFunction(() => location.pathname === "/pr/1/tour");
+    await rows("tour");
+    await settle();
+    expect(location_().searchParams.get("pillar")).toBe("p-balance");
+    expect(Math.abs((await scrollTop("tour")) - away)).toBeLessThanOrEqual(60);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("forgets a pillar the tour does not name, so a later diff that has it does not jump", async () => {
+    await open("/pr/1/tour?pillar=p-late");
     await rows("tour");
     await settle();
     expect(await scrollTop("tour")).toBe(0);
-    await page.keyboard.press("3");
-    await rows("diff");
-    await page.keyboard.press("2");
+    await page.keyboard.press("Control+2");
+    await page.waitForFunction(() => location.pathname.startsWith("/pr/2/"));
+    await page.evaluate(() => (Reflect.get(window, "__fakeServiceAddPillar") as (tab: number, id: string) => void)(1, "p-late"));
+    await page.keyboard.press("Control+1");
+    await page.waitForFunction(() => location.pathname === "/pr/1/tour");
     await rows("tour");
+    await page.locator('[data-list="tour"] .tour-rail button.ph', { hasText: "Payout runs" }).waitFor();
     await settle();
     expect(await scrollTop("tour")).toBe(0);
     expect(app.errors).toEqual([]);
