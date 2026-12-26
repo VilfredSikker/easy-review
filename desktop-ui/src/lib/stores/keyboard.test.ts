@@ -180,6 +180,7 @@ const nav = {
     calls.push("nav.leave");
   },
   pageAvailable: () => true,
+  activeTab: () => ({ key: 1 }),
 } as unknown as Navigator;
 mock.module("./quickExport", () => ({ copyReviewExport: log("copyReviewExport") }));
 mock.module("./arena.svelte", () => ({
@@ -342,10 +343,11 @@ describe("Escape precedence", () => {
 });
 
 describe("Repo Home", () => {
-  it("leaves it on Escape and keeps the review's bare keys off it", () => {
+  it("leaves it on Escape, opens the active tab's page on 1, 2 and 3, and keeps the diff keys off it", () => {
     state.route = { to: "repo", project: "ledger", page: "overview" };
     expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal", "nav.leave"], prevented: true });
-    expect(press({ key: "3" })).toEqual({ calls: [], prevented: false });
+    expect(press({ key: "1" })).toEqual({ calls: ["nav.go:overview"], prevented: true });
+    expect(press({ key: "3" })).toEqual({ calls: ["nav.go:diff"], prevented: true });
     expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
   });
 });
