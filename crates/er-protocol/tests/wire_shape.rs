@@ -791,7 +791,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
 
 #[test]
 fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
-    use er_protocol::{Memory, MemoryRow, MemorySource};
+    use er_protocol::{Memory, MemoryCounts, MemoryRow, MemorySource, MemoryStatus};
     assert_wire(
         &ResourceKey::Memory {
             remote: "acme/er".into(),
@@ -810,13 +810,21 @@ fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
                 sent: false,
                 updated_at: "2026-12-19T10:00:00Z".into(),
                 evidence: 3,
+                status: MemoryStatus::Rejected,
             }],
             not_sent: 1,
+            counts: MemoryCounts {
+                rejected: 1,
+                ..MemoryCounts::default()
+            },
+            waiting_from_pr: 0,
         }),
-        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3}],"notSent":1}"#,
+        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3,"status":"rejected"}],"notSent":1,"counts":{"waiting":0,"kept":0,"disabled":0,"rejected":1},"waitingFromPr":0}"#,
     )?;
     let cfg = Config::new();
     assert!(Memory::decl(&cfg).contains("notSent: number"));
+    assert!(Memory::decl(&cfg).contains("waitingFromPr: number"));
+    assert!(MemoryCounts::decl(&cfg).contains("rejected: number"));
     assert!(MemoryRow::decl(&cfg).contains("evidence: number"));
     Ok(())
 }

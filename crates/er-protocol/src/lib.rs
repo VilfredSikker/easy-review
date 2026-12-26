@@ -98,7 +98,9 @@ pub use knowledge::{
 pub use log::{
     CodeLine, Log, LogCommit, LogEntry, LogEvent, LogEventKind, LogItem, LogItemKind, LogStatus,
 };
-pub use memory::{Memory, MemoryEdit, MemoryProposalAction, MemoryRow, MemorySource};
+pub use memory::{
+    Memory, MemoryCounts, MemoryEdit, MemoryProposalAction, MemoryRow, MemorySource, MemoryStatus,
+};
 pub use notice::{Notice, NoticeLevel};
 pub use pr::{
     CheckRun, FailedCheck, GithubStatus, MergeMethod, PendingReview, PendingReviewComment,

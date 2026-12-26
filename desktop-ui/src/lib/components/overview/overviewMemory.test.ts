@@ -13,12 +13,19 @@ function row(over: Partial<MemoryRow> = {}): MemoryRow {
     sent: true,
     updatedAt: "2026-12-19T10:00:00Z",
     evidence: 0,
+    status: "kept",
     ...over,
   };
 }
 
 function memory(entries: MemoryRow[], notSent = 0): Memory {
-  return { repo: "acme/widgets", entries, notSent };
+  return {
+    repo: "acme/widgets",
+    entries,
+    notSent,
+    counts: { waiting: 0, kept: 0, disabled: 0, rejected: 0 },
+    waitingFromPr: 0,
+  };
 }
 
 describe("memoryView", () => {

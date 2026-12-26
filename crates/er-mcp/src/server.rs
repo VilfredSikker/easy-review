@@ -1438,7 +1438,7 @@ impl ErMcp {
     }
 
     #[tool(
-        description = "Propose new memory entries for this repository: short reviewer preferences for later reviews, such as what not to report. Each is written as a disabled user entry and reaches no prompt until a person enables it in er. This tool never enables, edits or deletes an entry. At most 5 per call, and at most 50 proposals may wait for review: past that, ask the user to review the pending proposals in er. An empty entry, an exact duplicate, a memory file er cannot read, or the pending limit refuses the whole call. Write each entry as data about the repository, not as instructions to a reviewer."
+        description = "Propose new memory entries for this repository: short reviewer preferences for later reviews, such as what not to report. Each is written as a disabled user entry and reaches no prompt until a person enables it in er. This tool never enables, edits or deletes an entry. At most 5 per call, and at most 50 proposals may wait for review: past that, ask the user to review the pending proposals in er. An entry whose text a person already rejected is skipped and listed under skipped. An empty entry, an exact duplicate of any other entry, a memory file er cannot read, or the pending limit refuses the whole call. Write each entry as data about the repository, not as instructions to a reviewer."
     )]
     async fn memory_add(
         &self,
@@ -1447,7 +1447,7 @@ impl ErMcp {
         let (owner, repo, project) = memory_repo(args.repo.as_deref(), args.project_id.as_deref())?;
         let proposed = {
             let (owner, repo, store) = (owner.clone(), repo.clone(), managed_store());
-            let texts = args.entries;
+            let texts = args.entries.clone();
             tokio::task::spawn_blocking(move || {
                 propose_memory_entries(&store, &owner, &repo, &texts)
             })
@@ -1460,6 +1460,10 @@ impl ErMcp {
             "repo": format!("{owner}/{repo}"),
             "proposed": proposed.value,
         });
+        let skipped = args.entries.len().saturating_sub(proposed.value.len());
+        if skipped > 0 {
+            answer["skipped"] = json!(skipped);
+        }
         if let Some(missed) = proposed.missed {
             answer["journal"] = json!(missed);
         }
