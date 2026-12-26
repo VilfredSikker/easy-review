@@ -91,7 +91,27 @@ fn window_start(
 }
 
 fn shown_entries(journal: &ActivityJournal) -> Vec<(wire::ActivityTriggerKind, wire::ActivityRow)> {
-    journal.entries.iter().filter_map(row).collect()
+    let undone: Vec<&str> = journal
+        .entries
+        .iter()
+        .filter(|entry| crate::setup::undo::completes_undo(entry))
+        .filter_map(|entry| match &entry.trigger {
+            ActivityTrigger::SetupRun { run } => Some(run.as_str()),
+            _ => None,
+        })
+        .collect();
+    journal
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let (kind, mut row) = row(entry)?;
+            if matches!(&entry.trigger, ActivityTrigger::SetupRun { run } if undone.contains(&run.as_str()))
+            {
+                row.can_undo = false;
+            }
+            Some((kind, row))
+        })
+        .collect()
 }
 
 fn row(entry: &ActivityEntry) -> Option<(wire::ActivityTriggerKind, wire::ActivityRow)> {

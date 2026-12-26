@@ -98,10 +98,6 @@ fn each_repo_home_command_answers_not_available_yet() {
             root: ROOT.into(),
             doc_ids: vec!["d-1".into()],
         },
-        Command::UndoSetupRun {
-            remote: REMOTE.into(),
-            run_id: "s-1".into(),
-        },
         Command::SetRepoSetupSettings {
             remote: REMOTE.into(),
             settings: RepoSetupSettingsPatch::default(),

@@ -80,6 +80,19 @@ impl RepoTxn<'_> {
         )
     }
 
+    pub fn restore_repo_profile(
+        &self,
+        profile: Option<er_core::repo_profile::RepoProfile>,
+    ) -> anyhow::Result<()> {
+        repo_profile::restore_repo_profile_locked(
+            self.store,
+            &self.guard,
+            self.owner,
+            self.repo,
+            profile,
+        )
+    }
+
     pub fn clear_setup_dismissal(&self) -> anyhow::Result<bool> {
         setup_dismissal::clear_setup_dismissal_locked(
             self.store,

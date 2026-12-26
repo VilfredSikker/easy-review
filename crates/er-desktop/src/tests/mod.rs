@@ -34,6 +34,7 @@ mod resource_tests;
 mod reviewed_resource_tests;
 mod session_resource_tests;
 mod settings_resource_tests;
+mod setup_undo_tests;
 mod sidebar_inbox_tests;
 mod sidebar_pr_tests;
 mod sidebar_tests;

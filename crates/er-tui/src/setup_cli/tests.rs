@@ -73,6 +73,7 @@ fn written() -> SetupOutcome {
         dropped: 1,
         memory: true,
         profile: true,
+        before: Box::default(),
     })
 }
 

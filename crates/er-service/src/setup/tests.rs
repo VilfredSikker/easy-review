@@ -21,7 +21,7 @@ pub(super) const REPO: &str = "widgets";
 
 pub(super) struct Agent {
     digest: Mutex<serde_json::Value>,
-    importance: Mutex<Option<serde_json::Value>>,
+    pub(super) importance: Mutex<Option<serde_json::Value>>,
     kinds: Mutex<Vec<String>>,
     staged: Mutex<BTreeMap<String, String>>,
 }
@@ -169,7 +169,11 @@ fn setup(fixture: &Fixture, agent: &Agent) -> anyhow::Result<SetupOutcome> {
     setup_with(fixture, agent, &claude_config())
 }
 
-fn setup_with(fixture: &Fixture, agent: &Agent, config: &ErConfig) -> anyhow::Result<SetupOutcome> {
+pub(super) fn setup_with(
+    fixture: &Fixture,
+    agent: &Agent,
+    config: &ErConfig,
+) -> anyhow::Result<SetupOutcome> {
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let git: Arc<dyn Git> = Arc::new(CliGit);
         let github = er_github::ports::Ports::for_test().github;
@@ -230,14 +234,17 @@ fn setup_on_a_fresh_repo_writes_a_profile_risk_rules_and_seed_memory() -> anyhow
 
     let outcome = setup(&fixture, &agent)?;
 
+    let SetupOutcome::Written(writes) = outcome else {
+        panic!("setup wrote nothing: {outcome:?}");
+    };
     assert_eq!(
-        outcome,
-        SetupOutcome::Written(SetupWrites {
-            entries: 2,
-            dropped: 1,
-            memory: true,
-            profile: true,
-        })
+        (
+            writes.entries,
+            writes.dropped,
+            writes.memory,
+            writes.profile
+        ),
+        (2, 1, true, true)
     );
     assert_eq!(
         agent.kinds(),

@@ -91,6 +91,24 @@ pub(crate) fn store_repo_profile_locked(
     Ok(true)
 }
 
+pub(crate) fn restore_repo_profile_locked(
+    store: &ArtifactStore,
+    guard: &ScopeGuard,
+    owner: &str,
+    repo: &str,
+    profile: Option<RepoProfile>,
+) -> anyhow::Result<()> {
+    let key = profile_key(owner, repo)?;
+    match profile {
+        Some(mut profile) => {
+            profile.repo = repo_name(owner, repo);
+            store.write_durable_locked(guard, &key, &profile)?;
+        }
+        None => store.delete_locked(guard, &key)?,
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

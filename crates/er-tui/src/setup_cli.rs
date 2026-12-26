@@ -151,6 +151,7 @@ fn report(outcome: &SetupOutcome) -> String {
             dropped,
             memory,
             profile,
+            ..
         }) => format!(
             "Written: {entries} memory entries ({dropped} dropped); memory {}, profile {}.",
             if *memory { "written" } else { "unchanged" },
