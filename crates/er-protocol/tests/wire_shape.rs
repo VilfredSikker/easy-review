@@ -924,7 +924,7 @@ fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result
     use er_protocol::{Activity, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead};
     assert_wire(
         &Resource::Knowledge(Box::<Knowledge>::default()),
-        r#"{"kind":"knowledge","repo":"","docs":[],"pending":[],"staleThresholdPct":0,"head":null}"#,
+        r#"{"kind":"knowledge","repo":"","docs":[],"pending":[],"staleThresholdPct":0,"head":null,"damaged":false}"#,
     )?;
     assert_wire(
         &Resource::Activity(Box::<Activity>::default()),
@@ -945,6 +945,49 @@ fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result
     assert_wire(
         &Resource::RepoHead(RepoHead::default()),
         r#"{"kind":"repo_head","root":"","branch":null,"sha":null}"#,
+    )
+}
+
+#[test]
+fn a_knowledge_row_carries_its_freshness_and_last_flag_camel_cased() -> serde_json::Result<()> {
+    use er_protocol::{
+        Freshness, KnowledgeChangedFile, KnowledgeEdit, KnowledgeFlag, KnowledgeRow,
+        KnowledgeSource,
+    };
+    assert_wire(
+        &KnowledgeRow {
+            id: "storage-layer".into(),
+            title: "Storage layer".into(),
+            body: "ledger-store owns every write.".into(),
+            routes: vec!["crates/ledger-store/**".into()],
+            part: Some("ledger-store".into()),
+            commit: Some("9c1e0d2".into()),
+            checked_at: None,
+            source: KnowledgeSource::Setup,
+            edited: false,
+            follows_part: true,
+            freshness: Freshness::OutOfDate,
+            changed_pct: 41,
+            approximate: false,
+            unknown_reason: None,
+            new_files: vec!["migrations/0004.sql".into()],
+            most_changed: vec![KnowledgeChangedFile {
+                path: "entries.rs".into(),
+                lines: 80,
+            }],
+            last_flag: Some(KnowledgeFlag {
+                pending_id: "p-1".into(),
+                reason: "The Tables section names ledger_entries_v1".into(),
+                pr: Some(419),
+                run: None,
+                created_at: "2026-12-20T10:00:00Z".into(),
+            }),
+        },
+        r#"{"id":"storage-layer","title":"Storage layer","body":"ledger-store owns every write.","routes":["crates/ledger-store/**"],"part":"ledger-store","commit":"9c1e0d2","checkedAt":null,"source":"setup","edited":false,"followsPart":true,"freshness":"out_of_date","changedPct":41,"approximate":false,"unknownReason":null,"newFiles":["migrations/0004.sql"],"mostChanged":[{"path":"entries.rs","lines":80}],"lastFlag":{"pendingId":"p-1","reason":"The Tables section names ledger_entries_v1","pr":419,"run":null,"createdAt":"2026-12-20T10:00:00Z"}}"#,
+    )?;
+    assert_wire(
+        &KnowledgeEdit::SetThreshold { pct: 45 },
+        r#"{"kind":"set_threshold","pct":45}"#,
     )
 }
 

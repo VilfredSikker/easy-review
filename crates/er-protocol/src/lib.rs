@@ -92,8 +92,8 @@ pub use error::{ErError, ErErrorKind};
 pub use hunks::{FileHunks, Hunk, HunkLine};
 pub use jobs::{AiReplyJob, Jobs, ReviewFlowJob, TaskJob, TaskLog, TaskLogLine};
 pub use knowledge::{
-    Freshness, Knowledge, KnowledgeEdit, KnowledgePending, KnowledgePendingKind, KnowledgeRow,
-    KnowledgeSource,
+    Freshness, Knowledge, KnowledgeChangedFile, KnowledgeEdit, KnowledgeFlag, KnowledgePending,
+    KnowledgePendingKind, KnowledgeRow, KnowledgeSource,
 };
 pub use log::{
     CodeLine, Log, LogCommit, LogEntry, LogEvent, LogEventKind, LogItem, LogItemKind, LogStatus,

@@ -347,18 +347,18 @@ fn keeping_a_change_applies_it_by_kind() {
         ),
     );
 
-    home.accept_pending(user(), &git, ROOT, "p-verify", None)
+    home.accept_pending(user(), &git, Some(ROOT), "p-verify", None)
         .unwrap();
     home.accept_pending(
         user(),
         &git,
-        ROOT,
+        Some(ROOT),
         "p-content",
         Some("Posting is async now.".to_string()),
     )
     .unwrap();
     let added = home
-        .accept_pending(user(), &git, ROOT, "p-new", None)
+        .accept_pending(user(), &git, Some(ROOT), "p-new", None)
         .unwrap()
         .value;
 
@@ -401,9 +401,46 @@ fn a_verification_carries_no_text_to_edit() {
         .value;
     queue(&store, pending("p-1", Some(&id), PendingKind::Verify, None));
 
-    let kept = home.accept_pending(user(), &git(), ROOT, "p-1", Some("x".to_string()));
+    let kept = home.accept_pending(user(), &git(), Some(ROOT), "p-1", Some("x".to_string()));
 
     assert!(matches!(kept, Err(KnowledgeEditError::Refused(_))));
+    assert_eq!(home.read().unwrap().pending.len(), 1);
+}
+
+#[test]
+fn keeping_without_a_checkout_refuses_only_what_needs_a_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    let home = KnowledgeRepo::new(&store, OWNER, REPO);
+    let id = home
+        .create_doc(
+            user(),
+            new_doc("Posting", &["crates/**"], KnowledgeSource::User),
+        )
+        .unwrap()
+        .value;
+    queue(
+        &store,
+        pending("p-verify", Some(&id), PendingKind::Verify, None),
+    );
+    queue(
+        &store,
+        pending(
+            "p-content",
+            Some(&id),
+            PendingKind::Content,
+            Some("New text."),
+        ),
+    );
+
+    let verify = home.accept_pending(user(), &git(), None, "p-verify", None);
+    let content = home.accept_pending(user(), &git(), None, "p-content", None);
+
+    let Err(KnowledgeEditError::NoHead(reason)) = verify else {
+        panic!("expected NoHead, got {verify:?}");
+    };
+    assert_eq!(reason, format!("no checkout of {OWNER}/{REPO} is open"));
+    content.unwrap();
     assert_eq!(home.read().unwrap().pending.len(), 1);
 }
 
@@ -430,7 +467,7 @@ fn a_damaged_file_refuses_every_function_with_a_typed_error() {
         home.delete_doc(user(), "doc-1").map(|_| ()),
         home.mark_checked(user(), &git, ROOT, "doc-1").map(|_| ()),
         home.set_threshold(user(), 40).map(|_| ()),
-        home.accept_pending(user(), &git, ROOT, "p-1", None)
+        home.accept_pending(user(), &git, Some(ROOT), "p-1", None)
             .map(|_| ()),
         home.reject_pending(user(), "p-1").map(|_| ()),
         home.docs_for_paths(&["crates/a.rs".to_string()])

@@ -89,7 +89,7 @@ const GITHUB: [&str; 20] = [
 
 /// The writers of a store artifact, a sidecar, a job's inputs or
 /// the app's records, and the runs that write as they go.
-const WRITERS: [&str; 138] = [
+const WRITERS: [&str; 140] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -166,6 +166,7 @@ const WRITERS: [&str; 138] = [
     "set_threshold",
     "accept_pending",
     "reject_pending",
+    "apply_knowledge_edit",
     "queue_proposals",
     "propose_knowledge",
     "propose_memory_entries",

@@ -119,6 +119,10 @@ impl HeldRepoFiles {
         self.knowledge
     }
 
+    pub(crate) fn knowledge_root(&self) -> Option<String> {
+        self.knowledge_roots.first().cloned()
+    }
+
     pub(crate) fn hold_head(&mut self, root: &str) -> Option<RepoHead> {
         self.hold_head_of(root).cloned()
     }

@@ -1,22 +1,57 @@
-use er_protocol::{ErError, Knowledge, KnowledgeEdit, Resource};
+use er_protocol::{ErError, ErErrorKind, KnowledgeEdit, Resource};
+use er_service::app_records::SidebarOwner;
+use er_service::knowledge::resource::{apply_knowledge_edit, knowledge_resource, HeadAt};
+use er_service::knowledge::KnowledgeEditError;
+use er_service::repo_marks::read_head;
 
 use super::host::not_available_yet;
 use crate::state::DesktopState;
 
-pub fn knowledge(_desktop: &DesktopState, remote: &str, _root: &str) -> (u64, Resource) {
-    let value = Knowledge {
-        repo: remote.to_owned(),
-        ..Knowledge::default()
+pub fn knowledge(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Resource) {
+    let version = version(desktop, remote, root);
+    let git = &*desktop.ports.git;
+    let head = desktop
+        .app_owner
+        .repo_head(remote, root)
+        .or_else(|| read_head(git, root, None));
+    let at = HeadAt {
+        root,
+        sha: head.as_ref().map(|head| head.sha.as_str()),
+        generation: desktop.app_owner.freshness_generation(remote),
     };
-    (0, Resource::Knowledge(Box::new(value)))
+    let value = knowledge_resource(git, &desktop.knowledge_freshness, remote, &at);
+    (version, Resource::Knowledge(Box::new(value)))
 }
 
-pub fn version(_desktop: &DesktopState, _remote: &str, _root: &str) -> u64 {
-    0
+pub fn version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
+    desktop.app_owner.knowledge_version(remote, root)
 }
 
-pub fn edit(_desktop: &DesktopState, _remote: &str, _edit: KnowledgeEdit) -> Result<(), ErError> {
-    Err(not_available_yet("knowledge edits"))
+pub fn edit(desktop: &DesktopState, remote: &str, edit: KnowledgeEdit) -> Result<(), ErError> {
+    if matches!(edit, KnowledgeEdit::FollowPart { .. }) {
+        return Err(not_available_yet("following a part again"));
+    }
+    let root = desktop.app_owner.knowledge_root(remote);
+    let missed = apply_knowledge_edit(&*desktop.ports.git, root.as_deref(), remote, edit)
+        .map_err(edit_error)?;
+    if let Some(missed) = missed {
+        super::notice::tell_error(desktop, missed);
+    }
+    Ok(())
+}
+
+fn edit_error(error: KnowledgeEditError) -> ErError {
+    let kind = match error {
+        KnowledgeEditError::NoDoc(_) | KnowledgeEditError::NoPending(_) => ErErrorKind::NotFound,
+        KnowledgeEditError::NotGithub(_) => ErErrorKind::Invalid,
+        KnowledgeEditError::Store(_)
+        | KnowledgeEditError::NoHead(_)
+        | KnowledgeEditError::Refused(_) => ErErrorKind::Refused,
+    };
+    ErError {
+        kind,
+        message: error.to_string(),
+    }
 }
 
 pub fn refresh(
