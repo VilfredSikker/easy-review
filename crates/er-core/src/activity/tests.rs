@@ -371,3 +371,70 @@ fn a_step_result_a_newer_build_writes_is_still_read() {
         StepResult::Unknown(_)
     ));
 }
+
+fn tally(run: &str) -> ReadTally {
+    ReadTally::new(
+        run,
+        Some(42),
+        "review",
+        vec![
+            DocRead::new("doc-posting", true),
+            DocRead::new("doc-posting", true),
+        ],
+        vec!["mem-a".to_string()],
+    )
+}
+
+#[test]
+fn a_read_tally_round_trips_beside_the_entries() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    journal.append(entry("m1")).unwrap();
+    journal.record_reads(tally("run-1")).unwrap();
+    let tallies: Vec<&ReadTally> = journal.tallies().collect();
+    assert_eq!(tallies[0].docs, [DocRead::new("doc-posting", true)]);
+    let text = serde_json::to_string(&journal).unwrap();
+    let back: ActivityJournal = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, journal);
+    back.check().unwrap();
+}
+
+#[test]
+fn a_journal_with_no_reads_stores_no_reads_field() {
+    let journal = ActivityJournal::empty("northwind/ledger");
+    let value = serde_json::to_value(&journal).unwrap();
+    assert!(value.get("reads").is_none());
+}
+
+#[test]
+fn the_reads_ring_keeps_the_newest() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    for n in 0..MAX_READS + 3 {
+        journal.record_reads(tally(&format!("run-{n}"))).unwrap();
+    }
+    assert_eq!(journal.reads.len(), MAX_READS);
+    assert_eq!(journal.tallies().next().unwrap().run, "run-3");
+}
+
+#[test]
+fn a_bad_read_tally_is_refused_on_write_and_kept_unread_on_read() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    assert!(journal.record_reads(tally("two words")).is_err());
+    let read: ActivityJournal = serde_json::from_value(json!({
+        "repo": "northwind/ledger",
+        "entries": [],
+        "reads": [
+            { "at": "2026-12-01T00:00:00Z", "run": "bad run", "flow": "review" },
+            { "at": "2026-12-01T00:00:00Z", "run": "good", "flow": "review", "memory": ["m"] },
+            "not a tally"
+        ]
+    }))
+    .unwrap();
+    assert_eq!(read.reads.len(), 3);
+    let tallies: Vec<&ReadTally> = read.tallies().collect();
+    assert_eq!(tallies.len(), 1);
+    assert_eq!(tallies[0].memory, ["m"]);
+    read.check().unwrap();
+    let written = serde_json::to_value(&read).unwrap();
+    assert_eq!(written["reads"][0]["run"], "bad run");
+    assert_eq!(written["reads"][2], "not a tally");
+}

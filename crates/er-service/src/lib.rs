@@ -59,6 +59,7 @@ mod hunks;
 mod job_rows;
 mod jobs;
 pub mod knowledge;
+pub mod knowledge_prompt;
 mod log_resource;
 pub mod memory_page;
 mod memory_prompt;

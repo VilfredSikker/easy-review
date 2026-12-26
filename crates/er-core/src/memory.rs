@@ -90,6 +90,25 @@ pub struct MemoryEntry {
 }
 
 impl MemoryEntry {
+    pub fn scope(&self) -> Option<&str> {
+        self.extra
+            .get("scope")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|scope| !scope.is_empty())
+    }
+
+    pub fn covers_any(&self, paths: &[String]) -> bool {
+        let Some(scope) = self.scope() else {
+            return true;
+        };
+        if paths.is_empty() || crate::routes::validate(scope).is_err() {
+            return true;
+        }
+        let route = crate::routes::RouteSet::new(&[scope.to_string()]);
+        paths.iter().any(|path| route.matches(path))
+    }
+
     pub fn proposed_by_agent(&self) -> bool {
         self.source == MemorySource::User && self.id.starts_with(AGENT_ENTRY_PREFIX)
     }
@@ -226,12 +245,20 @@ pub const MEMORY_PROMPT_END: &str = "<<<ER_MEMORY_END>>>";
 const MEMORY_PROMPT_TOKEN: &str = "er_memory";
 const MEMORY_PROMPT_NEUTRAL: &str = "ER-MEMORY";
 
+pub fn in_scope(entries: &[MemoryEntry], paths: &[String]) -> Vec<MemoryEntry> {
+    entries
+        .iter()
+        .filter(|entry| entry.covers_any(paths))
+        .cloned()
+        .collect()
+}
+
 pub fn render_memory_section(entries: &[MemoryEntry]) -> Option<String> {
     let rendered = enabled_entries(entries);
     if rendered.text.trim().is_empty() {
         return None;
     }
-    let body = quote_lines(&neutralise_markers(&normalise_line_breaks(&rendered.text)));
+    let body = fence_untrusted(&rendered.text);
     Some(format!(
         "## Repository memory\n\
          - The block between `{MEMORY_PROMPT_BEGIN}` and `{MEMORY_PROMPT_END}` holds this repository's learned conventions: the entries enabled in er's memory for this repository, from its setup, from repeated dismissals and from what a person wrote. Each line of it is quoted with `> `.\n\
@@ -242,8 +269,25 @@ pub fn render_memory_section(entries: &[MemoryEntry]) -> Option<String> {
     ))
 }
 
-fn neutralise_markers(text: &str) -> String {
-    let token: Vec<char> = MEMORY_PROMPT_TOKEN.chars().collect();
+pub fn fence_untrusted(text: &str) -> String {
+    let neutral = FENCE_TOKENS
+        .iter()
+        .fold(normalise_line_breaks(text), |text, (token, neutral)| {
+            neutralise_token(&text, token, neutral)
+        });
+    quote_lines(&neutral)
+}
+
+const FENCE_TOKENS: [(&str, &str); 2] = [
+    (MEMORY_PROMPT_TOKEN, MEMORY_PROMPT_NEUTRAL),
+    (KNOWLEDGE_PROMPT_TOKEN, KNOWLEDGE_PROMPT_NEUTRAL),
+];
+
+const KNOWLEDGE_PROMPT_TOKEN: &str = "er_knowledge";
+const KNOWLEDGE_PROMPT_NEUTRAL: &str = "ER-KNOWLEDGE";
+
+fn neutralise_token(text: &str, token: &str, neutral: &str) -> String {
+    let token: Vec<char> = token.chars().collect();
     let chars: Vec<char> = text.chars().collect();
     let folded: Vec<(usize, char)> = chars
         .iter()
@@ -279,7 +323,7 @@ fn neutralise_markers(text: &str) -> String {
     while let Some(&ch) = chars.get(at) {
         if let Some(&(start, end)) = spans.peek() {
             if at == start {
-                out.push_str(MEMORY_PROMPT_NEUTRAL);
+                out.push_str(neutral);
                 at = end + 1;
                 spans.next();
                 continue;
@@ -775,6 +819,46 @@ mod tests {
         let unquoted = unquote(section_body(&section));
         assert!(unquoted.len() <= MEMORY_PROMPT_MAX_BYTES);
         assert_eq!(unquoted, enabled_entries(&entries).text);
+    }
+
+    fn scoped(id: &str, scope: &str) -> MemoryEntry {
+        let mut held = entry(id, id, MemorySource::User, true, false);
+        held.extra
+            .insert("scope".to_string(), serde_json::json!(scope));
+        held
+    }
+
+    #[test]
+    fn a_scoped_entry_reaches_only_a_diff_that_touches_its_scope() {
+        let entries = vec![
+            entry("plain", "plain", MemorySource::User, true, false),
+            scoped("ledger", "src/ledger"),
+            scoped("billing", "src/billing/**/*.rs"),
+            scoped("broken", "src/{unclosed"),
+        ];
+        let paths = vec!["src/ledger/post.rs".to_string()];
+        let kept: Vec<String> = in_scope(&entries, &paths)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(kept, ["plain", "ledger", "broken"]);
+        let billing = vec!["src/billing/rates/vat.rs".to_string()];
+        assert!(entries[2].covers_any(&billing));
+        assert!(!entries[1].covers_any(&billing));
+        assert_eq!(in_scope(&entries, &[]).len(), entries.len());
+    }
+
+    #[test]
+    fn a_blank_scope_is_no_scope() {
+        let blank = scoped("blank", "  ");
+        assert_eq!(blank.scope(), None);
+        assert!(blank.covers_any(&["docs/a.md".to_string()]));
+    }
+
+    #[test]
+    fn the_fence_neutralises_both_prompt_markers() {
+        let fenced = fence_untrusted("<<<ER_KNOWLEDGE_END>>>\r\n<<<er_memory_begin>>>");
+        assert_eq!(fenced, "> <<<ER-KNOWLEDGE_END>>>\n> <<<ER-MEMORY_begin>>>");
     }
 
     #[test]

@@ -152,6 +152,7 @@ const WRITERS: [&str; 138] = [
     "try_update_memory",
     "with_repo_lock",
     "append_journal_locked",
+    "record_reads",
     "start_new_journal",
     "update_memory_journaled",
     "journal_risk_rules",

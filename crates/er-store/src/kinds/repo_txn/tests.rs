@@ -204,3 +204,29 @@ fn a_repo_transaction_is_refused_under_a_bucket_lock() {
     })
     .unwrap();
 }
+
+#[test]
+fn a_read_tally_lands_in_the_journal_and_keeps_its_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ArtifactStore::new(dir.path());
+    with_repo_lock(&store, "northwind", "ledger", |txn| {
+        txn.journal(journal_entry(ActivityArea::Memory, "m1"))?;
+        txn.record_reads(er_core::activity::ReadTally::new(
+            "run-1",
+            Some(7),
+            "review",
+            vec![er_core::activity::DocRead::new("doc-posting", false)],
+            vec!["m1".to_string()],
+        ))?;
+        anyhow::Ok(())
+    })
+    .unwrap();
+    let journal = crate::kinds::activity::read_journal("northwind", "ledger", &store)
+        .unwrap()
+        .unwrap();
+    assert_eq!(journal.entries.len(), 1);
+    let tallies: Vec<_> = journal.tallies().collect();
+    assert_eq!(tallies.len(), 1);
+    assert_eq!(tallies[0].memory, ["m1"]);
+    assert_eq!(tallies[0].pr, Some(7));
+}
