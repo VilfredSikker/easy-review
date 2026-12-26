@@ -75,6 +75,9 @@ fn a_proposed_entry_shows_who_proposed_it_its_scope_and_its_kind() {
             flow: "deep".into(),
             from_contributor: true,
             finding_keys: vec!["crates/ledger-store/post.rs::update".into()],
+            votes_up: None,
+            votes_down: None,
+            prs: Vec::new(),
             extra: serde_json::Map::new(),
         });
         let mut unknown = entry("user-2");

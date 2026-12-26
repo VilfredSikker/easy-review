@@ -221,6 +221,9 @@ fn from_pr(entry: &mut MemoryEntry, pr: u64) {
         flow: "review".into(),
         from_contributor: false,
         finding_keys: Vec::new(),
+        votes_up: None,
+        votes_down: None,
+        prs: Vec::new(),
         extra: serde_json::Map::new(),
     });
 }

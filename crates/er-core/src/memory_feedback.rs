@@ -5,8 +5,9 @@ use crate::accepted_findings::AcceptedFindings;
 use crate::annotations::{ErGithubComments, GithubComment};
 use crate::clock::parse_rfc3339_secs;
 use crate::dispositions::{DispositionKind, FindingDisposition, FindingDispositions};
+use crate::github_feedback::{attribute, Attribution, Author, Authors, Vote};
 use crate::identity::{finding_key, no_repeat_key};
-use crate::pr_bot_post::parse_marker;
+use crate::pr_bot_post::{comment_title, parse_marker, FindingMarker};
 use crate::review::Finding;
 
 pub const FEEDBACK_EXCERPT_MAX_CHARS: usize = 280;
@@ -107,6 +108,7 @@ pub struct BucketSignals {
     pub findings: Vec<(String, Finding)>,
     pub github_comments: Option<ErGithubComments>,
     pub projected_keys: HashMap<String, String>,
+    pub authors: Authors,
 }
 
 #[derive(Default)]
@@ -149,7 +151,8 @@ pub fn bucket_events(scope: &FeedbackScope, bucket: &BucketSignals) -> Vec<Feedb
         response_events(scope, file, finding, &mut events);
     }
     if let Some(comments) = &bucket.github_comments {
-        github_reply_events(scope, &comments.comments, &mut events);
+        github_reply_events(scope, &comments.comments, &bucket.authors, &mut events);
+        viewer_vote_events(scope, &comments.comments, &bucket.authors, &mut events);
     }
     events
 }
@@ -331,9 +334,58 @@ fn response_events(
     }
 }
 
+pub const VIEWER_VOTE_KEY_PREFIX: &str = "gh-vote:";
+
+fn er_marker(comment: &GithubComment, authors: &Authors) -> Option<FindingMarker> {
+    match attribute(&Author::named(&comment.author), &comment.comment, authors) {
+        Attribution::ErFinding(marker) => Some(marker),
+        Attribution::OtherBot | Attribution::Human => None,
+    }
+}
+
+fn viewer_vote_events(
+    scope: &FeedbackScope,
+    comments: &[GithubComment],
+    authors: &Authors,
+    events: &mut Vec<FeedbackEvent>,
+) {
+    for root in comments {
+        if root.source != "github"
+            || root.in_reply_to.is_some()
+            || root.viewer_vote != Some(Vote::Down)
+        {
+            continue;
+        }
+        let Some(marker) = er_marker(root, authors) else {
+            continue;
+        };
+        let subject = FeedbackSubject::Comment {
+            id: capped(&root.id),
+        };
+        let mut event = FeedbackEvent::local(
+            FeedbackKind::Dismissed,
+            scope,
+            subject,
+            &root.file,
+            &marker.key,
+        );
+        event.excerpt = excerpt(&comment_title(&root.comment));
+        event.disposition = Some(DispositionFacts {
+            kind: DispositionKind::DoesNotMatter,
+            key: capped(&format!("{VIEWER_VOTE_KEY_PREFIX}{}", root.id)),
+            diff_hash: String::new(),
+            lens: capped(marker.lens.as_deref().unwrap_or_default()),
+            category: capped(marker.category.as_deref().unwrap_or_default()),
+        });
+        event.at = capped(&root.timestamp);
+        events.push(event);
+    }
+}
+
 fn github_reply_events(
     scope: &FeedbackScope,
     comments: &[GithubComment],
+    authors: &Authors,
     events: &mut Vec<FeedbackEvent>,
 ) {
     let by_id: HashMap<&str, &GithubComment> = comments
@@ -347,7 +399,10 @@ fn github_reply_events(
         let Some(root) = thread_root(reply, &by_id) else {
             continue;
         };
-        let Some(repeat_key) = parse_marker(&root.comment) else {
+        let Some(FindingMarker {
+            key: repeat_key, ..
+        }) = er_marker(root, authors)
+        else {
             continue;
         };
         let text = excerpt(&reply.comment);
