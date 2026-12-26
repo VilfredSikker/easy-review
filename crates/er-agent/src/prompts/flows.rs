@@ -2,7 +2,7 @@ use super::{
     append_file_scope_if_present, build_arena_round1_prompt_agent, build_arena_round2_prompt,
     build_arena_round3_prompt, build_expert_review_prompt_prepared_diff,
     build_review_prompt_prepared_diff, build_triage_review_prompt_prepared_diff,
-    with_knowledge_section, with_memory_section, with_reviewed_ref_note,
+    proposals_output_section, with_knowledge_section, with_memory_section, with_reviewed_ref_note,
 };
 
 pub fn arena_propose_prompt(
@@ -122,6 +122,8 @@ pub fn review_flow_finder_prompt(inputs: &FinderPromptInputs<'_>) -> String {
     let prompt = match &inputs.changes_only {
         Some(finder) => {
             let mut prompt = append_file_scope_if_present(prompt, inputs.er_dir, overlay);
+            prompt.push_str("\n\n");
+            prompt.push_str(&proposals_output_section(inputs.er_dir));
             prompt.push_str(&changes_only_appendix(finder.prior));
             prompt
         }
@@ -266,6 +268,7 @@ mod tests {
         assert!(prompt.contains("/scoped/general.json` — the scoped overlay"));
         assert!(prompt.contains("review-files.txt"));
         assert!(prompt.ends_with(&changes_only_appendix(&prior)));
+        assert!(prompt.contains(&proposals_output_section("/er")));
     }
 
     const MEMORY: Option<&str> = Some("### Repository memory\n- entries");
