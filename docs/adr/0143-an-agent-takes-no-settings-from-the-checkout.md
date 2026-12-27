@@ -8,6 +8,8 @@ _Amended by ADR 0144: an ask's context goes with its question, and no longer int
 
 _Amended by ADR 0200: a read-only run narrows each provider CLI's own sandbox and refuses a configuration that widens it._
 
+_Amended by ADR 0204: a card ask or Arena round may run `git show` and `git grep` on the one revision its prompt names._
+
 The checkout an agent runs in is often a pull request someone else wrote. A provider CLI that loads project settings from it runs that author's hooks on the reviewer's machine before the model reads a word, and a pre-approved command that can start another program hands the same reach to text in the diff.
 
 ## Settings
