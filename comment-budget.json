@@ -524,21 +524,6 @@
       "count": 17
     }
   },
-  "crates/er-git/src/checkout.rs": {
-    "comment": {
-      "count": 5
-    }
-  },
-  "crates/er-git/src/diff.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "crates/er-git/src/snapshot.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
   "crates/er-github/src/gh_stack.rs": {
     "comment": {
       "count": 92
@@ -1087,21 +1072,6 @@
   "crates/er-service/tests/support/source_scan.rs": {
     "comment": {
       "count": 3
-    }
-  },
-  "crates/er-store/src/snapshot.rs": {
-    "comment": {
-      "count": 17
-    }
-  },
-  "crates/er-store/src/store.rs": {
-    "comment": {
-      "count": 6
-    }
-  },
-  "crates/er-store/src/tree.rs": {
-    "comment": {
-      "count": 12
     }
   },
   "crates/er-tui/src/golden.rs": {

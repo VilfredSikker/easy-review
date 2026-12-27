@@ -1,24 +1,9 @@
-//! Watched-file snapshots: the last-seen copy of a watched file, kept under a
-//! tab's `snapshots` directory so a later read can diff the file against it.
-//!
-//! A snapshot is a byte-for-byte copy of a file the user configured, with no
-//! envelope and no version, so it is no registered kind; the scope audit
-//! ignores `snapshots/**`. The store still owns the write, so no adapter
-//! writes below a managed directory. The save copies from a source path and
-//! takes no bytes, which keeps it clear of `er::store_bytes`.
-
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Copy `rel_path` under `repo_root` to the same path under `snapshots_dir`.
-///
-/// The copy goes to a temporary and is renamed into place, so a crash
-/// mid-copy cannot leave a truncated snapshot that a later read would diff
-/// against. `rel_path` comes from user-configured glob patterns, so an
-/// absolute path or a `..` component is refused.
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io::Result<()> {
-    let src = join_within(repo_root, rel_path)?;
+    let src = regular_file_within(repo_root, rel_path)?;
     let dst = join_within(snapshots_dir, rel_path)?;
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
@@ -32,8 +17,6 @@ pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io
     Ok(())
 }
 
-/// `<file>.tmp-snapshot.<pid>.<counter>` beside the destination: two saves of
-/// one file must not share a temporary.
 fn snapshot_tmp_path(dst: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nth = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -44,7 +27,34 @@ fn snapshot_tmp_path(dst: &Path) -> PathBuf {
     dst.with_file_name(format!("{name}.tmp-snapshot.{}.{nth}", std::process::id()))
 }
 
-/// The same check er-git makes on the read side, with the same message.
+fn regular_file_within(root: &str, rel_path: &str) -> io::Result<PathBuf> {
+    let path = join_within(root, rel_path)?;
+    let escapes = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Watched file path escapes its root: {rel_path}"),
+        )
+    };
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Watched file path names no file: {rel_path}"),
+        ));
+    };
+    let parent = std::fs::canonicalize(parent)?;
+    if !parent.starts_with(std::fs::canonicalize(root)?) {
+        return Err(escapes());
+    }
+    let file = parent.join(name);
+    if !std::fs::symlink_metadata(&file)?.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Watched file is not a regular file: {rel_path}"),
+        ));
+    }
+    Ok(file)
+}
+
 fn join_within(root: &str, rel_path: &str) -> io::Result<PathBuf> {
     let rel = Path::new(rel_path);
     if rel.is_absolute()
@@ -109,6 +119,20 @@ mod tests {
                 error.to_string(),
                 format!("Watched file path escapes its root: {rel}")
             );
+        }
+        assert!(!Path::new(&snapshots).exists(), "a refused save wrote");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_root_is_not_copied() {
+        let (dir, repo, snapshots) = dirs();
+        let secret = dir.path().join("secret.env");
+        std::fs::write(&secret, "TOKEN=northwind\n").unwrap();
+        std::os::unix::fs::symlink(&secret, Path::new(&repo).join("config/link.env")).unwrap();
+        std::os::unix::fs::symlink(dir.path(), Path::new(&repo).join("up")).unwrap();
+        for rel in ["config/link.env", "up/secret.env"] {
+            assert!(save_snapshot(&repo, rel, &snapshots).is_err(), "{rel}");
         }
         assert!(!Path::new(&snapshots).exists(), "a refused save wrote");
     }
