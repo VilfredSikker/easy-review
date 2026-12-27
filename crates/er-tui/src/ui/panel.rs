@@ -1326,12 +1326,20 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         lines.push(Line::from(""));
     }
 
-    if !pr.checks.is_empty() {
+    if !pr.checks.is_empty() || pr.checks_error.is_some() {
         lines.push(Line::from(vec![Span::styled(
             " ─── CI Checks ───",
             Style::default().fg(styles::BORDER()),
         )]));
         lines.push(Line::from(""));
+        if let Some(error) = &pr.checks_error {
+            for wrapped in word_wrap(&format!("Checks not read: {error}"), max_w) {
+                lines.push(Line::from(vec![Span::styled(
+                    format!(" {wrapped}"),
+                    Style::default().fg(styles::YELLOW()),
+                )]));
+            }
+        }
         for check in &pr.checks {
             let (icon, color) = check_icon(check.conclusion.as_deref());
             let status_text = check
@@ -1653,6 +1661,31 @@ mod tests {
             .chunks(100)
             .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
             .collect()
+    }
+
+    #[test]
+    fn a_failed_checks_read_shows_in_the_pr_overview() {
+        let mut scene = crate::service::golden_tests::section_scene();
+        let overview = serde_json::from_value(serde_json::json!({
+            "number": 7, "title": "Ledger totals", "body": "", "state": "OPEN",
+            "author": "octo", "url": "", "base_branch": "main", "head_branch": "feature",
+            "checks": [], "reviewers": [], "checks_error": "gh timed out"
+        }))
+        .unwrap();
+        let pr = &scene.content.pr;
+        scene.content.pr = std::sync::Arc::new(er_service::PrSection {
+            revision: pr.revision,
+            pr_number: Some(7),
+            overview: Some(overview),
+            commits: Vec::new(),
+            head_oid: None,
+            stack: None,
+            branch: None,
+        });
+        scene.state.panel = Some(PanelContent::PrOverview);
+        let drawn = drawn_summary(&scene);
+        assert!(drawn.contains("CI Checks"), "{drawn}");
+        assert!(drawn.contains("Checks not read: gh timed out"), "{drawn}");
     }
 
     #[test]

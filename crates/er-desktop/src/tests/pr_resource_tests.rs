@@ -41,7 +41,7 @@ fn with_stacked_tab(test: impl FnOnce(&DesktopState, er_service::front_end::TabK
     });
 }
 
-fn pr(state: &DesktopState, key: er_service::front_end::TabKey) -> (u64, TabPr) {
+pub(super) fn pr(state: &DesktopState, key: er_service::front_end::TabKey) -> (u64, TabPr) {
     let tab = er_service::wire_tab_key(key);
     let fetched =
         crate::resources::fetch(state, ResourceKey::Pr { tab }).unwrap_or_else(|e| panic!("{e:?}"));

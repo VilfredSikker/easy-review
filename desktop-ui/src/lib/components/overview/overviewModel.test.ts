@@ -4,6 +4,7 @@ import { githubStatusOpen, richSnapshot, tabsWorkingActive } from "$lib/stories/
 import {
   asideFileGroups,
   checkRows,
+  checksNotice,
   formatDuration,
   generatorStates,
   reviewFlowCommand,
@@ -95,6 +96,14 @@ describe("checks", () => {
       ["test", "ok", "1m 52s"],
       ["preview", "ok", "Ready"],
     ]);
+  });
+
+  it("names a failed checks read and stays quiet when the read worked", () => {
+    expect(checksNotice({ checks_error: "gh timed out" })).toBe("Checks not read: gh timed out");
+    expect(checksNotice({ checks_error: null })).toBeNull();
+    expect(checksNotice({ checks_error: "  " })).toBeNull();
+    expect(checksNotice({})).toBeNull();
+    expect(checksNotice(null)).toBeNull();
   });
 });
 

@@ -144,6 +144,32 @@ fn an_overview_reads_the_checks_of_the_pr_it_describes() {
 }
 
 #[test]
+fn an_overview_carries_a_failed_checks_read_and_not_a_branch_with_no_checks() {
+    let view = r#"{"number":7,"title":"T","state":"OPEN","reviews":[]}"#;
+    let read = |stderr: &str| {
+        let runner = Arc::new(InputRunner::default());
+        runner.script(&[], Ok(ScriptedRunner::output(0, view, "")));
+        runner.script(&[], Ok(ScriptedRunner::output(1, "", stderr)));
+        CliGitHub::new(runner)
+            .overview("/tmp", Some(7))
+            .unwrap()
+            .unwrap()
+    };
+    let limited = read("gh: API rate limit exceeded (HTTP 403)");
+    assert!(limited.checks.is_empty());
+    assert!(limited.checks_error.is_some_and(|error| !error.is_empty()));
+    let none = read("no checks reported on the 'feature/ledger' branch");
+    assert!(none.checks.is_empty());
+    assert_eq!(none.checks_error, None);
+
+    let (_, github) = scripted(&[view, "not json"]);
+    let garbled = github.overview("/tmp", Some(7)).unwrap().unwrap();
+    assert!(garbled
+        .checks_error
+        .is_some_and(|error| error.contains("gh pr checks")));
+}
+
+#[test]
 fn an_overview_tells_a_failed_read_from_a_branch_with_no_pr() {
     let failed = |stderr: &str| {
         let runner = Arc::new(InputRunner::default());

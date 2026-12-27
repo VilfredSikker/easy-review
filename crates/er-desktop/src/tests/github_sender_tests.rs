@@ -120,6 +120,29 @@ fn a_github_post_through_er_send_names_its_tab() {
 }
 
 #[test]
+fn a_failed_checks_read_reaches_the_pr_resource() {
+    let overview = er_core::pr_overview::PrOverviewData {
+        number: 7,
+        title: "Ledger totals".into(),
+        body: String::new(),
+        state: "OPEN".into(),
+        author: "octo".into(),
+        url: "https://github.com/acme/widgets/pull/7".into(),
+        base_branch: "main".into(),
+        head_branch: "topic".into(),
+        checks: Vec::new(),
+        reviewers: Vec::new(),
+        checks_error: Some("gh timed out".into()),
+    };
+    let fake = github().with_overview(Ok(Some(overview)));
+    with_pr_tab_over(fake, |state, key, _| {
+        let (_, held) = super::pr_resource_tests::pr(state, key);
+        let card = held.pr.unwrap_or_else(|| panic!("no PR card"));
+        assert_eq!(card.checks_error.as_deref(), Some("gh timed out"));
+    });
+}
+
+#[test]
 fn a_github_reply_painted_elsewhere_is_refused() {
     with_pr_tab(|state, key, _| {
         let painted = view(state, key);

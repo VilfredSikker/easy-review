@@ -42,6 +42,16 @@ fn parse_overview_json(body: &[u8]) -> Result<serde_json::Value, GhError> {
     })
 }
 
+fn checks_unreadable(error: &GhError) -> bool {
+    matches!(
+        error,
+        GhError::NotInstalled
+            | GhError::Timeout
+            | GhError::RateLimited { .. }
+            | GhError::Tool { status: -1, .. }
+    )
+}
+
 fn review_commit_oid(review: &serde_json::Value) -> Option<String> {
     non_empty_str(&review["commit"]["oid"])
 }
@@ -117,10 +127,13 @@ impl CliGitHub {
             Vec::new()
         };
 
-        let checks = if include_checks {
-            self.checks_data(repo_root, number).unwrap_or_default()
+        let (checks, checks_error) = if include_checks {
+            match self.checks_data(repo_root, number) {
+                Ok(checks) => (checks, None),
+                Err(error) => (Vec::new(), Some(error.to_string())),
+            }
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
 
         Ok(Some(PrOverviewData {
@@ -134,11 +147,12 @@ impl CliGitHub {
             head_branch,
             checks,
             reviewers,
+            checks_error,
         }))
     }
 
     fn checks_data(&self, repo_root: &str, number: u64) -> Result<Vec<CiCheck>, GhError> {
-        let Ok(output) = self.run_gh_args(
+        let output = match self.run_gh_args(
             &[
                 "pr",
                 "checks",
@@ -147,11 +161,16 @@ impl CliGitHub {
                 "name,state,bucket",
             ],
             Some(repo_root),
-        ) else {
-            return Ok(Vec::new());
+        ) {
+            Ok(output) => output,
+            Err(error) if checks_unreadable(&error) => return Err(error),
+            Err(_) => return Ok(Vec::new()),
         };
         let json_str = String::from_utf8_lossy(&output.body);
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&json_str).unwrap_or_default();
+        let arr: Vec<serde_json::Value> =
+            serde_json::from_str(&json_str).map_err(|error| GhError::Local {
+                message: format!("Unexpected gh pr checks output: {error}"),
+            })?;
 
         let checks = arr
             .iter()
@@ -251,6 +270,7 @@ impl CliGitHub {
             head_branch,
             checks: Vec::new(),
             reviewers,
+            checks_error: None,
         }))
     }
 }
@@ -634,17 +654,7 @@ impl CliGitHub {
             None,
         ) {
             Ok(out) => out,
-            Err(error)
-                if matches!(
-                    error,
-                    GhError::NotInstalled
-                        | GhError::Timeout
-                        | GhError::RateLimited { .. }
-                        | GhError::Tool { status: -1, .. }
-                ) =>
-            {
-                return Err(error);
-            }
+            Err(error) if checks_unreadable(&error) => return Err(error),
             Err(_) => return Ok(Vec::new()),
         };
         parse_pr_checks(&String::from_utf8_lossy(&out.body)).map_err(GhError::from)

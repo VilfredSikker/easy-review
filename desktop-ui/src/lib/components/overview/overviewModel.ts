@@ -1,4 +1,4 @@
-import type { PageView, CheckSummary, GithubStatusRecord } from "$lib/pageTypes";
+import type { PageView, CheckSummary, GithubStatusRecord, Pr } from "$lib/pageTypes";
 import { resolveContextIdentity, resolveContextTitle } from "$lib/contextIdentity";
 import { githubStatusForActiveTab } from "$lib/prUrl";
 import { mergeBoxModel, type MergeBoxTone } from "$lib/prMergeBox";
@@ -92,6 +92,11 @@ export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
       return { name: c.name, state, detail: checkDetail(c, state), url: c.url };
     })
     .sort((a, b) => ORDER[a.state] - ORDER[b.state]);
+}
+
+export function checksNotice(pr: Pick<Pr, "checks_error"> | null | undefined): string | null {
+  const error = pr?.checks_error?.trim();
+  return error ? `Checks not read: ${error}` : null;
 }
 
 export type Generator = "triage" | "review" | "tour";

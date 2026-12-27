@@ -182,6 +182,7 @@ fn people_content(author: &str) -> crate::content::TabContent {
         head_branch: "topic".to_string(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     });
     crate::content::TabContent::from_loaded(crate::front_end::TabKey::next(), *loaded, 1)
 }

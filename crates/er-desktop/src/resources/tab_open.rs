@@ -328,6 +328,7 @@ mod tests {
                         body: String::new(),
                         checks: Vec::new(),
                         reviewers: Vec::new(),
+                        checks_error: None,
                     })))
                     .with_pr_diff_remote(Ok("diff --git a/x b/x\n".to_string()))
                     .with_commits_remote(Ok(Vec::new())),
