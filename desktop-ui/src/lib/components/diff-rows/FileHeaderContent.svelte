@@ -78,17 +78,18 @@
     // collapse would mark/scroll the wrong file.
     const path = row.filePath;
     const isReviewed = fileAtPath(pageView.current?.files, path)?.reviewed ?? false;
-    try {
-      if (isReviewed) {
-        await app.cmd("unmark_reviewed", { path });
-      } else {
-        diffFileCollapse.collapse(path);
-        await app.cmd("mark_reviewed", { path });
-        await afterCollapse(path);
-      }
-    } catch (err) {
-      app.showToast("error", String(err));
+    if (isReviewed) {
+      await app.cmd("unmark_reviewed", { path });
+      return;
     }
+    diffFileCollapse.collapse(path);
+    try {
+      await app.cmd("mark_reviewed", { path }, { throwOnError: true });
+    } catch {
+      diffFileCollapse.expand(path);
+      return;
+    }
+    await afterCollapse(path);
   }
 
   const pathParts = $derived.by(() => {

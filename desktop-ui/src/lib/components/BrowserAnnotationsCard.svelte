@@ -1,6 +1,7 @@
 <script module lang="ts">
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- cross-instance cache, never rendered; `thumbs` is the reactive copy
-  const thumbnailCache = new Map<string, string>();
+  import { ThumbnailCache } from "$lib/components/browserThumbnails";
+
+  const thumbnailCache = new ThumbnailCache();
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- de-dupes in-flight requests, never rendered
   const requestedAssets = new Set<string>();
 </script>
@@ -53,7 +54,8 @@
           thumbs[assetId] = dataUrl;
         }
       })
-      .catch(() => {
+      .catch(() => {})
+      .finally(() => {
         requestedAssets.delete(assetId);
       });
   }

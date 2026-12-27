@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { openDiffFilePicker } from "$lib/components/AiReviewFilesModal.svelte";
   import { arena, type ArenaStartConfig } from "$lib/stores/arena.svelte";
@@ -20,6 +21,7 @@
     triageRecommends,
   } from "$lib/arena/arenaView";
   import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
+  import { asErError } from "$lib/protocol/client";
 
   interface Props {
     open: boolean;
@@ -252,15 +254,14 @@
     } catch (e) {
       if (seq !== estimateSeq) return;
       estimate = null;
-      estimateError = e instanceof Error ? e.message : String(e);
+      estimateError = asErError(e).message;
       arenaError("launcher: arena_estimate failed", e);
     } finally {
       if (seq === estimateSeq) estimateLoading = false;
     }
   }
 
-  $effect(() => {
-    if (!open) return;
+  function resetForOpen() {
     scope = tabScope;
     selectedPaths = [];
     costApproved = false;
@@ -273,6 +274,11 @@
       const first = [...picks][0];
       picks = first ? new Set([first]) : new Set();
     }
+  }
+
+  $effect(() => {
+    if (!open) return;
+    untrack(resetForOpen);
   });
 
   $effect(() => {
@@ -311,7 +317,7 @@
       })
       .catch((e) => {
         arenaError("launcher: list_ai_providers failed", e);
-        app.showToast("error", String(e));
+        app.showToast("error", asErError(e).message);
       })
       .finally(() => {
         loadingProviders = false;
@@ -339,7 +345,7 @@
     };
     arenaLog("launcher: dispatching startRun", config);
     void arena.startRun(config).catch((e) => {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = asErError(e).message;
       if (msg.includes("exceeds limit")) {
         costApproved = false;
         app.showToast(

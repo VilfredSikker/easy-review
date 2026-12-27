@@ -81,8 +81,8 @@
       const body = await readReviewJson();
       await copyToClipboard(body);
       app.showToast("success", `Copied findings JSON (${body.length} bytes)`);
-    } catch {
-      app.showToast("error", "No review found for this review tab");
+    } catch (e) {
+      app.showToast("error", `Copy failed: ${asErError(e).message}`);
     }
   }
 
