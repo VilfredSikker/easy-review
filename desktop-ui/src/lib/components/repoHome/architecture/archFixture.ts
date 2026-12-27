@@ -103,3 +103,40 @@ export const ledgerOverlay: ArchOverlay = {
   newEdges: [{ from: "payments", to: "ledger-store", references: 3 }],
   newBypasses: [],
 };
+
+const LARGE_LAYERS = ["Front ends", "Edge", "Service", "Domain", "Storage"];
+const largeParts: [string, number][][] = [
+  [["web", 312], ["admin", 188], ["mobile", 204], ["cli", 48], ["partner", 96], ["docs-site", 40]],
+  [["public-api", 96], ["admin-api", 58], ["webhooks-in", 22], ["graphql", 64], ["jobs", 37]],
+  [["accounts", 61], ["invoicing", 88], ["payments", 77], ["refunds", 29], ["reconciliation", 44], ["reporting", 52], ["notifications", 31], ["auth", 40], ["fx-rates", 12], ["audit-log", 18], ["search", 26]],
+  [["ledger-core", 140], ["money", 22], ["tax-rules", 35], ["schedules", 19], ["policies", 14], ["statements", 27]],
+  [["ledger-store", 58], ["event-bus", 21], ["cache", 9], ["blob-store", 11], ["search-index", 14], ["config", 8]],
+];
+const largeEdges = `web>public-api:40 web>graphql:22 admin>admin-api:31 mobile>public-api:28 mobile>graphql:9 cli>public-api:12 partner>public-api:14
+  partner>auth:3 docs-site>config:2 public-api>accounts:18 public-api>invoicing:16 public-api>payments:20 public-api>auth:12 public-api>search:6
+  admin-api>accounts:9 admin-api>reporting:11 admin-api>audit-log:7 admin-api>auth:8 admin-api>refunds:5 webhooks-in>payments:10
+  webhooks-in>reconciliation:6 graphql>accounts:8 graphql>invoicing:7 graphql>reporting:4 jobs>reconciliation:9 jobs>statements:5
+  jobs>notifications:4 jobs>fx-rates:3 accounts>ledger-core:14 accounts>policies:4 invoicing>ledger-core:9 invoicing>tax-rules:8
+  invoicing>money:6 invoicing>schedules:5 payments>ledger-core:11 payments>money:7 payments>x-svc-stripe:9 refunds>payments:6
+  refunds>ledger-core:4 reconciliation>ledger-core:8 reconciliation>x-svc-stripe:3 reporting>statements:7 reporting>ledger-store:5
+  notifications>x-svc-ses:6 notifications>event-bus:4 auth>cache:5 auth>config:3 fx-rates>x-net:4 fx-rates>money:3 audit-log>event-bus:6
+  search>search-index:7 invoicing>notifications:3 payments>notifications:2 ledger-core>ledger-store:16 ledger-core>money:10
+  ledger-core>event-bus:5 tax-rules>money:4 schedules>ledger-core:3 statements>ledger-core:6 statements>blob-store:3 policies>config:2
+  ledger-store>x-svc-postgres:12 event-bus>x-svc-redis:5 cache>x-svc-redis:6 blob-store>x-svc-s3:4 search-index>x-svc-opensearch:5
+  ledger-store>reporting:1`;
+
+export const ledgerLargeMap: ArchMap = {
+  ...ledgerMap,
+  parts: largeParts.flatMap((layer, at) => layer.map(([id, files]) => part(id, id, LARGE_LAYERS[at], files))),
+  edges: largeEdges
+    .trim()
+    .split(/\s+/)
+    .map((token) => {
+      const [pair, references] = token.split(":");
+      const [from, to] = pair.split(">");
+      return { from, to, references: Number(references) };
+    }),
+  findings: [],
+  prs: [],
+  release: null,
+};

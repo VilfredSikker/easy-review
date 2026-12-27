@@ -1,43 +1,145 @@
 import { describe, expect, it } from "bun:test";
+import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
+import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import { ledgerCompare, ledgerMap, ledgerOverlay } from "./archFixture";
-import { bypassKeys, layoutMap, OUTSIDE_ROW, outsideLabel, TILE_H, TILE_W } from "./archLayout";
-import { compareNote, joinNames, mapStatus, overlayNote, tileBadges } from "./archText";
+import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, WRAP } from "./archLayout";
+import { clipText, compareNote, joinNames, mapStatus, overlayNote, tileBadges, tileMeta } from "./archText";
 
 const layout = layoutMap(ledgerMap);
-const tile = (id: string) => layout.rows.flatMap((row) => row.tiles).find((held) => held.id === id)!;
+const tiles = (held = layout) => held.bands.flatMap((band) => band.tiles);
+const tile = (id: string, held = layout) => tiles(held).find((found) => found.id === id)!;
+const line = (from: string, to: string, held = layout) => held.lines.find((found) => found.from === from && found.to === to)!;
+
+const part = (id: string, layer: string): ArchPart => ({ id, label: id, layer, files: 3, docId: null, docFreshness: null });
+
+function wideMap(count: number) {
+  const parts = [part("top", "Top"), ...Array.from({ length: count }, (_, at) => part(`p${at}`, "Wide"))];
+  const edges: ArchEdge[] = parts.slice(1).map((held) => ({ from: "top", to: held.id, references: 2 }));
+  return { parts, edges, findings: [] };
+}
 
 describe("layoutMap", () => {
-  it("puts parts in one row per layer, in the order the map ranks them, and outside systems last", () => {
-    expect(layout.rows.map((row) => row.label)).toEqual(["Front ends", "Service", "Domain", "Storage", OUTSIDE_ROW]);
-    expect(layout.rows.map((row) => row.tiles.map((held) => held.id))).toEqual([
-      ["web", "cli", "mobile"],
+  it("puts parts in one band per layer, in the order the map ranks them, and outside systems last", () => {
+    expect(layout.bands.map((band) => band.label)).toEqual(["Front ends", "Service", "Domain", "Storage", OUTSIDE_ROW]);
+    expect(layout.bands.map((band) => [...band.tiles.map((held) => held.id)].sort())).toEqual([
+      ["cli", "mobile", "web"],
       ["api"],
       ["ledger-core", "payments"],
       ["ledger-store"],
       ["x-svc-postgres", "x-svc-stripe"],
     ]);
-    expect(layout.rows.at(-1)?.outside).toBe(true);
+    expect(layout.bands.map((band) => band.count)).toEqual([3, 1, 2, 1, 2]);
+    expect(layout.bands.at(-1)?.outside).toBe(true);
     expect(tile("x-svc-stripe").label).toBe("stripe");
     expect(tile("x-svc-stripe").files).toBeNull();
   });
 
-  it("stacks rows downward and centres a short row under the widest", () => {
-    const ys = layout.rows.map((row) => row.y);
-    expect(ys).toEqual([...ys].sort((a, b) => a - b));
-    expect(new Set(ys).size).toBe(ys.length);
-    expect(tile("api").x).toBe(tile("cli").x);
-    expect(tile("web").x + TILE_W).toBeLessThan(tile("cli").x);
-    expect(layout.height).toBe(layout.rows.at(-1)!.y + TILE_H + 16);
-    expect(layout.width).toBeGreaterThanOrEqual(tile("mobile").x + TILE_W);
+  it("stacks bands downward, each wrapping its tiles, and centres a short band under the widest", () => {
+    const tops = layout.bands.map((band) => band.y);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    for (const [at, band] of layout.bands.entries()) {
+      for (const held of band.tiles) {
+        expect(held.band).toBe(at);
+        expect(held.y).toBeGreaterThan(band.y);
+        expect(held.y + held.h).toBeLessThan(band.y + band.height);
+      }
+      if (at > 0) expect(band.y).toBeGreaterThan(layout.bands[at - 1].y + layout.bands[at - 1].height);
+    }
+    const front = layout.bands[0].tiles;
+    expect(tile("api").x + METRICS.tileW / 2).toBe((front[0].x + front.at(-1)!.x + METRICS.tileW) / 2);
+    expect(layout.width).toBeGreaterThanOrEqual(Math.max(...tiles().map((held) => held.x + held.w)));
+    expect(layout.height).toBeGreaterThan(layout.bands.at(-1)!.y + layout.bands.at(-1)!.height);
   });
 
-  it("draws one line per part edge and marks the port bypass", () => {
+  it("wraps a layer wider than the wrap into more rows inside its band", () => {
+    const wide = layoutMap(wideMap(WRAP + 3));
+    const band = wide.bands[1];
+    const rows = [...new Set(band.tiles.map((held) => held.y))];
+    expect(rows).toHaveLength(2);
+    expect(band.tiles.filter((held) => held.y === rows[0])).toHaveLength(WRAP);
+    expect(band.tiles.filter((held) => held.y === rows[1])).toHaveLength(3);
+    expect(band.y + band.height).toBeGreaterThan(rows[1] + METRICS.tileH);
+    expect(wide.width).toBeLessThan((WRAP + 1) * (METRICS.tileW + METRICS.gapX) + 200);
+  });
+
+  it("draws a big map with smaller tiles", () => {
+    const big = layoutMap(wideMap(24));
+    expect(big.big).toBe(true);
+    expect(tile("p0", big).w).toBe(BIG_METRICS.tileW);
+    expect(layout.big).toBe(false);
+  });
+
+  it("draws one line per part edge, sized by references, and marks the port bypass", () => {
     expect(layout.lines).toHaveLength(ledgerMap.edges.length);
-    const bypasses = layout.lines.filter((line) => line.bypass).map((line) => `${line.from}>${line.to}`);
+    const bypasses = layout.lines.filter((held) => held.bypass).map((held) => `${held.from}>${held.to}`);
     expect(bypasses).toEqual(["mobile>x-svc-stripe"]);
-    const down = layout.lines.find((line) => line.from === "web")!;
-    expect(down.path.startsWith(`M ${tile("web").x + TILE_W / 2} ${tile("web").y + TILE_H}`)).toBe(true);
-    expect(down.label).toBe("Web app to API service");
+    const down = line("web", "api");
+    expect(down.kind).toBe("down");
+    expect(down.start.y).toBe(tile("web").y + tile("web").h);
+    expect(down.end.y).toBe(tile("api").y);
+    expect(down.path.startsWith(`M ${down.start.x} ${down.start.y} C`)).toBe(true);
+    expect(down.label).toBe("Web app to API service, 40 references");
+    expect(down.weight).toBeGreaterThan(line("mobile", "x-svc-stripe").weight);
+    expect(lineWeight(0)).toBe(1);
+    expect(lineWeight(1_000_000)).toBe(3.2);
+  });
+
+  it("spreads the ends that meet one side of a tile, in the order of the tiles they come from", () => {
+    const into = ["web", "cli", "mobile"].map((from) => line(from, "api").end.x);
+    expect(new Set(into).size).toBe(3);
+    const byCaller = ["web", "cli", "mobile"].sort((a, b) => tile(a).x - tile(b).x).map((from) => line(from, "api").end.x);
+    expect(byCaller).toEqual([...byCaller].sort((a, b) => a - b));
+    const api = tile("api");
+    for (const x of into) {
+      expect(x).toBeGreaterThan(api.x);
+      expect(x).toBeLessThan(api.x + api.w);
+    }
+  });
+
+  it("orders each band by its neighbours so calls stay short", () => {
+    const crossed = orderBands(
+      [
+        { key: "a", label: "A", outside: false, ids: ["a1", "a2"] },
+        { key: "b", label: "B", outside: false, ids: ["b1", "b2"] },
+      ],
+      [
+        { from: "a1", to: "b2", references: 1 },
+        { from: "a2", to: "b1", references: 1 },
+      ],
+    );
+    const [top, bottom] = crossed.map((band) => band.ids);
+    expect(bottom.indexOf("b2") < bottom.indexOf("b1")).toBe(top.indexOf("a1") < top.indexOf("a2"));
+    expect(layout.bands[2].tiles.map((held) => held.id)).toEqual(["ledger-core", "payments"]);
+    expect(tile("ledger-store").x).toBe(tile("api").x);
+  });
+
+  it("gives upward and sideways calls their own kind and shape", () => {
+    const parts = [part("ui", "Top"), part("ui2", "Top"), part("core", "Bottom")];
+    const shaped = layoutMap({
+      parts,
+      edges: [
+        { from: "core", to: "ui", references: 1 },
+        { from: "ui", to: "ui2", references: 1 },
+      ],
+      findings: [],
+    });
+    const up = line("core", "ui", shaped);
+    expect(up.kind).toBe("up");
+    expect(up.start.y).toBe(tile("core", shaped).y);
+    expect(up.end.y).toBe(tile("ui", shaped).y + tile("ui", shaped).h);
+    const side = line("ui", "ui2", shaped);
+    expect(side.kind).toBe("side");
+    expect(side.start.y).toBe(tile("ui", shaped).y);
+    expect(side.end.y).toBe(tile("ui2", shaped).y);
+    expect(shaped.bounds.y).toBeLessThan(0);
+  });
+
+  it("bounds every tile and every curve, so Fit shows the whole map", () => {
+    for (const held of tiles()) {
+      expect(held.x).toBeGreaterThanOrEqual(layout.bounds.x);
+      expect(held.x + held.w).toBeLessThanOrEqual(layout.bounds.x + layout.bounds.width);
+    }
+    expect(layout.bounds.width).toBeGreaterThanOrEqual(layout.width);
   });
 
   it("adds the PR's new edges and bypasses, and keeps a known edge's references", () => {
@@ -46,32 +148,42 @@ describe("layoutMap", () => {
       addedEdges: ledgerOverlay.newEdges,
       addedBypasses: [{ from: "cli", to: "x-disk", references: 1 }, { from: "web", to: "api", references: 1 }],
     });
-    const added = withPr.lines.filter((line) => line.added).map((line) => `${line.from}>${line.to}`);
+    const added = withPr.lines.filter((held) => held.added).map((held) => `${held.from}>${held.to}`);
     expect(added.sort()).toEqual(["cli>x-disk", "payments>ledger-store", "web>api"]);
-    expect(withPr.lines.find((line) => line.from === "web")?.references).toBe(40);
-    expect(withPr.rows.at(-1)?.tiles.map((held) => held.id)).toContain("x-disk");
-    expect(withPr.lines.find((line) => line.to === "x-disk")?.bypass).toBe(true);
+    expect(line("web", "api", withPr).references).toBe(40);
+    expect(withPr.bands.at(-1)?.tiles.map((held) => held.id)).toContain("x-disk");
+    expect(line("cli", "x-disk", withPr).bypass).toBe(true);
   });
 
-  it("lays out nothing for an empty map and puts a part with no layer in its own row", () => {
-    expect(layoutMap({ parts: [], edges: [], findings: [] })).toMatchObject({ rows: [], lines: [], height: 0 });
+  it("lays out nothing for an empty map and puts a part with no layer in its own band", () => {
+    expect(layoutMap({ parts: [], edges: [], findings: [] })).toMatchObject({ bands: [], lines: [], width: 0, height: 0 });
     const loose = layoutMap({ parts: [{ ...ledgerMap.parts[0], layer: "" }], edges: [], findings: [] });
-    expect(loose.rows.map((row) => row.label)).toEqual(["Unlayered"]);
+    expect(loose.bands.map((band) => band.label)).toEqual(["Unlayered"]);
   });
 
-  it("keeps row keys and part ids unique when a map repeats them", () => {
+  it("keeps band keys and part ids unique when a map repeats them", () => {
     const odd = layoutMap({
       parts: [{ ...ledgerMap.parts[0], layer: OUTSIDE_ROW }, { ...ledgerMap.parts[0], label: "again" }],
       edges: [{ from: "web", to: "x-disk", references: 1 }],
       findings: [],
     });
-    expect(odd.rows.map((row) => row.key)).toEqual([`layer:${OUTSIDE_ROW}`, "outside"]);
-    expect(odd.rows[0].tiles.map((held) => held.label)).toEqual(["Web app"]);
+    expect(odd.bands.map((band) => band.key)).toEqual([`layer:${OUTSIDE_ROW}`, "outside"]);
+    expect(odd.bands[0].tiles.map((held) => held.label)).toEqual(["Web app"]);
   });
 
   it("skips an edge from a part to itself", () => {
     const self = layoutMap({ parts: ledgerMap.parts, edges: [{ from: "api", to: "api", references: 3 }], findings: [] });
     expect(self.lines).toEqual([]);
+  });
+
+  it("lays out 40 parts and 120 calls quickly", () => {
+    const layers = ["Front ends", "Edge", "Service", "Domain", "Storage"];
+    const parts = Array.from({ length: 40 }, (_, at) => part(`p${at}`, layers[at % layers.length]));
+    const edges: ArchEdge[] = Array.from({ length: 120 }, (_, at) => ({ from: `p${at % 40}`, to: `p${((at % 40) + 1 + Math.floor(at / 40) * 5) % 40}`, references: 1 + (at % 9) }));
+    const started = performance.now();
+    const big = layoutMap({ parts, edges, findings: [] });
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(big.lines).toHaveLength(120);
   });
 });
 
@@ -95,6 +207,21 @@ describe("outsideLabel", () => {
       "stripe",
       "postgres",
     ]);
+  });
+});
+
+describe("tile meta", () => {
+  const none = { overlay: null, docs: false, compare: null };
+
+  it("shows the file count, or the badges joined, in the badge's tone", () => {
+    expect(tileMeta(tile("payments"), none)).toEqual({ text: "77 files", tone: null });
+    expect(tileMeta(tile("x-svc-stripe"), none)).toEqual({ text: "outside system", tone: null });
+    expect(tileMeta(tile("payments"), { ...none, overlay: ledgerOverlay, docs: true })).toEqual({ text: "changed in PR #421 · doc aging", tone: "risk-med" });
+  });
+
+  it("clips long text with an ellipsis", () => {
+    expect(clipText("ledger-core", 20)).toBe("ledger-core");
+    expect(clipText("reconciliation-service", 10)).toBe("reconcili…");
   });
 });
 

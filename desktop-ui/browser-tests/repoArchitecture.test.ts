@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
 import type { FakeScenario } from "./app/fakeBackend";
-import { LEDGER_ROOT, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
+import { LEDGER_ROOT, ledgerLargeMap, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
 
 let server: DistServer;
 let browser: Browser;
@@ -53,6 +53,68 @@ describe("repo architecture page", () => {
     expect(await tile("web").textContent()).toContain("312 files");
     expect(await page.getByTestId("arch-status").textContent()).toBe("Map extracted at 4f2c9a1 · no agent involved");
     expect(await page.getByTestId("arch-findings").textContent()).toContain("Reaches x-svc-stripe without going through payments");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("opens fitted, zooms with the buttons, keys and wheel, pans by dragging and fits again", async () => {
+    await open();
+    const zoom = page.getByTestId("arch-zoom");
+    const world = page.getByTestId("arch-world");
+    const fitted = await zoom.textContent();
+    const fittedAt = await world.getAttribute("transform");
+    const canvas = await page.getByTestId("arch-graph").boundingBox();
+    for (const id of ["web", "mobile", "x-svc-postgres"]) {
+      const box = await tile(id).boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(canvas!.x);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(canvas!.y + canvas!.height);
+    }
+    expect(await page.getByTestId("arch-minimap").count()).toBe(0);
+
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    expect(await zoom.textContent()).not.toBe(fitted);
+    await page.getByTestId("arch-minimap").waitFor();
+
+    await page.keyboard.press("0");
+    expect(await world.getAttribute("transform")).toBe(fittedAt);
+    await page.keyboard.press("=");
+    expect(await zoom.textContent()).not.toBe(fitted);
+    await page.getByTestId("arch-fit").click();
+    expect(await world.getAttribute("transform")).toBe(fittedAt);
+
+    const centre = { x: canvas!.x + canvas!.width / 2, y: canvas!.y + canvas!.height / 2 };
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.wheel(0, -300);
+    await page.waitForFunction((before) => document.querySelector('[data-testid="arch-world"]')?.getAttribute("transform") !== before, fittedAt);
+    const zoomed = await world.getAttribute("transform");
+
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.down();
+    await page.mouse.move(centre.x + 80, centre.y + 40, { steps: 4 });
+    await page.mouse.up();
+    const panned = await world.getAttribute("transform");
+    expect(panned).not.toBe(zoomed);
+    expect(panned?.endsWith(zoomed!.slice(zoomed!.indexOf("scale")))).toBe(true);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("fits a 40-part map, wrapping its widest layer inside its band", async () => {
+    await open(ledgerLargeMap);
+    expect(await page.getByTestId("arch-tile").count()).toBe(41);
+    expect(await page.getByTestId("arch-edge").count()).toBe(ledgerLargeMap.edges.length);
+    const canvas = await page.getByTestId("arch-graph").boundingBox();
+    const boxes = await page.getByTestId("arch-tile").evaluateAll((all) => all.map((held) => held.getBoundingClientRect().toJSON() as DOMRect));
+    for (const box of boxes) {
+      expect(box.left).toBeGreaterThanOrEqual(canvas!.x);
+      expect(box.right).toBeLessThanOrEqual(canvas!.x + canvas!.width);
+      expect(box.bottom).toBeLessThanOrEqual(canvas!.y + canvas!.height);
+    }
+    const rows = await page.evaluate(() => {
+      const ids = ["accounts", "invoicing", "payments", "refunds", "reconciliation", "reporting", "notifications", "auth", "fx-rates", "audit-log", "search"];
+      return new Set(ids.map((id) => document.querySelector(`[data-testid="arch-tile"][data-part="${id}"]`)?.getAttribute("transform")?.split(" ")[1])).size;
+    });
+    expect(rows).toBe(2);
     expect(app.errors).toEqual([]);
   }, 60_000);
 
@@ -108,7 +170,8 @@ describe("repo architecture page", () => {
       findings: [{ kind: "central_part", summary: hostile, parts: ["<b>web</b>"], paths: [hostile], checkFirst: false }],
     });
     const named = tile("<b>web</b>");
-    expect((await named.locator("span").first().textContent())?.trim()).toBe(hostile);
+    expect(await named.locator("text").first().textContent()).toBe(`${hostile.slice(0, 19)}…`);
+    expect(await named.locator("title").textContent()).toContain(hostile);
     expect(await page.getByTestId("repo-home-panel-architecture").locator("img, b").count()).toBe(0);
     expect(await page.getByTestId("arch-findings").textContent()).toContain(hostile);
     expect(await page.evaluate(() => Reflect.get(window, "__pwned"))).toBeUndefined();

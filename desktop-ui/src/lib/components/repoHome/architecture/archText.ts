@@ -61,6 +61,22 @@ export function tileBadges(tile: TileModel, overlays: Overlays): Badge[] {
   return badges;
 }
 
+export interface TileMeta {
+  text: string;
+  tone: PillTone | null;
+}
+
+export function tileMeta(tile: TileModel, overlays: Overlays): TileMeta {
+  if (tile.outside) return { text: "outside system", tone: null };
+  const badges = tileBadges(tile, overlays);
+  if (badges.length > 0) return { text: badges.map((badge) => badge.text).join(" · "), tone: badges[0].tone };
+  return { text: tile.files === null ? "" : filesText(tile.files), tone: null };
+}
+
+export function clipText(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text;
+}
+
 export function tileTone(tile: TileModel, overlay: ArchOverlay | null): "changed" | "importing" | "plain" {
   if (!overlay?.available) return "plain";
   if (overlay.touched.includes(tile.id)) return "changed";
