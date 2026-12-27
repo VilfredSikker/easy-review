@@ -1,15 +1,8 @@
-//! `review_json(tab)`: the tab's review as the reviewer sees it, from the AI
-//! section its workspace loaded, so the copy matches the display and no
-//! front end reads the bucket itself.
-
 use er_core::ai_state::project_visible_findings;
 use er_core::review::{ErFileReview, Finding};
 
 use crate::content::TabContent;
 
-/// The loaded review as pretty JSON with the rows the display hides
-/// collapsed; active, resolved and dropped rows all stay. None when the tab's
-/// bucket holds no review.
 pub fn review_json_resource(content: &TabContent) -> Result<Option<String>, String> {
     let ai = &content.ai.state;
     let Some(review) = ai.review.as_ref() else {

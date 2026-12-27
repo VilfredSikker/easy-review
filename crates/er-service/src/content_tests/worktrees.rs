@@ -1,6 +1,3 @@
-//! The worktree list (`ListWorktrees`, P75.2): read off the actor for the
-//! TUI's Open hub, which never reads it on its loop.
-
 use super::*;
 
 fn worktree(path: &str, branch: &str) -> er_git::Worktree {
@@ -11,8 +8,6 @@ fn worktree(path: &str, branch: &str) -> er_git::Worktree {
     }
 }
 
-/// The read runs off the actor (ADR 0067): one made on the actor thread
-/// trips the guard, and the reply never arrives.
 #[test]
 fn the_worktree_list_is_read_off_the_actor() -> anyhow::Result<()> {
     with_root(|repo| {

@@ -83,6 +83,14 @@ pub fn findings_from_round1(
             if let Some(existing) = out.iter_mut().find(|x| x.id == id) {
                 if !existing.raised_by.contains(reviewer_id) {
                     existing.raised_by.push(reviewer_id.clone());
+                    if let Some(log) = existing.rounds.iter_mut().find(|r| r.n == 1) {
+                        log.log.push(super::model::Ballot {
+                            reviewer: reviewer_id.clone(),
+                            vote: super::model::Vote::Propose,
+                            note: f.body.clone(),
+                            merge_target: None,
+                        });
+                    }
                 }
                 existing.pre_existing &= f.pre_existing;
                 raise_severity(existing, 1, sev);
@@ -283,6 +291,38 @@ mod tests {
             Some((2, true)),
             "every raiser called it old"
         );
+    }
+
+    #[test]
+    fn a_claim_two_reviewers_propose_is_confirmed_by_the_round1_quorum() {
+        use super::super::schema::{Round1Finding, Round1Output};
+        let claim = || Round1Finding {
+            file: "f.rs".into(),
+            line: Some(4),
+            hunk_index: None,
+            title: "Unchecked index".into(),
+            body: "b".into(),
+            severity: "high".into(),
+            confidence: None,
+            tags: vec![],
+            pre_existing: false,
+        };
+        let round = || Round1Output {
+            findings: vec![claim(), claim()],
+        };
+        let proposals = vec![("a".to_string(), round()), ("b".to_string(), round())];
+
+        let merged = findings_from_round1(&proposals);
+        let quorum = super::super::voting::quorum_from_findings(&merged, 1);
+
+        assert_eq!(merged.len(), 1);
+        assert_eq!(quorum.confirmed.len(), 1);
+        let reviewers: Vec<&str> = merged[0].rounds[0]
+            .log
+            .iter()
+            .map(|b| b.reviewer.as_str())
+            .collect();
+        assert_eq!(reviewers, ["a", "b"], "one Propose ballot per reviewer");
     }
 
     #[test]

@@ -1,7 +1,3 @@
-//! The owner's project and branch commands, and the sidebar triage requests
-//! built from the projects record and the PR cache. Each write goes through
-//! the owner's own writers, which publish after.
-
 use er_git::Git;
 
 use super::{lock, AppOwner};
@@ -210,8 +206,6 @@ fn available_branches(
     root_path: &str,
     tracked: &[String],
 ) -> Result<Vec<String>, String> {
-    // `GitError` already words a failed call, context included; adding the
-    // context again here would print it twice.
     let text = git
         .for_each_ref(root_path, "%(refname:short)", None, "refs/heads/")
         .map_err(|e| e.to_string())?;

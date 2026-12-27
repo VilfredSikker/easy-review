@@ -1,7 +1,3 @@
-//! Reading Rust sources for the scans: comments dropped, and each
-//! `#[cfg(test)]` item or module cut out, the scan going on after it (as
-//! er-tui's `tests/writes.rs` does).
-
 use std::path::{Path, PathBuf};
 
 pub fn read(path: &Path) -> String {

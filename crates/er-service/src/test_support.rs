@@ -1,7 +1,3 @@
-//! A fake agent for task tests: `/bin/sh` that prints its pid and two
-//! lines, waiting on a gate file between them, so a test can look at a task
-//! mid-run and stop it.
-
 use std::path::{Path, PathBuf};
 
 pub use crate::run_worker::{on_planning_worker, while_planning};
@@ -24,15 +20,8 @@ impl Agent {
         }
     }
 
-    /// Prints its pid to a file and `line-a`, waits for the first gate,
-    /// prints `line-b`, waits for the second. Each wait gives up after
-    /// about thirty seconds, or once the test's settings are gone, so a
-    /// failed test leaves no shell behind holding a slot.
     pub fn config(&self, cap: usize) -> String {
         let pid = self.pid.display();
-        // The settings directory, not the test's own: a shell that starts as
-        // the directory is removed writes its pid file into it, so the
-        // removal fails and the directory stays, without its gates.
         let settings = self.settings.display();
         let wait = |gate: &Path| {
             let gate = gate.display();
@@ -96,8 +85,6 @@ pub fn pid_alive(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// [`crate::tasks`]'s `enqueue`, for another crate's task tests. Outside
-/// this feature a run is queued only through a planner (ADR 0074).
 pub fn enqueue(
     host: &crate::TaskHost,
     hooks: &crate::TaskHooks,

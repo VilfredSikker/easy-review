@@ -523,7 +523,7 @@ fn supplement_ai_hub_seeds_empty_providers() {
     let opencode = hub.providers.get("opencode").unwrap();
     assert_eq!(opencode.command, "opencode");
     assert!(opencode.args.iter().any(|a| a == "--auto"));
-    assert!(opencode.args.iter().any(|a| a.contains("{prompt}")));
+    assert!(opencode.args.last().is_some_and(|a| a.contains("{prompt}")));
     assert!(
         opencode.models.iter().any(|m| m.id == "default"),
         "catalog should include opencode default model"

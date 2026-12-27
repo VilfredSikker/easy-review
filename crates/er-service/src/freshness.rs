@@ -1,14 +1,7 @@
-//! How far origin has moved past what a tab shows, against the tips the
-//! desktop's probes post: a branch view's base behind origin's tip, and a
-//! checkout ahead of its PR's head. Counting never fetches, so a commit not
-//! yet in the local object store leaves its count unknown.
-
 use er_core::freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
 use er_core::tab_identity::{DiffMode, ResolvedTab};
 use er_git::Git;
 
-/// `tab` against `tips`, by the snapshot's rules. `unstaged_files` is the
-/// load's count at the repo root, which a checkout elsewhere counts again.
 pub(crate) fn measure(
     git: &dyn Git,
     tab: &ResolvedTab,
@@ -60,7 +53,6 @@ pub(crate) fn measure(
     }
 }
 
-/// `content` measured again against `tips`, off the actor.
 pub(crate) fn remeasure(
     deps: &crate::deps::WorkspaceDeps,
     content: &crate::content::TabContent,

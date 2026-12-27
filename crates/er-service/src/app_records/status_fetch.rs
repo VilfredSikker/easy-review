@@ -3,12 +3,6 @@ use crate::app_records::sidebar::{
     GhReviewerSummary, GithubStatusRecord,
 };
 
-/// Fetch all GitHub status data for a PR. The status bundle, `gh pr checks` and
-/// the repo merge settings run in parallel; a failing check then adds one
-/// check-runs call for its details.
-/// Returns None when the status bundle fails (e.g. no network, a rate limit,
-/// gh not authed), or when any later lookup hits a rate limit. Other lookup
-/// failures are non-fatal — the snapshot still populates.
 pub(crate) fn fetch_github_status(
     github: &dyn er_github::GitHub,
     owner: &str,
@@ -17,8 +11,6 @@ pub(crate) fn fetch_github_status(
     on_change: &ChangeHook,
 ) -> Option<GithubStatusRecord> {
     let t = std::time::Instant::now();
-    // The independent lookups run concurrently. The branch and merge-queue
-    // lookups after this need the PR state, so they wait for the bundle.
     let (bundle_res, checks, repo_merge) = std::thread::scope(|s| {
         let b = s.spawn(|| github.pr_status_remote(owner, repo, number));
         let c = s.spawn(|| github.pr_checks_remote(owner, repo, number));
@@ -52,7 +44,6 @@ pub(crate) fn fetch_github_status(
         ],
     );
 
-    // Most recent 5, newest last in the source — keep the trailing 5.
     let recent_comments: Vec<GhCommentSummary> = comments
         .iter()
         .rev()
@@ -92,8 +83,6 @@ pub(crate) fn fetch_github_status(
             .as_deref(),
     );
 
-    // ISO-8601-ish timestamp using only std. Format: seconds since epoch as
-    // string — frontend renders as "x sec ago". Avoids pulling in chrono.
     let last_updated = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -156,10 +145,7 @@ fn failed_check_details(
     Some(fetched.into_iter().map(FailedCheckSummary::from).collect())
 }
 
-/// Delete/Restore branch only make sense once a same-repo PR is merged or
-/// closed, so the extra `gh api` lookup runs only then. A fork's branch is
-/// never looked up in the base repo: a same-named branch there is a different
-/// branch (ADR 0040).
+// ADR 0040
 fn head_branch_exists_after_close(
     github: &dyn er_github::GitHub,
     owner: &str,
@@ -171,15 +157,11 @@ fn head_branch_exists_after_close(
     {
         return None;
     }
-    // GitHub deletes the branch a moment after the merge on such repos.
     let deleting_itself =
         overview.state == "MERGED" && repo_merge.is_some_and(|s| s.delete_branch_on_merge);
     github.cached_remote_branch_exists(owner, repo, &overview.head_ref_name, deleting_itself)
 }
 
-/// `(base has a merge queue, PR is in it)` for an open PR. Queue presence is
-/// cached per repo and base; the membership lookup costs a `gh` call, so it
-/// runs only on a base that has a queue.
 fn merge_queue_status(
     github: &dyn er_github::GitHub,
     owner: &str,
@@ -198,8 +180,6 @@ fn merge_queue_status(
     }
 }
 
-/// Only a blocked PR can use a bypass, so other states skip the lookup. A
-/// merge-queue base is skipped too: `--admin` there merges past the queue.
 fn can_bypass_rules(
     github: &dyn er_github::GitHub,
     owner: &str,
@@ -215,8 +195,6 @@ fn can_bypass_rules(
             == Some(true)
 }
 
-/// The reviewer list for a PR. The author is left out: their reviews are
-/// replies on their own PR, not reviews of it.
 pub fn github_reviewers(
     overview: &er_github::PrOverviewFull,
     reviews: &[er_github::PrReview],

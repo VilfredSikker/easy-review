@@ -1,7 +1,3 @@
-//! What an inbox item opens, resolved from the projects record and the PR
-//! cache the way the sidebar picks its command, so a notification open and
-//! a sidebar click take the same path. The front end runs the open.
-
 use std::collections::HashMap;
 
 use super::{lock, AppOwner};
@@ -17,11 +13,8 @@ pub enum InboxOpenTarget {
     LocalPr {
         project_id: String,
         pr_number: u64,
-        /// The cached PR, when it carries the refs and head an open hint
-        /// needs; without it the open takes the no-hint path.
         hint: Option<Box<PrInfo>>,
     },
-    /// A remote-only project has no clone for `open_pr_review` to run in.
     RemotePr {
         owner: String,
         repo: String,
@@ -46,8 +39,6 @@ fn inbox_open_target_in(
     cache: &HashMap<String, Vec<PrInfo>>,
     target: InboxTarget,
 ) -> Option<InboxOpenTarget> {
-    // Always re-resolve: a stored id can name a project that no longer exists,
-    // and an unchecked id makes the open a hard "Project not found" error.
     let project_id = projects::resolve_inbox_project_in_file(
         file,
         target.project_id.as_deref(),
@@ -81,13 +72,6 @@ fn inbox_open_target_in(
     })
 }
 
-/// The cached PR an inbox PR open takes its hint from. None if the PR is not
-/// cached or a required field is missing; the open then falls back to the
-/// no-hint (async-miss) path.
-///
-/// The cache is keyed by each project's `remote` as written in projects.json
-/// (`VilfredSikker/easy-review`), while inbox targets carry the lowercased
-/// slug, so the key has to be matched after normalizing both sides.
 fn inbox_pr_hint_from_cache(
     cache: &HashMap<String, Vec<PrInfo>>,
     pr_number: u64,

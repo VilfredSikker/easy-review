@@ -1,9 +1,3 @@
-//! Manual per-project triage for open PRs and branches.
-//!
-//! Triage starts from the sidebar (`run_pr_triage` / `run_branch_triage`); the
-//! PR cache refresh never queues a run. Each run is queued on the task host
-//! through [`crate::runs::spawn_reviewer`].
-
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +14,6 @@ pub struct AutoTriageContext {
     pub host: TaskHost,
     pub hooks: TaskHooks,
     pub in_flight: AutoTriageInFlight,
-    /// Runs once a triage task is queued.
     pub started: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -81,12 +74,6 @@ fn flight_key(req: &AutoTriageRequest) -> String {
     format!("{}#{}#{}", req.remote, req.pr_number, req.head_oid)
 }
 
-/// Split a project's remote text into an `owner/repo` pair, naming the remote
-/// when it does not parse.
-///
-/// A project record holds a bare slug, but legacy and hand-edited records can
-/// carry any remote form git writes, so the split goes through the shared
-/// project parser rather than the first `/`.
 fn remote_owner_repo(remote: &str) -> Result<(String, String), String> {
     crate::app_records::projects::remote_owner_repo(remote)
         .ok_or_else(|| format!("Invalid remote slug: {remote}"))
@@ -172,7 +159,6 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
 
     let er_dir = resolve_er_dir(&*ports.git, &req.remote, &req.repo_root, req.pr_number)?;
     er_store::scratch::bucket_dir(&er_dir, None).map_err(|e| format!("mkdir {er_dir}: {e}"))?;
-    // A remote-only project has no clone to name the repo, so key off `owner/repo`.
     let rules_key = if req.repo_root.is_empty() {
         er_git::slug::rules_key(&*ports.git, "", Some(&req.remote))
     } else {
@@ -229,7 +215,6 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
     Ok(())
 }
 
-/// Triage a local branch diff when no open PR matches `branch` (uses branch view-bucket).
 pub fn dispatch_branch_triage(
     ctx: &AutoTriageContext,
     _project_id: &str,
@@ -345,9 +330,7 @@ mod tests {
     #[test]
     fn remote_owner_repo_reads_every_form_a_project_can_hold() {
         for (remote, owner, repo) in [
-            // The form the project writers store.
             ("reshapebiotech/discovery", "reshapebiotech", "discovery"),
-            // A legacy or hand-edited record can keep the spelling and suffix.
             (
                 "ReshapeBiotech/Discovery.git",
                 "ReshapeBiotech",

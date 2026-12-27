@@ -326,8 +326,11 @@ impl ActivityJournal {
             let evicted = self.entries.len() - MAX_ENTRIES;
             self.entries.drain(..evicted);
         }
-        self.trim_undo();
-        self.trim_to_size();
+        let mut bytes = self.stored_bytes();
+        if bytes > MAX_UNDO_TOTAL_BYTES && self.trim_undo() {
+            bytes = self.stored_bytes();
+        }
+        self.trim_to_size(bytes);
         Ok(id)
     }
 
@@ -349,29 +352,28 @@ impl ActivityJournal {
         self.reads.push(ReadRow::Tally(tally));
         let over = self.reads.len().saturating_sub(MAX_READS);
         self.reads.drain(..over);
-        self.trim_to_size();
+        self.trim_to_size(self.stored_bytes());
         Ok(())
     }
 
     pub fn stored_bytes(&self) -> usize {
-        let mut counter = ByteCount(0);
-        if serde_json::to_writer_pretty(&mut counter, self).is_err() {
-            return usize::MAX;
-        }
-        counter.0
+        pretty_size(self).map_or(usize::MAX, |size| size.bytes)
     }
 
-    fn trim_to_size(&mut self) {
-        loop {
-            let bytes = self.stored_bytes();
-            if bytes <= MAX_JOURNAL_BYTES || self.entries.len() <= 1 {
-                return;
-            }
+    fn trim_to_size(&mut self, mut bytes: usize) -> usize {
+        while bytes > MAX_JOURNAL_BYTES && self.entries.len() > 1 {
             let each = bytes / self.entries.len();
             let over = (bytes - MAX_JOURNAL_BYTES).div_ceil(each.max(1));
             let evicted = over.clamp(1, self.entries.len() - 1);
-            self.entries.drain(..evicted);
+            let freed: usize = self
+                .entries
+                .drain(..evicted)
+                .map(|entry| bytes_in_entries_list(&entry))
+                .sum();
+            bytes = bytes.saturating_sub(freed);
+            debug_assert_eq!(bytes, self.stored_bytes());
         }
+        bytes
     }
 
     fn fresh_id(&self) -> String {
@@ -386,9 +388,10 @@ impl ActivityJournal {
             .unwrap_or(base)
     }
 
-    fn trim_undo(&mut self) {
+    fn trim_undo(&mut self) -> bool {
         let sizes: Vec<usize> = self.entries.iter().map(ActivityEntry::undo_bytes).collect();
         let mut total: usize = sizes.iter().sum();
+        let mut dropped = false;
         for (entry, bytes) in self.entries.iter_mut().zip(sizes) {
             if total <= MAX_UNDO_TOTAL_BYTES {
                 break;
@@ -396,16 +399,40 @@ impl ActivityJournal {
             if bytes > 0 {
                 entry.drop_undo();
                 total -= bytes;
+                dropped = true;
             }
         }
+        dropped
     }
 }
 
-struct ByteCount(usize);
+const ENTRIES_LIST_INDENT: usize = 4;
+const ENTRIES_LIST_SEPARATOR: usize = ",\n".len();
+
+fn bytes_in_entries_list(entry: &ActivityEntry) -> usize {
+    pretty_size(entry).map_or(0, |size| {
+        size.bytes + ENTRIES_LIST_SEPARATOR + ENTRIES_LIST_INDENT * (size.newlines + 1)
+    })
+}
+
+fn pretty_size(value: &impl Serialize) -> Option<ByteCount> {
+    let mut counter = ByteCount {
+        bytes: 0,
+        newlines: 0,
+    };
+    serde_json::to_writer_pretty(&mut counter, value).ok()?;
+    Some(counter)
+}
+
+struct ByteCount {
+    bytes: usize,
+    newlines: usize,
+}
 
 impl std::io::Write for ByteCount {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0 += bytes.len();
+        self.bytes += bytes.len();
+        self.newlines += bytes.iter().filter(|&&byte| byte == b'\n').count();
         Ok(bytes.len())
     }
 
