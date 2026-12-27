@@ -20,6 +20,12 @@ The checkout an agent runs in is often a pull request someone else wrote. A prov
 - **Codex needs `--ignore-user-config` for the same effect.** Codex loads the project's `.codex` config, hooks and rules only for a project the user config marks as trusted. With the flag, codex-cli 0.179.0 reports the project as untrusted even when the user saved trust for it, so every Codex launch carries it.
 - **Cursor and OpenCode have no guard.** `agent --help` (2026.09.10) lists no flag that skips the project's hooks or config, and what Cursor runs from a checkout was not confirmed. OpenCode loads the project's config, and its documentation names no switch for that. Treat an untrusted checkout as unprotected with either.
 
+## MCP servers and slash commands
+
+- **Every Claude launch passes `--strict-mcp-config` and `--disable-slash-commands`,** unless the configured arguments already name them (`crates/er-agent/src/argv.rs`). So the MCP servers and skills a user has set up are not available to er's agents, which use built-in tools and self-contained prompts (ADR 0023).
+- **The reason is startup cost.** Each fresh process paid 2 to 4 seconds connecting MCP servers and about 20k tokens of cache write for the skill and command listings.
+- **A server can still be given to a run.** User settings still load, so sign-in and `env` work, and an `--mcp-config` in the provider arguments is honoured.
+
 ## Pre-approved commands
 
 - **Claude gets `Read`, `Grep` and `Glob`, and no rule for `awk`, `rg`, `grep`, `gh`, or `git` with a wildcard.** Under such rules `git grep -O<command>` and `rg --pre <command>` started a program, and `git show --output` and `git diff --output` wrote outside the working directories. `gh pr` could comment or approve through the stored login, and no prompt asked for it.
