@@ -25,7 +25,7 @@ describe("LiveReads", () => {
 });
 
 describe("latestOnly", () => {
-  it("drops a reply that lands after a newer one was asked for", async () => {
+  it("drops a reply that lands after a newer one was applied", async () => {
     const read = latestOnly<string>();
     const applied: string[] = [];
     let answerFirst: (value: string) => void = () => {};
@@ -42,5 +42,25 @@ describe("latestOnly", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(applied).toEqual(["newer"]);
+  });
+
+  it("applies an older reply when the newer read fails", async () => {
+    const read = latestOnly<string>();
+    const applied: string[] = [];
+    let answerFirst: (value: string) => void = () => {};
+
+    read(
+      () => new Promise((resolve) => (answerFirst = resolve)),
+      (value) => applied.push(value),
+    );
+    read(
+      () => Promise.reject(new Error("unreadable")),
+      (value) => applied.push(value),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerFirst("older");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(applied).toEqual(["older"]);
   });
 });

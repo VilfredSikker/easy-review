@@ -22,11 +22,14 @@ export class LiveReads {
 
 export function latestOnly<T>(): (read: () => Promise<T>, apply: (value: T) => void) => void {
   let asked = 0;
+  let applied = 0;
   return (read, apply) => {
     const ask = ++asked;
     void read().then(
       (value) => {
-        if (ask === asked) apply(value);
+        if (ask < applied) return;
+        applied = ask;
+        apply(value);
       },
       () => {},
     );
