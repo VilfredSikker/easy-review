@@ -166,8 +166,9 @@ describe("overview writes", () => {
     const src = read("OverviewActivity.svelte");
     const fn = src.slice(src.indexOf("async function comment"), src.indexOf("</script>"));
     expect(fn).toContain("{ throwOnError: true }");
+    expect(fn).toContain("() => true,\n      () => false,");
+    expect(fn).toContain('if (posted) draft = "";');
     expect(fn.indexOf('draft = "";')).toBeGreaterThan(fn.indexOf('await app.cmd("post_github_pr_comment"'));
-    expect(fn.indexOf('draft = "";')).toBeLessThan(fn.indexOf("catch"));
   });
 
   it("opens a pillar as a ?pillar= link to the Tour page, with no set_mode", () => {
