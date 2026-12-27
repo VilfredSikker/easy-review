@@ -27,7 +27,6 @@ export const diffResource = new DiffAdapter({
   activeKey: () => tabsResource.activeKey,
   keyAt: (idx) => tabsResource.keyAt(idx),
   prHead: activePrHead,
-  // The threads come from `annotations(tab)` joined with `jobs` in every view.
   hunks: {
     get: (hash) => hunksResource.get(hash),
     threads: () => annotationsResource.threads() ?? [],
@@ -47,7 +46,6 @@ class ReadRefused extends Error {
   }
 }
 
-/** One `er_fetch` of a key read on each fetch and never pushed. */
 async function readOnce<K extends Resource["kind"]>(key: ResourceKey, kind: K): Promise<Extract<Resource, { kind: K }>> {
   let value: Resource | undefined;
   try {
@@ -71,10 +69,6 @@ function showDiff(key: TabKey | null): (() => void) | undefined {
   return key === null ? undefined : resources.show(diffKey(key));
 }
 
-// The page reads the diff fields from `diff(tab)`, the diff commands go
-// through er_send, the active tab's diff is shown, and so is the diff and PR
-// list of every PR tab in the strip, whose built-from head the stale mark
-// compares with the list's.
 pageView.overlay((raw) => diffResource.overlay(raw));
 app.routeCmds((command, args) => diffResource.route(command, args));
 diffPreview.route((path, context) => {

@@ -35,7 +35,7 @@ export const init: ClientInit = () => {
     writeQuietly("error", "window", msg, `[window] ${msg}`);
   });
   window.addEventListener("unhandledrejection", (e) => {
-    const msg = String(e.reason);
+    const msg = formatConsoleArgs([e.reason]);
     writeQuietly("error", "promise", msg, `[promise] ${msg}`);
   });
 };

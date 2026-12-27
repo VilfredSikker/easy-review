@@ -1,4 +1,3 @@
-/** Shared reactive state — use exported $state object so all readers re-render. */
 export const prUrlModal = $state({
   open: false,
   url: "",

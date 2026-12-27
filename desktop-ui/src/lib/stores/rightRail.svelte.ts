@@ -1,3 +1,5 @@
+import { bestEffort } from "./bestEffort";
+
 const STORAGE_KEY = "rightPanelCollapsed";
 
 function loadInitial(): boolean {
@@ -11,11 +13,7 @@ function loadInitial(): boolean {
 
 function persist(v: boolean) {
   if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(STORAGE_KEY, String(v));
-  } catch {
-    /* ignore quota / privacy-mode errors */
-  }
+  bestEffort(() => localStorage.setItem(STORAGE_KEY, String(v)));
 }
 
 function createRightRailStore() {

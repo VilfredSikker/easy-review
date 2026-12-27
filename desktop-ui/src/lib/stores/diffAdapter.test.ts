@@ -203,7 +203,6 @@ describe("DiffAdapter", () => {
     await diff.route("set_filter", { query: "*.rs" });
     await diff.route("clear_filter");
     await diff.route("force_refresh_diff");
-    // A click painted on another tab does nothing.
     await diff.route("set_mode", { mode: "staged", tabIdx: 1 });
     expect(sent).toEqual([
       { kind: "set_diff_mode", tab: KEY, mode: "history", prNumber: null },
@@ -301,7 +300,6 @@ describe("the hunks by hash", () => {
     id: "q1", kind: "question", file: "src/a.rs", line: 1, side: "RIGHT", source: "local",
     stale: false, resolved: false, root, replies: [], promoted_to: null,
   };
-  /** A page view with its own hunks for a.rs, which the page does not draw. */
   const raw = { files: [{ ...file("src/a.rs"), hunks: [{ ...HUNKS[0], header: "@@ app @@", threads: [] }] }], ai: { threads: [question] } } as unknown as PageView;
   const rows = [{ ...fileRow("src/a.rs"), cache_key: "ha" }, { ...fileRow("src/b.rs", 1), cache_key: "hb" }];
   const source = (held: Record<string, Hunk[]>): HunkSource => ({ get: (hash) => held[hash], threads: () => [question] });

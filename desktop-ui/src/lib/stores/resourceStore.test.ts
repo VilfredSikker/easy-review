@@ -45,7 +45,6 @@ function fakeBackend() {
     client,
     calls,
     attach,
-    /** The resource moves to a new version; the push is held back. */
     move(next: number[]) {
       version += 1;
       tabs = next;
@@ -124,7 +123,6 @@ describe("ResourceStore", () => {
 
   it("catches a push sent before the listener attached with one version check", async () => {
     const backend = fakeBackend();
-    // The safety net is far off, so only the attach-time check can catch it.
     const store = new ResourceStore(backend.client, 60_000);
     store.show(TABS);
     await settle();
@@ -186,7 +184,6 @@ describe("ResourceStore", () => {
     store.applyChanges([{ key: TABS, version: next }]);
     await waited;
     expect(heldTabs(store)?.version).toBe(next);
-    // A key no one shows has nothing to wait for.
     await store.whenAt({ kind: "settings" }, 99);
   });
 

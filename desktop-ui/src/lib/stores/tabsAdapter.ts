@@ -15,7 +15,6 @@ export interface TabsView {
   active: number;
 }
 
-/** The snapshot names a local PR tab by the branch view it opens. */
 function summaryKind(kind: TabKind): TabSummary["kind"] {
   return kind === "local_pr" ? "local_branch" : kind;
 }
@@ -45,12 +44,6 @@ export function tabsFromResource(wire: Tabs, stale: TabStaleness = () => false):
 
 type Args = Record<string, unknown>;
 
-/**
- * The wire command for a tab command or an open `app.cmd` was asked for,
- * from the arguments its callers pass; undefined for any other command, null
- * for a prefetch with no hint to pin. A position names the tab `keyAt` gives
- * for it, as the strip rendered it.
- */
 export function wireCommand(
   command: string,
   a: Args,
@@ -109,7 +102,6 @@ function tabCommand(command: string, a: Args, keyAt: (idx: number) => TabKey | n
 function openCommand(command: string, a: Args): Command | null | undefined {
   const replace = a.replace === true;
   switch (command) {
-    // A PR branch opens as the PR's review, as the service's open does.
     case "open_pr_review":
     case "open_pr_branch":
       return { kind: "open_pr_review", projectId: String(a.projectId), prNumber: Number(a.prNumber), replace };
@@ -125,7 +117,6 @@ function openCommand(command: string, a: Args): Command | null | undefined {
       return { kind: "open_worktree" };
     case "set_active_project":
       return { kind: "set_active_project", projectId: String(a.id) };
-    // The page asks for a new tab; the wire asks whether to replace the active one.
     case "open_inbox_item":
       return { kind: "open_inbox_item", id: String(a.id), replace: a.newTab !== true };
     case "prefetch_inbox_item":

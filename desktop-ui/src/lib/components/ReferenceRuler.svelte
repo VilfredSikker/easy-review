@@ -1,20 +1,4 @@
 <script lang="ts">
-  /**
-   * Overview ruler for reference-highlight matches — a thin
-   * absolutely-positioned strip on the right edge of the diff scroll
-   * viewport, like the scrollbar markers in VSCode/Zed. One mark per matched
-   * row (overlapping marks are pre-merged by `buildRulerMarks`); clicking a
-   * mark jumps to that match.
-   *
-   * Hovering a mark for ~150ms shows a context preview popover beside it:
-   * the matched line plus up to two adjacent lines from the same hunk, the
-   * match emphasized, with a file-path + line-number header. Merged cluster
-   * marks preview their first match and note "×N matches". The popover is
-   * hover-only and ignores pointer events, so it can never trap the mouse.
-   *
-   * Rendered only while a highlight is active, so it appears/clears with the
-   * highlight itself.
-   */
   import { findMatchRanges, type MatchOptions } from "$lib/referenceHighlight";
   import { clampPopoverTop } from "$lib/rulerGeometry";
   import type { RulerMark, UsageContextLine, UsageLine } from "$lib/referenceUsages";

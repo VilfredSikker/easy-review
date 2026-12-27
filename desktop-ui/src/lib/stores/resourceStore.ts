@@ -8,16 +8,10 @@ import type { ResourceChanged } from "$lib/protocol/generated/ResourceChanged";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 
-/**
- * How often the store asks for the versions of what it shows when no push
- * came. A missed push is the backend's bug to fix; this only bounds how long
- * one can leave the page stale (ADR 0072).
- */
 export const SAFETY_NET_MS = 30_000;
 
 export const LINGER_MS = 30_000;
 
-/** One string per key, so keys that are equal as values share an entry. */
 export function resourceKeyId(key: ResourceKey): string {
   const entries = Object.entries(key).sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify(entries);
@@ -28,14 +22,6 @@ interface Shown {
   holders: number;
 }
 
-/**
- * The resources the page shows, each at the version it was fetched.
- *
- * A key is fetched when it is first shown, and again only when a push, an
- * `Ack` or a version check names a version above the one held. The version
- * check runs once the push listener is attached, since a push sent before
- * that is lost, and then on the safety net.
- */
 export class ResourceStore {
   private readonly values = new SvelteMap<string, Versioned<Resource>>();
   private readonly shown = new Map<string, Shown>();
@@ -143,11 +129,6 @@ export class ResourceStore {
     }
   }
 
-  /**
-   * Resolves once the key is held at `version` or above, so a caller that
-   * sent a command can read what it wrote. Also resolves when the key is
-   * released or a fetch of it fails, so nothing waits on a key no one shows.
-   */
   whenAt(key: ResourceKey, version: number): Promise<void> {
     const id = resourceKeyId(key);
     const held = this.held.get(id);
@@ -271,7 +252,6 @@ export class ResourceStore {
     const id = resourceKeyId(entry.key);
     if (!this.shown.has(id)) return;
     const held = this.held.get(id);
-    // Replies can land out of order; an older one never replaces a newer one.
     if (held !== undefined && entry.version <= held) return;
     this.held.set(id, entry.version);
     this.values.set(id, entry);

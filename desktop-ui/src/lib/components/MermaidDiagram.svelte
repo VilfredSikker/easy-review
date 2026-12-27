@@ -79,9 +79,6 @@
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
   }
 
-  // Re-render when the source or the active theme changes. Rendering is async
-  // and cached by `theme::source` in the client, so remounts and theme
-  // switches back to a previously-seen combination are free.
   $effect(() => {
     const theme = themeByName(sessionResource.theme);
     const src = source;
@@ -105,8 +102,6 @@
     resetView();
   });
 
-  // Svelte wheel handlers are passive — register manually so preventDefault works
-  // for Ctrl/Cmd+scroll zoom. Only attached when interactive.
   $effect(() => {
     if (!interactive || !containerEl) return;
     const el = containerEl;
@@ -138,13 +133,11 @@
         class:cursor-grabbing={dragging}
         style="transform: scale({zoom}) translate({panX / zoom}px, {panY / zoom}px); transform-origin: center center; will-change: transform;"
       >
-        <!-- SVG is produced by mermaid with securityLevel "strict" (no scripts/links). -->
-        <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- mermaid renders with securityLevel "strict": no scripts or links -->
         {@html svg}
       </div>
     {:else}
-      <!-- SVG is produced by mermaid with securityLevel "strict" (no scripts/links). -->
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- mermaid renders with securityLevel "strict": no scripts or links -->
       {@html svg}
     {/if}
   {:else}
