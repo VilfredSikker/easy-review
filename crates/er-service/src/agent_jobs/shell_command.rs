@@ -2,7 +2,6 @@ use super::agent_prompt::{record_submitted_tab_job, AgentPromptRun, BACKGROUND_P
 use anyhow::{Context, Result};
 use er_agent::agent_log::{log_job_progress, AgentLogEntry, AgentLogSource};
 use er_agent::job::{JobError, JobProgress, JobRun, JobRunner, JobSpec, OutputContract};
-use er_agent::prompts::sanitize_for_shell;
 use er_agent::provider::ProviderSpec;
 
 pub struct ShellCommandRequest<'a> {
@@ -20,21 +19,33 @@ pub struct ShellCommandRequest<'a> {
     clippy::literal_string_with_formatting_args,
     reason = "{base}/{branch}/{repo}/{output} are template placeholders, not format args"
 )]
-pub fn substitute(shell_cmd: &str, base: &str, branch: &str, repo: &str, er_dir: &str) -> String {
+pub fn substitute(shell_cmd: &str) -> String {
     shell_cmd
-        .replace("{base}", &sanitize_for_shell(base))
-        .replace("{branch}", &sanitize_for_shell(branch))
-        .replace("{repo}", &sanitize_for_shell(repo))
-        .replace(
-            "{output}",
-            &sanitize_for_shell(&format!("{er_dir}/summary.md")),
-        )
+        .replace("{base}", "\"$1\"")
+        .replace("{branch}", "\"$2\"")
+        .replace("{repo}", "\"$3\"")
+        .replace("{output}", "\"$4\"")
 }
 
-fn shell_provider(cmd: String, timeout: std::time::Duration) -> ProviderSpec {
+fn placeholder_values(base: &str, branch: &str, repo: &str, er_dir: &str) -> [String; 4] {
+    [
+        base.to_string(),
+        branch.to_string(),
+        repo.to_string(),
+        format!("{er_dir}/summary.md"),
+    ]
+}
+
+fn shell_provider(
+    script: String,
+    values: [String; 4],
+    timeout: std::time::Duration,
+) -> ProviderSpec {
+    let mut args = vec!["-c".to_string(), script, "er".to_string()];
+    args.extend(values);
     ProviderSpec::new(
         "sh",
-        vec!["-c".to_string(), cmd],
+        args,
         er_agent::agent_runtime::OutputProtocol::Plain,
         timeout,
     )
@@ -52,7 +63,8 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
         config,
         log_tx,
     } = request;
-    let cmd = substitute(shell_cmd, base_branch, branch, &repo_root, &er_dir);
+    let cmd = substitute(shell_cmd);
+    let values = placeholder_values(base_branch, branch, &repo_root, &er_dir);
     std::fs::create_dir_all(&er_dir).with_context(|| format!("create {er_dir}"))?;
 
     let name_owned: std::sync::Arc<str> = std::sync::Arc::from(name);
@@ -74,7 +86,7 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
         let result = (|| -> Result<()> {
             let spec = JobSpec {
                 kind: er_agent::job::JobKind::Shell(name_owned.to_string()),
-                provider: shell_provider(cmd, agent_timeout),
+                provider: shell_provider(cmd, values, agent_timeout),
                 prompt: String::new(),
                 work_dir: repo_root,
                 workload: er_agent::agent_slots::Workload::Background,
@@ -141,11 +153,49 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let spec = shell_provider(
             "printf '%s' \"${GH_TOKEN-unset}\"".into(),
+            placeholder_values("main", "topic", "/tmp/ledger", "/tmp/er"),
             std::time::Duration::from_secs(10),
         )
         .with_env(vec![("GH_TOKEN".into(), "gh-token".into())]);
         assert!(!spec.strips_github_token());
         let output = er_agent::provider::run(&spec, &dir.path().to_string_lossy()).unwrap();
         assert_eq!(output.stdout, "gh-token");
+    }
+
+    fn run_template(template: &str, branch: &str) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = shell_provider(
+            substitute(template),
+            placeholder_values("main", branch, "/tmp/northwind-ledger", "/tmp/er"),
+            std::time::Duration::from_secs(10),
+        );
+        er_agent::provider::run(&spec, &dir.path().to_string_lossy())
+            .unwrap()
+            .stdout
+    }
+
+    #[test]
+    fn a_hostile_branch_name_stays_one_literal_argument_however_the_template_quotes_it() {
+        let branch = "x$(printf pwned)`printf pwned`;printf pwned";
+        for template in [
+            "printf '%s' {branch}",
+            "printf '%s' \"{branch}\"",
+            "printf '%s' \"on {branch}\"",
+        ] {
+            let output = run_template(template, branch);
+            assert!(!output.contains("pwnedpwned"), "{template}: {output}");
+            assert!(output.ends_with(branch), "{template}: {output}");
+        }
+    }
+
+    #[test]
+    fn every_placeholder_reaches_the_command() {
+        assert_eq!(
+            run_template(
+                "printf '%s|%s|%s|%s' {base} {branch} {repo} {output}",
+                "topic"
+            ),
+            "main|topic|/tmp/northwind-ledger|/tmp/er/summary.md"
+        );
     }
 }
