@@ -90,6 +90,10 @@ function live(job: ArenaRunJob): boolean {
   return job.status === "queued" || (typeof job.status === "object" && "running" in job.status);
 }
 
+function mark(job: ArenaRunJob): unknown[] {
+  return [job.run_id, job.status, job.progress.round, job.progress.phase, job.progress.done.length];
+}
+
 export class ArenaAdapter {
   constructor(private readonly deps: ArenaAdapterDeps) {}
 
@@ -122,6 +126,17 @@ export class ArenaAdapter {
   /** `jobs`' version, which moves with every live run's progress; null before it is held. */
   jobsVersion(): number | null {
     return this.deps.store.get(JOBS)?.version ?? null;
+  }
+
+  runsMark(runIds?: readonly string[]): string {
+    const jobs = this.liveRuns();
+    if (!runIds) return JSON.stringify(jobs.map(mark));
+    return JSON.stringify(
+      runIds.map((id) => {
+        const job = jobs.find((run) => run.run_id === id);
+        return job ? mark(job) : [id];
+      }),
+    );
   }
 
   overlay(raw: PageView, runs: ArenaRunSummary[]): PageView {

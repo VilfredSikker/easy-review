@@ -385,7 +385,7 @@ export class AnnotationWrites {
     const view = this.view(tab);
     if (!view) throw new Error("The annotations have not loaded yet");
     const write = annotationWrite(command, args, tab, view, this.deps.shownAi());
-    if (!write) return;
+    if (!write) throw new Error(`${command}: the arguments did not parse`);
     const started = performance.now();
     const token = nextOptimisticId({ prefix: "write" });
     if (write.paint) this.pending.set(token, write.paint);

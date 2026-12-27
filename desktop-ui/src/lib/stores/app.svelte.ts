@@ -259,8 +259,9 @@ class AppStore {
     }
     void mirrorPanelToggle(panel).catch((e) => {
       console.error("togglePanel failed:", e);
-      this.pushLog("error", "toggle_panel", String(e));
-      this.showToast("error", `toggle_panel: ${e}`);
+      const message = errorText(e);
+      this.pushLog("error", "toggle_panel", message);
+      this.showToast("error", `toggle_panel: ${message}`);
     });
   }
 

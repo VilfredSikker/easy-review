@@ -12,6 +12,8 @@ import {
 import { performUnlessSeeded } from "$lib/arena/runAction";
 import type { ArenaStartConfig } from "$lib/arena/types";
 import { asErError } from "$lib/protocol/client";
+import { arenaFailure, isCostRefusal } from "$lib/arena/failure";
+import { LiveReads } from "$lib/arena/liveReads";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
@@ -66,6 +68,7 @@ export type {
 } from "$lib/arena/types";
 
 class ArenaStore {
+  private readonly liveReads = new LiveReads();
   launcherMode = $state<ArenaLauncherMode>("arena");
   launcherOpen = $state(false);
   runningOpen = $state(false);
@@ -217,13 +220,13 @@ class ArenaStore {
       this.runningMinimized = false;
       await this.refreshLiveRun();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const failure = arenaFailure(e);
       arenaError("store: startRun failed", e);
       this.launcherOpen = true;
-      if (!msg.includes("exceeds limit")) {
-        app.showToast("error", msg);
+      if (!isCostRefusal(failure)) {
+        app.showToast("error", failure.message);
       }
-      throw e;
+      throw failure;
     } finally {
       this.loading = false;
     }
@@ -245,7 +248,7 @@ class ArenaStore {
       }
       return runId;
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
       throw e;
     }
   }
@@ -294,7 +297,7 @@ class ArenaStore {
       // app.cmd already reported the mutation failure. Show errors from route
       // validation or the follow-up receipt read here.
       if (route?.kind !== "flow" || !flowCommandAttempted || flowCommandCompleted) {
-        app.showToast("error", e instanceof Error ? e.message : String(e));
+        app.showToast("error", asErError(e).message);
       }
       throw e;
     }
@@ -323,7 +326,7 @@ class ArenaStore {
       arenaLog("store: single review imported to Review tab", { runId, label, n });
     } catch (e) {
       arenaError("store: importSingleReviewToTab failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -372,10 +375,11 @@ class ArenaStore {
       this.liveSnapshot = normalizeArenaSnapshot(snap);
       this.progress = prog;
       this.liveRunStates = { [id]: { snapshot: this.liveSnapshot, progress: prog } };
+      this.liveReads.succeeded(id);
       this.finishLiveRunIfTerminal(id, this.liveSnapshot.run.status);
     } catch (e) {
       arenaError("store: refreshLiveRun failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      if (this.liveReads.failedFirst(id)) app.showToast("error", asErError(e).message);
     }
   }
 
@@ -469,7 +473,9 @@ class ArenaStore {
             snapshot: normalizeArenaSnapshot(snap),
             progress: prog,
           };
+          this.liveReads.succeeded(entry.runId);
         } catch (e) {
+          this.liveReads.failedFirst(entry.runId);
           arenaError("store: refreshAllLiveRuns failed", { runId: entry.runId, e });
         }
       }),
@@ -552,7 +558,7 @@ class ArenaStore {
         await this.refreshLiveRun();
       }
     } catch (e) {
-      app.showToast("error", String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -578,7 +584,7 @@ class ArenaStore {
       }
       app.showToast("success", "Arena run deleted");
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -661,7 +667,7 @@ class ArenaStore {
       }
       app.showToast("success", "Kept for import despite the arbiter");
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -725,11 +731,25 @@ class ArenaStore {
 
   onRevision() {
     if (this.liveRunId && (this.runningOpen || this.runningMinimized)) {
+      if (!this.liveReads.moved(arenaAdapter.runsMark(this.cancellableRunIds()))) {
+        this.paintProgress();
+        return;
+      }
       arenaLog("store: onRevision → refreshLiveRun");
       void this.refreshLiveRun();
     } else if (this.overlayOpen && this.overlayRunId) {
       void this.refreshOverlayRun();
     }
+  }
+
+  private paintProgress() {
+    const states = { ...this.liveRunStates };
+    for (const job of arenaAdapter.liveRuns()) {
+      if (job.run_id === this.liveRunId) this.progress = job.progress;
+      const held = states[job.run_id];
+      if (held) states[job.run_id] = { snapshot: held.snapshot, progress: job.progress };
+    }
+    this.liveRunStates = states;
   }
 
   async refreshOverlayRun() {
