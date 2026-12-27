@@ -14,26 +14,6 @@
       "count": 23
     }
   },
-  "crates/er-core/src/accepted_findings.rs": {
-    "comment": {
-      "count": 6
-    }
-  },
-  "crates/er-core/src/annotations.rs": {
-    "comment": {
-      "count": 30
-    }
-  },
-  "crates/er-core/src/arbiter.rs": {
-    "comment": {
-      "count": 12
-    }
-  },
-  "crates/er-core/src/commit.rs": {
-    "comment": {
-      "count": 3
-    }
-  },
   "crates/er-core/src/diff/context.rs": {
     "comment": {
       "count": 13
@@ -52,56 +32,6 @@
   "crates/er-core/src/diff/stats.rs": {
     "comment": {
       "count": 4
-    }
-  },
-  "crates/er-core/src/experts.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "crates/er-core/src/file_kinds.rs": {
-    "comment": {
-      "count": 12
-    }
-  },
-  "crates/er-core/src/filter.rs": {
-    "comment": {
-      "count": 66
-    }
-  },
-  "crates/er-core/src/panel.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-core/src/professor.rs": {
-    "comment": {
-      "count": 2
-    }
-  },
-  "crates/er-core/src/review.rs": {
-    "comment": {
-      "count": 39
-    }
-  },
-  "crates/er-core/src/risk_rules.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-core/src/session.rs": {
-    "comment": {
-      "count": 27
-    }
-  },
-  "crates/er-core/src/validation.rs": {
-    "comment": {
-      "count": 5
-    }
-  },
-  "crates/er-core/src/visible_files.rs": {
-    "comment": {
-      "count": 7
     }
   },
   "crates/er-desktop/src/app_owner/startup.rs": {
