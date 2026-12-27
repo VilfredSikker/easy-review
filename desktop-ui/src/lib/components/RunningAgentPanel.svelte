@@ -7,7 +7,6 @@
 
   interface Props {
     taskId: string;
-    /** The task's snapshot row; absent once the backend pruned it. */
     task?: BackgroundTask | null;
   }
 

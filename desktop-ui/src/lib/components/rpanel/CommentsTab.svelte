@@ -51,8 +51,6 @@
 
   const { ai, currentFile }: Props = $props();
 
-  // The kind colours are theme tokens (ADR 0030): comment blue, question
-  // purple, note amber. One map so the chip and the row's edge always agree.
   const PULL_LABEL: Record<CommentPullStatus, string> = {
     pulling: "pulling…",
     synced: "synced",
@@ -73,11 +71,8 @@
   const files = $derived(pageView.current?.files);
   const fileOrder = $derived((files ?? []).map((f) => f.path));
 
-  // Set from the Overview's reviewer popover. It narrows the counts too, so the
-  // chips describe the list on screen.
   const author = $derived(commentsAuthorFilter.authorFor(viewTabIdentity(pageView.current)));
   const threads = $derived(threadsByAuthor(panelThreads(ai?.threads, app.commentVisibility, files), author));
-  // Under an author filter the gap is that filter's doing, not resolved threads.
   const hiddenGithub = $derived(
     author
       ? 0
@@ -92,8 +87,6 @@
   const pullStatus = $derived(commentPullStatus());
   const pulling = $derived(pullStatus === "pulling");
 
-  // Quick copy follows both filters, so what lands on the clipboard is the list
-  // on screen: a status names the listed threads by id; annotations only under All.
   function quickCopy() {
     void copyReviewExport(quickCopyOpts(rightPanelFilters.kind, rightPanelFilters.status, rows));
   }

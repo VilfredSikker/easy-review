@@ -32,7 +32,6 @@
   let mountedSessionId = $state<string | null>(null);
   let shell = $state<{ folder: string; checkout: string | null } | null>(null);
   let endedSessionId: string | null = null;
-  /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
   let spawnFailure = $state<{ sessionId: string; message: string } | null>(null);
   let writeFailed = false;
@@ -198,12 +197,9 @@
     const sid = mountedSessionId ?? sessionId;
     endedSessionId = sid;
     disposeXterm();
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("terminal_close", { sessionId: sid });
-    } catch {
-      /* ignore */
-    }
+    await import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke("terminal_close", { sessionId: sid }))
+      .catch(() => {});
     terminal.open = false;
   }
 

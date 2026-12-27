@@ -1,3 +1,4 @@
+import { rememberChoice } from "../rememberChoice";
 import { COMMENTS_KIND_KEY, loadKindFilter, type KindFilter, type StatusFilter } from "./commentsPanel";
 import type { SeverityFilter } from "./findingsPanel";
 
@@ -10,10 +11,6 @@ function initialKind(): KindFilter {
   }
 }
 
-// Outlives the panel, which remounts on every view switch. The severity tile is
-// session-only for the reason the gate is (findingsVisibility): a remembered
-// filter would hide findings in a review it was never set for. The kind filter
-// is a reading preference, so it persists like the Notes sub-tab it replaces.
 class RightPanelFilters {
   severity = $state<SeverityFilter>("all");
   kind = $state<KindFilter>(initialKind());
@@ -25,11 +22,7 @@ class RightPanelFilters {
 
   setKind(kind: KindFilter) {
     this.kind = kind;
-    try {
-      localStorage.setItem(COMMENTS_KIND_KEY, kind);
-    } catch {
-      /* ignore quota / privacy-mode errors */
-    }
+    rememberChoice(COMMENTS_KIND_KEY, kind);
   }
 }
 

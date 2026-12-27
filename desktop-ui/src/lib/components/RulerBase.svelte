@@ -1,17 +1,4 @@
 <script lang="ts">
-  /**
-   * Shared body of the Tour and Diff rulers: one tick per file along the
-   * scroll edge, and a popover that lists them on hover or keyboard focus.
-   * The two rulers differ only in how files are grouped and what the popover
-   * heading says, so those arrive as props and the geometry lives in
-   * `rulerGeometry`. Prop-driven so the host owns navigation.
-   *
-   * The root is a reserved strip the host lays out beside the code column,
-   * never an overlay on it: an overlay painted its ticks over line numbers
-   * and code, and stacked under the sticky file header (z-30) so the header
-   * covered both ticks and popover. As a flex sibling the code column simply
-   * gets narrower, and the band width the row model measures follows.
-   */
   import { extChip } from "$lib/fileTreeModel";
   import { baseName, shortFileName } from "$lib/shortFileName";
   import { rulerFileCount, tickGap, type RulerGroup, type RulerItem } from "$lib/rulerGeometry";
@@ -28,8 +15,6 @@
   let height = $state(0);
 
   const total = $derived(rulerFileCount(groups));
-  // The ruler is vertically centred and may use most of the strip, so the
-  // strip's height is the budget a crowded diff has to fit in.
   const gap = $derived(tickGap(total, groups.length, height * 0.8));
   const bands = $derived(rulerBands(groups, height * 0.8));
 
@@ -51,10 +36,6 @@
     return extChip(name.includes(".") ? (name.split(".").pop() ?? "").toLowerCase() : "");
   }
 
-  // The popover opens on hover or keyboard focus only. A click focuses the
-  // ruler too (it has a tabindex), and if that opened it the 340px list would
-  // stay pinned over the diff after the pointer left; so going to a file and
-  // Escape both drop focus to close it.
   function goto(e: MouseEvent, path: string) {
     onGoto(path);
     (e.currentTarget as HTMLElement).blur();
@@ -127,11 +108,6 @@
 {/if}
 
 <style>
-  /* Wide enough for a hovered current tick (14px) plus the ruler's inset.
-   * The strip, not the ruler, is the positioned box: the popover centres on
-   * the strip and caps its height to it, so a short column cannot push the
-   * list past its top or bottom. z-index 35 clears the sticky file header
-   * (z-30) and stays under app menus and their backdrops (z-40+). */
   .ruler-gutter {
     position: relative;
     z-index: 35;
@@ -298,8 +274,6 @@
     color: var(--color-accent);
     flex: none;
   }
-  /* Narrow windows stack the Tour rail above the column and have no width to
-   * spare for the strip. */
   @media (max-width: 880px) {
     .ruler-gutter {
       display: none;

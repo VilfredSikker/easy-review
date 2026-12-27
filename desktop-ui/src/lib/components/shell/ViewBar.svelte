@@ -1,6 +1,4 @@
 <script module lang="ts">
-  // The theme the button last switched away from. Module scope so it outlives
-  // a remount (tab switch, view change) within the session.
   let themeBeforeToggle: string | null = null;
 </script>
 
@@ -66,16 +64,11 @@
     if (next === "pr" && toggle.prAvailable) void app.cmd("set_mode", { mode: "pr_diff", prNumber });
   }
 
-  // Stale is the open diff falling behind origin, never artifact staleness,
-  // which findings and the tour report on their own (ADR 0010).
   const diffStale = $derived(snapshot?.diff_stale ?? null);
 
   const themeName = $derived(themeByName(sessionResource.theme).name);
   const themeTarget = $derived(themeToggleTarget(themeName, themeBeforeToggle));
 
-  // The theme is the global `display.theme` the TUI also reads (ADR 0005), so
-  // it goes through the config patch like a Settings pick. Painting it here
-  // keeps the click instant; the next snapshot carries the same name.
   async function toggleTheme(e: MouseEvent) {
     if (e.altKey) {
       void openSettings(nav);
@@ -94,8 +87,6 @@
     app.currentSyntaxTheme = theme.syntaxThemeId;
   }
 
-  // The decision is picked in the popover, so a click only opens it; nothing
-  // reaches GitHub until Submit review.
   const review = $derived(reviewGate(prNumber, snapshot?.github));
   let reviewButton = $state<HTMLButtonElement | null>(null);
   followActivePendingReview(() => pageView.current, () => tabsResource.activeKey);
