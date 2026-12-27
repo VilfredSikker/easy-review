@@ -627,6 +627,7 @@ pub enum Command {
     PostGithubPrComment {
         tab: TabKey,
         body: String,
+        client_id: Option<String>,
     },
     PostGithubLineComment {
         tab: TabKey,

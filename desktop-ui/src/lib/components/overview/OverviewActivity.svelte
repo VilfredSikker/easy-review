@@ -5,6 +5,7 @@
   import { githubStatusForActiveTab } from "$lib/prUrl";
   import { longAge } from "$lib/relativeTime";
   import { openExternalUrl } from "$lib/openExternalUrl";
+  import { newCommentClientId } from "$lib/optimisticComment";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import type { GithubRef } from "$lib/prLinks";
   import ActivityBody from "./ActivityBody.svelte";
@@ -49,6 +50,7 @@
   const ago = (iso: string | null) => (iso ? longAge(iso) : "");
 
   let draft = $state("");
+  let draftId: string | null = null;
   let posting = $state(false);
 
   async function comment(e: SubmitEvent) {
@@ -56,11 +58,15 @@
     const body = draft.trim();
     if (!body || posting) return;
     posting = true;
-    const posted = await app.cmd("post_github_pr_comment", { body }, { throwOnError: true }).then(
+    draftId ??= newCommentClientId();
+    const posted = await app.cmd("post_github_pr_comment", { body, id: draftId }, { throwOnError: true }).then(
       () => true,
       () => false,
     );
-    if (posted) draft = "";
+    if (posted) {
+      draft = "";
+      draftId = null;
+    }
     posting = false;
   }
 </script>

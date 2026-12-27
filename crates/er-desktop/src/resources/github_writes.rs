@@ -18,7 +18,11 @@ use crate::state::DesktopState;
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let applied = match command {
         Command::PullGithubComments { tab, force } => pull(desktop, tab, force),
-        Command::PostGithubPrComment { tab, body } => post_pr_comment(desktop, tab, &body),
+        Command::PostGithubPrComment {
+            tab,
+            body,
+            client_id,
+        } => post_pr_comment(desktop, tab, &body, client_id),
         Command::PostGithubLineComment { tab, target, body } => {
             post_line_comment(desktop, tab, target, &body)
         }
@@ -250,6 +254,7 @@ fn post_pr_comment(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
     body: &str,
+    client_id: Option<String>,
 ) -> Result<Ack, ErError> {
     let body = body.trim().to_string();
     if body.is_empty() {
@@ -259,7 +264,7 @@ fn post_pr_comment(
         er_service::Command::PostGithubPrComment {
             context,
             body,
-            client_id: None,
+            client_id,
         }
     })
     .map_err(|sent| worded(sent, |error| format!("Failed to post comment: {error}")))

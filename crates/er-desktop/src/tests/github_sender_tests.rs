@@ -103,7 +103,11 @@ fn a_github_post_through_er_send_names_its_tab() {
         let sent = send(
             state,
             "PR comment",
-            Command::PostGithubPrComment { tab, body },
+            Command::PostGithubPrComment {
+                tab,
+                body,
+                client_id: None,
+            },
         );
         assert!(sent.is_ok(), "{sent:?}");
         assert_eq!(posts(github), 1);
@@ -112,10 +116,33 @@ fn a_github_post_through_er_send_names_its_tab() {
         let gone = send(
             state,
             "PR comment",
-            Command::PostGithubPrComment { tab: closed, body },
+            Command::PostGithubPrComment {
+                tab: closed,
+                body,
+                client_id: None,
+            },
         );
         assert_eq!(gone.map_err(|e| e.kind).err(), Some(ErErrorKind::NotFound));
         assert_eq!(posts(github), 1);
+    });
+}
+
+#[test]
+fn a_pr_comment_retried_under_its_client_id_is_not_posted_twice() {
+    let timed_out = github().with_post_general(Err(er_github::GhError::Timeout));
+    with_pr_tab_over(timed_out, |state, key, github| {
+        let tab = er_service::wire_tab_key(key);
+        let comment = |client_id: &str| Command::PostGithubPrComment {
+            tab,
+            body: "ship it".into(),
+            client_id: Some(client_id.into()),
+        };
+        assert!(send(state, "PR comment", comment("c-draft-1")).is_err());
+        assert_eq!(posts(github), 1);
+        assert!(send(state, "retry", comment("c-draft-1")).is_err());
+        assert_eq!(posts(github), 1, "the retry posted the draft again");
+        assert!(send(state, "next draft", comment("c-draft-2")).is_err());
+        assert_eq!(posts(github), 2);
     });
 }
 

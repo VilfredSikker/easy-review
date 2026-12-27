@@ -20,6 +20,10 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+function clientId(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
 export function reviewLine(target: unknown): ReviewLine {
   const t = (target ?? {}) as Args;
   const lineEnd = t.lineNumEnd;
@@ -36,7 +40,7 @@ export function githubWrite(command: string, a: Args, tab: TabKey): Command | nu
     case "pull_github_comments":
       return { kind: "pull_github_comments", tab, force: a.force === true };
     case "post_github_pr_comment":
-      return { kind: "post_github_pr_comment", tab, body: text(a.body) };
+      return { kind: "post_github_pr_comment", tab, body: text(a.body), clientId: clientId(a.id) };
     case "post_github_line_comment":
       return { kind: "post_github_line_comment", tab, target: reviewLine(a.target), body: text(a.text) };
     case "submit_github_pr_decision":
