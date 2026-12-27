@@ -70,16 +70,7 @@
   // which findings and the tour report on their own (ADR 0010).
   const diffStale = $derived(snapshot?.diff_stale ?? null);
 
-  // What this button painted, until a snapshot reports a theme change. The
-  // patch does not push a snapshot, so without it a second click would read
-  // the old theme and switch to the one already showing.
-  let paintedTheme = $state<string | null>(null);
-  const snapshotTheme = $derived(sessionResource.theme);
-  $effect(() => {
-    void snapshotTheme;
-    paintedTheme = null;
-  });
-  const themeName = $derived(paintedTheme ?? themeByName(snapshotTheme).name);
+  const themeName = $derived(themeByName(sessionResource.theme).name);
   const themeTarget = $derived(themeToggleTarget(themeName, themeBeforeToggle));
 
   // The theme is the global `display.theme` the TUI also reads (ADR 0005), so
@@ -99,7 +90,6 @@
       return;
     }
     themeBeforeToggle = from;
-    paintedTheme = to;
     const theme = applyTheme(to);
     app.currentSyntaxTheme = theme.syntaxThemeId;
   }

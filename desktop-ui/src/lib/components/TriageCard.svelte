@@ -121,12 +121,11 @@
 
   async function discardTriage() {
     try {
-      await app.cmd("delete_review_artifact", { kind: "triage" });
-      app.showToast("success", "Triage discarded");
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      app.showToast("error", msg);
+      await app.cmd("delete_review_artifact", { kind: "triage" }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", "Triage discarded");
   }
 </script>
 

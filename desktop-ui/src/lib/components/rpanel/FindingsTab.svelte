@@ -125,11 +125,11 @@
 
   async function clearReview() {
     try {
-      await app.cmd("delete_review_artifact", { kind: "review" });
-      app.showToast("success", "Review cleared");
-    } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      await app.cmd("delete_review_artifact", { kind: "review" }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", "Review cleared");
   }
   const flowActive = $derived(pageView.current?.review_flow != null);
 
@@ -149,20 +149,30 @@
     return "Validate the review findings against the current diff and re-anchor their locations";
   });
 
-  function validate() {
+  async function validate() {
     if (!canValidate) return;
+    const started = `Validation pass started: re-reading code for ${view.openCount} open findings`;
     if (hasExpertFindings) {
       void arena.validateFindings();
     } else if (reviewScope) {
-      void app.cmd("run_ai_validate", { scope: reviewScope });
+      try {
+        await app.cmd("run_ai_validate", { scope: reviewScope }, { throwOnError: true });
+      } catch {
+        return;
+      }
     }
-    app.showToast("info", `Validation pass started: re-reading code for ${view.openCount} open findings`);
+    app.showToast("info", started);
   }
 
-  function checkAccepted() {
+  async function checkAccepted() {
     if (acceptedToValidate === 0 || !reviewScope) return;
-    void app.cmd("run_ai_validate", { scope: reviewScope, acceptedOnly: true });
-    app.showToast("info", `Checking ${acceptedToValidate} accepted finding(s) against the current diff`);
+    const started = `Checking ${acceptedToValidate} accepted finding(s) against the current diff`;
+    try {
+      await app.cmd("run_ai_validate", { scope: reviewScope, acceptedOnly: true }, { throwOnError: true });
+    } catch {
+      return;
+    }
+    app.showToast("info", started);
   }
 
   const openCounts = $derived(ai?.open ?? null);

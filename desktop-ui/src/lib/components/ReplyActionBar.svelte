@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { copyToClipboard } from "$lib/clipboard";
+  import { askAboutReplyPrompt } from "$lib/components/replyAskPrompt";
   import AnnotationOverflowMenu from "$lib/components/AnnotationOverflowMenu.svelte";
   import type { OverflowItem } from "$lib/annotationActions";
   import type { FindingResponseView, ThreadMessage } from "$lib/pageTypes";
@@ -45,10 +46,7 @@
   });
 
   async function askAi() {
-    const focus = reply.body_markdown.trim();
-    const prompt = focus
-      ? `Focus on this reply:\n\n${focus}\n\nElaborate and answer directly.`
-      : "Elaborate on this and answer any question directly.";
+    const prompt = askAboutReplyPrompt(reply.body_markdown);
     if (rootThreadId) {
       await app.cmd("ask_ai", { threadId: rootThreadId, prompt });
     } else if (findingId) {

@@ -13,9 +13,8 @@
 
   const { taskId, task = null }: Props = $props();
 
-  // The snapshot tail is ~40 lines and only refreshes with the snapshot, so it
-  // seeds the view and the poll below keeps it live.
-  let logLines = $derived<AgentLogEntry[]>(task?.recent_log ?? []);
+  let read = $state<{ taskId: string; lines: AgentLogEntry[] }>({ taskId: "", lines: [] });
+  const logLines = $derived(read.taskId === taskId ? read.lines : []);
   let logContainer = $state<HTMLDivElement | null>(null);
   let stickToBottom = $state(true);
   const running = $derived(task?.status === "running");
@@ -23,7 +22,7 @@
   $effect(() => {
     const id = taskId;
     const live = running;
-    return untrack(() => tasksAdapter.follow(id, live, (lines) => (logLines = lines)));
+    return untrack(() => tasksAdapter.follow(id, live, (lines) => (read = { taskId: id, lines })));
   });
 
   function handleScroll() {

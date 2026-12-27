@@ -59,11 +59,11 @@
     editingBase = false;
     if (!draft || draft === identity.base) return;
     try {
-      await app.cmd("change_base", { branch: draft });
-      app.showToast("success", `Now diffing against ${draft}`);
-    } catch (e) {
-      app.showToast("error", `Change base failed: ${e}`);
+      await app.cmd("change_base", { branch: draft }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", `Now diffing against ${draft}`);
   }
 
   function handleBaseKey(e: KeyboardEvent) {

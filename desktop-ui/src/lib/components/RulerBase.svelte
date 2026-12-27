@@ -14,7 +14,8 @@
    */
   import { extChip } from "$lib/fileTreeModel";
   import { baseName, shortFileName } from "$lib/shortFileName";
-  import { rulerFileCount, tickGap, tickState, type RulerGroup, type RulerItem } from "$lib/rulerGeometry";
+  import { rulerFileCount, tickGap, type RulerGroup, type RulerItem } from "$lib/rulerGeometry";
+  import { rulerBands } from "./rulerBands";
 
   interface Props {
     groups: RulerGroup[];
@@ -30,6 +31,15 @@
   // The ruler is vertically centred and may use most of the strip, so the
   // strip's height is the budget a crowded diff has to fit in.
   const gap = $derived(tickGap(total, groups.length, height * 0.8));
+  const bands = $derived(rulerBands(groups, height * 0.8));
+
+  let hovered = $state(false);
+  let focused = $state(false);
+  const listed = $derived(hovered || focused);
+
+  function onFocusout(e: FocusEvent) {
+    focused = (e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null);
+  }
 
   function dir(path: string): string {
     const i = path.lastIndexOf("/");
@@ -63,12 +73,22 @@
 
 {#if total > 0}
   <div class="ruler-gutter" bind:clientHeight={height}>
-    <div class="ruler" role="toolbar" aria-label={label} tabindex="0" onkeydown={onKeydown}>
+    <div
+      class="ruler"
+      role="toolbar"
+      aria-label={label}
+      tabindex="0"
+      onkeydown={onKeydown}
+      onpointerenter={() => (hovered = true)}
+      onpointerleave={() => (hovered = false)}
+      onfocusin={() => (focused = true)}
+      onfocusout={onFocusout}
+    >
       <div class="rticks" style="gap:{gap}px">
-        {#each groups as g, gi (gi)}
+        {#each bands as band, gi (gi)}
           {#if gi > 0}<i class="rgap"></i>{/if}
-          {#each g.items as it (it.path)}
-            <i class="rt {tickState(it)}"></i>
+          {#each band as tick (tick.path)}
+            <i class="rt {tick.state}"></i>
           {/each}
         {/each}
       </div>
@@ -77,7 +97,7 @@
           {heading}<span class="count">{total}</span>
         </div>
         <div class="rpop-l">
-          {#each groups as g, gi (gi)}
+          {#each listed ? groups : [] as g, gi (gi)}
             {#if g.title}<div class="rp-g">{g.title}</div>{/if}
             {#each g.items as it (it.path)}
               {@const short = shortFileName(baseName(it.path))}
